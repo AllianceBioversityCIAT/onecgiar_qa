@@ -44,7 +44,7 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 
 ## T2 — Worklist: one row per code, chain counts, counters
 
-- Status: pending · Size: M (~150 LOC) · Depends on: T1
+- Status: [x] done · Size: M (~150 LOC) · Depends on: T1
 - Requirements: LRL-R-1 (both scenarios; "must NOT show a second row"; "must keep round-1 stored"), LRL-R-2 (count, "must NOT count withdrawn or deleted"), LRL-R-7, LRL-NFR-1; D-7
 - Design: § 7.1, § 7.2, DD-1
 - Scope: `worklist.store.ts` — `NOT EXISTS` later membership of the same `(timeline_id, result_code)` admitted by `scopeCondition`, in `scopeWhere` (page and counters); comment/answered counts over the row's membership and its `previous_membership_id`, every step; `statusCase` passes `reporting_state`; `worklist.service.ts` folds the two statuses into `finished`; `dto/worklist.query.ts` accepts them. Backend route: `nestjs-expert`.

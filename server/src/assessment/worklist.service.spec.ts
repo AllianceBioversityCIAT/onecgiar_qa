@@ -1254,6 +1254,23 @@ describe('counters.byStatus (round-2 contract adjustments)', () => {
     expect(page.counters).toMatchObject({ total: 16, autoValidated: 5 });
   });
 
+  // @akili-spec escalation/round-2-live-result-list (D-2): the removed statuses fold into finished.
+  it('folds removed and removed_not_submitted into finished, and counts them in the total', async () => {
+    const { service } = withGroups([
+      { status: 'pending', count: 4 },
+      { status: 'removed', count: 2 },
+      { status: 'removed_not_submitted', count: 1 },
+    ]);
+
+    const page = await service.list(admin(), 1);
+
+    expect(page.counters).toMatchObject({ pending: 4, finished: 3, total: 7 });
+    expect(page.counters.byStatus).toMatchObject({
+      removed: 2,
+      removed_not_submitted: 1,
+    });
+  });
+
   it('ignores the filters, like the totals: a status filter still counts every status', async () => {
     const { service, asked } = withGroups([
       { status: 'pending', count: 4 },

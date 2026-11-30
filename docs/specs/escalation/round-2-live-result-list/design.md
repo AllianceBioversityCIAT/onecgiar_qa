@@ -67,7 +67,7 @@ No new route. Front contract: two status values and their labels.
 
 ## 7. Backend Module Design
 
-**7.1 Latest in scope (LRL-R-1, R-7).** A `NOT EXISTS` on a later membership of the same `(timeline_id, result_code)` that the caller's scope also admits. Same scope SQL (`scopeCondition`) inside the sub-select. An assessor's scope admits only round 1, so its round-1 row stays (D-7); an admin's admits both, so round 1 drops. The counters statement adds the same predicate, so counters equal rows (LRL-R-7).
+**7.1 Latest in scope (LRL-R-1, R-7).** A `NOT EXISTS` on a later membership of the same `(timeline_id, result_code)` that the caller's scope also admits. Same scope SQL (`scopeCondition`) inside the sub-select. An assessor's scope admits only round 1, so its round-1 row stays (D-7); an admin's admits both, so round 1 drops. The counters statement adds the same predicate, so counters equal rows (LRL-R-7). The later membership hides the earlier one whatever its own end: the sub-select does not ask whether the later membership is listed. A code whose round 2 ended `timeline_closed` is therefore not listed, like any membership ended at the close (Santi, 2026-11-30, T2 gate).
 
 **7.2 Chain counts (LRL-R-2).** The comment and answered sub-selects count comments of **every assessment** (every step) whose membership is the row's membership or its `previous_membership_id`. Withdrawn and deleted excluded, as today. Behaviour change, stated (R-3): a round-2 row today counts only its current step's assessment; it will count every comment of the result in the timeline (round 1, Lead, TPB, PPU).
 

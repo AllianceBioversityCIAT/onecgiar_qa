@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   inArray,
   isNull,
   like,
@@ -16,6 +17,7 @@ import {
   type SQL,
   type SQLWrapper,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/mysql-core';
 import type { TimelineViewStep } from '../admin-config/timelines/timeline-view.js';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
@@ -185,6 +187,12 @@ type WorklistDb = Pick<DrizzleDB, 'select'>;
 
 const t = timelineResults;
 const a = resultAssessments;
+/** @akili-spec escalation/round-2-live-result-list (LRL-R-1): a later membership of the same result, inside the `NOT EXISTS`. */
+const later = alias(timelineResults, 'later');
+/** The membership table or its `later` alias: the scope SQL reads either. */
+type MembershipTable = typeof t | typeof later;
+/** @akili-spec escalation/round-2-live-result-list (LRL-R-2): the assessments of a row's chain, inside the count sub-selects. */
+const chainAssessments = alias(resultAssessments, 'chain_a');
 
 /** `%`, `_` and `\` are LIKE metacharacters (MySQL's default escape is `\`). */
 function escapeLike(text: string): string {
@@ -230,26 +238,27 @@ const id = (name: string) => sql.identifier(name);
  * membership holds a `result_assessments` row at its timeline's
  * `lead_assessors` step, ended `escalated`. Literals only: nothing is bound.
  */
-export function leadEscalatedSql(): SQL {
-  return stepEscalatedSql('lead_assessors', 'lead_esc');
+export function leadEscalatedSql(m: MembershipTable = t): SQL {
+  return stepEscalatedSql('lead_assessors', 'lead_esc', m);
 }
 
 /**
  * P2-3917 (DD-P4), the SQL twin of `MembershipFacts.tpbEscalated`: the
  * membership's step-4 (TPB) row ended `escalated`.
  */
-export function tpbEscalatedSql(): SQL {
-  return stepEscalatedSql('tpb', 'tpb_esc');
+export function tpbEscalatedSql(m: MembershipTable = t): SQL {
+  return stepEscalatedSql('tpb', 'tpb_esc', m);
 }
 
 /** The membership holds a row at its timeline's `audience` step, ended `escalated`. Literals only: nothing is bound. */
 function stepEscalatedSql(
   audience: 'lead_assessors' | 'tpb',
   alias: string,
+  m: MembershipTable = t,
 ): SQL {
   const la = id(alias);
   const ls = id(`${alias}_step`);
-  return sql`EXISTS (SELECT 1 FROM ${id('result_assessments')} ${la} INNER JOIN ${id('timeline_steps')} ${ls} ON ${ls}.${id('timeline_id')} = ${t.timelineId} AND ${ls}.${id('position')} = ${la}.${id('step_position')} WHERE ${la}.${id('timeline_result_id')} = ${t.id} AND ${ls}.${id('audience')} = ${sql.raw(`'${audience}'`)} AND ${la}.${id('status')} = ${sql.raw("'escalated'")})`;
+  return sql`EXISTS (SELECT 1 FROM ${id('result_assessments')} ${la} INNER JOIN ${id('timeline_steps')} ${ls} ON ${ls}.${id('timeline_id')} = ${m.timelineId} AND ${ls}.${id('position')} = ${la}.${id('step_position')} WHERE ${la}.${id('timeline_result_id')} = ${m.id} AND ${ls}.${id('audience')} = ${sql.raw(`'${audience}'`)} AND ${la}.${id('status')} = ${sql.raw("'escalated'")})`;
 }
 
 /** P2-3916: the position of the membership's timeline `lead_assessors` step (unique per timeline), NULL when it has none. */
@@ -274,38 +283,52 @@ export function currentStepAudienceSql(stepPosition: SQLWrapper): SQL {
 }
 
 /** One reviewer row as SQL, the same test as `rowCovers` plus the reviewed statuses (`scope.ts`). */
-function reviewerRowCondition(row: ReviewerRow): SQL | undefined {
+function reviewerRowCondition(
+  row: ReviewerRow,
+  m: MembershipTable = t,
+): SQL | undefined {
   const types =
     row.resultTypes === 'all'
       ? undefined
       : row.resultTypes.length === 0
         ? FALSE_SQL
-        : inArray(t.resultTypeKey, [...row.resultTypes]);
+        : inArray(m.resultTypeKey, [...row.resultTypes]);
   const programs =
     row.programs.mode === 'all'
       ? row.programs.excluded.length === 0
         ? undefined
-        : notInArray(t.programClarisaId, [...row.programs.excluded])
+        : notInArray(m.programClarisaId, [...row.programs.excluded])
       : row.programs.ids.length === 0
         ? FALSE_SQL
-        : inArray(t.programClarisaId, [...row.programs.ids]);
+        : inArray(m.programClarisaId, [...row.programs.ids]);
   return and(
-    eq(t.entryRound, row.round),
-    inArray(t.status, ['pending', 'auto_validated']),
+    eq(m.entryRound, row.round),
+    inArray(m.status, ['pending', 'auto_validated']),
     types,
     programs,
-    row.role === RoleCode.TPB ? leadEscalatedSql() : undefined,
-    row.role === RoleCode.PPU ? tpbEscalatedSql() : undefined,
+    row.role === RoleCode.TPB ? leadEscalatedSql(m) : undefined,
+    row.role === RoleCode.PPU ? tpbEscalatedSql(m) : undefined,
   );
 }
 
 /** `inScope`: ADMIN reads every membership but `not_in_qa`; a reviewer needs a covering row. */
-export function scopeCondition(access: WorklistAccess): SQL {
-  if (access.admin) return ne(t.status, 'not_in_qa');
+export function scopeCondition(
+  access: WorklistAccess,
+  m: MembershipTable = t,
+): SQL {
+  if (access.admin) return ne(m.status, 'not_in_qa');
   const rows = access.reviewerRows
-    .map(reviewerRowCondition)
+    .map((row) => reviewerRowCondition(row, m))
     .filter((condition): condition is SQL => condition !== undefined);
   return rows.length === 0 ? FALSE_SQL : (or(...rows) ?? FALSE_SQL);
+}
+
+/** A membership that is not ended, or ended by release or return: the ones the list shows (design 7.2). */
+function endedListed(m: MembershipTable): SQL | undefined {
+  return or(
+    isNull(m.endedAt),
+    inArray(m.endReason, ['released_qaed', 'returned']),
+  );
 }
 
 /** Drizzle adapter of `WorklistStore`: read-only, three statements (design 7.3). */
@@ -411,12 +434,9 @@ export class DrizzleWorklistStore implements WorklistStore {
 
   /** The membership is listed (design 7.2): in scope, and not ended unless released or returned; FR-19 lifts that for the author of a clarification. */
   private listedCondition(scope: WorklistScope): SQL | undefined {
-    const ended = or(
-      isNull(t.endedAt),
-      inArray(t.endReason, ['released_qaed', 'returned']),
-    );
+    const ended = endedListed(t);
     const covering = scope.access.reviewerRows
-      .map(reviewerRowCondition)
+      .map((row) => reviewerRowCondition(row))
       .filter((condition): condition is SQL => condition !== undefined);
     const lift =
       scope.clarificationWindowOpen && covering.length > 0
@@ -443,45 +463,81 @@ export class DrizzleWorklistStore implements WorklistStore {
     return and(scopeCondition(scope.access), or(ended, lift));
   }
 
+  /**
+   * @akili-spec escalation/round-2-live-result-list (LRL-R-1, LRL-R-7, D-7, DD-1)
+   * One live row per result code: a membership is not a row when a later one of
+   * the same (timeline, code) is in the CALLER'S scope too (the same scope SQL, on
+   * the later membership), whatever its own end (design 7.1): a code whose round 2
+   * ended `timeline_closed` is not listed, like any membership ended at the close.
+   * An assessor, whose scope admits round 1 only, finds no such later membership
+   * and keeps its round-1 row.
+   */
+  private latestInScope(scope: WorklistScope): SQL {
+    return sql`NOT EXISTS (${this.db
+      .select({ one: sql`1` })
+      .from(later)
+      .where(
+        and(
+          eq(later.timelineId, t.timelineId),
+          eq(later.resultCode, t.resultCode),
+          gt(later.entryRound, t.entryRound),
+          scopeCondition(scope.access, later),
+        ),
+      )})`;
+  }
+
   private scopeWhere(scope: WorklistScope): SQL | undefined {
     return and(
       eq(t.timelineId, scope.timelineId),
       this.listedCondition(scope),
+      this.latestInScope(scope),
       scope.hideAutoValidated
         ? sql`COALESCE(${this.statusCase(scope)}, '') <> 'auto_validated'`
         : undefined,
     );
   }
 
-  private commentCount(): SQL<number> {
+  /**
+   * @akili-spec escalation/round-2-live-result-list (LRL-R-2)
+   * The comments of a row's chain: every assessment, at every step, of the row's
+   * membership and of its `previous_membership_id` (design 7.2).
+   */
+  private chainComments(...conditions: SQL[]): SQL<number> {
     return sql<number>`(${this.db
       .select({ n: sql`COUNT(*)` })
       .from(assessmentComments)
+      .innerJoin(
+        chainAssessments,
+        eq(chainAssessments.id, assessmentComments.assessmentId),
+      )
       .where(
         and(
-          eq(assessmentComments.assessmentId, a.id),
-          ne(assessmentComments.state, 'withdrawn'),
-          isNull(assessmentComments.deletedAt),
+          or(
+            eq(chainAssessments.timelineResultId, t.id),
+            eq(chainAssessments.timelineResultId, t.previousMembershipId),
+          ),
+          ...conditions,
         ),
       )})`;
   }
 
+  private commentCount(): SQL<number> {
+    return this.chainComments(
+      ne(assessmentComments.state, 'withdrawn'),
+      isNull(assessmentComments.deletedAt) as SQL,
+    );
+  }
+
   /** P2-3911: the comments the program answered (accepted, accepted with a comment, disagreed). */
   private answeredCount(): SQL<number> {
-    return sql<number>`(${this.db
-      .select({ n: sql`COUNT(*)` })
-      .from(assessmentComments)
-      .where(
-        and(
-          eq(assessmentComments.assessmentId, a.id),
-          isNull(assessmentComments.deletedAt),
-          inArray(assessmentComments.state, [
-            'accepted',
-            'accepted_with_comment',
-            'disagreed',
-          ]),
-        ),
-      )})`;
+    return this.chainComments(
+      isNull(assessmentComments.deletedAt) as SQL,
+      inArray(assessmentComments.state, [
+        'accepted',
+        'accepted_with_comment',
+        'disagreed',
+      ]),
+    );
   }
 
   private sortExpression(
@@ -604,7 +660,9 @@ export class DrizzleWorklistStore implements WorklistStore {
   buildCountQuery(scope: WorklistScope) {
     return this.db
       .select({
-        status: sql<QaStatus | null>`${this.statusCase(scope)}`.as('status_key'),
+        status: sql<QaStatus | null>`${this.statusCase(scope)}`.as(
+          'status_key',
+        ),
         count: sql<number>`COUNT(*)`,
       })
       .from(t)
