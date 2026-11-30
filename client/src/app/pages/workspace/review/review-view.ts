@@ -509,9 +509,9 @@ export class ReviewView {
     const result = await write();
     afterNextRender(
       () => {
-        if (!box) return;
+        // Only the read-only switch moves the page; a saved comment leaves the scroll where the reviewer put it.
         const banner = hadBanner ? null : el.querySelector<HTMLElement>('[data-testid="review-read-only"]');
-        box.scrollTop = before + (banner ? banner.offsetHeight + BANNER_GAP_PX : 0);
+        if (box && banner) box.scrollTop = before + banner.offsetHeight + BANNER_GAP_PX;
       },
       { injector: this.injector },
     );
