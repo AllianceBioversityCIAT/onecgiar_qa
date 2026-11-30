@@ -1,7 +1,7 @@
 <qa-drawer [(open)]="open" [closeGuard]="closeGuard" [title]="field()?.label ?? 'Comments'" [subtitle]="field()?.section ?? ''" width="480px">
   @if (field()?.highlighted) {
     <!-- Same dot badge as "Highlighted" on the field card (review-state-chips), not a red pill. -->
-    <span qaDrawerHeader="end" class="mt-0.5 inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2) [--qa-dot:var(--danger)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>Highlighted</span>
+    <span qaDrawerHeader="end" class="qa-tag qa-dot qa-tag--danger mt-0.5 px-2 py-0.5">Highlighted</span>
   }
   @if (open() && field(); as f) {
     <!-- Labelled parts in reading order: the value, the comments, then the new comment (Juanpa, 2026-11-25). -->

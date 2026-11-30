@@ -142,8 +142,8 @@
     animation-delay: calc(min(var(--qa-i, 0), 10) * 70ms);
   }
 
-  /* Status badge dot: a neutral badge carries its status colour only in this 6px dot (direction A, Juanpa 2026-11-25).
-     The colour comes from --qa-dot, set by the status class, e.g. [--qa-dot:var(--success)]. */
+  /* Status badge dot (6px). Inside a .qa-tag it takes the tag's tint; elsewhere the colour comes from --qa-dot,
+     e.g. [--qa-dot:var(--success)]. */
   .qa-dot {
     display: inline-flex;
     align-items: center;
@@ -156,6 +156,103 @@
     height: 6px;
     border-radius: 9999px;
     background: var(--qa-dot, currentColor);
+  }
+
+  /*
+   * Tags and status badges: each tag kind has its own tint, defined once here (Yeck 2026-11-30, F-008).
+   * Properties (Core, View only, Context) are outlined; states are filled. Core is gold, outlined and carries a star, so
+   * it never reads as the amber "Commented" (filled, no border). A variant only sets the --tag-* vars; padding and size
+   * utilities in the template still win (utilities layer). Every fg/bg pair passes WCAG AA (4.5:1) in light and dark.
+   */
+  .qa-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: var(--fs-12);
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--tag-fg, var(--text-2));
+    background: var(--tag-bg, var(--surface-5));
+    border: 1px solid var(--tag-bd, transparent);
+    --qa-dot: var(--tag-dot, var(--tag-fg, currentColor));
+  }
+
+  .qa-tag--core {
+    --tag-fg: var(--tag-core-fg);
+    --tag-bg: var(--tag-core-bg);
+    --tag-bd: var(--tag-core-bd);
+  }
+
+  .qa-tag--view {
+    --tag-fg: var(--st-pending-fg);
+    --tag-bg: transparent;
+    --tag-bd: var(--border-strong);
+  }
+
+  .qa-tag--neutral {
+    --tag-fg: var(--st-pending-fg);
+    --tag-bg: var(--st-pending-bg);
+  }
+
+  .qa-tag--ok {
+    --tag-fg: var(--st-approved-fg);
+    --tag-bg: var(--st-approved-bg);
+  }
+
+  .qa-tag--warn {
+    --tag-fg: var(--st-editing-fg);
+    --tag-bg: var(--st-editing-bg);
+  }
+
+  .qa-tag--info {
+    --tag-fg: var(--st-submitted-fg);
+    --tag-bg: var(--st-submitted-bg);
+  }
+
+  .qa-tag--danger {
+    --tag-fg: var(--st-rejected-fg);
+    --tag-bg: var(--st-rejected-bg);
+  }
+
+  .qa-tag--indigo {
+    --tag-fg: var(--st-indigo-fg);
+    --tag-bg: var(--st-indigo-bg);
+  }
+
+  .qa-tag--cyan {
+    --tag-fg: var(--st-qa-fg);
+    --tag-bg: var(--st-qa-bg);
+  }
+
+  .qa-tag--ai {
+    --tag-fg: var(--ai);
+    --tag-bg: var(--ai-tint-2);
+    --tag-dot: var(--ai);
+  }
+
+  .qa-tag--muted {
+    --tag-fg: var(--text-muted);
+    --tag-bg: var(--surface-5);
+    --tag-dot: var(--border-strong);
+  }
+
+  /* In dark, --ai (3.8:1) and --text-muted (4.1:1) miss AA on their fills: the text takes the next lighter token. */
+  .dark .qa-tag--ai {
+    --tag-fg: var(--ai-hover);
+  }
+
+  .dark .qa-tag--muted {
+    --tag-fg: var(--text-5);
+  }
+
+  /* Star of the Core tag: 10px, in the tag's gold. Markup: <svg class="qa-star" viewBox="0 0 24 24">…</svg>. */
+  .qa-star {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    fill: currentColor;
   }
 
   .qa-btn-busy::before {

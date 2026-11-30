@@ -45,18 +45,17 @@ const SIGNAL_BADGE: Readonly<Record<'green' | 'amber' | 'red', QaBadgeStatus>> =
         @case ('available') {
           <!-- A rated field shows its verdict (Looks consistent / Check / Review); an indicative one has none. -->
           @if (!indicative()) {
-            <!-- Same badge as every status in the app: neutral, the verdict colour only in its dot. -->
-            <span class="inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2)" data-testid="ai-signal">
+            <!-- AI tag (violet tint, Yeck 2026-11-30, F-008); the verdict keeps its own colour in the dot. -->
+            <span class="qa-tag qa-tag--ai px-2 py-0.5" data-testid="ai-signal">
               @if (dot(); as d) {
                 <span class="size-1.5 flex-none rounded-full" [style.background]="d" aria-hidden="true"></span>
               }
               {{ vm().label }}
             </span>
           } @else {
-            <!-- Indicative fields give no verdict: a neutral badge in the same place, so every AI card has the same header
-                 (Juanpa, 2026-11-26: one card said "Check" and another nothing). -->
-            <span class="inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2)" data-testid="ai-signal-indicative">
-              <span class="size-1.5 flex-none rounded-full bg-(--border-strong)" aria-hidden="true"></span>
+            <!-- Indicative fields give no verdict: the AI tag in the same place, no green/amber/red, so every AI card has the
+                 same header (Juanpa, 2026-11-26: one card said "Check" and another nothing). -->
+            <span class="qa-tag qa-dot qa-tag--ai px-2 py-0.5" data-testid="ai-signal-indicative">
               For reference
             </span>
           }

@@ -3,8 +3,9 @@ import { StateChip } from './review-model';
 
 /**
  * Field review state ("Approved", "Commented 1", "Answered", "Highlighted", the TPB decision, "Changes done", "Not reviewed").
- * Same language as every status in the app: a neutral badge whose colour is only in its dot (direction A, Juanpa
- * 2026-11-25). Field properties (Core, View only, Context) are outlined tags instead, so state and property never mix.
+ * Each tag kind has its own tint (qa-tag, styles.css; Yeck 2026-11-30, F-008): states are filled, field properties
+ * (Core, View only, Context) are outlined, so state and property never mix. The dot is a real aria-hidden element (the
+ * meaning is in the text, not in colour alone; review-view.spec FR-9) and takes the tag's tint through --qa-dot.
  */
 @Component({
   selector: 'qa-review-state-chips',
@@ -12,16 +13,16 @@ import { StateChip } from './review-model';
   template: `
     @for (chip of states(); track chip.kind) {
       @switch (chip.kind) {
-        @case ('not') { <span class="inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2) [--qa-dot:var(--border-strong)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
-        @case ('ok') { <span class="inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2) [--qa-dot:var(--success)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
+        @case ('not') { <span class="qa-tag qa-tag--neutral px-2 py-0.5"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
+        @case ('ok') { <span class="qa-tag qa-tag--ok px-2 py-0.5"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
         @case ('com') {
-          <span class="inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2) [--qa-dot:var(--warning)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}<span class="tabular-nums text-(--text-3)">{{ chip.count }}</span></span>
+          <span class="qa-tag qa-tag--warn px-2 py-0.5"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}<span class="tabular-nums">{{ chip.count }}</span></span>
         }
-        @case ('ans') { <span class="inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2) [--qa-dot:var(--st-submitted-fg)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
-        @case ('hl') { <span class="inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2) [--qa-dot:var(--danger)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
-        @case ('agreed') { <span class="inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2) [--qa-dot:var(--text-4)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
-        @case ('changes') { <span class="inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2) [--qa-dot:var(--warning)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
-        @case ('done') { <span class="inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2) [--qa-dot:var(--success)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
+        @case ('ans') { <span class="qa-tag px-2 py-0.5" [class]="chip.label === rejectedByProgram ? 'qa-tag--danger' : 'qa-tag--info'"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
+        @case ('hl') { <span class="qa-tag qa-tag--danger px-2 py-0.5"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
+        @case ('agreed') { <span class="qa-tag qa-tag--indigo px-2 py-0.5"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
+        @case ('changes') { <span class="qa-tag qa-tag--cyan px-2 py-0.5"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
+        @case ('done') { <span class="qa-tag qa-tag--ok px-2 py-0.5"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
       }
     }
     @if (answeredDate()) {
@@ -32,4 +33,6 @@ import { StateChip } from './review-model';
 export class ReviewStateChips {
   readonly states = input.required<readonly StateChip[]>();
   readonly answeredDate = input('');
+  /** The 'ans' state also carries "Rejected by program" (review-model.ts, programRejected): that one reads red. */
+  protected readonly rejectedByProgram = 'Rejected by program';
 }

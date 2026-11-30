@@ -115,7 +115,7 @@
                     }
                     @if (r.invited) {
                       <!-- A status: dot badge, as everywhere else. "Has an account" is a property: outlined tag. -->
-                      <span class="relative z-[1] inline-flex flex-none items-center gap-1.5 rounded-md bg-(--surface-5) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-2) [--qa-dot:var(--warning)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>Invited</span>
+                      <span class="qa-tag qa-dot qa-tag--warn relative z-[1] flex-none px-1.5 py-px">Invited</span>
                     } @else if (r.hasAccount) {
                       <span [title]="'Already had an account: no invitation email was sent'" class="relative z-[1] flex-none rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-3)">Has an account</span>
                     }

@@ -82,7 +82,7 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
                 <span class="flex items-center gap-2 text-(length:--fs-14) font-semibold text-(--text)">
                   <span class="truncate">{{ l.name }}</span>
                   @if (l.scheduled) {
-                    <span class="qa-dot inline-flex flex-none items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-px text-(length:--fs-12) font-medium text-(--text-2) [--qa-dot:var(--st-submitted-fg)]">Scheduled</span>
+                    <span class="qa-tag qa-dot qa-tag--info flex-none px-2 py-px">Scheduled</span>
                   }
                 </span>
                 <!-- Each part stays whole ("84 results" never splits); a narrow column wraps only between parts. -->
