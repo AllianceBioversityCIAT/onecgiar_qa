@@ -111,6 +111,7 @@
     <div class="flex min-w-0 flex-col items-stretch gap-1.5">
       <div class="flex items-center gap-1">
         <span class="text-(length:--fs-13) font-medium text-(--text-2)">Role</span>
+        <span aria-hidden="true" class="text-(length:--fs-13) font-semibold text-(--danger-strong)">*</span>
       </div>
       <qa-select [value]="draft().role" (valueChange)="setRole($event)" [options]="roleOptions" label="Role" panelWidth="320px" class="w-full" />
     </div>
