@@ -1,4 +1,4 @@
-import { Component, computed, input, linkedSignal, output } from '@angular/core';
+import { Component, computed, input, linkedSignal, output, signal } from '@angular/core';
 import { BrnCalendarImports, injectBrnCalendar } from '@spartan-ng/brain/calendar';
 import { provideNativeDateAdapter } from '@spartan-ng/brain/date-time';
 import {
@@ -33,6 +33,24 @@ function parseRange(text: string): [Date, Date] | null {
   const end = toDate(DATE_RE.exec(b ?? ''));
   const start = end ? toDate(DATE_RE.exec(a ?? ''), end.getFullYear()) : null;
   return start && end ? [start, end] : null;
+}
+
+const PANEL_WIDTH = 280;
+const VIEWPORT_GUTTER = 16;
+
+/**
+ * Horizontal shift (px) for the end-aligned calendar so it stays inside the screen with a 16px gutter.
+ * 0 whenever the end- or start-aligned position already fits (desktop: unchanged, the overlay flips as before);
+ * otherwise (phones, trigger mid-screen) the end edge is clamped into the visible band.
+ */
+export function calendarOffsetX(triggerLeft: number, triggerRight: number, viewportWidth: number): number {
+  const width = Math.min(PANEL_WIDTH, viewportWidth - 2 * VIEWPORT_GUTTER);
+  const minRight = VIEWPORT_GUTTER + width;
+  const maxRight = viewportWidth - VIEWPORT_GUTTER;
+  const endFits = triggerRight >= minRight && triggerRight <= maxRight;
+  const startFits = triggerLeft >= VIEWPORT_GUTTER && triggerLeft + width <= maxRight;
+  if (endFits || startFits) return 0;
+  return Math.min(Math.max(triggerRight, minRight), maxRight) - triggerRight;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -101,9 +119,12 @@ class QaCalendarGrid {
   ],
   host: { class: 'flex flex-none' },
   template: `
-    <div brnPopover #pop="brnPopover" class="flex">
+    <div brnPopover #pop="brnPopover" class="flex" [offsetX]="offsetX()">
       <button
         brnPopoverTrigger
+        #trigger
+        (pointerdown)="measure(trigger)"
+        (focus)="measure(trigger)"
         type="button"
         [disabled]="disabled()"
         [attr.aria-label]="label()"
@@ -162,5 +183,13 @@ export class QaDatePicker {
     if (!s || !d) return;
     this.valueChange.emit(formatRange(s, d));
     pop.close();
+  }
+
+  /** Shift that keeps the calendar on screen; refreshed right before the popover opens (pointer or keyboard focus). */
+  protected readonly offsetX = signal(0);
+
+  protected measure(trigger: HTMLElement): void {
+    const r = trigger.getBoundingClientRect();
+    this.offsetX.set(calendarOffsetX(r.left, r.right, window.innerWidth));
   }
 }
