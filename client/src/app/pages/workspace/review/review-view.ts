@@ -37,6 +37,9 @@ const COMPACT_QUERY = '(max-width: 767.98px)';
  * every Assessed field green or comments on it. Data from the assessment API (`ReviewStore`); the AI notes of the
  * mockup are not connected in step 1 (DD-13).
  */
+/** The banner's bottom margin (`mb-4`). */
+const BANNER_GAP_PX = 16;
+
 @Component({
   selector: 'qa-review-view',
   templateUrl: './review-view.html',
@@ -494,6 +497,27 @@ export class ReviewView {
     );
   }
 
+  /**
+   * A refused write can turn the page read only: the banner appears on top and the content under it moves down. The
+   * scroll follows it, so the reviewer stays on what they were reading (Santi QA run 27-nov #4).
+   */
+  private async keepPlace<T>(write: () => Promise<T>): Promise<T> {
+    const el = this.host.nativeElement;
+    const box = this.narrow() ? el.closest('main') : this.scroller()?.nativeElement;
+    const before = box?.scrollTop ?? 0;
+    const hadBanner = !!el.querySelector('[data-testid="review-read-only"]');
+    const result = await write();
+    afterNextRender(
+      () => {
+        if (!box) return;
+        const banner = hadBanner ? null : el.querySelector<HTMLElement>('[data-testid="review-read-only"]');
+        box.scrollTop = before + (banner ? banner.offsetHeight + BANNER_GAP_PX : 0);
+      },
+      { injector: this.injector },
+    );
+    return result;
+  }
+
   protected async addComment(): Promise<void> {
     const key = this.drawerKey();
     const text = this.commentModel().text;
@@ -511,7 +535,7 @@ export class ReviewView {
     // P2-3911: the form is the answer to the clarification the program requested on the caller's comment.
     const clarify = this.drawerField()?.mode === 'clarify' ? this.drawerField()?.clarify : null;
     if (clarify) {
-      const answered = await this.store.answerClarification(clarify.commentId, text);
+      const answered = await this.keepPlace(() => this.store.answerClarification(clarify.commentId, text));
       if (answered.ok) {
         if (this.drawerKey() === key && this.commentModel().text === text) this.commentModel.set({ text: '' });
         this.addTried.set(false);
@@ -522,7 +546,7 @@ export class ReviewView {
       }
       return;
     }
-    const outcome = await this.store.addComment(key, text);
+    const outcome = await this.keepPlace(() => this.store.addComment(key, text));
     if (outcome.ok) {
       // P2-3918 T-9: the AI side reports it only when a suggestion was copied to this field's comment box.
       this.ai.commentSaved(key, outcome.comment.id);

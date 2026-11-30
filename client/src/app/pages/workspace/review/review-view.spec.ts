@@ -450,6 +450,38 @@ describe('ReviewView on the assessment API', () => {
         await settle();
       };
 
+      describe('a comment sent after the step closed (Santi QA run 27-nov #4)', () => {
+        const closed = async (el: HTMLElement) => {
+          api.addComment.mockReturnValueOnce(refusal(409, 'ASSESSMENT_STEP_CLOSED', 'The step is closed.'));
+          api.view.mockReturnValueOnce(of(viewFixture({ writable: false, readOnlyReason: 'step_closed' })));
+          await openThread(el, 'Add comment for Title of Result');
+          type('Too late but true');
+          anywhere('Add comment')!.click();
+          await settle();
+          await settle();
+        };
+
+        it('the drawer says it in an alert next to the thread and keeps the unsent text', async () => {
+          const el = await open();
+          await closed(el);
+          const alert = [...document.querySelectorAll('[role="alert"]')].find((a) => text(a).includes('The step is closed.'));
+          expect(alert).toBeDefined();
+          expect(text(alert!.parentElement!)).toContain('Too late but true');
+          expect(text(alert!.parentElement!)).toContain('not sent');
+        });
+
+        it('the page keeps the place the reviewer was at: the banner that appears on top pushes the content, so the scroll follows it', async () => {
+          const el = await open();
+          const scroller = el.querySelector('div.overflow-y-auto') as HTMLElement;
+          let top = 480;
+          Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => (top = v) });
+          const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40);
+          await closed(el);
+          height.mockRestore();
+          expect(top).toBe(480 + 40 + 16);
+        });
+      });
+
       it('adds a comment: the thread shows it and the box is empty again', async () => {
         const el = await open();
         await openThread(el, 'Add comment for Title of Result');
