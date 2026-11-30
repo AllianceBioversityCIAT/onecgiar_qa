@@ -26,6 +26,8 @@ export interface TimelineLaneVm {
   readonly whenText: string;
   /** Progress of the open step, or null when no step is open yet. */
   readonly progress: { readonly done: string; readonly of: string; readonly pct: number } | null;
+  /** Shown instead of "Not started" when there is no progress to count (e.g. "Lead assessor step open"). */
+  readonly note?: string;
 }
 
 /** Rows shown before "Show all". */
@@ -115,7 +117,7 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
                 @if (l.progress; as p) {
                   <span class="text-(length:--fs-13) text-(--text-2)"><span class="font-semibold tabular-nums text-(--text)">{{ p.done }} of {{ p.of }}</span> done in this step</span>
                 } @else {
-                  <span class="text-(length:--fs-13) text-(--text-2)">Not started</span>
+                  <span class="text-(length:--fs-13) text-(--text-2)">{{ l.note ?? 'Not started' }}</span>
                 }
                 <span class="text-(length:--fs-12) leading-[1.4] whitespace-nowrap text-(--text-muted)">@if (l.progress; as p) {<span class="tabular-nums">{{ p.pct }}%</span> · }{{ l.whenText }}</span>
               </span>
