@@ -1,3 +1,4 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationStart, Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -79,6 +80,9 @@ class FakeApi {
   }
 }
 
+@Component({ template: 'review' })
+class ReviewStub {}
+
 describe('ResultsView on the worklist API', () => {
   let api: FakeApi;
   let router: Router;
@@ -104,7 +108,10 @@ describe('ResultsView on the worklist API', () => {
   beforeEach(() => {
     api = new FakeApi();
     TestBed.configureTestingModule({
-      providers: [provideRouter([{ path: 'results', component: ResultsView }]), { provide: AssessmentApi, useValue: api }],
+      providers: [provideRouter([
+          { path: 'results', component: ResultsView },
+          { path: 'results/:code', component: ReviewStub },
+        ]), { provide: AssessmentApi, useValue: api }],
     });
     router = TestBed.inject(Router);
     started = [];
@@ -447,7 +454,7 @@ describe('ResultsView on the worklist API', () => {
     expect(api.last().query.status).toEqual([]);
   });
 
-  it('re-reads the URL on navigation in the same component, and never writes the URL itself', async () => {
+  it('re-reads the URL on navigation in the same component', async () => {
     const harness = await open('/results?status=pending');
     const before = harness.routeDebugElement?.componentInstance;
     await router.navigateByUrl('/results?status=quality_assessed');
@@ -455,14 +462,54 @@ describe('ResultsView on the worklist API', () => {
     expect(harness.routeDebugElement?.componentInstance).toBe(before);
     expect(api.last().query.status).toEqual(['quality_assessed']);
 
-    // By hand: remove the chip (only signals), then the same URL again restores the filter.
+    // By hand: remove the chip (the URL follows), then the old URL again restores the filter.
     harness.routeNativeElement!.querySelector<HTMLButtonElement>('button[aria-label="Remove Status filter"]')!.click();
     await settle(harness);
     expect(api.last().query.status).toEqual([]);
-    await router.navigateByUrl('/results?status=quality_assessed', { onSameUrlNavigation: 'reload' });
+    await router.navigateByUrl('/results?status=quality_assessed');
     await settle(harness);
     expect(api.last().query.status).toEqual(['quality_assessed']);
+  });
 
-    expect(started).toEqual(['/results?status=pending', '/results?status=quality_assessed', '/results?status=quality_assessed']);
+  describe('keeps the filters when coming back from a result (Santi QA run 27-nov #2)', () => {
+    it('writes the menus to the URL, so Back to that URL restores them in the request and the chips', async () => {
+      const harness = await open('/results');
+      const comp = harness.routeDebugElement!.componentInstance as ResultsView & { setStatuses(v: string[]): void; setPrograms(v: string[]): void };
+      comp.setStatuses(['pending']);
+      comp.setPrograms(['7']);
+      await settle(harness);
+      const url = router.url;
+      expect(url).toContain('status=pending');
+      expect(url).toContain('program=7');
+
+      await router.navigateByUrl('/results/9890?timeline=29'); // open a result
+      await settle(harness);
+      api.calls.length = 0;
+      await router.navigateByUrl(url); // browser Back
+      const back = harness.fixture.debugElement.parent ? harness : harness;
+      await settle(back);
+      expect(api.last().query.status).toEqual(['pending']);
+      expect(api.last().query.programId).toEqual([7]);
+      expect(text(back)).toContain('Status');
+    });
+
+    it('restores the last filters when the list is opened bare again (the review "Back to results" link)', async () => {
+      const harness = await open('/results?timeline=29&status=pending');
+      await router.navigateByUrl('/results/9890?timeline=29');
+      await settle(harness);
+      api.calls.length = 0;
+      await router.navigateByUrl('/results');
+      await settle(harness);
+      expect(api.last().query.status).toEqual(['pending']);
+      expect(router.url).toContain('status=pending');
+    });
+
+    it('a link with its own filters wins over the remembered ones', async () => {
+      const harness = await open('/results?status=pending');
+      await router.navigateByUrl('/results/9890');
+      await router.navigateByUrl('/results?status=quality_assessed');
+      await settle(harness);
+      expect(api.last().query.status).toEqual(['quality_assessed']);
+    });
   });
 });
