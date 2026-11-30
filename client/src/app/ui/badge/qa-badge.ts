@@ -22,27 +22,27 @@ export type QaBadgeSize = 'md' | 'sm';
  * Answered → submitted (blue) · Quality assessed → approved (green). `neutral` = mockup "Automatic".
  */
 /**
- * One neutral badge for every status, the colour only in its dot (direction A, Juanpa 2026-11-25): a table full of
- * statuses stays calm and the dot still tells them apart. `neutral` has no dot (a plain tag such as "Official").
+ * Each status has its own tint, with its dot (qa-tag, styles.css; Yeck 2026-11-30, F-008). `neutral` has no dot (a plain
+ * tag such as "Official").
  */
-const DOT = 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2)';
+const DOT = 'qa-tag qa-dot';
 const TONES: Record<QaBadgeStatus, string> = {
-  pending: `${DOT} [--qa-dot:var(--text-muted)]`,
-  'in-review': `${DOT} [--qa-dot:var(--st-indigo-fg)]`,
-  awaiting: `${DOT} [--qa-dot:var(--warning)]`,
-  answered: `${DOT} [--qa-dot:var(--st-submitted-fg)]`,
-  assessed: `${DOT} [--qa-dot:var(--success)]`,
-  approved: `${DOT} [--qa-dot:var(--success)]`,
-  rejected: `${DOT} [--qa-dot:var(--danger)]`,
-  editing: `${DOT} [--qa-dot:var(--warning)]`,
-  submitted: `${DOT} [--qa-dot:var(--st-submitted-fg)]`,
-  indigo: `${DOT} [--qa-dot:var(--st-indigo-fg)]`,
-  qa: `${DOT} [--qa-dot:var(--st-qa-fg)]`,
-  neutral: 'bg-(--surface-5) text-(--text-3)',
+  pending: `${DOT} qa-tag--neutral`,
+  'in-review': `${DOT} qa-tag--indigo`,
+  awaiting: `${DOT} qa-tag--warn`,
+  answered: `${DOT} qa-tag--info`,
+  assessed: `${DOT} qa-tag--ok`,
+  approved: `${DOT} qa-tag--ok`,
+  rejected: `${DOT} qa-tag--danger`,
+  editing: `${DOT} qa-tag--warn`,
+  submitted: `${DOT} qa-tag--info`,
+  indigo: `${DOT} qa-tag--indigo`,
+  qa: `${DOT} qa-tag--cyan`,
+  neutral: 'qa-tag qa-tag--muted',
 };
 
 /**
- * Status badge (neutral, coloured dot). `size="md"` = table status (10px/3px padding), `size="sm"` = chips inside pickers ("Live").
+ * Status badge (tinted by status, with its dot). `size="md"` = table status (10px/3px padding), `size="sm"` = chips inside pickers ("Live").
  *
  * <qa-badge status="awaiting">Awaiting response</qa-badge>
  */

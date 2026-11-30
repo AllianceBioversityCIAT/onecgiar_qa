@@ -311,9 +311,9 @@ describe('UI kit', () => {
 
   it('badge and progress render', async () => {
     await setup();
-    // Neutral badge, the status colour in its dot (direction A, 2026-11-25).
+    // Tinted by status, with its dot (qa-tag, Yeck 2026-11-30, F-008): "awaiting" is amber.
     expect($('#badge')!.className).toContain('qa-dot');
-    expect($('#badge')!.className).toContain('[--qa-dot:var(--warning)]');
+    expect($('#badge')!.className).toContain('qa-tag--warn');
     const bar = $('#progress')!;
     expect(bar.getAttribute('role')).toBe('progressbar');
     expect(bar.getAttribute('aria-valuenow')).toBe('3');

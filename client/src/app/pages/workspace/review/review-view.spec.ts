@@ -274,6 +274,10 @@ describe('ReviewView on the assessment API', () => {
       const el = await open();
       expect(text(card(el, 'Title of Result'))).toContain('Core');
       expect(text(card(el, 'Description of Result'))).not.toContain('Core');
+      // F-008 (Yeck 2026-11-30): the Core tag is gold (its own tint) with a star, so it is told apart at a glance.
+      const core = card(el, 'Title of Result').querySelector('.qa-tag--core');
+      expect(core?.textContent?.trim()).toBe('Core');
+      expect(core?.querySelector('svg.qa-star[aria-hidden="true"]')).not.toBeNull();
     });
 
     it('no AI: no review-ai-note and no "flagged by AI" count', async () => {

@@ -4,12 +4,12 @@ import { MenuAction, TimelineNow, TimelineVM, timelineNow } from './cycle.logic'
 import { TimelineActions } from './timeline-actions';
 import { TimelineSteps } from './timeline-steps';
 
-/** State badge of the one-line summary: neutral with a coloured dot, like every status in the app (direction A). */
+/** State badge of the one-line summary: tinted by state, like every status in the app (qa-tag; Yeck 2026-11-30, F-008). */
 const NOW_TONE: Record<TimelineNow['tone'], string> = {
-  active: 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--success)]',
-  waiting: 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--warning)]',
-  future: 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--text-muted)]',
-  done: 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-3) [--qa-dot:var(--border-strong)]',
+  active: 'qa-tag qa-dot qa-tag--ok',
+  waiting: 'qa-tag qa-dot qa-tag--warn',
+  future: 'qa-tag qa-dot qa-tag--neutral',
+  done: 'qa-tag qa-dot qa-tag--muted',
 };
 
 /**
@@ -70,7 +70,7 @@ const NOW_TONE: Record<TimelineNow['tone'], string> = {
               }
               <span class="min-w-0 font-medium">{{ now.step }}</span>
               @if (t.needsPeople) {
-                &ngsp;<span class="qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--warning)] rounded-md px-2 py-[2px] text-(length:--fs-12) font-medium whitespace-nowrap">No one assigned</span>
+                &ngsp;<span class="qa-tag qa-dot qa-tag--warn px-2 py-[2px]">No one assigned</span>
               }
               @if (now.when) {
                 &ngsp;<span class="font-(family-name:--qa-mono) text-(length:--fs-12) whitespace-nowrap text-(--text-3) tabular-nums">{{ now.when }}</span>

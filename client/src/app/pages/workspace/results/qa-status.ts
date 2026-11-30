@@ -17,19 +17,19 @@ export const STATUS_LABELS: Readonly<Record<QaStatus, string>> = {
 };
 
 /**
- * Badge classes: one neutral badge for every status, the colour only in its dot (qa-dot, styles.css), so a table full
- * of statuses stays calm and the colour still tells them apart (direction A, Juanpa 2026-11-25).
+ * Badge classes: each status has its own tint (qa-tag, styles.css; Yeck 2026-11-30, F-008), with its dot. The templates
+ * add their own padding and size utilities on top.
  */
-const BADGE = 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2)';
+const BADGE = 'qa-tag qa-dot';
 export const STATUS_CLASSES: Readonly<Record<QaStatus, string>> = {
-  pending: `${BADGE} [--qa-dot:var(--text-muted)]`,
-  returned_to_program: `${BADGE} [--qa-dot:var(--warning)]`,
-  clarification_requested: `${BADGE} [--qa-dot:var(--st-indigo-fg)]`,
-  pending_tpb_review: `${BADGE} [--qa-dot:var(--st-qa-fg)]`,
-  pending_ppu: `${BADGE} [--qa-dot:var(--st-qa-fg)]`,
-  unresolved: `${BADGE} [--qa-dot:var(--danger)]`,
-  quality_assessed: `${BADGE} [--qa-dot:var(--success)]`,
-  auto_validated: `${BADGE} text-(--text-4) [--qa-dot:var(--border-strong)]`,
+  pending: `${BADGE} qa-tag--neutral`,
+  returned_to_program: `${BADGE} qa-tag--warn`,
+  clarification_requested: `${BADGE} qa-tag--indigo`,
+  pending_tpb_review: `${BADGE} qa-tag--cyan`,
+  pending_ppu: `${BADGE} qa-tag--cyan`,
+  unresolved: `${BADGE} qa-tag--danger`,
+  quality_assessed: `${BADGE} qa-tag--ok`,
+  auto_validated: `${BADGE} qa-tag--muted`,
 };
 
 /** Label and pill class of a status; an unknown value (a newer server) shows as sent, in the neutral pill. */
