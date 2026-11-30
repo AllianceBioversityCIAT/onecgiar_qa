@@ -182,14 +182,73 @@ describe('LoadDrawer', () => {
     expect(loadButton().disabled).toBe(true);
   });
 
-  it('emits one start per click and none while busy', async () => {
+  const buttonByText = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label);
+  const dialog = () => document.querySelector('[role="alertdialog"]');
+
+  it('Load results asks first, naming the batch, and writes nothing until confirmed', async () => {
+    const fixture = await render();
+    expect(dialog()).toBeNull();
+    loadButton().click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.started).toEqual([]);
+    const d = dialog()!.textContent!.replace(/\s+/g, ' ');
+    expect(d).toContain('September');
+    expect(d).toContain('Complementary batch');
+    expect(d).toContain('QA round 1, step 1');
+    expect(d).toContain('33 results');
+    expect(d).toContain('3 knowledge products');
+    expect(d).toContain('This cannot be undone');
+    expect(d).toContain('cannot be moved to another batch');
+  });
+
+  it('confirming emits exactly one start, even on a double click', async () => {
     const fixture = await render();
     loadButton().click();
+    fixture.detectChanges();
+    const confirm = buttonByText('Yes, load results')!;
+    confirm.click();
+    confirm.click();
     expect(fixture.componentInstance.started).toEqual(['t28']);
-    fixture.componentInstance.busy.set(true);
+  });
+
+  it('cancelling the confirmation goes back without a start', async () => {
+    const fixture = await render();
+    loadButton().click();
+    fixture.detectChanges();
+    buttonByText('Go back')!.click();
+    fixture.detectChanges();
+    expect(dialog()).toBeNull();
+    expect(fixture.componentInstance.started).toEqual([]);
+  });
+
+  it('a main batch is named as such', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.targets = [{ ...T28, kind: 'Official timeline' }];
+    fixture.detectChanges();
+    await fixture.whenStable();
     fixture.detectChanges();
     loadButton().click();
-    expect(fixture.componentInstance.started).toEqual(['t28']);
+    fixture.detectChanges();
+    expect(dialog()!.textContent).toContain('Main batch');
+  });
+
+  it('changing the timeline while asked drops the confirmation', async () => {
+    const fixture = await render();
+    loadButton().click();
+    fixture.detectChanges();
+    fixture.debugElement.query(By.directive(LoadDrawer)).componentInstance['selectedId'].set('t27');
+    fixture.detectChanges();
+    expect(dialog()).toBeNull();
+  });
+
+  it('busy: the confirm button is disabled and no second start goes out', async () => {
+    const fixture = await render();
+    loadButton().click();
+    fixture.detectChanges();
+    fixture.componentInstance.busy.set(true);
+    fixture.detectChanges();
+    buttonByText('Yes, load results')!.click();
+    expect(fixture.componentInstance.started).toEqual([]);
   });
 
   it('a page left open follows the clock: the step a sync enters moves when the next step opens', async () => {
