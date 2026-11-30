@@ -167,4 +167,21 @@ describe('TimelineDrawer — next step opening (23-nov demo)', () => {
     await type(fixture, 'Step 1 closes', '02 Dec 2026');
     expect(field('Step 2 opens').value).toBe('10 Dec 2026');
   });
+
+  it('step 2 opening picker opens on step 1 closing month when step 2 has no date (F-024)', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+    const set = (label: string, v: string) => {
+      const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+      input.value = v;
+      input.dispatchEvent(new Event('input'));
+    };
+    set('Step 1 closes', '20 Feb 2027');
+    set('Step 2 opens', '');
+    await settle(fixture);
+    document.querySelector<HTMLButtonElement>('button[aria-label="Pick step 2 opening date"]')!.click();
+    await settle(fixture);
+    expect(document.querySelector('[brnCalendarHeader]')?.textContent?.trim()).toBe('February 2027');
+  });
 });

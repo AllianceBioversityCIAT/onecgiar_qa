@@ -125,7 +125,7 @@ interface StepDraft {
                   [attr.data-error]="bad().opens"
                   class="h-9 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-10 pl-3 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
                 />
-                <qa-date-picker [value]="stepForm.opens().value()" (valueChange)="stepForm.opens().value.set($event)" label="Pick the opening date" class="absolute top-1/2 right-1 -translate-y-1/2" />
+                <qa-date-picker [value]="stepForm.opens().value()" [openAt]="previousDay()" (valueChange)="stepForm.opens().value.set($event)" label="Pick the opening date" class="absolute top-1/2 right-1 -translate-y-1/2" />
               </span>
               <input
                 hlmInput
@@ -149,7 +149,7 @@ interface StepDraft {
               <span class="flex min-w-0 gap-1.5">
                 <span class="relative flex min-w-0 flex-1">
                   <input hlmInput type="text" [formField]="stepForm.closes" aria-labelledby="cycle-step-closes" placeholder="Select date" [attr.aria-invalid]="bad().closes ? true : null" [attr.aria-describedby]="opensError() ? 'cycle-step-opens-err' : null" [attr.data-error]="bad().closes" class="h-9 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-10 pl-3 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)" />
-                  <qa-date-picker [value]="stepForm.closes().value()" (valueChange)="stepForm.closes().value.set($event)" label="Pick the closing date" class="absolute top-1/2 right-1 -translate-y-1/2" />
+                  <qa-date-picker [value]="stepForm.closes().value()" [openAt]="d.opens" (valueChange)="stepForm.closes().value.set($event)" label="Pick the closing date" class="absolute top-1/2 right-1 -translate-y-1/2" />
                 </span>
                 <input
                   hlmInput
@@ -223,7 +223,7 @@ interface StepDraft {
                   <span class="min-w-0 flex-1 truncate text-(length:--fs-14) text-(--text)">{{ programName(a.code) }}</span>
                   <span class="relative flex flex-none max-sm:order-last max-sm:basis-full">
                     <input hlmInput type="text" aria-label="Access dates" [value]="a.range" (input)="patchAccess($index, { range: value($event) })" placeholder="20 Jul – 24 Jul 2026" class="h-8 w-[220px] min-w-0 flex-none max-sm:w-full rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-12) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 md:text-(length:--fs-12) dark:bg-(--field-bg)" />
-                    <qa-date-picker mode="range" [value]="a.range" (valueChange)="patchAccess($index, { range: $event })" label="Pick the access dates" class="absolute top-1/2 right-0.5 -translate-y-1/2" />
+                    <qa-date-picker mode="range" [value]="a.range" [openAt]="d.opens" (valueChange)="patchAccess($index, { range: $event })" label="Pick the access dates" class="absolute top-1/2 right-0.5 -translate-y-1/2" />
                   </span>
                 } @else {
                   <span class="flex-none font-(family-name:--qa-mono) text-(length:--fs-13) font-semibold text-(--text-2)">{{ a.code }}</span>
@@ -359,6 +359,13 @@ export class StepDrawer {
   protected readonly first = computed(() => {
     const r = this.request();
     return r.index === 0 || (r.index == null && !r.timeline.steps.length);
+  });
+
+  /** Day of the step before this one (its closing, or its opening if it has none): where the opening calendar starts. */
+  protected readonly previousDay = computed(() => {
+    const r = this.request();
+    const prev = r.timeline.steps[(r.index ?? r.timeline.steps.length) - 1];
+    return prev ? prev.end.trim() || prev.start : '';
   });
 
   protected readonly draft = linkedSignal<StepDraft>(() => this.initialDraft());

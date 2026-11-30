@@ -135,6 +135,8 @@ export class QaDatePicker {
   /** Accessible name of the button and the calendar, e.g. "Pick the opening date". */
   readonly label = input('Pick a date');
   readonly disabled = input(false);
+  /** Date ("14 Feb 2027") the calendar opens on while the field is empty, e.g. the previous step's closing day. */
+  readonly openAt = input('');
   readonly valueChange = output<string>();
 
   protected readonly selected = computed(() => parseDay(this.value()));
@@ -142,8 +144,10 @@ export class QaDatePicker {
   protected readonly rangeStart = linkedSignal<Date | undefined>(() => this.range()?.[0]);
   protected readonly rangeEnd = linkedSignal<Date | undefined>(() => this.range()?.[1]);
 
-  /** Month the calendar opens on: the current value, or today in Rome (step dates are Rome days). */
-  protected readonly focusStart = computed(() => (this.mode() === 'range' ? this.range()?.[0] : this.selected()) ?? todayInRomeDate());
+  /** Month the calendar opens on: the current value, else `openAt`, else today in Rome (step dates are Rome days). */
+  protected readonly focusStart = computed(
+    () => (this.mode() === 'range' ? this.range()?.[0] : this.selected()) ?? parseDay(this.openAt()) ?? todayInRomeDate(),
+  );
 
   protected pickDay(d: Date | undefined, pop: BrnPopover): void {
     if (!d) return;
