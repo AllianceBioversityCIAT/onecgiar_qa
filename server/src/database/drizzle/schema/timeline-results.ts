@@ -1,6 +1,7 @@
 // @akili-spec ingestion/step-1-loads
 // @akili-spec ingestion/timeline-sync
 // @akili-spec assessment/step-1-assessment
+// @akili-spec escalation/round-2-live-result-list
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -40,6 +41,16 @@ export const timelineResultStatuses = [
   'not_in_qa',
 ] as const;
 export type TimelineResultStatus = (typeof timelineResultStatuses)[number];
+
+// The Reporting Tool's answer for a returned, not-resubmitted round-1
+// membership (round-2-live-result-list DD-2). NULL = served as submitted, or
+// never checked.
+export const timelineResultReportingStates = [
+  'removed',
+  'not_submitted',
+] as const;
+export type TimelineResultReportingState =
+  (typeof timelineResultReportingStates)[number];
 
 export const timelineResultKpGroups = [
   'not_in_qa',
@@ -129,6 +140,10 @@ export const timelineResults = mysqlTable(
     // Added by migration 0009 (step-1-assessment FR-24); NULL for a load from
     // before it until the backfill fills it.
     title: resultTitle('title'),
+    // Added by migration 0016 (escalation/round-2-live-result-list DD-2): the
+    // last answer of the Reporting-state check and when it was last obtained.
+    reportingState: mysqlEnum('reporting_state', timelineResultReportingStates),
+    reportingCheckedAt: datetime('reporting_checked_at'),
   },
   (t) => [
     uniqueIndex('uq_timeline_results_active_key').on(t.activeKey),

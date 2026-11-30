@@ -390,6 +390,8 @@ export class DrizzleWorklistStore implements WorklistStore {
     return statusSqlCase({
       membershipStatus: t.status,
       endReason: t.endReason,
+      // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
+      reportingState: t.reportingState,
       assessmentStatus: a.status,
       currentStep: currentStepAudienceSql(a.stepPosition),
       ppuStepClosed: sql.raw(scope.ppuStepClosed === true ? '1' : '0'),

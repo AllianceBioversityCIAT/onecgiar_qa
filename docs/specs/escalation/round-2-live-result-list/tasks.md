@@ -11,6 +11,8 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 
 **Red runs.** Every falsifier below is written as a prediction: the tests do not exist at specify time and were not run in this session. Each task's first step runs the falsifier against the code before its change and quotes the observed red in `execution.md` (deviation from the "observed before the tasks gate" rule, recorded here).
 
+**Amendment, execute time (Santi, 2026-11-30): no test DB.** The project has no MySQL test database: server specs pin generated SQL with `drizzle.mock()` + `toSQL()`, e2e uses a dummy `DATABASE_URL`, and the shared `qadb` is never reset. Every "on the test DB" check below is replaced by (a) the project's `toSQL()` pattern — the spec asserts what the statement says, with literal expected values — and (b) a run against real MySQL at the **HITL on qatest** (T6 Done), where a dev applies migration `0016` (up, then down and up again) before Santi's check. The SQL-on-MySQL part of a Disqualifier moves to that HITL; the rest of each Disqualifier stands.
+
 | Task | What | Requirements | Review |
 |---|---|---|---|
 | T1 | Migration + schema + status rules + contract | LRL-R-6, NFR-2, NFR-4 | full: contract and migration |
@@ -24,7 +26,7 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 
 ## T1 — Migration, schema, status rules, contract
 
-- Status: pending · Size: S (~120 LOC) · Depends on: none
+- Status: [x] done · Size: S (~120 LOC) · Depends on: none
 - Requirements: LRL-R-6 (statuses, labels, before the returned rows, read only), LRL-NFR-2, LRL-NFR-4
 - Design: § 5, § 7.4, § 9, DD-2
 - Scope:
@@ -35,9 +37,9 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 - Tests: `qa-status.spec.ts` — both statuses in TS and SQL (parity), a `returned` membership with a clarification thread and state `removed` reads `removed`; state NULL keeps today's statuses.
 - Falsifier: put the two new rules **after** `clarification_requested` → the case "clarification thread + removed" reads `clarification_requested` (red). Remove a rule from the SQL generator only → parity case red.
 - Red run: predicted — observed in T1 (quote in `execution.md`).
-- Disqualifier: a parity test that builds both sides from the same in-memory function without executing the SQL `CASE` against MySQL proves nothing about the SQL; the SQL side must run on the test DB.
+- Disqualifier: a parity test that builds both sides from the same in-memory function without executing the SQL `CASE` against MySQL proves nothing about the SQL. Amended (no test DB): the SQL side is pinned through `statusSqlCase(...)` rendered with `toSQL()` (the two new `WHEN` branches present, bound to `reporting_state`, ordered before `clarification_requested`), with literal expected values; execution on MySQL happens at the qatest HITL.
 - Consumers: `worklist.store.ts`, `worklist.service.ts`, `assessment.service.ts`, `models/*.model.ts`, `dto/worklist.query.ts`, `sp-view/*` (server); client list in design § 11 (handled in T6).
-- Done: migration up/down on the test DB; `pnpm build` green; parity tests green; falsifier observed red then green.
+- Done: migration up and rollback written in the `0015` pattern (journal entry, `.down.sql`), applied up/down/up on qatest by a dev at the HITL; `pnpm build` green; parity tests green; falsifier observed red then green.
 - Skills: `nestjs-expert`.
 
 ## T2 — Worklist: one row per code, chain counts, counters
@@ -46,7 +48,7 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 - Requirements: LRL-R-1 (both scenarios; "must NOT show a second row"; "must keep round-1 stored"), LRL-R-2 (count, "must NOT count withdrawn or deleted"), LRL-R-7, LRL-NFR-1; D-7
 - Design: § 7.1, § 7.2, DD-1
 - Scope: `worklist.store.ts` — `NOT EXISTS` later membership of the same `(timeline_id, result_code)` admitted by `scopeCondition`, in `scopeWhere` (page and counters); comment/answered counts over the row's membership and its `previous_membership_id`, every step; `statusCase` passes `reporting_state`; `worklist.service.ts` folds the two statuses into `finished`; `dto/worklist.query.ts` accepts them. Backend route: `nestjs-expert`.
-- Tests (store specs on the test DB): fixture timeline with 10179-like (round 1 ended `returned` with 6 comments, 1 withdrawn + 1 deleted extra; round 2 with 2 Lead comments), a returned-only result, and an assessor scope:
+- Tests (store specs, `toSQL()` pattern — amended, no test DB: each scenario below is pinned as what the statement says — the `NOT EXISTS` with `scopeCondition` in page and counters, counts over the membership and its `previous_membership_id`, withdrawn/deleted excluded; the row-level outcomes are checked on real data at the qatest HITL, timeline 50, 10179): fixture timeline with 10179-like (round 1 ended `returned` with 6 comments, 1 withdrawn + 1 deleted extra; round 2 with 2 Lead comments), a returned-only result, and an assessor scope:
   - admin: one row for the code, round 2, comments 8; counters equal rows;
   - assessor (round-1 row only): sees the round-1 row (D-7);
   - Lead (round 2): one row, count 8;
@@ -115,7 +117,7 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 - Red run: predicted — observed in T6.
 - Disqualifier: unit tests cannot judge the chip's look or the switch placement; that is the HITL visual check below.
 - Consumers: every client file listed in design § 11.
-- Done: `npx ng build` green; tests green; **HITL on qatest** (Santi): timeline 50 — 10179 and 10186 one row each, 10193 "Removed", 10182 "Removed from QA process (Not submitted)", SP09 without 10186, admin round switch on 10179.
+- Done: `npx ng build` green; tests green; **HITL on qatest** (Santi; a dev first applies migration `0016` up, down, up — the MySQL run of T1/T2's SQL per the no-test-DB amendment): timeline 50 — 10179's comment count includes its round-1 comments (chain), header counters equal rows, 10179 and 10186 one row each, 10193 "Removed", 10182 "Removed from QA process (Not submitted)", SP09 without 10186, admin round switch on 10179.
 - Skills: `angular-developer`, `tailwind-design-system`, `spartan`.
 
 ---

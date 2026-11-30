@@ -81,6 +81,7 @@ const expectedCase = new MySqlDialect().sqlToQuery(
   statusSqlCase({
     membershipStatus: timelineResults.status,
     endReason: timelineResults.endReason,
+    reportingState: timelineResults.reportingState,
     assessmentStatus: resultAssessments.status,
     hasClarificationThread: sql.raw('THREAD'),
     // P2-3916 (DD-T3): the audience of the joined assessment's step.
