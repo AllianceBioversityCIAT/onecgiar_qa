@@ -23,11 +23,14 @@ export interface PublishReview {
   readonly notice: string;
 }
 
-interface PendingEdit {
+/** The configuration one field of one result type gets. */
+export interface FieldEdit {
   readonly typeKey: string;
   readonly fieldKey: string;
   readonly config: FieldConfig;
 }
+
+type PendingEdit = FieldEdit;
 
 /**
  * State and actions of the Fields view (provided by the view). The draft lives on the server: every
@@ -130,11 +133,22 @@ export class FieldsStore {
 
   /** Shows the click at once and queues it for the server. */
   edit(typeKey: string, fieldKey: string, config: FieldConfig): void {
-    if (!this.canWrite() || !this.view()) return;
-    const item: PendingEdit = { typeKey, fieldKey, config };
-    const key = editKey(typeKey, fieldKey);
-    this.overrides.update((all) => new Map(all).set(key, item));
-    this.pending.set(key, item);
+    this.editMany([{ typeKey, fieldKey, config }]);
+  }
+
+  /**
+   * Several fields changed by one click (a common field: the same field in every result type that
+   * has it). They are shown at once and travel together in one `PATCH`.
+   */
+  editMany(edits: readonly FieldEdit[]): void {
+    if (!this.canWrite() || !this.view() || edits.length === 0) return;
+    const items = edits.map((e): [string, PendingEdit] => [editKey(e.typeKey, e.fieldKey), { ...e }]);
+    this.overrides.update((all) => {
+      const next = new Map(all);
+      for (const [key, item] of items) next.set(key, item);
+      return next;
+    });
+    for (const [key, item] of items) this.pending.set(key, item);
     void this.flush();
   }
 

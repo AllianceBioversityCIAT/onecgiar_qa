@@ -107,7 +107,11 @@
       @if (readOnly()) {
         <p class="m-0 text-(length:--fs-13) text-(--text-3)">This cycle is closed: its fields can be read but not changed.</p>
       }
-      @if (!hasAssessed()) {
+      @if (isCommon()) {
+        <p class="m-0 max-w-[72ch] text-(length:--fs-14) text-pretty text-(--text-3)">
+          Set these fields once: a change here applies to every result type that has the field. To make an exception, choose that result type and change the field there.
+        </p>
+      } @else if (!hasAssessed()) {
         <p class="m-0 text-(length:--fs-14) text-(--text-3)">No fields are assessed for this result type yet. Choose how each field is used in QA below.</p>
       }
       <!-- Field matrix. No own overflow: the sticky header rows stick to the view's scroll container. -->

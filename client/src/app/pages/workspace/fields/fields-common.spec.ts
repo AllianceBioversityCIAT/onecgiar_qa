@@ -1,0 +1,211 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { APP_CONFIG } from '../../../core/config/app-config';
+import { Toasts } from '../../../core/http/toasts';
+import { QaSegmented, QaSelect } from '../../../ui';
+import { FieldsStore } from './fields-store';
+import { FieldsView } from './fields-view';
+
+const API = 'https://api.test/api/v1';
+const FC = `${API}/cycles/34/field-config`;
+const meta = { requestId: 'r', timestamp: 't' };
+const ok = (data: unknown) => ({ success: true, data, meta });
+
+interface Options {
+  visibility: string;
+  isCore: boolean;
+  isAiInput: boolean;
+}
+const hidden: Options = { visibility: 'hidden', isCore: false, isAiInput: false };
+const viewOnly: Options = { visibility: 'view_only', isCore: false, isAiInput: false };
+const assessed: Options = { visibility: 'assessed', isCore: false, isAiInput: false };
+const assessedCore: Options = { visibility: 'assessed', isCore: true, isAiInput: false };
+const field = (key: string, draft: Options, published: Options = draft) => ({ key, label: key, requirement: 'optional', isNew: false, unclassified: false, draft, published });
+
+/**
+ * Three result types. `title` is in all of them, `year` in two (still most of them), `stage` only in
+ * Policy change (not common). `title` per type comes from the test; `yearPublished` differs from the draft after an edit.
+ */
+const view = (title: readonly [Options, Options, Options], year: Options = hidden, yearPublished: Options = year) => ({
+  cycleId: 34,
+  year: 2026,
+  catalogVersion: '2026.30',
+  revision: 2,
+  latestVersion: { number: 1, publishedAt: '2026-10-26T21:20:51Z' },
+  resultTypes: [
+    {
+      key: 'policy_change',
+      label: 'Policy change',
+      level: 'outcome',
+      sections: [
+        { key: 'general', label: 'General information', fields: [field('title', title[0]), field('year', year, yearPublished)] },
+        { key: 'policy', label: 'Policy change', fields: [field('stage', hidden)] },
+      ],
+    },
+    { key: 'innovation_use', label: 'Innovation use', level: 'outcome', sections: [{ key: 'general', label: 'General information', fields: [field('title', title[1]), field('year', year, yearPublished)] }] },
+    { key: 'capacity_sharing', label: 'Capacity sharing', level: 'output', sections: [{ key: 'general', label: 'General information', fields: [field('title', title[2])] }] },
+  ],
+  notInCatalog: [],
+});
+
+const COMMON = ':common';
+
+/** F-004: the fields the result types share are configured once (Ángel 30-nov-2026, meeting 11-nov). */
+describe('FieldsView — Common fields (F-004)', () => {
+  let http: HttpTestingController;
+  let fixture: ComponentFixture<FieldsView>;
+  let host: HTMLElement;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Toasts, useValue: { error: vi.fn(), success: vi.fn(), info: vi.fn() } },
+        { provide: APP_CONFIG, useValue: { name: 'test', apiBaseUrl: API, ssoCallbackPath: '/auth/callback' } },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+  });
+  afterEach(() => http.verify());
+
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    await fixture.whenStable();
+  };
+
+  async function render(data: ReturnType<typeof view>): Promise<void> {
+    fixture = TestBed.createComponent(FieldsView);
+    fixture.autoDetectChanges();
+    http.expectOne(`${API}/cycles`).flush(ok([{ id: 34, year: 2026, name: '2026 cycle', status: 'active' }]));
+    await settle();
+    http.expectOne(FC).flush(ok(data));
+    await settle();
+    host = fixture.nativeElement as HTMLElement;
+  }
+
+  const picker = () => fixture.debugElement.query(By.directive(QaSelect)).componentInstance as QaSelect;
+  async function pick(value: string): Promise<void> {
+    picker().value.set(value);
+    await settle();
+  }
+  const segmentedOf = (name: string) =>
+    fixture.debugElement.queryAll(By.directive(QaSegmented)).find((d) => (d.componentInstance as QaSegmented).ariaLabel()?.startsWith(`In QA: ${name}`))
+      ?.componentInstance as QaSegmented | undefined;
+  const switchOf = (label: string) => host.querySelector<HTMLElement>(`[role="switch"][aria-label="${label}"]`);
+  const item = (resultTypeKey: string, fieldKey: string, o: Options) => ({ resultTypeKey, fieldKey, ...o });
+
+  it('offers Common fields first in the picker and lists each shared field once, with the result types it reaches', async () => {
+    await render(view([assessed, assessed, assessed]));
+    const options = picker().options();
+    expect(options[0]).toEqual(expect.objectContaining({ value: COMMON, label: 'Common fields', description: '2 fields shared by the result types' }));
+    expect(options.slice(1).map((o) => o.value)).toEqual(['policy_change', 'innovation_use', 'capacity_sharing']);
+
+    await pick(COMMON);
+    expect(fixture.debugElement.queryAll(By.directive(QaSegmented)).length).toBe(2);
+    expect(segmentedOf('title')!.value()).toBe('assessed');
+    expect(segmentedOf('year')!.value()).toBe('hidden');
+    expect(segmentedOf('stage')).toBeUndefined();
+    expect(host.textContent).toContain('All 3 result types');
+    expect(host.textContent).toContain('2 of 3 result types');
+    expect(host.textContent).not.toContain('Varies by type · ');
+    expect(host.textContent).toContain('a change here applies to every result type that has the field');
+  });
+
+  it('one click on a common field saves it in every result type that has it: one PATCH, one item per type', async () => {
+    await render(view([assessed, assessed, assessed]));
+    await pick(COMMON);
+    segmentedOf('year')!.value.set('view_only');
+    const reqs = http.match(`${FC}/draft`);
+    expect(reqs.length).toBe(1);
+    expect(reqs[0].request.method).toBe('PATCH');
+    // Capacity sharing has no `year`: it gets nothing.
+    expect(reqs[0].request.body).toEqual({ items: [item('policy_change', 'year', viewOnly), item('innovation_use', 'year', viewOnly)] });
+    reqs[0].flush(ok(view([assessed, assessed, assessed], viewOnly, hidden)));
+    await settle();
+    expect(segmentedOf('year')!.value()).toBe('view_only');
+    expect(host.textContent).toContain('2 unpublished changes in 2 result types');
+  });
+
+  it('a field the result types disagree on shows no state and no Core / AI switch, and says it varies', async () => {
+    await render(view([assessedCore, hidden, viewOnly]));
+    await pick(COMMON);
+    const title = segmentedOf('title')!;
+    expect(title.value()).toBeNull();
+    expect(title.ariaLabel()).toBe('In QA: title (varies by type)');
+    expect(switchOf('Core: title')).toBeNull();
+    expect(switchOf('AI helper: title')).toBeNull();
+    expect(host.textContent).toContain('Varies by type');
+    // The chip counts it apart: it is neither hidden, view only nor assessed for everyone.
+    const chips = [...host.querySelectorAll('[aria-label="Show fields"] button')].map((b) => b.textContent!.replace(/\s+/g, ' ').trim());
+    expect(chips).toEqual(['All fields2', 'Hidden1', 'View only0', 'Assessed0', 'Varies by type1', 'Core only0']);
+  });
+
+  it('choosing a state on a mixed field unifies the state and keeps each type its own Core', async () => {
+    await render(view([assessedCore, hidden, viewOnly]));
+    await pick(COMMON);
+    segmentedOf('title')!.value.set('assessed');
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body.items).toEqual([
+      item('policy_change', 'title', assessedCore),
+      item('innovation_use', 'title', assessed),
+      item('capacity_sharing', 'title', assessed),
+    ]);
+    req.flush(ok(view([assessedCore, assessed, assessed])));
+    await settle();
+    // Same state now, Core still differs: the switch is there and the row still says it varies.
+    expect(segmentedOf('title')!.value()).toBe('assessed');
+    expect(switchOf('Core: title')!.getAttribute('aria-checked')).toBe('false');
+    expect(host.textContent).toContain('Varies by type');
+  });
+
+  it('Core and AI only travel with Assessed: a state below it drops them in every type, and Core turns on for all at once', async () => {
+    await render(view([assessedCore, assessed, assessed]));
+    await pick(COMMON);
+    switchOf('Core: title')!.click();
+    const core = http.expectOne(`${FC}/draft`);
+    expect(core.request.body.items).toEqual(['policy_change', 'innovation_use', 'capacity_sharing'].map((t) => item(t, 'title', assessedCore)));
+    core.flush(ok(view([assessedCore, assessedCore, assessedCore])));
+    await settle();
+    expect(switchOf('Core: title')!.getAttribute('aria-checked')).toBe('true');
+    expect(host.textContent).not.toContain('Varies by type · ');
+
+    segmentedOf('title')!.value.set('view_only');
+    const down = http.expectOne(`${FC}/draft`);
+    expect(down.request.body.items).toEqual(['policy_change', 'innovation_use', 'capacity_sharing'].map((t) => item(t, 'title', viewOnly)));
+    down.flush(ok(view([viewOnly, viewOnly, viewOnly])));
+    await settle();
+    expect(switchOf('Core: title')).toBeNull();
+  });
+
+  it('a closed cycle is read only in Common fields too: the controls are off and nothing is sent', async () => {
+    await render(view([assessed, assessed, assessed]));
+    await pick(COMMON);
+    const store = fixture.debugElement.injector.get(FieldsStore);
+    store.cycle.set({ ...store.cycle()!, status: 'closed' });
+    await settle();
+    expect(segmentedOf('title')!.disabled()).toBe(true);
+    expect(switchOf('Core: title')!.hasAttribute('disabled') || switchOf('Core: title')!.getAttribute('aria-disabled') === 'true').toBe(true);
+    segmentedOf('title')!.value.set('hidden');
+    await settle();
+    http.expectNone(`${FC}/draft`);
+  });
+
+  it('one result type still works as before: its own fields, and a click only changes that type', async () => {
+    await render(view([assessed, assessed, assessed]));
+    // Lands on the first result type, as always.
+    expect(picker().value()).toBe('policy_change');
+    expect(segmentedOf('stage')).toBeDefined();
+    expect(host.textContent).not.toContain('result types');
+    switchOf('Core: title')!.click();
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: [item('policy_change', 'title', assessedCore)] });
+    req.flush(ok(view([assessedCore, assessed, assessed])));
+    await settle();
+    // The exception shows in Common fields as a field that varies.
+    await pick(COMMON);
+    expect(host.textContent).toContain('Varies by type');
+  });
+});

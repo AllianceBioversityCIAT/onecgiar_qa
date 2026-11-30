@@ -125,6 +125,43 @@ describe('FieldsStore', () => {
     expect(store.view()?.revision).toBe(4);
   });
 
+  it('one click on several fields (a common field, F-004) is shown at once and travels in ONE PATCH; a refusal reverts them all', async () => {
+    await ready();
+    const hiddenCfg = { state: 'hidden' as const, core: false, ai: false };
+    store.editMany([
+      { typeKey: 'policy_change', fieldKey: 'title', config: { state: 'assessed', core: true, ai: false } },
+      { typeKey: 'innovation_use', fieldKey: 'title', config: { state: 'view_only', core: true, ai: true } },
+      { typeKey: 'capacity_sharing', fieldKey: 'title', config: { state: 'assessed', core: false, ai: true } },
+    ]);
+    for (const t of ['policy_change', 'innovation_use', 'capacity_sharing']) expect(store.hasOverride(t, 'title')).toBe(true);
+    const reqs = http.match(`${FC}/draft`);
+    expect(reqs.length).toBe(1);
+    expect(reqs[0].request.body.items).toEqual([
+      { resultTypeKey: 'policy_change', fieldKey: 'title', visibility: 'assessed', isCore: true, isAiInput: false },
+      // Flags travel only with assessed (S-14), per item.
+      { resultTypeKey: 'innovation_use', fieldKey: 'title', visibility: 'view_only', isCore: false, isAiInput: false },
+      { resultTypeKey: 'capacity_sharing', fieldKey: 'title', visibility: 'assessed', isCore: false, isAiInput: true },
+    ]);
+    reqs[0].flush(fail(409, 'SOMETHING'), { status: 409, statusText: 'Conflict' });
+    await tick();
+    http.expectOne(FC).flush(ok(view(2)));
+    await store.settle();
+    for (const t of ['policy_change', 'innovation_use', 'capacity_sharing']) {
+      expect(store.hasOverride(t, 'title')).toBe(false);
+      expect(store.configOf(t, 'title', hiddenCfg)).toEqual(hiddenCfg);
+    }
+    expect(toasts.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('a closed cycle takes no edit, one field or many', async () => {
+    await ready();
+    store.cycle.set({ ...store.cycle()!, status: 'closed' });
+    store.editMany([{ typeKey: 'policy_change', fieldKey: 'title', config: { state: 'assessed', core: false, ai: false } }]);
+    store.edit('policy_change', 'year', { state: 'assessed', core: false, ai: false });
+    http.expectNone(`${FC}/draft`);
+    expect(store.hasOverride('policy_change', 'title')).toBe(false);
+  });
+
   it('a refused edit drops the click, reloads the draft and says why', async () => {
     await ready();
     store.edit('policy_change', 'title', { state: 'assessed', core: true, ai: false });
