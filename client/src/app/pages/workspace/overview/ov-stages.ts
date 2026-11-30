@@ -25,10 +25,10 @@ export interface TimelineStagesVm {
 }
 
 const STAGE_CHIP: Record<StageStatus, string> = {
-  Completed: 'bg-(--surface-3) text-(--text-muted)',
-  'In progress': 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--success)]',
-  Behind: 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--warning)]',
-  'Not started': 'bg-(--surface-3) text-(--text-muted) opacity-70',
+  Completed: 'qa-tag qa-dot qa-tag--muted',
+  'In progress': 'qa-tag qa-dot qa-tag--ok',
+  Behind: 'qa-tag qa-dot qa-tag--warn',
+  'Not started': 'qa-tag qa-tag--neutral',
 };
 
 /** "View stages" pop-up of a timeline lane: one row per stage of that timeline. */

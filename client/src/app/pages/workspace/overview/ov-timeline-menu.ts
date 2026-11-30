@@ -19,9 +19,9 @@ interface TimelineRowVm {
 }
 
 const STATUS_CHIP: Record<TimelineStatus, string> = {
-  Live: 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--success)]',
-  Scheduled: 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--st-submitted-fg)]',
-  Closed: 'bg-(--surface-3) text-(--text-muted)',
+  Live: 'qa-tag qa-dot qa-tag--ok',
+  Scheduled: 'qa-tag qa-dot qa-tag--info',
+  Closed: 'qa-tag qa-dot qa-tag--muted',
 };
 
 /** Page-level timeline picker: trigger + popover with search, official / sub-timeline groups. */

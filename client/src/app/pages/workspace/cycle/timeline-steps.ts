@@ -123,7 +123,7 @@ import { TimelineVM } from './cycle.logic';
                 }
                 @case ('active') {
                   @if (!s.hasProgress) {
-                    <span class="qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--success)] rounded-md px-2 py-[2px] text-(length:--fs-12) font-medium">In progress</span>
+                    <span class="qa-tag qa-dot qa-tag--ok px-2 py-[2px]">In progress</span>
                   } @else {
                   <qa-progress [value]="s.pct" [max]="100" [attr.aria-label]="'Step ' + s.n + ' reviewed'" />
                   <span class="text-(length:--fs-12) text-(--text-3)"><span class="font-(family-name:--qa-mono) font-semibold text-(--text) tabular-nums">{{ s.reviewed }}</span> of <span class="font-(family-name:--qa-mono) font-semibold text-(--text) tabular-nums">{{ s.of }}</span> reviewed</span>
@@ -144,7 +144,7 @@ import { TimelineVM } from './cycle.logic';
                 }
                 @default {
                   @if (s.waiting) {
-                    <span class="qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--warning)] rounded-md px-2 py-[2px] text-(length:--fs-12) font-medium">Waiting for results</span>
+                    <span class="qa-tag qa-dot qa-tag--warn px-2 py-[2px]">Waiting for results</span>
                   } @else if (s.days === 0) {
                     <span class="text-(length:--fs-12) text-(--text-muted)">Opens today at <span class="font-(family-name:--qa-mono) tabular-nums">{{ s.opensTime }}</span></span>
                   } @else {
