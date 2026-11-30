@@ -14,13 +14,13 @@
       }
     </span>
     @if (f.isCore) {
-      <span class="rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-3)">Core</span>
+      <span class="qa-tag qa-tag--core gap-1 px-1.5 py-px"><svg class="qa-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.7-5.1 4.6 1.4 6.7L12 17.3l-6 3.4 1.4-6.7-5.1-4.6 6.8-.7z" /></svg>Core</span>
     }
     @if (f.isHidden) {
-      <span class="rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-3)">Context</span>
+      <span class="qa-tag qa-tag--view px-1.5 py-px">Context</span>
     }
     @if (f.isView) {
-      <span title="This field is shown for context and is not assessed." class="rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-3)">View only</span>
+      <span title="This field is shown for context and is not assessed." class="qa-tag qa-tag--view px-1.5 py-px">View only</span>
     }
     <qa-review-state-chips [states]="f.states" [answeredDate]="f.answeredDate" />
   </div>

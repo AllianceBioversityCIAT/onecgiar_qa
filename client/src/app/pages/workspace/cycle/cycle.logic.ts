@@ -294,12 +294,12 @@ const AUDIENCE_ROLE: Partial<Record<NonNullable<CycleStep['audienceKey']>, { rol
   ppu: { role: 'PPU', plural: 'PPU people' },
 };
 
-// Neutral badge with a coloured dot, as the result statuses (direction A, Juanpa 2026-11-25).
+// Each timeline state has its own tint, as the result statuses (qa-tag, styles.css; Yeck 2026-11-30, F-008).
 const STATUS_CLASS: Record<string, string> = {
-  Live: 'inline-flex items-center qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--success)]',
-  Scheduled: 'inline-flex items-center qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--st-submitted-fg)]',
-  'Waiting for results': 'inline-flex items-center qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--warning)]',
-  Closed: 'inline-flex items-center qa-dot gap-1.5 bg-(--surface-5) text-(--text-muted) [--qa-dot:var(--border-strong)]',
+  Live: 'qa-tag qa-dot qa-tag--ok',
+  Scheduled: 'qa-tag qa-dot qa-tag--info',
+  'Waiting for results': 'qa-tag qa-dot qa-tag--warn',
+  Closed: 'qa-tag qa-dot qa-tag--muted',
 };
 
 /**
