@@ -1,4 +1,4 @@
-import { describeChange, effective, rowVm, toEdit } from './fields-config';
+import { commonRowVm, commonSections, commonValue, countCommon, describeChange, effective, rowVm, toEdit } from './fields-config';
 
 describe('fields-config', () => {
   it('describes a state change with the flags it turns on', () => {
@@ -48,5 +48,86 @@ describe('fields-config', () => {
     expect(conditional.notSet).toBe(false);
     const optional = rowVm({ ...base, requirement: 'optional' }, { state: 'hidden', core: false, ai: false }, true);
     expect(optional.notSet).toBe(true);
+  });
+
+  // ── Common fields (F-004) ──
+  const opt = (visibility: 'hidden' | 'view_only' | 'assessed', isCore = false, isAiInput = false) => ({ visibility, isCore, isAiInput });
+  const f = (key: string, draft = opt('hidden'), published: ReturnType<typeof opt> | null = draft) => ({
+    key,
+    label: key.toUpperCase(),
+    requirement: 'required' as const,
+    isNew: false,
+    unclassified: false,
+    draft,
+    published,
+  });
+  const type = (key: string, sections: Record<string, ReturnType<typeof f>[]>) => ({
+    key,
+    label: key,
+    level: 'output',
+    sections: Object.entries(sections).map(([k, fields]) => ({ key: k, label: k, fields })),
+  });
+
+  it('common fields are the ones most result types have, once each, under their section and in catalog order', () => {
+    const types = [
+      type('a', { general: [f('title'), f('year')], own_a: [f('a_only')] }),
+      type('b', { general: [f('title'), f('year'), f('pair')], geo: [f('scope')] }),
+      type('c', { general: [f('title'), f('pair')], geo: [f('scope')] }),
+      type('d', { general: [f('title')], geo: [f('scope')] }),
+    ];
+    const common = commonSections(types);
+    // `year` and `pair` are in 2 of 4 (not most), `a_only` in 1: they stay per type.
+    expect(common.map((s) => [s.key, s.fields.map((x) => x.key)])).toEqual([
+      ['general', ['title']],
+      ['geo', ['scope']],
+    ]);
+    expect(common[0].fields[0].types.map((t) => t.typeKey)).toEqual(['a', 'b', 'c', 'd']);
+    expect(common[1].fields[0].types.map((t) => t.typeKey)).toEqual(['b', 'c', 'd']);
+    // Nothing is common with one result type: the picker has no such entry.
+    expect(commonSections([types[0]])).toEqual([]);
+  });
+
+  it('a common value is what every type agrees on; a different state, Core or AI makes it vary', () => {
+    const assessed = { state: 'assessed' as const, core: true, ai: false };
+    expect(commonValue([assessed, assessed])).toEqual({ state: 'assessed', core: true, ai: false, varies: false });
+    expect(commonValue([assessed, { state: 'hidden', core: false, ai: false }])).toEqual({ state: null, core: false, ai: false, varies: true });
+    expect(commonValue([assessed, { ...assessed, core: false }])).toEqual({ state: 'assessed', core: false, ai: false, varies: true });
+    // A Core left on under a state that cannot have it does not count as a difference.
+    expect(commonValue([{ state: 'view_only', core: true, ai: true }, { state: 'view_only', core: false, ai: false }]).varies).toBe(false);
+    expect(countCommon([commonValue([assessed, assessed]), commonValue([assessed, { state: 'hidden', core: false, ai: false }])])).toEqual({
+      total: 2,
+      assessed: 1,
+      core: 1,
+      ai: 0,
+      hidden: 0,
+      view: 0,
+      mixed: 1,
+    });
+  });
+
+  it('a common row says how many result types it reaches and, when they disagree, what each one has', () => {
+    const types = [
+      type('Policy change', { general: [f('title', opt('assessed', true), opt('hidden'))] }),
+      type('Innovation use', { general: [f('title', opt('hidden'))] }),
+      type('Other output', { general: [f('other')] }),
+    ];
+    const title = commonSections(types)[0].fields[0];
+    const mixed = commonRowVm(title, title.types.map((t) => ({ state: t.field.draft.visibility, core: t.field.draft.isCore, ai: t.field.draft.isAiInput })), false, 3);
+    expect(mixed.reach).toBe('2 of 3 result types');
+    expect(mixed.mixedState).toBe(true);
+    expect(mixed.active).toBe(false);
+    expect(mixed.varies).toEqual([
+      { type: 'Policy change', value: 'Assessed, Core' },
+      { type: 'Innovation use', value: 'Hidden' },
+    ]);
+    // One type differs from what is published: the row carries the unpublished stripe.
+    expect(mixed.changed).toBe(true);
+
+    const agreed = commonRowVm(title, [{ state: 'assessed', core: true, ai: true }, { state: 'assessed', core: true, ai: true }], false, 2);
+    expect(agreed.reach).toBe('All 2 result types');
+    expect(agreed.mixedState).toBe(false);
+    expect(agreed.varies).toBeUndefined();
+    expect(agreed.active).toBe(true);
+    expect(agreed.effective).toEqual({ state: 'assessed', core: true, ai: true });
   });
 });

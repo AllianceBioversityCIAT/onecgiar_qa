@@ -20,13 +20,42 @@
         </button>
       }
     </div>
-    @if (r.conditional) {
-      <span [qaTooltip]="conditionalHelp" tabindex="0" class="self-start text-(length:--fs-12) font-normal text-(--text-3) outline-none focus-visible:shadow-(--focus-ring)">Conditional</span>
-    }
-    @if (r.notSet) {
-      <span class="text-(length:--fs-12) font-normal text-(--text-3)">Not set yet</span>
+    <!-- Common fields: the result types the row reaches and whether they agree today, on one line with "Conditional". -->
+    @if (r.reach) {
+      <span class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-(length:--fs-12) font-normal text-(--text-3)">
+        @if (r.conditional) {
+          <span [qaTooltip]="conditionalHelp" tabindex="0" class="outline-none focus-visible:shadow-(--focus-ring)">Conditional</span>
+          <span aria-hidden="true">·</span>
+        }
+        @if (r.notSet) {
+          <span>Not set yet</span>
+          <span aria-hidden="true">·</span>
+        }
+        @if (r.varies) {
+          <span [qaTooltip]="variesTip" tabindex="0" class="font-medium text-(--text-2) underline decoration-dotted underline-offset-2 outline-none focus-visible:shadow-(--focus-ring)">Varies by type</span>
+          <span aria-hidden="true">·</span>
+        }
+        <span>{{ r.reach }}</span>
+      </span>
+    } @else {
+      @if (r.conditional) {
+        <span [qaTooltip]="conditionalHelp" tabindex="0" class="self-start text-(length:--fs-12) font-normal text-(--text-3) outline-none focus-visible:shadow-(--focus-ring)">Conditional</span>
+      }
+      @if (r.notSet) {
+        <span class="text-(length:--fs-12) font-normal text-(--text-3)">Not set yet</span>
+      }
     }
   </div>
+</ng-template>
+
+<ng-template #variesTip>
+  <qa-tooltip-content title="Each result type today">
+    <span class="flex flex-col gap-1">
+      @for (v of r.varies; track v.type) {
+        <span class="flex items-baseline justify-between gap-4"><span class="min-w-0">{{ v.type }}</span><span class="flex-none font-medium text-(--text)">{{ v.value }}</span></span>
+      }
+    </span>
+  </qa-tooltip-content>
 </ng-template>
 
 <ng-template #docTip>
@@ -54,10 +83,10 @@
     class="justify-self-start"
     [layout]="compact() ? 'fill' : 'inline'"
     [options]="states"
-    [value]="r.config.state"
+    [value]="r.mixedState ? null : r.config.state"
     [disabled]="readOnly()"
     (valueChange)="onState($event)"
-    [aria-label]="'In QA: ' + r.name"
+    [aria-label]="'In QA: ' + r.name + (r.mixedState ? ' (varies by type)' : '')"
   />
 </ng-template>
 
