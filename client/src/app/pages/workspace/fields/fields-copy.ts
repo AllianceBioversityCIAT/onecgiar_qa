@@ -12,6 +12,8 @@ export interface FieldHeadHelp {
   readonly text?: string;
   readonly items?: readonly { readonly label: string; readonly text: string }[];
   readonly note?: string;
+  /** The Core column: its title takes the gold and star of the Core tag (F-008). */
+  readonly core?: true;
 }
 
 export const FIELD_STATES: readonly FieldStateOption[] = [
@@ -34,6 +36,7 @@ export const FIELD_HEAD_HELP: readonly FieldHeadHelp[] = [
   {
     label: 'Core',
     align: 'center',
+    core: true,
     text: 'Comments on core fields go up for a second review: first to the TPB, then to the PPU.',
   },
   {

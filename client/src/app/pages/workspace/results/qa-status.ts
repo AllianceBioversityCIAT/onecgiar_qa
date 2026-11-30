@@ -18,14 +18,15 @@ export const STATUS_LABELS: Readonly<Record<QaStatus, string>> = {
 
 /**
  * Badge classes: each status has its own tint (qa-tag, styles.css; Yeck 2026-11-30, F-008), with its dot. The templates
- * add their own padding and size utilities on top.
+ * add their own padding and size utilities on top. The round-2 tint follows who acts, as the field chips in Review do:
+ * program blue (clarification, like "Answered"), TPB indigo (like "Agreed"), PPU cyan (like "Required changes").
  */
 const BADGE = 'qa-tag qa-dot';
 export const STATUS_CLASSES: Readonly<Record<QaStatus, string>> = {
   pending: `${BADGE} qa-tag--neutral`,
   returned_to_program: `${BADGE} qa-tag--warn`,
-  clarification_requested: `${BADGE} qa-tag--indigo`,
-  pending_tpb_review: `${BADGE} qa-tag--cyan`,
+  clarification_requested: `${BADGE} qa-tag--info`,
+  pending_tpb_review: `${BADGE} qa-tag--indigo`,
   pending_ppu: `${BADGE} qa-tag--cyan`,
   unresolved: `${BADGE} qa-tag--danger`,
   quality_assessed: `${BADGE} qa-tag--ok`,

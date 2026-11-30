@@ -15,7 +15,11 @@ import { FIELD_HEAD_HELP } from './fields-copy';
       <span>Field</span>
       @for (head of heads; track head.label) {
         <span class="flex items-center gap-1 whitespace-nowrap" [class]="head.align === 'start' ? 'justify-start' : 'justify-center'">
-          <span>{{ head.label }}</span>
+          @if (head.core) {
+            <span class="inline-flex items-center gap-1 text-(--tag-core-fg)"><svg class="qa-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.7-5.1 4.6 1.4 6.7L12 17.3l-6 3.4 1.4-6.7-5.1-4.6 6.8-.7z" /></svg>{{ head.label }}</span>
+          } @else {
+            <span>{{ head.label }}</span>
+          }
           <ng-template #tip>
             @if (head.items) {
               <span class="text-(length:--fs-14) font-semibold text-(--text)">{{ head.label }}</span>
