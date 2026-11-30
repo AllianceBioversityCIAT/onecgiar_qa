@@ -1,17 +1,22 @@
 import { RoleName } from '../../../core/auth/auth.models';
 import { Component, computed, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
+import { AssessmentApi } from '../../../core/api/assessment-api';
+import { QaStatus } from '../../../core/api/assessment.models';
+import { CyclesApi } from '../../../core/api/cycles-api';
+import { StepAudience, StepState } from '../../../core/api/cycles.models';
 import { AuthSession } from '../../../core/auth/auth-session';
+import { toApiError } from '../../../core/http/api-envelope';
 import { OvAssessorLoad } from './ov-assessor-load';
 import { NextItemsVm, OvNextItems } from './ov-next-items';
 import { OvRanked, RankedVm } from './ov-ranked';
+import { OvSample } from './ov-sample';
 import { OvSplit, SplitVm } from './ov-split';
-import { OvYourWork, YourWorkVm } from './ov-your-work';
+import { OvLink, OvYourWork, YourWorkVm } from './ov-your-work';
 import {
   LEAD_BY_PROGRAM,
-  LEAD_QUEUE,
   LEAD_TOP_FIELDS,
   ME_ASSESSOR,
   MY_COMMENT_OUTCOMES,
@@ -24,150 +29,143 @@ import {
   TPB_NEXT,
   TPB_QUEUE,
 } from './overview-roles.mock';
-import { CycleHeroVm, OvCycleHero, RoundVm } from './ov-cycle-hero';
+import { CycleHeroVm, OvCycleHero, RoundStepVm, RoundVm } from './ov-cycle-hero';
 import { OvPace, PaceVm } from './ov-pace';
-import { PROGRAMS, PROGRAM_CODES, QaResult, QaStage, RESULTS, RESULT_TYPES, qaStage } from '../results/results.mock';
-import { QaButtonImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaSelectOption } from '../../../ui';
+import { PROGRAMS, RESULTS, qaStage } from '../results/results.mock';
+import { QaButtonImports, QaLoadingImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaSelectOption, QaStateCard } from '../../../ui';
 import { OvStages, StageStatus, TimelineStagesVm } from './ov-stages';
-import { OvTimelineLanes, TimelineLaneVm } from './ov-timeline-lanes';
+import { LaneStepState, OvTimelineLanes, TimelineLaneVm } from './ov-timeline-lanes';
 import { OvTypeProgress, TypeProgressVm } from './ov-type-progress';
-import { TimelineInfo, daysFromToday, fmt, parseDate, phaseState, shortDate, timelineInfo } from './overview-calc';
-import { ASSESSOR_LOAD, MOCK_TODAY, PACE, PHASE_NAMES, PHASE_SHORT, STAGE_CRITERIA, TIMELINES, Timeline } from './overview.mock';
-
-const isOfficial = (b: Timeline) => b.kind === 'Official timeline';
+import { fmt, parseDate, shortDate, timelineInfo } from './overview-calc';
+import {
+  AUDIENCE_CRITERIA,
+  AUDIENCE_SHORT,
+  OvData,
+  OvRow,
+  OvTimeline,
+  ROLE_AUDIENCE,
+  ROLE_PENDING,
+  ReviewRole,
+  currentStep,
+  daysLeftText,
+  daysUntil,
+  heroCounts,
+  inQa,
+  loadAdmin,
+  loadRole,
+  shortDay,
+  stepProgress,
+  typeRows,
+  whenText,
+} from './overview-live';
+import { ASSESSOR_LOAD, PACE, PHASE_NAMES, TIMELINES, Timeline } from './overview.mock';
 
 /**
  * What the QA admin calls each kind of timeline (María Julia, 2026-10-27; Juanpa, 2026-10-28): the official
- * timeline is the "Main batch" and sub-timelines are "Complementary batches". Display only: the data keeps `kind`.
+ * timeline is the "Main batch" and sub-timelines are "Complementary batches". Display only.
  */
-const kindLabel = (b: Timeline) => (isOfficial(b) ? 'Main batch' : 'Complementary batch');
+const kindLabel = (t: OvTimeline) => (t.kind === 'official' ? 'Main batch' : 'Complementary batch');
 
-/** Where a result is inside its step. "Quality assessed" is kept for the final state only. */
-type StepStatus = 'pending' | 'review' | 'one' | 'two' | 'reply' | 'replied' | 'lead-pending' | 'lead-done' | 'tpb-pending' | 'tpb-done';
+/** Sort key: the open step's closing moment, else the next opening, so live timelines closing soonest come first. */
+const closesKey = (t: OvTimeline) => currentStep(t)?.closesAt ?? t.steps.find((s) => s.state === 'upcoming')?.opensAt ?? '9999';
 
-/**
- * Rounds of the hero, each with its steps and each step with its statuses (María Julia, 2026-10-27: "status inside the
- * step"; names to confirm with her). Step names match the Progress by timeline lanes. PPU (step 5) is left out: she said
- * it was not important. `stage` is the Results filter a row opens, null while Results has none for that status.
- * Colors: grey while waiting, the round's color as work gets done (indigo Round 1, blue Round 2); green is the final state.
- */
-const ROUNDS: readonly {
-  id: RoundVm['id'];
-  title: string;
-  who: string;
-  steps: readonly { n: number; status: readonly { key: StepStatus; label: string; color: string; stage: QaStage | null }[] }[];
-}[] = [
-  {
-    id: 'r1', title: 'Round 1', who: 'Assessors and science programs',
-    steps: [
-      { n: 1, status: [
-        { key: 'pending', label: 'Pending', color: 'bg-(--surface-6)', stage: 'r1-pending' },
-        { key: 'review', label: 'In review', color: 'bg-(--chart-1)', stage: 'r1-review' },
-        { key: 'one', label: 'Assessed by 1 assessor', color: 'bg-(--chart-2)', stage: 'r1-one' },
-        { key: 'two', label: 'Assessed by 2 assessors', color: 'bg-(--chart-3)', stage: null },
-      ] },
-      { n: 2, status: [
-        { key: 'reply', label: 'Pending reply', color: 'bg-(--surface-6)', stage: null },
-        { key: 'replied', label: 'Comments replied', color: 'bg-(--chart-3)', stage: null },
-      ] },
+const LANE_STATE: Readonly<Record<StepState, LaneStepState>> = { closed: 'done', in_progress: 'active', upcoming: 'future' };
+
+/** Hero step number (1 Assessors … 5 PPU) → its audience, to keep only the steps the timelines in view use. */
+const AUDIENCE_OF_STEP: Readonly<Record<number, StepAudience>> = { 1: 'assessors', 2: 'programs', 3: 'lead_assessors', 4: 'tpb', 5: 'ppu' };
+
+const REVIEW_ROLE: Readonly<Partial<Record<OverviewRole, ReviewRole>>> = { assessor: 'ASSESSOR', lead: 'LEAD_ASSESSOR', tpb: 'TPB', ppu: 'PPU' };
+
+/** "Your work" wording per role; each row counts results in those statuses (the first one is the Results filter). */
+const ROLE_COPY: Readonly<
+  Record<ReviewRole, { one: string; many: string; done: string; action: string; rows: readonly { label: string; statuses: readonly QaStatus[] }[] }>
+> = {
+  ASSESSOR: {
+    one: 'result to assess', many: 'results to assess', done: 'assessed', action: 'Continue reviewing',
+    rows: [
+      { label: 'Pending', statuses: ['pending'] },
+      { label: 'With the program', statuses: ['returned_to_program', 'clarification_requested'] },
+      { label: 'Quality assessed', statuses: ['quality_assessed'] },
     ],
   },
-  {
-    id: 'r2', title: 'Round 2', who: 'Lead assessors and third-party brokers',
-    steps: [
-      { n: 3, status: [
-        { key: 'lead-pending', label: 'Pending lead assessor review', color: 'bg-(--surface-6)', stage: null },
-        { key: 'lead-done', label: 'Assessed by lead assessor', color: 'bg-(--chart-2)', stage: null },
-      ] },
-      { n: 4, status: [
-        { key: 'tpb-pending', label: 'Pending third-party review', color: 'bg-(--surface-6)', stage: null },
-        { key: 'tpb-done', label: 'Assessed by third party', color: 'bg-(--chart-3)', stage: null },
-      ] },
+  LEAD_ASSESSOR: {
+    one: 'result to review', many: 'results to review', done: 'reviewed', action: 'Review the next one',
+    rows: [
+      { label: 'Pending your review', statuses: ['pending'] },
+      { label: 'Escalated to TPB', statuses: ['pending_tpb_review'] },
+      { label: 'Quality assessed', statuses: ['quality_assessed'] },
     ],
   },
-];
-
-/**
- * Status of a result inside its step, from the Results mock (null when quality assessed or automatic).
- * TODO(api): the API should return the step and the status. The mock has one "awaiting response" state and one
- * "answered" state per round, so these splits are fixed shares by code, as `qaStage` does for "assessed by 1".
- */
-function stepStatus(r: QaResult): StepStatus | null {
-  const s = qaStage(r);
-  const code = Number(r.code.slice(-4));
-  if (s === 'r1-pending' || s === 'r1-review' || s === 'r1-one') return s === 'r1-pending' ? 'pending' : s === 'r1-review' ? 'review' : 'one';
-  if (s === 'r1-two') return code % 3 === 0 ? 'two' : 'reply'; // Assessed by 2 but not sent yet, or with the program.
-  if (r.round === 'QA round 1' && r.status === 'Answered') return 'replied';
-  if (s === 'r2-pending') return fitStep(r, r.status === 'Awaiting response' ? 'tpb-pending' : 'lead-pending');
-  if (s === 'r2-assessed') return fitStep(r, code % 2 === 0 ? 'lead-done' : 'tpb-done');
-  return null;
-}
-
-/** The five steps each timeline uses, by timeline name (a timeline uses some of them, in order, each once). */
-const STEPS_OF = new Map(TIMELINES.map((b) => [b.name, new Set(b.phases.map((p) => p.name))]));
-
-/**
- * Keeps a Round 2 status inside the steps the result's timeline has (the mock does not know them): no third-party
- * step falls back to the lead assessor's, and no Round 2 at all leaves the result with the programs' reply.
- */
-function fitStep(r: QaResult, s: StepStatus): StepStatus {
-  const steps = STEPS_OF.get(r.batch);
-  if (!steps) return s;
-  const hasLead = steps.has(PHASE_NAMES[2]);
-  const hasTpb = steps.has(PHASE_NAMES[3]);
-  if (s.startsWith('tpb-') && !hasTpb) s = s === 'tpb-pending' ? 'lead-pending' : 'lead-done';
-  if (s.startsWith('lead-') && !hasLead) return hasTpb ? (s === 'lead-pending' ? 'tpb-pending' : 'tpb-done') : 'replied';
-  return s;
-}
-
-/** Results under assessment (automatic ones are not), the source of every count the filters change. TODO(api). */
-const IN_QA: readonly QaResult[] = RESULTS.filter((r) => qaStage(r));
-
-/** Results under assessment per timeline name, to turn a filtered count into a share of the timeline. */
-const PER_TIMELINE = IN_QA.reduce((m, r) => m.set(r.batch, (m.get(r.batch) ?? 0) + 1), new Map<string, number>());
+  TPB: {
+    one: 'result to decide', many: 'results to decide', done: 'decided', action: 'Decide the next one',
+    rows: [
+      { label: 'To decide', statuses: ['pending_tpb_review'] },
+      { label: 'Sent to PPU', statuses: ['pending_ppu'] },
+      { label: 'Quality assessed', statuses: ['quality_assessed'] },
+    ],
+  },
+  PPU: {
+    one: 'result to close', many: 'results to close', done: 'closed', action: 'Close the next one',
+    rows: [
+      { label: 'Pending PPU', statuses: ['pending_ppu'] },
+      { label: 'Unresolved', statuses: ['unresolved'] },
+      { label: 'Quality assessed', statuses: ['quality_assessed'] },
+    ],
+  },
+};
 
 /** Chips under the filters, in this order. */
 type FilterKey = 'program' | 'type';
 const FILTER_LABELS: Readonly<Record<FilterKey, string>> = { program: 'Science program', type: 'Result type' };
 
-/** "4 days left" / "today" / "1 day left". */
-const daysLeftText = (days: number) => (days <= 0 ? 'today' : days === 1 ? '1 day left' : `${days} days left`);
+const uniqueBy = <T>(list: readonly T[], key: (x: T) => string): T[] => [...new Map(list.map((x) => [key(x), x])).values()];
 
-/** "Closes 23 Jul (4 days left)" / "Starts 01 Sep" for a timeline's current step. */
-function whenText(info: TimelineInfo): string {
-  if (info.when === 'closes') return `Closes ${info.date} (${daysLeftText(daysFromToday(info.phase.end || info.phase.start))})`;
-  if (info.when === 'opens') return `Starts ${info.date}`;
-  return `Closed ${info.date}`;
-}
+// ---------- Prototype figures for the "Sample" blocks (pace and assessor load: no endpoint has them yet) ----------
+const SAMPLE_LIVE: readonly Timeline[] = TIMELINES.filter((b) => b.status === 'Live');
+const inAssessorsStep = (b: Timeline) => timelineInfo(b).when === 'closes' && timelineInfo(b).phase.name === PHASE_NAMES[0];
+/** The prototype assessor's share of the assessors' step, for "Your pace". */
+const ME_SHARE = (() => {
+  const names = new Set(SAMPLE_LIVE.filter(inAssessorsStep).map((b) => b.name));
+  const all = RESULTS.filter((r) => qaStage(r) && names.has(r.batch));
+  return all.length ? all.filter((r) => r.assessor === ME_ASSESSOR).length / all.length : 0;
+})();
 
-/** "All programs" · "SP02, SP05" · "Knowledge products": who a timeline covers. */
-function scopeText(b: Timeline): string {
-  if (b.programs.length) return b.programs.join(', ');
-  if (b.types.length) return b.types.map((t) => t + 's').join(', ');
-  return 'All programs';
-}
-
-/** "Progress by result type" rows: Round 1, Round 2 and quality assessed per type, least advanced first. */
-function typeRows(list: readonly QaResult[]): TypeProgressVm[] {
-  const by = new Map<string, { r1: number; r2: number; qa: number }>();
-  for (const r of list) {
-    const s = qaStage(r)!;
-    const row = by.get(r.type) ?? { r1: 0, r2: 0, qa: 0 };
-    if (s === 'quality-assessed') row.qa++;
-    else if (s.startsWith('r1-')) row.r1++;
-    else row.r2++;
-    by.set(r.type, row);
-  }
-  return [...by.entries()]
-    .map(([type, c]) => {
-      const total = c.r1 + c.r2 + c.qa;
-      return { type, ...c, total: fmt(total), qaText: fmt(c.qa), pct: Math.round((c.qa / (total || 1)) * 100) };
+/** Pace series of the prototype's open steps; `onlyAssessorsStep` keeps the assessors' step alone. */
+function samplePace(assessorShare: number, onlyAssessorsStep: boolean): PaceVm[] {
+  return PACE.flatMap((s) => {
+    const b = SAMPLE_LIVE.find((t) => t.id === s.timelineId);
+    if (!b) return [];
+    const info = timelineInfo(b);
+    const start = parseDate(info.phase.start);
+    const end = parseDate(info.phase.end);
+    if (info.when !== 'closes' || !start || !end || info.state.kind !== 'active') return [];
+    const byAssessor = info.phase.name === PHASE_NAMES[0];
+    if (onlyAssessorsStep && !byAssessor) return [];
+    const f = byAssessor ? assessorShare : 1;
+    const target = Math.round(info.state.of * f);
+    if (target <= 0) return [];
+    return [{
+      id: b.id,
+      label: `${b.name} · Step ${info.step}`,
+      target,
+      done: s.done.map((v) => Math.round(v * f)),
+      span: Math.round((end.getTime() - start.getTime()) / 864e5),
+      startLabel: shortDate(info.phase.start),
+      endLabel: shortDate(info.phase.end),
+      byAssessor,
+    }];
+  })
+    // Behind: the last week's pace would not get through the step before it closes.
+    .map((p) => {
+      const today = p.done.length - 1;
+      const back = Math.min(7, today);
+      const perDay = back ? (p.done[today] - p.done[today - back]) / back : 0;
+      const daysLeft = Math.max(0, p.span - today);
+      return { p, behind: p.done[today] + perDay * daysLeft < p.target, daysLeft };
     })
-    .sort((a, b) => a.pct - b.pct);
+    .sort((a, b) => Number(b.behind) - Number(a.behind) || a.daysLeft - b.daysLeft)
+    .map(({ p }) => p);
 }
-
-/** The assessor's own results under assessment (TODO(api): the user's assignments). */
-const MINE: readonly QaResult[] = IN_QA.filter((r) => r.assessor === ME_ASSESSOR);
 
 /** Overview of each assigned role; a PROGRAM user has no Overview of their own here. */
 const ROLE_OF: Readonly<Record<RoleName, OverviewRole | null>> = {
@@ -200,6 +198,9 @@ const ROLE_OF: Readonly<Record<RoleName, OverviewRole | null>> = {
     OvSplit,
     OvRanked,
     OvNextItems,
+    OvSample,
+    QaLoadingImports,
+    QaStateCard,
   ],
   templateUrl: './overview-view.html',
   host: { class: 'block' },
@@ -253,57 +254,81 @@ export class OverviewView {
     this.role() === 'admin' ? 'Here’s how QA is going today.' : 'Here’s what needs you today.',
   );
 
-  // ---------- Timelines ----------
-  /** Timelines that are not closed: official first, then live by closing date, then scheduled. */
-  protected readonly timelines = TIMELINES.filter((b) => b.status !== 'Closed')
-    .map((b) => ({ b, info: timelineInfo(b) }))
-    .sort(
-      (x, y) =>
-        Number(!isOfficial(x.b)) - Number(!isOfficial(y.b)) ||
-        Number(x.b.status !== 'Live') - Number(y.b.status !== 'Live') ||
-        daysFromToday(x.info.phase.end || x.info.phase.start) - daysFromToday(y.info.phase.end || y.info.phase.start),
-    )
-    .map(({ b }) => b);
-  /** Results across every open timeline. */
-  protected readonly total = this.timelines.reduce((a, b) => a + b.results, 0);
+  // ---------- Real data (30-nov-2026): the active cycle's timelines and their worklist rows ----------
+  private readonly cyclesApi = inject(CyclesApi);
+  private readonly assessmentApi = inject(AssessmentApi);
 
+  /** The reviewing role of the Overview on screen, as the API names it (null for the admin). */
+  private readonly reviewRole = computed<ReviewRole | null>(() => REVIEW_ROLE[this.role()] ?? null);
+
+  protected readonly data = rxResource({
+    params: () => ({ role: this.reviewRole() }),
+    stream: ({ params }) => (params.role ? loadRole(this.assessmentApi, params.role) : loadAdmin(this.cyclesApi, this.assessmentApi)),
+  });
+  private readonly loaded = computed<OvData>(() => (this.data.hasValue() ? this.data.value() : { timelines: [], rows: [] }));
+  /** First load still running: the real blocks show their skeleton. */
+  protected readonly loading = computed(() => this.data.isLoading() && !this.data.hasValue());
+  protected readonly loadError = computed(() => (this.data.error() ? toApiError(this.data.error()).message : null));
+  protected reload(): void {
+    this.data.reload();
+  }
+
+  // ---------- Timelines ----------
+  /** Timelines that are not finished: main batch first, then live by closing date, then the rest. */
+  protected readonly timelines = computed(() =>
+    [...this.loaded().timelines].sort(
+      (x, y) =>
+        Number(x.kind !== 'official') - Number(y.kind !== 'official') ||
+        Number(x.status !== 'live') - Number(y.status !== 'live') ||
+        closesKey(x).localeCompare(closesKey(y)),
+    ),
+  );
   /** Live timelines, the ones with results in QA. */
-  private readonly live = this.timelines.filter((b) => b.status === 'Live');
+  private readonly live = computed(() => this.timelines().filter((t) => t.status === 'live'));
+  private readonly rowsOf = (id: number, rows: readonly OvRow[]) => rows.filter((r) => r.timelineId === id);
 
   // ---------- Filters: they set what every block counts (agreed with María Julia and Ángel, 2026-10-27) ----------
-  /** "Viewing All timelines ⌄": all live timelines together, or one of them. */
+  /** "Viewing All timelines ⌄": all live timelines together, or one of them (its id). */
   protected readonly timeline = signal('all');
   protected readonly programs = signal<readonly string[]>([]);
   protected readonly types = signal<readonly string[]>([]);
 
-  protected readonly timelineOptions: readonly QaSelectOption[] = [
-    { value: 'all', label: 'All timelines', count: fmt(this.live.reduce((a, b) => a + b.results, 0)) },
-    ...this.live.map((b) => ({
-      value: b.id,
-      label: b.name,
-      group: isOfficial(b) ? 'Main batch' : 'Complementary batches',
-      tag: isOfficial(b) ? 'Main' : undefined,
-      count: fmt(b.results),
+  protected readonly timelineOptions = computed<readonly QaSelectOption[]>(() => [
+    { value: 'all', label: 'All timelines', count: fmt(inQa(this.loaded().rows).length) },
+    ...this.live().map((t) => ({
+      value: String(t.id),
+      label: t.name,
+      group: t.kind === 'official' ? 'Main batch' : 'Complementary batches',
+      tag: t.kind === 'official' ? 'Main' : undefined,
+      count: fmt(inQa(this.rowsOf(t.id, this.loaded().rows)).length),
     })),
-  ];
+  ]);
   /** Under the timeline in the context card. */
   protected readonly scopeMeta = computed(() => {
-    const id = this.timeline();
-    if (id === 'all') return `All ${this.live.length} live timelines of the active cycle`;
-    const b = this.live.find((t) => t.id === id);
-    return b ? `${isOfficial(b) ? 'Main batch' : 'Complementary batch'} · Live` : null;
+    if (this.loading()) return null;
+    const t = this.picked();
+    if (!t) return `All ${this.live().length} live ${this.live().length === 1 ? 'timeline' : 'timelines'} of the active cycle`;
+    return `${kindLabel(t)} · Live`;
   });
   /** Big number at the right of the context card: the results of the chosen timeline(s). */
   protected readonly scopeCount = computed(() => {
-    const count = this.timelineOptions.find((o) => o.value === this.timeline())?.count;
+    const count = this.timelineOptions().find((o) => o.value === this.timeline())?.count;
     return count === undefined ? null : String(count);
   });
 
-  protected readonly programOptions = PROGRAM_CODES.map((c) => ({ value: c, label: `${c} ${PROGRAMS[c]}` }));
-  protected readonly typeOptions = RESULT_TYPES.map((t) => ({ value: t, label: t }));
+  /** Programs and result types present in the results loaded (values: CLARISA id, type key). */
+  private readonly programRefs = computed(() => uniqueBy(this.loaded().rows.map((r) => r.program), (p) => String(p.id)).sort((a, b) => a.code.localeCompare(b.code)));
+  private readonly typeRefs = computed(() => uniqueBy(this.loaded().rows.map((r) => r.type), (t) => t.key).sort((a, b) => a.label.localeCompare(b.label)));
+  protected readonly programOptions = computed(() => this.programRefs().map((p) => ({ value: String(p.id), label: `${p.code} ${p.name}` })));
+  protected readonly typeOptions = computed(() => this.typeRefs().map((t) => ({ value: t.key, label: t.label })));
 
   protected readonly applied = computed(() => {
-    const values: Record<FilterKey, readonly string[]> = { program: this.programs(), type: this.types() };
+    const codes = new Map(this.programRefs().map((p) => [String(p.id), p.code]));
+    const labels = new Map(this.typeRefs().map((t) => [t.key, t.label]));
+    const values: Record<FilterKey, readonly string[]> = {
+      program: this.programs().map((v) => codes.get(v) ?? v),
+      type: this.types().map((v) => labels.get(v) ?? v),
+    };
     return (Object.keys(FILTER_LABELS) as FilterKey[])
       .filter((k) => values[k].length > 0)
       .map((k) => ({ key: k, label: FILTER_LABELS[k], values: values[k].join(', ') }));
@@ -320,39 +345,30 @@ export class OverviewView {
   }
 
   /** The timeline picked in "Viewing", or null for all of them. */
-  private readonly picked = computed(() => this.live.find((b) => b.id === this.timeline()) ?? null);
+  private readonly picked = computed(() => this.live().find((t) => String(t.id) === this.timeline()) ?? null);
 
-  /** Results under assessment that pass the program and type filters (in any timeline). */
+  /** Results that pass the program and type filters (in any timeline). */
   private readonly matching = computed(() => {
     const programs = this.programs();
     const types = this.types();
-    return IN_QA.filter((r) => (!programs.length || programs.includes(r.program)) && (!types.length || types.includes(r.type)));
+    return this.loaded().rows.filter(
+      (r) => (!programs.length || programs.includes(String(r.program.id))) && (!types.length || types.includes(r.type.key)),
+    );
   });
 
   /** The same, narrowed to the timeline picked. */
   private readonly inView = computed(() => {
     const one = this.picked();
-    return one ? this.matching().filter((r) => r.batch === one.name) : this.matching();
+    return one ? this.matching().filter((r) => r.timelineId === one.id) : this.matching();
   });
 
-  /** Results that pass the program and type filters, per timeline name. */
-  private readonly matchingPerTimeline = computed(() =>
-    this.matching().reduce((m, r) => m.set(r.batch, (m.get(r.batch) ?? 0) + 1), new Map<string, number>()),
-  );
-
-  /** Share of a timeline's results that pass the program and type filters (1 without them). TODO(api): exact counts. */
-  private readonly shares = computed(() => {
-    const m = this.matchingPerTimeline();
-    return new Map(this.timelines.map((b) => [b.id, PER_TIMELINE.get(b.name) ? (m.get(b.name) ?? 0) / PER_TIMELINE.get(b.name)! : 1]));
-  });
-
-  /** A timeline with no results yet (scheduled) whose scope can hold the programs and types picked ("all" when empty). */
-  private covers(b: Timeline): boolean {
+  /** A timeline with no results yet whose scope can hold the programs and types picked. */
+  private covers(t: OvTimeline): boolean {
     const programs = this.programs();
     const types = this.types();
     return (
-      (!programs.length || !b.programs.length || b.programs.some((p) => programs.includes(p))) &&
-      (!types.length || !b.types.length || b.types.some((t) => types.includes(t)))
+      (!programs.length || t.allPrograms || t.programIds.some((id) => programs.includes(String(id)))) &&
+      (!types.length || t.allResultTypes || t.resultTypeKeys.some((k) => types.includes(k)))
     );
   }
 
@@ -360,79 +376,105 @@ export class OverviewView {
    * Timelines the blocks show: the one picked (or all), and only those with results that pass the filters, so the
    * Timelines block and the counts below always add up. A timeline with no results yet is kept when its scope fits.
    */
-  private readonly shown = computed(() =>
-    this.timelines.filter(
-      (b) =>
-        (this.timeline() === 'all' || b.id === this.timeline()) &&
-        (PER_TIMELINE.get(b.name) ? (this.matchingPerTimeline().get(b.name) ?? 0) > 0 : this.covers(b)),
-    ),
-  );
+  private readonly shown = computed(() => {
+    const all = this.loaded().rows;
+    return this.timelines().filter(
+      (t) =>
+        (this.timeline() === 'all' || String(t.id) === this.timeline()) &&
+        (this.rowsOf(t.id, all).length ? this.rowsOf(t.id, this.matching()).length > 0 : this.covers(t)),
+    );
+  });
 
   /** The filters as Results query params, so a count clicked opens Results with the same filters. */
-  protected readonly query = computed(() => ({
-    timeline: this.picked()?.id ?? null,
-    program: this.programs().join(',') || null,
-    type: this.types().join(',') || null,
-  }));
+  protected readonly query = computed(() => {
+    const one = this.picked() ?? (this.live().length === 1 ? this.live()[0] : null);
+    return {
+      timeline: one ? String(one.id) : null,
+      program: this.programs().join(',') || null,
+      type: this.types().join(',') || null,
+    };
+  });
+
+  /** "All programs" · "SP02, SP05" · "SP02 · Knowledge product": who a timeline covers. */
+  private scopeText(t: OvTimeline): string {
+    const codes = new Map(this.programRefs().map((p) => [p.id, p.code]));
+    const labels = new Map(this.typeRefs().map((x) => [x.key, x.label]));
+    const programs = t.allPrograms
+      ? 'All programs'
+      : t.programIds.length <= 4
+        ? t.programIds.map((id) => codes.get(id) ?? `#${id}`).join(', ')
+        : `${t.programIds.length} programs`;
+    if (t.allResultTypes) return programs;
+    const types = t.resultTypeKeys.length <= 2 ? t.resultTypeKeys.map((k) => labels.get(k) ?? k).join(', ') : `${t.resultTypeKeys.length} result types`;
+    return `${programs} · ${types}`;
+  }
 
   // ---------- Hero: the whole cycle at a glance ----------
   protected readonly hero = computed<CycleHeroVm>(() => {
     const one = this.picked();
-    const counts = this.inView().reduce((m, r) => m.set(qaStage(r)!, (m.get(qaStage(r)!) ?? 0) + 1), new Map<QaStage, number>());
-    const sum = [...counts.values()].reduce((a, n) => a + n, 0);
-    const qa = counts.get('quality-assessed') ?? 0;
-    const byStatus = this.inView().reduce((m, r) => {
-      const s = stepStatus(r);
-      return s ? m.set(s, (m.get(s) ?? 0) + 1) : m;
-    }, new Map<StepStatus, number>());
-    const info = one && timelineInfo(one);
-    const liveShown = this.shown().filter((b) => b.status === 'Live').length;
+    const c = heroCounts(this.inView());
+    const used = new Set((one ? [one] : this.shown()).flatMap((t) => t.steps.map((s) => s.audience)));
+    const live = this.shown().filter((t) => t.status === 'live').length;
+    const now = one && currentStep(one);
+    const round = (id: RoundVm['id'], title: string, who: string, steps: readonly RoundStepVm[]): RoundVm => {
+      const kept = steps.filter((s) => used.has(AUDIENCE_OF_STEP[s.n]));
+      return { id, title, who, total: fmt(kept.reduce((a, s) => a + s.stages.reduce((b, x) => b + x.n, 0), 0)), steps: kept };
+    };
+    const stage = (key: string, label: string, n: number, color: string, status: string | null) => ({ key, label, n, count: fmt(n), color, status });
     return {
-      // All: "from 4 live timelines". One: where it is now, "Step 4 of 5 · closes 23 Jul".
-      detail: info
-        ? `, Step ${info.step} of ${info.steps} · ${info.when === 'closes' ? 'closes' : info.when === 'opens' ? 'opens' : 'closed'} ${info.date}`
-        : `, from ${liveShown} live ${liveShown === 1 ? 'timeline' : 'timelines'}`,
+      detail: one
+        ? now
+          ? `, Step ${one.steps.indexOf(now) + 1} of ${one.steps.length} · closes ${shortDay(now.closesAt)}`
+          : `, ${whenText(one).toLowerCase()}`
+        : `, from ${live} live ${live === 1 ? 'timeline' : 'timelines'}`,
       query: this.query(),
-      total: fmt(sum),
-      rounds: ROUNDS.map((r) => {
-        // Only the steps the timelines in view use: the one picked, or every timeline the filters keep.
-        const used = new Set((one ? [one] : this.shown()).flatMap((b) => b.phases.map((p) => p.name)));
-        const steps = r.steps.filter((step) => used.has(PHASE_NAMES[step.n - 1])).map((step) => {
-          const stages = step.status.map((s) => {
-            const n = byStatus.get(s.key) ?? 0;
-            return { ...s, n, count: fmt(n) };
-          });
-          const n = stages.reduce((a, s) => a + s.n, 0);
-          return { n: step.n, name: PHASE_SHORT[PHASE_NAMES[step.n - 1]], sum: n, stages };
-        });
-        return { id: r.id, title: r.title, who: r.who, total: fmt(steps.reduce((a, s) => a + s.sum, 0)), steps };
-      }),
-      final: { count: fmt(qa), pct: sum ? Math.round((qa / sum) * 100) : 0 },
+      total: fmt(c.total),
+      rounds: [
+        round('r1', 'Round 1', 'Assessors and science programs', [
+          { n: 1, name: AUDIENCE_SHORT.assessors, stages: [stage('pending', 'Pending', c.pending, 'bg-(--surface-6)', 'pending')] },
+          {
+            n: 2,
+            name: AUDIENCE_SHORT.programs,
+            stages: [
+              stage('returned', 'With the program', c.withProgram, 'bg-(--chart-1)', 'returned_to_program'),
+              stage('clarification', 'Clarification requested', c.clarification, 'bg-(--chart-2)', 'clarification_requested'),
+            ],
+          },
+        ]),
+        round('r2', 'Round 2', 'Lead assessors, third-party brokers and PPU', [
+          // No "Pending lead assessor review" yet: the worklist row has no round (overview-live.ts, heroCounts).
+          { n: 4, name: AUDIENCE_SHORT.tpb, stages: [stage('tpb-pending', 'Pending third-party review', c.tpbPending, 'bg-(--chart-1)', 'pending_tpb_review')] },
+          {
+            n: 5,
+            name: AUDIENCE_SHORT.ppu,
+            stages: [
+              stage('ppu-pending', 'Pending PPU', c.ppuPending, 'bg-(--chart-2)', 'pending_ppu'),
+              stage('unresolved', 'Unresolved', c.unresolved, 'bg-(--st-editing-fg)', 'unresolved'),
+            ],
+          },
+        ]),
+      ],
+      final: { count: fmt(c.qa), pct: c.total ? Math.round((c.qa / c.total) * 100) : 0 },
     };
   });
 
   // ---------- Timelines list ----------
-  /** The timelines the filters show; with a program or type filter, counts are that share of each timeline. */
+  /** The timelines the filters show, with the counts of the results that pass the filters. */
   protected readonly lanes = computed<TimelineLaneVm[]>(() =>
-    this.shown().map((b) => {
-      const info = timelineInfo(b);
-      const share = this.shares().get(b.id) ?? 1;
-      const st = info.state.kind === 'active' ? { ...info.state, of: Math.round(info.state.of * share), done: Math.round(info.state.done * share) } : info.state;
-      const open = info.when === 'closes';
+    this.shown().map((t) => {
+      const rows = this.rowsOf(t.id, this.matching());
+      const now = currentStep(t);
+      const p = stepProgress(t, rows);
       return {
-        id: b.id,
-        name: b.name,
-        meta: [kindLabel(b), scopeText(b), b.test ? 'Test' : `${fmt(Math.round(b.results * share))} results`],
-        scheduled: b.status === 'Scheduled',
-        // Step names without numbers, as in the round cards: a number differs across timelines, a name does not.
-        steps: b.phases.map((p) => ({
-          state: phaseState(p, b).kind,
-          label: PHASE_SHORT[p.name] ?? p.name,
-          title: p.name,
-        })),
-        step: open ? info.step : null,
-        whenText: whenText(info),
-        progress: st.kind === 'active' && st.of > 0 ? { done: fmt(st.done), of: fmt(st.of), pct: st.pct } : null,
+        id: String(t.id),
+        name: t.name,
+        meta: [kindLabel(t), this.scopeText(t), t.status === 'live' ? `${fmt(inQa(rows).length)} results` : t.status === 'scheduled' ? 'Not loaded yet' : 'Waiting for load'],
+        scheduled: t.status === 'scheduled',
+        steps: t.steps.map((s) => ({ state: LANE_STATE[s.state], label: s.audience ? AUDIENCE_SHORT[s.audience] : s.name, title: s.name })),
+        step: now ? t.steps.indexOf(now) + 1 : null,
+        whenText: whenText(t),
+        progress: p && { done: fmt(p.done), of: fmt(p.of), pct: p.pct },
+        note: now ? `${now.audience ? AUDIENCE_SHORT[now.audience] : now.name} step open` : undefined,
       };
     }),
   );
@@ -443,32 +485,30 @@ export class OverviewView {
   protected readonly stagesOpen = signal(false);
 
   protected readonly stagesData = computed<TimelineStagesVm | null>(() => {
-    const b = this.timelines.find((t) => t.id === this.stagesId());
-    if (!b) return null;
+    const t = this.timelines().find((x) => String(x.id) === this.stagesId());
+    if (!t) return null;
+    const rows = this.rowsOf(t.id, this.loaded().rows);
+    const p = stepProgress(t, rows);
     return {
-      name: b.name,
-      meta: `${kindLabel(b)}, ${fmt(b.results)} results`,
-      rows: b.phases.map((p, i) => {
-        const st = phaseState(p, b);
-        const start = parseDate(p.start);
-        const end = parseDate(p.end);
-        // Behind: less done than the share of the stage window already gone.
-        const elapsed = start && end && end > start ? ((MOCK_TODAY.getTime() - start.getTime()) / (end.getTime() - start.getTime())) * 100 : 0;
-        const status: StageStatus = st.kind === 'done' ? 'Completed' : st.kind === 'future' ? 'Not started' : st.pct < elapsed ? 'Behind' : 'In progress';
+      name: t.name,
+      meta: `${kindLabel(t)}, ${fmt(inQa(rows).length)} results`,
+      rows: t.steps.map((s, i) => {
+        const status: StageStatus = s.state === 'closed' ? 'Completed' : s.state === 'upcoming' ? 'Not started' : 'In progress';
+        const mine = s.state === 'in_progress' && p;
         return {
           n: i + 1,
-          name: p.name,
-          criterion: STAGE_CRITERIA[p.name] ?? '',
-          dates: p.end ? `${shortDate(p.start)} – ${shortDate(p.end)}` : `From ${shortDate(p.start)}`,
+          name: s.name,
+          criterion: s.audience ? AUDIENCE_CRITERIA[s.audience] : '',
+          dates: `${shortDay(s.opensAt)} – ${shortDay(s.closesAt)}`,
           status,
-          progress: st.kind === 'active' && st.of > 0 ? { pct: st.pct, done: fmt(st.done), of: fmt(st.of), left: fmt(st.of - st.done) } : null,
-          summary: st.kind === 'done' ? (p.done ?? '') : '',
+          progress: mine ? { pct: p.pct, done: fmt(p.done), of: fmt(p.of), left: fmt(p.of - p.done) } : null,
+          summary: '',
         };
       }),
     };
   });
 
-  // ---------- Assessment pace ----------
+  // ---------- Sample blocks: no endpoint answers them yet, so they keep the prototype's figures (tag "Sample") ----------
   /** "Assessor ⌄" in Assessment pace, for the assessors' step only. */
   protected readonly paceAssessor = signal('');
   protected readonly assessorOptions: readonly QaSelectOption[] = [
@@ -482,198 +522,67 @@ export class OverviewView {
     return a && all ? (a.done + a.left) / all : 1;
   });
 
-  /** One entry per open step with history: behind pace first, soonest close first (the first one is shown by default). */
-  protected readonly pace = computed<PaceVm[]>(() => this.paceSeries(this.assessorShare(), false));
+  /** One entry per open step with history: behind pace first, soonest close first. TODO(api): daily history. */
+  protected readonly pace = computed<PaceVm[]>(() => samplePace(this.assessorShare(), false));
 
-  /**
-   * Pace series of the open steps the page shows. `assessorShare` narrows the assessors' step to one assessor;
-   * `onlyAssessorsStep` keeps that step alone (an assessor's own pace).
-   */
-  private paceSeries(assessorShare: number, onlyAssessorsStep: boolean): PaceVm[] {
-    return PACE.flatMap((s) => {
-      const b = this.shown().find((t) => t.id === s.timelineId);
-      if (!b) return [];
-      const info = timelineInfo(b);
-      const start = parseDate(info.phase.start);
-      const end = parseDate(info.phase.end);
-      if (info.when !== 'closes' || !start || !end || info.state.kind !== 'active') return [];
-      const span = Math.round((end.getTime() - start.getTime()) / 864e5);
-      const byAssessor = info.phase.name === PHASE_NAMES[0];
-      if (onlyAssessorsStep && !byAssessor) return [];
-      // The filters narrow the step to a share of its results (and of one assessor's, in the assessors' step).
-      const f = (this.shares().get(b.id) ?? 1) * (byAssessor ? assessorShare : 1);
-      const target = Math.round(info.state.of * f);
-      if (target <= 0) return [];
-      return [{
-        id: b.id,
-        label: `${b.name} · Step ${info.step}`,
-        target,
-        done: s.done.map((v) => Math.round(v * f)),
-        span,
-        startLabel: shortDate(info.phase.start),
-        endLabel: shortDate(info.phase.end),
-        byAssessor,
-      }];
-    })
-      // Behind: the last week's pace would not get through the step before it closes.
-      .map((p) => {
-        const today = p.done.length - 1;
-        const back = Math.min(7, today);
-        const perDay = back ? (p.done[today] - p.done[today - back]) / back : 0;
-        const daysLeft = Math.max(0, p.span - today);
-        return { p, behind: p.done[today] + perDay * daysLeft < p.target, daysLeft };
-      })
-      .sort((a, b) => Number(b.behind) - Number(a.behind) || a.daysLeft - b.daysLeft)
-      .map(({ p }) => p);
-  }
+  /** Sample: every timeline in the prototype's assessors' step. TODO(api): open assignments per assessor. */
+  protected readonly assessorLoad = ASSESSOR_LOAD;
+  protected readonly loadScope = `Timelines in the assessors' step: ${SAMPLE_LIVE.filter(inAssessorsStep).map((b) => b.name).join(', ')}`;
 
-  // ---------- Progress by result type ----------
-  protected readonly typeProgress = computed<TypeProgressVm[]>(() => typeRows(this.inView()));
-
-  // ---------- Assessor load ----------
-  /** Timelines whose open step is the assessors' step: the only ones the assessor load counts. */
-  private readonly inAssessorsStep = (list: readonly Timeline[]) =>
-    list.filter((b) => timelineInfo(b).when === 'closes' && timelineInfo(b).phase.name === PHASE_NAMES[0]);
-
-  /** The load mock covers every timeline in the assessors' step; the filters keep their share of it. TODO(api). */
-  protected readonly assessorLoad = computed(() => {
-    const all = this.inAssessorsStep(this.timelines).reduce((n, b) => n + b.results, 0);
-    const kept = this.inAssessorsStep(this.shown()).reduce((n, b) => n + b.results * (this.shares().get(b.id) ?? 1), 0);
-    const f = all ? kept / all : 0;
-    return ASSESSOR_LOAD.map((a) => ({ ...a, done: Math.round(a.done * f), left: Math.round(a.left * f) })).filter((a) => a.done + a.left > 0);
-  });
-  protected readonly loadScope = computed(() => {
-    const names = this.inAssessorsStep(this.shown()).map((b) => b.name);
-    return names.length ? `Timelines in the assessors' step: ${names.join(', ')}` : 'No timeline in these filters is in the assessors’ step';
-  });
-
-  // ---------- Overview by role: what needs each reviewing role (Juanpa, 2026-11-11) ----------
+  // ---------- Overview by role: what needs each reviewing role (real worklist, 30-nov-2026) ----------
   /**
    * The step a role works in: the open one if any timeline has it open ("Closes 23 Jul (4 days left)"), else the next
-   * one to open ("Opens 29 Jul"). `i` is the step's index in PHASE_NAMES.
+   * one to open ("Opens 29 Jul").
    */
-  private roleStep(i: number): { readonly step: string; readonly when: string; readonly urgent: boolean } {
-    const name = PHASE_NAMES[i];
-    const short = PHASE_SHORT[name];
-    // Open now, soonest close first. With several, the block counts them all and names how many.
-    const open = this.live
-      .flatMap((b) => b.phases.filter((p) => p.name === name && phaseState(p, b).kind === 'active').map((p) => ({ b, p })))
-      .sort((x, y) => daysFromToday(x.p.end) - daysFromToday(y.p.end));
+  private roleStep(role: ReviewRole): { readonly step: string; readonly when: string; readonly urgent: boolean } {
+    const short = AUDIENCE_SHORT[ROLE_AUDIENCE[role]];
+    const steps = this.timelines().flatMap((t) => t.steps.map((s) => ({ t, s })));
+    const open = steps.filter((x) => x.s.state === 'in_progress').sort((x, y) => x.s.closesAt.localeCompare(y.s.closesAt));
     if (open.length) {
-      const { b, p } = open[0];
-      const days = daysFromToday(p.end);
-      const where = open.length === 1 ? b.name : `${open.length} timelines`;
-      const first = open.length === 1 ? 'Closes' : `${b.name} closes`;
-      return { step: `${short} · ${where}`, when: `${first} ${shortDate(p.end)} (${daysLeftText(days)})`, urgent: days <= 3 };
+      const { t, s } = open[0];
+      const days = daysUntil(s.closesAt);
+      const where = open.length === 1 ? t.name : `${open.length} timelines`;
+      const first = open.length === 1 ? 'Closes' : `${t.name} closes`;
+      return { step: `${short} · ${where}`, when: `${first} ${shortDay(s.closesAt)} (${daysLeftText(days)})`, urgent: days <= 3 };
     }
-    const next = this.live
-      .flatMap((b) => b.phases.filter((p) => p.name === name && phaseState(p, b).kind === 'future').map((p) => ({ b, p })))
-      .sort((x, y) => daysFromToday(x.p.start) - daysFromToday(y.p.start))[0];
+    const next = steps.filter((x) => x.s.state === 'upcoming').sort((x, y) => x.s.opensAt.localeCompare(y.s.opensAt))[0];
     return next
-      ? { step: `${short} · ${next.b.name}`, when: `Opens ${shortDate(next.p.start)}`, urgent: false }
-      : { step: short, when: 'No open timeline uses this step', urgent: false };
+      ? { step: `${short} · ${next.t.name}`, when: `Opens ${shortDay(next.s.opensAt)}`, urgent: false }
+      : { step: short, when: this.timelines().length ? 'No open timeline uses this step' : 'You are not assigned to a live timeline', urgent: false };
   }
 
   protected readonly yourWork = computed<YourWorkVm | null>(() => {
-    switch (this.role()) {
-      case 'assessor': {
-        // Only the timelines whose assessors' step is open, the same ones "Your pace" counts.
-        const mine = this.mineInStep();
-        const by = (stage: QaStage) => mine.filter((r) => qaStage(r) === stage).length;
-        // Totals from the same series as "Your pace", so both blocks agree; the rows split them like the results do.
-        const series = this.myPace();
-        const of = series.reduce((n, s) => n + s.target, 0);
-        const done = series.reduce((n, s) => n + (s.done[s.done.length - 1] ?? 0), 0);
-        const left = Math.max(0, of - done);
-        const waiting = by('r1-pending') + by('r1-review');
-        const pending = waiting ? Math.round((left * by('r1-pending')) / waiting) : 0;
-        const review = left - pending;
-        const answered = mine.filter((r) => r.status === 'Answered').length;
-        const next = mine.find((r) => qaStage(r) === 'r1-review') ?? mine.find((r) => qaStage(r) === 'r1-pending');
-        const results = (q: Record<string, string>) => ({ path: ['/results'], query: { assessor: ME_ASSESSOR, ...q } });
-        return {
-          count: fmt(pending + review),
-          noun: pending + review === 1 ? 'result to assess' : 'results to assess',
-          ...this.roleStep(0),
-          progress: { done, of, label: 'assessed' },
-          rows: [
-            { label: 'Pending', count: fmt(pending), link: results({ stage: 'r1-pending' }) },
-            { label: 'In review', count: fmt(review), link: results({ stage: 'r1-review' }) },
-            { label: 'Answered by the program', count: fmt(answered), link: results({ status: 'Answered' }) },
-          ],
-          action: next
-            ? { label: 'Continue reviewing', link: { path: ['/results', next.code] } }
-            : { label: 'Open your results', link: results({}) },
-        };
-      }
-      case 'lead':
-        return {
-          count: fmt(LEAD_QUEUE.commented),
-          noun: 'commented fields to look at',
-          ...this.roleStep(2),
-          // No final step: the lead highlights only the fields they see fit (Santi via Yeck, 2026-11-12).
-          progress: null,
-          rows: [
-            { label: 'Rejected by the program', count: fmt(LEAD_QUEUE.rejected), link: null },
-            { label: 'Marked as highlight', count: fmt(LEAD_QUEUE.highlighted), link: null },
-            { label: 'Programs with rejections', count: fmt(LEAD_BY_PROGRAM.length), link: null },
-          ],
-          action: { label: 'Start with the first one', link: { path: ['/results', 'QA-2026-0841'], query: { as: 'lead' } } },
-        };
-      case 'tpb': {
-        const decided = TPB_QUEUE.agreed + TPB_QUEUE.changes;
-        return {
-          count: fmt(TPB_QUEUE.toDecide),
-          noun: TPB_QUEUE.toDecide === 1 ? 'highlighted field to decide' : 'highlighted fields to decide',
-          ...this.roleStep(3),
-          progress: { done: decided, of: decided + TPB_QUEUE.toDecide, label: 'decided' },
-          rows: [
-            { label: 'To decide', count: fmt(TPB_QUEUE.toDecide), link: null },
-            { label: 'Agreed with program', count: fmt(TPB_QUEUE.agreed), link: null },
-            { label: 'Required changes', count: fmt(TPB_QUEUE.changes), link: null },
-          ],
-          action: { label: 'Decide the next one', link: { path: ['/results', TPB_NEXT[0].code], query: { as: 'tpb' } } },
-        };
-      }
-      case 'ppu': {
-        const open = this.ppuOpen();
-        const done = PPU_QUEUE.length - open.length;
-        const updated = open.filter((i) => i.reporting === 'updated').length;
-        const next = open[0];
-        return {
-          count: fmt(open.length),
-          noun: open.length === 1 ? 'change to apply in the Reporting Tool' : 'changes to apply in the Reporting Tool',
-          ...this.roleStep(4),
-          progress: { done, of: PPU_QUEUE.length, label: 'done' },
-          // QA tells whether the program already changed the field; only the PPU closes it (Ángel, 2026-11-17).
-          rows: [
-            { label: 'Updated in the Reporting Tool', count: fmt(updated), link: null },
-            { label: 'Not updated yet', count: fmt(open.length - updated), link: null },
-            { label: 'Done', count: fmt(done), link: null },
-          ],
-          action: next
-            ? { label: 'Apply the next one', link: { path: ['/results', next.code], query: { as: 'ppu' } } }
-            : { label: 'Open the results', link: { path: ['/results'] } },
-        };
-      }
-      default:
-        return null;
-    }
+    const role = this.reviewRole();
+    if (!role || this.loading()) return null;
+    const rows = inQa(this.loaded().rows);
+    const todo = rows.filter((r) => ROLE_PENDING[role].includes(r.status));
+    const done = rows.length - todo.length;
+    const copy = ROLE_COPY[role];
+    // One timeline: Results opens on it. Several: Results opens on its default timeline.
+    const single = this.timelines().length === 1 ? String(this.timelines()[0].id) : null;
+    const results = (status: string | null): OvLink => ({ path: ['/results'], query: { timeline: single, status } });
+    const count = (statuses: readonly QaStatus[]) => rows.filter((r) => statuses.includes(r.status)).length;
+    const next = todo.find((r) => r.open) ?? todo[0];
+    return {
+      count: fmt(todo.length),
+      noun: todo.length === 1 ? copy.one : copy.many,
+      ...this.roleStep(role),
+      progress: rows.length ? { done, of: rows.length, label: copy.done } : null,
+      rows: copy.rows.map((r) => ({ label: r.label, count: fmt(count(r.statuses)), link: results(r.statuses[0]) })),
+      action: next
+        ? { label: copy.action, link: { path: ['/results', String(next.code)], query: { timeline: String(next.timelineId) } } }
+        : { label: 'Open your results', link: results(null) },
+    };
   });
 
-  /** Names of the live timelines whose open step is the assessors' step. */
-  private readonly assessorsStepNames = computed(() => new Set(this.inAssessorsStep(this.live).map((b) => b.name)));
-  /** The assessor's results in those timelines. */
-  private readonly mineInStep = computed(() => MINE.filter((r) => this.assessorsStepNames().has(r.batch)));
+  /** Assessor: their own pace in the assessors' step. Sample: TODO(api) their daily history. */
+  protected readonly myPace = computed<PaceVm[]>(() => samplePace(ME_SHARE, true));
+  /** Their results by type, from their own worklist. */
+  protected readonly myTypes = computed<TypeProgressVm[]>(() => typeRows(this.loaded().rows));
+  protected readonly myQuery = computed(() => ({ timeline: this.timelines().length === 1 ? String(this.timelines()[0].id) : null }));
 
-  /** Assessor: their own pace in the assessors' step (their share of its results). TODO(api): their daily history. */
-  protected readonly myPace = computed<PaceVm[]>(() => {
-    const all = IN_QA.filter((r) => this.assessorsStepNames().has(r.batch)).length;
-    return this.paceSeries(all ? this.mineInStep().length / all : 0, true);
-  });
-  /** Assessor: their results by type (each assessor works on some result types). */
-  protected readonly myTypes = typeRows(MINE);
-  protected readonly myQuery = { assessor: ME_ASSESSOR };
+  // ---------- Progress by result type (admin, real) ----------
+  protected readonly typeProgress = computed<TypeProgressVm[]>(() => typeRows(this.inView()));
 
   protected readonly myComments: SplitVm = {
     title: 'What happened to your comments',

@@ -1,15 +1,76 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { of, throwError } from 'rxjs';
+import { AssessmentApi } from '../../../core/api/assessment-api';
+import { WorklistPage, WorklistQuery, WorklistRow, WorklistTimelines } from '../../../core/api/assessment.models';
+import { CyclesApi } from '../../../core/api/cycles-api';
+import { Timeline } from '../../../core/api/cycles.models';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { OverviewView } from './overview-view';
+import { allRows, heroCounts, OvRow, typeRows } from './overview-live';
 
 /**
- * Overview still shows the figures of the design prototype (`overview.mock.ts`, `overview-roles.mock.ts`): it does
- * not read the API yet (P2-3913). Until it does, the page must say so before any figure (P2-4079: a tester read
- * "Annual report 2026" as the real Main batch).
+ * Overview reads the real QA data where an endpoint answers (timelines, statuses, result types, the reviewer's own
+ * worklist) and keeps the prototype's figures only in the blocks marked "Sample" (30-nov-2026). Santi's QA run of
+ * 27-nov: "Continue reviewing" opened a result of the prototype that does not exist.
  */
-describe('OverviewView (still on the prototype data)', () => {
+const row = (code: number, status: WorklistRow['status'], over: Partial<WorklistRow> = {}): WorklistRow => ({
+  membershipId: code,
+  resultCode: code,
+  title: `Result ${code}`,
+  updated: false,
+  program: { id: 1, code: 'SP01', name: 'Breeding' },
+  resultType: { key: 'policy_change', label: 'Policy change' },
+  comments: 0,
+  answeredBySp: 0,
+  assessedBy: null,
+  status,
+  canOpen: true,
+  readOnlyReason: null,
+  ...over,
+});
+
+const page = (rows: WorklistRow[], nextCursor: string | null = null): WorklistPage => ({
+  rows,
+  counters: { pending: 0, finished: 0, total: rows.length },
+  writable: true,
+  noActiveRole: false,
+  nextCursor,
+});
+
+const TIMELINE: Timeline = {
+  id: 43,
+  cycleId: 7,
+  name: 'December testing batch',
+  kind: 'additional',
+  allPrograms: true,
+  programIds: [],
+  allResultTypes: true,
+  resultTypeKeys: [],
+  steps: [
+    { position: 1, name: 'QA platform open for assessors', audience: 'assessors', round: 1, requiresLoad: true, opensAt: '2026-11-23T14:40', closesAt: '2099-12-02T23:59', state: 'in_progress' },
+    { position: 2, name: 'Science programs correct', audience: 'programs', round: 1, requiresLoad: false, opensAt: '2099-12-03T00:00', closesAt: '2099-12-09T23:59', state: 'upcoming' },
+  ],
+  status: 'live',
+  currentStep: 1,
+  nextStep: 2,
+  readiness: [],
+  assignedCount: { ASSESSOR: 1, LEAD_ASSESSOR: 0, TPB: 0, PPU: 0 },
+  version: 1,
+  timeZone: 'Europe/Rome',
+  createdAt: '2026-11-23T13:00:00Z',
+};
+
+const ROWS = [row(10159, 'quality_assessed'), row(10151, 'pending', { readOnlyReason: 'step_closed' }), row(10160, 'pending'), row(9039, 'auto_validated')];
+
+const WORKLIST_TIMELINES: WorklistTimelines = {
+  timelines: [{ id: 43, name: 'December testing batch', kind: 'additional', roles: ['ASSESSOR'], step: { position: 1, name: 'Assessors', opensAt: '2026-11-23T14:40', closesAt: '2099-12-02T23:59', state: 'in_progress' } }],
+  defaultTimelineId: 43,
+  timeZone: 'Europe/Rome',
+};
+
+describe('OverviewView (real data + Sample blocks)', () => {
   beforeEach(() => {
     // The charts of the page size themselves with ResizeObserver, which jsdom does not have.
     vi.stubGlobal(
@@ -24,29 +85,58 @@ describe('OverviewView (still on the prototype data)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const ADMIN_AND_ASSESSOR = [{ role: 'ADMIN' }, { role: 'ASSESSOR', resultTypeKey: 'policy_change' }];
-  const render = async (as?: string, assignments: readonly object[] = ADMIN_AND_ASSESSOR): Promise<HTMLElement> => {
+  const render = async (as?: string, assignments: readonly object[] = ADMIN_AND_ASSESSOR, failing = false): Promise<HTMLElement> => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: AuthSession, useValue: { user: signal({ firstName: 'Ana', assignments }) } }],
+      providers: [
+        provideRouter([]),
+        { provide: AuthSession, useValue: { user: signal({ firstName: 'Ana', assignments }) } },
+        {
+          provide: CyclesApi,
+          useValue: { list: () => (failing ? throwError(() => new Error('Network down')) : of([{ id: 7, status: 'active' }])), timelines: () => of([TIMELINE]) },
+        },
+        { provide: AssessmentApi, useValue: { worklist: () => of(page(ROWS)), timelines: () => of(WORKLIST_TIMELINES) } },
+      ],
     });
     if (as) await TestBed.inject(Router).navigate([], { queryParams: { as } });
     const fixture = TestBed.createComponent(OverviewView);
     fixture.detectChanges();
     await fixture.whenStable();
+    fixture.detectChanges();
     return fixture.nativeElement as HTMLElement;
   };
-  const notice = (el: HTMLElement): Element | null => el.querySelector('[data-testid="overview-sample-data"]');
 
-  it('says that the figures are sample data, not real QA data (admin view)', async () => {
+  it('shows the real timelines and counts, with no page-wide "sample data" banner', async () => {
     const el = await render();
-    expect(notice(el)?.getAttribute('role')).toBe('note');
-    expect(notice(el)?.textContent).toContain('Preview · sample data');
-    expect(notice(el)?.textContent).toContain('not real QA data');
+    expect(el.querySelector('[data-testid="overview-sample-data"]')).toBeNull();
+    expect(el.querySelector('qa-ov-timeline-lanes')?.textContent).toContain('December testing batch');
+    expect(el.querySelector('qa-ov-timeline-lanes')?.textContent).not.toContain('Annual report 2026');
+    // 3 results in QA: the auto-validated KP is not assessed.
+    expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/3\s*results in QA/);
   });
 
-  it('says it for a reviewing role too', async () => {
+  it('tags only the blocks without an endpoint as "Sample", with the reason on hover', async () => {
+    const el = await render();
+    const samples = [...el.querySelectorAll('[data-testid="overview-sample-block"]')];
+    expect(samples.map((s) => s.querySelector('qa-ov-pace, qa-ov-assessor-load')?.tagName.toLowerCase())).toEqual(['qa-ov-pace', 'qa-ov-assessor-load']);
+    expect(samples[0].querySelector('[role="note"]')?.getAttribute('aria-label')).toContain('not real QA data');
+    for (const real of ['qa-ov-cycle-hero', 'qa-ov-timeline-lanes', 'qa-ov-type-progress']) {
+      expect(el.querySelector(real)?.closest('[data-testid="overview-sample-block"]')).toBeNull();
+    }
+  });
+
+  it('"Continue reviewing" opens a real result the reviewer can write now, in its timeline (Santi, 27-nov)', async () => {
     const el = await render('assessor');
-    expect(el.querySelector('qa-ov-your-work')).not.toBeNull(); // the reviewing-role body is the one on screen
-    expect(notice(el)?.textContent).toContain('Preview · sample data');
+    const action = [...el.querySelectorAll('qa-ov-your-work a')].find((a) => a.textContent?.includes('Continue reviewing'));
+    expect(action?.getAttribute('href')).toBe('/results/10160?timeline=43');
+    expect(el.querySelector('qa-ov-your-work')?.textContent).toMatch(/2\s*results to assess/);
+  });
+
+  it('says the data could not load and shows no zeros as if they were real', async () => {
+    const el = await render(undefined, ADMIN_AND_ASSESSOR, true);
+    expect(el.querySelector('qa-state-card')?.textContent).toContain("We couldn't load the QA data");
+    expect(el.querySelector('qa-ov-cycle-hero')).toBeNull();
+    expect(el.querySelector('qa-ov-timeline-lanes')).toBeNull();
+    expect(el.querySelector('qa-ov-type-progress')).toBeNull();
   });
 
   it('offers "Viewing as" only among the roles the user holds, starting on the first one', async () => {
@@ -61,12 +151,34 @@ describe('OverviewView (still on the prototype data)', () => {
     expect(el.querySelector('qa-ov-your-work')).not.toBeNull();
     expect(el.querySelector('qa-ov-cycle-hero')).toBeNull();
   });
+});
 
-  it('says it before the first figure of the page', async () => {
-    const el = await render();
-    const first = el.querySelector('qa-ov-cycle-hero, qa-ov-your-work, qa-ov-timeline-lanes, qa-ov-stages');
-    expect(first).not.toBeNull();
-    // DOCUMENT_POSITION_FOLLOWING: the figure comes after the notice.
-    expect(notice(el)!.compareDocumentPosition(first!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+describe('overview-live', () => {
+  const ov = (status: OvRow['status'], type = 'policy_change'): OvRow => ({
+    timelineId: 43, code: 1, status, program: { id: 1, code: 'SP01', name: 'x' }, type: { key: type, label: type }, assessedBy: null, open: true,
+  });
+
+  it('reads every page of a worklist (cursor) and keeps the rows in order', async () => {
+    const calls: WorklistQuery[] = [];
+    const api = {
+      worklist: (_: number, q: WorklistQuery) => {
+        calls.push(q);
+        return of(q.cursor ? page([row(2, 'pending')]) : page([row(1, 'pending')], 'next'));
+      },
+    } as unknown as AssessmentApi;
+    let codes: number[] = [];
+    allRows(api, 43).subscribe((rows) => (codes = rows.map((r) => r.code)));
+    expect(codes).toEqual([1, 2]);
+    expect(calls.map((c) => c.cursor ?? null)).toEqual([null, 'next']);
+  });
+
+  it('counts the hero by status, leaving auto-validated KPs out of the results in QA', () => {
+    const c = heroCounts([ov('pending'), ov('returned_to_program'), ov('pending_tpb_review'), ov('quality_assessed'), ov('auto_validated')]);
+    expect(c).toMatchObject({ pending: 1, withProgram: 1, tpbPending: 1, qa: 1, total: 4 });
+  });
+
+  it('splits each result type into Round 1, Round 2 and quality assessed', () => {
+    const rows = typeRows([ov('pending'), ov('clarification_requested'), ov('pending_ppu'), ov('quality_assessed'), ov('auto_validated')]);
+    expect(rows).toEqual([expect.objectContaining({ key: 'policy_change', r1: 2, r2: 1, qa: 1, pct: 25 })]);
   });
 });

@@ -1,6 +1,5 @@
 import { Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { QaStage } from '../results/results.mock';
 
 export interface RoundStageVm {
   /** Status key, unique in the hero. */
@@ -10,8 +9,8 @@ export interface RoundStageVm {
   readonly count: string;
   /** Solid color of the status in the bar and its swatch. */
   readonly color: string;
-  /** Results stage the row opens, or null while Results has no filter for this status (it is then not a link). */
-  readonly stage: QaStage | null;
+  /** QA status the row opens in Results (`?status=`), or null while Results cannot filter it (it is then not a link). */
+  readonly status: string | null;
 }
 
 /**
@@ -111,10 +110,10 @@ export interface CycleHeroVm {
                   <ul class="m-0 -mx-2 flex list-none flex-col p-0">
                     @for (s of step.stages; track s.key) {
                       <li>
-                        @if (s.stage; as stage) {
+                        @if (s.status; as status) {
                           <a
                             routerLink="/results"
-                            [queryParams]="link(stage)"
+                            [queryParams]="link(status)"
                             [attr.aria-label]="step.name + ', ' + s.label + ': ' + s.count + ' results'"
                             class="group flex min-h-11 items-center gap-3 rounded-lg px-2 py-[7px] no-underline hover:bg-(--surface-4) focus-visible:shadow-(--focus-ring) focus-visible:outline-none"
                           >
@@ -124,7 +123,7 @@ export interface CycleHeroVm {
                             <svg class="flex-none text-(--text-muted) group-hover:text-(--text-3)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
                           </a>
                         } @else {
-                          <!-- TODO(results): Results has no filter for this status yet; the row becomes a link once it does. -->
+                          <!-- Not a link: Results cannot filter this status on its own (e.g. pending in Round 2 vs Round 1). -->
                           <div class="flex min-h-11 items-center gap-3 px-2 py-[7px]">
                             <span aria-hidden="true" class="size-[10px] flex-none rounded-[3px]" [class]="s.color"></span>
                             <span class="min-w-0 flex-1 text-(length:--fs-14) font-medium text-(--text-2)">{{ s.label }}</span>
@@ -145,7 +144,7 @@ export interface CycleHeroVm {
       <!-- Final state: the only place "Quality assessed" appears -->
       <a
         routerLink="/results"
-        [queryParams]="link('quality-assessed')"
+        [queryParams]="link('quality_assessed')"
         [attr.aria-label]="'Quality assessed: ' + data().final.count + ' results, ' + data().final.pct + '% of results in QA'"
         class="group -mt-3 flex min-h-11 items-center gap-3 rounded-xl bg-(--tint) px-4 py-3 ring-1 ring-(--tint-border) ring-inset no-underline focus-visible:shadow-(--focus-ring) focus-visible:outline-none @2xl:px-5"
       >
@@ -169,9 +168,9 @@ export class OvCycleHero {
   readonly data = input.required<CycleHeroVm>();
 
 
-  /** Results filtered like the Overview, at one stage, so the count clicked is the count Results shows. */
-  protected link(stage: QaStage): Record<string, string | null> {
-    return { ...this.data().query, stage };
+  /** Results filtered like the Overview, at one status, so the count clicked is the count Results shows. */
+  protected link(status: string): Record<string, string | null> {
+    return { ...this.data().query, status };
   }
 
   protected barLabel(r: RoundVm): string {
