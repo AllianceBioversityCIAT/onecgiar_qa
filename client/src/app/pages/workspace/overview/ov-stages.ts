@@ -24,11 +24,12 @@ export interface TimelineStagesVm {
   readonly rows: readonly StageRowVm[];
 }
 
+// Done reads solid grey, not started reads faint: a stage that has not begun never outweighs one that finished (F-008).
 const STAGE_CHIP: Record<StageStatus, string> = {
-  Completed: 'qa-tag qa-dot qa-tag--muted',
+  Completed: 'qa-tag qa-dot qa-tag--neutral',
   'In progress': 'qa-tag qa-dot qa-tag--ok',
   Behind: 'qa-tag qa-dot qa-tag--warn',
-  'Not started': 'qa-tag qa-tag--neutral',
+  'Not started': 'qa-tag qa-tag--muted',
 };
 
 /** "View stages" pop-up of a timeline lane: one row per stage of that timeline. */
