@@ -32,7 +32,7 @@
           <span aria-hidden="true">·</span>
         }
         @if (r.varies) {
-          <span [qaTooltip]="variesTip" tabindex="0" class="font-medium text-(--text-2) underline decoration-dotted underline-offset-2 outline-none focus-visible:shadow-(--focus-ring)">Varies by type</span>
+          <span [qaTooltip]="variesTip" tabindex="0" (keydown.arrowDown)="scrollVaries($event, 1)" (keydown.arrowUp)="scrollVaries($event, -1)" class="font-medium text-(--text-2) underline decoration-dotted underline-offset-2 outline-none focus-visible:shadow-(--focus-ring)">Varies by type</span>
           <span aria-hidden="true">·</span>
         }
         <span>{{ r.reach }}</span>
@@ -50,9 +50,11 @@
 
 <ng-template #variesTip>
   <qa-tooltip-content title="Each result type today">
-    <span class="flex flex-col gap-1">
+    <!-- At large text a line may not fit: the value drops under its result type instead of running over it, and a
+         list taller than half the screen scrolls inside the tooltip (wheel / touch; arrow keys from the trigger). -->
+    <span data-varies-list class="flex max-h-[50vh] flex-col gap-1 overflow-y-auto overscroll-contain">
       @for (v of r.varies; track v.type) {
-        <span class="flex items-baseline justify-between gap-4"><span class="min-w-0">{{ v.type }}</span><span class="flex-none font-medium text-(--text)">{{ v.value }}</span></span>
+        <span class="flex flex-wrap items-baseline justify-between gap-x-4"><span class="min-w-0 wrap-break-word">{{ v.type }}</span><span class="ml-auto text-right font-medium text-(--text)">{{ v.value }}</span></span>
       }
     </span>
   </qa-tooltip-content>
