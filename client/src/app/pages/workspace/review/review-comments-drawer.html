@@ -121,6 +121,13 @@
         <span id="review-comment-error" class="sr-only" role="alert">{{ f.mode === 'instruction' ? 'Write the instruction before marking the field.' : f.mode === 'note' ? 'Write the note for the PPU first.' : f.mode === 'clarify' ? 'Write your answer before sending it.' : 'Write a comment before adding it.' }}</span>
       }
     </form>
+    } @else if (serverError()) {
+      <!-- The step closed under the draft: the form left, so the refusal and the unsent text stay here, where the reviewer is. -->
+      <div class="flex flex-col gap-2 rounded-lg border border-(--danger) px-3 py-2.5">
+        <span class="text-(length:--fs-12) leading-[1.45] text-(--danger)" role="alert">{{ serverError() }}</span>
+        <span class="text-(length:--fs-12) font-medium text-(--text-3)">Your comment was not sent:</span>
+        <span class="text-(length:--fs-13) leading-[1.55] wrap-anywhere whitespace-pre-line text-(--text-2)">{{ text()().value() }}</span>
+      </div>
     }
   }
 
