@@ -25,6 +25,8 @@ export interface FieldCounts {
   readonly ai: number;
   readonly hidden: number;
   readonly view: number;
+  /** Common fields only: the result types do not share one state. */
+  readonly mixed: number;
 }
 
 /** A field never published reads hidden with both flags off (same rule as the server's diff). */
@@ -66,7 +68,7 @@ export function editKey(resultTypeKey: string, fieldKey: string): string {
 }
 
 export function countFields(configs: readonly FieldConfig[]): FieldCounts {
-  const c = { total: 0, assessed: 0, core: 0, ai: 0, hidden: 0, view: 0 };
+  const c = { total: 0, assessed: 0, core: 0, ai: 0, hidden: 0, view: 0, mixed: 0 };
   for (const cfg of configs) {
     const e = effective(cfg);
     c.total++;
@@ -120,6 +122,18 @@ export interface FieldRowVm {
   readonly dim: boolean;
   /** Required in the reporting tool but hidden / view only in QA. */
   readonly requiredHidden: boolean;
+  /** Common fields only: the result types this row reaches ("All 9 result types", "8 of 9 result types"). */
+  readonly reach?: string;
+  /** Common fields only: the result types do not agree on this field; each one's own setting. */
+  readonly varies?: readonly FieldTypeValueVm[];
+  /** Common fields only: the In QA state differs between result types (nothing is selected). */
+  readonly mixedState?: boolean;
+}
+
+/** What one result type has for a common field ("Policy change: Assessed, Core"). */
+export interface FieldTypeValueVm {
+  readonly type: string;
+  readonly value: string;
 }
 
 export function rowVm(f: FieldConfigField, cfg: FieldConfig, notSet: boolean): FieldRowVm {
@@ -162,4 +176,131 @@ export interface FieldChangeGroupVm {
   readonly typeKey: string;
   readonly type: string;
   readonly changes: readonly FieldChangeVm[];
+}
+
+// ── Common fields (F-004) ────────────────────────────────────────────────────────────────────────
+// Configured once for every result type. There is no "common" in the server: a common field is one
+// most result types have (same field key), and a change to it is one draft edit per type that has it.
+
+/** One result type that has a common field, with its own copy of it. */
+export interface CommonFieldType {
+  readonly typeKey: string;
+  readonly type: string;
+  readonly field: FieldConfigField;
+}
+
+export interface CommonField {
+  readonly key: string;
+  /** Catalog data of the field (label, documentation, requirement), from the first type that has it. */
+  readonly field: FieldConfigField;
+  readonly types: readonly CommonFieldType[];
+}
+
+export interface CommonSection {
+  readonly key: string;
+  readonly label: string;
+  readonly fields: readonly CommonField[];
+}
+
+/**
+ * The fields more than half of the result types have, under the section they sit in, in catalog
+ * order. Fields of one type (or of a small family, like the innovation ones) stay per type.
+ * Nothing is common with a single result type.
+ */
+export function commonSections(types: readonly FieldConfigResultType[]): readonly CommonSection[] {
+  const sections = new Map<string, { key: string; label: string; fields: Map<string, { key: string; field: FieldConfigField; types: CommonFieldType[] }> }>();
+  const sectionOf = new Map<string, string>();
+  for (const t of types) {
+    for (const s of t.sections) {
+      for (const f of s.fields) {
+        // A field belongs to the section where it is first seen.
+        const home = sectionOf.get(f.key) ?? s.key;
+        sectionOf.set(f.key, home);
+        let section = sections.get(home);
+        if (!section) sections.set(home, (section = { key: s.key, label: s.label, fields: new Map() }));
+        let common = section.fields.get(f.key);
+        if (!common) section.fields.set(f.key, (common = { key: f.key, field: f, types: [] }));
+        if (!common.types.some((x) => x.typeKey === t.key)) common.types.push({ typeKey: t.key, type: t.label, field: f });
+      }
+    }
+  }
+  return [...sections.values()]
+    .map((s) => ({ key: s.key, label: s.label, fields: [...s.fields.values()].filter((f) => f.types.length > 1 && f.types.length * 2 > types.length) }))
+    .filter((s) => s.fields.length > 0);
+}
+
+/** A common field across its result types: what they agree on, and whether they agree. */
+export interface CommonValue {
+  /** null: the result types do not share one In QA state. */
+  readonly state: FieldState | null;
+  /** On in every result type. */
+  readonly core: boolean;
+  readonly ai: boolean;
+  /** State, Core or AI differ between result types. */
+  readonly varies: boolean;
+}
+
+export function commonValue(configs: readonly FieldConfig[]): CommonValue {
+  const all = configs.map(effective);
+  const first = all[0] ?? UNSET;
+  const state = all.every((c) => c.state === first.state) ? first.state : null;
+  return {
+    state,
+    core: all.length > 0 && all.every((c) => c.core),
+    ai: all.length > 0 && all.every((c) => c.ai),
+    varies: state === null || all.some((c) => c.core !== first.core || c.ai !== first.ai),
+  };
+}
+
+export function countCommon(values: readonly CommonValue[]): FieldCounts {
+  const c = { total: 0, assessed: 0, core: 0, ai: 0, hidden: 0, view: 0, mixed: 0 };
+  for (const v of values) {
+    c.total++;
+    if (v.state === 'assessed') c.assessed++;
+    if (v.state === 'hidden') c.hidden++;
+    if (v.state === 'view_only') c.view++;
+    if (v.state === null) c.mixed++;
+    if (v.core) c.core++;
+    if (v.ai) c.ai++;
+  }
+  return c;
+}
+
+/** "All 9 result types" / "8 of 9 result types". */
+export function reachLabel(reached: number, total: number): string {
+  return reached === total ? `All ${total} result types` : `${reached} of ${total} result types`;
+}
+
+function typeValue(cfg: FieldConfig): string {
+  const e = effective(cfg);
+  return [STATE_LABEL[e.state], e.core && 'Core', e.ai && 'AI'].filter(Boolean).join(', ');
+}
+
+/**
+ * One row of the Common fields matrix. `configs` follow `common.types` (draft as shown, pending
+ * edits included). Core and AI can only be set once every result type is Assessed.
+ */
+export function commonRowVm(common: CommonField, configs: readonly FieldConfig[], notSet: boolean, totalTypes: number): FieldRowVm {
+  const f = common.field;
+  const value = commonValue(configs);
+  const required = f.requirement === 'required';
+  const shown: FieldConfig = { state: value.state ?? 'hidden', core: value.core, ai: value.ai };
+  return {
+    id: f.key,
+    name: fieldLabel(f.key, f.label),
+    doc: f.description ?? '',
+    required,
+    conditional: f.requirement === 'conditional',
+    notSet: notSet && f.requirement !== 'conditional',
+    config: shown,
+    effective: shown,
+    active: value.state === 'assessed',
+    changed: common.types.some((t, i) => !sameConfig(effective(configs[i]), effective(fromOptions(t.field.published)))),
+    dim: value.state === 'hidden',
+    // While the types disagree the row already says so; the warning is for a field no type assesses.
+    requiredHidden: required && value.state !== null && value.state !== 'assessed',
+    reach: reachLabel(common.types.length, totalTypes),
+    varies: value.varies ? common.types.map((t, i) => ({ type: t.type, value: typeValue(configs[i]) })) : undefined,
+    mixedState: value.state === null,
+  };
 }
