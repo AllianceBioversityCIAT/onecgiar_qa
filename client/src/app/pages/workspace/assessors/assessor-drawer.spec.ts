@@ -117,3 +117,39 @@ describe('AssessorDrawer result types per role (P2-4107)', () => {
     expect(trigger('Assessor on').textContent).toContain('None');
   });
 });
+
+describe('AssessorDrawer invite form required marks (QA run 27-nov #5)', () => {
+  beforeAll(() => {
+    Element.prototype.scrollIntoView ??= () => undefined;
+  });
+
+  it('marks the required Role field with an asterisk when inviting', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        AssessorsStore,
+        { provide: UsersApi, useValue: { listAll: () => of([]), replace: vi.fn(), create: vi.fn() } },
+        {
+          provide: CatalogsApi,
+          useValue: {
+            resultTypes: () => of([{ key: 'kp', name: 'Knowledge product' }]),
+            sciencePrograms: () => of([]),
+          },
+        },
+        { provide: Toasts, useValue: { error: vi.fn(), success: vi.fn(), info: vi.fn() } },
+      ],
+    });
+    await TestBed.inject(AssessorsStore).load();
+    const fixture = TestBed.createComponent(AssessorDrawer);
+    fixture.componentRef.setInput('session', { mode: 'new', id: null, confirmRemove: false, seq: 1 });
+    fixture.componentRef.setInput('open', true);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    await new Promise((r) => setTimeout(r, 30));
+    await fixture.whenStable();
+
+    const roleLabel = [...document.querySelectorAll('span')].find(
+      (s) => s.textContent?.trim() === 'Role',
+    )!;
+    expect(roleLabel.parentElement?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('*');
+  });
+});
