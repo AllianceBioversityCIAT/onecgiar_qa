@@ -1,13 +1,14 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, NavigationEnd, PRIMARY_OUTLET, ParamMap, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, PRIMARY_OUTLET, ParamMap, Router, convertToParamMap, RouterLink } from '@angular/router';
 import { filter } from 'rxjs';
 import { HlmInput } from '@spartan/input';
 import { QA_STATUSES, QaStatus } from '../../../core/api/assessment.models';
 import { TableSort } from '../../../core/list/table-sort';
 import { QaButtonImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard } from '../../../ui';
 import { ResultsSkeleton } from './results-skeleton';
+import { ResultsFiltersMemory } from './results-filters-memory';
 import { ResultsFilters, ResultsStore } from './results-store';
 import { ResultsTable, SortDir, SortKey } from './results-table';
 import { STATUS_LABELS, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
@@ -72,11 +73,12 @@ export function readFilters(params: ParamMap): ResultsFilters {
 })
 export class ResultsView {
   private readonly router = inject(Router);
+  private readonly memory = inject(ResultsFiltersMemory);
   protected readonly store = inject(ResultsStore);
 
   // Deep links (the Overview, a notification): ?timeline=29&status=pending&program=…&type=…&q=…
   // The filters are read from the URL on load and again on every navigation to /results (a notification
-  // opened while this view is on screen reuses it); changing a filter by hand never writes the URL.
+  // opened while this view is on screen reuses it); changing a filter by hand writes it back (replaceUrl), so Back and shared links restore the list.
 
   protected readonly statuses = signal<readonly string[]>([]);
   protected readonly programs = signal<readonly string[]>([]);
@@ -93,11 +95,17 @@ export class ResultsView {
    * same URL: that first event is skipped once, so the page does not load twice.
    */
   private created: string | null;
+  /** The URL filters this view wrote itself: its NavigationEnd is not a new request. */
+  private written: string | null = null;
 
   constructor() {
-    const initial = readFilters(inject(ActivatedRoute).snapshot.queryParamMap);
-    this.created = JSON.stringify(initial);
+    const params = inject(ActivatedRoute).snapshot.queryParamMap;
+    // A bare /results (the review page's "Back to results") reopens the list as it was left.
+    const remembered = params.keys.length === 0 ? this.memory.last : null;
+    const initial = remembered ?? readFilters(params);
+    this.created = JSON.stringify(remembered ? readFilters(params) : initial); // the creating URL, bare or not
     this.apply(initial);
+    if (remembered) this.writeUrl(remembered);
     // Re-seed from the event's own URL: the router reuses this view for a new ?query, and a same-URL
     // reload leaves `snapshot` untouched, so neither would reach the menus otherwise.
     this.router.events
@@ -110,9 +118,13 @@ export class ResultsView {
         const segments = url.root.children[PRIMARY_OUTLET]?.segments ?? [];
         if (segments.length !== 1 || segments[0].path !== 'results') return;
         const next = readFilters(url.queryParamMap);
+        const key = JSON.stringify(next);
         const first = this.created;
         this.created = null;
-        if (first === JSON.stringify(next)) return;
+        if (first === key) return;
+        const own = this.written;
+        this.written = null;
+        if (own === key) return;
         this.apply(next);
       });
     inject(DestroyRef).onDestroy(() => clearTimeout(this.searchTimer));
@@ -155,7 +167,10 @@ export class ResultsView {
     if (!id || id === this.store.timelineId()) return;
     // A search still waiting for its pause travels with the switch (its timer would refresh the old timeline).
     clearTimeout(this.searchTimer);
-    void this.store.selectTimeline(id, this.current()).then(() => this.dropUnoffered());
+    void this.store.selectTimeline(id, this.current()).then(() => {
+      this.dropUnoffered();
+      this.syncUrl();
+    });
   }
 
   /** After a timeline switch: a program or a result type the new timeline does not offer leaves the menus and the query. */
@@ -265,12 +280,43 @@ export class ResultsView {
     this.programs.set(f.programIds.map(String));
     this.types.set(f.typeKeys);
     this.search.set(f.q);
+    this.memory.last = f;
     void this.store.load(f);
   }
 
   private refetch(): void {
     clearTimeout(this.searchTimer);
     void this.store.setFilters(this.current());
+    this.syncUrl();
+  }
+
+  /** The URL carries what the menus say now (the list's source of truth); no history entry per change. */
+  private syncUrl(): void {
+    const filters: ResultsFilters = { ...this.current(), timelineId: this.store.timelineId() };
+    this.memory.last = filters;
+    this.writeUrl(filters);
+  }
+
+  private writeUrl(f: ResultsFilters): void {
+    const queryParams = {
+      timeline: f.timelineId,
+      status: f.statuses.length ? f.statuses.join(',') : null,
+      program: f.programIds.length ? f.programIds.join(',') : null,
+      type: f.typeKeys.length ? f.typeKeys.join(',') : null,
+      q: f.q.trim() ? f.q : null,
+    };
+    this.written = JSON.stringify(readFilters(this.paramsOf(f)));
+    void this.router.navigate(['/results'], { queryParams, replaceUrl: true });
+  }
+
+  private paramsOf(f: ResultsFilters): ParamMap {
+    const p = new URLSearchParams();
+    if (f.timelineId !== null) p.set('timeline', String(f.timelineId));
+    if (f.statuses.length) p.set('status', f.statuses.join(','));
+    if (f.programIds.length) p.set('program', f.programIds.join(','));
+    if (f.typeKeys.length) p.set('type', f.typeKeys.join(','));
+    if (f.q.trim()) p.set('q', f.q);
+    return convertToParamMap(Object.fromEntries(p));
   }
 
   /** What the menus and the search box say now. */
