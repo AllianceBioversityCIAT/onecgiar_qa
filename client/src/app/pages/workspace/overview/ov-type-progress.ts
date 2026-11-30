@@ -2,6 +2,8 @@ import { Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 export interface TypeProgressVm {
+  /** Result type key for the Results link (`?type=`); the label when absent (prototype data). */
+  readonly key?: string;
   readonly type: string;
   /** Results still in Round 1, in Round 2, and quality assessed. */
   readonly r1: number;
@@ -37,7 +39,7 @@ const BUCKETS = [
           <li>
             <a
               routerLink="/results"
-              [queryParams]="link(r.type)"
+              [queryParams]="link(r.key ?? r.type)"
               [attr.aria-label]="r.type + ': ' + r.r1 + ' in Round 1, ' + r.r2 + ' in Round 2, ' + r.qaText + ' quality assessed'"
               class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-5 py-2 no-underline hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @xl:grid-cols-[13rem_minmax(0,1fr)_6.5rem]"
             >
