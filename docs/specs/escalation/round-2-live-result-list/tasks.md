@@ -62,7 +62,7 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 
 ## T3 — Science Program view: owner by latest program
 
-- Status: pending · Size: M (~110 LOC) · Depends on: T1
+- Status: [x] done · Size: M (~110 LOC) · Depends on: T1
 - Requirements: LRL-R-3 (all clauses: SP09 not listed, direct open 404, SP02 sees once read only, "must NOT let SP02 answer"); LRL-R-6 in the SP list
 - Design: § 7.3, DD-6, `judgment.md` R-1, R-2
 - Scope: `sp-view.store.ts` list filters on the latest membership's program; `sp-view.service.ts` `membershipFor` accepts only the owner; `sp-response.service.ts` compares the session's program with the owner and refuses 409 `SP_STEP_CLOSED` when a round-2 membership exists; status input `reportingState`; `sp-view/dto/sp-view.query.ts` filter values. Backend route: `nestjs-expert`.

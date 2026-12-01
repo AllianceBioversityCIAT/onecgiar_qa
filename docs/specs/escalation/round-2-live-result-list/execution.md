@@ -97,3 +97,49 @@
 - Known gap carried to the HITL: the in-memory e2e fake store does not model one row per code; EXPLAIN of the chain-count `OR` correlation on qatest (NFR-1).
 
 **Running totals vs budget (design § 12):** tasks 2/6 · LOC ~630 (T1 ~288 + T2 ~343, specs included) of ~650 (tripwire ~850) · review rounds 3/8 (tripwire 11). Within budget, but LOC is near the estimate with 4 tasks left — flagged at this gate.
+
+### T3: Science Program view — owner by latest program — PASS
+
+| | |
+|---|---|
+| Date | 2026-11-30 |
+| Requirements | LRL-R-3, LRL-R-6 (SP part) |
+| Skills / effort | `nestjs-expert` + `tdd` · high (authorization) |
+
+**Attempt 1 — Reviewer FAIL**
+- Files changed: `server/src/assessment/sp-view/sp-view.store.ts` (owner = latest membership's program via `COALESCE` sub-select; `reportingState` selected; `findOwner`/`buildOwnerQuery`), `sp-view.service.ts` (`ownerOf`, `membershipFor` owner-only, list `statusOf` gets `reportingState`, `result()` read only when round 2 exists), `sp-response.service.ts` (session program vs owner, admin skips the compare, 409 `SP_STEP_CLOSED` when round 2 exists, before the step window), `sp-view.store.spec.ts` (toSQL pins); test world: `test/support/in-memory-sp.ts`, `in-memory-assessment.ts`, `sp-seed.ts` (result A's round-2 row moved to 7003), `test/sp-view.e2e-spec.ts` (`updated` A false, C true), new `test/sp-round-two-owner.e2e-spec.ts` (9 tests, step `IN_STEP_2`).
+- Red run (new suite vs pre-change src): 7 of 9 failed — `expected 200 to be 404`, `expected 404 to be 409`, `expected true to be false`, `expected [] to deeply equal [ObjectContaining{…}]`.
+- Falsifier 1 (respond + `membershipFor` back to `scope.programId`): `expected 409 to be 404` / `expected 404 to be 409` (not the predicted 200: the round-2 refusal still blocks; Reviewer accepted). Falsifier 2 (drop round-2 refusal): 3 × `expected 200 to be 409`.
+- Implementer verification: lint/build clean; unit 4472 passed / 6 failed (known Windows-only); e2e 47 files / 1400 passed.
+- Evidence re-run (Leader inline): **VERIFIED** — same numbers.
+- Reviewer: **FAIL** (verbatim):
+  > 1. **Discovered Issue:** The result-open header status in `server/src/assessment/sp-view/sp-view.service.ts:435-442` calls `statusOf` without `reportingState`. `StatusInputs.reportingState` is optional (`qa-status.ts:160`), so this compiles silently. A returned row with Reporting state `removed` reads "Removed" in the SP list but `returned_to_program` in the header of the same result.
+  > * **Violated Rule:** design.md § 7.4: "The SP view's status input adds the same column." requirements.md LRL-R-6: "The QA status SHALL read … **Removed** when its stored Reporting state is `removed`". tasks.md T3 Scope: "status input `reportingState`".
+  > * **Remediation Suggestion:** Carry the round-1 membership's `reporting_state` to `result()` (add it to `MembershipRecord` or read it next to `findOwner`). Pass it to the header `statusOf`. Add an e2e assertion that `header.status === 'removed'` for the removed fixture.
+  > 2. **Discovered Issue:** An SP row whose status is `removed` or `removed_not_submitted` (returned, no round 2) opens with `writable: true` while the programs step is in progress, and `PUT /sp/comments/:id/response` accepts an answer. `writable` and the respond refusal only look at `owner.hasRoundTwo`.
+  > * **Violated Rule:** requirements.md LRL-R-6: "A row in either status opens read only, with its comments." tasks.md § Coverage maps "LRL-R-6 … read only, must NOT accept writes" to "T3 (SP)". T6 only renders the server's `writable` flag.
+  > * **Remediation Suggestion:** In `result()`, set `writable: false` with a `readOnlyReason` when the membership's Reporting state is non-null. In `respondAt`, refuse with 409 `SP_STEP_CLOSED` in the same place as the round-2 refusal. Add e2e cases with the step in progress: a removed row opens with writable false, and respond returns 409 with nothing written.
+- ADVISORY (not gating): respond reads owner/`hasRoundTwo` outside the transaction (round-2 load race) — consider re-reading under `lockTimelineShared`; `assessment.service.ts:2897` (assessor header) also omits `reportingState` (outside T3); removed-states e2e uses 7003 which now has a round-2 row — use a result with no round 2; a distinct `readOnlyReason` (e.g. `superseded`) instead of `step_closed` is an open choice for T6.
+- Implementer Not Done / Assumptions (verbatim summary): no dedicated round-2 `readOnlyReason`; header status without `reportingState` (now Reviewer issue 1); SP03 stands in for SP09 (catalog fake); respond's under-lock check does not re-read the owner.
+- runtime events: none
+- spawns: implementer 57 calls, 185122 tokens, ended partial; reviewer not reported by host, ended fail
+
+**Budget tripwire (design § 12):** tasks 3/6 · LOC ~1047 (T1 ~288 + T2 ~348 + T3 ~417, specs and test fakes included) — **over the ~850 tripwire** · review rounds 4/8. Cause: test-world work not in the estimate (the e2e fakes had to learn round 2 / owner-by-latest; consumer spec literals), and T3 at ~417 vs ~110 estimated. Run stopped for Santi before attempt 2. "No mandate widens pre-approval … the exceptions (HALT, Pivot, budget tripwire, …) still stop."
+- **Santi's decision (2026-11-30, tripwire gate):** raise the budget and continue. `design.md` § 12 re-baselined: ~1600 LOC / 14 rounds expected, tripwire ~1900 LOC or 17 rounds. Attempt 2 of T3 follows (effort high → xhigh).
+
+**Attempt 2 — Reviewer PASS** (effort high → xhigh; same Implementer resumed with the FAIL report verbatim + Leader narrowing)
+- Files changed: `server/src/assessment/assessment.store.ts` (read-only addition: `MembershipRecord.reportingState` — interface, select, mapping; nothing else), `sp-view/sp-view.service.ts` (header `statusOf` gets `reportingState`; `isRemovedInReporting`; `result()` `writable:false`, `readOnlyReason:'step_closed'` when removed), `sp-view/sp-response.service.ts` (409 `SP_STEP_CLOSED` for removed, right after the round-2 refusal), `test/support/in-memory-assessment.ts`, `test/sp-round-two-owner.e2e-spec.ts` (removed cases on result A without round 2, step in progress; control without state).
+- Red: `expected 'returned_to_program' to be 'removed'` / `… 'removed_not_submitted'`. Falsifiers: drop header `reportingState` → 2 red; drop respond refusal → 2 red `expected 200 to be 409`; drop the removed term from `writable` → 2 red `expected true to be false`. Restored.
+- Implementer verification: lint/build clean; unit 4472 passed / 6 failed (known Windows-only); e2e 47 files / 1403 passed.
+- Evidence re-run (Leader inline): **VERIFIED** — same numbers.
+- Reviewer (same reviewer, resumed): **PASS** — both issues closed; owner rule, admin path and named conformance checks unchanged; no regression.
+- ADVISORY (not gating): the attempt-1 list test still sets a Reporting state on 7003 (which has a round-2 row) — move or delete; `isRemovedInReporting` checks only `reportingState !== null` (status rule also needs end reason `returned`; safe today per § 7.5); respond reads owner/state outside the transaction (round-2 load / check race); `assessment.service.ts:2897` (assessor result header, also the admin review view) omits `reportingState` — **no task owns it**, raised to Santi at this gate; `step_closed` now covers three causes — a distinct `readOnlyReason` is an open choice for T6.
+- runtime events: none
+- spawns: implementer (resumed) 9 calls, 198938 tokens cumulative, ended complete; reviewer (resumed) not reported by host, ended complete
+
+**Final**
+- Attempts: 2 (FAIL, PASS) · continuations: none · checkpoints: none.
+- Requirements covered: LRL-R-3 (all clauses, e2e on fakes), LRL-R-6 SP part (list, header, read only, refusal).
+- Decisions: admin respond skips the session-program compare but is judged by owner + round-2/removed refusals (§ 7.3); SP03 stands in for SP09 in the catalog fake.
+
+**Running totals vs budget (re-baselined § 12):** tasks 3/6 · LOC ~1150 (T1 ~288 + T2 ~348 + T3 ~522) of ~1600 (tripwire ~1900) · review rounds 6/14 (tripwire 17). Within the new budget.

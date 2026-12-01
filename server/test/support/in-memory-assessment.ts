@@ -6,6 +6,7 @@ import type { CommentState } from '../../src/database/drizzle/schema/assessment-
 import type { CommentDecisionKind } from '../../src/database/drizzle/schema/comment-decisions.js';
 import type {
   TimelineResultEndReason,
+  TimelineResultReportingState,
   TimelineResultStatus,
 } from '../../src/database/drizzle/schema/timeline-results.js';
 import type { CycleStatus } from '../../src/database/drizzle/schema/cycles.js';
@@ -135,6 +136,8 @@ export interface FakeMembership {
   status?: TimelineResultStatus;
   ended?: boolean;
   endReason?: TimelineResultEndReason | null;
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-6): timeline_results.reporting_state; absent = NULL.
+  reportingState?: TimelineResultReportingState | null;
   changedFields?: string[] | null;
   /** `timeline_results.previous_membership_id`: the returned round-1 membership a round-2 one follows. */
   previousMembershipId?: number | null;
@@ -801,6 +804,7 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       status: found.status ?? 'pending',
       ended: found.ended ?? false,
       endReason: found.endReason ?? null,
+      reportingState: found.reportingState ?? null,
       snapshotSk: found.snapshotSk ?? `SNAP#${found.resultCode}`,
       cycleYear: timeline?.cycleYear ?? 2026,
       previousMembershipId: found.previousMembershipId ?? null,

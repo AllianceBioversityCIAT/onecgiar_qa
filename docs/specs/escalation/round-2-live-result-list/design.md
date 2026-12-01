@@ -147,3 +147,5 @@ Copied into the tasks' `Consumers`.
 | Review rounds | 8 |
 
 Tripwire: `/akili-execute` stops and escalates past 8 tasks, ~850 LOC or 11 rounds.
+
+**Re-baselined 2026-11-30 (Santi, T3 gate, tripwire hit at ~1047 LOC):** expected ~1600 LOC and 14 review rounds; tripwire ~1900 LOC or 17 rounds. Cause: e2e test-world work (fakes learning round 2) and consumer spec literals were not in the estimate.
