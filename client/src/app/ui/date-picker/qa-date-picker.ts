@@ -42,19 +42,20 @@ const formatRange = (s: Date, e: Date) =>
   imports: [BrnCalendarImports],
   host: { class: 'block' },
   template: `
-    <div class="relative flex h-8 items-center justify-center">
-      <div brnCalendarHeader class="text-(length:--fs-14) font-semibold text-(--text)">{{ heading() }}</div>
-      <button brnCalendarPreviousButton class="absolute left-0 flex size-8 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-(--text-3) outline-none hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring)">
+    <!-- Arrows and month in one row (never on top of each other); text capped by the panel width (cqi) for large text on a phone. -->
+    <div class="flex min-h-8 items-center gap-1">
+      <button brnCalendarPreviousButton class="flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-(--text-3) outline-none hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
       </button>
-      <button brnCalendarNextButton class="absolute right-0 flex size-8 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-(--text-3) outline-none hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring)">
+      <div brnCalendarHeader class="min-w-0 flex-1 text-center text-[length:min(var(--fs-14),7.5cqi)] font-semibold text-(--text)">{{ heading() }}</div>
+      <button brnCalendarNextButton class="flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-(--text-3) outline-none hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6" /></svg>
       </button>
     </div>
     <table brnCalendarGrid class="mt-2 w-full border-collapse">
       <thead>
         <tr class="flex">
-          <th *brnCalendarWeekday="let weekday" scope="col" [attr.aria-label]="weekdaysLong[weekday]" class="flex h-8 flex-1 items-center justify-center text-(length:--fs-11) font-semibold text-(--text-muted)">{{ weekdays[weekday] }}</th>
+          <th *brnCalendarWeekday="let weekday" scope="col" [attr.aria-label]="weekdaysLong[weekday]" class="flex h-8 flex-1 items-center justify-center text-[length:min(var(--fs-11),6.5cqi)] font-semibold text-(--text-muted)">{{ weekdays[weekday] }}</th>
         </tr>
       </thead>
       <tbody role="rowgroup">
@@ -64,7 +65,7 @@ const formatRange = (s: Date, e: Date) =>
               <button
                 brnCalendarCellButton
                 [date]="date"
-                class="mx-auto flex aspect-square w-full max-w-9 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text-2) tabular-nums outline-none hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring) data-[outside]:text-(--text-muted) data-[today]:font-bold data-[today]:text-(--accent) data-[today]:ring-1 data-[today]:ring-(--tint-border-2) data-[range-middle]:rounded-none data-[range-middle]:bg-(--tint-2) data-[range-middle]:text-(--accent) aria-selected:bg-(--primary) aria-selected:font-semibold aria-selected:text-(--surface) aria-selected:hover:bg-(--accent) data-[disabled]:cursor-default data-[disabled]:opacity-40"
+                class="mx-auto flex aspect-square w-full max-w-9 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 font-(family-name:--qa-mono) text-[length:min(var(--fs-13),7.5cqi)] text-(--text-2) tabular-nums outline-none hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring) data-[outside]:text-(--text-muted) data-[today]:font-bold data-[today]:text-(--accent) data-[today]:ring-1 data-[today]:ring-(--tint-border-2) data-[range-middle]:rounded-none data-[range-middle]:bg-(--tint-2) data-[range-middle]:text-(--accent) aria-selected:bg-(--primary) aria-selected:font-semibold aria-selected:text-(--surface) aria-selected:hover:bg-(--accent) data-[disabled]:cursor-default data-[disabled]:opacity-40"
               >{{ date.getDate() }}</button>
             </td>
           }
@@ -108,7 +109,7 @@ class QaCalendarGrid {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" /></svg>
       </button>
       <ng-template brnPopoverContent>
-        <div [attr.aria-label]="label()" class="qa-tokens box-border flex w-[17.5rem] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-xl border border-(--border-raised) bg-(--surface-raised) p-3 shadow-(--shadow-pop) animate-in fade-in-0 zoom-in-95 duration-100">
+        <div [attr.aria-label]="label()" class="qa-tokens @container box-border flex w-[17.5rem] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-xl border border-(--border-raised) bg-(--surface-raised) p-3 shadow-(--shadow-pop) animate-in fade-in-0 zoom-in-95 duration-100">
           @if (mode() === 'range') {
             <p class="m-0 text-(length:--fs-12) text-(--text-4)">{{ rangeStart() ? 'Now pick the last day.' : 'Pick the first day, then the last.' }}</p>
             <div brnCalendarRange [startDate]="rangeStart()" (startDateChange)="onRangeStart($event)" [endDate]="rangeEnd()" (endDateChange)="onRangeEnd($event, pop)" [defaultFocusedDate]="focusStart()" [weekStartsOn]="1">
