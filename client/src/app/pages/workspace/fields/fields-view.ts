@@ -1,9 +1,11 @@
 import { Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import { cycleShortName } from '../../../core/domain/cycle-label';
 import { FieldConfigField, FieldConfigResultType, PublishTimelines } from '../../../core/api/field-config.models';
-import { QaButtonImports, QaScopeCardImports, QaSelect, QaSelectOption, QaSkeleton, QaStateCard } from '../../../ui';
+import { QaButtonImports, QaScopeCardImports, QaSelect, QaSelectOption, QaSkeleton, QaStateCard, QaTooltipImports } from '../../../ui';
 import { RouterLink } from '@angular/router';
+import { fieldLabel } from '../../../core/domain/field-label';
 import {
+  COMMON_FIELDS,
   CommonField,
   FieldChangeGroupVm,
   FieldConfig,
@@ -18,11 +20,13 @@ import {
   effective,
   fieldsOf,
   fromOptions,
+  groupChanges,
   isActive,
   rowVm,
+  withTocSection,
 } from './fields-config';
 import { FieldsColumnHeader } from './fields-column-header';
-import { FIELD_STATES } from './fields-copy';
+import { FIELD_STATES, PUBLISH_HELP } from './fields-copy';
 import { FieldsPublishConfirm } from './fields-publish-confirm';
 import { FieldRowEvent, FieldsSection } from './fields-section';
 import { FieldsSkeleton } from './fields-skeleton';
@@ -31,9 +35,6 @@ import { FieldsStore } from './fields-store';
 /** Matrix width under which rows switch to the two-line layout (mockup: 900px). */
 const COMPACT_BELOW = 900;
 
-/** Picker value of "Common fields" (F-004): the fields the result types share, set once for all of them. Never a catalog key. */
-export const COMMON_FIELDS = ':common';
-
 /** State chips: the three states, and in Common fields the rows whose result types do not agree. */
 type StateFilter = FieldState | 'all' | 'mixed';
 
@@ -41,21 +42,27 @@ type StateFilter = FieldState | 'all' | 'mixed';
 @Component({
   selector: 'qa-fields-view',
   templateUrl: './fields-view.html',
-  imports: [QaButtonImports, QaScopeCardImports, QaSelect, QaSkeleton, QaStateCard, RouterLink, FieldsColumnHeader, FieldsSection, FieldsPublishConfirm, FieldsSkeleton],
+  imports: [QaButtonImports, QaScopeCardImports, QaSelect, QaSkeleton, QaStateCard, QaTooltipImports, RouterLink, FieldsColumnHeader, FieldsSection, FieldsPublishConfirm, FieldsSkeleton],
   providers: [FieldsStore],
 })
 export class FieldsView {
   protected readonly store = inject(FieldsStore);
 
   // ── State ──────────────────────────────────────────────────────────────
-  private readonly types = computed(() => this.store.view()?.resultTypes ?? []);
-  /** Result type being configured (or `COMMON_FIELDS`): kept while it exists, else the first one. */
+  /** Result types as the matrix shows them: the ToC fields in their own section, as in Review. */
+  private readonly types = computed(() => (this.store.view()?.resultTypes ?? []).map(withTocSection));
+  /**
+   * Result type being configured (or `COMMON_FIELDS`): kept while it exists. Otherwise Common fields when the
+   * result types share fields (the baseline, P2-4254), else the first result type.
+   */
   protected readonly resultType = linkedSignal<readonly FieldConfigResultType[], string>({
     source: this.types,
     computation: (types, previous) => {
       const kept = previous?.value;
-      const exists = kept === COMMON_FIELDS ? commonSections(types).length > 0 : types.some((t) => t.key === kept);
-      return exists ? kept! : (types[0]?.key ?? '');
+      const hasCommon = commonSections(types).length > 0;
+      const exists = kept === COMMON_FIELDS ? hasCommon : types.some((t) => t.key === kept);
+      if (exists) return kept!;
+      return hasCommon ? COMMON_FIELDS : (types[0]?.key ?? '');
     },
   });
   private readonly collapsed = signal<Readonly<Record<string, boolean>>>({});
@@ -73,6 +80,29 @@ export class FieldsView {
   /** Fields most result types share, by section (F-004). Empty with a single result type. */
   private readonly common = computed(() => commonSections(this.types()));
   private readonly commonFields = computed(() => this.common().flatMap((s) => s.fields));
+  private readonly commonKeys = computed(() => new Set(this.commonFields().map((f) => f.key)));
+  /**
+   * A result type's view lists only its own fields: the common ones are set in Common fields, the
+   * baseline (P2-4254 AC3). Only the rows change: the draft, the PATCH and the changes stay per type.
+   */
+  private readonly ownSections = computed(() => {
+    const type = this.type();
+    if (!type) return [];
+    const common = this.commonKeys();
+    return type.sections.map((s) => ({ ...s, fields: s.fields.filter((f) => !common.has(f.key)) })).filter((s) => s.fields.length > 0);
+  });
+  private readonly ownFields = computed(() => this.ownSections().flatMap((s) => s.fields));
+  /** Above a result type's table: how many of its fields it shows, and how many are set in Common fields. */
+  protected readonly ownNote = computed(() => {
+    const type = this.type();
+    if (this.isCommon() || !type) return null;
+    const shared = fieldsOf(type).filter((f) => this.commonKeys().has(f.key)).length;
+    if (shared === 0) return null;
+    const own = this.ownFields().length;
+    const lead = own > 0 ? `Showing the ${own} ${own === 1 ? 'field' : 'fields'} specific to ${type.label}.` : `${type.label} has no fields of its own.`;
+    const rest = shared === 1 ? 'Its 1 field shared with other result types is set in Common fields.' : `Its ${shared} fields shared with other result types are set in Common fields.`;
+    return { own, shared, text: `${lead} ${rest}` };
+  });
   /** Configuring the common fields: every edit goes to each result type that has the field. */
   protected readonly isCommon = computed(() => this.resultType() === COMMON_FIELDS);
   /** The state chip in use; "Varies by type" only exists in Common fields. */
@@ -80,39 +110,47 @@ export class FieldsView {
   private readonly counts = computed(() => {
     if (this.isCommon()) return countCommon(this.commonFields().map((f) => commonValue(this.commonConfigs(f))));
     const type = this.type();
-    return countFields(type ? fieldsOf(type).map((f) => this.configOf(type.key, f)) : []);
+    return countFields(type ? this.ownFields().map((f) => this.configOf(type.key, f)) : []);
   });
 
-  /** Unpublished changes of every result type (publishing is page-wide), in selector order. */
-  protected readonly changeGroups = computed<readonly FieldChangeGroupVm[]>(() =>
+  /** Unpublished changes of every result type (publishing is page-wide), in selector order: one per field and type. */
+  private readonly typeChanges = computed<readonly FieldChangeGroupVm[]>(() =>
     this.types()
       .map((t) => ({ typeKey: t.key, type: t.label, changes: this.changesOf(t) }))
       .filter((g) => g.changes.length > 0),
   );
+  /** Changes as the admin made them: a common field changed alike in its result types counts once. */
+  private readonly changeGroups = computed(() => groupChanges(this.typeChanges(), this.commonFields()));
   protected readonly changeCount = computed(() => this.changeGroups().reduce((n, g) => n + g.changes.length, 0));
-  /** "in Innovation development" or "in 2 result types". */
+  /** "in Innovation development" or "across 9 result types". */
   protected readonly changeScope = computed(() => {
-    const groups = this.changeGroups();
-    return groups.length === 1 ? 'in ' + groups[0].type : `in ${groups.length} result types`;
+    const types = this.typeChanges();
+    return types.length === 1 ? 'in ' + types[0].type : `across ${types.length} result types`;
   });
   /** The review pop-up lists what the server will publish (its preview), not the local count. */
   protected readonly reviewGroups = computed<readonly FieldChangeGroupVm[]>(() => {
     const changes = this.store.review()?.preview.changes ?? [];
-    return this.types()
+    const perType = this.types()
       .map((t) => ({
         typeKey: t.key,
         type: t.label,
         changes: changes
           .filter((c) => c.resultTypeKey === t.key)
-          .map((c) => ({
-            id: c.fieldKey,
-            name: fieldsOf(t).find((f) => f.key === c.fieldKey)?.label ?? c.fieldKey,
-            description: describeChange(effective(fromOptions(c.before)), effective(fromOptions(c.after))),
-          })),
+          .map((c) => {
+            const f = fieldsOf(t).find((x) => x.key === c.fieldKey);
+            return {
+              id: c.fieldKey,
+              name: f ? fieldLabel(f.key, f.label) : c.fieldKey,
+              description: describeChange(effective(fromOptions(c.before)), effective(fromOptions(c.after))),
+            };
+          }),
       }))
       .filter((g) => g.changes.length > 0);
+    // Same grouping as the publish bar, so its number and the dialog's rows match.
+    return groupChanges(perType, this.commonFields());
   });
   protected readonly noTimelines: PublishTimelines = { receive: [], keep: [] };
+  protected readonly publishHelp = PUBLISH_HELP;
   protected readonly openingReview = signal(false);
   protected readonly reviewBusy = computed(() => this.store.publishing() || this.store.discarding() || this.store.saving());
   /** What the last bulk action did, shown in the publish bar for a few seconds once nothing is pending. Cleared by any edit. */
@@ -167,7 +205,12 @@ export class FieldsView {
   protected readonly coreCount = computed(() => this.counts().core);
   protected readonly filtering = computed(() => this.stateFilter() !== 'all' || this.coreOnly());
 
-  protected readonly hasAssessed = computed(() => this.counts().assessed > 0);
+  /** Whole result type (common fields included): "No fields are assessed for this result type" must be true. */
+  protected readonly hasAssessed = computed(() => {
+    if (this.isCommon()) return this.counts().assessed > 0;
+    const type = this.type();
+    return !!type && fieldsOf(type).some((f) => isActive(effective(this.configOf(type.key, f)).state));
+  });
   protected readonly readOnly = computed(() => !this.store.canWrite());
 
   protected readonly compact = computed(() => this.contentWidth() > 0 && this.contentWidth() < COMPACT_BELOW);
@@ -231,8 +274,9 @@ export class FieldsView {
     const type = this.type();
     if (!type) return [];
     const collapsed = this.collapsed();
-    // Sections with no matching row are left out; their "N of M assessed" still counts the whole section.
-    return type.sections
+    // Only the type's own fields (common ones are in Common fields). Sections with no matching row are left out;
+    // their "N of M assessed" counts the own fields of the section, filter or not.
+    return this.ownSections()
       .map((s) => {
         const configs = s.fields.map((f) => this.configOf(type.key, f));
         const shown = s.fields.filter((f, i) => this.matches(f, configs[i]));
@@ -314,6 +358,10 @@ export class FieldsView {
     this.kept.set(new Set());
   }
 
+  protected showCommon(): void {
+    this.selectType(COMMON_FIELDS);
+  }
+
   protected selectType(type: string | null): void {
     if (!type || type === this.resultType()) return;
     this.resultType.set(type);
@@ -363,6 +411,11 @@ export class FieldsView {
     }
   }
 
+  /** A tap does not open a tooltip (touch is ignored) and does not focus a button on iOS: focusing it does. */
+  protected focusHelp(e: MouseEvent): void {
+    (e.currentTarget as HTMLElement).focus();
+  }
+
   protected cancelConfirm(): void {
     this.store.closeReview();
   }
@@ -373,7 +426,13 @@ export class FieldsView {
 
   /** Undo one change from the review: the field goes back to its published configuration. */
   protected undoChange(e: { type: string; id: string }): void {
-    void this.store.undo(e.type, e.id);
+    if (e.type !== COMMON_FIELDS) {
+      void this.store.undo(e.type, e.id);
+      return;
+    }
+    // A common change: undone in every result type it applies to.
+    const typeKeys = this.reviewGroups().find((g) => g.typeKey === COMMON_FIELDS)?.changes.find((c) => c.id === e.id)?.typeKeys ?? [];
+    void this.store.undoMany(typeKeys.map((typeKey) => ({ typeKey, fieldKey: e.id })));
   }
 
   protected async discard(): Promise<void> {
@@ -401,7 +460,7 @@ export class FieldsView {
     return fieldsOf(type)
       .map((f) => ({ f, draft: effective(this.configOf(type.key, f)), base: effective(fromOptions(f.published)) }))
       .filter(({ draft, base }) => describeChange(base, draft) !== '')
-      .map(({ f, draft, base }) => ({ id: f.key, name: f.label, description: describeChange(base, draft) }));
+      .map(({ f, draft, base }) => ({ id: f.key, name: fieldLabel(f.key, f.label), description: describeChange(base, draft) }));
   }
 
   /** The configuration each result type of a common field shows, in `common.types` order. */
