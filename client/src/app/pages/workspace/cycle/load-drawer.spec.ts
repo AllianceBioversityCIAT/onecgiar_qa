@@ -199,6 +199,9 @@ describe('LoadDrawer', () => {
       expect(squash(byTestId('load-target'))).toBe('QA round 1 · Step 1 · 2026 phase');
       // Knowledge products of the preview: 2 to review, 1 + 0 auto-validated.
       expect(squash(byTestId('load-kp'))).toBe('Knowledge products: 2 to review · 1 auto-validated (not assessed)');
+      // The "·" wraps together with the part after it: never alone at the end of a line on a phone.
+      const dot = [...byTestId('load-kp')!.querySelectorAll('span[aria-hidden="true"]')].find((s) => s.textContent?.trim() === '·')!;
+      expect(dot.parentElement!.textContent).toContain('auto-validated');
       // The estimate note sits with the figure it qualifies.
       expect(squash(hero)).toContain('This is an estimate: the load checks every result again and may skip a few more.');
       // The figure comes before the breakdown and the skip list.
