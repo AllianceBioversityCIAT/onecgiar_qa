@@ -411,4 +411,27 @@ describe('TimelineDrawer — room for the step name (review 01-dec, after the ti
     expect(nameColumn).toBeGreaterThanOrEqual(NAME_ROOM_PX);
     expect(document.querySelector('input[aria-label="Step 1 name"]')?.className).not.toContain('truncate');
   });
+
+  it('in the two-row layout Opens and Closes get the same width, in their own columns (review 01-dec)', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+    const MID = '@min-[42rem]:@max-[56rem]:';
+    const row = document.querySelector<HTMLElement>('[data-testid="cycle-step-row"]')!;
+    const mid = (el: Element) => [...el.classList].filter((c) => c.startsWith(MID)).map((c) => c.slice(MID.length));
+    const cell = (label: string) =>
+      [...row.querySelectorAll<HTMLElement>('span[aria-hidden="true"]')].find((s) => s.textContent?.trim().startsWith(label))!.parentElement!;
+    const pick = (classes: string[], prefix: string) => classes.find((c) => c.startsWith(prefix));
+    const [opens, closes] = [mid(cell('Opens')), mid(cell('Closes'))];
+
+    expect(pick(opens, 'col-span-')).toBe(pick(closes, 'col-span-'));
+    expect(pick(opens, 'col-start-')).toBe('col-start-2');
+    expect(pick(closes, 'col-start-')).toBe('col-start-3');
+    // `col-span-*` writes the whole `grid-column`, so it resets the start line: every cell that changes its span in
+    // this range must set its start in the same range, or it falls into the 24 px number column (what happened).
+    for (const el of row.querySelectorAll('*')) {
+      const classes = mid(el);
+      if (pick(classes, 'col-span-')) expect(pick(classes, 'col-start-'), el.className).toBeTruthy();
+    }
+  });
 });

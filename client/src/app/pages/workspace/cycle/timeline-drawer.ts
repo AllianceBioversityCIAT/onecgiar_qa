@@ -216,7 +216,7 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
                     <span class="col-span-2 min-w-0 @min-[56rem]:col-span-1">
                       <input hlmInput type="text" [formField]="rf.name" [attr.aria-label]="'Step ' + (i + 1) + ' name'" [title]="row.name" placeholder="QA platform open for assessors" [attr.data-error]="tried() && !row.name.trim()" class="h-10 min-w-0 rounded-lg border-(--border) bg-(--field-bg) px-[10px] py-0 text-(length:--fs-13) text-ellipsis text-(--text) shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
                     </span>
-                    <span class="col-span-2 col-start-2 flex min-w-0 flex-col gap-1 @min-[42rem]:@max-[56rem]:col-span-1 @min-[56rem]:col-span-1 @min-[56rem]:col-start-auto">
+                    <span class="col-span-2 col-start-2 flex min-w-0 flex-col gap-1 @min-[42rem]:@max-[56rem]:col-span-1 @min-[42rem]:@max-[56rem]:col-start-2 @min-[56rem]:col-span-1 @min-[56rem]:col-start-auto">
                       <span aria-hidden="true" class="text-(length:--fs-12) font-medium text-(--text-muted) @min-[56rem]:hidden">Opens@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span>
                       @if (i < closedCount() || i === activeIndex()) {
                         <!-- A fixed date says why on hover or focus (Juanpa, 2026-11-25). -->
