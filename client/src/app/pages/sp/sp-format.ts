@@ -14,6 +14,8 @@ export const SP_STATUS_LABEL: Readonly<Record<QaStatus, string>> = {
   unresolved: 'Unresolved',
   quality_assessed: 'Quality Assessed',
   auto_validated: 'Auto-validated',
+  removed: 'Removed',
+  removed_not_submitted: 'Removed from QA process (Not submitted)',
 };
 
 const STATUS_TONE: Readonly<Record<QaStatus, QaBadgeStatus>> = {
@@ -25,6 +27,8 @@ const STATUS_TONE: Readonly<Record<QaStatus, QaBadgeStatus>> = {
   unresolved: 'rejected',
   quality_assessed: 'approved',
   auto_validated: 'neutral',
+  removed: 'neutral',
+  removed_not_submitted: 'neutral',
 };
 
 export function statusLabel(status: string | null): string {

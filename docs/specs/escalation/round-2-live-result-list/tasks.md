@@ -124,10 +124,11 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T3b after T
 
 ## T6 — Client: labels, chips, filters, admin round switch
 
-- Status: pending · Size: M (~200 LOC) · Depends on: T1 (contract)
+- Status: [~] code done (Reviewer PASS, attempt 3); HITL on qatest pending · Size: M (~200 LOC; actual ~573) · Depends on: T1 (contract)
 - Requirements: LRL-R-6 (chip, filter, opens read only), LRL-R-4 (admin round 1 read only, "must NOT allow any write on round 1")
 - Design: § 8, R-5
 - Scope: `core/api/assessment.models.ts`, `core/api/sp.models.ts`; `pages/workspace/results/{qa-status,results-store,results-table,results-view}.ts`; `pages/sp/{sp-format,sp-fixtures}.ts`; `pages/workspace/review/review.mapper.ts` + review view: new "Round 1 / Round 2" switch for admin when the view has a previous membership, reading `?round=1`. Design route: existing chip and filter components, palette tokens only, no new screen.
+- Amendment (Santi, 2026-11-30, T6): server gap — `AssessmentViewResponse` gains top-level `previousMembershipId: number | null` (from `MembershipRecord.previousMembershipId`), with a server spec (round-2 membership with a round-1 predecessor → its id; new round-2 or round-1 → null) and the Swagger description. Backend owner: Santi.
 - Tests: client unit: label and tone map for both statuses; filter options include both; round switch shown only for admin with a previous round, and the round-1 view is read only.
 - Falsifier: omit a status from the label map → chip shows the raw key (red); show the switch for a non-admin → visibility test red.
 - Red run: predicted — observed in T6.

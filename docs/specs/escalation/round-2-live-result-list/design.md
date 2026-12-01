@@ -93,7 +93,7 @@ A failed lot (timeout, 5xx) writes nothing for that lot and is logged; the next 
 
 - Status labels and chip tones: `removed` → neutral/grey; `removed_not_submitted` → neutral/grey with the full label. They use the existing status chip and palette tokens.
 - Status filter: two new options in the results list and the SP list.
-- Review view (admin): a **new** "Round 1 / Round 2" switch (no such control exists today, R-5) when the membership has `previousMembershipId`, reading `?round=1` (existing API). Read only.
+- Review view (admin): a **new** "Round 1 / Round 2" switch (no such control exists today, R-5) when the membership has `previousMembershipId`, reading `?round=1` (existing API). Read only. **Amended 2026-11-30 (Santi, T6):** the view response does not expose the previous membership today; the view gains a top-level `previousMembershipId: number | null` (the membership's `previous_membership_id`, beside `round`), so the switch can appear.
 - Row click on `removed*`: opens read only (the server already refuses writes on an ended membership).
 
 ## 9. Shared Contracts

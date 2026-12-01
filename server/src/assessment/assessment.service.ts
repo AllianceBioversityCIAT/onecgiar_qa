@@ -228,6 +228,8 @@ export interface AssessmentViewResponse {
   header: AssessmentHeader;
   /** The membership's round: 1 for the assessor, 2 for the Lead (round-2 design 6). */
   round: number;
+  /** The membership this one replaced (round 2 after a resubmission); null when there is none. */
+  previousMembershipId: number | null;
   sections: RoundViewSection[];
   other: RoundViewField[];
   writable: boolean;
@@ -2915,6 +2917,7 @@ export class AssessmentService {
         reviewerRole: role,
       },
       round: membership.round,
+      previousMembershipId: membership.previousMembershipId,
       sections: rounded.sections,
       other: rounded.other,
       writable: readOnlyReason === null,
