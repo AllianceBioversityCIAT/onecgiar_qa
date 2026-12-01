@@ -14,8 +14,8 @@ export const CELL = {
   person:
     'col-span-2 row-start-1 pr-10 @min-[40rem]:col-span-1 @min-[40rem]:col-start-1 @min-[40rem]:self-end @min-[40rem]:pr-0 @min-[59.375rem]:self-stretch',
   role:
-    'col-start-1 row-start-2 ml-[30px] justify-self-start @max-[20rem]:col-span-2 @min-[40rem]:self-start ' +
-    '@min-[59.375rem]:col-start-2 @min-[59.375rem]:row-start-1 @min-[59.375rem]:ml-0 @min-[59.375rem]:self-center @min-[59.375rem]:justify-self-stretch',
+    'col-start-1 row-start-2 ml-[30px] max-w-[calc(100%-30px)] justify-self-start @max-[20rem]:col-span-2 @min-[40rem]:self-start ' +
+    '@min-[59.375rem]:col-start-2 @min-[59.375rem]:row-start-1 @min-[59.375rem]:ml-0 @min-[59.375rem]:max-w-none @min-[59.375rem]:self-center @min-[59.375rem]:justify-self-stretch',
   types:
     'col-start-2 row-start-2 @max-[20rem]:col-span-2 @max-[20rem]:col-start-1 @max-[20rem]:row-start-3 @max-[20rem]:ml-[30px] @min-[40rem]:col-start-2 @min-[40rem]:row-span-2 @min-[40rem]:row-start-1 ' +
     '@min-[59.375rem]:col-start-3 @min-[59.375rem]:row-span-1',

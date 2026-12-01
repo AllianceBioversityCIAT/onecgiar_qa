@@ -58,7 +58,8 @@ const SORT_OPTIONS: readonly QaSelectOption[] = [
 
 /*
  * Layout by the table's own width (container queries on the host):
- * - < 640px   stacked card rows: code · QA stage · ⋯ / title + meta / comments. No header row.
+ * - < 640px   stacked card rows: code · QA stage · ⋯ / title + meta / comments. No header row. Under 17.5rem (large text
+ *   on a phone) the QA stage drops to its own last line.
  * - 640–896   5 columns: Code | Title (meta · result type) | Comments | QA stage | ⋯
  * - 896–1000  all 6 columns, compact widths.
  * - ≥ 1000px  all 6 columns with the mockup widths.
@@ -74,8 +75,8 @@ const CELL = {
   code: 'col-start-1 row-start-1 @min-[640px]:row-span-2 @min-[896px]:row-span-1',
   title: 'col-span-3 row-start-2 @min-[640px]:col-span-1 @min-[640px]:col-start-2 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[896px]:row-span-1',
   type: 'hidden @min-[896px]:col-start-3 @min-[896px]:row-start-1 @min-[896px]:block',
-  comments: 'col-start-1 row-start-3 justify-start @min-[640px]:col-start-3 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:justify-end @min-[896px]:col-start-4 @min-[896px]:row-span-1',
-  stage: 'col-start-2 row-start-1 justify-self-end @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-5 @min-[896px]:row-span-1',
+  comments: 'col-start-1 row-start-3 justify-start @max-[17.5rem]:col-span-3 @max-[17.5rem]:whitespace-normal @min-[640px]:col-start-3 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:justify-end @min-[896px]:col-start-4 @min-[896px]:row-span-1',
+  stage: 'col-start-2 row-start-1 justify-self-end @max-[17.5rem]:col-span-3 @max-[17.5rem]:col-start-1 @max-[17.5rem]:row-start-4 @max-[17.5rem]:items-start @max-[17.5rem]:justify-self-start @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-5 @min-[896px]:row-span-1',
   menu: 'col-start-3 row-start-1 justify-self-end @min-[640px]:col-start-5 @min-[640px]:row-span-2 @min-[896px]:col-start-6 @min-[896px]:row-span-1',
 } as const;
 
@@ -88,7 +89,7 @@ const CELL = {
   template: `
     <span #stickSentinel aria-hidden="true" class="pointer-events-none absolute top-0 left-0 h-px w-px"></span>
     <!-- Card mode only (no header row): sorting through a picker that shares the header sort state. -->
-    <div class="flex items-center gap-3 rounded-t-[11px] border-b border-(--border) bg-(--surface-3) px-4 py-2 @min-[640px]:hidden">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-[11px] border-b border-(--border) bg-(--surface-3) px-4 py-2 @min-[640px]:hidden">
       <span class="flex-none text-(length:--fs-13) font-medium text-(--text-3)" aria-hidden="true">Sort by</span>
       <qa-select
         [value]="sortValue()"
@@ -96,7 +97,7 @@ const CELL = {
         [options]="sortOptions"
         label="Sort by"
         appearance="field"
-        class="min-w-0 flex-1"
+        class="min-w-0 flex-[1_1_10rem]"
       />
     </div>
     <table class="block w-full">
@@ -164,7 +165,7 @@ const CELL = {
               @if (r.updated) {
                 <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Updated</span>
               }
-              <span class="inline-flex items-center rounded-md px-[10px] py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap" [class]="r.statusClass">{{ r.statusLabel }}</span>
+              <span class="inline-flex items-center rounded-md px-[10px] py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap @max-[17.5rem]:whitespace-normal" [class]="r.statusClass">{{ r.statusLabel }}</span>
             </td>
             <!-- The row menu (export, reassign) is hidden in step 1: no action of the API needs it yet. -->
             <td aria-hidden="true" [class]="cell.menu"></td>

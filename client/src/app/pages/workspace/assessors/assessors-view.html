@@ -1,7 +1,7 @@
 <!-- Assessors view: the assessment team, filters and the shared person drawer. -->
 <div class="flex flex-wrap items-start gap-4 px-4 pt-6 md:px-8 md:pt-8">
   <div class="flex min-w-[min(100%,260px)] flex-1 basis-[260px] flex-col gap-1">
-    <h1 class="m-0 text-(length:--fs-26) leading-[1.2] font-bold tracking-[-0.02em] text-balance text-(--text)">Assessment team</h1>
+    <h1 class="m-0 text-(length:--fs-26) leading-[1.2] font-bold tracking-[-0.02em] text-balance break-words hyphens-auto text-(--text)">Assessment team</h1>
     <p class="m-0 text-(length:--fs-14) font-normal text-pretty text-(--text-3)">
       @if (store.state() === 'ready') {
         {{ store.team().length }} {{ store.team().length === 1 ? 'person' : 'people' }}. Click a row to change what they assess.

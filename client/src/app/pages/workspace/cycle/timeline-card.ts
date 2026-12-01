@@ -48,17 +48,17 @@ const NOW_TONE: Record<TimelineNow['tone'], string> = {
                     class="flex-none transition-transform duration-200 motion-reduce:transition-none"
                     [class.-rotate-90]="!expanded()"
                   ><path d="m6 9 6 6 6-6" /></svg>
-                  <span class="min-w-0 break-words">{{ t.name }}</span>
+                  <span class="min-w-0 wrap-anywhere hyphens-auto">{{ t.name }}</span>
                 </button>
               </h3>
             } @else {
-              <h3 [id]="titleId()" class="m-0 text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">{{ t.name }}</h3>
+              <h3 [id]="titleId()" class="m-0 min-w-0 break-words hyphens-auto text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">{{ t.name }}</h3>
             }
-            <span class="rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)">{{ t.kindLabel }}</span>
+            <span class="rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-3)">{{ t.kindLabel }}</span>
             @if (t.isTest) {
-              <span class="rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)">Test</span>
+              <span class="rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-3)">Test</span>
             }
-            <span class="rounded-md px-2 py-[2px] text-(length:--fs-12) font-medium whitespace-nowrap" [class]="t.statusClass">{{ t.status }}</span>
+            <span class="rounded-md px-2 py-[2px] text-(length:--fs-12) font-medium" [class]="t.statusClass">{{ t.status }}</span>
           </div>
           <div class="text-(length:--fs-13) leading-[1.5] font-normal text-(--text-3)"><span class="font-(family-name:--qa-mono) font-medium text-(--text-2) tabular-nums"><span class="inline-block max-w-full">{{ t.rangeParts[0] }}</span>&ngsp;<span class="inline-block max-w-full">{{ t.rangeParts[1] }}</span></span> · <span class="inline-block max-w-full"><span class="font-(family-name:--qa-mono) font-medium text-(--text-2) tabular-nums">{{ t.results }}</span> results</span> · {{ t.progText }} · {{ t.typeText }}</div>
           @if (collapsible() && !expanded()) {
@@ -66,14 +66,14 @@ const NOW_TONE: Record<TimelineNow['tone'], string> = {
             <p class="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-(length:--fs-13) leading-[1.5] text-(--text-2)" data-testid="timeline-now">
               <!-- On hold, the header badge already says "Waiting for results": the line names the step only. -->
               @if (now.tone !== 'waiting') {
-                <span class="rounded-md px-2 py-[2px] text-(length:--fs-12) font-medium whitespace-nowrap" [class]="nowTone()">{{ now.state }}</span>&ngsp;
+                <span class="rounded-md px-2 py-[2px] text-(length:--fs-12) font-medium" [class]="nowTone()">{{ now.state }}</span>&ngsp;
               }
               <span class="min-w-0 font-medium">{{ now.step }}</span>
               @if (t.needsPeople) {
                 &ngsp;<span class="qa-tag qa-dot qa-tag--warn px-2 py-[2px]">No one assigned</span>
               }
               @if (now.when) {
-                &ngsp;<span class="font-(family-name:--qa-mono) text-(length:--fs-12) whitespace-nowrap text-(--text-3) tabular-nums">{{ now.when }}</span>
+                &ngsp;<span class="font-(family-name:--qa-mono) text-(length:--fs-12) text-(--text-3) tabular-nums">{{ now.when }}</span>
               }
             </p>
           }
