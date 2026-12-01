@@ -60,7 +60,7 @@ const NOW_TONE: Record<TimelineNow['tone'], string> = {
             }
             <span class="rounded-md px-2 py-[2px] text-(length:--fs-12) font-medium whitespace-nowrap" [class]="t.statusClass">{{ t.status }}</span>
           </div>
-          <div class="text-(length:--fs-13) leading-[1.5] font-normal text-(--text-3)"><span class="font-(family-name:--qa-mono) font-medium text-(--text-2) tabular-nums"><span class="whitespace-nowrap">{{ t.rangeParts[0] }}</span>&ngsp;<span class="whitespace-nowrap">{{ t.rangeParts[1] }}</span></span> · <span class="whitespace-nowrap"><span class="font-(family-name:--qa-mono) font-medium text-(--text-2) tabular-nums">{{ t.results }}</span> results</span> · {{ t.progText }} · {{ t.typeText }}</div>
+          <div class="text-(length:--fs-13) leading-[1.5] font-normal text-(--text-3)"><span class="font-(family-name:--qa-mono) font-medium text-(--text-2) tabular-nums"><span class="inline-block max-w-full">{{ t.rangeParts[0] }}</span>&ngsp;<span class="inline-block max-w-full">{{ t.rangeParts[1] }}</span></span> · <span class="inline-block max-w-full"><span class="font-(family-name:--qa-mono) font-medium text-(--text-2) tabular-nums">{{ t.results }}</span> results</span> · {{ t.progText }} · {{ t.typeText }}</div>
           @if (collapsible() && !expanded()) {
             @let now = summary();
             <p class="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-(length:--fs-13) leading-[1.5] text-(--text-2)" data-testid="timeline-now">
