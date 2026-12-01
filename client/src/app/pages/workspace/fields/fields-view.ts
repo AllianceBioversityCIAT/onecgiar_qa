@@ -4,10 +4,15 @@ import { FieldConfigField, FieldConfigResultType, PublishTimelines } from '../..
 import { QaButtonImports, QaScopeCardImports, QaSelect, QaSelectOption, QaSkeleton, QaStateCard } from '../../../ui';
 import { RouterLink } from '@angular/router';
 import {
+  CommonField,
   FieldChangeGroupVm,
   FieldConfig,
   FieldSectionVm,
   FieldState,
+  commonRowVm,
+  commonSections,
+  commonValue,
+  countCommon,
   countFields,
   describeChange,
   effective,
@@ -26,6 +31,12 @@ import { FieldsStore } from './fields-store';
 /** Matrix width under which rows switch to the two-line layout (mockup: 900px). */
 const COMPACT_BELOW = 900;
 
+/** Picker value of "Common fields" (F-004): the fields the result types share, set once for all of them. Never a catalog key. */
+export const COMMON_FIELDS = ':common';
+
+/** State chips: the three states, and in Common fields the rows whose result types do not agree. */
+type StateFilter = FieldState | 'all' | 'mixed';
+
 /** "Fields in QA": which reporting fields each result type is assessed on, and how. */
 @Component({
   selector: 'qa-fields-view',
@@ -38,15 +49,18 @@ export class FieldsView {
 
   // ── State ──────────────────────────────────────────────────────────────
   private readonly types = computed(() => this.store.view()?.resultTypes ?? []);
-  /** Result type being configured: kept while it exists, else the first one. */
+  /** Result type being configured (or `COMMON_FIELDS`): kept while it exists, else the first one. */
   protected readonly resultType = linkedSignal<readonly FieldConfigResultType[], string>({
     source: this.types,
-    computation: (types, previous) =>
-      types.some((t) => t.key === previous?.value) ? previous!.value : (types[0]?.key ?? ''),
+    computation: (types, previous) => {
+      const kept = previous?.value;
+      const exists = kept === COMMON_FIELDS ? commonSections(types).length > 0 : types.some((t) => t.key === kept);
+      return exists ? kept! : (types[0]?.key ?? '');
+    },
   });
   private readonly collapsed = signal<Readonly<Record<string, boolean>>>({});
   /** Table filters: the state chip and the "Core only" toggle. */
-  protected readonly stateFilter = signal<FieldState | 'all'>('all');
+  private readonly stateChoice = signal<StateFilter>('all');
   protected readonly coreOnly = signal(false);
   /** Rows edited while a filter is on stay visible until the filter or the type changes. */
   private readonly kept = signal<ReadonlySet<string>>(new Set());
@@ -56,7 +70,15 @@ export class FieldsView {
 
   // ── Derived ────────────────────────────────────────────────────────────
   private readonly type = computed(() => this.types().find((t) => t.key === this.resultType()) ?? null);
+  /** Fields most result types share, by section (F-004). Empty with a single result type. */
+  private readonly common = computed(() => commonSections(this.types()));
+  private readonly commonFields = computed(() => this.common().flatMap((s) => s.fields));
+  /** Configuring the common fields: every edit goes to each result type that has the field. */
+  protected readonly isCommon = computed(() => this.resultType() === COMMON_FIELDS);
+  /** The state chip in use; "Varies by type" only exists in Common fields. */
+  protected readonly stateFilter = computed<StateFilter>(() => (this.stateChoice() === 'mixed' && !this.isCommon() ? 'all' : this.stateChoice()));
   private readonly counts = computed(() => {
+    if (this.isCommon()) return countCommon(this.commonFields().map((f) => commonValue(this.commonConfigs(f))));
     const type = this.type();
     return countFields(type ? fieldsOf(type).map((f) => this.configOf(type.key, f)) : []);
   });
@@ -112,24 +134,35 @@ export class FieldsView {
   });
   protected readonly cycleValue = computed(() => (this.store.cycle() ? String(this.store.cycle()!.id) : null));
 
-  protected readonly typeOptions = computed<readonly QaSelectOption[]>(() =>
-    this.types().map((t) => {
+  protected readonly typeOptions = computed<readonly QaSelectOption[]>(() => {
+    const shared = this.commonFields().length;
+    // With common fields the list reads in two groups: set once for all, or one result type.
+    const group = shared > 0 ? 'One result type' : undefined;
+    const types = this.types().map((t): QaSelectOption => {
       const assessed = countFields(fieldsOf(t).map((f) => this.configOf(t.key, f))).assessed;
       const pending = this.changesOf(t).length;
       const unpublished = pending ? ` · ${pending} unpublished` : '';
-      return { value: t.key, label: t.label, description: `${assessed} ${assessed === 1 ? 'field' : 'fields'} assessed${unpublished}` };
-    }),
-  );
+      return { value: t.key, label: t.label, description: `${assessed} ${assessed === 1 ? 'field' : 'fields'} assessed${unpublished}`, group };
+    });
+    if (shared === 0) return types;
+    return [
+      { value: COMMON_FIELDS, label: 'Common fields', description: `${shared} ${shared === 1 ? 'field' : 'fields'} shared by the result types`, group: 'All result types' },
+      ...types,
+    ];
+  });
 
   /** State chips above the table; each count is the number of rows that chip shows. */
   protected readonly stateFilters = computed(() => {
     const c = this.counts();
-    return [
-      { value: 'all' as const, label: 'All fields', count: c.total },
-      { value: 'hidden' as const, label: 'Hidden', count: c.hidden },
-      { value: 'view_only' as const, label: 'View only', count: c.view },
-      { value: 'assessed' as const, label: 'Assessed', count: c.assessed },
+    const chips: { value: StateFilter; label: string; count: number }[] = [
+      { value: 'all', label: 'All fields', count: c.total },
+      { value: 'hidden', label: 'Hidden', count: c.hidden },
+      { value: 'view_only', label: 'View only', count: c.view },
+      { value: 'assessed', label: 'Assessed', count: c.assessed },
     ];
+    // Common fields: the rows still to be made the same for every result type.
+    if (this.isCommon()) chips.push({ value: 'mixed', label: 'Varies by type', count: c.mixed });
+    return chips;
   });
   protected readonly coreCount = computed(() => this.counts().core);
   protected readonly filtering = computed(() => this.stateFilter() !== 'all' || this.coreOnly());
@@ -152,13 +185,49 @@ export class FieldsView {
 
   /** Rows that pass the chips, plus rows edited while filtering (so a row does not vanish under the pointer). */
   private matches(f: FieldConfigField, cfg: FieldConfig): boolean {
-    if (this.kept().has(f.key)) return true;
     const e = effective(cfg);
-    const state = this.stateFilter();
-    return (state === 'all' || e.state === state) && (!this.coreOnly() || e.core);
+    return this.passes(f.key, e.state, e.core);
   }
 
+  /** `state` null: a common field whose result types do not share one state. */
+  private passes(key: string, state: FieldState | null, core: boolean): boolean {
+    if (this.kept().has(key)) return true;
+    const filter = this.stateFilter();
+    return (filter === 'all' || (filter === 'mixed' ? state === null : state === filter)) && (!this.coreOnly() || core);
+  }
+
+  /** Common fields: one row per shared field, with what its result types agree on. */
+  private readonly commonSectionVms = computed<readonly FieldSectionVm[]>(() => {
+    const collapsed = this.collapsed();
+    const totalTypes = this.types().length;
+    return this.common()
+      .map((s) => {
+        const items = s.fields.map((f) => {
+          const configs = this.commonConfigs(f);
+          return { f, configs, value: commonValue(configs) };
+        });
+        const shown = items.filter((i) => this.passes(i.f.key, i.value.state, i.value.core));
+        const open = !collapsed[s.key];
+        return {
+          id: s.key,
+          name: s.label,
+          open,
+          total: items.length,
+          assessed: items.filter((i) => i.value.state === 'assessed').length,
+          shown: shown.length,
+          rows: open
+            ? shown.map((i) =>
+                commonRowVm(i.f, i.configs, i.f.types.every((t) => t.field.unclassified && !this.store.hasOverride(t.typeKey, i.f.key)), totalTypes),
+              )
+            : [],
+        };
+      })
+      .filter((s) => s.shown > 0)
+      .map(({ shown: _shown, ...s }) => s);
+  });
+
   protected readonly sections = computed<readonly FieldSectionVm[]>(() => {
+    if (this.isCommon()) return this.commonSectionVms();
     const type = this.type();
     if (!type) return [];
     const collapsed = this.collapsed();
@@ -252,8 +321,8 @@ export class FieldsView {
     this.kept.set(new Set());
   }
 
-  protected setStateFilter(value: FieldState | 'all'): void {
-    this.stateFilter.set(value);
+  protected setStateFilter(value: StateFilter): void {
+    this.stateChoice.set(value);
     this.kept.set(new Set());
   }
 
@@ -263,7 +332,7 @@ export class FieldsView {
   }
 
   protected clearFilters(): void {
-    this.stateFilter.set('all');
+    this.stateChoice.set('all');
     this.coreOnly.set(false);
     this.kept.set(new Set());
   }
@@ -335,7 +404,25 @@ export class FieldsView {
       .map(({ f, draft, base }) => ({ id: f.key, name: f.label, description: describeChange(base, draft) }));
   }
 
+  /** The configuration each result type of a common field shows, in `common.types` order. */
+  private commonConfigs(common: CommonField): FieldConfig[] {
+    return common.types.map((t) => this.configOf(t.typeKey, t.field));
+  }
+
+  /** Common fields: the same change in every result type that has the field, in one draft save. */
+  private patchCommon(id: string, patch: Partial<FieldConfig>): void {
+    const common = this.commonFields().find((f) => f.key === id);
+    if (!common) return;
+    this.lastAction.set(null);
+    if (this.filtering()) this.kept.update((ids) => new Set(ids).add(id));
+    // Each type keeps what the click does not touch (its own Core / AI when only the state changes).
+    this.store.editMany(
+      common.types.map((t) => ({ typeKey: t.typeKey, fieldKey: id, config: { ...effective(this.configOf(t.typeKey, t.field)), ...patch } })),
+    );
+  }
+
   private patch(id: string, patch: Partial<FieldConfig>): void {
+    if (this.isCommon()) return this.patchCommon(id, patch);
     const type = this.type();
     const field = type && fieldsOf(type).find((f) => f.key === id);
     if (!type || !field) return;

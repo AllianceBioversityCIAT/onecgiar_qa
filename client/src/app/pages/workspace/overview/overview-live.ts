@@ -1,0 +1,254 @@
+// Real QA data for the Overview (30-nov-2026): the blocks the current API can answer read it; the rest keep the design
+// prototype's figures under a "Sample" tag (ov-sample.ts). Built only on endpoints that exist today:
+// GET /cycles, GET /cycles/:id/timelines (admin), GET /worklist/timelines and GET /timelines/:t/worklist (every role).
+import { EMPTY, Observable, expand, forkJoin, map, of, reduce, switchMap } from 'rxjs';
+import { AssessmentApi } from '../../../core/api/assessment-api';
+import { KeyLabel, ProgramRef, QaStatus, WorklistRow, WorklistTimeline } from '../../../core/api/assessment.models';
+import { CyclesApi } from '../../../core/api/cycles-api';
+import { StepAudience, StepState, Timeline, TimelineStatus } from '../../../core/api/cycles.models';
+import { formatDay, todayInRome } from '../../../core/domain/rome-date';
+import { fmt } from './overview-calc';
+
+/** Reviewing roles of the Overview, as the API names them. */
+export type ReviewRole = 'ASSESSOR' | 'LEAD_ASSESSOR' | 'TPB' | 'PPU';
+
+export interface OvStep {
+  readonly name: string;
+  readonly audience: StepAudience | null;
+  readonly round: number;
+  /** Rome wall-clock `YYYY-MM-DDTHH:mm`. */
+  readonly opensAt: string;
+  readonly closesAt: string;
+  readonly state: StepState;
+}
+
+export interface OvTimeline {
+  readonly id: number;
+  readonly name: string;
+  readonly kind: 'official' | 'additional';
+  readonly status: TimelineStatus;
+  readonly allPrograms: boolean;
+  readonly programIds: readonly number[];
+  readonly allResultTypes: boolean;
+  readonly resultTypeKeys: readonly string[];
+  readonly steps: readonly OvStep[];
+}
+
+export interface OvRow {
+  readonly timelineId: number;
+  readonly code: number;
+  readonly status: QaStatus;
+  readonly program: ProgramRef;
+  readonly type: KeyLabel;
+  readonly assessedBy: string | null;
+  /** The caller may write it now (no read-only reason). */
+  readonly open: boolean;
+}
+
+export interface OvData {
+  readonly timelines: readonly OvTimeline[];
+  readonly rows: readonly OvRow[];
+}
+
+/** Short step names, same as the prototype's lanes. */
+export const AUDIENCE_SHORT: Readonly<Record<StepAudience, string>> = {
+  assessors: 'Assessors',
+  programs: 'Programs correct',
+  lead_assessors: 'Lead assessor',
+  tpb: 'Third-party broker',
+  ppu: 'PPU',
+};
+
+/** What closes each step (the prototype's wording, by audience). */
+export const AUDIENCE_CRITERIA: Readonly<Record<StepAudience, string>> = {
+  assessors: 'Closes when every assigned assessor has reviewed all of their results.',
+  programs: 'Closes when every returned result has been corrected in the reporting tool or the window ends.',
+  lead_assessors: 'Closes when every escalated case has a decision from a lead assessor.',
+  tpb: 'Closes when every highlighted field has a final decision from a broker.',
+  ppu: 'Closes when PPU has closed every result in the timeline.',
+};
+
+/** The audience a reviewing role works in. */
+export const ROLE_AUDIENCE: Readonly<Record<ReviewRole, StepAudience>> = {
+  ASSESSOR: 'assessors',
+  LEAD_ASSESSOR: 'lead_assessors',
+  TPB: 'tpb',
+  PPU: 'ppu',
+};
+
+/** Statuses that still need each role (the worklist counts them as pending for that role). */
+export const ROLE_PENDING: Readonly<Record<ReviewRole, readonly QaStatus[]>> = {
+  ASSESSOR: ['pending'],
+  LEAD_ASSESSOR: ['pending'],
+  TPB: ['pending_tpb_review'],
+  PPU: ['pending_ppu', 'unresolved'],
+};
+
+const PAGE = 100;
+/** Safety stop: 50 pages of 100 results per timeline. */
+const MAX_PAGES = 50;
+
+/** Every worklist row of one timeline, page by page. */
+export function allRows(api: AssessmentApi, timelineId: number): Observable<readonly OvRow[]> {
+  let pages = 0;
+  return api.worklist(timelineId, { limit: PAGE, sort: 'code', dir: 'asc' }).pipe(
+    expand((page) => (page.nextCursor && ++pages < MAX_PAGES ? api.worklist(timelineId, { limit: PAGE, sort: 'code', dir: 'asc', cursor: page.nextCursor }) : EMPTY)),
+    map((page) => page.rows.map((r) => toRow(timelineId, r))),
+    reduce((all, rows) => [...all, ...rows], [] as OvRow[]),
+  );
+}
+
+function toRow(timelineId: number, r: WorklistRow): OvRow {
+  return {
+    timelineId,
+    code: r.resultCode,
+    status: r.status,
+    program: r.program,
+    type: r.resultType,
+    assessedBy: r.assessedBy?.nickname ?? null,
+    open: r.readOnlyReason === null,
+  };
+}
+
+const fromTimeline = (t: Timeline): OvTimeline => ({
+  id: t.id,
+  name: t.name,
+  kind: t.kind,
+  status: t.status,
+  allPrograms: t.allPrograms,
+  programIds: t.programIds,
+  allResultTypes: t.allResultTypes,
+  resultTypeKeys: t.resultTypeKeys,
+  steps: t.steps.map((s) => ({ name: s.name, audience: s.audience, round: s.round, opensAt: s.opensAt, closesAt: s.closesAt, state: s.state })),
+});
+
+/** A reviewer sees only their own step of each timeline (the timelines endpoint is admin-only). */
+const fromWorklistTimeline = (t: WorklistTimeline, audience: StepAudience): OvTimeline => ({
+  id: t.id,
+  name: t.name,
+  kind: t.kind,
+  status: 'live',
+  allPrograms: true,
+  programIds: [],
+  allResultTypes: true,
+  resultTypeKeys: [],
+  steps: t.step
+    ? [{ name: t.step.name, audience, round: audience === 'assessors' || audience === 'programs' ? 1 : 2, opensAt: t.step.opensAt, closesAt: t.step.closesAt, state: t.step.state }]
+    : [],
+});
+
+/** Admin: the active cycle's timelines that are not finished, with the rows of the live ones. */
+export function loadAdmin(cycles: CyclesApi, api: AssessmentApi): Observable<OvData> {
+  return cycles.list().pipe(
+    switchMap((list) => {
+      const cycle = list.find((c) => c.status === 'active');
+      return cycle ? cycles.timelines(cycle.id) : of([] as readonly Timeline[]);
+    }),
+    switchMap((list) => {
+      const timelines = list.filter((t) => t.status !== 'finished').map(fromTimeline);
+      const live = timelines.filter((t) => t.status === 'live');
+      if (!live.length) return of({ timelines, rows: [] });
+      return forkJoin(live.map((t) => allRows(api, t.id))).pipe(map((rows) => ({ timelines, rows: rows.flat() })));
+    }),
+  );
+}
+
+/** A reviewing role: the timelines where the user holds it, with their own worklist rows. */
+export function loadRole(api: AssessmentApi, role: ReviewRole): Observable<OvData> {
+  return api.timelines().pipe(
+    switchMap(({ timelines: list }) => {
+      const timelines = list.filter((t) => t.roles.includes(role)).map((t) => fromWorklistTimeline(t, ROLE_AUDIENCE[role]));
+      if (!timelines.length) return of({ timelines, rows: [] });
+      return forkJoin(timelines.map((t) => allRows(api, t.id))).pipe(map((rows) => ({ timelines, rows: rows.flat() })));
+    }),
+  );
+}
+
+// ---------- Derived views (pure) ----------
+
+const day = (moment: string) => moment.slice(0, 10);
+/** "28 Nov" from `2026-11-28T23:59`. */
+export const shortDay = (moment: string) => formatDay(day(moment)).replace(/\s+\d{4}$/, '');
+
+/** Whole days from today in Rome to a moment's day (0 = today). */
+export function daysUntil(moment: string, today: string = todayInRome()): number {
+  const ms = Date.UTC(+day(moment).slice(0, 4), +day(moment).slice(5, 7) - 1, +day(moment).slice(8, 10)) - Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10));
+  return Math.round(ms / 864e5);
+}
+
+export const daysLeftText = (days: number) => (days <= 0 ? 'today' : days === 1 ? '1 day left' : `${days} days left`);
+
+export const currentStep = (t: OvTimeline) => t.steps.find((s) => s.state === 'in_progress') ?? null;
+
+/** "Closes 23 Jul (4 days left)" · "Starts 01 Sep" · "Waiting for results to be loaded" · "Closed 30 Nov". */
+export function whenText(t: OvTimeline, today?: string): string {
+  if (t.status === 'waiting_for_load') return 'Waiting for results to be loaded';
+  const now = currentStep(t);
+  if (now) return `Closes ${shortDay(now.closesAt)} (${daysLeftText(daysUntil(now.closesAt, today))})`;
+  const next = t.steps.find((s) => s.state === 'upcoming');
+  if (next) return `Starts ${shortDay(next.opensAt)}`;
+  const last = t.steps.at(-1);
+  return last ? `Closed ${shortDay(last.closesAt)}` : 'No steps';
+}
+
+/** Rows still in QA (Auto-validated knowledge products are not assessed). */
+export const inQa = (rows: readonly OvRow[]) => rows.filter((r) => r.status !== 'auto_validated');
+
+/**
+ * Progress of a timeline's open step. Only the assessors' step can be measured with today's data (a result leaves
+ * "pending" once its assessment ends); the later steps have no per-step total in the worklist, so they show none.
+ */
+export function stepProgress(t: OvTimeline, rows: readonly OvRow[]): { done: number; of: number; pct: number } | null {
+  const now = currentStep(t);
+  if (!now || now.audience !== 'assessors') return null;
+  const mine = inQa(rows.filter((r) => r.timelineId === t.id));
+  if (!mine.length) return null;
+  const done = mine.filter((r) => r.status !== 'pending').length;
+  return { done, of: mine.length, pct: Math.round((done / mine.length) * 100) };
+}
+
+/**
+ * "pending" cannot be split by round today: the worklist row does not carry its membership's round (the store reads
+ * `entry_round` but the API leaves it out, server/src/assessment/worklist.service.ts WorklistRow). Every "pending"
+ * is counted where Round 1 shows it; a Round-2 re-entry waiting for the lead assessor is counted there too.
+ * TODO(api): expose `round` on the worklist row, then show "Pending lead assessor review" in Round 2.
+ */
+export interface StatusBucket {
+  readonly key: string;
+  readonly label: string;
+  readonly status: QaStatus;
+  readonly n: number;
+}
+
+/** Counts by status for the hero. */
+export function heroCounts(rows: readonly OvRow[]) {
+  const count = (s: QaStatus) => rows.filter((r) => r.status === s).length;
+  return {
+    pending: count('pending'),
+    withProgram: count('returned_to_program'),
+    clarification: count('clarification_requested'),
+    tpbPending: count('pending_tpb_review'),
+    ppuPending: count('pending_ppu'),
+    unresolved: count('unresolved'),
+    qa: count('quality_assessed'),
+    total: inQa(rows).length,
+  };
+}
+
+/** "Progress by result type" from real rows: Round 1, Round 2 and quality assessed per type, least advanced first. */
+export function typeRows(rows: readonly OvRow[]) {
+  const by = new Map<string, { key: string; type: string; r1: number; r2: number; qa: number }>();
+  for (const r of inQa(rows)) {
+    const row = by.get(r.type.key) ?? { key: r.type.key, type: r.type.label, r1: 0, r2: 0, qa: 0 };
+    if (r.status === 'quality_assessed') row.qa++;
+    else if (r.status === 'pending' || r.status === 'returned_to_program' || r.status === 'clarification_requested') row.r1++;
+    else row.r2++;
+    by.set(r.type.key, row);
+  }
+  return [...by.values()]
+    .map((c) => {
+      const total = c.r1 + c.r2 + c.qa;
+      return { ...c, total: fmt(total), qaText: fmt(c.qa), pct: Math.round((c.qa / (total || 1)) * 100) };
+    })
+    .sort((a, b) => a.pct - b.pct);
+}

@@ -1,5 +1,7 @@
 <!-- Overview: the QA admin's dashboard (each block answers one of her questions), or, for the assessor, lead assessor, TPB
-     and PPU, "Your work" and a few figures of their own (Juanpa, 2026-11-11). Data: overview.mock.ts, overview-roles.mock.ts. -->
+     and PPU, "Your work" and a few figures of their own (Juanpa, 2026-11-11). Real data: overview-live.ts (30-nov-2026);
+     the blocks no endpoint answers yet keep the prototype's figures inside <qa-ov-sample> ("Sample" tag) and are
+     hidden unless OVERVIEW_SAMPLE_BLOCKS turns them on (off since 2026-12-01). -->
 
 <!-- Page header -->
 <div class="flex scroll-mt-6 flex-wrap items-start gap-x-4 gap-y-2 px-4 pt-8 sm:px-6 lg:px-8">
@@ -12,7 +14,7 @@
         qaScopePicker
         [value]="timeline()"
         (valueChange)="timeline.set($event ?? 'all')"
-        [options]="timelineOptions"
+        [options]="timelineOptions()"
         label="Timeline"
         appearance="scope"
         searchable
@@ -25,7 +27,7 @@
   } @else {
     <div class="flex min-w-[min(100%,320px)] flex-[1_1_320px] flex-col gap-1">
       <!-- Every page is named by what it is, for every role; the generic greeting read as a template (Juanpa, 2026-11-25). -->
-      <h1 class="m-0 text-(length:--fs-26) font-bold leading-[1.2] tracking-[-0.02em] text-(--text)">Overview</h1>
+      <h1 class="m-0 text-(length:--fs-26) font-bold leading-[1.2] tracking-[-0.02em] break-words hyphens-auto text-(--text)">Overview</h1>
       <!-- A warm line that follows the greeting and covers the whole page. No status here: each timeline's status lives in
            "Progress by timeline" and the sidebar's cycle card (Juanpa, 2026-11-11). -->
       <p class="m-0 text-(length:--fs-14) font-normal text-(--text-3)">{{ subtitle() }}</p>
@@ -45,56 +47,74 @@
   }
 </div>
 
-<!-- This page still shows the figures of the design prototype (overview.mock.ts, overview-roles.mock.ts): it does not
-     read the API yet (P2-3913). Said before any figure, for every role, so nobody reads them as real (P2-4079).
-     Remove this block the day Overview reads the API. -->
-<div class="px-4 pt-4 sm:px-6 lg:px-8">
-  <p
-    role="note"
-    data-testid="overview-sample-data"
-    class="m-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-warning-ink/25 bg-warning-soft px-3 py-2 text-(length:--fs-13) leading-[1.5] text-warning-ink"
-  >
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.5v.5" /></svg>
-    <span class="font-semibold">Preview · sample data</span>
-    <span>These figures are examples from the design prototype, not real QA data.</span>
-  </p>
-</div>
+@if (loadError(); as error) {
+  <div class="px-4 pt-4 sm:px-6 lg:px-8">
+    <qa-state-card alert heading="We couldn't load the QA data" [message]="error">
+      <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="reload()">Try again</button>
+    </qa-state-card>
+  </div>
+}
 
 @if (role() !== 'admin') {
   <!-- Body of a reviewing role: what needs them first, then where the timelines are, then their own figures. -->
   <div class="flex flex-col items-stretch gap-6 px-4 pt-6 pb-8 sm:px-6 lg:px-8">
-    @if (yourWork(); as w) {
+    @if (loading()) {
+      <qa-loading label="Loading your work" class="block"><qa-skeleton class="block h-[220px] rounded-xl" /></qa-loading>
+    } @else if (!loadError() && yourWork(); as w) {
       <qa-ov-your-work [data]="w" />
     }
+    <!-- Without the sample blocks only the assessor has a real block here (their result types). -->
+    @if (showSamples || (role() === 'assessor' && myTypes().length)) {
     <div class="grid grid-cols-1 gap-5 xl:grid-cols-12">
       @switch (role()) {
         @case ('assessor') {
           <!-- Will I finish on time? -->
-          <qa-ov-pace class="xl:col-span-12" title="Your pace" [series]="myPace()" />
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-12"><qa-ov-pace title="Your pace" [series]="myPace()" /></qa-ov-sample>
+          }
           <!-- Where are my results? Each assessor works on a few result types, so the block needs the full width only. -->
-          <qa-ov-type-progress class="xl:col-span-12" [rows]="myTypes" [query]="myQuery" />
+          @if (myTypes().length) {
+            <qa-ov-type-progress class="xl:col-span-12" [rows]="myTypes()" [query]="myQuery()" />
+          }
           <!-- Do the programs take my comments? · Where do I comment most? (Ángel, 2026-11-17) -->
-          <qa-ov-split class="xl:col-span-6" [data]="myComments" headingId="overview-comments-title" />
-          <qa-ov-ranked class="xl:col-span-6" [data]="myFields" headingId="overview-my-fields-title" />
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-6"><qa-ov-split [data]="myComments" headingId="overview-comments-title" /></qa-ov-sample>
+          }
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-6"><qa-ov-ranked [data]="myFields" headingId="overview-my-fields-title" /></qa-ov-sample>
+          }
         }
         @case ('lead') {
           <!-- Where do I start? · Where is the guidance unclear? -->
-          <qa-ov-ranked class="xl:col-span-6" [data]="leadPrograms" headingId="overview-lead-programs-title" />
-          <qa-ov-ranked class="xl:col-span-6" [data]="leadFields" headingId="overview-lead-fields-title" />
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-6"><qa-ov-ranked [data]="leadPrograms" headingId="overview-lead-programs-title" /></qa-ov-sample>
+          }
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-6"><qa-ov-ranked [data]="leadFields" headingId="overview-lead-fields-title" /></qa-ov-sample>
+          }
         }
         @case ('tpb') {
           <!-- What's next? · How have I decided so far? -->
-          <qa-ov-next-items class="xl:col-span-7" [data]="tpbNext" />
-          <qa-ov-split class="xl:col-span-5" [data]="tpbDecisions" headingId="overview-decisions-title" />
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-7"><qa-ov-next-items [data]="tpbNext" /></qa-ov-sample>
+          }
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-5"><qa-ov-split [data]="tpbDecisions" headingId="overview-decisions-title" /></qa-ov-sample>
+          }
         }
         @case ('ppu') {
-          <qa-ov-next-items class="xl:col-span-12" [data]="ppuNext()" (done)="markDone($event)" />
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-12"><qa-ov-next-items [data]="ppuNext()" (done)="markDone($event)" /></qa-ov-sample>
+          }
           <p class="sr-only" role="status">{{ ppuAnnounce() }}</p>
         }
       }
     </div>
+    }
     <!-- Where is each timeline? (no Cycle link: Cycle is an admin screen) -->
-    <qa-ov-timeline-lanes [lanes]="lanes()" [cycleLink]="false" (viewStages)="openStages($event)" />
+    @if (!loading() && lanes().length) {
+      <qa-ov-timeline-lanes [lanes]="lanes()" [cycleLink]="false" (viewStages)="openStages($event)" />
+    }
   </div>
 } @else {
 <!-- Body -->
@@ -104,8 +124,8 @@
        It scrolls away with the page (docs/ux-ui/design.md § 6, "Filter bar"). -->
   <qa-scope-card regionLabel="Filters">
     <div class="flex flex-wrap items-center gap-2 lg:gap-3">
-      <qa-multi-select [(value)]="programs" [options]="programOptions" label="Science program" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
-      <qa-multi-select [(value)]="types" [options]="typeOptions" label="Result type" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
+      <qa-multi-select [(value)]="programs" [options]="programOptions()" label="Science program" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
+      <qa-multi-select [(value)]="types" [options]="typeOptions()" label="Result type" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
     </div>
 
     @if (applied().length) {
@@ -126,20 +146,35 @@
 
   <!-- Order agreed with María Julia (2026-10-27): timelines, then rounds and statuses, then the analysis of the results. -->
   <!-- Where is each timeline? -->
-  <qa-ov-timeline-lanes [lanes]="lanes()" (viewStages)="openStages($event)" />
+  @if (loading()) {
+    <qa-loading label="Loading the QA data" class="flex flex-col gap-6">
+      <qa-skeleton class="block h-[260px] rounded-xl" />
+      <qa-skeleton class="block h-[420px] rounded-xl" />
+    </qa-loading>
+  } @else if (!loadError()) {
+    <qa-ov-timeline-lanes [lanes]="lanes()" (viewStages)="openStages($event)" />
 
-  <!-- How is the cycle going? -->
-  <qa-ov-cycle-hero [data]="hero()" />
+    <!-- How is the cycle going? -->
+    <qa-ov-cycle-hero [data]="hero()" />
+  }
 
   <!-- Two cards per row on wide screens; cards in the same row share height. -->
+  @if (showSamples || (!loading() && !loadError())) {
   <div class="grid grid-cols-1 gap-5 xl:grid-cols-12">
     <!-- Will the open step close on time? -->
-    <qa-ov-pace class="xl:col-span-12" [series]="pace()" [assessorOptions]="assessorOptions" [(assessor)]="paceAssessor" />
+    @if (showSamples) {
+      <qa-ov-sample class="xl:col-span-12"><qa-ov-pace [series]="pace()" [assessorOptions]="assessorOptions" [(assessor)]="paceAssessor" /></qa-ov-sample>
+    }
 
     <!-- Where are the results? · Is the load balanced? -->
-    <qa-ov-type-progress class="xl:col-span-7" [rows]="typeProgress()" [query]="query()" />
-    <qa-ov-assessor-load class="xl:col-span-5" [load]="assessorLoad()" [scope]="loadScope()" />
+    @if (!loading() && !loadError()) {
+      <qa-ov-type-progress [class]="showSamples ? 'xl:col-span-7' : 'xl:col-span-12'" [rows]="typeProgress()" [query]="query()" />
+    }
+    @if (showSamples) {
+      <qa-ov-sample class="xl:col-span-5"><qa-ov-assessor-load [load]="assessorLoad" [scope]="loadScope" /></qa-ov-sample>
+    }
   </div>
+  }
 </div>
 }
 

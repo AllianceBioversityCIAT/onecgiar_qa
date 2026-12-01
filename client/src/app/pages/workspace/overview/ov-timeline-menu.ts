@@ -19,9 +19,9 @@ interface TimelineRowVm {
 }
 
 const STATUS_CHIP: Record<TimelineStatus, string> = {
-  Live: 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--success)]',
-  Scheduled: 'qa-dot gap-1.5 bg-(--surface-5) text-(--text-2) [--qa-dot:var(--st-submitted-fg)]',
-  Closed: 'bg-(--surface-3) text-(--text-muted)',
+  Live: 'qa-tag qa-dot qa-tag--ok',
+  Scheduled: 'qa-tag qa-dot qa-tag--info',
+  Closed: 'qa-tag qa-dot qa-tag--muted',
 };
 
 /** Page-level timeline picker: trigger + popover with search, official / sub-timeline groups. */
@@ -36,9 +36,9 @@ const STATUS_CHIP: Record<TimelineStatus, string> = {
       (qaMenuOpened)="query.set('')"
       (qaMenuClosed)="scrollToSubs.set(false)"
       [attr.aria-labelledby]="labelledBy() + ' overview-timeline-value'"
-      class="box-border flex min-h-9 w-full min-w-[260px] cursor-pointer items-center gap-2 rounded-lg border border-(--border) bg-(--field-bg) px-3 text-left text-(length:--fs-14) font-semibold text-(--text) hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) focus-visible:outline-none aria-expanded:border-(--border-strong)"
+      class="box-border flex min-h-9 w-full min-w-[min(260px,100%)] cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-(--border) bg-(--field-bg) px-3 text-left text-(length:--fs-14) font-semibold text-(--text) hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) focus-visible:outline-none aria-expanded:border-(--border-strong)"
     >
-      <span id="overview-timeline-value" class="min-w-0 truncate">{{ selected()?.name ?? 'All timelines' }}</span>
+      <span id="overview-timeline-value" class="min-w-0 grow break-words">{{ selected()?.name ?? 'All timelines' }}</span>
       @if (selected(); as s) {
         <span class="flex-none rounded-md bg-(--surface-3) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-muted)">{{ s.kind === 'Official timeline' ? 'Official' : 'Sub' }}</span>
       }

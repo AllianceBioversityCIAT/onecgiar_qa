@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, linkedSignal, model, output
 import { DefaultStep } from '../../../core/api/cycles.models';
 import { ApiFieldError } from '../../../core/http/api-envelope';
 import { FormField, applyEach, form, validate } from '@angular/forms/signals';
+import { errorVisible } from '../../../core/forms/field-error';
 import { requiredText } from '../../../core/forms/text-validators';
 import { HlmInput } from '@spartan/input';
 import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaMultiSelect, QaSelectOption, QaSwitch, QaTimeMask, QaTooltipImports, discardGuard } from '../../../ui';
@@ -191,9 +192,9 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
                       <span class="flex min-w-0 gap-1.5">
                       <span class="relative flex min-w-0 flex-1">
                         <input hlmInput type="text" [formField]="rf.start" [attr.aria-label]="'Step ' + (i + 1) + ' opens'" placeholder="Select date" [attr.data-error]="bad(i, 'start')" [attr.aria-invalid]="bad(i, 'start') || null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
-                        <qa-date-picker [value]="rf.start().value()" (valueChange)="rf.start().value.set($event)" [label]="'Pick step ' + (i + 1) + ' opening date'" class="absolute top-1/2 right-1 -translate-y-1/2" />
+                        <qa-date-picker [value]="rf.start().value()" [openAt]="openingRef(i)" (valueChange)="rf.start().value.set($event)" [label]="'Pick step ' + (i + 1) + ' opening date'" class="absolute top-1/2 right-1 -translate-y-1/2" />
                       </span>
-                      <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.startTime" [attr.aria-label]="'Step ' + (i + 1) + ' opening time, 24-hour, Rome'" placeholder="00:00" (blur)="tidyTime(i, 'startTime')" [attr.data-error]="bad(i, 'startTime')" [attr.aria-invalid]="bad(i, 'startTime') || null" class="h-10 w-[60px] flex-none rounded-lg border-(--border) bg-(--field-bg) px-[10px] py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                      <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.startTime" [attr.aria-label]="'Step ' + (i + 1) + ' opening time, 24-hour, Rome'" placeholder="00:00" (blur)="tidyTime(i, 'startTime')" [attr.data-error]="bad(i, 'startTime')" [attr.aria-invalid]="bad(i, 'startTime') || null" class="h-10 w-[max(60px,calc(5ch+22px))] flex-none rounded-lg border-(--border) bg-(--field-bg) px-[10px] py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
                       </span>
                       }
                     </span>
@@ -207,9 +208,9 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
                       <span class="flex min-w-0 gap-1.5">
                       <span class="relative flex min-w-0 flex-1">
                         <input hlmInput type="text" [formField]="rf.end" [attr.aria-label]="'Step ' + (i + 1) + ' closes'" (blur)="fillNextOpening(i)" [placeholder]="last && !live() ? 'Optional' : 'Select date'" [attr.data-error]="bad(i, 'end')" [attr.aria-invalid]="bad(i, 'end') || null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
-                        <qa-date-picker [value]="rf.end().value()" (valueChange)="rf.end().value.set($event); fillNextOpening(i)" [label]="'Pick step ' + (i + 1) + ' closing date'" class="absolute top-1/2 right-1 -translate-y-1/2" />
+                        <qa-date-picker [value]="rf.end().value()" [openAt]="row.start" (valueChange)="rf.end().value.set($event); fillNextOpening(i)" [label]="'Pick step ' + (i + 1) + ' closing date'" class="absolute top-1/2 right-1 -translate-y-1/2" />
                       </span>
-                      <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.endTime" [attr.aria-label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'" placeholder="23:59" (blur)="tidyTime(i, 'endTime')" [attr.data-error]="bad(i, 'endTime')" [attr.aria-invalid]="bad(i, 'endTime') || null" class="h-10 w-[60px] flex-none rounded-lg border-(--border) bg-(--field-bg) px-[10px] py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                      <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.endTime" [attr.aria-label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'" placeholder="23:59" (blur)="tidyTime(i, 'endTime')" [attr.data-error]="bad(i, 'endTime')" [attr.aria-invalid]="bad(i, 'endTime') || null" class="h-10 w-[max(60px,calc(5ch+22px))] flex-none rounded-lg border-(--border) bg-(--field-bg) px-[10px] py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
                       </span>
                       }
                     </span>
@@ -464,7 +465,7 @@ export class TimelineDrawer {
   protected readonly confirmRow = linkedSignal<TimelineRequest, number | null>({ source: this.request, computation: () => null });
 
   protected readonly nameError = computed(
-    () => (this.tried() || this.tlForm.name().touched() ? (this.tlForm.name().errors()[0]?.message ?? '') : '') || this.serverError('name'),
+    () => (errorVisible(this.tlForm.name(), this.tried()) ? (this.tlForm.name().errors()[0]?.message ?? '') : '') || this.serverError('name'),
   );
   protected readonly programsError = computed(
     () => (this.tried() ? (this.tlForm.programs().errors()[0]?.message ?? '') : '') || this.serverError('programIds'),
@@ -578,6 +579,12 @@ export class TimelineDrawer {
     if (!at) return;
     this.patchRow(i + 1, at);
     this.autoOpenings.update((m) => new Map(m).set(i + 1, `${at.start} ${at.startTime}`));
+  }
+
+  /** Where a step's opening calendar starts when empty: the previous step's closing day (its opening if it has none). */
+  protected openingRef(i: number): string {
+    const prev = this.draft().steps[i - 1];
+    return prev ? prev.end.trim() || prev.start : '';
   }
 
   protected removeRow(i: number): void {

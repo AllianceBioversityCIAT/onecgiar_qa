@@ -226,6 +226,12 @@ const SUBFIELD_LABELS: Readonly<Record<string, string>> = {
   toc_entries: 'ToC contributions',
 };
 
+/**
+ * Subfields Reporting sends that the review page never shows. "Indicator typology" is not part of what QA
+ * checks against the indicator (QA Lead, P2-4253), so it stays out of the ToC cards and of any entry text.
+ */
+const HIDDEN_SUBFIELDS: ReadonlySet<string> = new Set(['indicator_typology']);
+
 /** Subfields whose value is an option id of a control list (labelled when the snapshot has the labels). */
 const SUBFIELD_LISTS: Readonly<Record<string, string>> = {
   level: 'toc_levels',
@@ -310,7 +316,7 @@ function entryText(
   const single = valueOnly(entry);
   if (single !== undefined) return scalarText(single, labels, lists['value'], Object.hasOwn(lists, 'value'));
   return Object.entries(entry)
-    .filter(([, v]) => !isEmpty(v))
+    .filter(([k, v]) => !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
     .map(
       ([k, v]) =>
         `${humanize(k)}: ${Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k))}`,
@@ -634,7 +640,7 @@ function contributionCard(
   status: CardStatusVm,
 ): TocCardVm {
   const links: TocLinkVm[] = Object.entries(entry)
-    .filter(([k, v]) => k !== 'target' && k !== 'contribution_to_target' && !isEmpty(v))
+    .filter(([k, v]) => k !== 'target' && k !== 'contribution_to_target' && !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
     .map(([k, v]) => ({
       label: humanize(k),
       code: '',

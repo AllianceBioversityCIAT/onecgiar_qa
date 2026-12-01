@@ -1,7 +1,8 @@
 import { BooleanInput, NumberInput } from '@angular/cdk/coercion';
 import { Component, booleanAttribute, computed, input, model, numberAttribute, signal } from '@angular/core';
 import { HlmInput } from '@spartan/input';
-import { BrnPopoverImports, provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { QaPopoverImports } from '../popover/qa-popover';
 import { injectQaTokens } from '../tokens/qa-tokens';
 
 export interface QaMultiSelectOption {
@@ -25,21 +26,21 @@ export type QaMultiSelectAppearance = 'filter' | 'field';
 
 /**
  * Multi-choice picker: a trigger and a popover with an optional search box and a checkbox list.
- * Built on BrnPopover (outside click / Esc close, focus moves to the search box, focus returns to the trigger).
+ * Built on QaPopover (spartan's BrnPopover that stays inside a narrow screen; outside click / Esc close, focus moves to the search box, focus returns to the trigger).
  *
  * <qa-multi-select [(value)]="programs" [options]="programOptions" label="Science program" searchPlaceholder="Search programs" />
  * <qa-multi-select appearance="field" [(value)]="programs" [options]="programOptions" label="Science programs" placeholder="All programs" />
  */
 @Component({
   selector: 'qa-multi-select',
-  imports: [BrnPopoverImports, HlmInput],
+  imports: [QaPopoverImports, HlmInput],
   providers: [
     provideBrnPopoverConfig({ align: 'start', sideOffset: 8 }),
     provideBrnPopoverDefaultOptions({ role: null }),
   ],
-  host: { '[class]': "appearance() === 'field' ? 'flex max-w-full' : 'inline-flex flex-none'", '[attr.id]': 'null' },
+  host: { '[class]': "appearance() === 'field' ? 'flex max-w-full' : 'inline-flex max-w-full flex-none'", '[attr.id]': 'null' },
   template: `
-    <div brnPopover [sideOffset]="sideOffset()" (closed)="query.set('')" class="flex max-w-full" [class.w-full]="appearance() === 'field'">
+    <div qaPopover [sideOffset]="sideOffset()" (closed)="query.set('')" class="flex max-w-full" [class.w-full]="appearance() === 'field'">
       @if (appearance() === 'field') {
         <button
           brnPopoverTrigger
@@ -48,7 +49,7 @@ export type QaMultiSelectAppearance = 'filter' | 'field';
           [attr.aria-label]="label() + ': ' + summary()"
           [attr.aria-invalid]="invalid() || null"
           [disabled]="disabled()"
-          class="flex h-9 max-sm:h-10 w-full max-w-full min-w-[280px] cursor-pointer items-center gap-2 rounded-lg border bg-(--field-bg) px-3 text-left text-(length:--fs-14) font-medium outline-none hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-w-0"
+          class="flex h-9 max-sm:h-10 w-full max-w-full min-w-[min(280px,100%)] cursor-pointer items-center gap-2 rounded-lg border bg-(--field-bg) px-3 text-left text-(length:--fs-14) font-medium outline-none hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-w-0"
           [class]="(invalid() ? 'border-(--danger) ' : 'border-(--border) ') + (!count() && mutedPlaceholder() ? 'text-(--text-4)' : 'text-(--text)')"
         >
           <span class="min-w-0 flex-1 truncate">{{ summary() }}</span>
@@ -61,10 +62,10 @@ export type QaMultiSelectAppearance = 'filter' | 'field';
           [attr.id]="triggerId()"
           [attr.aria-label]="triggerLabel()"
           [disabled]="disabled()"
-          class="flex h-9 max-sm:h-10 cursor-pointer items-center gap-[7px] rounded-lg border bg-(--field-bg) px-3 text-(length:--fs-14) font-medium whitespace-nowrap text-(--text-2) outline-none hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50"
+          class="flex min-h-9 max-w-full max-sm:min-h-10 cursor-pointer items-center gap-[7px] rounded-lg border bg-(--field-bg) px-3 text-left text-(length:--fs-14) font-medium text-(--text-2) outline-none hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50"
           [class]="count() ? 'border-(--border-accent)' : 'border-(--border)'"
         >
-          <span>{{ label() }}</span>
+          <span class="min-w-0">{{ label() }}</span>
           @if (count()) {
             <span aria-hidden="true" class="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-(--tint-2) px-[5px] font-(family-name:--qa-mono) text-(length:--fs-11) font-semibold text-(--accent) tabular-nums">{{ count() }}</span>
           }

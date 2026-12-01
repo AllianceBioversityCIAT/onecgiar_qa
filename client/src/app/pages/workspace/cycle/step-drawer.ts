@@ -1,5 +1,6 @@
 import { Component, computed, effect, input, linkedSignal, model, output, untracked } from '@angular/core';
 import { FormField, form, validate } from '@angular/forms/signals';
+import { errorVisible } from '../../../core/forms/field-error';
 import { requiredText } from '../../../core/forms/text-validators';
 import { HlmInput } from '@spartan/input';
 import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTooltipImports, discardGuard } from '../../../ui';
@@ -125,7 +126,7 @@ interface StepDraft {
                   [attr.data-error]="bad().opens"
                   class="h-9 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-10 pl-3 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
                 />
-                <qa-date-picker [value]="stepForm.opens().value()" (valueChange)="stepForm.opens().value.set($event)" label="Pick the opening date" class="absolute top-1/2 right-1 -translate-y-1/2" />
+                <qa-date-picker [value]="stepForm.opens().value()" [openAt]="previousDay()" (valueChange)="stepForm.opens().value.set($event)" label="Pick the opening date" class="absolute top-1/2 right-1 -translate-y-1/2" />
               </span>
               <input
                 hlmInput
@@ -139,7 +140,7 @@ interface StepDraft {
                 [attr.aria-invalid]="bad().opensTime ? true : null"
                 [attr.aria-describedby]="opensError() ? 'cycle-step-opens-err' : null"
                 [attr.data-error]="bad().opensTime"
-                class="h-9 w-[72px] rounded-lg border-(--border) bg-(--field-bg) px-3 py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
+                class="h-9 w-[max(72px,calc(5ch+26px))] rounded-lg border-(--border) bg-(--field-bg) px-3 py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
               />
               </span>
                 }
@@ -149,7 +150,7 @@ interface StepDraft {
               <span class="flex min-w-0 gap-1.5">
                 <span class="relative flex min-w-0 flex-1">
                   <input hlmInput type="text" [formField]="stepForm.closes" aria-labelledby="cycle-step-closes" placeholder="Select date" [attr.aria-invalid]="bad().closes ? true : null" [attr.aria-describedby]="opensError() ? 'cycle-step-opens-err' : null" [attr.data-error]="bad().closes" class="h-9 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-10 pl-3 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)" />
-                  <qa-date-picker [value]="stepForm.closes().value()" (valueChange)="stepForm.closes().value.set($event)" label="Pick the closing date" class="absolute top-1/2 right-1 -translate-y-1/2" />
+                  <qa-date-picker [value]="stepForm.closes().value()" [openAt]="d.opens" (valueChange)="stepForm.closes().value.set($event)" label="Pick the closing date" class="absolute top-1/2 right-1 -translate-y-1/2" />
                 </span>
                 <input
                   hlmInput
@@ -163,7 +164,7 @@ interface StepDraft {
                   [attr.aria-invalid]="bad().closesTime ? true : null"
                   [attr.aria-describedby]="opensError() ? 'cycle-step-opens-err' : null"
                   [attr.data-error]="bad().closesTime"
-                  class="h-9 w-[72px] rounded-lg border-(--border) bg-(--field-bg) px-3 py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
+                  class="h-9 w-[max(72px,calc(5ch+26px))] rounded-lg border-(--border) bg-(--field-bg) px-3 py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
                 />
               </span>
               </div>
@@ -223,7 +224,7 @@ interface StepDraft {
                   <span class="min-w-0 flex-1 truncate text-(length:--fs-14) text-(--text)">{{ programName(a.code) }}</span>
                   <span class="relative flex flex-none max-sm:order-last max-sm:basis-full">
                     <input hlmInput type="text" aria-label="Access dates" [value]="a.range" (input)="patchAccess($index, { range: value($event) })" placeholder="20 Jul – 24 Jul 2026" class="h-8 w-[220px] min-w-0 flex-none max-sm:w-full rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-12) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 md:text-(length:--fs-12) dark:bg-(--field-bg)" />
-                    <qa-date-picker mode="range" [value]="a.range" (valueChange)="patchAccess($index, { range: $event })" label="Pick the access dates" class="absolute top-1/2 right-0.5 -translate-y-1/2" />
+                    <qa-date-picker mode="range" [value]="a.range" [openAt]="d.opens" (valueChange)="patchAccess($index, { range: $event })" label="Pick the access dates" class="absolute top-1/2 right-0.5 -translate-y-1/2" />
                   </span>
                 } @else {
                   <span class="flex-none font-(family-name:--qa-mono) text-(length:--fs-13) font-semibold text-(--text-2)">{{ a.code }}</span>
@@ -361,6 +362,13 @@ export class StepDrawer {
     return r.index === 0 || (r.index == null && !r.timeline.steps.length);
   });
 
+  /** Day of the step before this one (its closing, or its opening if it has none): where the opening calendar starts. */
+  protected readonly previousDay = computed(() => {
+    const r = this.request();
+    const prev = r.timeline.steps[(r.index ?? r.timeline.steps.length) - 1];
+    return prev ? prev.end.trim() || prev.start : '';
+  });
+
   protected readonly draft = linkedSignal<StepDraft>(() => this.initialDraft());
   /** Esc / overlay / X / Cancel ask before dropping edits (also blocks tab close while open). */
   protected readonly dirty = computed(() => JSON.stringify(this.draft()) !== JSON.stringify(this.initialDraft()));
@@ -417,11 +425,11 @@ export class StepDrawer {
     });
   }
 
-  /** Errors show once a field is left or after a save attempt (same as Assessors). */
+  /** Errors show once a field is changed and left, or after a save attempt (`errorVisible`, same as Assessors). */
   private readonly tried = linkedSignal({ source: this.request, computation: () => false });
   protected readonly confirmRemove = linkedSignal({ source: this.request, computation: () => false });
 
-  protected readonly nameError = computed(() => (this.tried() || this.stepForm.name().touched() ? (this.stepForm.name().errors()[0]?.message ?? '') : ''));
+  protected readonly nameError = computed(() => (errorVisible(this.stepForm.name(), this.tried()) ? (this.stepForm.name().errors()[0]?.message ?? '') : ''));
   /**
    * Live data: the server's date rules against the steps around this one, checked as the admin types
    * (closing before opening, opening on or before the previous step closes, closing on or after the next one opens).
@@ -448,7 +456,7 @@ export class StepDrawer {
     const f = this.stepForm;
     const d = this.draft();
     const live = this.liveIssues();
-    const shown = (x: typeof f.opens) => (this.tried() || x().touched()) && x().errors().length > 0;
+    const shown = (x: typeof f.opens) => errorVisible(x(), this.tried()) && x().errors().length > 0;
     const [ps, pe] = [boundaryPart(d.opens, d.opensTime), boundaryPart(d.closes, d.closesTime)];
     return {
       opens: shown(f.opens) || (!!live.start && ps !== 'time'),
@@ -462,8 +470,8 @@ export class StepDrawer {
     const f = this.stepForm;
     const fields = [f.opens, f.opensTime, f.closes, f.closesTime];
     if (this.liveDateIssue()) return this.liveDateIssue();
-    if (!this.tried() && !fields.some((x) => x().touched())) return '';
-    return fields.map((x) => x().errors()[0]?.message).find(Boolean) ?? '';
+    const shown = fields.find((x) => errorVisible(x(), this.tried()) && x().errors().length > 0);
+    return shown ? (shown().errors()[0]?.message ?? '') : '';
   });
 
   /** Rome zone of the step's minutes ("CET", or "CEST / CET" across a clock change). */

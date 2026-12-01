@@ -17,7 +17,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { BrnPopoverImports, provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { QaPopoverImports } from '../popover/qa-popover';
 import { BrnSelect, BrnSelectImports } from '@spartan-ng/brain/select';
 import { injectQaTokens } from '../tokens/qa-tokens';
 
@@ -81,7 +82,7 @@ export class QaSelectFooter {}
  */
 @Component({
   selector: 'qa-select',
-  imports: [BrnSelectImports, BrnPopoverImports, NgTemplateOutlet],
+  imports: [BrnSelectImports, QaPopoverImports, NgTemplateOutlet],
   providers: [
     provideBrnPopoverConfig({ align: 'start', sideOffset: 8 }),
     provideBrnPopoverDefaultOptions({ role: null }),
@@ -90,7 +91,7 @@ export class QaSelectFooter {}
   template: `
     <div
       brnSelect
-      brnPopover
+      qaPopover
       [sideOffset]="sideOffset()"
       [value]="value()"
       (valueChange)="onChange($event)"
@@ -102,10 +103,10 @@ export class QaSelectFooter {}
         <button
           brnSelectTrigger
           [attr.aria-label]="hasValue() ? label() + ', ' + display() : label()"
-          class="flex h-9 max-sm:h-10 cursor-pointer items-center gap-[7px] rounded-lg border bg-(--field-bg) px-3 text-(length:--fs-14) font-medium whitespace-nowrap text-(--text-2) outline-none hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50"
+          class="flex min-h-9 max-w-full max-sm:min-h-10 cursor-pointer items-center gap-[7px] rounded-lg border bg-(--field-bg) px-3 text-left text-(length:--fs-14) font-medium text-(--text-2) outline-none hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50"
           [class]="hasValue() && !showValue() ? 'border-(--border-accent)' : 'border-(--border)'"
         >
-          <span>{{ label() }}</span>
+          <span class="min-w-0">{{ label() }}</span>
           @if (showValue() && hasValue()) {
             <!-- A choice that is always made (Fields' cycle): the value instead of the "1" count. -->
             <span class="font-semibold text-(--text)">{{ display() }}</span>
@@ -121,9 +122,10 @@ export class QaSelectFooter {}
         <button
           brnSelectTrigger
           [attr.aria-label]="label() + ': ' + display()"
-          class="flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-(--surface-4) px-3 text-left text-(length:--fs-15) font-semibold text-(--text) outline-none hover:bg-(--surface-6) focus-visible:shadow-(--focus-ring) aria-expanded:bg-(--surface-6) disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-10"
+          class="flex min-h-9 min-w-0 max-w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border-0 bg-(--surface-4) px-3 text-left text-(length:--fs-15) font-semibold text-(--text) outline-none hover:bg-(--surface-6) focus-visible:shadow-(--focus-ring) aria-expanded:bg-(--surface-6) disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-10"
         >
-          <span class="min-w-0 truncate">{{ display() }}</span>
+          <!-- Wraps instead of ending in "…": the timeline name is what the page is about (large text on a phone). -->
+          <span class="min-w-0 grow break-words">{{ display() }}</span>
           @if (selected()?.tag; as tag) {
             <span class="flex-none rounded-md bg-(--surface) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-4)">{{ tag }}</span>
           }

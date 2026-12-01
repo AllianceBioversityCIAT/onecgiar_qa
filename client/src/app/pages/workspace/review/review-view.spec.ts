@@ -274,6 +274,10 @@ describe('ReviewView on the assessment API', () => {
       const el = await open();
       expect(text(card(el, 'Title of Result'))).toContain('Core');
       expect(text(card(el, 'Description of Result'))).not.toContain('Core');
+      // F-008 (Yeck 2026-11-30): the Core tag is gold (its own tint) with a star, so it is told apart at a glance.
+      const core = card(el, 'Title of Result').querySelector('.qa-tag--core');
+      expect(core?.textContent?.trim()).toBe('Core');
+      expect(core?.querySelector('svg.qa-star[aria-hidden="true"]')).not.toBeNull();
     });
 
     it('no AI: no review-ai-note and no "flagged by AI" count', async () => {
@@ -449,6 +453,38 @@ describe('ReviewView on the assessment API', () => {
         byName(el, button)!.click();
         await settle();
       };
+
+      describe('a comment sent after the step closed (Santi QA run 27-nov #4)', () => {
+        const closed = async (el: HTMLElement) => {
+          api.addComment.mockReturnValueOnce(refusal(409, 'ASSESSMENT_STEP_CLOSED', 'The step is closed.'));
+          api.view.mockReturnValueOnce(of(viewFixture({ writable: false, readOnlyReason: 'step_closed' })));
+          await openThread(el, 'Add comment for Title of Result');
+          type('Too late but true');
+          anywhere('Add comment')!.click();
+          await settle();
+          await settle();
+        };
+
+        it('the drawer says it in an alert next to the thread and keeps the unsent text', async () => {
+          const el = await open();
+          await closed(el);
+          const alert = [...document.querySelectorAll('[role="alert"]')].find((a) => text(a).includes('The step is closed.'));
+          expect(alert).toBeDefined();
+          expect(text(alert!.parentElement!)).toContain('Too late but true');
+          expect(text(alert!.parentElement!)).toContain('not sent');
+        });
+
+        it('the page keeps the place the reviewer was at: the banner that appears on top pushes the content, so the scroll follows it', async () => {
+          const el = await open();
+          const scroller = el.querySelector('div.overflow-y-auto') as HTMLElement;
+          let top = 480;
+          Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => (top = v) });
+          const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40);
+          await closed(el);
+          height.mockRestore();
+          expect(top).toBe(480 + 40 + 16);
+        });
+      });
 
       it('adds a comment: the thread shows it and the box is empty again', async () => {
         const el = await open();

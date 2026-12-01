@@ -1,7 +1,7 @@
 <qa-drawer [(open)]="open" [closeGuard]="closeGuard" [title]="field()?.label ?? 'Comments'" [subtitle]="field()?.section ?? ''" width="480px">
   @if (field()?.highlighted) {
     <!-- Same dot badge as "Highlighted" on the field card (review-state-chips), not a red pill. -->
-    <span qaDrawerHeader="end" class="mt-0.5 inline-flex items-center gap-1.5 rounded-md bg-(--surface-5) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-2) [--qa-dot:var(--danger)]"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>Highlighted</span>
+    <span qaDrawerHeader="end" class="qa-tag qa-dot qa-tag--danger mt-0.5 px-2 py-0.5">Highlighted</span>
   }
   @if (open() && field(); as f) {
     <!-- Labelled parts in reading order: the value, the comments, then the new comment (Juanpa, 2026-11-25). -->
@@ -121,6 +121,13 @@
         <span id="review-comment-error" class="sr-only" role="alert">{{ f.mode === 'instruction' ? 'Write the instruction before marking the field.' : f.mode === 'note' ? 'Write the note for the PPU first.' : f.mode === 'clarify' ? 'Write your answer before sending it.' : 'Write a comment before adding it.' }}</span>
       }
     </form>
+    } @else if (serverError()) {
+      <!-- The step closed under the draft: the form left, so the refusal and the unsent text stay here, where the reviewer is. -->
+      <div class="flex flex-col gap-2 rounded-lg border border-(--danger) px-3 py-2.5">
+        <span class="text-(length:--fs-12) leading-[1.45] text-(--danger)" role="alert">{{ serverError() }}</span>
+        <span class="text-(length:--fs-12) font-medium text-(--text-3)">Your comment was not sent:</span>
+        <span class="text-(length:--fs-13) leading-[1.55] wrap-anywhere whitespace-pre-line text-(--text-2)">{{ text()().value() }}</span>
+      </div>
     }
   }
 

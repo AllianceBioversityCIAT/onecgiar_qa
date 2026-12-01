@@ -27,6 +27,7 @@ import { HlmSpinner } from '@spartan/spinner';
 import { firstValueFrom } from 'rxjs';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AUTH_ERROR } from '../../core/auth/auth.models';
+import { errorVisible } from '../../core/forms/field-error';
 import { emailText, requiredText } from '../../core/forms/text-validators';
 import { ApiError, toApiError } from '../../core/http/api-envelope';
 import { LOGIN_FIELD_STYLES } from './login-field.styles';
@@ -86,6 +87,10 @@ export class PasswordRecovery {
   });
   private readonly sentTo = computed(() => this.requestModel().email.trim());
 
+  /** Send code (or Reset) was pressed: every error of that form shows from then on. */
+  protected readonly requestTried = signal(false);
+  protected readonly resetTried = signal(false);
+
   protected readonly resetModel = signal({ code: '', newPassword: '', confirm: '' });
   protected readonly resetForm = form(this.resetModel, (fields) => {
     requiredText(fields.code, { message: 'Enter the verification code.' });
@@ -108,16 +113,17 @@ export class PasswordRecovery {
     this.focusHeading();
   }
 
-  /** Errors show once the field was touched (blur) or a submit was attempted. */
-  protected showErrors(field: FieldTree<string>): boolean {
+  /** Errors show once the field was changed and left, or after a submit attempt (UX-6). */
+  protected showErrors(field: FieldTree<string>, tried: boolean): boolean {
     const state = field();
-    return state.touched() && state.invalid();
+    return state.invalid() && errorVisible(state, tried);
   }
 
   protected async onSend(event: Event): Promise<void> {
     event.preventDefault();
     if (this.running()) return;
     this.failure.set(null);
+    this.requestTried.set(true);
     await submit(this.requestForm, async () => {
       const error = await this.requestCode('send');
       if (!error) {
@@ -149,6 +155,7 @@ export class PasswordRecovery {
     event.preventDefault();
     if (this.running()) return;
     this.failure.set(null);
+    this.resetTried.set(true);
     await submit(this.resetForm, async () => {
       const { code, newPassword } = this.resetModel();
       this.running.set('reset');

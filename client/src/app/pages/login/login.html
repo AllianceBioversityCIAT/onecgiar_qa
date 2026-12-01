@@ -179,14 +179,14 @@
                     autocomplete="new-password"
                     class="filled with-toggle placeholder:text-[var(--qa-muted-on-dark)]/70 data-[matches-spartan-invalid=true]:border-transparent data-[matches-spartan-invalid=true]:ring-0"
                     [formField]="passwordForm.newPassword"
-                    [attr.data-show-error]="showErrors(passwordForm.newPassword)"
+                    [attr.data-show-error]="showErrors(passwordForm.newPassword, passwordTried())"
                     [attr.aria-describedby]="
-                      showErrors(passwordForm.newPassword) ? 'new-password-error' : null
+                      showErrors(passwordForm.newPassword, passwordTried()) ? 'new-password-error' : null
                     "
                   />
                   <app-password-toggle [control]="newPasswordInput" />
                 </div>
-                @if (showErrors(passwordForm.newPassword)) {
+                @if (showErrors(passwordForm.newPassword, passwordTried())) {
                   <hlm-field-error
                     id="new-password-error"
                     forceShow
@@ -213,14 +213,14 @@
                     autocomplete="new-password"
                     class="filled with-toggle placeholder:text-[var(--qa-muted-on-dark)]/70 data-[matches-spartan-invalid=true]:border-transparent data-[matches-spartan-invalid=true]:ring-0"
                     [formField]="passwordForm.confirm"
-                    [attr.data-show-error]="showErrors(passwordForm.confirm)"
+                    [attr.data-show-error]="showErrors(passwordForm.confirm, passwordTried())"
                     [attr.aria-describedby]="
-                      showErrors(passwordForm.confirm) ? 'confirm-password-error' : null
+                      showErrors(passwordForm.confirm, passwordTried()) ? 'confirm-password-error' : null
                     "
                   />
                   <app-password-toggle [control]="confirmInput" />
                 </div>
-                @if (showErrors(passwordForm.confirm)) {
+                @if (showErrors(passwordForm.confirm, passwordTried())) {
                   <hlm-field-error
                     id="confirm-password-error"
                     forceShow
@@ -299,10 +299,10 @@
                     placeholder="name@cgiar.org"
                     class="filled placeholder:text-[var(--qa-muted-on-dark)]/70 data-[matches-spartan-invalid=true]:border-transparent data-[matches-spartan-invalid=true]:ring-0"
                     [formField]="loginForm.email"
-                    [attr.data-show-error]="showErrors(loginForm.email)"
-                    [attr.aria-describedby]="showErrors(loginForm.email) ? 'email-error' : null"
+                    [attr.data-show-error]="showErrors(loginForm.email, loginTried())"
+                    [attr.aria-describedby]="showErrors(loginForm.email, loginTried()) ? 'email-error' : null"
                   />
-                  @if (showErrors(loginForm.email)) {
+                  @if (showErrors(loginForm.email, loginTried())) {
                     <hlm-field-error id="email-error" forceShow class="text-[var(--qa-danger)]">
                       {{ loginForm.email().errors()[0].message }}
                     </hlm-field-error>
@@ -322,14 +322,14 @@
                       autocomplete="current-password"
                       class="filled with-toggle placeholder:text-[var(--qa-muted-on-dark)]/70 data-[matches-spartan-invalid=true]:border-transparent data-[matches-spartan-invalid=true]:ring-0"
                       [formField]="loginForm.password"
-                      [attr.data-show-error]="showErrors(loginForm.password)"
+                      [attr.data-show-error]="showErrors(loginForm.password, loginTried())"
                       [attr.aria-describedby]="
-                        showErrors(loginForm.password) ? 'password-error' : null
+                        showErrors(loginForm.password, loginTried()) ? 'password-error' : null
                       "
                     />
                     <app-password-toggle [control]="passwordInput" />
                   </div>
-                  @if (showErrors(loginForm.password)) {
+                  @if (showErrors(loginForm.password, loginTried())) {
                     <hlm-field-error id="password-error" forceShow class="text-[var(--qa-danger)]">
                       {{ loginForm.password().errors()[0].message }}
                     </hlm-field-error>

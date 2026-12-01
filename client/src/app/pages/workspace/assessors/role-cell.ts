@@ -1,30 +1,26 @@
 import { Component, booleanAttribute, computed, input, output } from '@angular/core';
-import {
-  BrnPopover,
-  BrnPopoverImports,
-  provideBrnPopoverConfig,
-  provideBrnPopoverDefaultOptions,
-} from '@spartan-ng/brain/popover';
+import { provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { QaPopover, QaPopoverImports } from '../../../ui/popover/qa-popover';
 import { ROLE_OPTIONS, TeamMember, TeamRole } from './assessors.models';
 
 /** Role cell of the team table: shows the role (+ Lead chip) and opens a radio list to change it. */
 @Component({
   selector: 'qa-assessor-role-cell',
-  imports: [BrnPopoverImports],
+  imports: [QaPopoverImports],
   providers: [
     provideBrnPopoverConfig({ align: 'start', sideOffset: 4 }),
     provideBrnPopoverDefaultOptions({ role: null }),
   ],
   host: { class: 'block' },
   template: `
-    <div brnPopover #pop="brnPopover" class="flex">
+    <div qaPopover #pop="qaPopover" class="flex">
       <button
         brnPopoverTrigger
         type="button"
         [attr.aria-label]="'Change role of ' + member().nick + ': ' + member().role"
-        class="box-border flex min-h-8 w-full min-w-0 cursor-pointer flex-col items-start justify-center gap-1 @max-[950px]:flex-row @max-[950px]:items-center @max-[950px]:gap-1.5 @max-[640px]:min-h-10 rounded-lg border border-transparent bg-transparent px-2 py-1 text-left hover:border-(--border) hover:bg-(--surface) focus-visible:shadow-(--focus-ring) focus-visible:outline-none aria-expanded:border-(--border-accent) aria-expanded:bg-(--surface)"
+        class="box-border flex min-h-8 w-full min-w-0 cursor-pointer flex-col items-start justify-center gap-1 @max-[59.375rem]:flex-row @max-[59.375rem]:items-center @max-[59.375rem]:gap-1.5 @max-[40rem]:min-h-10 @max-[40rem]:flex-wrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-left hover:border-(--border) hover:bg-(--surface) focus-visible:shadow-(--focus-ring) focus-visible:outline-none aria-expanded:border-(--border-accent) aria-expanded:bg-(--surface)"
       >
-        <span class="max-w-full min-w-0 truncate text-(length:--fs-13) font-medium text-(--text-2)">{{ member().noRole ? 'No role' : member().role }}</span>
+        <span class="max-w-full min-w-0 truncate @max-[40rem]:whitespace-normal @max-[40rem]:[overflow-wrap:anywhere] text-(length:--fs-13) font-medium text-(--text-2)">{{ member().noRole ? 'No role' : member().role }}</span>
         @if (member().lead && member().role !== 'Lead assessor') {
           <span [title]="'Lead assessor on: ' + member().leadTypes.join(', ')" class="flex-none rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-3)">Lead</span>
         }
@@ -75,7 +71,7 @@ export class AssessorRoleCell {
   protected readonly options = ROLE_OPTIONS;
   protected readonly current = computed(() => this.member().role);
 
-  protected pick(role: TeamRole, pop: BrnPopover): void {
+  protected pick(role: TeamRole, pop: QaPopover): void {
     if (role !== this.current()) this.roleChange.emit(role);
     pop.close();
   }

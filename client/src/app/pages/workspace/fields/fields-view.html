@@ -70,7 +70,7 @@
         class="inline-flex min-h-[30px] items-center gap-[7px] rounded-lg px-3 text-(length:--fs-13) font-medium whitespace-nowrap outline-none focus-visible:shadow-(--focus-ring) max-sm:min-h-10"
         [class]="coreOnly() ? 'bg-(--surface) text-(--text) shadow-(--shadow-seg) ring-1 ring-(--border)' : 'bg-(--surface-4) text-(--text-3) hover:bg-(--surface-6)'"
       >
-        <span>Core only</span>
+        <span class="inline-flex items-center gap-1"><svg class="qa-star text-(--tag-core-fg)" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.7-5.1 4.6 1.4 6.7L12 17.3l-6 3.4 1.4-6.7-5.1-4.6 6.8-.7z" /></svg>Core only</span>
         <span class="font-(family-name:--qa-mono) text-(length:--fs-12) font-semibold tabular-nums" [class]="coreOnly() ? 'text-(--text-3)' : 'text-(--text-muted)'">{{ coreCount() }}</span>
       </button>
     </div>
@@ -107,7 +107,11 @@
       @if (readOnly()) {
         <p class="m-0 text-(length:--fs-13) text-(--text-3)">This cycle is closed: its fields can be read but not changed.</p>
       }
-      @if (!hasAssessed()) {
+      @if (isCommon()) {
+        <p class="m-0 max-w-[72ch] text-(length:--fs-14) text-pretty text-(--text-3)">
+          Set these fields once: a change here applies to every result type that has the field. To make an exception, choose that result type and change the field there.
+        </p>
+      } @else if (!hasAssessed()) {
         <p class="m-0 text-(length:--fs-14) text-(--text-3)">No fields are assessed for this result type yet. Choose how each field is used in QA below.</p>
       }
       <!-- Field matrix. No own overflow: the sticky header rows stick to the view's scroll container. -->

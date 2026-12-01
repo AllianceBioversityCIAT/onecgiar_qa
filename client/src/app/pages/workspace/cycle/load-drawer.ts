@@ -164,8 +164,20 @@ export interface LoadDrawerNames {
         }
       }
       <div qaDrawerFooter class="contents">
-        <button hlmBtn qaBtn tone="secondary" type="button" (click)="open.set(false)">Cancel</button>
-        <button hlmBtn qaBtn tone="primary" type="button" [loading]="busy()" [disabled]="!canStart()" (click)="submit()">Load results</button>
+        @if (confirming() && selected(); as t) {
+          @if (preview.value(); as p) {
+            <div role="alertdialog" aria-label="Confirm the load" class="flex w-full flex-wrap items-center justify-end gap-[10px]">
+              <div class="mr-auto flex min-w-0 flex-[1_1_280px] flex-col gap-1">
+                <span class="text-(length:--fs-13) leading-[1.55] font-normal text-(--text-2)">{{ confirmText(t, p) }}</span>
+              </div>
+              <button hlmBtn qaBtn tone="secondary" type="button" (click)="confirming.set(false)">Go back</button>
+              <button hlmBtn qaBtn tone="primary" type="button" [loading]="busy()" [disabled]="busy()" (click)="submit()">Yes, load results</button>
+            </div>
+          }
+        } @else {
+          <button hlmBtn qaBtn tone="secondary" type="button" (click)="open.set(false)">Cancel</button>
+          <button hlmBtn qaBtn tone="primary" type="button" [disabled]="!canStart()" (click)="confirming.set(true)">Load results</button>
+        }
       </div>
     </qa-drawer>
   `,
@@ -232,6 +244,24 @@ export class LoadDrawer {
     return !!this.selected() && !!p && p.window === 'open' && p.toLoad.total > 0 && !this.preview.isLoading();
   });
 
+  /** Asked "are you sure?": the write needs a second, explicit tap. Drops when the drawer closes or the timeline changes. */
+  protected readonly confirming = linkedSignal<{ open: boolean; id: string | null }, boolean>({
+    source: () => ({ open: this.open(), id: this.selectedId() }),
+    computation: () => false,
+  });
+
+  /** A start was emitted and the parent has not flagged `busy` yet: a second tap in the same frame sends nothing. */
+  private readonly sent = linkedSignal<boolean, boolean>({ source: () => this.busy(), computation: () => false });
+
+  /** Names the target and what enters it: a load cannot be undone and its results cannot be moved to another batch. */
+  protected confirmText(t: Timeline, p: LoadPreview): string {
+    const kind = t.kind === 'Sub-timeline' ? 'Complementary batch' : 'Main batch';
+    const n = p.toLoad.total;
+    const kps = this.kpTotal(p);
+    const count = `${formatNumber(n)} ${n === 1 ? 'result' : 'results'}${kps ? ` (${formatNumber(kps)} ${kps === 1 ? 'knowledge product' : 'knowledge products'})` : ''}`;
+    return `Load ${count} into "${t.name}" (${kind}), QA round ${p.round}, step ${p.stepPosition}? This cannot be undone: the results cannot be moved to another batch afterwards.`;
+  }
+
   protected kpTotal(p: LoadPreview): number {
     return p.kpGroups.notInQa + p.kpGroups.autoChecked + p.kpGroups.review;
   }
@@ -242,6 +272,8 @@ export class LoadDrawer {
 
   protected submit(): void {
     const t = this.selected();
-    if (t && this.canStart() && !this.busy()) this.start.emit(t);
+    if (!t || !this.confirming() || !this.canStart() || this.busy() || this.sent()) return;
+    this.sent.set(true);
+    this.start.emit(t);
   }
 }

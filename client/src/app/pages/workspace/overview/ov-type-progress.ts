@@ -2,6 +2,8 @@ import { Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 export interface TypeProgressVm {
+  /** Result type key for the Results link (`?type=`); the label when absent (prototype data). */
+  readonly key?: string;
   readonly type: string;
   /** Results still in Round 1, in Round 2, and quality assessed. */
   readonly r1: number;
@@ -37,19 +39,20 @@ const BUCKETS = [
           <li>
             <a
               routerLink="/results"
-              [queryParams]="link(r.type)"
+              [queryParams]="link(r.key ?? r.type)"
               [attr.aria-label]="r.type + ': ' + r.r1 + ' in Round 1, ' + r.r2 + ' in Round 2, ' + r.qaText + ' quality assessed'"
-              class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-5 py-2 no-underline hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @xl:grid-cols-[13rem_minmax(0,1fr)_6.5rem]"
+              class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-5 py-2 no-underline hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @max-[15rem]:grid-cols-1 @xl:grid-cols-[13rem_minmax(0,1fr)_6.5rem]"
             >
-              <span class="min-w-0 truncate text-(length:--fs-13) text-(--text-2)">{{ r.type }}</span>
-              <span class="col-span-2 row-start-2 flex h-3.5 gap-0.5 @xl:col-span-1 @xl:row-start-auto" aria-hidden="true">
+              <span class="min-w-0 truncate text-(length:--fs-13) text-(--text-2) @max-xl:whitespace-normal">{{ r.type }}</span>
+              <span class="col-span-2 row-start-2 flex h-3.5 gap-0.5 @max-[15rem]:col-span-1 @xl:col-span-1 @xl:row-start-auto" aria-hidden="true">
                 @for (b of buckets; track b.key) {
                   @if (r[b.key] > 0) {
                     <span class="h-full min-w-[3px] rounded-[3px]" [class]="b.cls" [style.flex-grow]="r[b.key]" [title]="b.label + ': ' + r[b.key]"></span>
                   }
                 }
               </span>
-              <span class="text-right text-(length:--fs-12) whitespace-nowrap text-(--text-3)"
+              <!-- Under 15rem (large text on a phone): name, bar and figures on a line each. -->
+              <span class="text-right text-(length:--fs-12) whitespace-nowrap text-(--text-3) @max-[15rem]:text-left @max-[15rem]:whitespace-normal"
                 ><b class="text-(length:--fs-13) tabular-nums text-(--text)">{{ r.pct }}%</b> {{ r.qaText }} of {{ r.total }}</span
               >
             </a>
