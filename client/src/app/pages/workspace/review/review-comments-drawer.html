@@ -111,14 +111,19 @@
         [placeholder]="f.mode === 'instruction' ? 'What should the third-party broker check?' : f.mode === 'note' ? 'What should the PPU change in the Reporting Tool?' : f.mode === 'clarify' ? 'Write your answer' : 'Write a comment'"
         [attr.aria-invalid]="showError() || !!serverError()"
         [attr.aria-describedby]="showError() ? 'review-comment-error' : serverError() ? 'review-comment-server-error' : null"
-        class="box-border min-h-24 w-full resize-y rounded-lg border bg-(--field-bg) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-(--text) outline-none placeholder:text-(--text-muted) focus:border-(--primary)"
-        [class]="showError() || serverError() ? 'border-(--danger)' : 'border-(--border)'"
+        class="box-border min-h-24 w-full resize-y rounded-lg border bg-(--field-bg) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-(--text) outline-none placeholder:text-(--text-muted)"
+        [class]="showError() || serverError() ? 'border-(--danger) focus:border-(--danger)' : 'border-(--border) focus:border-(--primary)'"
       ></textarea>
+      @if (counter(); as c) {
+        <!-- UX-19: the count shows from 80% of the limit; screen readers hear it only in steps of 100 (below), not per key. -->
+        <span id="review-comment-count" aria-hidden="true" class="-mt-2 self-end font-(family-name:--qa-mono) text-(length:--fs-12) tabular-nums" [class]="c.over ? 'font-semibold text-(--danger)' : 'text-(--text-3)'" data-testid="review-comment-count">{{ c.text }}</span>
+      }
+      <span class="sr-only" aria-live="polite" data-testid="review-comment-count-notice">{{ counterNotice() }}</span>
       @if (serverError()) {
         <span id="review-comment-server-error" class="-mt-2 text-(length:--fs-12) leading-[1.45] text-(--danger)" role="alert">{{ serverError() }}</span>
       }
       @if (showError()) {
-        <span id="review-comment-error" class="sr-only" role="alert">{{ f.mode === 'instruction' ? 'Write the instruction before marking the field.' : f.mode === 'note' ? 'Write the note for the PPU first.' : f.mode === 'clarify' ? 'Write your answer before sending it.' : 'Write a comment before adding it.' }}</span>
+        <span id="review-comment-error" class="-mt-2 text-(length:--fs-12) leading-[1.45] text-(--danger)" role="alert">{{ f.mode === 'instruction' ? 'Write the instruction before marking the field.' : f.mode === 'note' ? 'Write the note for the PPU first.' : f.mode === 'clarify' ? 'Write your answer before sending it.' : 'Write a comment before adding it.' }}</span>
       }
     </form>
     } @else if (serverError()) {
