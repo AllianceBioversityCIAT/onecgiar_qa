@@ -1,13 +1,9 @@
 import { Component, computed, input, linkedSignal, output } from '@angular/core';
 import { BrnCalendarImports, injectBrnCalendar } from '@spartan-ng/brain/calendar';
 import { provideNativeDateAdapter } from '@spartan-ng/brain/date-time';
-import {
-  BrnPopover,
-  BrnPopoverImports,
-  provideBrnPopoverConfig,
-  provideBrnPopoverDefaultOptions,
-} from '@spartan-ng/brain/popover';
+import { provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
 import { calendarDate, todayInRomeDate } from '../../core/domain/rome-date';
+import { QaPopover, QaPopoverImports } from '../popover/qa-popover';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -68,7 +64,7 @@ const formatRange = (s: Date, e: Date) =>
               <button
                 brnCalendarCellButton
                 [date]="date"
-                class="mx-auto flex size-9 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text-2) tabular-nums outline-none hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring) data-[outside]:text-(--text-muted) data-[today]:font-bold data-[today]:text-(--accent) data-[today]:ring-1 data-[today]:ring-(--tint-border-2) data-[range-middle]:rounded-none data-[range-middle]:bg-(--tint-2) data-[range-middle]:text-(--accent) aria-selected:bg-(--primary) aria-selected:font-semibold aria-selected:text-(--surface) aria-selected:hover:bg-(--accent) data-[disabled]:cursor-default data-[disabled]:opacity-40"
+                class="mx-auto flex aspect-square w-full max-w-9 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text-2) tabular-nums outline-none hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring) data-[outside]:text-(--text-muted) data-[today]:font-bold data-[today]:text-(--accent) data-[today]:ring-1 data-[today]:ring-(--tint-border-2) data-[range-middle]:rounded-none data-[range-middle]:bg-(--tint-2) data-[range-middle]:text-(--accent) aria-selected:bg-(--primary) aria-selected:font-semibold aria-selected:text-(--surface) aria-selected:hover:bg-(--accent) data-[disabled]:cursor-default data-[disabled]:opacity-40"
               >{{ date.getDate() }}</button>
             </td>
           }
@@ -93,7 +89,7 @@ class QaCalendarGrid {
  */
 @Component({
   selector: 'qa-date-picker',
-  imports: [BrnPopoverImports, BrnCalendarImports, QaCalendarGrid],
+  imports: [QaPopoverImports, BrnCalendarImports, QaCalendarGrid],
   providers: [
     provideNativeDateAdapter(),
     provideBrnPopoverConfig({ align: 'end', sideOffset: 6 }),
@@ -101,7 +97,7 @@ class QaCalendarGrid {
   ],
   host: { class: 'flex flex-none' },
   template: `
-    <div brnPopover #pop="brnPopover" class="flex">
+    <div qaPopover #pop="qaPopover" class="flex">
       <button
         brnPopoverTrigger
         type="button"
@@ -112,7 +108,7 @@ class QaCalendarGrid {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" /></svg>
       </button>
       <ng-template brnPopoverContent>
-        <div [attr.aria-label]="label()" class="qa-tokens box-border flex w-[280px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-xl border border-(--border-raised) bg-(--surface-raised) p-3 shadow-(--shadow-pop) animate-in fade-in-0 zoom-in-95 duration-100">
+        <div [attr.aria-label]="label()" class="qa-tokens box-border flex w-[17.5rem] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-xl border border-(--border-raised) bg-(--surface-raised) p-3 shadow-(--shadow-pop) animate-in fade-in-0 zoom-in-95 duration-100">
           @if (mode() === 'range') {
             <p class="m-0 text-(length:--fs-12) text-(--text-4)">{{ rangeStart() ? 'Now pick the last day.' : 'Pick the first day, then the last.' }}</p>
             <div brnCalendarRange [startDate]="rangeStart()" (startDateChange)="onRangeStart($event)" [endDate]="rangeEnd()" (endDateChange)="onRangeEnd($event, pop)" [defaultFocusedDate]="focusStart()" [weekStartsOn]="1">
@@ -149,7 +145,7 @@ export class QaDatePicker {
     () => (this.mode() === 'range' ? this.range()?.[0] : this.selected()) ?? parseDay(this.openAt()) ?? todayInRomeDate(),
   );
 
-  protected pickDay(d: Date | undefined, pop: BrnPopover): void {
+  protected pickDay(d: Date | undefined, pop: QaPopover): void {
     if (!d) return;
     this.valueChange.emit(formatDay(d));
     pop.close();
@@ -160,7 +156,7 @@ export class QaDatePicker {
     this.rangeEnd.set(undefined);
   }
 
-  protected onRangeEnd(d: Date | undefined, pop: BrnPopover): void {
+  protected onRangeEnd(d: Date | undefined, pop: QaPopover): void {
     this.rangeEnd.set(d);
     const s = this.rangeStart();
     if (!s || !d) return;
