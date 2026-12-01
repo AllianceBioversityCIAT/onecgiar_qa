@@ -4,9 +4,10 @@ import {
   inject,
   provideAppInitializer,
   provideBrowserGlobalErrorListeners,
+  provideEnvironmentInitializer,
 } from '@angular/core';
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withNavigationErrorHandler } from '@angular/router';
 import { provideClientHydration } from '@angular/platform-browser';
 import { routes } from './app.routes';
 import { authInterceptor } from './core/auth/auth.interceptor';
@@ -16,13 +17,17 @@ import { AuthSession } from './core/auth/auth-session';
 import { startSession } from './core/auth/session-start';
 import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 import { QaErrorStateMatcher } from './core/forms/field-error';
+import { PageLoadRecovery, handlePageLoadError } from './core/navigation/page-load-recovery';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     // Red field borders only after a change (or a save attempt), like the error messages (UX-6).
     provideErrorStateMatcher(QaErrorStateMatcher),
-    provideRouter(routes),
+    // A page whose code cannot be loaded (old tab after a deploy) gets one full page load (FR-3).
+    provideRouter(routes, withNavigationErrorHandler(handlePageLoadError)),
+    // Starts the loop-guard reset listener with the app (the service is otherwise created on first error).
+    provideEnvironmentInitializer(() => void inject(PageLoadRecovery)),
     provideClientHydration(),
     provideHttpClient(withFetch(), withInterceptors([requestSafetyInterceptor, actingRoleInterceptor, authInterceptor])),
     // Recover the session from the refresh cookie before the first navigation (browser only; never on
