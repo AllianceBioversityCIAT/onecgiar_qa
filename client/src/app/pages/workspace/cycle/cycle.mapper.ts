@@ -99,8 +99,8 @@ export function toViewTimeline(t: ApiTimeline, cat: CycleCatalogs): Timeline {
     kind: official ? 'Official' : 'Sub-timeline',
     status: STATUS[t.status] ?? 'Scheduled',
     assigned: t.assignedCount,
-    // Loads are not built yet (P2-3905): no timeline holds results.
-    results: 0,
+    // GET /cycles/:id/timelines carries no result count: unknown, so the card shows none (UX-09).
+    results: null,
     programs: t.allPrograms ? [] : codes,
     types: t.allResultTypes ? [] : types,
     steps: [...t.steps]

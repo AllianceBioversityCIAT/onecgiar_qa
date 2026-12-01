@@ -47,7 +47,8 @@ export interface Timeline {
   kind: TimelineKind;
   status: TimelineStatus;
   test?: boolean;
-  results: number;
+  /** Results the timeline holds; null when the API gives no count (the card then says nothing, never a made-up 0). */
+  results: number | null;
   programs: string[];
   types: string[];
   steps: CycleStep[];
