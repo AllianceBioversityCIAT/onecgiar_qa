@@ -227,3 +227,4 @@
 - spawns: implementer 38 calls, 141058 tokens, ended complete; reviewer 19 calls, 64404 tokens, ended complete
 
 **Running totals vs budget (§ 12, re-baselined twice):** tasks 6/7 · LOC ~2740 (T1 ~288 + T2 ~348 + T3 ~522 + T3b ~31 + T4 ~1010 + T5 ~548) — over the ~2600 estimate, **under the ~2900 tripwire** · review rounds 11/21 (tripwire 24). T6 (client, est. ~200 LOC) would cross the tripwire at its estimate: flagged to Santi at this gate.
+- **Santi's decisions (2026-11-30, T5 gate):** (1) raise the budget and continue — `design.md` § 12 re-baselined a third time: tripwire ~3300 LOC or 24 rounds, expected ~2950. (2) T6 (client) is implemented in this branch by the triad; Yeck reviews the client part before `staging-center` (front lead, `CLAUDE.md` § 2).

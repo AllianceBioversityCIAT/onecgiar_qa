@@ -153,3 +153,5 @@ Tripwire: `/akili-execute` stops and escalates past 8 tasks, ~850 LOC or 11 roun
 **Re-baselined 2026-11-30 (Santi, T3 gate, tripwire hit at ~1047 LOC):** expected ~1600 LOC and 14 review rounds; tripwire ~1900 LOC or 17 rounds. Cause: e2e test-world work (fakes learning round 2) and consumer spec literals were not in the estimate.
 
 **Re-baselined again 2026-11-30 (Santi, T4 gate, tripwire hit at ~1984 LOC):** expected ~2600 LOC and 21 review rounds; tripwire ~2900 LOC or 24 rounds. Cause: test-world code is ~65 % of each task; T3b added; T4 gained the D-3 clear.
+
+**Re-baselined a third time 2026-11-30 (Santi, T5 gate):** after T5 the run is at ~2740 LOC; T6 (~200) would reach the ~2900 tripwire. Tripwire raised to ~3300 LOC or 24 rounds; expected ~2950 LOC. Server tasks T1–T5 are closed.
