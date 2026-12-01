@@ -211,6 +211,37 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(formatValue({ value: [blank], labels: null, notApplicable: false })).toBe('—');
     });
 
+    it('never shows the indicator typology of a contribution: not on its card, not in the entry text (P2-4253)', () => {
+      const entry = {
+        level: 2,
+        toc_result: 11,
+        kpi: 'Farmers using the practice',
+        indicator_typology: 'Number of people',
+        unit_of_measurement: 'People',
+        target: 100,
+        contribution_to_target: 20,
+      };
+      const view = viewFixture();
+      const withTypology = {
+        ...view,
+        sections: view.sections.map((s) => ({
+          ...s,
+          fields: s.fields.map((f) => (f.key === 'toc.entries' ? { ...f, value: [entry], labels: null } : f)),
+        })),
+      };
+      const cards = toReviewVm(withTypology).sections[1].toc!.groups.flatMap((g) => g.items);
+      const card = cards.find((c) => c.eyebrow === 'Contribution 1')!;
+      const labels = card.links.map((l) => l.label);
+      expect(labels).toContain('KPI statement');
+      expect(labels).toContain('Unit of measurement');
+      expect(labels).not.toContain('Indicator typology');
+      expect(JSON.stringify(cards)).not.toContain('Number of people');
+      const text = formatValue({ value: [entry], labels: null, notApplicable: false });
+      expect(text).toContain('Unit of measurement: People');
+      expect(text).not.toContain('typology');
+      expect(text).not.toContain('Number of people');
+    });
+
     it('the field mark and buttons sit on the first card of the field only', () => {
       const [answer, first, second] = toc().groups[0].items;
       expect(answer.id).toBe('toc.planned_result');
