@@ -132,6 +132,10 @@ export class QaShell {
   });
 
   constructor() {
+    // The Results memory belongs to the signed-in user: claimed now (the shell is up before any page writes to it)
+    // and again whenever the user changes, so the next person on this tab does not inherit timeline and filters.
+    this.resultsMemory.claim(this.session.user()?.id ?? null);
+    effect(() => this.resultsMemory.claim(this.session.user()?.id ?? null));
     // Load the card once the admin role is known, then refresh it on navigation (at most once a minute).
     effect(() => {
       this.url();

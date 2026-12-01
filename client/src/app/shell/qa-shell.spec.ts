@@ -129,6 +129,47 @@ describe('QaShell — top-bar search', () => {
     expect(navigate).toHaveBeenCalledWith(['/results'], { queryParams: { q: '2341' }, queryParamsHandling: 'merge' });
   });
 
+  it('the Results memory is per user: another user on the same tab starts clean, the same user keeps it', () => {
+    const user = signal<{ id: number } | null>({ id: 1 });
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: AuthSession, useValue: { user, isSignedIn: () => true, signOut: vi.fn() } },
+        { provide: UnsentQueue, useValue: { count: () => 0, clearMine: vi.fn() } },
+        { provide: AccessControl, useValue: { canAny: () => true } },
+        { provide: QaTokensLoader, useValue: {} },
+      ],
+    });
+    TestBed.overrideComponent(QaShell, { set: { template: '', providers: [{ provide: ActiveCycle, useValue: { card: signal(null), refresh: vi.fn() } }] } });
+    const memory = TestBed.inject(ResultsFiltersMemory);
+    const filters = { timelineId: 7, statuses: [], programIds: [], typeKeys: [], q: 'soil' };
+
+    const first = TestBed.createComponent(QaShell);
+    memory.last = filters;
+    memory.sort = { key: 'title', dir: 'desc' } as never;
+    TestBed.tick();
+    expect(memory.last).toBe(filters); // claimed before any page wrote to it
+
+    // The same user again (a new shell after coming back from another layout): kept.
+    first.destroy();
+    TestBed.createComponent(QaShell);
+    TestBed.tick();
+    expect(memory.last).toBe(filters);
+
+    // Another user signs in on the same tab.
+    user.set({ id: 2 });
+    TestBed.tick();
+    expect(memory.last).toBeNull();
+    expect(memory.sort).toBeNull();
+    expect(memory.place).toBeNull();
+
+    // Signed out with the shell still up: nothing left behind either.
+    memory.last = filters;
+    user.set(null);
+    TestBed.tick();
+    expect(memory.last).toBeNull();
+  });
+
   it('an empty box does nothing: it neither clears the search on Results nor leaves another page', () => {
     const shell = create(true);
     const router = TestBed.inject(Router);
