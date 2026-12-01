@@ -9,6 +9,7 @@ import { AuthSession } from '../core/auth/auth-session';
 import { UnsavedChanges } from '../core/forms/unsaved-changes';
 import { UnsentQueue } from '../core/http/unsent-queue';
 import { NotificationsBell } from '../pages/workspace/notifications/notifications-bell';
+import { ResultsFiltersMemory } from '../pages/workspace/results/results-filters-memory';
 import { QaTokensLoader, QaUnsentCenter } from '../ui';
 import { ActiveCycle } from './active-cycle';
 import { QaCyclePanel } from './cycle-panel';
@@ -89,6 +90,7 @@ export class QaShell {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly unsaved = inject(UnsavedChanges);
+  private readonly resultsMemory = inject(ResultsFiltersMemory);
   /** Sidebar card of the active cycle (admins only; the cycles routes are ADMIN). */
   protected readonly activeCycle = inject(ActiveCycle);
   private readonly isAdmin = computed(() => this.access.canAny(Permission.ADMIN_ACCESS));
@@ -154,17 +156,23 @@ export class QaShell {
 
   /**
    * Top-bar search: Enter opens "Results in QA" searched by code or title (its `?q=`). On that page the
-   * other filters and the timeline stay; anywhere else it opens the list with only the search.
+   * other filters and the timeline stay; anywhere else it opens the list on the last timeline seen there
+   * (the server's default the first time), with only the search. An empty box does nothing: it never clears
+   * the list's search nor leaves the page (Yeck, 2026-12-01).
    */
   protected searchResults(event: Event, box: HTMLInputElement): void {
     event.preventDefault();
     const q = box.value.trim().slice(0, 200);
+    if (!q) return;
     const segments = this.router.parseUrl(this.router.url).root.children['primary']?.segments ?? [];
     const onResults = segments.length === 1 && segments[0].path === 'results';
-    void this.router.navigate(['/results'], {
-      queryParams: { q: q || null },
-      queryParamsHandling: onResults ? 'merge' : undefined,
-    });
+    if (onResults) {
+      void this.router.navigate(['/results'], { queryParams: { q }, queryParamsHandling: 'merge' });
+      return;
+    }
+    // A timeline the user can no longer open falls back to the server's default (ResultsStore.load).
+    const timeline = this.resultsMemory.last?.timelineId ?? null;
+    void this.router.navigate(['/results'], { queryParams: { timeline, q } });
   }
 
   protected closeOverlays(): void {
