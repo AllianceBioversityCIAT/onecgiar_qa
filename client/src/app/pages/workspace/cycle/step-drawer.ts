@@ -1,5 +1,6 @@
 import { Component, computed, effect, input, linkedSignal, model, output, untracked } from '@angular/core';
 import { FormField, form, validate } from '@angular/forms/signals';
+import { errorVisible } from '../../../core/forms/field-error';
 import { requiredText } from '../../../core/forms/text-validators';
 import { HlmInput } from '@spartan/input';
 import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTooltipImports, discardGuard } from '../../../ui';
@@ -424,11 +425,11 @@ export class StepDrawer {
     });
   }
 
-  /** Errors show once a field is left or after a save attempt (same as Assessors). */
+  /** Errors show once a field is changed and left, or after a save attempt (`errorVisible`, same as Assessors). */
   private readonly tried = linkedSignal({ source: this.request, computation: () => false });
   protected readonly confirmRemove = linkedSignal({ source: this.request, computation: () => false });
 
-  protected readonly nameError = computed(() => (this.tried() || this.stepForm.name().touched() ? (this.stepForm.name().errors()[0]?.message ?? '') : ''));
+  protected readonly nameError = computed(() => (errorVisible(this.stepForm.name(), this.tried()) ? (this.stepForm.name().errors()[0]?.message ?? '') : ''));
   /**
    * Live data: the server's date rules against the steps around this one, checked as the admin types
    * (closing before opening, opening on or before the previous step closes, closing on or after the next one opens).
@@ -455,7 +456,7 @@ export class StepDrawer {
     const f = this.stepForm;
     const d = this.draft();
     const live = this.liveIssues();
-    const shown = (x: typeof f.opens) => (this.tried() || x().touched()) && x().errors().length > 0;
+    const shown = (x: typeof f.opens) => errorVisible(x(), this.tried()) && x().errors().length > 0;
     const [ps, pe] = [boundaryPart(d.opens, d.opensTime), boundaryPart(d.closes, d.closesTime)];
     return {
       opens: shown(f.opens) || (!!live.start && ps !== 'time'),
@@ -469,8 +470,8 @@ export class StepDrawer {
     const f = this.stepForm;
     const fields = [f.opens, f.opensTime, f.closes, f.closesTime];
     if (this.liveDateIssue()) return this.liveDateIssue();
-    if (!this.tried() && !fields.some((x) => x().touched())) return '';
-    return fields.map((x) => x().errors()[0]?.message).find(Boolean) ?? '';
+    const shown = fields.find((x) => errorVisible(x(), this.tried()) && x().errors().length > 0);
+    return shown ? (shown().errors()[0]?.message ?? '') : '';
   });
 
   /** Rome zone of the step's minutes ("CET", or "CEST / CET" across a clock change). */
