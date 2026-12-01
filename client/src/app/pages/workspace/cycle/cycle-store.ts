@@ -6,6 +6,7 @@ import { CYCLE_ERROR, Cycle, DefaultStep } from '../../../core/api/cycles.models
 import { ApiFieldError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
+import { todayInRome } from '../../../core/domain/rome-date';
 import { CreateDraft, CycleCatalogs, OFFICIAL_ID, toCreateBody, toUpdateBody, toViewTimeline } from './cycle.mapper';
 import { Timeline } from './cycle.mock';
 
@@ -56,6 +57,12 @@ export class CycleStore {
   readonly typeOptions = computed(() => this.catalogState().types.map((t) => ({ value: t.name, label: t.name })));
   /** A closed cycle takes no new timeline and no edit (409 CYCLES_CLOSED). */
   readonly canWrite = computed(() => this.cycle()?.status !== 'closed');
+  /** Newest draft cycle (no active one): the admin activates it instead of creating another. */
+  readonly draft = signal<Cycle | null>(null);
+  /** Year a new cycle gets when there is neither an active nor a draft one: this year in Rome. */
+  readonly newCycleYear = signal(Number(todayInRome().slice(0, 4)));
+  readonly starting = signal(false);
+  readonly startError = signal('');
 
   constructor() {
     // A cycle or timeline write the unsent queue sent later: show what the server holds now, in place.
@@ -96,6 +103,8 @@ export class CycleStore {
       this.defaults.set(defaults);
       const active = cycles.find((c) => c.status === 'active') ?? null;
       this.cycle.set(active);
+      // The list comes newest year first, so the first draft is the newest.
+      this.draft.set(active ? null : (cycles.find((c) => c.status === 'draft') ?? null));
       if (!active) {
         this.all.set([]);
         this.state.set('no-cycle');
@@ -113,6 +122,31 @@ export class CycleStore {
       this.state.set('error');
     }
     return true;
+  }
+
+  /**
+   * No active cycle: activate the draft one, or create this year's cycle and activate it. With no
+   * active cycle, activating closes nothing. The view then reloads into the empty cycle, where the
+   * admin creates the main batch.
+   */
+  async startCycle(): Promise<boolean> {
+    if (this.starting() || this.cycle()) return false;
+    this.starting.set(true);
+    this.startError.set('');
+    try {
+      const target = this.draft() ?? (await firstValueFrom(this.api.create(this.newCycleYear())));
+      const active = await firstValueFrom(this.api.activate(target));
+      this.toasts.success(`${active.name} is now active.`);
+      await this.load();
+      return true;
+    } catch (error) {
+      this.startError.set(toApiError(error).message);
+      // A cycle created before a failed activation is a draft now: show it so the retry activates it.
+      await this.load(true);
+      return false;
+    } finally {
+      this.starting.set(false);
+    }
   }
 
   async create(draft: CreateDraft): Promise<TimelineSaveOutcome> {
