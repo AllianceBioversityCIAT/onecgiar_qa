@@ -83,7 +83,8 @@
 
       @if (store.noActiveRole()) {
         <qa-state-card heading="Nothing to assess here" message="You are on this timeline, but none of your roles has results to assess in it." />
-      } @else if (store.counters().total === 0 && !hasFilters()) {
+      } @else if (store.counters().total === 0) {
+        <!-- The counters ignore the filters: an empty timeline says so even with a filter on (UX-11). -->
         <qa-state-card heading="No results yet" message="No results have entered QA in this timeline yet.">
           @if (isAdmin()) {
             <a hlmBtn qaBtn tone="secondary" size="sm" routerLink="/cycle">Go to Cycle</a>

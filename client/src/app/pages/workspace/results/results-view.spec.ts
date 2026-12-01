@@ -512,6 +512,13 @@ describe('ResultsView on the worklist API', () => {
       expect(api.last().query.status).toEqual(['quality_assessed']);
     });
   });
+  it('UX-11: an empty timeline says "No results yet" even with a filter on (the counters ignore the filters)', async () => {
+    api.pageAnswer = () => of(page([], { counters: { pending: 0, finished: 0, total: 0 } }));
+    const harness = await open('/results?timeline=30&status=pending');
+    expect(text(harness)).toContain('No results have entered QA in this timeline yet.');
+    expect(text(harness)).not.toContain('No results match your filters.');
+  });
+
   it('UX-27: inner runs of spaces in the search are sent as one', async () => {
     await open('/results?q=' + encodeURIComponent('  testin   ceters '));
     expect(api.last().query.q).toBe('testin ceters');
