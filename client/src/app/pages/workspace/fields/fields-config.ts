@@ -4,9 +4,11 @@ import {
   FieldConfigEdit,
   FieldConfigField,
   FieldConfigResultType,
+  FieldConfigSection,
   FieldOptions,
   FieldVisibility,
 } from '../../../core/api/field-config.models';
+import { TOC_SECTION_KEY, TOC_SECTION_LABEL, isTocField } from '../../../core/api/assessment.models';
 import { FIELD_STATES } from './fields-copy';
 
 export type FieldState = FieldVisibility;
@@ -60,6 +62,24 @@ export function sameConfig(a: FieldConfig, b: FieldConfig): boolean {
 /** Every field of a result type, in catalog order. */
 export function fieldsOf(type: FieldConfigResultType): readonly FieldConfigField[] {
   return type.sections.flatMap((s) => s.fields);
+}
+
+/**
+ * Reporting sends the ToC fields inside "Contributors & partners". They go to their own "Theory of Change" section,
+ * just before the section that holds the first of them, as Review shows them (server `buildAssessmentView`, OQ-7).
+ * Only the grouping on screen: keys, draft and PATCH stay the same.
+ */
+export function withTocSection(type: FieldConfigResultType): FieldConfigResultType {
+  const toc = type.sections.flatMap((s) => s.fields.filter((f) => isTocField(f.key)));
+  if (toc.length === 0) return type;
+  const owner = type.sections.find((s) => s.fields.some((f) => isTocField(f.key)))!.key;
+  const sections: FieldConfigSection[] = [];
+  for (const s of type.sections) {
+    if (s.key === owner) sections.push({ key: TOC_SECTION_KEY, label: TOC_SECTION_LABEL, fields: toc });
+    const rest = s.fields.filter((f) => !isTocField(f.key));
+    if (rest.length > 0) sections.push(rest.length === s.fields.length ? s : { ...s, fields: rest });
+  }
+  return { ...type, sections };
 }
 
 /** Map key of one field of one result type (overrides and pending edits). */
@@ -169,6 +189,8 @@ export interface FieldChangeVm {
   readonly id: string;
   readonly name: string;
   readonly description: string;
+  /** "Common fields" group only: the result types this one change applies to (its Undo reverts all of them). */
+  readonly typeKeys?: readonly string[];
 }
 
 /** Unpublished changes of one result type (a group in the review pop-up). */
@@ -177,6 +199,9 @@ export interface FieldChangeGroupVm {
   readonly type: string;
   readonly changes: readonly FieldChangeVm[];
 }
+
+/** Picker value of "Common fields" (F-004), and key of its group in the publish review. Never a catalog key. */
+export const COMMON_FIELDS = ':common';
 
 // ── Common fields (F-004) ────────────────────────────────────────────────────────────────────────
 // Configured once for every result type. There is no "common" in the server: a common field is one
@@ -303,4 +328,35 @@ export function commonRowVm(common: CommonField, configs: readonly FieldConfig[]
     varies: value.varies ? common.types.map((t, i) => ({ type: t.type, value: typeValue(configs[i]) })) : undefined,
     mixedState: value.state === null,
   };
+}
+
+/**
+ * Publish bar and review: a common field changed the same way in several result types is ONE change, listed first
+ * under "Common fields" with the result types it applies to. Own fields stay under their result type, and so do the
+ * types of a common field whose change differs from the one most of them share. Only how changes are counted and
+ * listed: the server still gets and publishes one item per result type. "218 unpublished changes" (QA Lead, 1-dic-2026).
+ */
+export function groupChanges(perType: readonly FieldChangeGroupVm[], common: readonly CommonField[]): FieldChangeGroupVm[] {
+  const grouped = new Set<string>();
+  const rows: FieldChangeVm[] = [];
+  for (const f of common) {
+    const byDescription = new Map<string, { change: FieldChangeVm; typeKeys: string[] }>();
+    for (const g of perType) {
+      const change = g.changes.find((c) => c.id === f.key);
+      if (!change) continue;
+      const same = byDescription.get(change.description) ?? { change, typeKeys: [] };
+      same.typeKeys.push(g.typeKey);
+      byDescription.set(change.description, same);
+    }
+    // The change most of its result types share (first one on a tie); a change in a single type stays an exception.
+    let shared: { change: FieldChangeVm; typeKeys: string[] } | null = null;
+    for (const same of byDescription.values()) if (!shared || same.typeKeys.length > shared.typeKeys.length) shared = same;
+    if (!shared || shared.typeKeys.length < 2) continue;
+    for (const typeKey of shared.typeKeys) grouped.add(editKey(typeKey, f.key));
+    rows.push({ id: f.key, name: shared.change.name, description: `${shared.change.description} · ${shared.typeKeys.length} result types`, typeKeys: shared.typeKeys });
+  }
+  const types = perType
+    .map((g) => ({ ...g, changes: g.changes.filter((c) => !grouped.has(editKey(g.typeKey, c.id))) }))
+    .filter((g) => g.changes.length > 0);
+  return rows.length > 0 ? [{ typeKey: COMMON_FIELDS, type: 'Common fields', changes: rows }, ...types] : types;
 }
