@@ -39,6 +39,9 @@ const REPLY_LABELS: Readonly<Record<NonNullable<FieldComment['reply']>, string>>
   clarification: 'Requested clarification',
 };
 
+/** The character counter shows from this share of the limit (UX-19). */
+const COUNTER_FROM = 0.8;
+
 /** A text saved for the whole role (FR-12). */
 export interface QuickCommentVm {
   readonly id: number;
@@ -74,6 +77,8 @@ export class ReviewCommentsDrawer {
   readonly quickSaved = input(false);
   /** What the server said about the text (too long…), shown under the box. */
   readonly serverError = input('');
+  /** Longest text the API takes, counted by character (0: no counter). */
+  readonly maxLength = input(0);
 
   readonly add = output();
   readonly quickPick = output<string>();
@@ -105,6 +110,28 @@ export class ReviewCommentsDrawer {
     return this.quickComments().filter((c) => !q || c.text.toLowerCase().includes(q));
   });
   protected readonly hasDraft = computed(() => !!this.text()().value().trim());
+  /** Characters of the draft as the API counts them (trimmed, by code point). */
+  private readonly draftLength = computed(() => [...this.text()().value().trim()].length);
+  /** UX-19: "1,950 / 2,000" under the box from 80% of the limit, so the limit is known before Add. */
+  protected readonly counter = computed(() => {
+    const max = this.maxLength();
+    const n = this.draftLength();
+    if (!max || n < max * COUNTER_FROM) return null;
+    return { text: `${n.toLocaleString('en-US')} / ${max.toLocaleString('en-US')}`, over: n > max };
+  });
+  /**
+   * What a screen reader hears about the limit: it changes once per 100 characters (and at the limit), never per key,
+   * so it does not talk over the typing.
+   */
+  protected readonly counterNotice = computed(() => {
+    const max = this.maxLength();
+    if (!this.counter()) return '';
+    const left = max - this.draftLength();
+    if (left < 0) return `Over the limit of ${max.toLocaleString('en-US')} characters.`;
+    if (left === 0) return 'Character limit reached.';
+    if (left <= 100) return '100 characters or fewer left.';
+    return `About ${(Math.ceil(left / 100) * 100).toLocaleString('en-US')} characters left.`;
+  });
 
   protected replyLabel(reply: NonNullable<FieldComment['reply']>): string {
     return REPLY_LABELS[reply];
