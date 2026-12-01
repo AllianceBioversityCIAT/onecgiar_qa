@@ -1,5 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
 import { HlmInputImports } from '@spartan/input';
 import { TableSort } from '../../../core/list/table-sort';
 import { matchesText } from '../../../core/list/text-match';
@@ -7,6 +9,7 @@ import { QaButtonImports, QaMenuImports, QaMultiSelect, QaMultiSelectOption, QaR
 import { AssessorsSkeleton } from './assessors-skeleton';
 import { AssessorDrawer, DrawerSession } from './assessor-drawer';
 import { AssessorsStore } from './assessors-store';
+import { AssessorsUrlState, assessorsQueryParams, rawQueryParams, readAssessorsUrl } from './assessors-url';
 import { CELL } from './assessors-table';
 import { ACTIVITY_LABELS, ROLE_OPTIONS, TeamMember, TeamRole, fmt, initials, isTypeRole } from './assessors.models';
 import { AssessorRoleCell } from './role-cell';
@@ -34,6 +37,9 @@ const HEADS: readonly { key: SortKey; label: string }[] = [
   { key: 'progress', label: 'Progress' },
 ];
 
+/** Marks the navigations this view makes to write its toolbar into the URL (they are not new requests). */
+const OWN_URL_WRITE = Symbol('assessors-url-write');
+
 const assignedOf = (p: TeamMember) => p.prog.reduce((a, e) => a + e.assigned, 0);
 const reviewedOf = (p: TeamMember) => p.prog.reduce((a, e) => a + e.reviewed, 0);
 
@@ -46,6 +52,8 @@ const reviewedOf = (p: TeamMember) => p.prog.reduce((a, e) => a + e.reviewed, 0)
 })
 export class AssessorsView {
   protected readonly store = inject(AssessorsStore);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   /** Active team, or the removed people while "Removed" is chosen. */
   protected readonly showRemoved = signal(false);
   protected readonly team = computed(() => (this.showRemoved() ? (this.store.removed() ?? []) : this.store.team()));
@@ -90,8 +98,40 @@ export class AssessorsView {
   protected readonly headerStuck = signal(false);
   private readonly stickSentinel = viewChild<ElementRef<HTMLElement>>('stickSentinel');
 
+  /** The query params the URL holds now (JSON), so the toolbar only writes when it says something else. */
+  private urlKey: string | null = null;
+
   constructor() {
     void this.store.load();
+    // Search, filters and tab live in the URL (?q=&role=&type=&activity=&perm=&prog=&view=removed), so Back,
+    // F5 and a shared link reopen the list as it was left. The URL is read when the view is created and on
+    // every navigation that reuses it (the sidebar link); the view's own writes are skipped.
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      if (this.router.currentNavigation()?.extras.info === OWN_URL_WRITE) return;
+      this.urlKey = JSON.stringify(rawQueryParams(params));
+      this.applyUrl(readAssessorsUrl(params));
+    });
+    // Each toolbar change replaces the URL (replaceUrl: no history entry per keystroke). Only the query
+    // changes, so the route, its unsaved-changes guard and an open drawer stay as they are.
+    effect(() => {
+      const queryParams = assessorsQueryParams(this.urlState());
+      const key = JSON.stringify(queryParams);
+      if (key === this.urlKey) return;
+      this.urlKey = key;
+      untracked(() => void this.router.navigate([], { relativeTo: this.route, queryParams, replaceUrl: true, info: OWN_URL_WRITE }));
+    });
+    // Result types and programs in a URL are only known once the catalogs load: drop the ones that do not
+    // exist (a catalog that failed to load keeps them; it cannot tell).
+    effect(() => {
+      if (this.store.state() !== 'ready') return;
+      const missing = this.store.missingCatalogs();
+      const types = this.store.typeNames();
+      const codes = this.store.programCodes();
+      untracked(() => {
+        if (!missing.includes('types')) this.keepKnown('type', types);
+        if (!missing.includes('programs')) this.keepKnown('prog', codes);
+      });
+    });
     effect((onCleanup) => {
       const sentinel = this.stickSentinel()?.nativeElement;
       if (!sentinel || typeof IntersectionObserver === 'undefined') {
@@ -188,6 +228,34 @@ export class AssessorsView {
   );
 
   // Toolbar
+  /** What the URL carries: the search, the menus and the tab. */
+  private readonly urlState = computed<AssessorsUrlState>(() => ({
+    q: this.search(),
+    role: this.filters.role(),
+    type: this.filters.type(),
+    activity: this.filters.activity(),
+    perm: this.filters.perm(),
+    prog: this.filters.prog(),
+    removed: this.showRemoved(),
+  }));
+
+  /** The URL decides the toolbar again (view creation, F5, Back, a link to this page). */
+  private applyUrl(s: AssessorsUrlState): void {
+    this.search.set(s.q);
+    this.filters.role.set(s.role);
+    this.filters.type.set(s.type);
+    this.filters.activity.set(s.activity);
+    this.filters.perm.set(s.perm);
+    this.filters.prog.set(s.prog);
+    void this.selectView(s.removed ? 'removed' : 'team');
+  }
+
+  private keepKnown(key: 'type' | 'prog', known: readonly string[]): void {
+    const current = this.filters[key]();
+    const kept = current.filter((v) => known.includes(v));
+    if (kept.length !== current.length) this.filters[key].set(kept);
+  }
+
   protected onSearch(event: Event): void {
     this.search.set((event.target as HTMLInputElement).value);
   }
