@@ -186,3 +186,23 @@
 - Requirements covered: LRL-R-5 (deleted/unsubmitted, Reporting down, comes back), LRL-NFR-3, DD-3, DD-5. Check-before-`end` trade-off recorded: a slow Reporting delays the load's end by up to lots × feed timeout, in exchange for keeping the lease.
 
 **Running totals vs budget (§ 12, re-baselined twice):** tasks 4/7 · LOC ~2160 (T1 ~288 + T2 ~348 + T3 ~522 + T4 ~1010) of ~2600 (tripwire ~2900) · review rounds 9/21 (tripwire 24). Within budget.
+
+### T3b: Result header reads the Reporting state — PASS
+
+| | |
+|---|---|
+| Date | 2026-11-30 |
+| Requirements | LRL-R-6 (row and opened result agree), design § 7.4 |
+| Skills / effort | `nestjs-expert` + `tdd` · medium |
+
+**Attempt 1 — Reviewer PASS**
+- Files changed: `server/src/assessment/assessment.service.ts` (+2: header `statusOf` gets `reportingState: membership.reportingState`, `@akili-spec` tag), `server/src/assessment/assessment.service.spec.ts` (+29: `it.each` in the FR-8 view describe — `removed` → `removed`, `not_submitted` → `removed_not_submitted`, NULL → `returned_to_program`; single round-1 returned membership, no round 2). +31 LOC, no test-fake change.
+- Red: tests first, service unchanged — `Tests 2 failed | 26 passed (28)`, `expected 'returned_to_program' to be 'removed_not_submitted'` (and `'removed'`); NULL case green.
+- Falsifier (Leader re-run, non-author): line removed → `2 failed | 26 passed`, same two assertions; restored → `28 passed`. **VERIFIED.**
+- Implementer verification: lint/build clean; unit `6 failed | 4485 passed | 6 skipped` (known 6 Windows-only); e2e 48 files / 1405 passed.
+- Evidence re-run (Leader): **VERIFIED** — lint/build clean; unit `6 failed | 4485 passed | 6 skipped` (only the known `no-qa-tokens` ×5 and `ai-contract` ×1); e2e 48 files / 1405 passed.
+- Reviewer: **PASS** — scope limited to the header, no write-path change; disqualifier met; header input now matches both SP-view `statusOf` calls (`sp-view.service.ts:271-275`, `:437-441`) and the worklist SQL path (`statusSqlCase` from the same `STATUS_RULES`); `statusOf(` has one call in `assessment.service.ts`, no missed call site. No advisory (diff < 50 LOC).
+- runtime events: none
+- spawns: implementer 29 calls, 90207 tokens, ended complete; reviewer 12 calls, 35254 tokens, ended complete
+
+**Running totals vs budget (§ 12, re-baselined twice):** tasks 5/7 · LOC ~2190 (T1 ~288 + T2 ~348 + T3 ~522 + T3b ~31 + T4 ~1010) of ~2600 (tripwire ~2900) · review rounds 10/21 (tripwire 24). Within budget.

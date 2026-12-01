@@ -81,7 +81,7 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T3b after T
 
 ## T3b — Result header reads the Reporting state (added at execute time)
 
-- Status: pending · Size: XS (~40 LOC) · Depends on: T3 (done), runs after T4
+- Status: [x] done · Size: XS (~40 LOC; actual 31) · Depends on: T3 (done), runs after T4
 - Origin: gap found in T3's review (advisory): `server/src/assessment/assessment.service.ts:2897` computes the result header `statusOf` without `reportingState`, so a removed result opened from the worklist reads "Returned to program" in its header while its row reads "Removed". Approved by Santi, 2026-11-30 ("apruebo agregar T3b"); owner of the original follow-up (Juanda) no longer on the team.
 - Requirements: LRL-R-6 (the QA status SHALL read Removed / Removed from QA process (Not submitted)), consistency of the row and the opened result
 - Design: § 7.4 (one status source; the input gains `reportingState`)

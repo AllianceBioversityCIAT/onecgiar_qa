@@ -2897,6 +2897,8 @@ export class AssessmentService {
         status: statusOf({
           membershipStatus: membership.status,
           endReason: membership.endReason,
+          // @akili-spec escalation/round-2-live-result-list (LRL-R-6): the header reads the list's status.
+          reportingState: membership.reportingState,
           // DD-3: the status reads the CURRENT step's assessment, whoever reads it.
           assessmentStatus: membership.assessment?.status ?? null,
           // DD-T3: the step of the current assessment (step 4 tells Pending PPU apart).
