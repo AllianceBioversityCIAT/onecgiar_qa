@@ -2,8 +2,9 @@
 import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { form, requiredError, validate } from '@angular/forms/signals';
-import { ActivatedRoute, RouterLink } from '@angular/router';
-import { map } from 'rxjs';
+import { Title } from '@angular/platform-browser';
+import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { QaButtonImports, QaDialogImports, QaDrawerImports, QaReveal, QaStateCard } from '../../../ui';
@@ -39,6 +40,14 @@ const COMPACT_QUERY = '(max-width: 767.98px)';
  */
 /** The banner's bottom margin (`mb-4`). */
 const BANNER_GAP_PX = 16;
+/** The route's title, if the route ever comes without one. */
+const DEFAULT_TITLE = 'Review · PRMS Quality Assurance';
+
+/** `?section=2` → index 1; missing, not a whole number or below 1 → the first section. */
+function sectionFromUrl(raw: string | null): number {
+  const n = raw && /^\d+$/.test(raw) ? Number(raw) : 0;
+  return n >= 1 ? n - 1 : 0;
+}
 
 @Component({
   selector: 'qa-review-view',
@@ -79,6 +88,12 @@ export class ReviewView {
   private readonly route = inject(ActivatedRoute);
   private readonly routeCode = toSignal(this.route.paramMap.pipe(map((p) => p.get('code'))), { initialValue: null });
   private readonly routeTimeline = toSignal(this.route.queryParamMap.pipe(map((p) => p.get('timeline'))), { initialValue: null });
+  /** UX-07: the open section travels in the URL (`?section=2`, 1-based), so a reload or a shared link lands on it. */
+  private readonly routeSection = toSignal(this.route.queryParamMap.pipe(map((p) => p.get('section'))), { initialValue: null });
+  private readonly router = inject(Router);
+  private readonly title = inject(Title);
+  /** Bumps after every navigation, once the router has put the route's own title on the tab. */
+  private readonly navigated = toSignal(this.router.events.pipe(filter((e) => e instanceof NavigationEnd)));
 
   /**
    * P2-3911: the caller's comments on which the program awaits an answer they can give now. None once the server
@@ -96,6 +111,8 @@ export class ReviewView {
   });
   /** Not connected in step 1: no field is flagged by AI (DD-13). */
   protected readonly aiCount = 0;
+  /** Longest comment, for the drawer's counter (UX-19). */
+  protected readonly maxComment = MAX_COMMENT;
   /** Link to the written QA guide (F-014). */
   protected readonly guidance = QA_GUIDANCE;
 
@@ -107,12 +124,14 @@ export class ReviewView {
 
   /** Another result, or the same result on another timeline: the page starts again from its first section. */
   private readonly routeKey = computed(() => `${this.routeCode()}|${this.routeTimeline()}`);
-  protected readonly sectionIdx = linkedSignal<string, number>({ source: this.routeKey, computation: () => 0 });
+  // UX-07: a new route starts on the section its URL names (else the first); writing `?section` does not reset it.
+  protected readonly sectionIdx = linkedSignal<string, number>({ source: this.routeKey, computation: () => sectionFromUrl(untracked(this.routeSection)) });
   protected readonly finishStep = linkedSignal<string, 'none' | 'warn' | 'confirm'>({ source: this.routeKey, computation: () => 'none' });
   private readonly skipped = linkedSignal<string, number>({ source: this.routeKey, computation: () => 0 });
 
   protected readonly sections = computed(() => this.vm()?.sections ?? []);
-  protected readonly idx = computed(() => Math.max(0, Math.min(this.sectionIdx(), this.sections().length - 1)));
+  /** A section the result does not have (a stale or edited link) falls back to the first one. */
+  protected readonly idx = computed(() => (this.sectionIdx() < this.sections().length ? this.sectionIdx() : 0));
   protected readonly current = computed(() => this.sections()[this.idx()] ?? null);
 
   protected readonly sectionNav = computed<SectionNavVm[]>(() =>
@@ -264,6 +283,15 @@ export class ReviewView {
         void this.store.load(code, timeline);
       });
     });
+    // UX-23: the browser tab names the result ("8565 · Review · PRMS Quality Assurance"); the route's own title
+    // (set by the router on every navigation, `?section` writes included) comes back while loading and when leaving.
+    effect(() => {
+      const code = this.store.state() === 'ready' ? this.vm()?.header.code : null;
+      this.navigated();
+      const base = this.route.snapshot.title ?? DEFAULT_TITLE;
+      this.title.setTitle(code ? `${code} · ${base}` : base);
+    });
+    this.destroyRef.onDestroy(() => this.title.setTitle(this.route.snapshot.title ?? DEFAULT_TITLE));
     // The footer with "Finish assessment" is at the bottom right, where the toasts land: lift them while here.
     this.toasts.bottomOffset.set(TOAST_ABOVE_FOOTER);
     this.destroyRef.onDestroy(() => this.toasts.bottomOffset.set(null));
@@ -297,6 +325,7 @@ export class ReviewView {
   protected goSection(i: number): void {
     if (i < 0 || i >= this.sections().length) return;
     this.sectionIdx.set(i);
+    this.writeSection(i);
     this.finishStep.set('none');
     this.navOpen.set(false);
     if (this.narrow()) {
@@ -307,6 +336,13 @@ export class ReviewView {
     }
     const el = this.scroller()?.nativeElement;
     if (el) el.scrollTop = 0;
+  }
+
+  /** UX-07: the section into the URL, replacing the entry (Back still leaves the page, not the section). */
+  private writeSection(i: number): void {
+    const section = i > 0 ? String(i + 1) : null;
+    if (section === this.routeSection()) return;
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { section }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   protected onCard(id: string, action: CardAction): void {

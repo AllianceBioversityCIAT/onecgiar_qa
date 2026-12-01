@@ -18,7 +18,7 @@
       }
     </div>
     <div class="flex flex-none items-center gap-2.5">
-      <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none" [disabled]="finishing()" (click)="keepWorking.emit()">Keep working</button>
+      <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none" [disabled]="finishing()" (click)="cancelConfirm()">Keep working</button>
       <button hlmBtn qaBtn tone="primary" type="button" class="flex-none" [loading]="finishing()" [disabled]="!!finishBlocked()" (click)="confirmFinish.emit()">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" /></svg>
         Finish assessment
@@ -37,7 +37,7 @@
     @let last = sectionNum() === sectionTotal();
     <!-- Two groups: when they do not fit on one row the Finish group wraps to its own row (right aligned); under 28rem Finish fills that row -->
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-    <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="first" class="flex-none" (click)="back.emit()">← Back</button>
+    <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="first" class="flex-none" (click)="back.emit()">← Previous section</button>
     <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="last" class="flex-none" (click)="next.emit()">Next →</button>
     <span class="mx-[2px] h-5 w-px bg-(--border) @max-[17.5rem]:hidden" aria-hidden="true"></span>
     <span class="text-(length:--fs-13) font-normal whitespace-nowrap @max-[17.5rem]:basis-full text-(--text-muted)" aria-live="polite">Section {{ sectionNum() }} of {{ sectionTotal() }}</span>
@@ -48,7 +48,7 @@
       <span class="mr-[14px] flex items-center gap-2 text-(length:--fs-13) whitespace-nowrap text-(--text-3)"><span class="size-[7px] rounded-full bg-(--st-editing-fg)" aria-hidden="true"></span><span><span class="font-semibold text-(--text-2)">{{ openCount() }}</span><span class="@max-md:hidden">&nbsp;{{ openCount() === 1 ? 'field needs your attention' : 'fields need your attention' }}</span><span class="@md:hidden">&nbsp;left</span></span></span>
     }
     @if (canFinish()) {
-      <button hlmBtn qaBtn tone="primary" type="button" class="flex-none @max-md:flex-1" (click)="finish.emit()">
+      <button #finishButton hlmBtn qaBtn tone="primary" type="button" class="flex-none @max-md:flex-1" (click)="finish.emit()">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" /></svg>
         Finish assessment
       </button>
