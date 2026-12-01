@@ -75,6 +75,16 @@ describe('FieldsView — AI input column (F-021)', () => {
 
   const switchOf = (host: HTMLElement, label: string) => host.querySelector<HTMLElement>(`[role="switch"][aria-label="${label}"]`);
 
+  it('a field name wraps instead of ending in "…" (the row\'s main data)', async () => {
+    const host = await render({ draft: assessed, published: assessed });
+    const names = [...host.querySelectorAll<HTMLElement>('[data-testid="fields-row-name"]')];
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      expect(name.className).not.toMatch(/\b(whitespace-nowrap|text-ellipsis|truncate)\b/);
+      expect(name.className).toContain('break-words');
+    }
+  });
+
   it('shows an AI switch on each assessed field, on only for a field stored with AI input; elsewhere it does not apply', async () => {
     const host = await render({ draft: assessedAi, published: assessedAi });
     const ai = switchOf(host, 'AI helper: title');
