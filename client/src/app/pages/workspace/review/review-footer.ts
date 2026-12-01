@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, inject, input, output, viewChild } from '@angular/core';
 import { QaButtonImports } from '../../../ui';
 
 export type FooterMode = 'normal' | 'warn' | 'confirm';
@@ -11,6 +11,9 @@ export type FooterMode = 'normal' | 'warn' | 'confirm';
   host: {
     class:
       '@container flex min-h-[72px] flex-none flex-wrap items-center gap-y-2.5 border-t border-(--border) bg-(--surface) px-6 py-3 max-sm:px-4',
+    // UX-20: Escape leaves the confirm step like "Keep working". On the document: the button that opened the step
+    // ("Finish anyway") is gone by then, so the focus is usually not inside the footer.
+    '(document:keydown.escape)': 'onEscape($event)',
   },
 })
 export class ReviewFooter {
@@ -50,4 +53,22 @@ export class ReviewFooter {
   readonly confirmFinish = output();
   /** Go to the card of a field named in the reason (its key). */
   readonly goField = output<string>();
+
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly finishButton = viewChild<string, ElementRef<HTMLElement>>('finishButton', { read: ElementRef });
+
+  protected onEscape(event: Event): void {
+    if (this.mode() !== 'confirm' || this.finishing() || event.defaultPrevented) return;
+    // An Escape meant for something on top (a drawer, a dialog, a menu: all in the CDK overlay) is theirs.
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && !this.host.nativeElement.contains(target) && target.closest('.cdk-overlay-container, [role="dialog"], [role="menu"]')) return;
+    this.cancelConfirm();
+  }
+
+  /** "Keep working" (button or Escape): back to the normal footer, focus on the Finish button that started it. */
+  protected cancelConfirm(): void {
+    this.keepWorking.emit();
+    afterNextRender(() => this.finishButton()?.nativeElement.focus(), { injector: this.injector });
+  }
 }

@@ -69,6 +69,8 @@
               <!-- Title row -->
               <div #titleRow class="mb-5 flex flex-wrap items-start gap-x-4 gap-y-3 max-sm:mb-4">
                 <div class="flex min-w-[min(100%,320px)] flex-[1_1_320px] flex-col">
+                  <!-- UX-08: the way back to the list, on every width (the shell's arrows hide on phones). The list restores its own filters. -->
+                  <a hlmBtn qaBtn tone="link" size="sm" flush="start" routerLink="/results" class="mb-1 self-start" data-testid="review-back-to-results"><span aria-hidden="true">←</span> Back to results</a>
                   <h1 class="m-0 text-(length:--fs-20) max-sm:text-(length:--fs-18) leading-[1.3] font-bold tracking-[-0.01em] text-pretty wrap-anywhere text-(--text)">{{ h.title }}</h1>
                   <!-- P2-4136 (AC3): code, Science Program, type and status in sight; timeline and step on the line below. -->
                   <div class="mt-1 flex flex-wrap items-center gap-2" data-testid="review-header-meta">
@@ -224,6 +226,7 @@
   [text]="commentForm.text"
   [showError]="showCommentError()"
   [serverError]="commentError()"
+  [maxLength]="maxComment"
   [focusTick]="focusTick()"
   [quickComments]="quickComments()"
   [adding]="sending()"
