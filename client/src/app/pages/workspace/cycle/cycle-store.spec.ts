@@ -93,6 +93,44 @@ describe('CycleStore', () => {
     expect(store.state()).toBe('no-cycle');
   });
 
+  it('start with no cycle at all: creates this year\'s cycle, activates it and reloads', async () => {
+    await load([]);
+    expect(store.draft()).toBeNull();
+    const year = store.newCycleYear();
+    const started = store.startCycle();
+    const create = http.expectOne(`${API}/cycles`);
+    expect(create.request.method).toBe('POST');
+    expect(create.request.body).toEqual({ year });
+    create.flush(ok({ id: 5, year, name: `${year} cycle`, status: 'draft' }), { status: 201, statusText: 'Created' });
+    await settle();
+    http.expectOne(`${API}/cycles/5/activate`).flush(ok({ id: 5, year, name: `${year} cycle`, status: 'active' }));
+    await answerLoad([{ id: 5, status: 'active', name: `${year} cycle` }], []);
+    expect(await started).toBe(true);
+    expect(store.state()).toBe('ready');
+    expect(store.official()).toBeNull();
+  });
+
+  it('start with a draft cycle: activates it without creating another', async () => {
+    await load([{ id: 3, status: 'draft', name: '2026 cycle' }]);
+    expect(store.draft()?.id).toBe(3);
+    const started = store.startCycle();
+    await settle();
+    http.expectOne(`${API}/cycles/3/activate`).flush(ok({ id: 3, name: '2026 cycle', status: 'active' }));
+    await answerLoad([{ id: 3, status: 'active' }], []);
+    expect(await started).toBe(true);
+    expect(store.state()).toBe('ready');
+  });
+
+  it('start fails: says why and keeps the no-cycle screen', async () => {
+    await load([]);
+    const started = store.startCycle();
+    http.expectOne(`${API}/cycles`).flush(fail(409, 'CYCLES_YEAR_TAKEN'), { status: 409, statusText: 'Conflict' });
+    await answerLoad([]);
+    expect(await started).toBe(false);
+    expect(store.startError()).toBe('server says CYCLES_YEAR_TAKEN');
+    expect(store.state()).toBe('no-cycle');
+  });
+
   it('a catalog down does not block the page; it is flagged', async () => {
     await load([{ id: 2, status: 'active' }], [official], 'down');
     expect(store.state()).toBe('ready');
