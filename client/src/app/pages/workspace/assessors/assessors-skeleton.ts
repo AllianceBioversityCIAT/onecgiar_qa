@@ -14,10 +14,10 @@ const NAMES = ['w-32', 'w-40', 'w-28', 'w-36', 'w-44', 'w-28', 'w-40', 'w-32', '
     <qa-loading label="Loading the team" class="block">
       <div class="@container overflow-hidden rounded-xl border border-(--border) bg-(--surface)">
         <div
-          class="hidden h-10 grid-cols-[minmax(0,1fr)_minmax(0,200px)_minmax(0,210px)_32px] items-center gap-3 border-b border-(--border) bg-(--surface-3) px-5 @min-[640px]:grid @min-[950px]:grid-cols-[minmax(0,1fr)_160px_220px_260px_32px]"
+          class="hidden h-10 grid-cols-[minmax(0,1fr)_minmax(0,200px)_minmax(0,210px)_32px] items-center gap-3 border-b border-(--border) bg-(--surface-3) px-5 @min-[40rem]:grid @min-[59.375rem]:grid-cols-[minmax(0,1fr)_160px_220px_260px_32px]"
         >
           <qa-skeleton class="h-2.5 w-14" />
-          <qa-skeleton class="hidden h-2.5 w-10 @min-[950px]:block" />
+          <qa-skeleton class="hidden h-2.5 w-10 @min-[59.375rem]:block" />
           <qa-skeleton class="h-2.5 w-20" />
           <qa-skeleton class="h-2.5 w-16" />
         </div>
