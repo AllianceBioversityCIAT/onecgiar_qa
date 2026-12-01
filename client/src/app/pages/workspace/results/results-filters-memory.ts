@@ -23,4 +23,21 @@ export class ResultsFiltersMemory {
   last: ResultsFilters | null = null;
   sort: ResultsSort | null = null;
   place: ResultsListPlace | null = null;
+
+  /** Whose list this is: `undefined` until someone claims it. */
+  private owner: number | null | undefined;
+
+  /**
+   * The signed-in user takes the memory. Another user on the same tab (sign-out does not reload the app), or the
+   * session ending, starts from an empty one: nobody opens Results on someone else's timeline, filters or search.
+   */
+  claim(userId: number | null): void {
+    if (this.owner === userId) return;
+    if (this.owner !== undefined) {
+      this.last = null;
+      this.sort = null;
+      this.place = null;
+    }
+    this.owner = userId;
+  }
 }
