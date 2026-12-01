@@ -1,5 +1,5 @@
 import { RoleName } from '../../../core/auth/auth.models';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
@@ -76,7 +76,7 @@ const AUDIENCE_OF_STEP: Readonly<Record<number, StepAudience>> = { 1: 'assessors
 
 const REVIEW_ROLE: Readonly<Partial<Record<OverviewRole, ReviewRole>>> = { assessor: 'ASSESSOR', lead: 'LEAD_ASSESSOR', tpb: 'TPB', ppu: 'PPU' };
 
-/** "Your work" wording per role; each row counts results in those statuses (the first one is the Results filter). */
+/** "Your work" wording per role; each row counts results in those statuses, and its link filters Results by all of them. */
 const ROLE_COPY: Readonly<
   Record<ReviewRole, { one: string; many: string; done: string; action: string; rows: readonly { label: string; statuses: readonly QaStatus[] }[] }>
 > = {
@@ -117,6 +117,13 @@ const ROLE_COPY: Readonly<
 /** Chips under the filters, in this order. */
 type FilterKey = 'program' | 'type';
 const FILTER_LABELS: Readonly<Record<FilterKey, string>> = { program: 'Science program', type: 'Result type' };
+
+/** A comma-separated query param as a list (?program=12,15): each value once. */
+const listParam = (value: string | null): readonly string[] => [...new Set((value ?? '').split(',').map((v) => v.trim()).filter(Boolean))];
+
+/** A filter list as asked, until the data is loaded; then only the values the data has. */
+const keepKnown = (want: readonly string[], ready: boolean, ids: readonly string[]): readonly string[] =>
+  ready ? want.filter((v) => ids.includes(v)) : want;
 
 const uniqueBy = <T>(list: readonly T[], key: (x: T) => string): T[] => [...new Map(list.map((x) => [key(x), x])).values()];
 
@@ -241,14 +248,10 @@ export class OverviewView {
   });
 
   protected setRole(value: string | null): void {
-    this.clearAll();
+    this.programs.set([]);
+    this.types.set([]);
     this.timeline.set('all');
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { as: value && value !== this.roleOptions()[0]?.value ? value : null },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+    this.syncUrl(value && value !== this.roleOptions()[0]?.value ? value : null);
   }
 
   /** The admin follows the whole of QA; every other role, what needs them. */
@@ -290,10 +293,64 @@ export class OverviewView {
   private readonly rowsOf = (id: number, rows: readonly OvRow[]) => rows.filter((r) => r.timelineId === id);
 
   // ---------- Filters: they set what every block counts (agreed with María Julia and Ángel, 2026-10-27) ----------
+  /**
+   * The filters live in the URL (?timeline=&program=&type=, replaceUrl), next to "Viewing as" (?as=): the view is
+   * created again on every visit, so Back from Results comes back filtered as it was left (UX-06). Read once here.
+   */
+  private readonly urlFilters = (() => {
+    const p = this.route.snapshot.queryParamMap;
+    return { timeline: p.get('timeline') || 'all', programs: listParam(p.get('program')), types: listParam(p.get('type')) };
+  })();
+  /** The data has loaded: from then on a filter value the data does not have (old link, finished timeline) is dropped. */
+  private readonly ready = computed(() => this.data.hasValue());
+
   /** "Viewing All timelines ⌄": all live timelines together, or one of them (its id). */
-  protected readonly timeline = signal('all');
-  protected readonly programs = signal<readonly string[]>([]);
-  protected readonly types = signal<readonly string[]>([]);
+  protected readonly timeline = linkedSignal<{ ready: boolean; ids: readonly string[] }, string>({
+    source: () => ({ ready: this.ready(), ids: this.live().map((t) => String(t.id)) }),
+    computation: ({ ready, ids }, prev) => {
+      const want = prev?.value ?? this.urlFilters.timeline;
+      return !ready || want === 'all' || ids.includes(want) ? want : 'all';
+    },
+  });
+  protected readonly programs = linkedSignal<{ ready: boolean; ids: readonly string[] }, readonly string[]>({
+    source: () => ({ ready: this.ready(), ids: this.programRefs().map((p) => String(p.id)) }),
+    computation: ({ ready, ids }, prev) => keepKnown(prev?.value ?? this.urlFilters.programs, ready, ids),
+  });
+  protected readonly types = linkedSignal<{ ready: boolean; ids: readonly string[] }, readonly string[]>({
+    source: () => ({ ready: this.ready(), ids: this.typeRefs().map((t) => t.key) }),
+    computation: ({ ready, ids }, prev) => keepKnown(prev?.value ?? this.urlFilters.types, ready, ids),
+  });
+
+  protected setTimeline(value: string | null): void {
+    this.timeline.set(value ?? 'all');
+    this.syncUrl();
+  }
+
+  protected setPrograms(value: readonly string[]): void {
+    this.programs.set(value);
+    this.syncUrl();
+  }
+
+  protected setTypes(value: readonly string[]): void {
+    this.types.set(value);
+    this.syncUrl();
+  }
+
+  /** Writes the filters to the URL without a history entry; `as` ("Viewing as") travels with them, never lost. */
+  private syncUrl(as: string | null = this.routeRole()): void {
+    const timeline = this.timeline();
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        as,
+        timeline: timeline === 'all' ? null : timeline,
+        program: this.programs().join(',') || null,
+        type: this.types().join(',') || null,
+      },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
 
   protected readonly timelineOptions = computed<readonly QaSelectOption[]>(() => [
     { value: 'all', label: 'All timelines', count: fmt(inQa(this.loaded().rows).length) },
@@ -339,11 +396,13 @@ export class OverviewView {
   protected clearFilter(key: FilterKey): void {
     if (key === 'program') this.programs.set([]);
     else this.types.set([]);
+    this.syncUrl();
   }
 
   protected clearAll(): void {
     this.programs.set([]);
     this.types.set([]);
+    this.syncUrl();
   }
 
   /** The timeline picked in "Viewing", or null for all of them. */
@@ -570,7 +629,8 @@ export class OverviewView {
       noun: todo.length === 1 ? copy.one : copy.many,
       ...this.roleStep(role),
       progress: rows.length ? { done, of: rows.length, label: copy.done } : null,
-      rows: copy.rows.map((r) => ({ label: r.label, count: fmt(count(r.statuses)), link: results(r.statuses[0]) })),
+      // The row counts every status it names, so its link filters by all of them (?status=a,b; UX-28).
+      rows: copy.rows.map((r) => ({ label: r.label, count: fmt(count(r.statuses)), link: results(r.statuses.join(',')) })),
       action: next
         ? { label: copy.action, link: { path: ['/results', String(next.code)], query: { timeline: String(next.timelineId) } } }
         : { label: 'Open your results', link: results(null) },

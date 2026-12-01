@@ -13,7 +13,7 @@
       <qa-select
         qaScopePicker
         [value]="timeline()"
-        (valueChange)="timeline.set($event ?? 'all')"
+        (valueChange)="setTimeline($event)"
         [options]="timelineOptions()"
         label="Timeline"
         appearance="scope"
@@ -124,8 +124,8 @@
        It scrolls away with the page (docs/ux-ui/design.md § 6, "Filter bar"). -->
   <qa-scope-card regionLabel="Filters">
     <div class="flex flex-wrap items-center gap-2 lg:gap-3">
-      <qa-multi-select [(value)]="programs" [options]="programOptions()" label="Science program" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
-      <qa-multi-select [(value)]="types" [options]="typeOptions()" label="Result type" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
+      <qa-multi-select [value]="programs()" (valueChange)="setPrograms($event)" [options]="programOptions()" label="Science program" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
+      <qa-multi-select [value]="types()" (valueChange)="setTypes($event)" [options]="typeOptions()" label="Result type" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
     </div>
 
     @if (applied().length) {

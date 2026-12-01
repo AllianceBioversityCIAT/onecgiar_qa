@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { Params, Router, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { WorklistPage, WorklistQuery, WorklistRow, WorklistTimelines } from '../../../core/api/assessment.models';
@@ -9,7 +10,8 @@ import { Timeline } from '../../../core/api/cycles.models';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { OVERVIEW_SAMPLE_BLOCKS } from './ov-sample';
 import { OverviewView } from './overview-view';
-import { allRows, heroCounts, OvRow, typeRows } from './overview-live';
+import { allRows, heroCounts, OvRow, OvTimeline, typeRows, whenText } from './overview-live';
+import { QaMultiSelect } from '../../../ui';
 
 /**
  * Overview reads the real QA data where an endpoint answers (timelines, statuses, result types, the reviewer's own
@@ -86,6 +88,9 @@ describe('OverviewView (real data + Sample blocks)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const ADMIN_AND_ASSESSOR = [{ role: 'ADMIN' }, { role: 'ASSESSOR', resultTypeKey: 'policy_change' }];
+  let fixture: ComponentFixture<OverviewView>;
+  /** Query params the page opens with, besides `as`. */
+  let url: Params = {};
   const render = async (as?: string, assignments: readonly object[] = ADMIN_AND_ASSESSOR, failing = false, samples = false): Promise<HTMLElement> => {
     TestBed.configureTestingModule({
       providers: [
@@ -99,8 +104,8 @@ describe('OverviewView (real data + Sample blocks)', () => {
         ...(samples ? [{ provide: OVERVIEW_SAMPLE_BLOCKS, useValue: true }] : []),
       ],
     });
-    if (as) await TestBed.inject(Router).navigate([], { queryParams: { as } });
-    const fixture = TestBed.createComponent(OverviewView);
+    if (as || Object.keys(url).length) await TestBed.inject(Router).navigate([], { queryParams: { ...url, ...(as ? { as } : {}) } });
+    fixture = TestBed.createComponent(OverviewView);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -164,6 +169,47 @@ describe('OverviewView (real data + Sample blocks)', () => {
     expect(el.querySelector('qa-ov-cycle-hero')).not.toBeNull(); // admin first
   });
 
+  describe('filters in the URL (UX-06: Back from Results keeps them)', () => {
+    afterEach(() => (url = {}));
+    const view = () => fixture.componentInstance as unknown as Record<'timeline' | 'programs' | 'types', () => unknown>;
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('opens with the timeline, programs and types the URL carries', async () => {
+      url = { timeline: '43', program: '1', type: 'policy_change' };
+      await render();
+      expect(view().timeline()).toBe('43');
+      expect(view().programs()).toEqual(['1']);
+      expect(view().types()).toEqual(['policy_change']);
+    });
+
+    it('drops values the data does not have (old link, timeline no longer live)', async () => {
+      url = { timeline: '999', program: '77,1', type: 'nope' };
+      await render();
+      expect(view().timeline()).toBe('all');
+      expect(view().programs()).toEqual(['1']);
+      expect(view().types()).toEqual([]);
+    });
+
+    it('a filter picked by hand goes to the URL, keeping "Viewing as"', async () => {
+      await render('admin');
+      const programs = fixture.debugElement.queryAll(By.directive(QaMultiSelect)).find((d) => d.componentInstance.label() === 'Science program')!;
+      programs.componentInstance.value.set(['1']);
+      await settle();
+      const params = TestBed.inject(Router).parseUrl(TestBed.inject(Router).url).queryParams;
+      expect(params).toMatchObject({ as: 'admin', program: '1' });
+    });
+  });
+
+  it('"With the program" links to Results filtered by both statuses it counts (UX-28)', async () => {
+    await render('assessor');
+    const row = [...fixture.nativeElement.querySelectorAll('qa-ov-your-work a')].find((a) => (a as HTMLElement).textContent?.includes('With the program')) as HTMLAnchorElement;
+    expect(decodeURIComponent(row.getAttribute('href') ?? '')).toContain('status=returned_to_program,clarification_requested');
+  });
+
   it('shows an assessor only their own Overview, with no "Viewing as" and no admin figures (23-nov demo)', async () => {
     const el = await render('admin', [{ role: 'ASSESSOR', resultTypeKey: 'policy_change' }]);
     expect(el.querySelector('qa-select[label="Viewing as"]')).toBeNull();
@@ -194,6 +240,15 @@ describe('overview-live', () => {
   it('counts the hero by status, leaving auto-validated KPs out of the results in QA', () => {
     const c = heroCounts([ov('pending'), ov('returned_to_program'), ov('pending_tpb_review'), ov('quality_assessed'), ov('auto_validated')]);
     expect(c).toMatchObject({ pending: 1, withProgram: 1, tpbPending: 1, qa: 1, total: 4 });
+  });
+
+  it('short dates keep the year when it is not this year in Rome (UX-22)', () => {
+    const next: OvTimeline = {
+      id: 1, name: 'Main', kind: 'official', status: 'scheduled', allPrograms: true, programIds: [], allResultTypes: true, resultTypeKeys: [],
+      steps: [{ name: 'Assess', audience: 'assessors', round: 1, opensAt: '2027-01-25T00:00', closesAt: '2027-02-05T23:59', state: 'upcoming' }],
+    };
+    expect(whenText(next, '2026-12-01')).toBe('Starts 25 Jan 2027');
+    expect(whenText(next, '2027-01-10')).toBe('Starts 25 Jan');
   });
 
   it('splits each result type into Round 1, Round 2 and quality assessed', () => {
