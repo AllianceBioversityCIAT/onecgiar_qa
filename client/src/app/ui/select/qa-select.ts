@@ -151,10 +151,12 @@ export class QaSelectFooter {}
           brnSelectTrigger
           [id]="triggerId() ?? autoTriggerId"
           [attr.aria-label]="label() + ': ' + display()"
-          class="flex h-auto min-h-9 max-sm:min-h-10 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-(--border) bg-(--field-bg) px-3 text-left text-(length:--fs-14) text-(--text) outline-none hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-(--text-4)"
+          class="flex h-auto min-h-9 max-sm:min-h-10 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-(--border) bg-(--field-bg) px-3 py-1.5 text-left text-(length:--fs-14) text-(--text) outline-none hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-(--text-4)"
           [class]="triggerClass()"
         >
-          <span class="min-w-0 truncate">{{ display() }}</span>
+          <!-- Wraps instead of ending in "…" (large text on a phone: "Main Batch - 2…"), as the scope picker does.
+               No grow: a tag stays next to the value; the chevron keeps the end with ml-auto. -->
+          <span class="min-w-0 break-words">{{ display() }}</span>
           @if (selected()?.tag; as tag) {
             <span class="flex-none rounded-md bg-(--surface-3) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-4)">{{ tag }}</span>
           }

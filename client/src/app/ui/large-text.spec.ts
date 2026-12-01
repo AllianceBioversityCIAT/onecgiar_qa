@@ -92,6 +92,18 @@ describe('Kit under large text', () => {
     for (const span of button.querySelectorAll('span')) expect(span.classList).not.toContain('truncate');
   });
 
+  it.each([
+    ['drawer field (select default)', { options, label: 'Timeline', value: 'a' }],
+    ['form field (select field)', { options, label: 'Timeline', value: 'a', appearance: 'field' }],
+  ] as const)('the %s wraps its chosen value instead of ending it in "…"', async (_name, inputs) => {
+    const button = await trigger(QaSelect, inputs);
+    const value = [...button.querySelectorAll('span')].find((s) => s.textContent?.trim() === 'First Complementary batch - 2026')!;
+    expect(value).toBeTruthy();
+    for (const c of ['truncate', 'text-ellipsis', 'whitespace-nowrap']) expect(value.classList).not.toContain(c);
+    expect(value.classList).toContain('break-words');
+    expect([...button.classList].filter((c) => /^(max-sm:)?h-(\d|\[)/.test(c))).toEqual([]);
+  });
+
   it('the assessor role cell wraps the role on the phone card and the cell never gets wider than the card', async () => {
     const member = { id: '1', nick: 'TPB', name: 'Test', role: 'Third-party broker', types: [], assessTypes: [], leadTypes: [], lead: false, noRole: false } as unknown as TeamMember;
     const button = await trigger(AssessorRoleCell, { member });
