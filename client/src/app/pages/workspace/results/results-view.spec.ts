@@ -512,4 +512,9 @@ describe('ResultsView on the worklist API', () => {
       expect(api.last().query.status).toEqual(['quality_assessed']);
     });
   });
+  it('UX-27: inner runs of spaces in the search are sent as one', async () => {
+    await open('/results?q=' + encodeURIComponent('  testin   ceters '));
+    expect(api.last().query.q).toBe('testin ceters');
+  });
+
 });

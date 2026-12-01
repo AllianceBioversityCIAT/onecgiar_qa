@@ -179,7 +179,8 @@ export class ResultsStore {
       status: f.statuses,
       programId: f.programIds,
       resultTypeKey: f.typeKeys,
-      q: f.q.trim().slice(0, 200),
+      // Inner runs of spaces (a pasted title) become one, like the text the server matches against (UX-27).
+      q: f.q.trim().replace(/\s+/g, ' ').slice(0, 200),
       ...(this.sort ? { sort: this.sort.key, dir: this.sort.dir } : {}),
       limit: PAGE_LIMIT,
     };
