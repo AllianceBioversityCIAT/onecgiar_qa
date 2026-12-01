@@ -58,7 +58,7 @@ function yTicks(v: number): number[] {
             </p>
           }
         </div>
-        <div class="flex flex-none items-center gap-3">
+        <div class="flex max-w-full flex-none flex-wrap items-center gap-3">
           <!-- No options: an assessor looking at their own pace (Overview by role). -->
           @if (current()?.byAssessor && assessorOptions().length) {
             <qa-select

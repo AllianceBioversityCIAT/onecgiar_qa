@@ -98,7 +98,7 @@ export class QaSegmented {
     // Three short options fit one row on a phone; four wrap to a 2×2 grid.
     if (this.fill() && this.options().length <= 3) return `${shape} grid w-full grid-cols-1 @min-[17.5rem]:flex @min-[17.5rem]:items-center`;
     if (this.fill()) return `${shape} grid w-full grid-cols-2 @min-[23rem]:flex @min-[23rem]:items-center`;
-    return `${shape} flex items-center overflow-x-auto ${compact ? 'min-h-[30px]' : 'min-h-8'}`;
+    return `${shape} flex flex-wrap items-center ${compact ? 'min-h-[30px]' : 'min-h-8'}`;
   });
 
   protected itemClass(active: boolean, disabled: boolean): string {

@@ -7,7 +7,7 @@ import type { Notification, NotificationType } from './notifications.model';
  * The row's box: unread dot, round icon, then the text. The list's loading placeholder reuses these exact classes, so a
  * placeholder is built from the row's own box and cannot drift from it.
  */
-export const ROW_BOX = 'grid w-full grid-cols-[8px_32px_minmax(0,1fr)] items-start gap-x-3 px-4 py-3.5 text-(length:--fs-14) leading-[1.5] sm:px-5';
+export const ROW_BOX = 'grid w-full grid-cols-[8px_32px_minmax(0,1fr)] items-start gap-x-3 px-4 py-3.5 @max-[16rem]:grid-cols-[8px_minmax(0,1fr)] text-(length:--fs-14) leading-[1.5] sm:px-5';
 
 /** The meta line's box (type pill · batch pill · timeline or step · time); it wraps on phones. */
 export const ROW_META = 'mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-(length:--fs-12) leading-[1.4] tabular-nums';
@@ -37,7 +37,8 @@ const LOOKS: Readonly<Record<NotificationType, TypeLook>> = {
 @Component({
   selector: 'qa-notification-row',
   imports: [NgTemplateOutlet, QaButtonImports],
-  host: { class: 'block' },
+  // A container: under 16rem (a phone with large text) the type icon steps aside so the sentence keeps its width.
+  host: { class: 'block @container' },
   template: `
     @let n = notification();
 
@@ -48,7 +49,7 @@ const LOOKS: Readonly<Record<NotificationType, TypeLook>> = {
           <span class="sr-only">Unread</span>
         }
       </span>
-      <span aria-hidden="true" class="flex size-8 items-center justify-center rounded-full {{ look().tone }}">
+      <span aria-hidden="true" class="flex size-8 items-center justify-center rounded-full @max-[16rem]:hidden {{ look().tone }}">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           @for (d of look().paths; track d) {
             <path [attr.d]="d" />
@@ -56,12 +57,13 @@ const LOOKS: Readonly<Record<NotificationType, TypeLook>> = {
         </svg>
       </span>
       <span class="block min-w-0">
-        <span data-sentence [id]="sentenceId()" class="block text-pretty text-(--text-2) tabular-nums"
+        <span data-sentence [id]="sentenceId()" class="block break-words text-pretty text-(--text-2) tabular-nums"
           >@for (p of n.sentence; track $index) {@if (p.strong) {<strong class="font-semibold text-(--text)">{{ p.text }}</strong>} @else {<span>{{ p.text }}</span>}}</span
         >
-        <span data-meta class="{{ metaBox }} text-(--text-4)">
-          <span data-type class="qa-tag qa-dot h-5 px-2 {{ look().tag }}">{{ n.type }}</span>
-          <span data-batch class="inline-flex h-5 items-center rounded-md border border-(--border) px-1.5 text-(length:--fs-12) font-medium text-(--text-3)">{{ batch() }}</span>
+        <span data-meta class="@container {{ metaBox }} text-(--text-4)">
+          <!-- Under 10rem (a phone with large text) the pills wrap their words instead of sticking out. -->
+          <span data-type class="qa-tag qa-dot h-5 px-2 @max-[10rem]:h-auto @max-[10rem]:whitespace-normal @max-[10rem]:wrap-anywhere {{ look().tag }}">{{ n.type }}</span>
+          <span data-batch class="inline-flex h-5 @max-[10rem]:h-auto @max-[10rem]:wrap-anywhere items-center rounded-md border border-(--border) px-1.5 text-(length:--fs-12) font-medium text-(--text-3)">{{ batch() }}</span>
           @if (context()) {
             <span data-context>{{ context() }}</span>
             <span aria-hidden="true">·</span>
@@ -77,7 +79,7 @@ const LOOKS: Readonly<Record<NotificationType, TypeLook>> = {
     @if (n.action) {
       <div data-row data-category="action" class="{{ box }} text-(--text-2)">
         <ng-container *ngTemplateOutlet="body" />
-        <div class="col-start-3 mt-3 flex flex-wrap gap-2">
+        <div class="col-start-3 mt-3 flex flex-wrap gap-2 @max-[16rem]:col-start-2">
           <button hlmBtn qaBtn tone="secondary" size="sm" type="button" [attr.aria-describedby]="sentenceId()" (click)="opened.emit(n)">
             <span class="text-(--accent)">{{ n.action }}</span>
           </button>
