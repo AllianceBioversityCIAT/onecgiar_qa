@@ -1,8 +1,16 @@
+// @akili-spec bugfix/sign-out-stuck-shell
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
+import { APP_CONFIG } from '../config/app-config';
 import { ApiError } from '../http/api-envelope';
+import { FULL_PAGE_LOAD } from '../navigation/page-load-recovery';
+import { authInterceptor } from './auth.interceptor';
 import { AuthSession } from './auth-session';
 import { API, err, ok, session, setupAuthTesting, tick } from './auth-testing';
+import { PENDING_REDIRECT_KEY } from './deep-link';
 import { TokenStore } from './token-store';
 
 describe('AuthSession', () => {
@@ -282,6 +290,132 @@ describe('AuthSession', () => {
       http.expectNone(`${API}/auth/session/refresh`);
       expect(auth.status()).toBe('anonymous');
       expect(sessionStorage.getItem('qa.pendingLogout')).toBeNull();
+    });
+  });
+});
+
+@Component({ template: '' })
+class Blank {}
+
+/** What a deploy leaves behind for an old tab: the code of the login page cannot be fetched. */
+const LOGIN_CHUNK_GONE = new TypeError('Failed to fetch dynamically imported module: login');
+
+describe('AuthSession leaving for the login page', () => {
+  let http: HttpTestingController;
+  let auth: AuthSession;
+  let load: ReturnType<typeof vi.fn>;
+
+  /**
+   * The real router, with no navigation error handler: the sign-out path must reach the login screen on
+   * its own (the handler's guarded reload is refused in some tabs, e.g. when sessionStorage is blocked).
+   */
+  function boot(loginLoads: boolean): void {
+    sessionStorage.clear();
+    localStorage.clear();
+    load = vi.fn();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        provideRouter([
+          loginLoads
+            ? { path: 'login', component: Blank }
+            : { path: 'login', loadComponent: () => Promise.reject(LOGIN_CHUNK_GONE) },
+          { path: '**', component: Blank },
+        ]),
+        { provide: APP_CONFIG, useValue: { name: 'test', apiBaseUrl: API, ssoCallbackPath: '/auth/callback' } },
+        { provide: FULL_PAGE_LOAD, useValue: load },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    auth = TestBed.inject(AuthSession);
+  }
+
+  const signedIn = async () => {
+    const start = auth.signIn({ email: 'ana@cgiar.org', password: 'x' });
+    http.expectOne(`${API}/auth/login`).flush(ok(session()));
+    await start;
+  };
+
+  /** Settles a promise into a value so an assertion on the spy can come first. */
+  const settle = (p: Promise<void>) =>
+    p.then(
+      () => 'resolved',
+      (error: unknown) => error,
+    );
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    http.verify();
+  });
+
+  describe('the login page code cannot be loaded', () => {
+    beforeEach(() => boot(false));
+
+    it('sign-out still ends on a full page load of /login and does not reject', async () => {
+      await signedIn();
+      const outcome = settle(auth.signOut());
+      http.expectOne(`${API}/auth/session/logout`).flush(null, { status: 204, statusText: 'x' });
+
+      const result = await outcome;
+      expect(load).toHaveBeenCalledExactlyOnceWith('/login');
+      expect(result).toBe('resolved');
+      expect(auth.status()).toBe('anonymous');
+    });
+
+    it('does the same when sessionStorage is blocked', async () => {
+      await signedIn();
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('blocked', 'SecurityError');
+      });
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new DOMException('blocked', 'SecurityError');
+      });
+      const outcome = settle(auth.signOut());
+      http.expectOne(`${API}/auth/session/logout`).flush(null, { status: 204, statusText: 'x' });
+
+      const result = await outcome;
+      expect(load).toHaveBeenCalledExactlyOnceWith('/login');
+      expect(result).toBe('resolved');
+    });
+
+    it('still calls the server logout, and before the full page load', async () => {
+      await signedIn();
+      const outcome = settle(auth.signOut());
+      const logout = http.expectOne(`${API}/auth/session/logout`);
+      expect(logout.request.withCredentials).toBe(true);
+      expect(load).not.toHaveBeenCalled();
+      logout.flush(null, { status: 204, statusText: 'x' });
+
+      const result = await outcome;
+      expect(load).toHaveBeenCalledExactlyOnceWith('/login');
+      expect(result).toBe('resolved');
+    });
+
+    it('a session expiry keeps the deep link and ends on a full page load of /login', async () => {
+      await signedIn();
+      await TestBed.inject(Router).navigateByUrl('/results?x=1');
+      const outcome = settle(auth.expire());
+
+      const result = await outcome;
+      expect(sessionStorage.getItem(PENDING_REDIRECT_KEY)).toBe('/results?x=1');
+      expect(load).toHaveBeenCalledExactlyOnceWith('/login');
+      expect(result).toBe('resolved');
+      expect(auth.status()).toBe('anonymous');
+    });
+  });
+
+  describe('the login page code loads (control)', () => {
+    beforeEach(() => boot(true));
+
+    it('sign-out navigates to /login and does no full page load', async () => {
+      await signedIn();
+      const done = auth.signOut();
+      http.expectOne(`${API}/auth/session/logout`).flush(null, { status: 204, statusText: 'x' });
+      await done;
+
+      expect(TestBed.inject(Router).url).toBe('/login');
+      expect(load).not.toHaveBeenCalled();
     });
   });
 });

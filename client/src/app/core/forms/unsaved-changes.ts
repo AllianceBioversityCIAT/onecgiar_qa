@@ -16,10 +16,13 @@ export class UnsavedChanges {
 
   readonly anyDirty = computed(() => this.checks().some((isDirty) => isDirty()));
 
+  /** Set right before a full page load the user approved (or that has nothing to save). */
+  private released = false;
+
   constructor() {
     if (!isPlatformBrowser(inject(PLATFORM_ID))) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!this.anyDirty()) return;
+      if (this.released || !this.anyDirty()) return;
       event.preventDefault();
       // Older browsers still need a return value to show their own leave-page dialog.
       event.returnValue = '';
@@ -32,6 +35,11 @@ export class UnsavedChanges {
   register(isDirty: () => boolean): () => void {
     this.checks.update((list) => [...list, isDirty]);
     return () => this.checks.update((list) => list.filter((check) => check !== isDirty));
+  }
+
+  /** Stops the browser leave prompt for the rest of this page's life; call only right before a full load. */
+  release(): void {
+    this.released = true;
   }
 
   /** Asks before throwing work away; true when there is nothing to lose or the user agrees. */
