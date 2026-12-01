@@ -175,12 +175,12 @@
     </div>
     <p class="m-0 text-(length:--fs-13) font-normal text-(--text-3)">Showing <span>{{ rows().length }}</span> of <span>{{ team().length }}</span> people</p>
   } @else if (team().length) {
-    <div class="flex max-w-[160px] flex-col items-start gap-2">
+    <div class="flex flex-col items-start gap-2">
       <p class="m-0 text-(length:--fs-14) text-(--text-3)">No one matches your filters.</p>
       <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" (click)="clearAll()">Clear all</button>
     </div>
   } @else {
-    <div class="flex max-w-[160px] flex-col items-start gap-2">
+    <div class="flex flex-col items-start gap-2">
       <p class="m-0 text-(length:--fs-14) text-(--text-3)">{{ showRemoved() ? 'No one has been removed from the team.' : 'No one has been added to the team yet.' }}</p>
       <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" (click)="openInvite()">Invite assessor</button>
     </div>
