@@ -25,7 +25,9 @@ let nextId = 0;
  * Single-select segmented control (role="radiogroup" with native radios: arrow keys move the choice).
  * `size="compact"` is the 30px version used in the Fields matrix and the Cycle step editor.
  * `layout="fill"` stretches it to the available width and wraps to a 2×2 grid when narrow (never a
- * horizontal scroll); its segments are 34px tall so the touch target reaches 40px.
+ * horizontal scroll); its segments are at least 34px tall so the touch target reaches 40px. With up to 3 options the
+ * segments stack in one column when the row has no room for them (rem-based container query, so it follows large text).
+ * Heights are minimums: a larger text grows the segment instead of spilling out of it.
  *
  * <qa-segmented [(value)]="visibility" [options]="visibilityOptions" size="compact" aria-label="In QA: Contributing centers" />
  */
@@ -94,14 +96,14 @@ export class QaSegmented {
     const compact = this.size() === 'compact';
     const shape = compact ? 'gap-0.5 rounded-lg' : 'gap-[2px] rounded-lg';
     // Three short options fit one row on a phone; four wrap to a 2×2 grid.
-    if (this.fill() && this.options().length <= 3) return `${shape} flex w-full items-center`;
+    if (this.fill() && this.options().length <= 3) return `${shape} grid w-full grid-cols-1 @min-[17.5rem]:flex @min-[17.5rem]:items-center`;
     if (this.fill()) return `${shape} grid w-full grid-cols-2 @min-[23rem]:flex @min-[23rem]:items-center`;
-    return `${shape} flex items-center overflow-x-auto ${compact ? 'h-[30px]' : 'h-8'}`;
+    return `${shape} flex items-center overflow-x-auto ${compact ? 'min-h-[30px]' : 'min-h-8'}`;
   });
 
   protected itemClass(active: boolean, disabled: boolean): string {
     const compact = this.size() === 'compact';
-    const height = this.fill() ? 'h-[34px] w-full justify-center' : compact ? 'h-6' : 'h-[26px]';
+    const height = this.fill() ? 'min-h-[34px] w-full justify-center' : compact ? 'min-h-6' : 'min-h-[26px]';
     const size = `${height} ${compact ? 'px-2.5 text-(length:--fs-12)' : 'px-[14px] text-(length:--fs-13)'}`;
     const state = active
       ? 'bg-(--seg-active) font-semibold text-(--text) shadow-(--shadow-seg)'
