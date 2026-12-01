@@ -19,10 +19,11 @@ import { AssessorLoad } from './overview.mock';
         <a hlmBtn qaBtn tone="link" size="sm" routerLink="/assessors" class="-mr-2.5 flex-none">Open Assessors</a>
       </div>
 
-      <ul class="m-0 flex list-none flex-col p-0">
+      <ul class="@container m-0 flex list-none flex-col p-0">
         @for (a of rows(); track a.name) {
-          <li class="grid grid-cols-[8.5rem_minmax(0,1fr)_3.5rem] items-center gap-3 py-1.5">
-            <span class="flex min-w-0 flex-col">
+          <!-- Under 15rem (a phone with large text) the name takes its own line above the bar. -->
+          <li class="grid grid-cols-[8.5rem_minmax(0,1fr)_3.5rem] items-center gap-3 py-1.5 @max-[15rem]:grid-cols-[minmax(0,1fr)_3.5rem] @max-[15rem]:gap-y-1">
+            <span class="flex min-w-0 flex-col @max-[15rem]:col-span-2">
               <span class="truncate text-(length:--fs-13) text-(--text-2)">{{ a.name }}</span>
               @if (a.neverSignedIn) {
                 <span class="text-(length:--fs-11) font-semibold text-(--danger)">Never signed in</span>

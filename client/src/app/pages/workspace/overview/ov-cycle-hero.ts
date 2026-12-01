@@ -57,7 +57,7 @@ export interface CycleHeroVm {
   template: `
     <section
       aria-labelledby="overview-hero-title"
-      class="relative flex flex-col gap-6 overflow-hidden rounded-xl border border-(--border) bg-(--surface) p-5 shadow-(--shadow-card)"
+      class="relative flex flex-col gap-6 overflow-hidden rounded-xl border border-(--border) bg-(--surface) p-5 shadow-(--shadow-card) @max-[15rem]:p-3"
     >
       <!-- What the hero counts comes from the Overview's filters at the top of the page. -->
       <!-- One sentence: "1,330 results in QA, from 4 live timelines" (or one timeline's step). No Cycle link here: "Progress by timeline"
@@ -77,13 +77,13 @@ export interface CycleHeroVm {
         @for (r of data().rounds; track r.id) {
           <!-- White card with a grey outline like every Overview block; the rounds inside are outlined boxes with no fill, like the
                Assessment pace figures (2026-11-26: no grey fill inside cards), so every inner box on the page reads the same. -->
-          <section [attr.aria-labelledby]="'hero-' + r.id + '-title'" class="flex flex-col gap-4 rounded-lg border border-(--border) p-4 @2xl:p-5">
-            <div class="flex items-start justify-between gap-4">
-              <div class="flex min-w-0 flex-col gap-[2px]">
+          <section [attr.aria-labelledby]="'hero-' + r.id + '-title'" class="flex min-w-0 flex-col gap-4 rounded-lg border border-(--border) p-4 @max-[15rem]:p-2.5 @2xl:p-5">
+            <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+              <div class="flex min-w-0 flex-[1_1_6rem] flex-col gap-[2px]">
                 <h3 [id]="'hero-' + r.id + '-title'" class="m-0 text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">{{ r.title }}</h3>
                 <span class="text-(length:--fs-12) text-(--text-4)">{{ r.who }}</span>
               </div>
-              <span class="flex flex-none items-baseline gap-[6px]">
+              <span class="flex max-w-full flex-none flex-wrap items-baseline gap-x-[6px]">
                 <span class="text-(length:--fs-20) font-bold tabular-nums text-(--text)">{{ r.total }}</span>
                 <span class="text-(length:--fs-12) text-(--text-muted)">results</span>
               </span>
@@ -111,24 +111,25 @@ export interface CycleHeroVm {
                     @for (s of step.stages; track s.key) {
                       <li>
                         @if (s.status; as status) {
+                          <!-- Under 15rem (large text on a phone) the figure drops under the label and the decorative arrow steps aside. -->
                           <a
                             routerLink="/results"
                             [queryParams]="link(status)"
                             [attr.aria-label]="step.name + ', ' + s.label + ': ' + s.count + ' results'"
-                            class="group flex min-h-11 items-center gap-3 rounded-lg px-2 py-[7px] no-underline hover:bg-(--surface-4) focus-visible:shadow-(--focus-ring) focus-visible:outline-none"
+                            class="group grid grid-cols-[10px_minmax(0,1fr)_auto_14px] items-center gap-x-3 gap-y-1 @max-[15rem]:grid-cols-[10px_minmax(0,1fr)] min-h-11 rounded-lg px-2 py-[7px] no-underline hover:bg-(--surface-4) focus-visible:shadow-(--focus-ring) focus-visible:outline-none"
                           >
                             <span aria-hidden="true" class="size-[10px] flex-none rounded-[3px]" [class]="s.color"></span>
-                            <span class="min-w-0 flex-1 text-(length:--fs-14) font-medium text-(--text-2)">{{ s.label }}</span>
-                            <span class="flex-none text-(length:--fs-16) font-bold tabular-nums text-(--text)">{{ s.count }}</span>
-                            <svg class="flex-none text-(--text-muted) group-hover:text-(--text-3)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+                            <span class="min-w-0 break-words hyphens-auto text-(length:--fs-14) font-medium text-(--text-2)">{{ s.label }}</span>
+                            <span class="text-(length:--fs-16) font-bold tabular-nums text-(--text) @max-[15rem]:col-start-2">{{ s.count }}</span>
+                            <svg class="text-(--text-muted) group-hover:text-(--text-3) @max-[15rem]:hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
                           </a>
                         } @else {
                           <!-- Not a link: Results cannot filter this status on its own (e.g. pending in Round 2 vs Round 1). -->
-                          <div class="flex min-h-11 items-center gap-3 px-2 py-[7px]">
+                          <div class="grid grid-cols-[10px_minmax(0,1fr)_auto_14px] items-center gap-x-3 gap-y-1 @max-[15rem]:grid-cols-[10px_minmax(0,1fr)] min-h-11 px-2 py-[7px]">
                             <span aria-hidden="true" class="size-[10px] flex-none rounded-[3px]" [class]="s.color"></span>
-                            <span class="min-w-0 flex-1 text-(length:--fs-14) font-medium text-(--text-2)">{{ s.label }}</span>
-                            <span class="flex-none text-(length:--fs-16) font-bold tabular-nums text-(--text)">{{ s.count }}</span>
-                            <span aria-hidden="true" class="w-[14px] flex-none"></span>
+                            <span class="min-w-0 break-words hyphens-auto text-(length:--fs-14) font-medium text-(--text-2)">{{ s.label }}</span>
+                            <span class="text-(length:--fs-16) font-bold tabular-nums text-(--text) @max-[15rem]:col-start-2">{{ s.count }}</span>
+                            <span aria-hidden="true" class="w-[14px] @max-[15rem]:hidden"></span>
                           </div>
                         }
                       </li>

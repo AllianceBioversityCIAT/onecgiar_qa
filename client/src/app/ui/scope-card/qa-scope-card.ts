@@ -20,7 +20,7 @@ export class QaScopePicker {}
   host: { class: 'flex min-w-0 flex-col gap-1' },
   template: `
     <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-      <h1 class="m-0 text-(length:--fs-26) leading-[1.2] font-bold tracking-[-0.02em] text-balance text-(--text)">{{ heading() }}</h1>
+      <h1 class="m-0 text-(length:--fs-26) leading-[1.2] font-bold tracking-[-0.02em] text-balance break-words hyphens-auto text-(--text)">{{ heading() }}</h1>
       <ng-content select="[qaScopePicker]" />
     </div>
     @if (subtitle()) {
