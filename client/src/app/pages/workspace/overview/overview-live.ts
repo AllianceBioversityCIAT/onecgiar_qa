@@ -167,8 +167,14 @@ export function loadRole(api: AssessmentApi, role: ReviewRole): Observable<OvDat
 // ---------- Derived views (pure) ----------
 
 const day = (moment: string) => moment.slice(0, 10);
-/** "28 Nov" from `2026-11-28T23:59`. */
-export const shortDay = (moment: string) => formatDay(day(moment)).replace(/\s+\d{4}$/, '');
+/**
+ * "28 Nov" from `2026-11-28T23:59`; the year stays when it is not this year in Rome, the QA clock ("25 Jan 2027",
+ * UX-22), so a date of next year never reads as this one.
+ */
+export function shortDay(moment: string, today: string = todayInRome()): string {
+  const text = formatDay(day(moment));
+  return day(moment).slice(0, 4) === today.slice(0, 4) ? text.replace(/\s+\d{4}$/, '') : text;
+}
 
 /** Whole days from today in Rome to a moment's day (0 = today). */
 export function daysUntil(moment: string, today: string = todayInRome()): number {
@@ -184,11 +190,11 @@ export const currentStep = (t: OvTimeline) => t.steps.find((s) => s.state === 'i
 export function whenText(t: OvTimeline, today?: string): string {
   if (t.status === 'waiting_for_load') return 'Waiting for results to be loaded';
   const now = currentStep(t);
-  if (now) return `Closes ${shortDay(now.closesAt)} (${daysLeftText(daysUntil(now.closesAt, today))})`;
+  if (now) return `Closes ${shortDay(now.closesAt, today)} (${daysLeftText(daysUntil(now.closesAt, today))})`;
   const next = t.steps.find((s) => s.state === 'upcoming');
-  if (next) return `Starts ${shortDay(next.opensAt)}`;
+  if (next) return `Starts ${shortDay(next.opensAt, today)}`;
   const last = t.steps.at(-1);
-  return last ? `Closed ${shortDay(last.closesAt)}` : 'No steps';
+  return last ? `Closed ${shortDay(last.closesAt, today)}` : 'No steps';
 }
 
 /** Rows still in QA (Auto-validated knowledge products are not assessed). */
