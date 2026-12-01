@@ -143,3 +143,46 @@
 - Decisions: admin respond skips the session-program compare but is judged by owner + round-2/removed refusals (§ 7.3); SP03 stands in for SP09 in the catalog fake.
 
 **Running totals vs budget (re-baselined § 12):** tasks 3/6 · LOC ~1150 (T1 ~288 + T2 ~348 + T3 ~522) of ~1600 (tripwire ~1900) · review rounds 6/14 (tripwire 17). Within the new budget.
+- **Gap recorded, not scheduled (T3 gate, 2026-11-30):** the admin/assessor result header (`server/src/assessment/assessment.service.ts:2897`) computes `statusOf` without `reportingState`, so a removed result opened from the worklist reads "Returned to program" in its header (the row reads "Removed"). No task owns it; LRL-R-6 names the row. Santi answered "continue" without choosing; the Leader took the no-new-scope default: left for Juanda as a follow-up, outside this spec's approved tasks.
+- **Execute-time spec edit (Santi, 2026-11-30, "apruebo agregar T3b"):** the header gap above becomes task **T3b** in `tasks.md` (order note, summary table, task block before T4, Coverage row LRL-R-6). Reason: the follow-up owner (Juanda) has left the team, so a deferred note would have no owner; the fix is ~1 line + test and reuses T3's reviewed logic. Runs after T4. Budget: +~40 LOC, +1–2 review rounds, within the re-baselined § 12. Recommended to Santi: tell Yeck the branch is backend-heavy and needs a server reviewer before `staging-center`, and that the team table in `CLAUDE.md` needs updating (Leader does not edit it).
+- **Team change (Santi, 2026-11-30):** Santi is now in charge of the backend (`server/`) after Juanda's departure. The server part of this branch has its owner; Yeck still approves `staging-center → staging`. The team table in root `CLAUDE.md` still lists Juanda as backend dev and Santi as business — to update in its own docs change, approved by Yeck (not part of this spec).
+
+### T4: Reporting state check and load hook — PASS
+
+| | |
+|---|---|
+| Date | 2026-11-30 |
+| Requirements | LRL-R-5 (deleted/unsubmitted; Reporting down; comes back), LRL-NFR-3, DD-3, DD-5 |
+| Skills / effort | `nestjs-expert` + `tdd` · medium |
+
+**Attempt 1 — Reviewer PASS**
+- Files changed: new `server/src/ingestion/reporting-state.check.ts`, `reporting-state.check.spec.ts`, `loads.store.reporting-state.spec.ts`, `server/test/ingestion-reporting-state.e2e-spec.ts`; `loads.store.ts` (port methods `findReportingCheckable` / `writeReportingStates`, `buildReportingCheckable`, `buildWriteReportingStates` — one CASE UPDATE per lot), `load-runner.ts` (optional `REPORTING_STATE_CHECK`, call for round 2, not lost, before `unitOfWork.end`, caught and logged), `ingestion.module.ts`, `test/support/in-memory-loads.ts`, `test/ingestion-loads.e2e-spec.ts` (details calls now `[5003]` then `[5004]`: the check asks about returned 5004).
+- Red: greenfield — "Cannot find module './reporting-state.check.js'", "store.buildReportingCheckable is not a function".
+- Falsifier 1 (every non-understood reason → `removed`): unit 2 red, e2e 1 red (row 6 `reportingCheckedAt` moves). Falsifier 2 (remove the runner's catch): e2e `expected 'failed' to be 'completed'`. Falsifier 3 (drop round-2-sibling guard): Implementer's mutation was invalid code; Reviewer traced that deleting the `notExists(...)` argument is valid TS and turns `loads.store.reporting-state.spec.ts:123-125` red — pin accepted.
+- Implementer verification: lint/build clean; unit 4479 passed / 6 failed (known Windows-only); e2e three files 87 passed (full e2e not re-run by the Implementer).
+- Evidence re-run (Leader inline): **VERIFIED** — lint/build clean; unit `6 failed | 4479 passed` (known 6); **full** e2e 48 files / 1405 passed.
+- Reviewer: **PASS** — conformant to LRL-R-5, § 7.5, § 7.6 first bullet, DD-3, DD-5; check before `end` judged conformant (after all lots and the KP release, round 2, not lost, heartbeat on, error caught); `reporting_checked_at` moves only on an understood answer (§ 5); changed e2e expectation is a consequence, not a weakening; `assessment.service.ts` untouched.
+- ADVISORY (not gating): **(risk) D-3 "comes back"** — when a `not_submitted` result is resubmitted and gets a round-2 membership, its round-1 membership keeps `reporting_state = 'not_submitted'` (nobody clears it; the write is guarded away from it); the SP list (keeps round-1 rows, § 7.3) and the assessor's round-1 row (D-7) would read `removed_not_submitted` for a result that came back; (resilience) the UPDATE lacks the round-2 `NOT EXISTS` (race once T5's sweeper runs beside a load); no `run.lost` check between lots; check before `end` delays completion by up to lots × feed timeout; rename `ingestion-loads.e2e-spec.ts:826` title; `vi`/`beforeEach` globals vs imports.
+- runtime events: none
+- spawns: implementer 57 calls, 192347 tokens, ended complete (re-sent its report 3×; tree unchanged); reviewer 9 calls, 54406 tokens, ended complete
+
+**Leader adjudication:** the D-3 advisory is a spec gap, not a style note: LRL-R-5 *Comes back* says the result "enters round 2 as today … its single row shows the round-2 membership", and design § 5 / § 7.5 never say who clears the round-1 state once a round-2 membership exists. Raised to Santi as an amendment proposal at this gate.
+
+**Budget tripwire (re-baselined § 12):** tasks 4/7 (T3b added) · LOC ~1984 (T1 ~288 + T2 ~348 + T3 ~522 + T4 ~834) — **over the ~1900 tripwire** · review rounds 7/14. Cause: test-world code (fakes, e2e worlds, SQL pins) is ~60–70 % of each task's lines; T4 ~834 vs ~150 estimated. Run stopped for Santi. "No mandate widens pre-approval … the exceptions (HALT, Pivot, budget tripwire, …) still stop."
+- **Santi's decisions (2026-11-30, T4 gate):** (1) fix the D-3 gap in T4 — execute-time spec edit `design.md` § 7.5 gains "Comes back (D-3)": the check clears the state of a round-1 membership that now has a round-2 membership, and the per-lot write repeats the round-2 `NOT EXISTS` (the Reviewer's race advisory, adopted by the amendment, not by the advisory). Carried as a named conformance check into T4's re-review and the next task's Reviewer. (2) Budget re-baselined again in § 12: ~2600 LOC / 21 rounds expected, tripwire ~2900 LOC or 24 rounds. T4 continues as an amendment continuation (no FAIL; attempt unchanged), same Implementer, brief re-issued with the amended text.
+
+**Amendment continuation (D-3, design § 7.5 amended) — Reviewer PASS**
+- continuations: 1 (amendment: D-3 clear + write guard — spec change, not a FAIL; attempt unchanged)
+- Files changed: `server/src/ingestion/loads.store.ts` (`clearReportingStatesOfResubmitted` / `buildClearReportingStates`; shared `returnedWithoutRoundTwo(...)` for the selection and the write; both UPDATEs as `where id in (select id from (<guarded select>) as eligible)` — MySQL 1093 workaround), `reporting-state.check.ts` (clear before the lots, own try/catch, `states_cleared` / `clear_failed` log), `reporting-state.check.spec.ts`, `loads.store.reporting-state.spec.ts`, `test/support/in-memory-loads.ts`, `test/ingestion-reporting-state.e2e-spec.ts` (row 4: `not_submitted` + round-2 sibling → NULL, check time unchanged).
+- Falsifiers: drop the clear → 2 e2e red (`expected 'not_submitted' to be null`); drop the write's NOT EXISTS → pin red. Restored.
+- Implementer verification: lint/build clean; unit 4482 passed / 6 failed (known); full e2e 48 / 1405 passed.
+- Evidence re-run (Leader inline): **VERIFIED** — same numbers.
+- Reviewer (resumed): **PASS** — each term of amended § 7.5 met and pinned; derived-table form semantically equivalent; no regression.
+- ADVISORY (not gating): **named gap — MySQL 1093 / `derived_merge`**: whether MySQL materializes the `eligible` derived table is unverified (no test DB); if it raises 1093, every write lands in `lot_failed` / `clear_failed` silently while loads complete. Execute-time spec edit: `tasks.md` T6 Done (qatest HITL) now includes running a round-2 load or the check once and confirming no 1093 in the logs; fallback if it fails: `/*+ NO_MERGE(eligible) */` or `DISTINCT`/`LIMIT` inside the derived table. Also: `writeReportingStates` JSDoc should say "with no round-2 membership"; carried: `run.lost` between lots, stale e2e title at `ingestion-loads.e2e-spec.ts:826`, mixed `vi` globals.
+- spawns: implementer (resumed) 23 calls, 225958 tokens cumulative, ended complete; reviewer (resumed) not reported by host, ended complete
+
+**Final**
+- Attempts: 1 (PASS) + 1 amendment continuation (PASS) · checkpoints: none.
+- Requirements covered: LRL-R-5 (deleted/unsubmitted, Reporting down, comes back), LRL-NFR-3, DD-3, DD-5. Check-before-`end` trade-off recorded: a slow Reporting delays the load's end by up to lots × feed timeout, in exchange for keeping the lease.
+
+**Running totals vs budget (§ 12, re-baselined twice):** tasks 4/7 · LOC ~2160 (T1 ~288 + T2 ~348 + T3 ~522 + T4 ~1010) of ~2600 (tripwire ~2900) · review rounds 9/21 (tripwire 24). Within budget.

@@ -29,6 +29,8 @@ import type {
   MembershipInsertOutcome,
   NewLoadValues,
   NewMembershipValues,
+  ReportingCheckable,
+  ReportingStateWrite,
   SyncStep,
 } from '../../src/ingestion/loads.store.js';
 import type {
@@ -514,6 +516,69 @@ export class InMemoryLoadsStore implements LoadsStore {
       out.byType[row.resultTypeKey] = (out.byType[row.resultTypeKey] ?? 0) + 1;
     }
     return out;
+  }
+
+  // @akili-spec escalation/round-2-live-result-list
+  private hasRoundTwo(row: TimelineResult): boolean {
+    return this.t.results.some(
+      (r) =>
+        r.timelineId === row.timelineId &&
+        r.resultCode === row.resultCode &&
+        (r.entryRound ?? 1) === 2,
+    );
+  }
+
+  /** D-3: clears the state of round-1 rows that now have a round-2 row of the code; `reportingCheckedAt` stays. */
+  async clearReportingStatesOfResubmitted(timelineId: number): Promise<number> {
+    let cleared = 0;
+    for (const row of this.t.results) {
+      if (
+        row.timelineId === timelineId &&
+        (row.entryRound ?? 1) === 1 &&
+        row.reportingState != null &&
+        this.hasRoundTwo(row)
+      ) {
+        this.world.history.push(`result:reporting_state_cleared:${row.id}`);
+        row.reportingState = null;
+        cleared++;
+      }
+    }
+    return cleared;
+  }
+
+  /** Design 7.5: round-1 rows of the timeline ended `returned` with no round-2 row of the code here, in id order. */
+  async findReportingCheckable(
+    timelineId: number,
+  ): Promise<ReportingCheckable[]> {
+    const here = this.t.results.filter((r) => r.timelineId === timelineId);
+    return here
+      .filter(
+        (row) =>
+          (row.entryRound ?? 1) === 1 &&
+          row.endReason === 'returned' &&
+          !here.some(
+            (r) => r.resultCode === row.resultCode && (r.entryRound ?? 1) === 2,
+          ),
+      )
+      .sort((a, b) => a.id - b.id)
+      .map((row) => ({ id: row.id, resultId: row.resultId }));
+  }
+
+  /** One statement per lot: only round-1 rows ended `returned` with no round-2 sibling take the write, as the real WHERE says. */
+  async writeReportingStates(
+    writes: ReportingStateWrite[],
+    checkedAt: Date,
+  ): Promise<void> {
+    for (const write of writes) {
+      const row = this.t.results.find((r) => r.id === write.id);
+      if (!row || (row.entryRound ?? 1) !== 1 || row.endReason !== 'returned') {
+        continue;
+      }
+      if (this.hasRoundTwo(row)) continue;
+      this.world.history.push(`result:reporting_state:${write.id}`);
+      row.reportingState = write.state;
+      row.reportingCheckedAt = checkedAt;
+    }
   }
 }
 

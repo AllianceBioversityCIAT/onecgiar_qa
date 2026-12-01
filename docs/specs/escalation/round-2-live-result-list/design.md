@@ -83,6 +83,8 @@ No new route. Front contract: two status values and their labels.
 
 A failed lot (timeout, 5xx) writes nothing for that lot and is logged; the next lot proceeds.
 
+**Comes back (D-3), amended 2026-11-30 (Santi, T4 gate).** The same check also clears the state: a round-1 membership whose `reporting_state` is not NULL and that now has a round-2 membership of the same `(timeline_id, result_code)` gets `reporting_state = NULL` (no Reporting call needed; `reporting_checked_at` unchanged). The per-lot state write repeats the round-2 `NOT EXISTS` in its own WHERE, so a round-2 membership inserted between the select and the write is never marked.
+
 **7.6 When it runs.**
 - At the end of a completed round-2 load (`load.round = 2`), on that timeline.
 - The sweeper: every interval (±20 % jitter), over timelines of the active cycle that have a completed round-2 load or whose last step's `closesAt` has passed (D-6). It never overlaps itself, is `unref`ed, and is cleared on shutdown (as `release-sweeper.ts:20-31`).
@@ -149,3 +151,5 @@ Copied into the tasks' `Consumers`.
 Tripwire: `/akili-execute` stops and escalates past 8 tasks, ~850 LOC or 11 rounds.
 
 **Re-baselined 2026-11-30 (Santi, T3 gate, tripwire hit at ~1047 LOC):** expected ~1600 LOC and 14 review rounds; tripwire ~1900 LOC or 17 rounds. Cause: e2e test-world work (fakes learning round 2) and consumer spec literals were not in the estimate.
+
+**Re-baselined again 2026-11-30 (Santi, T4 gate, tripwire hit at ~1984 LOC):** expected ~2600 LOC and 21 review rounds; tripwire ~2900 LOC or 24 rounds. Cause: test-world code is ~65 % of each task; T3b added; T4 gained the D-3 clear.

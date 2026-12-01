@@ -7,10 +7,13 @@ import {
   asc,
   desc,
   eq,
+  exists,
   inArray,
+  isNotNull,
   isNull,
   notExists,
   sql,
+  type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/mysql-core';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
@@ -32,6 +35,7 @@ import {
   timelineResults,
   type TimelineResultEndReason,
   type TimelineResultKpGroup,
+  type TimelineResultReportingState,
   type TimelineResultStatus,
 } from '../database/drizzle/schema/timeline-results.js';
 import {
@@ -344,6 +348,40 @@ export interface LoadsStore {
   countReturnedNotResubmitted(
     timelineId: number,
   ): Promise<ReturnedNotResubmitted>;
+  /**
+   * @akili-spec escalation/round-2-live-result-list (LRL-R-5, design 7.5): the
+   * round-1 memberships of the timeline ended `returned` with no round-2
+   * membership of the same code, in id order.
+   */
+  findReportingCheckable(timelineId: number): Promise<ReportingCheckable[]>;
+  /**
+   * One statement for a lot: sets each membership's Reporting state (`null`
+   * clears it) and the check time. Touches only round-1 memberships ended
+   * `returned`.
+   */
+  writeReportingStates(
+    writes: ReportingStateWrite[],
+    checkedAt: Date,
+  ): Promise<void>;
+  /**
+   * D-3 (design 7.5, amended 2026-11-30): one statement that sets the Reporting
+   * state to NULL on every round-1 membership of the timeline that has one and
+   * now has a round-2 membership of the same code. Returns how many rows it
+   * cleared. `reporting_checked_at` is not touched.
+   */
+  clearReportingStatesOfResubmitted(timelineId: number): Promise<number>;
+}
+
+/** A membership the Reporting-state check asks about (`resultId` is what Reporting knows). */
+export interface ReportingCheckable {
+  id: number;
+  resultId: number;
+}
+
+/** What one membership's Reporting state becomes; `null` = served as submitted. */
+export interface ReportingStateWrite {
+  id: number;
+  state: TimelineResultReportingState | null;
 }
 
 /**
@@ -858,5 +896,129 @@ export class DrizzleLoadsStore implements LoadsStore {
         (out.byType[row.resultTypeKey] ?? 0) + row.count;
     }
     return out;
+  }
+
+  // @akili-spec escalation/round-2-live-result-list
+  /**
+   * The round-1 memberships ended `returned` that have no round-2 membership of
+   * the same code, narrowed by `extra`. One definition for the selection and
+   * for the write's own WHERE (design 7.5).
+   */
+  private returnedWithoutRoundTwo(...extra: SQL[]) {
+    const later = alias(timelineResults, 'round_two');
+    return this.db
+      .select({
+        id: timelineResults.id,
+        resultId: timelineResults.resultId,
+      })
+      .from(timelineResults)
+      .where(
+        and(
+          ...extra,
+          eq(timelineResults.entryRound, 1),
+          eq(timelineResults.endReason, 'returned'),
+          notExists(
+            this.db
+              .select({ one: sql`1` })
+              .from(later)
+              .where(
+                and(
+                  eq(later.timelineId, timelineResults.timelineId),
+                  eq(later.resultCode, timelineResults.resultCode),
+                  eq(later.entryRound, 2),
+                ),
+              ),
+          ),
+        ),
+      );
+  }
+
+  buildReportingCheckable(timelineId: number) {
+    return this.returnedWithoutRoundTwo(
+      eq(timelineResults.timelineId, timelineId),
+    ).orderBy(timelineResults.id);
+  }
+
+  findReportingCheckable(timelineId: number): Promise<ReportingCheckable[]> {
+    return this.buildReportingCheckable(timelineId).execute();
+  }
+
+  buildWriteReportingStates(writes: ReportingStateWrite[], checkedAt: Date) {
+    const state = sql.join(
+      [
+        sql`CASE ${timelineResults.id}`,
+        ...writes.map((w) => sql` WHEN ${w.id} THEN ${w.state}`),
+        sql` END`,
+      ],
+      sql``,
+    );
+    // The round-2 NOT EXISTS is repeated here, so a round-2 membership inserted
+    // between the select and this write is never marked. MySQL refuses a
+    // subquery on the table an UPDATE changes (error 1093); the derived table
+    // is materialized, which is the documented way around it.
+    const eligible = this.returnedWithoutRoundTwo(
+      inArray(
+        timelineResults.id,
+        writes.map((w) => w.id),
+      ),
+    );
+    return this.db
+      .update(timelineResults)
+      .set({ reportingState: state, reportingCheckedAt: checkedAt })
+      .where(
+        inArray(
+          timelineResults.id,
+          sql`(select \`id\` from ${eligible} as \`eligible\`)`,
+        ),
+      );
+  }
+
+  async writeReportingStates(
+    writes: ReportingStateWrite[],
+    checkedAt: Date,
+  ): Promise<void> {
+    if (writes.length === 0) return;
+    await this.buildWriteReportingStates(writes, checkedAt);
+  }
+
+  buildClearReportingStates(timelineId: number) {
+    const later = alias(timelineResults, 'round_two');
+    // Same derived-table shape as the write (error 1093).
+    const eligible = this.db
+      .select({ id: timelineResults.id })
+      .from(timelineResults)
+      .where(
+        and(
+          eq(timelineResults.timelineId, timelineId),
+          eq(timelineResults.entryRound, 1),
+          isNotNull(timelineResults.reportingState),
+          exists(
+            this.db
+              .select({ one: sql`1` })
+              .from(later)
+              .where(
+                and(
+                  eq(later.timelineId, timelineResults.timelineId),
+                  eq(later.resultCode, timelineResults.resultCode),
+                  eq(later.entryRound, 2),
+                ),
+              ),
+          ),
+        ),
+      );
+    return this.db
+      .update(timelineResults)
+      .set({ reportingState: null })
+      .where(
+        inArray(
+          timelineResults.id,
+          sql`(select \`id\` from ${eligible} as \`eligible\`)`,
+        ),
+      );
+  }
+
+  async clearReportingStatesOfResubmitted(timelineId: number): Promise<number> {
+    const [header] = await this.buildClearReportingStates(timelineId);
+    return header.affectedRows;
   }
 }

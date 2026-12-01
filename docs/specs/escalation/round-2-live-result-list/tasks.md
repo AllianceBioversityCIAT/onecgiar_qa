@@ -7,7 +7,7 @@ cd server && pnpm lint && pnpm build && pnpm test && pnpm test:e2e
 cd client && npx ng build && npm test
 ```
 
-Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (ingestion, after T1) · T6 (client, after T1's contract; can run beside T2–T5).
+Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T3b after T4 (added at execute time, Santi 2026-11-30) · T4 → T5 (ingestion, after T1) · T6 (client, after T1's contract; can run beside T2–T5).
 
 **Red runs.** Every falsifier below is written as a prediction: the tests do not exist at specify time and were not run in this session. Each task's first step runs the falsifier against the code before its change and quotes the observed red in `execution.md` (deviation from the "observed before the tasks gate" rule, recorded here).
 
@@ -18,6 +18,7 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 | T1 | Migration + schema + status rules + contract | LRL-R-6, NFR-2, NFR-4 | full: contract and migration |
 | T2 | Worklist: one row per code, chain counts, counters | LRL-R-1, R-2, R-7, NFR-1 | full: authorization-adjacent SQL |
 | T3 | Science Program view: owner by latest program, answer refusal | LRL-R-3, R-4 (SP part) | full: authorization |
+| T3b | Result header reads the Reporting state (worklist view) — added at execute time | LRL-R-6 | full: status shown to every role |
 | T4 | Reporting state check + load hook | LRL-R-5, NFR-3 | full |
 | T5 | Sweeper + config | LRL-R-5 (timer, closed timeline), NFR-3 | checklist: copy of a known pattern |
 | T6 | Client: labels, chips, filters, admin round switch | LRL-R-4, R-6 (UI) | checklist + HITL visual |
@@ -78,9 +79,24 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 - Done: e2e green; falsifiers observed red then green.
 - Skills: `nestjs-expert`, `tdd`.
 
+## T3b — Result header reads the Reporting state (added at execute time)
+
+- Status: pending · Size: XS (~40 LOC) · Depends on: T3 (done), runs after T4
+- Origin: gap found in T3's review (advisory): `server/src/assessment/assessment.service.ts:2897` computes the result header `statusOf` without `reportingState`, so a removed result opened from the worklist reads "Returned to program" in its header while its row reads "Removed". Approved by Santi, 2026-11-30 ("apruebo agregar T3b"); owner of the original follow-up (Juanda) no longer on the team.
+- Requirements: LRL-R-6 (the QA status SHALL read Removed / Removed from QA process (Not submitted)), consistency of the row and the opened result
+- Design: § 7.4 (one status source; the input gains `reportingState`)
+- Scope: `assessment.service.ts` result header passes `membership.reportingState` (already on `MembershipRecord` since T3) to `statusOf`. Nothing else: no write-path change (writes on an ended membership are already refused, design § 8).
+- Tests: the result view of a returned, not-resubmitted membership with state `removed` / `not_submitted` reads `removed` / `removed_not_submitted` in its header; state NULL keeps `returned_to_program`. Use the existing assessment-view spec or e2e pattern.
+- Falsifier: drop `reportingState` from the header `statusOf` → the header case reads `returned_to_program` (red).
+- Red run: observed in T3b.
+- Disqualifier: a fixture with a round-2 membership is not "returned, not resubmitted"; the membership must have no round 2.
+- Consumers: client `review.mapper.ts` reads the header status (T6, labels only).
+- Done: specs green; falsifier observed red then green.
+- Skills: `nestjs-expert`, `tdd`.
+
 ## T4 — Reporting state check and load hook
 
-- Status: pending · Size: M (~150 LOC) · Depends on: T1
+- Status: [x] done · Size: M (~150 LOC) · Depends on: T1
 - Requirements: LRL-R-5 (deleted and unsubmitted scenario; Reporting down, "must NOT mark removed on a failed call"; comes back, D-3), LRL-NFR-3; DD-3, DD-5
 - Design: § 7.5, § 7.6 (load hook)
 - Scope: new `ingestion/reporting-state.check.ts` (select returned, not-resubmitted round-1 memberships of a timeline; `feed.details` in lots of 50; map `not_found` → `removed`, `not_submitted` → `not_submitted`, served → NULL, other reasons → unchanged; write state and `reporting_checked_at` per lot); `load-runner.ts` calls it after a completed round-2 load, catching and logging any error. Backend route: `nestjs-expert`.
@@ -117,7 +133,7 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 - Red run: predicted — observed in T6.
 - Disqualifier: unit tests cannot judge the chip's look or the switch placement; that is the HITL visual check below.
 - Consumers: every client file listed in design § 11.
-- Done: `npx ng build` green; tests green; **HITL on qatest** (Santi; a dev first applies migration `0016` up, down, up — the MySQL run of T1/T2's SQL per the no-test-DB amendment): timeline 50 — 10179's comment count includes its round-1 comments (chain), header counters equal rows, 10179 and 10186 one row each, 10193 "Removed", 10182 "Removed from QA process (Not submitted)", SP09 without 10186, admin round switch on 10179.
+- Done: `npx ng build` green; tests green; **HITL on qatest** (Santi; a dev first applies migration `0016` up, down, up — the MySQL run of T1/T2's SQL per the no-test-DB amendment — and runs a round-2 load or the check once, confirming in the logs `lot_checked` / `states_cleared` with no `lot_failed` / `clear_failed` from MySQL error 1093 on T4's derived-table UPDATEs): timeline 50 — 10179's comment count includes its round-1 comments (chain), header counters equal rows, 10179 and 10186 one row each, 10193 "Removed", 10182 "Removed from QA process (Not submitted)", SP09 without 10186, admin round switch on 10179.
 - Skills: `angular-developer`, `tailwind-design-system`, `spartan`.
 
 ---
@@ -132,6 +148,6 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T4 → T5 (
 | LRL-R-4 round 1 reachable read only; must NOT write | T6 (admin switch), T3 (SP02 sees round-1 content) |
 | LRL-R-5 deleted/unsubmitted; Reporting down, must NOT mark; comes back | T4 |
 | LRL-R-5 timeline closed; must NOT check open without round-2 load | T5 |
-| LRL-R-6 statuses, filter, chip, finished, read only, must NOT accept writes | T1 (rules), T2 (finished, filter), T3 (SP), T6 (UI) |
+| LRL-R-6 statuses, filter, chip, finished, read only, must NOT accept writes | T1 (rules), T2 (finished, filter), T3 (SP), T3b (result header), T6 (UI) |
 | LRL-R-7 counters by code | T2 |
 | NFR-1 … 4 | T2, T1, T4/T5, T1 |

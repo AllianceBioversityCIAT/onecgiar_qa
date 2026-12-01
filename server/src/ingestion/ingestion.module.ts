@@ -45,6 +45,10 @@ import { LoadsController } from './loads.controller.js';
 import { LOAD_RUNNER, LoadsService } from './loads.service.js';
 import { DrizzleLoadsStore, LOADS_STORE } from './loads.store.js';
 import {
+  REPORTING_STATE_CHECK,
+  ReportingStateCheck,
+} from './reporting-state.check.js';
+import {
   DrizzleLoadsTransactions,
   LOADS_TRANSACTIONS,
   LoadsUnitOfWork,
@@ -90,6 +94,9 @@ import { SNAPSHOT_STORE } from './snapshot-store.port.js';
     LoadsUnitOfWork,
     LoadsService,
     LoadRunner,
+    // @akili-spec escalation/round-2-live-result-list
+    ReportingStateCheck,
+    { provide: REPORTING_STATE_CHECK, useExisting: ReportingStateCheck },
     { provide: LOAD_RUNNER, useExisting: LoadRunner },
     // Reporting's program ids are not QA's: the decorator maps them by code.
     ReportingResultsFeedClient,
