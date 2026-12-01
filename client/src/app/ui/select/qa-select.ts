@@ -17,7 +17,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { BrnPopoverImports, provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { QaPopoverImports } from '../popover/qa-popover';
 import { BrnSelect, BrnSelectImports } from '@spartan-ng/brain/select';
 import { injectQaTokens } from '../tokens/qa-tokens';
 
@@ -81,7 +82,7 @@ export class QaSelectFooter {}
  */
 @Component({
   selector: 'qa-select',
-  imports: [BrnSelectImports, BrnPopoverImports, NgTemplateOutlet],
+  imports: [BrnSelectImports, QaPopoverImports, NgTemplateOutlet],
   providers: [
     provideBrnPopoverConfig({ align: 'start', sideOffset: 8 }),
     provideBrnPopoverDefaultOptions({ role: null }),
@@ -90,7 +91,7 @@ export class QaSelectFooter {}
   template: `
     <div
       brnSelect
-      brnPopover
+      qaPopover
       [sideOffset]="sideOffset()"
       [value]="value()"
       (valueChange)="onChange($event)"

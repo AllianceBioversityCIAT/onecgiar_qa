@@ -1,6 +1,7 @@
 import { Component, booleanAttribute, computed, inject, input, output, signal } from '@angular/core';
 import { HlmInput } from '@spartan/input';
-import { BrnPopoverImports, provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { QaPopoverImports } from '../../../ui/popover/qa-popover';
 import { QaButtonImports } from '../../../ui';
 import { AssessorsStore } from './assessors-store';
 import { TeamMember, fmt } from './assessors.models';
@@ -11,14 +12,14 @@ import { TeamMember, fmt } from './assessors.models';
  */
 @Component({
   selector: 'qa-assessor-types-cell',
-  imports: [BrnPopoverImports, HlmInput, QaButtonImports],
+  imports: [QaPopoverImports, HlmInput, QaButtonImports],
   providers: [
     provideBrnPopoverConfig({ align: 'start', sideOffset: 4 }),
     provideBrnPopoverDefaultOptions({ role: null }),
   ],
   host: { class: 'block' },
   template: `
-    <div brnPopover (closed)="reset()" class="flex">
+    <div qaPopover (closed)="reset()" class="flex">
       <button
         brnPopoverTrigger
         type="button"
