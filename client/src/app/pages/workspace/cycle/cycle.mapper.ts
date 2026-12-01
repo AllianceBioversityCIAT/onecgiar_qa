@@ -213,13 +213,18 @@ export interface StepDateIssue {
   readonly end?: string;
 }
 
-/** Problem of one boundary as typed (day, then time, then the clock-change hour), naming the field, or undefined. */
-function boundaryIssue(day: string, time: string, which: 'opening' | 'closing'): string | undefined {
+/**
+ * Problem of one boundary as typed (day, then time, then the clock-change hour), or undefined. Each message names
+ * the step and the field, says why, and what to do.
+ */
+function boundaryIssue(day: string, time: string, which: 'opening' | 'closing', step: number): string | undefined {
   const d = toApiDay(day);
   const t = parseTime(time);
-  if (day.trim() && !d) return `Not a real ${which} date. Use the format 06 Jul 2026.`;
-  if (time.trim() && !t) return `Not a real ${which} time. Use the 24-hour clock, for example 14:00.`;
-  return d && t && isDstHour(d, t) ? `This ${which} time does not exist or happens twice in Rome on this day (clock change). Choose another time.` : undefined;
+  if (day.trim() && !d) return `Step ${step} ${which} date isn't a real date. Type it like 06 Jul 2026.`;
+  if (time.trim() && !t) return `Step ${step} ${which} time isn't a real time. Use the 24-hour clock, 00:00 to 23:59 (for example 14:00).`;
+  return d && t && isDstHour(d, t)
+    ? `Step ${step} ${which} time falls in the hour Rome changes its clocks on ${formatDay(d)} (02:00 to 02:59), so it doesn't exist or happens twice. Choose a time outside that hour.`
+    : undefined;
 }
 
 /** Which input a boundary problem points at, so only that one is outlined: the day, the time, or both (an order rule). */
@@ -242,14 +247,18 @@ export function stepDateIssues(
 ): StepDateIssue[] {
   return rows.map((r, i) => {
     const issue: { start?: string; end?: string } = {};
-    issue.start = boundaryIssue(r.start, r.startTime, 'opening');
-    issue.end = boundaryIssue(r.end, r.endTime, 'closing');
+    const step = i + 1;
+    issue.start = boundaryIssue(r.start, r.startTime, 'opening', step);
+    issue.end = boundaryIssue(r.end, r.endTime, 'closing', step);
     const start = toApiMoment(r.start, r.startTime);
     const end = toApiMoment(r.end, r.endTime);
-    if (start && end && end <= start) issue.end ??= 'Must close after it opens.';
+    if (start && end && end <= start) issue.end ??= `Step ${step} must close after it opens (${formatMoment(start)}). Choose a later closing date or time.`;
     const prev = i > 0 ? toApiMoment(rows[i - 1].end, rows[i - 1].endTime) : '';
-    if (start && prev && start <= prev) issue.start ??= `Must open after step ${i} closes (${formatMoment(prev)}).`;
-    if (i === 0 && start && opts.now && start < opts.now) issue.start ??= `Can't open before now (${formatMoment(opts.now)} Rome time).`;
+    if (start && prev && start <= prev) issue.start ??= `Step ${step} must open after step ${i} closes (${formatMoment(prev)}). Choose a later opening date or time.`;
+    const now = opts.now ? splitMoment(opts.now) : null;
+    if (i === 0 && start && opts.now && now && start < opts.now) {
+      issue.start ??= `Step 1 can't open in the past. It is ${now.time} in Rome now (${formatDay(now.day)}): choose that time or later.`;
+    }
     if (!issue.start) delete issue.start;
     if (!issue.end) delete issue.end;
     return issue;
