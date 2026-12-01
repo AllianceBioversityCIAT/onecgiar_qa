@@ -81,6 +81,10 @@ describe('cycle.mapper', () => {
     expect(toViewTimeline(api({ status: 'finished' }), cat).status).toBe('Closed');
   });
 
+  it('the API gives no result count: the view keeps it unknown, never a made-up 0 (UX-09)', () => {
+    expect(toViewTimeline(api({ status: 'live' }), cat).results).toBeNull();
+  });
+
   it('day text goes back to YYYY-MM-DD without the time zone; nonsense gives ""', () => {
     expect(toApiDay('06 Jul 2027')).toBe('2027-07-06');
     expect(toApiDay('31 Feb 2027')).toBe('');

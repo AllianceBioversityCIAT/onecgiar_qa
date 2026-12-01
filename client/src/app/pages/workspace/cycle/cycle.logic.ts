@@ -68,7 +68,7 @@ export function daysFromToday(text: string, today: string = todayInRome()): numb
 export function stepState(p: CycleStep, t: Timeline): StepState {
   let st: StepState;
   if (p.state === 'closed') st = { kind: 'done', text: '' };
-  else if (p.state === 'in_progress') st = { kind: 'active', pct: 0, done: 0, of: t.results };
+  else if (p.state === 'in_progress') st = { kind: 'active', pct: 0, done: 0, of: t.results ?? 0 };
   else if (p.state === 'upcoming') st = { kind: 'future', days: Math.max(0, daysFromToday(p.start)) };
   else if (p.done) st = { kind: 'done', text: p.done };
   else if (p.active) st = { kind: 'active', ...p.active };
@@ -77,7 +77,7 @@ export function stepState(p: CycleStep, t: Timeline): StepState {
     const e0 = parseDate(p.end) ?? s0;
     if (!s0 || !e0) st = { kind: 'future', days: 0 };
     else if (e0 < TODAY) st = { kind: 'done', text: 'No results assessed' };
-    else if (s0 <= TODAY) st = { kind: 'active', pct: 0, done: 0, of: t.results };
+    else if (s0 <= TODAY) st = { kind: 'active', pct: 0, done: 0, of: t.results ?? 0 };
     else st = { kind: 'future', days: Math.round((s0.getTime() - TODAY.getTime()) / DAY) };
   }
   if (t.status === 'Closed' && st.kind !== 'done') {
@@ -264,7 +264,8 @@ export interface TimelineVM {
   range: string;
   /** `range` split at the dash (each part kept on one line). */
   rangeParts: [string, string];
-  results: string;
+  /** Formatted result count; null when unknown (no "· N results" on the card). */
+  results: string | null;
   stepCount: number;
   canEdit: boolean;
   progText: string;
@@ -387,7 +388,7 @@ export function timelineVM(t: Timeline, loadable = false): TimelineVM {
     closed,
     range: rangeLine.join(' '),
     rangeParts: rangeLine,
-    results: formatNumber(t.results),
+    results: t.results === null ? null : formatNumber(t.results),
     stepCount: n,
     canEdit: !closed,
     progText: t.programs.length ? t.programs.join(', ') : 'All programs',

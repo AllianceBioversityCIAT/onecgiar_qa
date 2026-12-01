@@ -58,6 +58,18 @@ describe('TimelineCard — collapsible complementary batch', () => {
     expect(toggle()?.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('says how many results the timeline holds when the count is known', () => {
+    fixture.detectChanges();
+    expect(el().textContent?.replace(/\s+/g, ' ')).toContain('· 12 results ·');
+  });
+
+  it('without a real count it says nothing about results, not "0 results" (UX-09)', () => {
+    fixture.componentRef.setInput('timeline', timelineVM({ ...LIVE, results: null } as unknown as Timeline));
+    fixture.detectChanges();
+    expect(el().textContent).not.toMatch(/\d\s*results/);
+    expect(el().textContent?.replace(/\s+/g, ' ')).toContain('All programs · All result types');
+  });
+
   it('the title opens and closes it, and tells the view (expandedChange)', () => {
     fixture.componentRef.setInput('collapsible', true);
     fixture.componentRef.setInput('expanded', false);
