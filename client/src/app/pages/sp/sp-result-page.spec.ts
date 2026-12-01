@@ -76,6 +76,18 @@ describe('SpResultPage', () => {
     expect(page.textContent).not.toMatch(/by assessor|assessed by|nickname/i);
   });
 
+  it('marks a core field with the Core tag (star hidden from readers) and leaves a non-core field without it', async () => {
+    const page = await open(spResult());
+    const card = (label: string) =>
+      [...page.querySelectorAll('article')].find((a) => a.querySelector('h3')?.textContent?.trim() === label)!;
+
+    const tag = card('Title').querySelector('.qa-tag--core');
+    expect(tag?.textContent?.trim()).toBe('Core');
+    expect(tag?.querySelector('svg.qa-star')?.getAttribute('aria-hidden')).toBe('true');
+    expect(card('Description').querySelector('.qa-tag--core')).toBeNull();
+    expect(card('Description').textContent).not.toContain('Core');
+  });
+
   it('Accept sends no body; the comment and the counts update in place and focus lands on the response', async () => {
     await open(spResult());
     radio('accept').click();
