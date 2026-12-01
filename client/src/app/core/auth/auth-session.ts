@@ -1,9 +1,10 @@
-import { DestroyRef, PLATFORM_ID, Service, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injector, PLATFORM_ID, Service, computed, inject, signal } from '@angular/core';
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { Router } from '@angular/router';
 import { firstValueFrom, timeout } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiError, CLIENT_ERROR, toApiError } from '../http/api-envelope';
+import { PageLoadRecovery } from '../navigation/page-load-recovery';
 import { AuthApi } from './auth-api';
 import {
   Credentials,
@@ -56,6 +57,7 @@ export class AuthSession {
   private readonly tokens = inject(TokenStore);
   private readonly deepLink = inject(DeepLink);
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
   private readonly config = inject(APP_CONFIG);
   private readonly document = inject(DOCUMENT);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
@@ -265,14 +267,14 @@ export class AuthSession {
   async expire(): Promise<void> {
     this.deepLink.save(this.router.url);
     this.clearLocal();
-    await this.router.navigateByUrl(LOGIN_PATH);
+    await this.goToLogin();
   }
 
   /** Server logout (revokes and clears cookies); the local session ends even if the call fails. */
   async signOut(): Promise<void> {
     if (this.designActive) {
       this.clearLocal();
-      await this.router.navigateByUrl(LOGIN_PATH);
+      await this.goToLogin();
       return;
     }
     try {
@@ -284,7 +286,23 @@ export class AuthSession {
       this.setPendingLogout(toApiError(error).status !== 401);
     } finally {
       this.clearLocal();
+      await this.goToLogin();
+    }
+  }
+
+  // @akili-spec bugfix/sign-out-stuck-shell
+  /**
+   * Leaves for the login screen once the local session is gone. If the login page code cannot be
+   * loaded (an old tab after a deploy) the navigation fails: a full page load of the login URL
+   * replaces the page instead, so the user never stays on a workspace URL with no user. A navigation
+   * that resolves `false` (cancelled or superseded) is left alone. `PageLoadRecovery` is looked up here,
+   * at call time only (through the injector): it imports this file.
+   */
+  private async goToLogin(): Promise<void> {
+    try {
       await this.router.navigateByUrl(LOGIN_PATH);
+    } catch {
+      this.injector.get(PageLoadRecovery).forceLoad(LOGIN_PATH);
     }
   }
 
