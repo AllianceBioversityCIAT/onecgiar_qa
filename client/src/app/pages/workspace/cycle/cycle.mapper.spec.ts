@@ -243,9 +243,12 @@ describe('stepDateIssues (live checks while typing, to the minute)', () => {
       ]),
     ).toEqual([
       {},
-      { start: 'Must open after step 1 closes (30 Oct 2026, 23:59).', end: 'Must close after it opens.' },
-      { start: 'Not a real opening date. Use the format 06 Jul 2026.' },
-      { start: 'Not a real opening time. Use the 24-hour clock, for example 14:00.' },
+      {
+        start: 'Step 2 must open after step 1 closes (30 Oct 2026, 23:59). Choose a later opening date or time.',
+        end: 'Step 2 must close after it opens (30 Oct 2026, 00:00). Choose a later closing date or time.',
+      },
+      { start: "Step 3 opening date isn't a real date. Type it like 06 Jul 2026." },
+      { start: "Step 4 opening time isn't a real time. Use the 24-hour clock, 00:00 to 23:59 (for example 14:00)." },
     ]);
   });
 
@@ -253,7 +256,7 @@ describe('stepDateIssues (live checks while typing, to the minute)', () => {
     expect(stepDateIssues([row('12 Nov 2026', '12 Nov 2026', '09:00', '12:00'), row('12 Nov 2026', '13 Nov 2026', '13:00')])).toEqual([{}, {}]);
     expect(stepDateIssues([row('12 Nov 2026', '12 Nov 2026', '09:00', '12:00'), row('12 Nov 2026', '13 Nov 2026', '12:00')])).toEqual([
       {},
-      { start: 'Must open after step 1 closes (12 Nov 2026, 12:00).' },
+      { start: 'Step 2 must open after step 1 closes (12 Nov 2026, 12:00). Choose a later opening date or time.' },
     ]);
   });
 
@@ -265,18 +268,23 @@ describe('stepDateIssues (live checks while typing, to the minute)', () => {
   });
 
   it('closing at the same minute as opening is refused', () => {
-    expect(stepDateIssues([row('12 Nov 2026', '12 Nov 2026', '14:00', '14:00')])).toEqual([{ end: 'Must close after it opens.' }]);
+    expect(stepDateIssues([row('12 Nov 2026', '12 Nov 2026', '14:00', '14:00')])).toEqual([
+      { end: 'Step 1 must close after it opens (12 Nov 2026, 14:00). Choose a later closing date or time.' },
+    ]);
   });
 
   it('02:00-02:59 on a Rome clock-change day is refused before sending', () => {
     expect(stepDateIssues([row('28 Mar 2027', '29 Mar 2027', '02:30')])).toEqual([
-      { start: 'This opening time does not exist or happens twice in Rome on this day (clock change). Choose another time.' },
+      {
+        start:
+          "Step 1 opening time falls in the hour Rome changes its clocks on 28 Mar 2027 (02:00 to 02:59), so it doesn't exist or happens twice. Choose a time outside that hour.",
+      },
     ]);
   });
 
   it('step 1 of a new timeline cannot open before the current Rome minute; later today is fine', () => {
     expect(stepDateIssues([row('29 Oct 2026', '30 Oct 2026', '14:00')], { now: '2026-10-29T14:05' })).toEqual([
-      { start: "Can't open before now (29 Oct 2026, 14:05 Rome time)." },
+      { start: "Step 1 can't open in the past. It is 14:05 in Rome now (29 Oct 2026): choose that time or later." },
     ]);
     expect(stepDateIssues([row('29 Oct 2026', '30 Oct 2026', '15:00')], { now: '2026-10-29T14:05' })).toEqual([{}]);
     expect(stepDateIssues([row('', '')], { now: '2026-10-29T14:05' })).toEqual([{}]);
