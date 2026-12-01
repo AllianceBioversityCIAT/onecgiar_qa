@@ -31,6 +31,7 @@ import type {
   NewMembershipValues,
   ReportingCheckable,
   ReportingStateWrite,
+  SweepTimeline,
   SyncStep,
 } from '../../src/ingestion/loads.store.js';
 import type {
@@ -544,6 +545,28 @@ export class InMemoryLoadsStore implements LoadsStore {
       }
     }
     return cleared;
+  }
+
+  /** Design 7.6: timelines of the active cycle with a completed round-2 load, or whose last step closed before `now`. */
+  async findReportingSweepTimelines(now: string): Promise<SweepTimeline[]> {
+    const out: SweepTimeline[] = [];
+    for (const t of this.t.timelines) {
+      const cycle = this.t.cycles.find((c) => c.id === t.cycleId);
+      if (cycle?.status !== 'active') continue;
+      const round2 = this.t.loads.some(
+        (l) =>
+          l.timelineId === t.id && l.round === 2 && l.status === 'completed',
+      );
+      const closes = this.t.steps
+        .filter((s) => s.timelineId === t.id)
+        .map((s) => s.closesAt as string)
+        .sort();
+      const closed = closes.length > 0 && closes[closes.length - 1] < now;
+      if (round2 || closed) {
+        out.push({ timelineId: t.id, phaseYear: cycle.year });
+      }
+    }
+    return Promise.resolve(out.sort((a, b) => a.timelineId - b.timelineId));
   }
 
   /** Design 7.5: round-1 rows of the timeline ended `returned` with no round-2 row of the code here, in id order. */

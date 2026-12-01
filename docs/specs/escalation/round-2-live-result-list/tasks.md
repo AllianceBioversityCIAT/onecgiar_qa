@@ -110,7 +110,7 @@ Order: T1 → T2 → T3 (all in `server/src/assessment/`, serial) · T3b after T
 
 ## T5 — Sweeper and config
 
-- Status: pending · Size: S (~90 LOC) · Depends on: T4
+- Status: [x] done · Size: S (~90 LOC; actual ~548 incl. specs) · Depends on: T4
 - Requirements: LRL-R-5 (timeline closed scenario; "must NOT check an open timeline with no round-2 load"), LRL-NFR-3; D-4, D-6
 - Design: § 7.6, DD-4
 - Scope: `ingestion/reporting-state-sweeper.ts` (self-rescheduling `setTimeout`, ±20 % jitter, `unref`, shutdown waits for a sweep in flight, as `release-sweeper.ts`); `config/reporting-state.config.ts` + env validation `REPORTING_STATE_SWEEP_INTERVAL_MS` (default 3600000, `0` off, 1000 … 86400000); `vitest.config.e2e.ts` sets `0`; `config/AGENTS.md` rows. Timeline selection: active cycle, completed round-2 load or last step `closesAt` passed. Backend route: `nestjs-expert`.

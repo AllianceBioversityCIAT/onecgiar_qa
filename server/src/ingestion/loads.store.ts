@@ -12,6 +12,7 @@ import {
   isNotNull,
   isNull,
   notExists,
+  or,
   sql,
   type SQL,
 } from 'drizzle-orm';
@@ -47,6 +48,7 @@ import {
   type Timeline,
 } from '../database/drizzle/schema/timelines.js';
 import { users } from '../database/drizzle/schema/users.js';
+import type { RomeMinute } from '../admin-config/rome-date.js';
 import type {
   CycleMembership,
   LoadSummary,
@@ -370,6 +372,19 @@ export interface LoadsStore {
    * cleared. `reporting_checked_at` is not touched.
    */
   clearReportingStatesOfResubmitted(timelineId: number): Promise<number>;
+  /**
+   * LRL-R-5, design 7.6 (D-6): the timelines of the ACTIVE cycle the sweeper
+   * checks: those with a completed round-2 load, or whose last step has closed
+   * (`closes_at` before `now`, Rome wall clock). An open timeline with no
+   * round-2 load is never in the answer.
+   */
+  findReportingSweepTimelines(now: RomeMinute): Promise<SweepTimeline[]>;
+}
+
+/** A timeline the sweeper checks, with the phase year its feed call needs. */
+export interface SweepTimeline {
+  timelineId: number;
+  phaseYear: number;
 }
 
 /** A membership the Reporting-state check asks about (`resultId` is what Reporting knows). */
@@ -941,6 +956,39 @@ export class DrizzleLoadsStore implements LoadsStore {
 
   findReportingCheckable(timelineId: number): Promise<ReportingCheckable[]> {
     return this.buildReportingCheckable(timelineId).execute();
+  }
+
+  buildReportingSweepTimelines(now: RomeMinute) {
+    const lastClose = sql`(select max(${timelineSteps.closesAt}) from ${timelineSteps} where ${timelineSteps.timelineId} = ${timelines.id})`;
+    return this.db
+      .select({ timelineId: timelines.id, phaseYear: cycles.year })
+      .from(timelines)
+      .innerJoin(cycles, eq(cycles.id, timelines.cycleId))
+      .where(
+        and(
+          eq(cycles.status, 'active'),
+          or(
+            exists(
+              this.db
+                .select({ one: sql`1` })
+                .from(timelineLoads)
+                .where(
+                  and(
+                    eq(timelineLoads.timelineId, timelines.id),
+                    eq(timelineLoads.round, 2),
+                    eq(timelineLoads.status, 'completed'),
+                  ),
+                ),
+            ),
+            sql`${lastClose} < ${now.replace('T', ' ') + ':00'}`,
+          ),
+        ),
+      )
+      .orderBy(timelines.id);
+  }
+
+  findReportingSweepTimelines(now: RomeMinute): Promise<SweepTimeline[]> {
+    return this.buildReportingSweepTimelines(now).execute();
   }
 
   buildWriteReportingStates(writes: ReportingStateWrite[], checkedAt: Date) {

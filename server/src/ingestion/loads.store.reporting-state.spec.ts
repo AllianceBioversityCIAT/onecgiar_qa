@@ -72,3 +72,27 @@ describe('the Reporting-state check statements (design 7.5)', () => {
     expect(params).toEqual([null, 11, 1, 2]);
   });
 });
+
+describe('the sweeper timeline selection (design 7.6, D-6)', () => {
+  it('picks timelines of the ACTIVE cycle with a completed round-2 load OR a last step closed before now, and nothing else', () => {
+    const { sql: text, params } = store
+      .buildReportingSweepTimelines('2026-11-30T11:05' as never)
+      .toSQL();
+    expect(text).toMatch(
+      /^select `timelines`.`id`, `cycles`.`year` from `timelines` inner join `cycles` on `cycles`.`id` = `timelines`.`cycle_id` where /,
+    );
+    expect(text).toContain('`cycles`.`status` = ?');
+    // Round 2, completed: a round-2 load of the timeline.
+    expect(text).toContain(
+      'exists (select 1 from `timeline_loads` where (`timeline_loads`.`timeline_id` = `timelines`.`id` and `timeline_loads`.`round` = ? and `timeline_loads`.`status` = ?))',
+    );
+    // Closed: the LAST step's closes_at is before now (Rome wall clock, database form).
+    expect(text).toContain(
+      '(select max(`timeline_steps`.`closes_at`) from `timeline_steps` where `timeline_steps`.`timeline_id` = `timelines`.`id`) < ?',
+    );
+    // Either condition, never the cycle alone: an open timeline with no round-2 load is out.
+    expect(text).toMatch(/and \(exists \(.*\) or \(select max/);
+    expect(text).toMatch(/order by `timelines`.`id`$/);
+    expect(params).toEqual(['active', 2, 'completed', '2026-11-30 11:05:00']);
+  });
+});

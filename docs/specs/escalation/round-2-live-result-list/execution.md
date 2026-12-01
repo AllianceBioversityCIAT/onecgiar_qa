@@ -206,3 +206,24 @@
 - spawns: implementer 29 calls, 90207 tokens, ended complete; reviewer 12 calls, 35254 tokens, ended complete
 
 **Running totals vs budget (§ 12, re-baselined twice):** tasks 5/7 · LOC ~2190 (T1 ~288 + T2 ~348 + T3 ~522 + T3b ~31 + T4 ~1010) of ~2600 (tripwire ~2900) · review rounds 10/21 (tripwire 24). Within budget.
+
+### T5: Sweeper and config — PASS
+
+| | |
+|---|---|
+| Date | 2026-11-30 |
+| Requirements | LRL-R-5 (timeline closed; never an open timeline with no round-2 load), LRL-NFR-3, D-4, D-6; design § 7.6, DD-4 |
+| Skills / effort | `nestjs-expert` + `tdd` · medium |
+
+**Attempt 1 — Reviewer PASS**
+- Files changed: new `server/src/ingestion/reporting-state-sweeper.ts` (125, the `release-sweeper.ts` pattern: self-rescheduling `setTimeout`, ±20 % jitter, `unref`, shutdown clears and awaits the sweep in flight, `0` = off; logs error class only), `reporting-state-sweeper.spec.ts` (12 tests, fake timers only), `server/src/config/reporting-state.config.ts` (default 3600000); `loads.store.ts` (+48: `findReportingSweepTimelines` — active cycle AND (completed round-2 load OR `max(closes_at)` < Rome-now minute)), `ingestion.module.ts`, `env.validation.ts` (+ spec: `0` or 1000…86400000, integers), `vitest.config.e2e.ts` (`'0'`), `src/config/AGENTS.md`, `.env.example`, `docs/infrastructure.md`, `test/support/in-memory-loads.ts` (fake implements the new port method), `loads.store.reporting-state.spec.ts` (SQL pins + fake selection). 547 lines added, 1 deleted, specs included.
+- Red: none written first (implementation before tests); red evidence from the falsifiers. Task said "predicted — greenfield artifact".
+- Falsifier 1 (`setInterval`): `3 failed | 9 passed` — "never overlaps" `called 1 times, but got 6 times`, jitter and shutdown cases. Falsifier 2 (selection filter dropped in SQL and fake): `2 failed | 10 passed` — SQL pin `/and \(exists \(.*\) or \(select max/` and open-timeline case. Restored: `12 passed`.
+- Implementer verification: lint/build clean; unit `6 failed | 4506 passed | 6 skipped` (known 6); e2e 48 files / 1405 passed.
+- Evidence re-run (Leader): **VERIFIED** — lint/build clean; unit `6 failed | 4506 passed | 6 skipped` (only `no-qa-tokens` ×5, `ai-contract` ×1); e2e 48 / 1405 passed.
+- Reviewer: **PASS** — named checks: (1) § 7.5 D-3: the sweeper calls only T4's `check()`, which clears resubmitted states first and keeps the per-lot round-2 `NOT EXISTS`; no direct write; (2) `phaseYear = cycles.year` equals `timeline_loads.phase_year` by construction (`loads.service.ts:322,392,466`); "closed" = `max(closes_at) < now` matches `timeline-view.ts:59,83`; no-steps timeline never closed (harmless, schema requires a step); (3) concurrency: § 7.6 asks only "never overlaps itself"; beside a load the check is idempotent and guarded; (4) out-of-scope edits are listed consumers or forced by the port; (5) logs never carry the error message.
+- ADVISORY (not gating): shutdown waits for a whole timeline check (`stopped` checked between timelines) — up to lots × feed timeout, may exceed the host grace period; document the bound or pass a stop signal · no cross-instance lease: N instances sweep each timeline N times an hour (idempotent; Reporting load scales) · the real MySQL `closes_at` comparison is pinned by SQL string only — add to the qatest HITL · the overlap test alone does not prove the falsifier if the mutation goes through `sweepOnce` (the jitter test still goes red).
+- runtime events: none
+- spawns: implementer 38 calls, 141058 tokens, ended complete; reviewer 19 calls, 64404 tokens, ended complete
+
+**Running totals vs budget (§ 12, re-baselined twice):** tasks 6/7 · LOC ~2740 (T1 ~288 + T2 ~348 + T3 ~522 + T3b ~31 + T4 ~1010 + T5 ~548) — over the ~2600 estimate, **under the ~2900 tripwire** · review rounds 11/21 (tripwire 24). T6 (client, est. ~200 LOC) would cross the tripwire at its estimate: flagged to Santi at this gate.
