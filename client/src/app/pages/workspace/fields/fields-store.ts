@@ -192,12 +192,21 @@ export class FieldsStore {
 
   /** Undo one change from the review: the field goes back to what is published, then the preview reloads. */
   async undo(typeKey: string, fieldKey: string): Promise<void> {
-    const field = this.view()
-      ?.resultTypes.find((t) => t.key === typeKey)
-      ?.sections.flatMap((s) => s.fields)
-      .find((f) => f.key === fieldKey);
-    if (!field) return;
-    this.edit(typeKey, fieldKey, fromOptions(field.published));
+    await this.undoMany([{ typeKey, fieldKey }]);
+  }
+
+  /** Undo a common field's change in each result type it applies to, in one draft save, then reload the preview. */
+  async undoMany(items: readonly { readonly typeKey: string; readonly fieldKey: string }[]): Promise<void> {
+    const types = this.view()?.resultTypes ?? [];
+    const edits = items.flatMap(({ typeKey, fieldKey }): FieldEdit[] => {
+      const field = types
+        .find((t) => t.key === typeKey)
+        ?.sections.flatMap((s) => s.fields)
+        .find((f) => f.key === fieldKey);
+      return field ? [{ typeKey, fieldKey, config: fromOptions(field.published) }] : [];
+    });
+    if (edits.length === 0) return;
+    this.editMany(edits);
     await this.settle();
     await this.refreshReview('');
   }
