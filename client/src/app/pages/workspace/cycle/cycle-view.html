@@ -41,6 +41,14 @@
     <section class="flex flex-col items-start gap-1 rounded-xl border border-(--border) bg-(--surface) px-5 py-6 shadow-(--shadow-card)">
       <h2 class="m-0 text-(length:--fs-16) font-bold text-(--text)">No active cycle</h2>
       <p class="m-0 text-(length:--fs-14) text-pretty text-(--text-3)">Timelines belong to the active cycle. Once a cycle is activated, its main batch and complementary batches show here.</p>
+      @if (store.draft(); as d) {
+        <button hlmBtn qaBtn tone="primary" type="button" (click)="store.startCycle()" [loading]="store.starting()" class="mt-3">{{ store.starting() ? 'Activating…' : 'Activate the ' + d.name }}</button>
+      } @else {
+        <button hlmBtn qaBtn tone="primary" type="button" (click)="store.startCycle()" [loading]="store.starting()" class="mt-3">{{ store.starting() ? 'Starting…' : 'Start the ' + store.newCycleYear() + ' cycle' }}</button>
+      }
+      @if (store.startError(); as err) {
+        <p role="alert" class="m-0 mt-2 text-(length:--fs-13) text-(--danger)">{{ err }}</p>
+      }
     </section>
   }
   @default {
