@@ -25,7 +25,9 @@ export type QaButtonSize = 'md' | 'sm';
 export type QaButtonFlush = 'start' | 'end';
 
 const BASE =
-  'h-auto rounded-lg gap-1.5 whitespace-nowrap no-underline shadow-none max-sm:min-h-10 ' +
+  // Label wraps and the button may shrink to its longest word: with large text a long label ("Create complementary
+  // batch") breaks onto two lines inside the screen instead of running off it. Normal text: one line, as before.
+  'h-auto max-w-full shrink rounded-lg gap-1.5 whitespace-normal text-center no-underline shadow-none max-sm:min-h-10 ' +
   'focus-visible:shadow-(--focus-ring) focus-visible:ring-0 focus-visible:outline-none';
 
 const TONES: Record<QaButtonTone, string> = {
