@@ -142,7 +142,8 @@
           class="flex h-9 items-center gap-2 rounded-lg pr-2 pl-1 text-(length:--fs-14) font-medium whitespace-nowrap text-(--text) hover:bg-(--surface-4)"
           (click)="userMenuOpen.set(!userMenuOpen())"
         >
-          <span class="flex size-7 flex-none items-center justify-center rounded-full bg-(--tint-2) text-(length:--fs-12) font-semibold text-(--nav-text)" aria-hidden="true">{{ initials() }}</span>
+          <!-- Avatar in px: navigation chrome keeps its size with large text, so the top bar fits a 320 px phone. -->
+          <span class="flex size-[28px] flex-none items-center justify-center rounded-full bg-(--tint-2) text-[12px] font-semibold text-(--nav-text)" aria-hidden="true">{{ initials() }}</span>
           <span class="hidden md:inline" data-testid="user-email">{{ email() }}</span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
         </button>
