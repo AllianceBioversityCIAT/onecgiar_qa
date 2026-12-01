@@ -38,7 +38,7 @@ export type QaMultiSelectAppearance = 'filter' | 'field';
     provideBrnPopoverConfig({ align: 'start', sideOffset: 8 }),
     provideBrnPopoverDefaultOptions({ role: null }),
   ],
-  host: { '[class]': "appearance() === 'field' ? 'flex max-w-full' : 'inline-flex flex-none'", '[attr.id]': 'null' },
+  host: { '[class]': "appearance() === 'field' ? 'flex max-w-full' : 'inline-flex max-w-full flex-none'", '[attr.id]': 'null' },
   template: `
     <div qaPopover [sideOffset]="sideOffset()" (closed)="query.set('')" class="flex max-w-full" [class.w-full]="appearance() === 'field'">
       @if (appearance() === 'field') {
@@ -62,10 +62,10 @@ export type QaMultiSelectAppearance = 'filter' | 'field';
           [attr.id]="triggerId()"
           [attr.aria-label]="triggerLabel()"
           [disabled]="disabled()"
-          class="flex h-9 max-sm:h-10 cursor-pointer items-center gap-[7px] rounded-lg border bg-(--field-bg) px-3 text-(length:--fs-14) font-medium whitespace-nowrap text-(--text-2) outline-none hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50"
+          class="flex min-h-9 max-w-full max-sm:min-h-10 cursor-pointer items-center gap-[7px] rounded-lg border bg-(--field-bg) px-3 text-left text-(length:--fs-14) font-medium text-(--text-2) outline-none hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50"
           [class]="count() ? 'border-(--border-accent)' : 'border-(--border)'"
         >
-          <span>{{ label() }}</span>
+          <span class="min-w-0">{{ label() }}</span>
           @if (count()) {
             <span aria-hidden="true" class="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-(--tint-2) px-[5px] font-(family-name:--qa-mono) text-(length:--fs-11) font-semibold text-(--accent) tabular-nums">{{ count() }}</span>
           }

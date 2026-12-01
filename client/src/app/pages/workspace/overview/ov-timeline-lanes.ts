@@ -58,8 +58,8 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
   host: { class: 'block @container' },
   template: `
     <section aria-labelledby="overview-lanes-title" class="flex flex-col overflow-hidden rounded-xl border border-(--border) bg-(--surface) shadow-(--shadow-card)">
-      <div class="flex items-start justify-between gap-4 px-5 pt-5 pb-4">
-        <h3 id="overview-lanes-title" class="m-0 text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">
+      <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-5 pt-5 pb-4">
+        <h3 id="overview-lanes-title" class="m-0 min-w-0 flex-[1_1_8rem] text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">
           Progress by timeline
         </h3>
         <!-- Cycle is an admin screen: the other roles see the timelines without the link. -->
@@ -79,15 +79,15 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
               class="grid w-full cursor-pointer grid-cols-1 items-center gap-3 border-0 bg-transparent px-5 py-3.5 text-left hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @3xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_12.5rem] @3xl:gap-7"
             >
               <span class="flex min-w-0 flex-col gap-1">
-                <span class="flex items-center gap-2 text-(length:--fs-14) font-semibold text-(--text)">
-                  <span class="truncate">{{ l.name }}</span>
+                <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-(length:--fs-14) font-semibold text-(--text)">
+                  <span class="min-w-0 break-words">{{ l.name }}</span>
                   @if (l.scheduled) {
                     <span class="qa-tag qa-dot qa-tag--info flex-none px-2 py-px">Scheduled</span>
                   }
                 </span>
                 <!-- Each part stays whole ("84 results" never splits); a narrow column wraps only between parts. -->
                 <span class="text-(length:--fs-12) leading-[1.4] text-(--text-muted)"
-                  >@for (part of l.meta; track $index; let first = $first) {@if (!first) {<span> · </span>}<span class="whitespace-nowrap">{{ part }}</span>}</span
+                  >@for (part of l.meta; track $index; let first = $first) {@if (!first) {<span> · </span>}<span class="inline-block max-w-full">{{ part }}</span>}</span
                 >
               </span>
 
@@ -119,7 +119,7 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
                 } @else {
                   <span class="text-(length:--fs-13) text-(--text-2)">{{ l.note ?? 'Not started' }}</span>
                 }
-                <span class="text-(length:--fs-12) leading-[1.4] whitespace-nowrap text-(--text-muted)">@if (l.progress; as p) {<span class="tabular-nums">{{ p.pct }}%</span> · }{{ l.whenText }}</span>
+                <span class="text-(length:--fs-12) leading-[1.4] text-(--text-muted)">@if (l.progress; as p) {<span class="tabular-nums">{{ p.pct }}%</span> · }{{ l.whenText }}</span>
               </span>
             </button>
           </li>

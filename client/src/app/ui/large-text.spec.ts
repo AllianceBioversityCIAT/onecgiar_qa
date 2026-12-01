@@ -1,7 +1,13 @@
-import { Component, signal } from '@angular/core';
+import { Component, signal, Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { AssessorsStore } from '../pages/workspace/assessors/assessors-store';
+import { CELL } from '../pages/workspace/assessors/assessors-table';
+import { TeamMember } from '../pages/workspace/assessors/assessors.models';
+import { AssessorRoleCell } from '../pages/workspace/assessors/role-cell';
 import { qaButtonClasses } from './button/qa-button';
+import { QaMultiSelect } from './multi-select/qa-multi-select';
 import { QaSegmented, QaSegmentedLayout, QaSegmentedOption } from './segmented/qa-segmented';
+import { QaSelect } from './select/qa-select';
 
 /**
  * Large text (130% / 200%) on a phone: kit pieces grow and reflow instead of running off the screen.
@@ -50,5 +56,48 @@ describe('Kit under large text', () => {
     const track = fixture.nativeElement.querySelector('[brnRadioGroup]') as HTMLElement;
     expect(fixedHeight(track)).toEqual([]);
     for (const label of fixture.nativeElement.querySelectorAll('label')) expect(fixedHeight(label)).toEqual([]);
+  });
+
+  it('an inline segmented control wraps its options instead of hiding them in a sideways scroll (320 px at 200%)', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.layout.set('inline');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const track = fixture.nativeElement.querySelector('[brnRadioGroup]') as HTMLElement;
+    expect(track.className).toContain('flex-wrap');
+    expect(track.className).not.toContain('overflow-x-auto');
+  });
+
+  /** Renders a kit control with its inputs and returns the button that opens it. */
+  async function trigger(component: Type<unknown>, inputs: Record<string, unknown>): Promise<HTMLElement> {
+    TestBed.configureTestingModule({ providers: [{ provide: AssessorsStore, useValue: {} }] });
+    const fixture = TestBed.createComponent(component);
+    for (const [key, value] of Object.entries(inputs)) fixture.componentRef.setInput(key, value);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture.nativeElement.querySelector('button') as HTMLElement;
+  }
+  const options = [{ value: 'a', label: 'First Complementary batch - 2026' }];
+
+  it.each([
+    ['multi-select filter', QaMultiSelect, { options, label: 'Science program' }],
+    ['select filter', QaSelect, { options, label: 'Science program', appearance: 'filter' }],
+    ['timeline picker (select scope)', QaSelect, { options, label: 'Timeline', appearance: 'scope', value: 'a' }],
+  ] as const)('the %s grows with its text: no fixed height, no single line, never wider than its row', async (_name, component, inputs) => {
+    const button = await trigger(component, inputs);
+    const classes = [...button.classList];
+    expect(classes.filter((c) => /^(max-sm:)?h-(\d|\[)/.test(c))).toEqual([]);
+    expect(classes).not.toContain('whitespace-nowrap');
+    expect(classes).toContain('max-w-full');
+    for (const span of button.querySelectorAll('span')) expect(span.classList).not.toContain('truncate');
+  });
+
+  it('the assessor role cell wraps the role on the phone card and the cell never gets wider than the card', async () => {
+    const member = { id: '1', nick: 'TPB', name: 'Test', role: 'Third-party broker', types: [], assessTypes: [], leadTypes: [], lead: false, noRole: false } as unknown as TeamMember;
+    const button = await trigger(AssessorRoleCell, { member });
+    expect(button.className).toContain('@max-[40rem]:flex-wrap');
+    expect(button.querySelector('span')!.className).toContain('@max-[40rem]:whitespace-normal');
+    expect(CELL.role).toContain('max-w-[calc(100%-30px)]');
+    expect(CELL.role).toContain('@min-[59.375rem]:max-w-none');
   });
 });

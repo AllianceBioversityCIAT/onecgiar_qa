@@ -36,11 +36,11 @@
     @let first = sectionNum() === 1;
     @let last = sectionNum() === sectionTotal();
     <!-- Two groups: when they do not fit on one row the Finish group wraps to its own row (right aligned); under 28rem Finish fills that row -->
-    <div class="flex items-center">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
     <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="first" class="flex-none" (click)="back.emit()">← Back</button>
-    <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="last" class="ml-3 flex-none" (click)="next.emit()">Next →</button>
-    <span class="mx-[14px] h-5 w-px bg-(--border)" aria-hidden="true"></span>
-    <span class="text-(length:--fs-13) font-normal whitespace-nowrap text-(--text-muted)" aria-live="polite">Section {{ sectionNum() }} of {{ sectionTotal() }}</span>
+    <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="last" class="flex-none" (click)="next.emit()">Next →</button>
+    <span class="mx-[2px] h-5 w-px bg-(--border) @max-[17.5rem]:hidden" aria-hidden="true"></span>
+    <span class="text-(length:--fs-13) font-normal whitespace-nowrap @max-[17.5rem]:basis-full text-(--text-muted)" aria-live="polite">Section {{ sectionNum() }} of {{ sectionTotal() }}</span>
     </div>
     @if (openCount() > 0 || canFinish()) {
     <div class="ml-auto flex items-center pl-3 @max-md:basis-full @max-md:pl-0">
