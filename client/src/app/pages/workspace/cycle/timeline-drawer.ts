@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, linkedSignal, model, output, untracked } from '@angular/core';
 import { DefaultStep } from '../../../core/api/cycles.models';
 import { ApiFieldError } from '../../../core/http/api-envelope';
-import { FormField, applyEach, form, validate } from '@angular/forms/signals';
+import { FormField, applyEach, form, required, validate } from '@angular/forms/signals';
 import { errorVisible } from '../../../core/forms/field-error';
 import { requiredText } from '../../../core/forms/text-validators';
 import { HlmInput } from '@spartan/input';
@@ -160,7 +160,7 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
           <!-- Wide drawer: table-like grid with a sticky header. Narrow (< 48rem): each step stacks as a card row with inline labels. -->
           <div class="rounded-lg border border-(--border)">
             <div aria-hidden="true" class="sticky top-0 z-10 hidden min-h-9 grid-cols-[24px_minmax(0,1fr)_200px_200px_44px_22px] items-center gap-3 rounded-t-[8px] border-b border-(--surface-4) bg-(--surface-3) px-[14px] text-(length:--fs-12) font-medium text-(--text-muted) @3xl:grid">
-              <span></span><span>Step name</span><span>Opens</span><span>Closes</span><span class="text-center">Load</span><span></span>
+              <span></span><span>Step name</span><span>Opens@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span><span>Closes@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span><span class="text-center">Load</span><span></span>
             </div>
             @for (rf of tlForm.steps; track $index; let i = $index, last = $last) {
               @let row = rf().value();
@@ -182,7 +182,7 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
                       <input hlmInput type="text" [formField]="rf.name" [attr.aria-label]="'Step ' + (i + 1) + ' name'" [title]="row.name" placeholder="QA platform open for assessors" [attr.data-error]="tried() && !row.name.trim()" class="h-10 min-w-0 rounded-lg border-(--border) bg-(--field-bg) px-[10px] py-0 text-(length:--fs-13) text-ellipsis text-(--text) shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
                     </span>
                     <span class="col-span-2 col-start-2 flex min-w-0 flex-col gap-1 @3xl:col-span-1 @3xl:col-start-auto">
-                      <span aria-hidden="true" class="text-(length:--fs-12) font-medium text-(--text-muted) @3xl:hidden">Opens</span>
+                      <span aria-hidden="true" class="text-(length:--fs-12) font-medium text-(--text-muted) @3xl:hidden">Opens@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span>
                       @if (i < closedCount() || i === activeIndex()) {
                         <!-- A fixed date says why on hover or focus (Juanpa, 2026-11-25). -->
                         <span class="flex min-h-10 items-center gap-1.5 text-(length:--fs-13) text-(--text-3) tabular-nums @3xl:min-h-8">{{ row.start }}, {{ row.startTime }}
@@ -199,7 +199,7 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
                       }
                     </span>
                     <span class="col-span-2 col-start-2 flex min-w-0 flex-col gap-1 @3xl:col-span-1 @3xl:col-start-auto">
-                      <span aria-hidden="true" class="text-(length:--fs-12) font-medium text-(--text-muted) @3xl:hidden">Closes</span>
+                      <span aria-hidden="true" class="text-(length:--fs-12) font-medium text-(--text-muted) @3xl:hidden">Closes@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span>
                       @if (i < closedCount()) {
                         <span class="flex min-h-10 items-center gap-1.5 text-(length:--fs-13) text-(--text-3) tabular-nums @3xl:min-h-8">{{ row.end ? row.end + ', ' + row.endTime : '—' }}
                           <button type="button" [qaTooltip]="'This step has closed: its dates stay as the record of the cycle.'" [attr.aria-label]="'Why step ' + (i + 1) + ' closing date is fixed'" class="flex size-4 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-(--text-muted) outline-none hover:text-(--primary) focus-visible:shadow-(--focus-ring)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg></button>
@@ -228,8 +228,14 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
                       }
                     </span>
                   </div>
-                  @if (rowServerError(i); as m) {
-                    <span role="alert" class="block px-[14px] pb-2 text-(length:--fs-13) text-(--danger)">{{ m }}</span>
+                  @if (rowErrors(i); as errors) {
+                    @if (errors.length) {
+                      <div role="alert" class="flex flex-col gap-0.5 px-[14px] pb-2 text-(length:--fs-13) text-(--danger)">
+                        @for (m of errors; track m) {
+                          <span>{{ m }}</span>
+                        }
+                      </div>
+                    }
                   }
                 }
               </div>
@@ -445,7 +451,13 @@ export class TimelineDrawer {
     );
     applyEach(f.steps, (s) => {
       requiredText(s.name, { message: 'Enter a name for the step.' });
-      // Live data: both dates of every step are required (the API has no open-ended step).
+      // Live data: both dates of every step are required (the API has no open-ended step). `required` underneath
+      // makes each input report itself as required, next to the asterisk of its column (UX-15).
+      const live = () => this.live();
+      required(s.start, { when: live, message: 'Enter an opening date, for example 06 Jul 2026.' });
+      required(s.startTime, { when: live, message: 'Enter an opening time, for example 09:00.' });
+      required(s.end, { when: live, message: 'Enter a closing date, for example 11 Jul 2026.' });
+      required(s.endTime, { when: live, message: 'Enter a closing time, for example 17:30.' });
       validate(s.start, ({ value }) => (this.live() && !toApiDay(value()) ? { kind: 'date', message: 'Enter an opening date, for example 06 Jul 2026.' } : undefined));
       validate(s.end, ({ value }) => (this.live() && !toApiDay(value()) ? { kind: 'date', message: 'Enter a closing date, for example 11 Jul 2026.' } : undefined));
       validate(s.startTime, ({ value }) => (this.live() && !parseTime(value()) ? { kind: 'time', message: 'Enter an opening time, for example 09:00.' } : undefined));
@@ -491,6 +503,7 @@ export class TimelineDrawer {
 
   /** Outline only the input a row problem points at (the day, the time, or both for an order rule). */
   protected bad(i: number, input: 'start' | 'startTime' | 'end' | 'endTime'): boolean {
+    if (this.tried() && (this.tlForm.steps[i]?.[input]().errors().length ?? 0) > 0) return true;
     const side = input.startsWith('start') ? 'start' : 'end';
     const r = this.draft().steps[i];
     if (!r || !this.issue(i, side)) return false;
@@ -509,17 +522,21 @@ export class TimelineDrawer {
     this.feedbackDraft() === JSON.stringify(this.draft()) ? (this.feedback()?.message ?? '') : '',
   );
 
-  /** Live date problem of the row, else a required date after a save attempt, else the server's (until the row changes). */
-  protected rowServerError(i: number): string {
-    const live = this.issue(i, 'start') || this.issue(i, 'end');
-    if (live) return live;
+  /**
+   * Every problem of the row at once (UX-15: the opening and the closing, not one after the other): its live date
+   * problems, else its required dates and times after a save attempt, else the server's (until the row changes).
+   */
+  protected rowErrors(i: number): readonly string[] {
+    const unique = (list: readonly (string | undefined)[]) => [...new Set(list.filter((m): m is string => !!m))];
+    const live = unique([this.issue(i, 'start'), this.issue(i, 'end')]);
+    if (live.length) return live;
     if (this.tried()) {
       const row = this.tlForm.steps[i];
-      const local = row ? [...row.start().errors(), ...row.startTime().errors(), ...row.end().errors(), ...row.endTime().errors()][0]?.message : '';
-      if (local) return local;
+      const local = row ? unique([row.start, row.startTime, row.end, row.endTime].map((f) => f().errors()[0]?.message)) : [];
+      if (local.length) return local;
     }
-    if (this.feedbackRows()[i] !== JSON.stringify(this.draft().steps[i])) return '';
-    return this.feedback()?.fields.find((f) => f.field.startsWith(`steps[${i}]`))?.message ?? '';
+    if (this.feedbackRows()[i] !== JSON.stringify(this.draft().steps[i])) return [];
+    return unique([this.feedback()?.fields.find((f) => f.field.startsWith(`steps[${i}]`))?.message]);
   }
 
   /**

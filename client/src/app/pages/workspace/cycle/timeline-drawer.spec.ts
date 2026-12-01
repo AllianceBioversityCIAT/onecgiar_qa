@@ -147,6 +147,36 @@ describe('TimelineDrawer', () => {
   });
 });
 
+describe('TimelineDrawer — required step dates (UX-15)', () => {
+  const create = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^Create /.test(b.textContent?.trim() ?? ''))!;
+  const newTimeline = async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+    return fixture;
+  };
+
+  it('marks "Opens" and "Closes" as required, like Name: asterisk on the column and required inputs', async () => {
+    await newTimeline();
+    const header = [...document.querySelectorAll('span')].filter((s) => /^(Opens|Closes)\s*\*$/.test(s.textContent?.trim() ?? ''));
+    expect(header.length).toBeGreaterThanOrEqual(2);
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Step 1 opens"]')?.required).toBe(true);
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Step 1 closes"]')?.required).toBe(true);
+  });
+
+  it('saving with empty dates shows the opening and the closing error of a row together', async () => {
+    const fixture = await newTimeline();
+    create().click();
+    await settle(fixture);
+
+    const alert = document.querySelector('input[aria-label="Step 1 opens"]')!.closest('div.border-b')?.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Enter an opening date');
+    expect(alert?.textContent).toContain('Enter a closing date');
+    expect(document.querySelector('input[aria-label="Step 1 closes"]')?.getAttribute('data-error')).toBe('true');
+    expect(fixture.componentInstance.saved).toEqual([]);
+  });
+});
+
 describe('TimelineDrawer — next step opening (23-nov demo)', () => {
   const field = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
   const type = async (fixture: ComponentFixture<Host>, label: string, value: string) => {
