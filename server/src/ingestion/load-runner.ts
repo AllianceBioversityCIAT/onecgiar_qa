@@ -1,6 +1,7 @@
 // @akili-spec ingestion/step-1-loads
 // @akili-spec ingestion/timeline-sync
 // @akili-spec assessment/step-1-assessment
+// @akili-spec escalation/round-2-live-result-list
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
@@ -62,6 +63,10 @@ import {
   type ReleaseOutcome,
   type ResultsFeed,
 } from './results-feed.port.js';
+import {
+  REPORTING_STATE_CHECK,
+  type ReportingStateCheckPort,
+} from './reporting-state.check.js';
 import {
   SNAPSHOT_STORE,
   SnapshotConflictError,
@@ -174,6 +179,10 @@ export class LoadRunner implements LoadRunnerPort {
     @Optional()
     @Inject(AI_ENQUEUE)
     private readonly ai?: AiEnqueuePort,
+    // @akili-spec escalation/round-2-live-result-list (LRL-R-5): absent in the specs that build the runner by hand.
+    @Optional()
+    @Inject(REPORTING_STATE_CHECK)
+    private readonly stateCheck?: ReportingStateCheckPort,
   ) {
     this.releaseKp = releaseKp ?? KP_RELEASE_ENABLED;
   }
@@ -270,6 +279,12 @@ export class LoadRunner implements LoadRunnerPort {
 
     // Design 7.3 step 3: with the KP release off, `release` is never called.
     if (this.releaseKp) await this.release(run);
+    // @akili-spec escalation/round-2-live-result-list
+    // LRL-R-5, design 7.6: the end of a round-2 load asks Reporting about the
+    // returned, not-resubmitted results. It runs before the end so the lease
+    // still covers it; whatever it throws is logged here and never fails the
+    // load or stops the timer (LRL-NFR-3).
+    if (load.round === 2) await this.checkReportingState(run);
     // Design 7.3 step 7: the end counts the returned results itself, from QA's
     // own rows and inside its transaction (DD-7; step-1-assessment FR-24,
     // design 7.8): a count read here, before it, could be stale at the commit.
@@ -285,6 +300,24 @@ export class LoadRunner implements LoadRunnerPort {
       round: load.round,
       lots: Math.ceil(items.length / LOT_SIZE),
     });
+  }
+
+  // @akili-spec escalation/round-2-live-result-list
+  private async checkReportingState(run: Run): Promise<void> {
+    if (!this.stateCheck || run.lost) return;
+    const { load } = run;
+    try {
+      await this.stateCheck.check({
+        timelineId: load.timelineId,
+        phaseYear: load.phaseYear,
+        loadId: load.id,
+      });
+    } catch (error) {
+      this.log('warn', load.id, 'reporting_check_failed', {
+        round: load.round,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
   }
 
   private async runLot(

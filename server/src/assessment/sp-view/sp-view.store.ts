@@ -5,6 +5,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
   asc,
+  desc,
   eq,
   exists,
   inArray,
@@ -35,6 +36,7 @@ import {
 import {
   timelineResults,
   type TimelineResultEndReason,
+  type TimelineResultReportingState,
   type TimelineResultStatus,
 } from '../../database/drizzle/schema/timeline-results.js';
 import { timelinePrograms } from '../../database/drizzle/schema/timeline-programs.js';
@@ -82,6 +84,8 @@ export interface SpResultRecord {
   resultTypeKey: string;
   membershipStatus: TimelineResultStatus;
   endReason: TimelineResultEndReason | null;
+  /** The stored Reporting state (LRL-R-6); null = as submitted. */
+  reportingState: TimelineResultReportingState | null;
   assessmentStatus: ResultAssessmentStatus | null;
   hasClarificationThread: boolean;
   /** The result has a round-2 membership in this timeline with changed fields. */
@@ -140,6 +144,15 @@ export interface SpCommentScope {
   round: number;
 }
 
+/**
+ * Who owns a result in a timeline (LRL-R-3): the program of its latest
+ * membership, and whether a round-2 membership exists.
+ */
+export interface SpOwnerRecord {
+  programId: number;
+  hasRoundTwo: boolean;
+}
+
 export interface SpViewStore {
   /** One statement: the active cycle's timelines covering the program (the official one always), with their steps. */
   findTimelines(
@@ -148,6 +161,11 @@ export interface SpViewStore {
   ): Promise<SpTimelineRecord[]>;
   /** One statement: the program's round-1 memberships of the timeline that the worklist would list. */
   listResults(criteria: SpResultsCriteria): Promise<SpResultRecord[]>;
+  /** One statement: the program of the latest membership of the code in the timeline, and whether round 2 exists; null when there is none (LRL-R-3). */
+  findOwner(
+    timelineId: number,
+    resultCode: number,
+  ): Promise<SpOwnerRecord | null>;
   /** One statement: the comments of an assessment the program may see (visible, not withdrawn), oldest first. */
   findVisibleComments(assessmentId: number): Promise<SpCommentRecord[]>;
   /** One statement (none for no id): who wrote each comment. Assessor side only; never read for the program. */
@@ -285,6 +303,16 @@ export class DrizzleSpViewStore implements SpViewStore {
     return sql<number>`(SELECT COUNT(*) FROM ${id('assessment_comments')} WHERE ${id('assessment_comments')}.${id('assessment_id')} = ${id('result_assessments')}.${id('id')} AND ${id('assessment_comments')}.${id('visible_to_program_at')} IS NOT NULL AND ${id('assessment_comments')}.${id('deleted_at')} IS NULL AND ${id('assessment_comments')}.${id('state')} <> 'withdrawn'${stateFilter})`;
   }
 
+  /**
+   * LRL-R-3: the program of the latest membership of the row's code is the
+   * asked one: the round-2 membership's program when one exists, else the
+   * row's own.
+   */
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-3)
+  private ownerIs(programId: number): SQL {
+    return sql`COALESCE((SELECT ${id('latest')}.${id('program_clarisa_id')} FROM ${id('timeline_results')} AS ${id('latest')} WHERE ${id('latest')}.${id('timeline_id')} = ${id('timeline_results')}.${id('timeline_id')} AND ${id('latest')}.${id('result_code')} = ${id('timeline_results')}.${id('result_code')} AND ${id('latest')}.${id('entry_round')} = 2 ORDER BY ${id('latest')}.${id('id')} DESC LIMIT 1), ${id('timeline_results')}.${id('program_clarisa_id')}) = ${programId}`;
+  }
+
   buildResultsQuery(criteria: SpResultsCriteria) {
     const zero = sql<number>`0`;
     return this.db
@@ -295,6 +323,8 @@ export class DrizzleSpViewStore implements SpViewStore {
         resultTypeKey: t.resultTypeKey,
         membershipStatus: t.status,
         endReason: t.endReason,
+        // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
+        reportingState: t.reportingState,
         assessmentStatus: a.status,
         hasClarificationThread: sql<number>`EXISTS (SELECT 1 FROM ${id('assessment_comments')} WHERE ${id('assessment_comments')}.${id('assessment_id')} = ${id('result_assessments')}.${id('id')} AND ${this.programState()} = 'clarification_requested')`,
         // DD-11: a boolean only; `changed_fields` itself is never selected.
@@ -316,7 +346,8 @@ export class DrizzleSpViewStore implements SpViewStore {
       .where(
         and(
           eq(t.timelineId, criteria.timelineId),
-          eq(t.programClarisaId, criteria.programId),
+          // @akili-spec escalation/round-2-live-result-list (LRL-R-3): the owner is the program of the latest membership.
+          this.ownerIs(criteria.programId),
           eq(t.entryRound, 1),
           ne(t.status, 'not_in_qa'),
           // The worklist's listed predicate (design 7.2).
@@ -338,12 +369,32 @@ export class DrizzleSpViewStore implements SpViewStore {
       resultTypeKey: row.resultTypeKey,
       membershipStatus: row.membershipStatus,
       endReason: row.endReason,
+      reportingState: row.reportingState,
       assessmentStatus: row.assessmentStatus,
       hasClarificationThread: Number(row.hasClarificationThread) === 1,
       updated: Number(row.updated) === 1,
       comments: Number(row.comments),
       answered: Number(row.answered),
     }));
+  }
+
+  /** The owner statement (LRL-R-3); public so a spec can read its SQL. */
+  buildOwnerQuery(timelineId: number, resultCode: number) {
+    return this.db
+      .select({ programId: t.programClarisaId, round: t.entryRound })
+      .from(t)
+      .where(and(eq(t.timelineId, timelineId), eq(t.resultCode, resultCode)))
+      .orderBy(desc(t.entryRound), desc(t.id))
+      .limit(1);
+  }
+
+  async findOwner(
+    timelineId: number,
+    resultCode: number,
+  ): Promise<SpOwnerRecord | null> {
+    const [row] = await this.buildOwnerQuery(timelineId, resultCode);
+    if (row === undefined) return null;
+    return { programId: row.programId, hasRoundTwo: row.round >= 2 };
   }
 
   buildVisibleCommentsQuery(assessmentId: number) {

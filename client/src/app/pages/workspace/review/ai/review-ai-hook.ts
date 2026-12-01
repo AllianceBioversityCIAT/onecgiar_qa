@@ -37,7 +37,7 @@ export class ReviewAiHook {
    * TPB and ADMIN read the suggestion; only a writable page offers "Copy to comment". The TPB writes on its page but
    * never comments (P2-3916 § 4: AI usage events are 403 for it), so its page is read only here too.
    */
-  readonly readOnly = computed(() => !(this.review.view()?.writable ?? false) || this.judge());
+  readonly readOnly = computed(() => this.review.readOnly() || !(this.review.view()?.writable ?? false) || this.judge());
 
   /** P2-3916 / P2-3917: the TPB reads the suggestion only; the PPU has none (403 `AI_SUGGESTIONS_FORBIDDEN`). */
   private readonly judge = computed(() => this.review.mode() === 'tpb' || this.review.mode() === 'ppu');
@@ -105,6 +105,7 @@ export class ReviewAiHook {
 
   /** "Copy to comment": records `copied` and returns the text for the comment box (null if none). */
   copy(fieldKey: string): string | null {
+    if (this.readOnlyFor(fieldKey)) return null;
     return this.ai.copied(fieldKey);
   }
 

@@ -19,11 +19,12 @@ import {
   ValidationSummary,
   ValidationsBody,
 } from '../../../core/api/assessment.models';
+import { AccessControl } from '../../../core/access/access-control';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
-import { ReviewerMode, reviewerModeOf, toReviewVm } from './review.mapper';
+import { ReviewerMode, isRemoved, reviewerModeOf, toReviewVm } from './review.mapper';
 
 export type ReviewLoadState = 'loading' | 'ready' | 'error';
 
@@ -176,7 +177,25 @@ export class ReviewStore implements OnDestroy {
   /** The page's view models, rebuilt from the API answer only (never by hand). */
   readonly vm = computed(() => {
     const view = this.view();
-    return view ? toReviewVm(view, true, this.me(), this.mode()) : null;
+    return view ? toReviewVm(view, !this.readOnly(), this.me(), this.mode()) : null;
+  });
+
+  /** An Admin reads the earlier round (`?round=1`): the page shows it read only, whatever the API says (LRL-R-4). */
+  readonly viewingEarlier = signal(false);
+  /** The result has an earlier round (the latest view carried `previousMembershipId`); kept while round 1 is on screen. */
+  private readonly hasEarlier = signal(false);
+  readonly switchingRound = signal(false);
+  /** The Round 1 / Round 2 switch is offered to an Admin only, on a result that has an earlier round. */
+  readonly canSwitchRound = computed(() => canSwitchRound(this.isAdmin(), this.hasEarlier()));
+  private readonly isAdmin = inject(AccessControl).isAdmin;
+  /**
+   * One flag for every write control of the page (cards, finish, withdraw, clarification answer, role picker): round 1
+   * opened by the Admin (LRL-R-4) and a removed result (LRL-R-6) open read only, whatever the API says. A new control
+   * must read this, not its own condition.
+   */
+  readonly readOnly = computed(() => {
+    const view = this.view();
+    return this.viewingEarlier() || (!!view && isRemoved(view));
   });
 
   /** Field keys with a green/grey write on its way (`ALL_FIELDS` for Check all / Uncheck all). */
@@ -268,6 +287,8 @@ export class ReviewStore implements OnDestroy {
     this.deleting.set(null);
     this.deleteErrors.set(new Map());
     this.fieldErrors.set(new Map());
+    this.viewingEarlier.set(false);
+    this.hasEarlier.set(false);
     this.overlapped = false;
     this.state.set('loading');
     this.error.set(null);
@@ -293,6 +314,7 @@ export class ReviewStore implements OnDestroy {
       if (seq !== this.seq) return;
       this.timelineId.set(timelineId);
       this.resultCode.set(resultCode);
+      this.hasEarlier.set(!!view.previousMembershipId);
       this.view.set(view);
       this.state.set('ready');
       void this.loadThreads({ timelineId, resultCode }, view);
@@ -354,7 +376,7 @@ export class ReviewStore implements OnDestroy {
     const at = this.target();
     const busy = this.validating();
     // Not while a finish is on its way: its end and this answer could land in either order.
-    if (!at || this.finishing() || this.deciding() || this.deleting() !== null || busy.has(busyKey) || busy.has(ALL_FIELDS) || (busyKey === ALL_FIELDS && busy.size > 0)) return false;
+    if (!at || this.readOnly() || this.finishing() || this.deciding() || this.deleting() !== null || busy.has(busyKey) || busy.has(ALL_FIELDS) || (busyKey === ALL_FIELDS && busy.size > 0)) return false;
     if (busy.size > 0) this.overlapped = true;
     this.dropFieldErrors(busyKey === ALL_FIELDS ? null : busyKey);
     this.validating.update((set) => new Set(set).add(busyKey));
@@ -410,7 +432,7 @@ export class ReviewStore implements OnDestroy {
   async addComment(fieldKey: string, body: string): Promise<CommentOutcome> {
     const at = this.target();
     const text = body.trim();
-    if (!at || !text || this.commenting()) return { ok: false, message: '' };
+    if (!at || !text || this.commenting() || this.readOnly()) return { ok: false, message: '' };
     this.commenting.set(true);
     try {
       const saved = await firstValueFrom(this.api.addComment(at.timelineId, at.resultCode, fieldKey, text));
@@ -436,7 +458,7 @@ export class ReviewStore implements OnDestroy {
   /** The author takes back an own open comment: it leaves the counts and the program's view. */
   async withdrawComment(commentId: number): Promise<WithdrawOutcome> {
     const at = this.target();
-    if (!at || this.withdrawing() !== null) return { ok: false, message: '' };
+    if (!at || this.withdrawing() !== null || this.readOnly()) return { ok: false, message: '' };
     this.withdrawing.set(commentId);
     try {
       const saved = await firstValueFrom(this.api.withdrawComment(commentId));
@@ -464,7 +486,7 @@ export class ReviewStore implements OnDestroy {
   async answerClarification(commentId: number, body: string): Promise<AnswerOutcome> {
     const at = this.target();
     const text = body.trim();
-    if (!at || !text || this.answering() !== null) return { ok: false, message: '' };
+    if (!at || !text || this.answering() !== null || this.readOnly()) return { ok: false, message: '' };
     this.answering.set(commentId);
     try {
       const thread = await firstValueFrom(this.api.answerClarification(commentId, text));
@@ -517,7 +539,7 @@ export class ReviewStore implements OnDestroy {
   async finish(): Promise<FinishOutcome> {
     const at = this.target();
     // Not while a green/grey write is on its way: its answer could repaint a pending state over the end.
-    if (!at || this.finishing() || this.deciding() || this.deleting() !== null || this.validating().size > 0) return { ok: false, message: '' };
+    if (!at || this.readOnly() || this.finishing() || this.deciding() || this.deleting() !== null || this.validating().size > 0) return { ok: false, message: '' };
     this.finishing.set(true);
     try {
       const summary = await firstValueFrom(this.api.finish(at.timelineId, at.resultCode));
@@ -572,7 +594,7 @@ export class ReviewStore implements OnDestroy {
     send: (at: Target) => Observable<DecisionResult>,
   ): Promise<DecisionOutcome> {
     const at = this.target();
-    if (!at || this.deciding() || this.deleting() !== null || this.finishing() || this.validating().size > 0) return { ok: false, message: '' };
+    if (!at || this.readOnly() || this.deciding() || this.deleting() !== null || this.finishing() || this.validating().size > 0) return { ok: false, message: '' };
     this.deciding.set({ commentId, action });
     this.dropDecisionError(commentId);
     try {
@@ -656,7 +678,7 @@ export class ReviewStore implements OnDestroy {
    */
   async deleteComment(commentId: number): Promise<DecisionOutcome> {
     const at = this.target();
-    if (!at || this.deleting() !== null || this.deciding() || this.finishing() || this.validating().size > 0) return { ok: false, message: '' };
+    if (!at || this.readOnly() || this.deleting() !== null || this.deciding() || this.finishing() || this.validating().size > 0) return { ok: false, message: '' };
     this.deleting.set(commentId);
     this.dropDeleteError(commentId);
     try {
@@ -754,7 +776,7 @@ export class ReviewStore implements OnDestroy {
   /** Saves a text for every assessor. The same text twice is one entry (the server answers the first). */
   async saveQuickComment(body: string): Promise<boolean> {
     const text = body.trim();
-    if (!text || this.savingQuick()) return false;
+    if (!text || this.savingQuick() || this.readOnly()) return false;
     this.savingQuick.set(true);
     try {
       const saved = await firstValueFrom(this.api.saveQuickComment(this.quickRole(), text));
@@ -780,7 +802,7 @@ export class ReviewStore implements OnDestroy {
    */
   async actAs(role: ActingRole | null): Promise<void> {
     const at = this.target();
-    if (!at || this.switchingRole() || role === this.actingRole()) return;
+    if (!at || this.readOnly() || this.switchingRole() || role === this.actingRole()) return;
     if (role !== null && !this.actingRoles().includes(role)) return;
     this.acting.set(at.timelineId, at.resultCode, role);
     this.quickLoaded = null;
@@ -790,6 +812,26 @@ export class ReviewStore implements OnDestroy {
       await this.reload();
     } finally {
       this.switchingRole.set(false);
+    }
+  }
+
+  /** The Admin opens round 1 (read only) or goes back to the latest round. */
+  async selectRound(round: 1 | 2): Promise<void> {
+    const at = this.target();
+    if (!at || !this.canSwitchRound() || this.switchingRound() || (round === 1) === this.viewingEarlier()) return;
+    this.switchingRound.set(true);
+    try {
+      // The label and the content move together: `viewingEarlier` changes only once that round's view has landed.
+      const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode, round === 1 ? 1 : undefined));
+      if (!this.still(at)) return;
+      this.viewingEarlier.set(round === 1);
+      this.view.set(view);
+      if (round === 2) this.hasEarlier.set(!!view.previousMembershipId);
+      void this.loadThreads(at, view);
+    } catch (error) {
+      if (this.still(at)) this.toasts.error(toApiError(error).message);
+    } finally {
+      this.switchingRound.set(false);
     }
   }
 
@@ -892,10 +934,13 @@ export class ReviewStore implements OnDestroy {
     const at = this.target();
     if (!at) return true;
     try {
-      const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode));
-      if (!this.still(at)) return true;
+      const earlier = this.viewingEarlier();
+      const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode, earlier ? 1 : undefined));
+      // The Admin switched round while this read was on its way: its answer belongs to the other round.
+      if (!this.still(at) || earlier !== this.viewingEarlier()) return true;
       if (!fresh()) return false;
       this.view.set(view);
+      if (!this.viewingEarlier()) this.hasEarlier.set(!!view.previousMembershipId);
       void this.loadThreads(at, view);
       return true;
     } catch (error) {
@@ -948,4 +993,9 @@ function asLeadDecision(decision: Decision | null): LeadDecision | null {
 function labelOf(view: AssessmentView, key: string): string | null {
   for (const s of view.sections) for (const f of s.fields) if (f.key === key) return f.label;
   return null;
+}
+
+/** The Round 1 / Round 2 switch (LRL-R-4): an Admin only, and only on a result that has an earlier round. */
+export function canSwitchRound(isAdmin: boolean, hasEarlierRound: boolean): boolean {
+  return isAdmin && hasEarlierRound;
 }

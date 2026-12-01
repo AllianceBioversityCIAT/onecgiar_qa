@@ -252,12 +252,23 @@ describe('ResultsView on the worklist API', () => {
       unresolved: 0,
       quality_assessed: 1,
       auto_validated: 2,
+      removed: 0,
+      removed_not_submitted: 0,
     };
     api.pageAnswer = () => of(page([row('1')], { counters: { pending: 3, finished: 5, total: 10, autoValidated: 2, byStatus } }));
     const harness = await open('/results?status=pending');
     expect(text(harness)).toContain('3 pending · 5 finished · 10 in this timeline, incl. 2 auto-validated');
     expect(text(harness)).toContain('2 pending for TPB review · 1 pending PPU');
     expect(text(harness)).not.toContain('unresolved');
+  });
+
+  it('the status filter offers both removed statuses with their labels (LRL-R-6), from the options fallback', async () => {
+    api.optionsAnswer = () => of({ ...OPTIONS, statuses: [] });
+    const harness = await open('/results');
+    const comp = harness.routeDebugElement!.componentInstance as { statusOptions(): readonly { value: string; label: string }[] };
+    const options = comp.statusOptions();
+    expect(options).toContainEqual({ value: 'removed', label: 'Removed' });
+    expect(options).toContainEqual({ value: 'removed_not_submitted', label: 'Removed from QA process (Not submitted)' });
   });
 
   it('no byStatus (older server): no round-2 counts', async () => {

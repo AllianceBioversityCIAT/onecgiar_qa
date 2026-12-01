@@ -9,6 +9,7 @@ import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { QaButtonImports, QaDialogImports, QaDrawerImports, QaReveal, QaStateCard } from '../../../ui';
 import { AdminRolePicker } from './admin-role-picker';
+import { ReviewRoundSwitch } from './review-round-switch';
 import { ReviewAside } from './review-aside';
 import { ReviewCodeInfo } from './review-code-info';
 import { CommentsDrawerMode, CommentsDrawerVm, ReviewCommentsDrawer } from './review-comments-drawer';
@@ -68,6 +69,7 @@ function sectionFromUrl(raw: string | null): number {
     ReviewTocSection,
     AiReasonDialog,
     AdminRolePicker,
+    ReviewRoundSwitch,
   ],
   providers: [ReviewStore, ...REVIEW_AI_PROVIDERS],
   // A block, so the host has the width of the area (it is what the layout measures).
@@ -101,7 +103,7 @@ export class ReviewView {
    */
   protected readonly pendingAnswers = computed<readonly PendingAnswer[]>(() => {
     const view = this.store.view();
-    return !view || this.store.clarifyClosed() ? [] : pendingAnswers(view, this.store.me(), this.store.threads());
+    return !view || this.store.clarifyClosed() || this.store.readOnly() ? [] : pendingAnswers(view, this.store.me(), this.store.threads());
   });
   /** Replaces the read-only banner while an answer is owed. */
   protected readonly clarifyBanner = computed(() => pendingAnswersBanner(this.pendingAnswers()));
@@ -219,7 +221,7 @@ export class ReviewView {
     return toDrawerVm(
       found,
       mode,
-      { me: this.store.me(), canWithdraw: withdrawOpen(view), canClarify: !this.store.clarifyClosed(), canDelete: deleteOpen(view, this.store.leadCaller()) },
+      { me: this.store.me(), canWithdraw: !this.store.readOnly() && withdrawOpen(view), canClarify: !this.store.readOnly() && !this.store.clarifyClosed(), canDelete: !this.store.readOnly() && deleteOpen(view, this.store.leadCaller()) },
       this.store.threads(),
     );
   });

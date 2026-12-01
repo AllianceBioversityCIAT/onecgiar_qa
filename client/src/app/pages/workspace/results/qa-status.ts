@@ -1,7 +1,7 @@
 import { QaStatus } from '../../../core/api/assessment.models';
 
 /*
- * The 8 QA statuses as text and pill, shared by Results and Review (one home, so both screens always agree).
+ * The 10 QA statuses as text and pill, shared by Results and Review (one home, so both screens always agree).
  */
 
 /** FR-5 labels, as the contract spells them (§ 3.1). The server also sends them in `/worklist/options`. */
@@ -14,6 +14,8 @@ export const STATUS_LABELS: Readonly<Record<QaStatus, string>> = {
   unresolved: 'Unresolved',
   quality_assessed: 'Quality Assessed',
   auto_validated: 'Auto-validated',
+  removed: 'Removed',
+  removed_not_submitted: 'Removed from QA process (Not submitted)',
 };
 
 /**
@@ -31,6 +33,8 @@ export const STATUS_CLASSES: Readonly<Record<QaStatus, string>> = {
   unresolved: `${BADGE} qa-tag--danger`,
   quality_assessed: `${BADGE} qa-tag--ok`,
   auto_validated: `${BADGE} qa-tag--muted`,
+  removed: `${BADGE} qa-tag--muted`,
+  removed_not_submitted: `${BADGE} qa-tag--muted`,
 };
 
 /** Label and pill class of a status; an unknown value (a newer server) shows as sent, in the neutral pill. */

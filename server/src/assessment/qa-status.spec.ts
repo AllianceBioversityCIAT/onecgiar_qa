@@ -2,6 +2,7 @@
 import { MySqlDialect } from 'drizzle-orm/mysql-core';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { timelineResults } from '../database/drizzle/schema/timeline-results.js';
 import {
   QA_STATUS_LABELS,
   QA_STATUSES,
@@ -120,6 +121,8 @@ describe('statusOf (FR-5 table)', () => {
       'unresolved',
       'quality_assessed',
       'auto_validated',
+      'removed',
+      'removed_not_submitted',
     ]);
   });
 
@@ -133,7 +136,57 @@ describe('statusOf (FR-5 table)', () => {
       unresolved: 'Unresolved',
       quality_assessed: 'Quality Assessed',
       auto_validated: 'Auto-validated',
+      removed: 'Removed',
+      removed_not_submitted: 'Removed from QA process (Not submitted)',
     });
+  });
+});
+
+// LRL-R-6: the stored Reporting state of a returned, not-resubmitted membership.
+describe('status with a Reporting state (LRL-R-6, round-2-live-result-list)', () => {
+  const returned = {
+    ...base,
+    endReason: 'returned' as const,
+    assessmentStatus: 'returned' as const,
+  };
+
+  it.each<[string, Partial<StatusInputs>, QaStatus]>([
+    ['state removed', { reportingState: 'removed' }, 'removed'],
+    [
+      'state not_submitted',
+      { reportingState: 'not_submitted' },
+      'removed_not_submitted',
+    ],
+    [
+      'state removed beats a clarification thread',
+      { reportingState: 'removed', hasClarificationThread: true },
+      'removed',
+    ],
+    [
+      'state not_submitted beats a clarification thread',
+      { reportingState: 'not_submitted', hasClarificationThread: true },
+      'removed_not_submitted',
+    ],
+    [
+      'state removed, returned membership with no assessment row',
+      { reportingState: 'removed', assessmentStatus: null },
+      'removed',
+    ],
+    ['state NULL, no thread', { reportingState: null }, 'returned_to_program'],
+    [
+      'state NULL, thread',
+      { reportingState: null, hasClarificationThread: true },
+      'clarification_requested',
+    ],
+    ['state left out, no thread', {}, 'returned_to_program'],
+  ])('%s', (_name, change, expected) => {
+    expect(statusOf({ ...returned, ...change })).toBe(expected);
+  });
+
+  it('never reads removed on a membership that did not end returned', () => {
+    expect(
+      statusOf({ ...base, reportingState: 'removed', assessmentStatus: null }),
+    ).toBe('pending');
   });
 });
 
@@ -214,6 +267,7 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
       hasClarificationThread: sql.raw('thread'),
       currentStep: sql.raw('a_step'),
       ppuStepClosed: sql.raw('p_closed'),
+      reportingState: sql.raw('r_state'),
     }),
   );
 
@@ -226,6 +280,8 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
         "WHEN a_status = 'pending' AND p_closed = 1 AND a_step = 'ppu' THEN 'unresolved' " +
         "WHEN a_status = 'escalated' AND a_step = 'tpb' THEN 'pending_ppu' " +
         "WHEN a_status = 'pending' AND a_step = 'ppu' THEN 'pending_ppu' " +
+        "WHEN m_end = 'returned' AND r_state = 'removed' THEN 'removed' " +
+        "WHEN m_end = 'returned' AND r_state = 'not_submitted' THEN 'removed_not_submitted' " +
         "WHEN m_status = 'pending' AND (a_status IS NULL OR a_status = 'pending') THEN 'pending' " +
         "WHEN m_status = 'pending' AND (m_end IS NULL OR m_end = 'returned') AND a_status = 'returned' AND thread = 1 THEN 'clarification_requested' " +
         "WHEN m_status = 'pending' AND (m_end IS NULL OR m_end = 'returned') AND a_status = 'returned' AND thread = 0 THEN 'returned_to_program' " +
@@ -247,6 +303,53 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
     expect(bound.sql).toContain("`tr`.`status` = 'auto_validated'");
     expect(bound.sql).toContain('EXISTS (SELECT 1) = 1');
     expect(bound.params).toEqual([]);
+  });
+
+  it('pins the two removed branches before clarification_requested, bound to reporting_state (LRL-R-6)', () => {
+    const removed = text.sql.indexOf("THEN 'removed' ");
+    const notSubmitted = text.sql.indexOf("THEN 'removed_not_submitted' ");
+    const clarification = text.sql.indexOf("THEN 'clarification_requested' ");
+    const returnedToProgram = text.sql.indexOf("THEN 'returned_to_program' ");
+    expect(removed).toBeGreaterThan(-1);
+    expect(notSubmitted).toBeGreaterThan(removed);
+    expect(clarification).toBeGreaterThan(notSubmitted);
+    expect(returnedToProgram).toBeGreaterThan(notSubmitted);
+    expect(text.sql).toContain(
+      "WHEN m_end = 'returned' AND r_state = 'removed' THEN 'removed'",
+    );
+    expect(text.sql).toContain(
+      "WHEN m_end = 'returned' AND r_state = 'not_submitted' THEN 'removed_not_submitted'",
+    );
+  });
+
+  it('renders the real column of the table when the store binds it', () => {
+    const real = dialect.sqlToQuery(
+      statusSqlCase({
+        membershipStatus: sql.raw('m_status'),
+        endReason: sql.raw('m_end'),
+        assessmentStatus: sql.raw('a_status'),
+        hasClarificationThread: sql.raw('thread'),
+        reportingState: timelineResults.reportingState,
+      }),
+    );
+    expect(real.sql).toContain(
+      "`timeline_results`.`reporting_state` = 'removed'",
+    );
+    expect(real.params).toEqual([]);
+  });
+
+  it('never matches a removed row when the state column is left out', () => {
+    const without = dialect.sqlToQuery(
+      statusSqlCase({
+        membershipStatus: sql.raw('m_status'),
+        endReason: sql.raw('m_end'),
+        assessmentStatus: sql.raw('a_status'),
+        hasClarificationThread: sql.raw('thread'),
+      }),
+    );
+    expect(without.sql).toContain(
+      "WHEN m_end = 'returned' AND 1 = 0 THEN 'removed'",
+    );
   });
 
   it('never matches a step row when the step column is left out', () => {
@@ -299,6 +402,7 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
       thread: inputs.hasClarificationThread ? 1 : 0,
       a_step: inputs.currentStep ?? null,
       p_closed: inputs.ppuStepClosed ? 1 : 0,
+      r_state: inputs.reportingState ?? null,
     };
     return (
       rows.find((row) => conditionHolds(row.condition, env))?.status ?? null
@@ -322,6 +426,7 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
       'escalated',
     ] as const;
     const steps = [null, 'assessors', 'lead_assessors', 'tpb', 'ppu'] as const;
+    const states = [null, 'removed', 'not_submitted'] as const;
     let compared = 0;
     for (const membershipStatus of memberships) {
       for (const endReason of ends) {
@@ -329,25 +434,28 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
           for (const hasClarificationThread of [false, true]) {
             for (const currentStep of steps) {
               for (const ppuStepClosed of [false, true]) {
-                const inputs = {
-                  membershipStatus,
-                  endReason,
-                  assessmentStatus,
-                  hasClarificationThread,
-                  currentStep,
-                  ppuStepClosed,
-                };
-                expect(evaluate(inputs), JSON.stringify(inputs)).toBe(
-                  statusOf(inputs),
-                );
-                compared += 1;
+                for (const reportingState of states) {
+                  const inputs = {
+                    membershipStatus,
+                    endReason,
+                    assessmentStatus,
+                    hasClarificationThread,
+                    currentStep,
+                    ppuStepClosed,
+                    reportingState,
+                  };
+                  expect(evaluate(inputs), JSON.stringify(inputs)).toBe(
+                    statusOf(inputs),
+                  );
+                  compared += 1;
+                }
               }
             }
           }
         }
       }
     }
-    expect(compared).toBe(1500);
-    expect(rows).toHaveLength(11);
+    expect(compared).toBe(4500);
+    expect(rows).toHaveLength(13);
   });
 });
