@@ -68,35 +68,44 @@ export class QaDrawerHeader {
         class="qa-tokens bg-(--overlay) data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
       />
       <ng-template brnSheetContent>
+        <!-- Large text on a phone (or any short window): the panel is under 36rem tall (rem grows with the text:
+             844 px at 200% = 26rem; 844 px at 100% = 53rem; 900 px desktop = 56rem). Then the title scrolls away with
+             the body, so the content gets the height, and the footer and paddings get tighter. The panel is a size
+             container named qa-drawer; content that uses unnamed @container queries declares its own container. -->
         <div
           [attr.data-state]="sheet.stateComputed()"
-          class="qa-tokens fixed inset-y-0 right-0 flex h-dvh max-w-[100vw] flex-col border-l border-(--border-raised) bg-(--surface-raised) shadow-(--shadow-pop) duration-200 data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right"
+          class="qa-tokens @container-size/qa-drawer fixed inset-y-0 right-0 flex h-dvh max-w-[100vw] flex-col border-l border-(--border-raised) bg-(--surface-raised) shadow-(--shadow-pop) duration-200 data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right"
           [class]="widthClass()"
         >
-          <div class="flex flex-none items-start gap-3 border-b border-(--surface-4) px-6 py-5">
-            <div class="flex min-w-0 flex-1 items-start gap-3">
-              <ng-content select="[qaDrawerHeader]" />
-              <div class="flex min-w-0 flex-1 flex-col gap-[3px]">
-                <h2 brnSheetTitle class="m-0 text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">{{ title() }}</h2>
-                @if (subtitle()) {
-                  <p brnSheetDescription class="m-0 text-(length:--fs-13) font-normal text-(--text-3)">{{ subtitle() }}</p>
-                }
+          <div data-drawer-scroll class="flex min-h-0 flex-1 flex-col [@container_qa-drawer_(max-height:36rem)]:overflow-y-auto">
+            <div class="flex flex-none items-start gap-3 border-b border-(--surface-4) py-5 pr-16 pl-6 [@container_qa-drawer_(max-height:36rem)]:py-4 [@container_qa-drawer_(max-height:36rem)]:pr-11 [@container_qa-drawer_(max-height:36rem)]:pl-4">
+              <div class="flex min-h-7 min-w-0 flex-1 items-start gap-3">
+                <ng-content select="[qaDrawerHeader]" />
+                <div class="flex min-w-0 flex-1 flex-col gap-[3px]">
+                  <h2 brnSheetTitle class="m-0 text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">{{ title() }}</h2>
+                  @if (subtitle()) {
+                    <p brnSheetDescription class="m-0 text-(length:--fs-13) font-normal text-(--text-3)">{{ subtitle() }}</p>
+                  }
+                </div>
               </div>
+              <!-- Placed on the panel, not in the header row: it stays in its corner when the header scrolls away.
+                   Sized in rem (grows with the text); the ::before ring makes the tap target 44 px at normal text. -->
+              <button
+                brnSheetClose
+                type="button"
+                [attr.aria-label]="closeLabel()"
+                class="absolute top-5 right-6 z-20 flex size-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-(--text-3) before:absolute before:-inset-2 before:content-[''] hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring) focus-visible:outline-none [@container_qa-drawer_(max-height:36rem)]:top-2 [@container_qa-drawer_(max-height:36rem)]:right-2 [@container_qa-drawer_(max-height:36rem)]:bg-(--surface-raised) [@container_qa-drawer_(max-height:36rem)]:shadow-(--shadow-card)"
+              >
+                <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+              </button>
             </div>
-            <button
-              brnSheetClose
-              type="button"
-              [attr.aria-label]="closeLabel()"
-              class="flex size-7 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-(--text-3) hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring) focus-visible:outline-none"
-            >
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
-            </button>
-          </div>
-          <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-6">
-            <ng-content />
+            <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-6 [@container_qa-drawer_(max-height:36rem)]:flex-none [@container_qa-drawer_(max-height:36rem)]:overflow-visible [@container_qa-drawer_(max-height:36rem)]:p-4">
+              <ng-content />
+            </div>
           </div>
           @if (footer()) {
-            <div class="flex flex-none flex-wrap items-center justify-end gap-2.5 border-t border-(--surface-4) px-6 py-4">
+            <!-- Buttons side by side while they fit, one per row (full width) when they do not; never a fixed height. -->
+            <div data-drawer-footer class="flex flex-none flex-wrap items-center justify-end gap-2.5 border-t border-(--surface-4) px-6 py-4 [@container_qa-drawer_(max-height:36rem)]:gap-2 [@container_qa-drawer_(max-height:36rem)]:px-4 [@container_qa-drawer_(max-height:36rem)]:py-3 [@container_qa-drawer_(max-height:36rem)]:[&_button]:grow">
               <ng-content select="[qaDrawerFooter]" />
             </div>
           }

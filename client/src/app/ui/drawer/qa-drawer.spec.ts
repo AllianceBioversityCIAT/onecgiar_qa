@@ -154,3 +154,91 @@ describe('QaDrawer and navigation (UX-01)', () => {
     expect($('[role="dialog"] #drawer-text')).toBeTruthy();
   });
 });
+
+/** A drawer as the cycle drawers build it: title, subtitle, body and a Cancel + primary footer. */
+@Component({
+  selector: 'qa-drawer-large-text',
+  imports: [QaDrawerImports],
+  template: `
+    <qa-drawer [(open)]="open" title="Load results into QA" subtitle="Brings the results science programs have submitted into the current QA round.">
+      <p id="drawer-body">Body</p>
+      <div qaDrawerFooter class="contents">
+        <button id="drawer-cancel" type="button">Cancel</button>
+        <button id="drawer-primary" type="button">Load results</button>
+      </div>
+    </qa-drawer>
+  `,
+})
+class LargeTextDrawer {
+  readonly open = signal(true);
+}
+
+/**
+ * Large text on a phone (200% on 390 × 844): the header and the stacked footer left ~230 px for the
+ * content. jsdom has no layout or container queries, so this pins the class contract; the layout is
+ * checked in the browser at 390 px with html{font-size:200%} and at 1440 px normal.
+ */
+describe('QaDrawer under large text', () => {
+  /** The panel is under 36rem tall: rem grows with the text, so a phone at 200% gets there, 100% does not. */
+  const SHORT = '[@container_qa-drawer_(max-height:36rem)]:';
+
+  async function render() {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(LargeTextDrawer);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    await new Promise((r) => setTimeout(r, 30));
+    await fixture.whenStable();
+    const dialog = $('[role="dialog"]')!;
+    expect(dialog).toBeTruthy();
+    return dialog;
+  }
+
+  it('the header scrolls away with the body when the panel is short, and stays the dialog name', async () => {
+    const dialog = await render();
+    const title = dialog.querySelector('h2')!;
+    const header = title.closest('.border-b')!;
+    const scrollArea = header.parentElement!;
+    const panel = dialog.querySelector('.qa-tokens')!;
+
+    expect(panel.classList).toContain('@container-size/qa-drawer');
+    // Header and body share one scroll area: below the threshold it scrolls, the body stops scrolling on its own.
+    expect(scrollArea).not.toBe(panel);
+    expect(scrollArea.classList).toContain(`${SHORT}overflow-y-auto`);
+    const body = dialog.querySelector('#drawer-body')!.parentElement!;
+    expect(body.parentElement).toBe(scrollArea);
+    expect(body.classList).toContain(`${SHORT}overflow-visible`);
+    // Normal text: the body keeps its own scroll, exactly as before.
+    expect(body.classList).toContain('overflow-y-auto');
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)).toBe(title);
+  });
+
+  it('the footer stays pinned but compact: it wraps, never stacks in a fixed column, and has no fixed height', async () => {
+    const dialog = await render();
+    const footer = dialog.querySelector('#drawer-primary')!.closest('[qaDrawerFooter]')!.parentElement!;
+    const classes = [...footer.classList];
+
+    expect(classes).toContain('flex-wrap');
+    expect(classes).not.toContain('flex-col');
+    expect(classes.filter((c) => /^(\S+:)?h-(\d|\[)/.test(c))).toEqual([]);
+    expect(classes).toContain(`${SHORT}py-3`);
+    expect(classes).toContain(`${SHORT}[&_button]:grow`);
+    expect(footer.parentElement).toBe(dialog.querySelector('.qa-tokens'));
+  });
+
+  it('the close button grows with the text (rem, 44 px tap target) and stays in its corner when the header scrolls', async () => {
+    const dialog = await render();
+    const close = dialog.querySelector<HTMLElement>('button[aria-label="Close"]')!;
+    const icon = close.querySelector('svg')!;
+
+    expect(icon.getAttribute('width')).toBeNull();
+    expect(icon.getAttribute('height')).toBeNull();
+    expect(icon.classList).toContain('size-4');
+    for (const c of [...close.classList, ...icon.classList]) expect(c).not.toMatch(/\d+px/);
+    expect(close.classList).toContain('size-7');
+    expect(close.classList).toContain('before:-inset-2');
+    // Positioned on the panel (the nearest positioned box), so the scroll area does not carry it away.
+    expect(close.classList).toContain('absolute');
+    expect(close.classList).toContain(`${SHORT}bg-(--surface-raised)`);
+  });
+});
