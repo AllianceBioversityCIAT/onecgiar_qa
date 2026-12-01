@@ -3,6 +3,7 @@ import { FormField, form, validate } from '@angular/forms/signals';
 import { firstValueFrom } from 'rxjs';
 import { SpApi } from '../../core/api/sp-api';
 import { SP_ERROR, SP_TEXT_MAX, SpRespondAnswer, SpRespondBody, SpResponse, SpResponseKind } from '../../core/api/sp.models';
+import { errorVisible } from '../../core/forms/field-error';
 import { ApiError, toApiError } from '../../core/http/api-envelope';
 import { QaButtonImports } from '../../ui';
 import { RESPONSE_OPTIONS, charCount } from './sp-format';
@@ -175,7 +176,8 @@ export class SpResponseForm {
   protected readonly bodyError = computed(() => {
     if (this.serverBodyError()) return this.serverBodyError();
     if (this.over()) return this.f.body().errors()[0]?.message ?? null;
-    return this.tried() || this.f.body().touched() ? (this.f.body().errors()[0]?.message ?? null) : null;
+    // Only after Save, or once the text was changed and left: tabbing past the empty box stays quiet (UX-6).
+    return errorVisible(this.f.body(), this.tried()) ? (this.f.body().errors()[0]?.message ?? null) : null;
   });
 
   protected choose(kind: SpResponseKind): void {
