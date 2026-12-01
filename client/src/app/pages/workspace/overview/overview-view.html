@@ -1,6 +1,7 @@
 <!-- Overview: the QA admin's dashboard (each block answers one of her questions), or, for the assessor, lead assessor, TPB
      and PPU, "Your work" and a few figures of their own (Juanpa, 2026-11-11). Real data: overview-live.ts (30-nov-2026);
-     the blocks no endpoint answers yet keep the prototype's figures inside <qa-ov-sample> ("Sample" tag). -->
+     the blocks no endpoint answers yet keep the prototype's figures inside <qa-ov-sample> ("Sample" tag) and are
+     hidden unless OVERVIEW_SAMPLE_BLOCKS turns them on (off since 2026-12-01). -->
 
 <!-- Page header -->
 <div class="flex scroll-mt-6 flex-wrap items-start gap-x-4 gap-y-2 px-4 pt-8 sm:px-6 lg:px-8">
@@ -62,35 +63,54 @@
     } @else if (!loadError() && yourWork(); as w) {
       <qa-ov-your-work [data]="w" />
     }
+    <!-- Without the sample blocks only the assessor has a real block here (their result types). -->
+    @if (showSamples || (role() === 'assessor' && myTypes().length)) {
     <div class="grid grid-cols-1 gap-5 xl:grid-cols-12">
       @switch (role()) {
         @case ('assessor') {
           <!-- Will I finish on time? -->
-          <qa-ov-sample class="xl:col-span-12"><qa-ov-pace title="Your pace" [series]="myPace()" /></qa-ov-sample>
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-12"><qa-ov-pace title="Your pace" [series]="myPace()" /></qa-ov-sample>
+          }
           <!-- Where are my results? Each assessor works on a few result types, so the block needs the full width only. -->
           @if (myTypes().length) {
             <qa-ov-type-progress class="xl:col-span-12" [rows]="myTypes()" [query]="myQuery()" />
           }
           <!-- Do the programs take my comments? · Where do I comment most? (Ángel, 2026-11-17) -->
-          <qa-ov-sample class="xl:col-span-6"><qa-ov-split [data]="myComments" headingId="overview-comments-title" /></qa-ov-sample>
-          <qa-ov-sample class="xl:col-span-6"><qa-ov-ranked [data]="myFields" headingId="overview-my-fields-title" /></qa-ov-sample>
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-6"><qa-ov-split [data]="myComments" headingId="overview-comments-title" /></qa-ov-sample>
+          }
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-6"><qa-ov-ranked [data]="myFields" headingId="overview-my-fields-title" /></qa-ov-sample>
+          }
         }
         @case ('lead') {
           <!-- Where do I start? · Where is the guidance unclear? -->
-          <qa-ov-sample class="xl:col-span-6"><qa-ov-ranked [data]="leadPrograms" headingId="overview-lead-programs-title" /></qa-ov-sample>
-          <qa-ov-sample class="xl:col-span-6"><qa-ov-ranked [data]="leadFields" headingId="overview-lead-fields-title" /></qa-ov-sample>
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-6"><qa-ov-ranked [data]="leadPrograms" headingId="overview-lead-programs-title" /></qa-ov-sample>
+          }
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-6"><qa-ov-ranked [data]="leadFields" headingId="overview-lead-fields-title" /></qa-ov-sample>
+          }
         }
         @case ('tpb') {
           <!-- What's next? · How have I decided so far? -->
-          <qa-ov-sample class="xl:col-span-7"><qa-ov-next-items [data]="tpbNext" /></qa-ov-sample>
-          <qa-ov-sample class="xl:col-span-5"><qa-ov-split [data]="tpbDecisions" headingId="overview-decisions-title" /></qa-ov-sample>
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-7"><qa-ov-next-items [data]="tpbNext" /></qa-ov-sample>
+          }
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-5"><qa-ov-split [data]="tpbDecisions" headingId="overview-decisions-title" /></qa-ov-sample>
+          }
         }
         @case ('ppu') {
-          <qa-ov-sample class="xl:col-span-12"><qa-ov-next-items [data]="ppuNext()" (done)="markDone($event)" /></qa-ov-sample>
+          @if (showSamples) {
+            <qa-ov-sample class="xl:col-span-12"><qa-ov-next-items [data]="ppuNext()" (done)="markDone($event)" /></qa-ov-sample>
+          }
           <p class="sr-only" role="status">{{ ppuAnnounce() }}</p>
         }
       }
     </div>
+    }
     <!-- Where is each timeline? (no Cycle link: Cycle is an admin screen) -->
     @if (!loading() && lanes().length) {
       <qa-ov-timeline-lanes [lanes]="lanes()" [cycleLink]="false" (viewStages)="openStages($event)" />
@@ -139,16 +159,22 @@
   }
 
   <!-- Two cards per row on wide screens; cards in the same row share height. -->
+  @if (showSamples || (!loading() && !loadError())) {
   <div class="grid grid-cols-1 gap-5 xl:grid-cols-12">
     <!-- Will the open step close on time? -->
-    <qa-ov-sample class="xl:col-span-12"><qa-ov-pace [series]="pace()" [assessorOptions]="assessorOptions" [(assessor)]="paceAssessor" /></qa-ov-sample>
+    @if (showSamples) {
+      <qa-ov-sample class="xl:col-span-12"><qa-ov-pace [series]="pace()" [assessorOptions]="assessorOptions" [(assessor)]="paceAssessor" /></qa-ov-sample>
+    }
 
     <!-- Where are the results? · Is the load balanced? -->
     @if (!loading() && !loadError()) {
-      <qa-ov-type-progress class="xl:col-span-7" [rows]="typeProgress()" [query]="query()" />
+      <qa-ov-type-progress [class]="showSamples ? 'xl:col-span-7' : 'xl:col-span-12'" [rows]="typeProgress()" [query]="query()" />
     }
-    <qa-ov-sample class="xl:col-span-5"><qa-ov-assessor-load [load]="assessorLoad" [scope]="loadScope" /></qa-ov-sample>
+    @if (showSamples) {
+      <qa-ov-sample class="xl:col-span-5"><qa-ov-assessor-load [load]="assessorLoad" [scope]="loadScope" /></qa-ov-sample>
+    }
   </div>
+  }
 </div>
 }
 

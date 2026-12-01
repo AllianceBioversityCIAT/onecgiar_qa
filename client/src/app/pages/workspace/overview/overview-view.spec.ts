@@ -7,6 +7,7 @@ import { WorklistPage, WorklistQuery, WorklistRow, WorklistTimelines } from '../
 import { CyclesApi } from '../../../core/api/cycles-api';
 import { Timeline } from '../../../core/api/cycles.models';
 import { AuthSession } from '../../../core/auth/auth-session';
+import { OVERVIEW_SAMPLE_BLOCKS } from './ov-sample';
 import { OverviewView } from './overview-view';
 import { allRows, heroCounts, OvRow, typeRows } from './overview-live';
 
@@ -85,7 +86,7 @@ describe('OverviewView (real data + Sample blocks)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const ADMIN_AND_ASSESSOR = [{ role: 'ADMIN' }, { role: 'ASSESSOR', resultTypeKey: 'policy_change' }];
-  const render = async (as?: string, assignments: readonly object[] = ADMIN_AND_ASSESSOR, failing = false): Promise<HTMLElement> => {
+  const render = async (as?: string, assignments: readonly object[] = ADMIN_AND_ASSESSOR, failing = false, samples = false): Promise<HTMLElement> => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -95,6 +96,7 @@ describe('OverviewView (real data + Sample blocks)', () => {
           useValue: { list: () => (failing ? throwError(() => new Error('Network down')) : of([{ id: 7, status: 'active' }])), timelines: () => of([TIMELINE]) },
         },
         { provide: AssessmentApi, useValue: { worklist: () => of(page(ROWS)), timelines: () => of(WORKLIST_TIMELINES) } },
+        ...(samples ? [{ provide: OVERVIEW_SAMPLE_BLOCKS, useValue: true }] : []),
       ],
     });
     if (as) await TestBed.inject(Router).navigate([], { queryParams: { as } });
@@ -114,8 +116,25 @@ describe('OverviewView (real data + Sample blocks)', () => {
     expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/3\s*results in QA/);
   });
 
-  it('tags only the blocks without an endpoint as "Sample", with the reason on hover', async () => {
+  it('hides the blocks without an endpoint: no example figures next to the real ones (1-dic-2026)', async () => {
     const el = await render();
+    expect(el.querySelector('[data-testid="overview-sample-block"]')).toBeNull();
+    expect(el.querySelector('qa-ov-pace, qa-ov-assessor-load, qa-ov-split, qa-ov-ranked, qa-ov-next-items')).toBeNull();
+    for (const real of ['qa-ov-cycle-hero', 'qa-ov-timeline-lanes', 'qa-ov-type-progress']) {
+      expect(el.querySelector(real)).not.toBeNull();
+    }
+    // The result types take the row the load block left.
+    expect(el.querySelector('qa-ov-type-progress')?.className).toContain('xl:col-span-12');
+  });
+
+  it('a reviewer without real blocks gets no empty grid: their work and the timelines only', async () => {
+    const el = await render('tpb', [{ role: 'TPB' }]);
+    expect(el.querySelector('[data-testid="overview-sample-block"]')).toBeNull();
+    expect(el.querySelector('.xl\\:grid-cols-12')).toBeNull();
+  });
+
+  it('when turned on, tags only the blocks without an endpoint as "Sample", with the reason on hover', async () => {
+    const el = await render(undefined, ADMIN_AND_ASSESSOR, false, true);
     const samples = [...el.querySelectorAll('[data-testid="overview-sample-block"]')];
     expect(samples.map((s) => s.querySelector('qa-ov-pace, qa-ov-assessor-load')?.tagName.toLowerCase())).toEqual(['qa-ov-pace', 'qa-ov-assessor-load']);
     expect(samples[0].querySelector('[role="note"]')?.getAttribute('aria-label')).toContain('not real QA data');
