@@ -5,6 +5,7 @@ import { By } from '@angular/platform-browser';
 import { APP_CONFIG } from '../../../core/config/app-config';
 import { Toasts } from '../../../core/http/toasts';
 import { QaSegmented, QaSelect } from '../../../ui';
+import { FieldsPublishConfirm } from './fields-publish-confirm';
 import { FieldsRow } from './fields-row';
 import { FieldsStore } from './fields-store';
 import { FieldsView } from './fields-view';
@@ -127,7 +128,8 @@ describe('FieldsView — Common fields (F-004)', () => {
     reqs[0].flush(ok(view([assessed, assessed, assessed], viewOnly, hidden)));
     await settle();
     expect(segmentedOf('year')!.value()).toBe('view_only');
-    expect(host.textContent).toContain('2 unpublished changes in 2 result types');
+    // One change made once, saved in the 2 result types that have the field: it counts once (1-dic-2026).
+    expect(host.textContent).toContain('1 unpublished change across 2 result types');
   });
 
   it('a field the result types disagree on shows no state and no Core / AI switch, and says it varies', async () => {
@@ -293,8 +295,8 @@ describe('FieldsView — Common fields (F-004)', () => {
     http.expectOne(`${FC}/draft`).flush(ok(own));
     await settle();
     expect(segmentedOf('year')).toBeUndefined();
-    // year in Policy change + year in Innovation use + stage in Policy change; only stage is on screen.
-    expect(host.textContent).toContain('3 unpublished changes in 2 result types');
+    // year (common, same change in Policy change and Innovation use: counted once) + stage (own); only stage is on screen.
+    expect(host.textContent).toContain('2 unpublished changes across 2 result types');
     const options = picker().options();
     expect(options.find((o) => o.value === 'policy_change')!.description).toContain('2 unpublished');
   });
@@ -341,4 +343,68 @@ describe('FieldsView — Common fields (F-004)', () => {
     req.flush(ok(tocView(1)));
     await settle();
   });
+
+  // ── "218 unpublished changes" (QA Lead, 1-dic-2026): a common field changed in its 9 result types is one change ──
+
+  const NINE = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9'];
+  /** Nine result types sharing a, b and c, each changed alike in all of them; t1 also changed its own field. */
+  const nine = (a: Options = assessed) => ({
+    ...view([assessed, assessed, assessed]),
+    resultTypes: NINE.map((key, i) => ({
+      key,
+      label: `Type ${i + 1}`,
+      level: 'output',
+      sections: [
+        {
+          key: 'general',
+          label: 'General information',
+          fields: [field('a', a, hidden), field('b', assessed, hidden), field('c', viewOnly, hidden), ...(i === 0 ? [field('own', assessed, hidden)] : [])],
+        },
+      ],
+    })),
+  });
+  const nineChanges = NINE.flatMap((t) => [
+    { resultTypeKey: t, fieldKey: 'a', before: hidden, after: assessed },
+    { resultTypeKey: t, fieldKey: 'b', before: hidden, after: assessed },
+    { resultTypeKey: t, fieldKey: 'c', before: hidden, after: viewOnly },
+    ...(t === 't1' ? [{ resultTypeKey: t, fieldKey: 'own', before: hidden, after: assessed }] : []),
+  ]);
+  const reviewButton = () => [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Unpublished changes"] button')].find((b) => b.textContent!.includes('Review & publish'))!;
+
+  it('the publish bar counts a common field changed in its 9 result types once: 3 common + 1 own = 4', async () => {
+    await render(nine());
+    const bar = text(host.querySelector('[aria-label="Unpublished changes"] [role="status"]'));
+    expect(bar).toBe('4 unpublished changes across 9 result types');
+    expect(text(reviewButton())).toBe('Review & publish 4');
+    // The picker still counts per result type.
+    expect(picker().options().find((o) => o.value === 't1')!.description).toContain('4 unpublished');
+    expect(picker().options().find((o) => o.value === 't2')!.description).toContain('3 unpublished');
+  });
+
+  it('Review & publish lists the 3 common changes once under "Common fields", then the own one under its type; Undo of a common one reverts it in all 9', async () => {
+    await render(nine());
+    reviewButton().click();
+    await settle();
+    http.expectOne(`${FC}/publish-preview`).flush(ok({ revision: 2, basedOn: 1, changes: nineChanges, timelines: { receive: [], keep: [] } }));
+    await settle();
+    const dialog = fixture.debugElement.query(By.directive(FieldsPublishConfirm)).componentInstance as FieldsPublishConfirm;
+    const groups = dialog.groups();
+    expect(groups.map((g) => [g.type, g.changes.map((c) => `${c.name} — ${c.description}`)])).toEqual([
+      ['Common fields', ['a — Assessed, was Hidden · 9 result types', 'b — Assessed, was Hidden · 9 result types', 'c — View only, was Hidden · 9 result types']],
+      ['Type 1', ['own — Assessed, was Hidden']],
+    ]);
+    // Same number as the bar and the button.
+    expect(groups.reduce((n, g) => n + g.changes.length, 0)).toBe(4);
+
+    dialog.undo.emit({ type: COMMON, id: 'a' });
+    await settle();
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: NINE.map((t) => item(t, 'a', hidden)) });
+    req.flush(ok(nine(hidden)));
+    await settle();
+    http.expectOne(`${FC}/publish-preview`).flush(ok({ revision: 3, basedOn: 1, changes: nineChanges.filter((c) => c.fieldKey !== 'a'), timelines: { receive: [], keep: [] } }));
+    await settle();
+    expect(text(host.querySelector('[aria-label="Unpublished changes"] [role="status"]'))).toBe('3 unpublished changes across 9 result types');
+  });
 });
+

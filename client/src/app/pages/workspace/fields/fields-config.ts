@@ -189,6 +189,8 @@ export interface FieldChangeVm {
   readonly id: string;
   readonly name: string;
   readonly description: string;
+  /** "Common fields" group only: the result types this one change applies to (its Undo reverts all of them). */
+  readonly typeKeys?: readonly string[];
 }
 
 /** Unpublished changes of one result type (a group in the review pop-up). */
@@ -197,6 +199,9 @@ export interface FieldChangeGroupVm {
   readonly type: string;
   readonly changes: readonly FieldChangeVm[];
 }
+
+/** Picker value of "Common fields" (F-004), and key of its group in the publish review. Never a catalog key. */
+export const COMMON_FIELDS = ':common';
 
 // ── Common fields (F-004) ────────────────────────────────────────────────────────────────────────
 // Configured once for every result type. There is no "common" in the server: a common field is one
@@ -323,4 +328,35 @@ export function commonRowVm(common: CommonField, configs: readonly FieldConfig[]
     varies: value.varies ? common.types.map((t, i) => ({ type: t.type, value: typeValue(configs[i]) })) : undefined,
     mixedState: value.state === null,
   };
+}
+
+/**
+ * Publish bar and review: a common field changed the same way in several result types is ONE change, listed first
+ * under "Common fields" with the result types it applies to. Own fields stay under their result type, and so do the
+ * types of a common field whose change differs from the one most of them share. Only how changes are counted and
+ * listed: the server still gets and publishes one item per result type. "218 unpublished changes" (QA Lead, 1-dic-2026).
+ */
+export function groupChanges(perType: readonly FieldChangeGroupVm[], common: readonly CommonField[]): FieldChangeGroupVm[] {
+  const grouped = new Set<string>();
+  const rows: FieldChangeVm[] = [];
+  for (const f of common) {
+    const byDescription = new Map<string, { change: FieldChangeVm; typeKeys: string[] }>();
+    for (const g of perType) {
+      const change = g.changes.find((c) => c.id === f.key);
+      if (!change) continue;
+      const same = byDescription.get(change.description) ?? { change, typeKeys: [] };
+      same.typeKeys.push(g.typeKey);
+      byDescription.set(change.description, same);
+    }
+    // The change most of its result types share (first one on a tie); a change in a single type stays an exception.
+    let shared: { change: FieldChangeVm; typeKeys: string[] } | null = null;
+    for (const same of byDescription.values()) if (!shared || same.typeKeys.length > shared.typeKeys.length) shared = same;
+    if (!shared || shared.typeKeys.length < 2) continue;
+    for (const typeKey of shared.typeKeys) grouped.add(editKey(typeKey, f.key));
+    rows.push({ id: f.key, name: shared.change.name, description: `${shared.change.description} · ${shared.typeKeys.length} result types`, typeKeys: shared.typeKeys });
+  }
+  const types = perType
+    .map((g) => ({ ...g, changes: g.changes.filter((c) => !grouped.has(editKey(g.typeKey, c.id))) }))
+    .filter((g) => g.changes.length > 0);
+  return rows.length > 0 ? [{ typeKey: COMMON_FIELDS, type: 'Common fields', changes: rows }, ...types] : types;
 }
