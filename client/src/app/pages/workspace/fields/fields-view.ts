@@ -1,7 +1,7 @@
 import { Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import { cycleShortName } from '../../../core/domain/cycle-label';
 import { FieldConfigField, FieldConfigResultType, PublishTimelines } from '../../../core/api/field-config.models';
-import { QaButtonImports, QaScopeCardImports, QaSelect, QaSelectOption, QaSkeleton, QaStateCard } from '../../../ui';
+import { QaButtonImports, QaScopeCardImports, QaSelect, QaSelectOption, QaSkeleton, QaStateCard, QaTooltipImports } from '../../../ui';
 import { RouterLink } from '@angular/router';
 import {
   CommonField,
@@ -23,7 +23,7 @@ import {
   withTocSection,
 } from './fields-config';
 import { FieldsColumnHeader } from './fields-column-header';
-import { FIELD_STATES } from './fields-copy';
+import { FIELD_STATES, PUBLISH_HELP } from './fields-copy';
 import { FieldsPublishConfirm } from './fields-publish-confirm';
 import { FieldRowEvent, FieldsSection } from './fields-section';
 import { FieldsSkeleton } from './fields-skeleton';
@@ -42,7 +42,7 @@ type StateFilter = FieldState | 'all' | 'mixed';
 @Component({
   selector: 'qa-fields-view',
   templateUrl: './fields-view.html',
-  imports: [QaButtonImports, QaScopeCardImports, QaSelect, QaSkeleton, QaStateCard, RouterLink, FieldsColumnHeader, FieldsSection, FieldsPublishConfirm, FieldsSkeleton],
+  imports: [QaButtonImports, QaScopeCardImports, QaSelect, QaSkeleton, QaStateCard, QaTooltipImports, RouterLink, FieldsColumnHeader, FieldsSection, FieldsPublishConfirm, FieldsSkeleton],
   providers: [FieldsStore],
 })
 export class FieldsView {
@@ -143,6 +143,7 @@ export class FieldsView {
       .filter((g) => g.changes.length > 0);
   });
   protected readonly noTimelines: PublishTimelines = { receive: [], keep: [] };
+  protected readonly publishHelp = PUBLISH_HELP;
   protected readonly openingReview = signal(false);
   protected readonly reviewBusy = computed(() => this.store.publishing() || this.store.discarding() || this.store.saving());
   /** What the last bulk action did, shown in the publish bar for a few seconds once nothing is pending. Cleared by any edit. */
@@ -401,6 +402,11 @@ export class FieldsView {
     } finally {
       this.openingReview.set(false);
     }
+  }
+
+  /** A tap does not open a tooltip (touch is ignored) and does not focus a button on iOS: focusing it does. */
+  protected focusHelp(e: MouseEvent): void {
+    (e.currentTarget as HTMLElement).focus();
   }
 
   protected cancelConfirm(): void {

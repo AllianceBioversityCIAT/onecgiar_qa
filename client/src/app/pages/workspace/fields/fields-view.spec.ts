@@ -1,6 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { BrnTooltip } from '@spartan-ng/brain/tooltip';
 import { APP_CONFIG } from '../../../core/config/app-config';
 import { Toasts } from '../../../core/http/toasts';
 import { FieldsView } from './fields-view';
@@ -112,5 +114,32 @@ describe('FieldsView — AI input column (F-021)', () => {
     first[0].flush(ok(view({ draft: assessedAi, published: assessed })));
     await settle({ whenStable: () => Promise.resolve() });
     for (const r of http.match(`${FC}/draft`)) r.flush(ok(view({ draft: assessed, published: assessed })));
+  });
+
+  /** QA Lead, 1-dic-2026: why "Review & publish"? An ⓘ beside it says what the draft and publishing are. */
+  it('the publish bar has an ⓘ "About Review & publish" beside the action, and a tap shows what publishing does', async () => {
+    const fixture = TestBed.createComponent(FieldsView);
+    fixture.autoDetectChanges();
+    http.expectOne(`${API}/cycles`).flush(ok([{ id: 34, year: 2026, name: '2026 cycle', status: 'active' }]));
+    await settle(fixture);
+    // One pending change: the bar is there.
+    http.expectOne(FC).flush(ok(view({ draft: assessedAi, published: assessed })));
+    await settle(fixture);
+    const host = fixture.nativeElement as HTMLElement;
+    const bar = host.querySelector('[role="region"][aria-label="Unpublished changes"]')!;
+    const info = bar.querySelector<HTMLButtonElement>('button[aria-label="About Review & publish"]')!;
+    expect(info).not.toBeNull();
+    expect(info.nextElementSibling!.textContent).toContain('Review & publish');
+    expect(fixture.debugElement.query(By.css('[aria-label="About Review & publish"]')).injector.get(BrnTooltip).brnTooltip()).toContain(
+      "Your changes are saved as a draft. Assessors don't see them until you publish.",
+    );
+
+    // A tap (a click without focus first, as on a phone) opens it.
+    info.click();
+    expect(document.activeElement).toBe(info);
+    await new Promise((r) => setTimeout(r, 400));
+    await settle(fixture);
+    expect(document.body.textContent).toContain('Your changes are saved as a draft.');
+    expect(info.getAttribute('aria-describedby')).toBeTruthy();
   });
 });
