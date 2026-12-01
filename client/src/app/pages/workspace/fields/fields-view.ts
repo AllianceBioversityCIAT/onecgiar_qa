@@ -49,13 +49,18 @@ export class FieldsView {
 
   // ── State ──────────────────────────────────────────────────────────────
   private readonly types = computed(() => this.store.view()?.resultTypes ?? []);
-  /** Result type being configured (or `COMMON_FIELDS`): kept while it exists, else the first one. */
+  /**
+   * Result type being configured (or `COMMON_FIELDS`): kept while it exists. Otherwise Common fields when the
+   * result types share fields (the baseline, P2-4254), else the first result type.
+   */
   protected readonly resultType = linkedSignal<readonly FieldConfigResultType[], string>({
     source: this.types,
     computation: (types, previous) => {
       const kept = previous?.value;
-      const exists = kept === COMMON_FIELDS ? commonSections(types).length > 0 : types.some((t) => t.key === kept);
-      return exists ? kept! : (types[0]?.key ?? '');
+      const hasCommon = commonSections(types).length > 0;
+      const exists = kept === COMMON_FIELDS ? hasCommon : types.some((t) => t.key === kept);
+      if (exists) return kept!;
+      return hasCommon ? COMMON_FIELDS : (types[0]?.key ?? '');
     },
   });
   private readonly collapsed = signal<Readonly<Record<string, boolean>>>({});
@@ -73,6 +78,29 @@ export class FieldsView {
   /** Fields most result types share, by section (F-004). Empty with a single result type. */
   private readonly common = computed(() => commonSections(this.types()));
   private readonly commonFields = computed(() => this.common().flatMap((s) => s.fields));
+  private readonly commonKeys = computed(() => new Set(this.commonFields().map((f) => f.key)));
+  /**
+   * A result type's view lists only its own fields: the common ones are set in Common fields, the
+   * baseline (P2-4254 AC3). Only the rows change: the draft, the PATCH and the changes stay per type.
+   */
+  private readonly ownSections = computed(() => {
+    const type = this.type();
+    if (!type) return [];
+    const common = this.commonKeys();
+    return type.sections.map((s) => ({ ...s, fields: s.fields.filter((f) => !common.has(f.key)) })).filter((s) => s.fields.length > 0);
+  });
+  private readonly ownFields = computed(() => this.ownSections().flatMap((s) => s.fields));
+  /** Above a result type's table: how many of its fields it shows, and how many are set in Common fields. */
+  protected readonly ownNote = computed(() => {
+    const type = this.type();
+    if (this.isCommon() || !type) return null;
+    const shared = fieldsOf(type).filter((f) => this.commonKeys().has(f.key)).length;
+    if (shared === 0) return null;
+    const own = this.ownFields().length;
+    const lead = own > 0 ? `Showing the ${own} ${own === 1 ? 'field' : 'fields'} specific to ${type.label}.` : `${type.label} has no fields of its own.`;
+    const rest = shared === 1 ? 'Its 1 field shared with other result types is set in Common fields.' : `Its ${shared} fields shared with other result types are set in Common fields.`;
+    return { own, shared, text: `${lead} ${rest}` };
+  });
   /** Configuring the common fields: every edit goes to each result type that has the field. */
   protected readonly isCommon = computed(() => this.resultType() === COMMON_FIELDS);
   /** The state chip in use; "Varies by type" only exists in Common fields. */
@@ -80,7 +108,7 @@ export class FieldsView {
   private readonly counts = computed(() => {
     if (this.isCommon()) return countCommon(this.commonFields().map((f) => commonValue(this.commonConfigs(f))));
     const type = this.type();
-    return countFields(type ? fieldsOf(type).map((f) => this.configOf(type.key, f)) : []);
+    return countFields(type ? this.ownFields().map((f) => this.configOf(type.key, f)) : []);
   });
 
   /** Unpublished changes of every result type (publishing is page-wide), in selector order. */
@@ -167,7 +195,12 @@ export class FieldsView {
   protected readonly coreCount = computed(() => this.counts().core);
   protected readonly filtering = computed(() => this.stateFilter() !== 'all' || this.coreOnly());
 
-  protected readonly hasAssessed = computed(() => this.counts().assessed > 0);
+  /** Whole result type (common fields included): "No fields are assessed for this result type" must be true. */
+  protected readonly hasAssessed = computed(() => {
+    if (this.isCommon()) return this.counts().assessed > 0;
+    const type = this.type();
+    return !!type && fieldsOf(type).some((f) => isActive(effective(this.configOf(type.key, f)).state));
+  });
   protected readonly readOnly = computed(() => !this.store.canWrite());
 
   protected readonly compact = computed(() => this.contentWidth() > 0 && this.contentWidth() < COMPACT_BELOW);
@@ -231,8 +264,9 @@ export class FieldsView {
     const type = this.type();
     if (!type) return [];
     const collapsed = this.collapsed();
-    // Sections with no matching row are left out; their "N of M assessed" still counts the whole section.
-    return type.sections
+    // Only the type's own fields (common ones are in Common fields). Sections with no matching row are left out;
+    // their "N of M assessed" counts the own fields of the section, filter or not.
+    return this.ownSections()
       .map((s) => {
         const configs = s.fields.map((f) => this.configOf(type.key, f));
         const shown = s.fields.filter((f, i) => this.matches(f, configs[i]));
@@ -312,6 +346,10 @@ export class FieldsView {
   protected selectCycle(id: string | null): void {
     if (id) void this.store.selectCycle(Number(id));
     this.kept.set(new Set());
+  }
+
+  protected showCommon(): void {
+    this.selectType(COMMON_FIELDS);
   }
 
   protected selectType(type: string | null): void {

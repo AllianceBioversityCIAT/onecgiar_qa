@@ -111,8 +111,17 @@
         <p class="m-0 max-w-[72ch] text-(length:--fs-14) text-pretty text-(--text-3)">
           Set these fields once: a change here applies to every result type that has the field. To make an exception, choose that result type and change the field there.
         </p>
-      } @else if (!hasAssessed()) {
-        <p class="m-0 text-(length:--fs-14) text-(--text-3)">No fields are assessed for this result type yet. Choose how each field is used in QA below.</p>
+      } @else {
+        <!-- P2-4254 AC3: a result type lists only its own fields; the shared ones live in Common fields (the baseline). -->
+        @if (ownNote(); as note) {
+          <div data-testid="fields-own-note" class="flex flex-wrap items-center gap-x-1 gap-y-1">
+            <p class="m-0 max-w-[72ch] text-(length:--fs-14) text-pretty text-(--text-3)">{{ note.text }}</p>
+            <button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="showCommon()">Go to Common fields</button>
+          </div>
+        }
+        @if (!hasAssessed()) {
+          <p class="m-0 text-(length:--fs-14) text-(--text-3)">No fields are assessed for this result type yet. Choose how each field is used in QA below.</p>
+        }
       }
       <!-- Field matrix. No own overflow: the sticky header rows stick to the view's scroll container. -->
       <div class="relative overflow-visible rounded-xl border border-(--border) bg-(--surface) shadow-(--shadow-card)">
@@ -132,6 +141,9 @@
             [readOnly]="readOnly()"
           />
         } @empty {
+          @if (ownNote()?.own === 0) {
+            <p class="m-0 px-5 py-6 text-(length:--fs-14) text-(--text-3)">No fields specific to this result type.</p>
+          } @else {
           <div class="flex flex-wrap items-center gap-2 px-5 py-6">
             <p class="m-0 text-(length:--fs-14) text-(--text-3)">No fields match this filter.</p>
             <button
@@ -145,6 +157,7 @@
               Show all fields
             </button>
           </div>
+          }
         }
       </div>
       @if (notInCatalog().length > 0) {
