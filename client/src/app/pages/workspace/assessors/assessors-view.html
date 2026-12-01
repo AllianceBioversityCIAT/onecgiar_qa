@@ -84,18 +84,18 @@
       <span #stickSentinel aria-hidden="true" class="pointer-events-none absolute top-0 left-0 h-px w-px"></span>
       <table class="block w-full">
         <caption class="sr-only">Assessment team</caption>
-        <thead class="sticky top-0 z-10 hidden @min-[640px]:block">
+        <thead class="sticky top-0 z-10 hidden @min-[40rem]:block">
           <tr
-            class="grid h-10 min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,200px)_minmax(0,210px)_32px] items-center gap-3 border-b border-(--border) bg-(--surface-3) px-5 @min-[950px]:grid-cols-[minmax(0,1fr)_160px_220px_260px_32px]"
+            class="grid h-10 min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,200px)_minmax(0,210px)_32px] items-center gap-3 border-b border-(--border) bg-(--surface-3) px-5 @min-[59.375rem]:grid-cols-[minmax(0,1fr)_160px_220px_260px_32px]"
             [class]="headerStuck() ? 'rounded-none shadow-[0_1px_0_var(--border)]' : 'rounded-t-[11px]'"
           >
             @for (h of heads; track h.key) {
-              <th scope="col" [attr.aria-sort]="ariaSort(h.key)" class="min-w-0 items-center gap-1.5 p-0 text-left font-normal" [class]="h.key === 'role' ? 'hidden @min-[950px]:flex' : 'flex'">
+              <th scope="col" [attr.aria-sort]="ariaSort(h.key)" class="min-w-0 items-center gap-1.5 p-0 text-left font-normal" [class]="h.key === 'role' ? 'hidden @min-[59.375rem]:flex' : 'flex'">
                 <ng-container [ngTemplateOutlet]="sortBtn" [ngTemplateOutletContext]="{ $implicit: h }" />
                 @if (h.key === 'person') {
                   <!-- Mid widths: the role column sits under the person, so its sort lives here. -->
-                  <span aria-hidden="true" class="text-(length:--fs-11) text-(--text-muted) @min-[950px]:hidden">/</span>
-                  <span class="contents @min-[950px]:hidden"><ng-container [ngTemplateOutlet]="sortBtn" [ngTemplateOutletContext]="{ $implicit: heads[1] }" /></span>
+                  <span aria-hidden="true" class="text-(length:--fs-11) text-(--text-muted) @min-[59.375rem]:hidden">/</span>
+                  <span class="contents @min-[59.375rem]:hidden"><ng-container [ngTemplateOutlet]="sortBtn" [ngTemplateOutletContext]="{ $implicit: heads[1] }" /></span>
                 }
               </th>
             }
@@ -104,14 +104,16 @@
         </thead>
         <tbody class="block">
           @for (r of rows(); track r.member.id; let first = $first; let last = $last) {
-            <tr [qaReveal]="$index" [class]="cell.row + (last ? ' rounded-b-[11px]' : ' border-b border-(--surface-4)') + (first ? ' @max-[640px]:rounded-t-[11px]' : '')">
-              <td class="flex min-w-0 items-center gap-2.5 p-0" [class]="cell.person">
+            <tr [qaReveal]="$index" [class]="cell.row + (last ? ' rounded-b-[11px]' : ' border-b border-(--surface-4)') + (first ? ' @max-[40rem]:rounded-t-[11px]' : '')">
+              <td class="flex min-w-0 flex-wrap items-center gap-2.5 p-0" [class]="cell.person">
                 <span aria-hidden="true" class="flex size-7 flex-none items-center justify-center rounded-full bg-(--surface-4) font-(family-name:--qa-mono) tabular-nums text-(length:--fs-11) font-semibold text-(--text-2)">{{ r.initials }}</span>
-                <div class="flex min-w-0 flex-col gap-px">
+                <!-- Below 160px next to the avatar (large text on a phone) the name block drops under it; on the phone card the
+                     name, email and programs wrap instead of ending in "…". -->
+                <div class="flex min-w-0 grow basis-[160px] flex-col gap-px">
                   <div [title]="r.title" class="flex min-w-0 flex-wrap items-center gap-x-[7px]">
-                    <button type="button" (click)="openPerson(r.member)" [attr.aria-label]="'Edit assignment of ' + (r.member.nick || r.member.name)" class="max-w-full min-w-0 cursor-pointer truncate rounded-sm border-0 bg-transparent p-0 text-left text-(length:--fs-14) font-semibold text-(--text) no-underline outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:shadow-(--focus-ring)">{{ r.member.nick || r.member.name }}</button>
+                    <button type="button" (click)="openPerson(r.member)" [attr.aria-label]="'Edit assignment of ' + (r.member.nick || r.member.name)" class="max-w-full min-w-0 cursor-pointer truncate @max-[40rem]:whitespace-normal @max-[40rem]:[overflow-wrap:anywhere] rounded-sm border-0 bg-transparent p-0 text-left text-(length:--fs-14) font-semibold text-(--text) no-underline outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:shadow-(--focus-ring)">{{ r.member.nick || r.member.name }}</button>
                     @if (r.member.nick) {
-                      <span class="max-w-full min-w-0 truncate text-(length:--fs-13) font-normal text-(--text-3)">{{ r.member.name }}</span>
+                      <span class="max-w-full min-w-0 truncate @max-[40rem]:whitespace-normal @max-[40rem]:[overflow-wrap:anywhere] text-(length:--fs-13) font-normal text-(--text-3)">{{ r.member.name }}</span>
                     }
                     @if (r.invited) {
                       <!-- A status: dot badge, as everywhere else. "Has an account" is a property: outlined tag. -->
@@ -123,8 +125,8 @@
                       <span class="relative z-[1] flex-none rounded-md bg-(--surface-4) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-3)">Removed</span>
                     }
                   </div>
-                  <span class="truncate text-(length:--fs-12) font-normal text-(--text-4)">{{ r.member.email }}</span>
-                  <span [title]="r.meta" class="min-w-0 truncate text-(length:--fs-12) font-normal text-(--text-4)">{{ r.meta }}</span>
+                  <span class="truncate @max-[40rem]:whitespace-normal @max-[40rem]:[overflow-wrap:anywhere] text-(length:--fs-12) font-normal text-(--text-4)">{{ r.member.email }}</span>
+                  <span [title]="r.meta" class="min-w-0 truncate @max-[40rem]:whitespace-normal @max-[40rem]:[overflow-wrap:anywhere] text-(length:--fs-12) font-normal text-(--text-4)">{{ r.meta }}</span>
                 </div>
               </td>
               <td class="relative z-[1] min-w-0 p-0" [class]="cell.role">
@@ -164,7 +166,7 @@
                 }
               </td>
               <td class="z-[1] min-w-0 p-0" [class]="cell.menu">
-                <button type="button" [qaMenuTrigger]="rowMenu" [qaMenuTriggerData]="{ $implicit: r.member }" qaMenuAlign="end" [attr.aria-label]="'More actions for ' + (r.member.nick || r.member.name)" class="flex size-10 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-(--text-3) hover:text-(--primary) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @min-[640px]:size-6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"></path></svg></button>
+                <button type="button" [qaMenuTrigger]="rowMenu" [qaMenuTriggerData]="{ $implicit: r.member }" qaMenuAlign="end" [attr.aria-label]="'More actions for ' + (r.member.nick || r.member.name)" class="flex size-10 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-(--text-3) hover:text-(--primary) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @min-[40rem]:size-6"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"></path></svg></button>
               </td>
             </tr>
           }

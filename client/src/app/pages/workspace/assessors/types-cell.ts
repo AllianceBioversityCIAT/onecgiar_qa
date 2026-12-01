@@ -24,7 +24,7 @@ import { TeamMember, fmt } from './assessors.models';
         brnPopoverTrigger
         type="button"
         [attr.aria-label]="'Change result types of ' + member().nick + ': ' + (member().types.join(', ') || 'none')"
-        class="box-border flex min-h-8 w-full min-w-0 cursor-pointer flex-wrap @max-[640px]:min-h-10 items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2 py-1 text-left hover:border-(--border) hover:bg-(--surface) focus-visible:shadow-(--focus-ring) focus-visible:outline-none aria-expanded:border-(--border-accent) aria-expanded:bg-(--surface)"
+        class="box-border flex min-h-8 w-full min-w-0 cursor-pointer flex-wrap @max-[40rem]:min-h-10 items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2 py-1 text-left hover:border-(--border) hover:bg-(--surface) focus-visible:shadow-(--focus-ring) focus-visible:outline-none aria-expanded:border-(--border-accent) aria-expanded:bg-(--surface)"
       >
         @for (t of chips(); track t) {
           @let led = member().leadTypes.includes(t);
