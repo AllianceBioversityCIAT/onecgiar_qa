@@ -11,6 +11,7 @@ import type {
   ClarificationAnswerRecord,
   SpCommentRecord,
   SpCommentScope,
+  SpOwnerRecord,
   SpResponseRecord,
   SpResultRecord,
   SpResultsCriteria,
@@ -21,6 +22,7 @@ import { programSideState } from '../../src/assessment/sp-view/sp-state.js';
 import {
   InMemoryAssessmentWriteStore,
   type FakeComment,
+  type FakeMembership,
   type InMemoryAssessmentWorld,
 } from './in-memory-assessment.js';
 import type { CommentState } from '../../src/database/drizzle/schema/assessment-comments.js';
@@ -113,6 +115,17 @@ const ANSWERED = ['accepted', 'accepted_with_comment', 'disagreed'];
 export const commentIdOf = (world: InMemoryAssessmentWorld, c: FakeComment) =>
   c.id ?? world.comments.indexOf(c) + 1;
 
+/** The program of the latest membership of a row's code: its round-2 membership's, else its own. */
+const ownerProgramOf = (world: InMemoryAssessmentWorld, m: FakeMembership) =>
+  world.memberships
+    .filter(
+      (r) =>
+        r.timelineId === m.timelineId &&
+        r.resultCode === m.resultCode &&
+        (r.round ?? 1) === 2,
+    )
+    .sort((x, y) => y.id - x.id)[0]?.programId ?? m.programId;
+
 /**
  * `SpViewStore` over the assessment world, with the Drizzle adapter's
  * semantics; each call is one counted statement (none for an empty id list).
@@ -146,6 +159,26 @@ export class InMemorySpViewStore implements SpViewStore {
     );
   }
 
+  /**
+   * @akili-spec escalation/round-2-live-result-list (LRL-R-3): the latest
+   * membership of the code in the timeline (highest round, then id), as the
+   * Drizzle adapter reads it.
+   */
+  findOwner(
+    timelineId: number,
+    resultCode: number,
+  ): Promise<SpOwnerRecord | null> {
+    this.world.statements += 1;
+    const [latest] = this.world.memberships
+      .filter((m) => m.timelineId === timelineId && m.resultCode === resultCode)
+      .sort((x, y) => (y.round ?? 1) - (x.round ?? 1) || y.id - x.id);
+    return Promise.resolve(
+      latest === undefined
+        ? null
+        : { programId: latest.programId, hasRoundTwo: (latest.round ?? 1) >= 2 },
+    );
+  }
+
   listResults(criteria: SpResultsCriteria): Promise<SpResultRecord[]> {
     this.world.statements += 1;
     const out: SpResultRecord[] = [];
@@ -154,7 +187,8 @@ export class InMemorySpViewStore implements SpViewStore {
     )) {
       if (
         m.timelineId !== criteria.timelineId ||
-        m.programId !== criteria.programId ||
+        // @akili-spec escalation/round-2-live-result-list (LRL-R-3): the owner is the program of the round-2 membership when one exists, else the row's own.
+        ownerProgramOf(this.world, m) !== criteria.programId ||
         (m.round ?? 1) !== 1 ||
         (m.status ?? 'pending') === 'not_in_qa'
       ) {
@@ -201,6 +235,8 @@ export class InMemorySpViewStore implements SpViewStore {
         resultTypeKey: m.resultTypeKey,
         membershipStatus: m.status ?? 'pending',
         endReason,
+        // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
+        reportingState: m.reportingState ?? null,
         assessmentStatus: assessment?.status ?? null,
         hasClarificationThread: own.some(
           (c) => stateOf(c) === 'clarification_requested',

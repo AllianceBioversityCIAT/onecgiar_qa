@@ -141,6 +141,9 @@ const FINISHED_STATUSES: readonly QaStatus[] = [
   'pending_ppu',
   // P2-3917: so has an Unresolved one's (only the PPU's work is left).
   'unresolved',
+  // @akili-spec escalation/round-2-live-result-list (D-2): a result Reporting no longer holds is no pending work.
+  'removed',
+  'removed_not_submitted',
 ];
 
 /**

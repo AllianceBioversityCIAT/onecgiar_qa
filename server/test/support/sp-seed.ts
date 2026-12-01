@@ -108,17 +108,18 @@ export async function seedSpWorld(a: AssessmentApp): Promise<SpWorld> {
       resultTypeKey: 'policy_change',
       snapshotSk: written.snapshotSk,
     },
-    // The same result resubmitted with changes (round 2): A is "updated".
+    // Result C resubmitted with changes (round 2): C is "updated". Result A, the
+    // one the suites answer, has no round-2 membership (LRL-R-3: once one
+    // exists the program may no longer answer).
     {
       id: 2,
       timelineId: 1,
-      resultCode: codeA,
-      title: 'Result A',
+      resultCode: 7003,
+      title: 'Result C',
       programId: 1,
-      resultTypeKey: 'policy_change',
+      resultTypeKey: 'KP',
       round: 2,
       changedFields: [FIELD_A],
-      snapshotSk: written.snapshotSk,
     },
     // Another program's result in the same timeline.
     {

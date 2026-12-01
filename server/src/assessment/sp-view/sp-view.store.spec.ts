@@ -28,7 +28,14 @@ describe('DrizzleSpViewStore SQL (P2-3911)', () => {
         commentsVisible: true,
       })
       .toSQL();
-    expect(sql).toMatch(/`timeline_results`.`program_clarisa_id` = \?/);
+    // @akili-spec escalation/round-2-live-result-list (LRL-R-3): the owner is the
+    // program of the LATEST membership of the code (the round-2 one when it exists,
+    // else the row's own), not the row's program alone.
+    expect(sql).toContain(
+      'COALESCE((SELECT `latest`.`program_clarisa_id` FROM `timeline_results` AS `latest` WHERE `latest`.`timeline_id` = `timeline_results`.`timeline_id` AND `latest`.`result_code` = `timeline_results`.`result_code` AND `latest`.`entry_round` = 2 ORDER BY `latest`.`id` DESC LIMIT 1), `timeline_results`.`program_clarisa_id`) = ?',
+    );
+    // The stored Reporting state feeds the status (LRL-R-6).
+    expect(sql).toContain('`timeline_results`.`reporting_state`');
     expect(sql).toMatch(/`timeline_results`.`entry_round` = \?/);
     expect(sql).toMatch(/`timeline_results`.`status` <> \?/);
     expect(sql).toMatch(/`timeline_results`.`end_reason` in \(\?, \?\)/);
@@ -72,6 +79,17 @@ describe('DrizzleSpViewStore SQL (P2-3911)', () => {
     expect(sql).not.toMatch(
       /author_id|nickname|finished_by|`users`|acted_as_admin|finished_as_admin/,
     );
+  });
+
+  it('reads the owner of a result: the latest membership of the code, highest round first (LRL-R-3)', () => {
+    // @akili-spec escalation/round-2-live-result-list (LRL-R-3)
+    const { sql, params } = store.buildOwnerQuery(3, 5001).toSQL();
+    expect(sql).toMatch(/`timeline_results`.`timeline_id` = \?/);
+    expect(sql).toMatch(/`timeline_results`.`result_code` = \?/);
+    expect(sql).toMatch(
+      /order by `timeline_results`.`entry_round` desc, `timeline_results`.`id` desc limit \?/i,
+    );
+    expect(params).toEqual(expect.arrayContaining([3, 5001, 1]));
   });
 
   it('counts nothing before the programs step starts', () => {

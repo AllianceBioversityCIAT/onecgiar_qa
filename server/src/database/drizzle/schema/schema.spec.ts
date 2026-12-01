@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly sixteen SQL files', () => {
-    expect(files).toHaveLength(16);
+  it('are exactly seventeen SQL files', () => {
+    expect(files).toHaveLength(17);
   });
 
   // P2-3917 AC6 (DD-P6): 0015 adds one table, keyed once per (membership, field).
@@ -324,6 +324,28 @@ describe('committed migrations', () => {
       'FOREIGN KEY (`timeline_result_id`) REFERENCES `timeline_results`(`id`)',
     );
     expect(last).not.toMatch(/\b(ALTER TABLE `(?!reporting_field_changes)|DROP)\b/);
+  });
+
+  // round-2-live-result-list LRL-NFR-4: 0016 only adds the two Reporting-state columns.
+  it('0016 only adds reporting_state and reporting_checked_at to timeline_results, and its down script drops both', () => {
+    const up = readFileSync(`${migrationsDir}0016_reporting_state.sql`, 'utf8');
+    expect(up).toContain(
+      "ALTER TABLE `timeline_results` ADD `reporting_state` enum('removed','not_submitted')",
+    );
+    expect(up).toContain(
+      'ALTER TABLE `timeline_results` ADD `reporting_checked_at` datetime',
+    );
+    expect(up).not.toMatch(/\b(UPDATE|DELETE|DROP|INSERT)\b/);
+    const down = readFileSync(
+      `${migrationsDir}rollback/0016_reporting_state.down.sql`,
+      'utf8',
+    );
+    expect(down).toContain(
+      'ALTER TABLE `timeline_results` DROP COLUMN `reporting_state`',
+    );
+    expect(down).toContain(
+      'ALTER TABLE `timeline_results` DROP COLUMN `reporting_checked_at`',
+    );
   });
 
   const sql = readFileSync(`${migrationsDir}${files[0]}`, 'utf8');
@@ -1938,6 +1960,8 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       previous_membership_id: 'bigint unsigned',
       changed_fields: 'json',
       title: 'varchar(1000) COLLATE utf8mb4_0900_ai_ci',
+      reporting_state: "enum('removed','not_submitted')",
+      reporting_checked_at: 'datetime',
     });
   });
 

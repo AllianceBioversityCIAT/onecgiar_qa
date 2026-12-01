@@ -839,7 +839,13 @@ describe('Step-1 loads routes (e2e)', () => {
       ).toEqual([{ phaseYear: 2026, resultIds: [5003] }]);
       expect(
         calls.filter((c) => c.op === 'details').map((c) => c.query),
-      ).toEqual([{ phaseYear: 2026, resultIds: [5003] }]);
+      ).toEqual([
+        { phaseYear: 2026, resultIds: [5003] },
+        // @akili-spec escalation/round-2-live-result-list (LRL-R-5): the end of a
+        // round-2 load asks about the returned result NOT re-submitted (5004),
+        // never about the re-submitted one.
+        { phaseYear: 2026, resultIds: [5004] },
+      ]);
       // The re-submitted result is `pending`, so the KP release never takes it (S-9 a).
       const released = calls
         .filter((c) => c.op === 'release')

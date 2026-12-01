@@ -50,6 +50,7 @@ import {
 import { SpNotFoundError, SpProgramRequiredError } from './sp-view.errors.js';
 import {
   SP_VIEW_STORE,
+  type SpOwnerRecord,
   type SpTimelineRecord,
   type SpViewStore,
 } from './sp-view.store.js';
@@ -270,6 +271,8 @@ export class SpViewService {
       status: statusOf({
         membershipStatus: r.membershipStatus,
         endReason: r.endReason,
+        // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
+        reportingState: r.reportingState,
         assessmentStatus: r.assessmentStatus,
         hasClarificationThread: r.hasClarificationThread,
       }),
@@ -298,14 +301,34 @@ export class SpViewService {
   }
 
   /**
-   * The membership of a result the program may read: round 1, of this
-   * program, listed by the worklist's predicate. Anything else is the 404.
+   * Who owns a result of a timeline: the program of its latest membership,
+   * and whether a round-2 membership exists (LRL-R-3); null when there is none.
+   */
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-3)
+  ownerOf(timelineId: number, resultCode: number): Promise<SpOwnerRecord | null> {
+    return this.store.findOwner(timelineId, resultCode);
+  }
+
+  /**
+   * The membership of a result the program may read: round 1, listed by the
+   * worklist's predicate, and only for the program that OWNS the result (the
+   * program of its latest membership, LRL-R-3). Anything else is the 404.
+   * `owner` is passed by a caller that already read it.
    */
   async membershipFor(
     programId: number,
     context: SpTimelineContext,
     resultCode: number,
+    owner?: SpOwnerRecord | null,
   ): Promise<MembershipRecord> {
+    // @akili-spec escalation/round-2-live-result-list (LRL-R-3)
+    const latest =
+      owner === undefined
+        ? await this.ownerOf(context.timeline.id, resultCode)
+        : owner;
+    if (latest === null || latest.programId !== programId) {
+      throw new SpNotFoundError();
+    }
     const membership = await this.assessments.findMembership({
       timelineId: context.timeline.id,
       resultCode,
@@ -317,7 +340,6 @@ export class SpViewService {
     });
     if (
       membership === null ||
-      membership.programId !== programId ||
       membership.round !== 1 ||
       (membership.ended &&
         membership.endReason !== 'released_qaed' &&
@@ -359,10 +381,12 @@ export class SpViewService {
       timelineId,
       this.clock(),
     );
+    const owner = await this.ownerOf(context.timeline.id, resultCode);
     const membership = await this.membershipFor(
       program.id,
       context,
       resultCode,
+      owner,
     );
     const { config, catalog, snapshot } = await this.assessment.viewInputsFor(
       context.timeline,
@@ -396,6 +420,8 @@ export class SpViewService {
     });
     const resultTypes = await this.catalog.listResultTypes();
     const state = context.stepState;
+    const answersClosed =
+      owner?.hasRoundTwo === true || isRemovedInReporting(membership);
     return {
       header: {
         resultCode: membership.resultCode,
@@ -411,6 +437,8 @@ export class SpViewService {
         status: statusOf({
           membershipStatus: membership.status,
           endReason: membership.endReason,
+          // @akili-spec escalation/round-2-live-result-list (LRL-R-6): the header reads the list's status.
+          reportingState: membership.reportingState,
           assessmentStatus: membership.assessment?.status ?? null,
           hasClarificationThread: comments.some(
             (x) => x.state === 'clarification_requested',
@@ -424,10 +452,14 @@ export class SpViewService {
         fields: section.fields.map(withComments),
       })),
       other: view.other.map(withComments),
-      writable: state === 'in_progress',
+      // @akili-spec escalation/round-2-live-result-list (LRL-R-3): once round 2 exists the program's step is over for the result.
+      // LRL-R-6: a returned row the Reporting Tool removed (or did not receive) opens read only too.
+      writable: state === 'in_progress' && !answersClosed,
       readOnlyReason:
         state === 'in_progress'
-          ? null
+          ? answersClosed
+            ? 'step_closed'
+            : null
           : state === 'closed'
             ? 'step_closed'
             : 'step_not_open',
@@ -442,6 +474,14 @@ export class SpViewService {
       ? null
       : template.split('{resultCode}').join(encodeURIComponent(resultCode));
   }
+}
+
+/** LRL-R-6: the Reporting Tool's stored state of a returned membership is `removed` or `not_submitted`. */
+// @akili-spec escalation/round-2-live-result-list (LRL-R-6)
+export function isRemovedInReporting(
+  membership: Pick<MembershipRecord, 'reportingState'>,
+): boolean {
+  return membership.reportingState !== null;
 }
 
 function stepViewOf(step: WorklistStep, state: TimelineStepState): SpStepView {

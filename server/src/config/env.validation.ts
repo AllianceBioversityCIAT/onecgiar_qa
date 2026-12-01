@@ -18,6 +18,10 @@ export const MIN_RELEASE_SWEEP_INTERVAL_MS = 1000;
 /** The longest `RELEASE_SWEEP_INTERVAL_MS` accepted: a day. */
 export const MAX_RELEASE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+/** The same bounds for `REPORTING_STATE_SWEEP_INTERVAL_MS` (LRL-R-5, DD-4). */
+export const MIN_REPORTING_STATE_SWEEP_INTERVAL_MS = 1000;
+export const MAX_REPORTING_STATE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 /** The shortest `SP_ACCESS_API_KEY` accepted (P2-3911 contract § 5). */
 export const SP_ACCESS_API_KEY_MIN_LENGTH = 32;
 
@@ -170,6 +174,20 @@ export function validateEnv(
   ) {
     throw new Error(
       `Invalid RELEASE_SWEEP_INTERVAL_MS: expected 0 (off) or whole milliseconds from ${MIN_RELEASE_SWEEP_INTERVAL_MS} to ${MAX_RELEASE_SWEEP_INTERVAL_MS}`,
+    );
+  }
+  // Reporting-state sweep (round-2-live-result-list): whole milliseconds, 0 = off.
+  const stateSweepInterval = config.REPORTING_STATE_SWEEP_INTERVAL_MS;
+  if (
+    stateSweepInterval !== undefined &&
+    stateSweepInterval !== '' &&
+    (!/^\d+$/.test(String(stateSweepInterval as string | number)) ||
+      Number(stateSweepInterval) > MAX_REPORTING_STATE_SWEEP_INTERVAL_MS ||
+      (Number(stateSweepInterval) !== 0 &&
+        Number(stateSweepInterval) < MIN_REPORTING_STATE_SWEEP_INTERVAL_MS))
+  ) {
+    throw new Error(
+      `Invalid REPORTING_STATE_SWEEP_INTERVAL_MS: expected 0 (off) or whole milliseconds from ${MIN_REPORTING_STATE_SWEEP_INTERVAL_MS} to ${MAX_REPORTING_STATE_SWEEP_INTERVAL_MS}`,
     );
   }
   // SP view (P2-3911): the key is a shared secret of at least 32 characters;

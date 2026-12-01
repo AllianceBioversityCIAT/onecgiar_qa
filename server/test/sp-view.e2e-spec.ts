@@ -93,7 +93,7 @@ describe('SP view reads (e2e)', () => {
         {
           resultCode: w.codeA,
           title: 'Result A',
-          updated: true,
+          updated: false,
           resultType: { key: 'policy_change', label: 'policy_change' },
           comments: 2,
           answered: 1,
@@ -102,7 +102,7 @@ describe('SP view reads (e2e)', () => {
         {
           resultCode: 7003,
           title: 'Result C',
-          updated: false,
+          updated: true,
           resultType: { key: 'KP', label: 'Knowledge product' },
           comments: 0,
           answered: 0,

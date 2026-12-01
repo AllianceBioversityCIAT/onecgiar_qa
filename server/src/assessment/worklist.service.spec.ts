@@ -85,6 +85,8 @@ const NO_STATUS = {
   unresolved: 0,
   quality_assessed: 0,
   auto_validated: 0,
+  removed: 0,
+  removed_not_submitted: 0,
 };
 
 function setup(now: Date = MARCH) {
@@ -977,7 +979,7 @@ describe('options (FR-4: filter options inside the scope)', () => {
     expect(options.resultTypes).toEqual([
       { key: 'policy_change', label: 'Policy change' },
     ]);
-    expect(options.statuses).toHaveLength(8);
+    expect(options.statuses).toHaveLength(10);
     expect(options.statuses[0]).toEqual({ key: 'pending', label: 'Pending' });
   });
 
@@ -1245,9 +1247,28 @@ describe('counters.byStatus (round-2 contract adjustments)', () => {
       unresolved: 3,
       quality_assessed: 0,
       auto_validated: 5,
+      removed: 0,
+      removed_not_submitted: 0,
     });
     // The other members do not change: a status-less membership still counts in `total` only.
     expect(page.counters).toMatchObject({ total: 16, autoValidated: 5 });
+  });
+
+  // @akili-spec escalation/round-2-live-result-list (D-2): the removed statuses fold into finished.
+  it('folds removed and removed_not_submitted into finished, and counts them in the total', async () => {
+    const { service } = withGroups([
+      { status: 'pending', count: 4 },
+      { status: 'removed', count: 2 },
+      { status: 'removed_not_submitted', count: 1 },
+    ]);
+
+    const page = await service.list(admin(), 1);
+
+    expect(page.counters).toMatchObject({ pending: 4, finished: 3, total: 7 });
+    expect(page.counters.byStatus).toMatchObject({
+      removed: 2,
+      removed_not_submitted: 1,
+    });
   });
 
   it('ignores the filters, like the totals: a status filter still counts every status', async () => {

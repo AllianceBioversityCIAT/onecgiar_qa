@@ -43,7 +43,7 @@ const finishedView = (): AssessmentView =>
 
 /** A fake transport: each test says what a call answers (the writes too, refusals included). */
 class FakeApi {
-  view = vi.fn<(timelineId: number, code: number) => Observable<AssessmentView>>(() => of(viewFixture()));
+  view = vi.fn<(timelineId: number, code: number, round?: 1 | 2) => Observable<AssessmentView>>(() => of(viewFixture()));
   timelines = vi.fn<() => Observable<WorklistTimelines>>(() =>
     of({ timelines: [], defaultTimelineId: 31, timeZone: 'Europe/Rome' }),
   );
@@ -1684,6 +1684,92 @@ describe('ReviewView on the assessment API', () => {
       harness.detectChanges();
       expect(layout.menuCollapsed()).toBe(false);
       expect(layout.navigatorCollapsed()).toBe(false);
+    });
+  });
+
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-4, LRL-R-6): one read-only flag feeds every write control.
+  describe('read only: the Admin on round 1 and a removed result', () => {
+    /** The author's own comment, asked about by the program: the clarification form and Withdraw would be offered. */
+    const askedOf = (over: Partial<AssessmentView> & { status?: 'clarification_requested' | 'removed' | 'removed_not_submitted' } = {}): AssessmentView => {
+      const { status = 'clarification_requested', ...rest } = over;
+      const v = finishedView();
+      return {
+        ...v,
+        header: { ...v.header, status },
+        sections: v.sections.map((sec) => ({
+          ...sec,
+          fields: sec.fields.map((f) => (f.key === 'general.description' ? { ...f, comments: [comment({ state: 'clarification_requested' }), comment({ id: 2, state: 'open', body: 'Name the partner.' })] } : f)),
+        })),
+        ...rest,
+      };
+    };
+    const cue = (el: Element) => el.querySelector('[data-testid="review-clarification-pending"]');
+    const opensThread = async (el: HTMLElement) => {
+      buttons(el).find((b) => /^(View comments|Answer clarification)[0-9] for Description of Result$/.test(b.getAttribute('aria-label') ?? text(b)))!.click();
+      await settle();
+    };
+
+    it('writes are on for the comment author while the program asks (control case)', async () => {
+      api.view.mockReturnValue(of(askedOf()));
+      api.programResponses.mockReturnValue(of([clarificationThread()]));
+      const el = await open();
+      await settle();
+      expect(cue(el)).not.toBeNull();
+      await opensThread(el);
+      expect(buttons(document.body).some((b) => text(b) === 'Withdraw comment')).toBe(true);
+    });
+
+    it.each(['removed', 'removed_not_submitted'] as const)('a %s result offers no Withdraw and no clarification answer', async (status) => {
+      api.view.mockReturnValue(of(askedOf({ status })));
+      api.programResponses.mockReturnValue(of([clarificationThread()]));
+      const el = await open();
+      await settle();
+      expect(cue(el)).toBeNull();
+      expect(buttons(el).some((b) => (b.getAttribute('aria-label') ?? '').startsWith('Answer clarification'))).toBe(false);
+      await opensThread(el);
+      expect(buttons(document.body).some((b) => text(b) === 'Withdraw comment')).toBe(false);
+      expect(document.querySelector('#review-comment-draft')).toBeNull();
+    });
+
+    describe('an Admin on round 1', () => {
+      const latest = (): AssessmentView => ({ ...askedOf(), round: 2, previousMembershipId: 77, actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' });
+      const roundOne = (): AssessmentView => ({ ...askedOf(), round: 1, previousMembershipId: null, actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' });
+      const asAdmin = () =>
+        TestBed.overrideProvider(AuthSession, { useValue: { user: signal({ id: ME, assignments: [{ role: 'ADMIN' }] }) } });
+      const pickRoundOne = async (el: HTMLElement) => {
+        el.querySelectorAll<HTMLInputElement>('[data-testid="review-round-switch"] input[type="radio"]')[1].click();
+        await settle();
+      };
+
+      it('shows the switch, and round 1 offers no Withdraw, no clarification answer and no role picker', async () => {
+        asAdmin();
+        api.view.mockImplementation((_t, _c, round) => of(round === 1 ? roundOne() : latest()));
+        api.programResponses.mockReturnValue(of([clarificationThread()]));
+        const el = await open();
+        await settle();
+        expect(el.querySelector('[data-testid="review-round-switch"]')).not.toBeNull();
+        expect(el.querySelector('[data-testid="admin-role-picker"]')).not.toBeNull();
+
+        await pickRoundOne(el);
+        expect(api.view).toHaveBeenLastCalledWith(29, 9890, 1);
+        expect(el.querySelector('[data-testid="review-round-switch"]')).not.toBeNull();
+        expect(el.querySelector('[data-testid="admin-role-picker"]')).toBeNull();
+        expect(cue(el)).toBeNull();
+        expect(buttons(el).some((b) => (b.getAttribute('aria-label') ?? '').startsWith('Answer clarification'))).toBe(false);
+        await opensThread(el);
+        expect(buttons(document.body).some((b) => text(b) === 'Withdraw comment')).toBe(false);
+      });
+
+      it('a failed switch keeps the label and the content of the round on screen', async () => {
+        asAdmin();
+        api.view.mockImplementation((_t, _c, round) => (round === 1 ? refusal(503, 'SERVICE_UNAVAILABLE', 'Try again in a moment.') : of(latest())));
+        const el = await open();
+        await settle();
+        await pickRoundOne(el);
+        expect(toasts.error).toHaveBeenCalledWith('Try again in a moment.');
+        expect(el.querySelector('[data-testid="review-round-one-note"]')).toBeNull();
+        expect(el.querySelector('[data-testid="admin-role-picker"]')).not.toBeNull();
+      });
     });
   });
 });

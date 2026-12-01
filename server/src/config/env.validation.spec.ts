@@ -264,3 +264,24 @@ describe('validateEnv: COGNITO_SSO_PROVIDER (optional)', () => {
     ).toThrow('COGNITO_SSO_PROVIDER');
   });
 });
+
+// @akili-spec escalation/round-2-live-result-list
+describe('validateEnv: REPORTING_STATE_SWEEP_INTERVAL_MS', () => {
+  it.each(['0', '1000', '3600000', '86400000', 5000, ''])(
+    'accepts %s',
+    (value) => {
+      expect(() =>
+        validateEnv({ ...VALID, REPORTING_STATE_SWEEP_INTERVAL_MS: value }),
+      ).not.toThrow();
+    },
+  );
+
+  it.each(['999', '86400001', '-1', '1.5', 'abc', '1e3'])(
+    'rejects %s, naming the variable',
+    (value) => {
+      expect(() =>
+        validateEnv({ ...VALID, REPORTING_STATE_SWEEP_INTERVAL_MS: value }),
+      ).toThrow('REPORTING_STATE_SWEEP_INTERVAL_MS');
+    },
+  );
+});

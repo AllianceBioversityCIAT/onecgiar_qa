@@ -228,6 +228,8 @@ export interface AssessmentViewResponse {
   header: AssessmentHeader;
   /** The membership's round: 1 for the assessor, 2 for the Lead (round-2 design 6). */
   round: number;
+  /** The membership this one replaced (round 2 after a resubmission); null when there is none. */
+  previousMembershipId: number | null;
   sections: RoundViewSection[];
   other: RoundViewField[];
   writable: boolean;
@@ -2897,6 +2899,8 @@ export class AssessmentService {
         status: statusOf({
           membershipStatus: membership.status,
           endReason: membership.endReason,
+          // @akili-spec escalation/round-2-live-result-list (LRL-R-6): the header reads the list's status.
+          reportingState: membership.reportingState,
           // DD-3: the status reads the CURRENT step's assessment, whoever reads it.
           assessmentStatus: membership.assessment?.status ?? null,
           // DD-T3: the step of the current assessment (step 4 tells Pending PPU apart).
@@ -2913,6 +2917,7 @@ export class AssessmentService {
         reviewerRole: role,
       },
       round: membership.round,
+      previousMembershipId: membership.previousMembershipId,
       sections: rounded.sections,
       other: rounded.other,
       writable: readOnlyReason === null,
