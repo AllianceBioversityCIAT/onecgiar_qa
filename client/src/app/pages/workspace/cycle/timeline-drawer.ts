@@ -61,6 +61,36 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
   return steps.length && !steps[0].batch ? [{ ...steps[0], batch: true }, ...steps.slice(1)] : steps;
 }
 
+/**
+ * A server refusal on a step's date (`steps[i].opensAt` / `.closesAt`), told like the live checks: the step, the
+ * field, why and what to do. Codes from `ApiFieldError.code`; any other field or code keeps the server's text.
+ */
+function serverRowMessage(f: ApiFieldError, i: number): string {
+  const side = /\.(opens|closes)/.exec(f.field)?.[1];
+  if (!side) return f.message;
+  const n = i + 1;
+  const which = side === 'opens' ? 'opening' : 'closing';
+  switch (f.code) {
+    case 'BEFORE_TODAY':
+      return `Step ${n} can't ${side === 'opens' ? 'open' : 'close'} in the past. Choose ${side === 'opens' ? 'an opening' : 'a closing'} date and time from now on (Rome time).`;
+    case 'CLOSES_BEFORE_OPENS':
+      return `Step ${n} must close after it opens. Choose a later closing date or time.`;
+    case 'OVERLAPS_PREVIOUS_STEP':
+      return `Step ${n} must open after step ${i} closes. Choose a later opening date or time.`;
+    case 'DST_HOUR':
+      return `Step ${n} ${which} time falls in the hour Rome changes its clocks (02:00 to 02:59 on that day), so it doesn't exist or happens twice. Choose a time outside that hour.`;
+    case 'LOCKED':
+      return `Step ${n} ${which} can't change any more because the step has already started. Set it back to its saved value.`;
+    case 'REQUIRED':
+      return `Step ${n} ${which} date and time are missing. Every step needs both to save.`;
+    case 'INVALID':
+    case 'INVALID_TYPE':
+      return `Step ${n} ${which} isn't a real date and time. Use a date like 06 Jul 2026 and a 24-hour time.`;
+    default:
+      return f.message;
+  }
+}
+
 @Component({
   selector: 'qa-cycle-timeline-drawer',
   imports: [FormField, QaButtonImports, HlmInput, QaDatePicker, QaDialogImports, QaDrawerImports, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, QaMultiSelect],
@@ -191,11 +221,11 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
                       } @else {
                       <span class="flex min-w-0 flex-wrap gap-1.5">
                       <span class="relative flex min-w-[min(100%,calc(11ch+48px))] flex-1 font-(family-name:--qa-mono) text-(length:--fs-13)">
-                        <input hlmInput type="text" [formField]="rf.start" [attr.aria-label]="'Step ' + (i + 1) + ' opens'" placeholder="Select date" [attr.data-error]="bad(i, 'start')" [attr.aria-invalid]="bad(i, 'start') || null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                        <input hlmInput type="text" [formField]="rf.start" [attr.aria-label]="'Step ' + (i + 1) + ' opens'" placeholder="Select date" [attr.data-error]="bad(i, 'start')" [attr.aria-invalid]="bad(i, 'start') || null" [attr.aria-describedby]="bad(i, 'start') ? rowErrorId(i) : null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
                         <qa-date-picker [value]="rf.start().value()" [openAt]="openingRef(i)" (valueChange)="rf.start().value.set($event)" [label]="'Pick step ' + (i + 1) + ' opening date'" class="absolute top-1/2 right-1 -translate-y-1/2" />
                       </span>
                       <qa-time-picker [value]="rf.startTime().value()" (valueChange)="rf.startTime().value.set($event); tidyTime(i, 'startTime')" [label]="'Step ' + (i + 1) + ' opening time, 24-hour, Rome'">
-                        <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.startTime" [attr.aria-label]="'Step ' + (i + 1) + ' opening time, 24-hour, Rome'" placeholder="00:00" (blur)="tidyTime(i, 'startTime')" [attr.data-error]="bad(i, 'startTime')" [attr.aria-invalid]="bad(i, 'startTime') || null" class="h-10 w-[calc(5ch+50px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                        <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.startTime" [attr.aria-label]="'Step ' + (i + 1) + ' opening time, 24-hour, Rome'" placeholder="00:00" (blur)="tidyTime(i, 'startTime')" [attr.data-error]="bad(i, 'startTime')" [attr.aria-invalid]="bad(i, 'startTime') || null" [attr.aria-describedby]="bad(i, 'startTime') ? rowErrorId(i) : null" class="h-10 w-[calc(5ch+50px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
                       </qa-time-picker>
                       </span>
                       }
@@ -209,11 +239,11 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
                       } @else {
                       <span class="flex min-w-0 flex-wrap gap-1.5">
                       <span class="relative flex min-w-[min(100%,calc(11ch+48px))] flex-1 font-(family-name:--qa-mono) text-(length:--fs-13)">
-                        <input hlmInput type="text" [formField]="rf.end" [attr.aria-label]="'Step ' + (i + 1) + ' closes'" (blur)="fillNextOpening(i)" [placeholder]="last && !live() ? 'Optional' : 'Select date'" [attr.data-error]="bad(i, 'end')" [attr.aria-invalid]="bad(i, 'end') || null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                        <input hlmInput type="text" [formField]="rf.end" [attr.aria-label]="'Step ' + (i + 1) + ' closes'" (blur)="fillNextOpening(i)" [placeholder]="last && !live() ? 'Optional' : 'Select date'" [attr.data-error]="bad(i, 'end')" [attr.aria-invalid]="bad(i, 'end') || null" [attr.aria-describedby]="bad(i, 'end') ? rowErrorId(i) : null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
                         <qa-date-picker [value]="rf.end().value()" [openAt]="row.start" (valueChange)="rf.end().value.set($event); fillNextOpening(i)" [label]="'Pick step ' + (i + 1) + ' closing date'" class="absolute top-1/2 right-1 -translate-y-1/2" />
                       </span>
                       <qa-time-picker [value]="rf.endTime().value()" (valueChange)="rf.endTime().value.set($event); tidyTime(i, 'endTime')" [label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'">
-                        <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.endTime" [attr.aria-label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'" placeholder="23:59" (blur)="tidyTime(i, 'endTime')" [attr.data-error]="bad(i, 'endTime')" [attr.aria-invalid]="bad(i, 'endTime') || null" class="h-10 w-[calc(5ch+50px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                        <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.endTime" [attr.aria-label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'" placeholder="23:59" (blur)="tidyTime(i, 'endTime')" [attr.data-error]="bad(i, 'endTime')" [attr.aria-invalid]="bad(i, 'endTime') || null" [attr.aria-describedby]="bad(i, 'endTime') ? rowErrorId(i) : null" class="h-10 w-[calc(5ch+50px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
                       </qa-time-picker>
                       </span>
                       }
@@ -234,10 +264,20 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
                   </div>
                   @if (rowErrors(i); as errors) {
                     @if (errors.length) {
-                      <div role="alert" class="flex flex-col gap-0.5 px-[14px] pb-2 text-(length:--fs-13) text-(--danger)">
-                        @for (m of errors; track m) {
-                          <span>{{ m }}</span>
-                        }
+                      <!-- One notice per row, under the step name (Yeck with the QA Lead, 01-dec): the cause and what to do. -->
+                      <div class="pr-[14px] pb-3 pl-[50px] @3xl:pt-1">
+                        <div role="alert" [id]="rowErrorId(i)" data-testid="cycle-step-row-error" class="flex items-start gap-2 rounded-lg border border-(--danger)/30 bg-(--danger-bg) px-3 py-2 text-(length:--fs-13) leading-[1.5] font-medium text-pretty text-(--danger-strong)">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+                          @if (errors.length === 1) {
+                            <p class="m-0 min-w-0">{{ errors[0] }}</p>
+                          } @else {
+                            <ul class="m-0 flex min-w-0 list-disc flex-col gap-1 pl-4">
+                              @for (m of errors; track m) {
+                                <li>{{ m }}</li>
+                              }
+                            </ul>
+                          }
+                        </div>
                       </div>
                     }
                   }
@@ -458,14 +498,34 @@ export class TimelineDrawer {
       // Live data: both dates of every step are required (the API has no open-ended step). `required` underneath
       // makes each input report itself as required, next to the asterisk of its column (UX-15).
       const live = () => this.live();
-      required(s.start, { when: live, message: 'Enter an opening date, for example 06 Jul 2026.' });
-      required(s.startTime, { when: live, message: 'Enter an opening time, for example 09:00.' });
-      required(s.end, { when: live, message: 'Enter a closing date, for example 11 Jul 2026.' });
-      required(s.endTime, { when: live, message: 'Enter a closing time, for example 17:30.' });
-      validate(s.start, ({ value }) => (this.live() && !toApiDay(value()) ? { kind: 'date', message: 'Enter an opening date, for example 06 Jul 2026.' } : undefined));
-      validate(s.end, ({ value }) => (this.live() && !toApiDay(value()) ? { kind: 'date', message: 'Enter a closing date, for example 11 Jul 2026.' } : undefined));
-      validate(s.startTime, ({ value }) => (this.live() && !parseTime(value()) ? { kind: 'time', message: 'Enter an opening time, for example 09:00.' } : undefined));
-      validate(s.endTime, ({ value }) => (this.live() && !parseTime(value()) ? { kind: 'time', message: 'Enter a closing time, for example 17:30.' } : undefined));
+      const missing = {
+        start: 'Opening date is missing. Every step needs one to save, for example 06 Jul 2026.',
+        startTime: 'Opening time is missing. Every step needs one to save, for example 09:00.',
+        end: 'Closing date is missing. Every step needs one to save, for example 11 Jul 2026.',
+        endTime: 'Closing time is missing. Every step needs one to save, for example 17:30.',
+      };
+      required(s.start, { when: live, message: missing.start });
+      required(s.startTime, { when: live, message: missing.startTime });
+      required(s.end, { when: live, message: missing.end });
+      required(s.endTime, { when: live, message: missing.endTime });
+      // Same rule as before; the message says whether the value is missing or not a real date / time.
+      const why = (text: string, empty: string, wrong: string) => (text.trim() ? wrong : empty);
+      validate(s.start, ({ value }) =>
+        this.live() && !toApiDay(value()) ? { kind: 'date', message: why(value(), missing.start, "Opening date isn't a real date. Type it like 06 Jul 2026.") } : undefined,
+      );
+      validate(s.end, ({ value }) =>
+        this.live() && !toApiDay(value()) ? { kind: 'date', message: why(value(), missing.end, "Closing date isn't a real date. Type it like 11 Jul 2026.") } : undefined,
+      );
+      validate(s.startTime, ({ value }) =>
+        this.live() && !parseTime(value())
+          ? { kind: 'time', message: why(value(), missing.startTime, "Opening time isn't a real time. Use the 24-hour clock, for example 09:00.") }
+          : undefined,
+      );
+      validate(s.endTime, ({ value }) =>
+        this.live() && !parseTime(value())
+          ? { kind: 'time', message: why(value(), missing.endTime, "Closing time isn't a real time. Use the 24-hour clock, for example 17:30.") }
+          : undefined,
+      );
     });
   });
 
@@ -496,7 +556,11 @@ export class TimelineDrawer {
   /** Date problems of every row, checked as the admin types (live data); the mock keeps its own order rule. */
   private readonly dateIssues = computed((): readonly StepDateIssue[] => {
     const rows = this.draft().steps;
-    if (!this.live()) return stepOrderErrors(rows).map((bad) => (bad ? { start: 'Starts before the previous step closes.' } : {}));
+    if (!this.live()) {
+      return stepOrderErrors(rows).map((bad, i) =>
+        bad ? { start: `Step ${i + 1} must open on a later day than step ${i} closes (${rows[i - 1].end.trim() || rows[i - 1].start}).` } : {},
+      );
+    }
     return stepDateIssues(rows, { now: this.isNew() ? this.clock.minute() : undefined });
   });
 
@@ -530,6 +594,10 @@ export class TimelineDrawer {
    * Every problem of the row at once (UX-15: the opening and the closing, not one after the other): its live date
    * problems, else its required dates and times after a save attempt, else the server's (until the row changes).
    */
+  protected rowErrorId(i: number): string {
+    return `cycle-tl-step-${i + 1}-err`;
+  }
+
   protected rowErrors(i: number): readonly string[] {
     const unique = (list: readonly (string | undefined)[]) => [...new Set(list.filter((m): m is string => !!m))];
     const live = unique([this.issue(i, 'start'), this.issue(i, 'end')]);
@@ -540,7 +608,7 @@ export class TimelineDrawer {
       if (local.length) return local;
     }
     if (this.feedbackRows()[i] !== JSON.stringify(this.draft().steps[i])) return [];
-    return unique([this.feedback()?.fields.find((f) => f.field.startsWith(`steps[${i}]`))?.message]);
+    return unique((this.feedback()?.fields ?? []).filter((f) => f.field.startsWith(`steps[${i}]`)).map((f) => serverRowMessage(f, i)));
   }
 
   /**

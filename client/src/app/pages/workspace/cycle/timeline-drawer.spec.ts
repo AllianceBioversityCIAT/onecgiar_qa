@@ -1,19 +1,21 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { OFFICIAL_TIMELINE, TIMELINES, Timeline } from './cycle.mock';
-import { TimelineDrawer, TimelineRequest, TimelineSaveEvent } from './timeline-drawer';
+import { RomeClock } from '../../../core/domain/rome-clock';
+import { TimelineDrawer, TimelineRequest, TimelineSaveEvent, TimelineSaveFeedback } from './timeline-drawer';
 
 const SUB = TIMELINES.find((t) => t.id !== OFFICIAL_TIMELINE.id)!;
 
 @Component({
   imports: [TimelineDrawer],
-  template: `<qa-cycle-timeline-drawer [(open)]="open" [request]="request()" [official]="official()" [live]="true" (saveTimeline)="saved.push($event)" />`,
+  template: `<qa-cycle-timeline-drawer [(open)]="open" [request]="request()" [official]="official()" [live]="true" [feedback]="feedback()" (saveTimeline)="saved.push($event)" />`,
 })
 class Host {
   readonly open = signal(true);
   readonly request = signal<TimelineRequest>({ timeline: SUB });
   readonly official = signal<Timeline>(OFFICIAL_TIMELINE);
   readonly saved: TimelineSaveEvent[] = [];
+  readonly feedback = signal<TimelineSaveFeedback | null>(null);
 }
 
 const nameInput = () => document.querySelector<HTMLInputElement>('#cycle-tl-name')!;
@@ -170,8 +172,8 @@ describe('TimelineDrawer — required step dates (UX-15)', () => {
     await settle(fixture);
 
     const alert = document.querySelector('input[aria-label="Step 1 opens"]')!.closest('div.border-b')?.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain('Enter an opening date');
-    expect(alert?.textContent).toContain('Enter a closing date');
+    expect(alert?.textContent).toContain('Opening date is missing. Every step needs one to save, for example 06 Jul 2026.');
+    expect(alert?.textContent).toContain('Closing date is missing. Every step needs one to save, for example 11 Jul 2026.');
     expect(document.querySelector('input[aria-label="Step 1 closes"]')?.getAttribute('data-error')).toBe('true');
     expect(fixture.componentInstance.saved).toEqual([]);
   });
@@ -294,5 +296,90 @@ describe('TimelineDrawer — step times with the time picker', () => {
     expect(input.closest('qa-time-picker')).not.toBeNull();
     expect(input.getAttribute('data-error')).toBe('true');
     expect(input.getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('TimelineDrawer — step row notice (cause and what to do)', () => {
+  const field = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const notice = (step: number) => document.getElementById(`cycle-tl-step-${step}-err`);
+  const type = async (fixture: ComponentFixture<Host>, label: string, value: string) => {
+    const input = field(label);
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('blur'));
+    await settle(fixture);
+  };
+  const newTimeline = async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+    return fixture;
+  };
+
+  it('saving with empty dates shows one notice for the row, with its icon, and both problems as a short list', async () => {
+    const fixture = await newTimeline();
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^Create /.test(b.textContent?.trim() ?? ''))!.click();
+    await settle(fixture);
+
+    const box = notice(1)!;
+    expect(box.getAttribute('role')).toBe('alert');
+    expect(box.getAttribute('data-testid')).toBe('cycle-step-row-error');
+    expect(box.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect([...box.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual([
+      'Opening date is missing. Every step needs one to save, for example 06 Jul 2026.',
+      'Closing date is missing. Every step needs one to save, for example 11 Jul 2026.',
+    ]);
+    expect(box.closest('div.border-b')?.querySelectorAll('[role="alert"]').length).toBe(1);
+    expect(field('Step 1 opens').getAttribute('aria-describedby')).toBe(box.id);
+    expect(field('Step 1 closes').getAttribute('aria-describedby')).toBe(box.id);
+  });
+
+  it('an opening in the past names the step, says the Rome time now and what to do', async () => {
+    TestBed.configureTestingModule({ providers: [{ provide: RomeClock, useValue: { minute: signal('2026-12-01T17:07'), tick: () => undefined } }] });
+    const fixture = await newTimeline();
+    await type(fixture, 'Step 1 opens', '01 Dec 2026');
+    await type(fixture, 'Step 1 opening time, 24-hour, Rome', '10:00');
+
+    const box = notice(1)!;
+    expect(box.getAttribute('role')).toBe('alert');
+    expect(box.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(box.querySelector('p')?.textContent?.trim()).toBe("Step 1 can't open in the past. It is 17:07 in Rome now (01 Dec 2026): choose that time or later.");
+    expect(field('Step 1 opens').getAttribute('data-error')).toBe('true');
+    expect(field('Step 1 opening time, 24-hour, Rome').getAttribute('aria-describedby')).toBe(box.id);
+  });
+
+  it('two problems of one row stay in one notice: opening before the previous close and closing before opening', async () => {
+    const fixture = await newTimeline();
+    await type(fixture, 'Step 1 opens', '01 Feb 2030');
+    await type(fixture, 'Step 1 closes', '07 Feb 2030');
+    await type(fixture, 'Step 1 closing time, 24-hour, Rome', '08:00');
+    await type(fixture, 'Step 2 opens', '06 Feb 2030');
+    await type(fixture, 'Step 2 closes', '05 Feb 2030');
+
+    const box = notice(2)!;
+    expect(document.querySelectorAll('[data-testid="cycle-step-row-error"]').length).toBe(1);
+    expect([...box.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual([
+      'Step 2 must open after step 1 closes (07 Feb 2030, 08:00). Choose a later opening date or time.',
+      'Step 2 must close after it opens (06 Feb 2030, 08:01). Choose a later closing date or time.',
+    ]);
+  });
+
+  it('a server refusal on a step date names the step and the field; other server text stays as sent, in the same notice', async () => {
+    const fixture = await newTimeline();
+    fixture.componentInstance.feedback.set({
+      message: '',
+      fields: [
+        { field: 'steps[0].opensAt', code: 'BEFORE_TODAY', message: 'This date cannot be in the past.' },
+        { field: 'steps[1].opensAt', code: 'OVERLAPS_PREVIOUS_STEP', message: 'This step must open after the previous step closes.' },
+        { field: 'steps[1].audience', code: 'AUDIENCE_ORDER', message: 'Each audience can be used once, in the workflow order.' },
+      ],
+    });
+    await settle(fixture);
+
+    expect(notice(1)?.querySelector('p')?.textContent?.trim()).toBe("Step 1 can't open in the past. Choose an opening date and time from now on (Rome time).");
+    expect([...(notice(2)?.querySelectorAll('li') ?? [])].map((li) => li.textContent?.trim())).toEqual([
+      'Step 2 must open after step 1 closes. Choose a later opening date or time.',
+      'Each audience can be used once, in the workflow order.',
+    ]);
   });
 });
