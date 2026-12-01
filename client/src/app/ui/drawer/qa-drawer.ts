@@ -78,7 +78,21 @@ export class QaDrawerHeader {
           [class]="widthClass()"
         >
           <div data-drawer-scroll class="flex min-h-0 flex-1 flex-col [@container_qa-drawer_(max-height:36rem)]:overflow-y-auto">
-            <div class="flex flex-none items-start gap-3 border-b border-(--surface-4) py-5 pr-16 pl-6 [@container_qa-drawer_(max-height:36rem)]:py-4 [@container_qa-drawer_(max-height:36rem)]:pr-11 [@container_qa-drawer_(max-height:36rem)]:pl-4">
+            <!-- The X. Normal text: no box of its own (display: contents), the button sits on the header's corner
+                 (absolute on the panel), as always. Short panel: its own full-width strip pinned to the top of the
+                 scroll area (sticky, panel background, soft bottom border); content scrolls under the strip, never
+                 under the button. Sized in rem (grows with the text); the ::before ring makes the tap target 44 px. -->
+            <div data-drawer-close-bar class="contents [@container_qa-drawer_(max-height:36rem)]:sticky [@container_qa-drawer_(max-height:36rem)]:top-0 [@container_qa-drawer_(max-height:36rem)]:z-20 [@container_qa-drawer_(max-height:36rem)]:flex [@container_qa-drawer_(max-height:36rem)]:flex-none [@container_qa-drawer_(max-height:36rem)]:justify-end [@container_qa-drawer_(max-height:36rem)]:border-b [@container_qa-drawer_(max-height:36rem)]:border-(--surface-4) [@container_qa-drawer_(max-height:36rem)]:bg-(--surface-raised) [@container_qa-drawer_(max-height:36rem)]:px-2 [@container_qa-drawer_(max-height:36rem)]:py-1">
+              <button
+                brnSheetClose
+                type="button"
+                [attr.aria-label]="closeLabel()"
+                class="absolute top-5 right-6 z-20 flex size-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-(--text-3) before:absolute before:-inset-2 before:content-[''] hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring) focus-visible:outline-none [@container_qa-drawer_(max-height:36rem)]:relative [@container_qa-drawer_(max-height:36rem)]:top-auto [@container_qa-drawer_(max-height:36rem)]:right-auto [@container_qa-drawer_(max-height:36rem)]:before:inset-0"
+              >
+                <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+              </button>
+            </div>
+            <div class="flex flex-none items-start gap-3 border-b border-(--surface-4) py-5 pr-16 pl-6 [@container_qa-drawer_(max-height:36rem)]:pt-3 [@container_qa-drawer_(max-height:36rem)]:pb-4 [@container_qa-drawer_(max-height:36rem)]:pr-4 [@container_qa-drawer_(max-height:36rem)]:pl-4">
               <div class="flex min-h-7 min-w-0 flex-1 items-start gap-3">
                 <ng-content select="[qaDrawerHeader]" />
                 <div class="flex min-w-0 flex-1 flex-col gap-[3px]">
@@ -88,16 +102,6 @@ export class QaDrawerHeader {
                   }
                 </div>
               </div>
-              <!-- Placed on the panel, not in the header row: it stays in its corner when the header scrolls away.
-                   Sized in rem (grows with the text); the ::before ring makes the tap target 44 px at normal text. -->
-              <button
-                brnSheetClose
-                type="button"
-                [attr.aria-label]="closeLabel()"
-                class="absolute top-5 right-6 z-20 flex size-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-(--text-3) before:absolute before:-inset-2 before:content-[''] hover:bg-(--surface-3) focus-visible:shadow-(--focus-ring) focus-visible:outline-none [@container_qa-drawer_(max-height:36rem)]:top-2 [@container_qa-drawer_(max-height:36rem)]:right-2 [@container_qa-drawer_(max-height:36rem)]:bg-(--surface-raised) [@container_qa-drawer_(max-height:36rem)]:shadow-(--shadow-card)"
-              >
-                <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
-              </button>
             </div>
             <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-6 [@container_qa-drawer_(max-height:36rem)]:flex-none [@container_qa-drawer_(max-height:36rem)]:overflow-visible [@container_qa-drawer_(max-height:36rem)]:p-4">
               <ng-content />
