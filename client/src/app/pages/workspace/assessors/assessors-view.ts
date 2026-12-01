@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { HlmInputImports } from '@spartan/input';
 import { TableSort } from '../../../core/list/table-sort';
+import { matchesText } from '../../../core/list/text-match';
 import { QaButtonImports, QaMenuImports, QaMultiSelect, QaMultiSelectOption, QaReveal, QaSegmented, QaSegmentedOption, QaStateCard } from '../../../ui';
 import { AssessorsSkeleton } from './assessors-skeleton';
 import { AssessorDrawer, DrawerSession } from './assessor-drawer';
@@ -127,7 +128,7 @@ export class AssessorsView {
   );
 
   private readonly filtered = computed(() => {
-    const q = this.search().trim().toLowerCase();
+    const q = this.search();
     const role = this.filters.role();
     const type = this.filters.type();
     const activity = this.filters.activity();
@@ -135,7 +136,7 @@ export class AssessorsView {
     const prog = this.filters.prog();
     return this.team().filter(
       (p) =>
-        (!q || p.name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q) || p.nick.toLowerCase().includes(q)) &&
+        matchesText(q, p.name, p.email, p.nick) &&
         (!role.length || role.includes(p.role)) &&
         (!type.length || (isTypeRole(p.role) && p.types.some((t) => type.includes(t)))) &&
         (!activity.length || activity.includes(ACTIVITY_LABELS[p.act])) &&

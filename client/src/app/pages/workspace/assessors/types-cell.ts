@@ -5,6 +5,7 @@ import { QaPopoverImports } from '../../../ui/popover/qa-popover';
 import { QaButtonImports } from '../../../ui';
 import { AssessorsStore } from './assessors-store';
 import { TeamMember, fmt } from './assessors.models';
+import { matchesText } from '../../../core/list/text-match';
 
 /**
  * Result-types cell of the team table (Assessor and Lead assessor rows; led types carry a "Lead" tag): chips, and a popover with a searchable
@@ -113,11 +114,11 @@ export class AssessorTypesCell {
   });
   protected readonly more = computed(() => Math.max(0, this.member().types.length - 2));
   protected readonly options = computed(() => {
-    const q = this.query().trim().toLowerCase();
+    const q = this.query();
     const types = this.member().types;
     return this.store
       .typeNames()
-      .filter((t) => !q || t.toLowerCase().includes(q))
+      .filter((t) => matchesText(q, t))
       .map((t) => ({ label: t, on: types.includes(t), lead: this.member().leadTypes.includes(t) }));
   });
 
