@@ -1,7 +1,8 @@
 import { BooleanInput, NumberInput } from '@angular/cdk/coercion';
 import { Component, booleanAttribute, computed, input, model, numberAttribute, signal } from '@angular/core';
 import { HlmInput } from '@spartan/input';
-import { BrnPopoverImports, provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { QaPopoverImports } from '../popover/qa-popover';
 import { injectQaTokens } from '../tokens/qa-tokens';
 
 export interface QaMultiSelectOption {
@@ -25,21 +26,21 @@ export type QaMultiSelectAppearance = 'filter' | 'field';
 
 /**
  * Multi-choice picker: a trigger and a popover with an optional search box and a checkbox list.
- * Built on BrnPopover (outside click / Esc close, focus moves to the search box, focus returns to the trigger).
+ * Built on QaPopover (spartan's BrnPopover that stays inside a narrow screen; outside click / Esc close, focus moves to the search box, focus returns to the trigger).
  *
  * <qa-multi-select [(value)]="programs" [options]="programOptions" label="Science program" searchPlaceholder="Search programs" />
  * <qa-multi-select appearance="field" [(value)]="programs" [options]="programOptions" label="Science programs" placeholder="All programs" />
  */
 @Component({
   selector: 'qa-multi-select',
-  imports: [BrnPopoverImports, HlmInput],
+  imports: [QaPopoverImports, HlmInput],
   providers: [
     provideBrnPopoverConfig({ align: 'start', sideOffset: 8 }),
     provideBrnPopoverDefaultOptions({ role: null }),
   ],
   host: { '[class]': "appearance() === 'field' ? 'flex max-w-full' : 'inline-flex flex-none'", '[attr.id]': 'null' },
   template: `
-    <div brnPopover [sideOffset]="sideOffset()" (closed)="query.set('')" class="flex max-w-full" [class.w-full]="appearance() === 'field'">
+    <div qaPopover [sideOffset]="sideOffset()" (closed)="query.set('')" class="flex max-w-full" [class.w-full]="appearance() === 'field'">
       @if (appearance() === 'field') {
         <button
           brnPopoverTrigger
