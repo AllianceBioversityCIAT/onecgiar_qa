@@ -237,8 +237,25 @@ describe('QaDrawer under large text', () => {
     for (const c of [...close.classList, ...icon.classList]) expect(c).not.toMatch(/\d+px/);
     expect(close.classList).toContain('size-7');
     expect(close.classList).toContain('before:-inset-2');
-    // Positioned on the panel (the nearest positioned box), so the scroll area does not carry it away.
+    // Normal text: on the header's corner (absolute on the panel), as before.
     expect(close.classList).toContain('absolute');
-    expect(close.classList).toContain(`${SHORT}bg-(--surface-raised)`);
+  });
+
+  it('on a short panel the close button has its own sticky full-width strip, so it never covers the content', async () => {
+    const dialog = await render();
+    const close = dialog.querySelector<HTMLElement>('button[aria-label="Close"]')!;
+    const strip = close.parentElement!;
+    const scrollArea = dialog.querySelector('h2')!.closest('.border-b')!.parentElement!;
+
+    // The strip is a direct child of the scroll area (full width of it), above the header, pinned to its top.
+    expect(strip.parentElement).toBe(scrollArea);
+    expect(strip.nextElementSibling).toBe(dialog.querySelector('h2')!.closest('.border-b'));
+    for (const c of ['sticky', 'top-0', 'flex', 'justify-end', 'bg-(--surface-raised)', 'border-b']) expect(strip.classList).toContain(`${SHORT}${c}`);
+    for (const c of ['absolute', 'w-auto', 'max-w-fit']) expect(strip.classList).not.toContain(`${SHORT}${c}`);
+    // Normal text: the strip has no box, so the header looks as it always did.
+    expect(strip.classList).toContain('contents');
+    // Inside the strip the button takes its place in the row instead of floating over the content.
+    expect(close.classList).toContain(`${SHORT}relative`);
+    expect(close.classList).toContain(`${SHORT}before:inset-0`);
   });
 });
