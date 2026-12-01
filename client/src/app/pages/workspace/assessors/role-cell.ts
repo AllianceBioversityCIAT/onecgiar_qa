@@ -1,23 +1,19 @@
 import { Component, booleanAttribute, computed, input, output } from '@angular/core';
-import {
-  BrnPopover,
-  BrnPopoverImports,
-  provideBrnPopoverConfig,
-  provideBrnPopoverDefaultOptions,
-} from '@spartan-ng/brain/popover';
+import { provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
+import { QaPopover, QaPopoverImports } from '../../../ui/popover/qa-popover';
 import { ROLE_OPTIONS, TeamMember, TeamRole } from './assessors.models';
 
 /** Role cell of the team table: shows the role (+ Lead chip) and opens a radio list to change it. */
 @Component({
   selector: 'qa-assessor-role-cell',
-  imports: [BrnPopoverImports],
+  imports: [QaPopoverImports],
   providers: [
     provideBrnPopoverConfig({ align: 'start', sideOffset: 4 }),
     provideBrnPopoverDefaultOptions({ role: null }),
   ],
   host: { class: 'block' },
   template: `
-    <div brnPopover #pop="brnPopover" class="flex">
+    <div qaPopover #pop="qaPopover" class="flex">
       <button
         brnPopoverTrigger
         type="button"
@@ -75,7 +71,7 @@ export class AssessorRoleCell {
   protected readonly options = ROLE_OPTIONS;
   protected readonly current = computed(() => this.member().role);
 
-  protected pick(role: TeamRole, pop: BrnPopover): void {
+  protected pick(role: TeamRole, pop: QaPopover): void {
     if (role !== this.current()) this.roleChange.emit(role);
     pop.close();
   }
