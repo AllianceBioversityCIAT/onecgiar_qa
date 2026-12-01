@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 import { LoadsApi } from '../../../core/api/loads-api';
 import { LoadPreview } from '../../../core/api/loads.models';
 import { RomeClock } from '../../../core/domain/rome-clock';
@@ -74,6 +74,8 @@ async function render(): Promise<ComponentFixture<Host>> {
 }
 
 const text = () => document.body.textContent?.replace(/\s+/g, ' ') ?? '';
+const squash = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`);
 const loadButton = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Load results')!;
 
 describe('LoadDrawer', () => {
@@ -91,7 +93,8 @@ describe('LoadDrawer', () => {
     const t = text();
     expect(t).toContain('SP02');
     expect(t).toContain('All result types');
-    expect(t).toContain('About 33 results will be loaded into QA round 1, step 1 (2026 phase)');
+    expect(squash(byTestId('load-total'))).toBe('33');
+    expect(squash(byTestId('load-hero')?.querySelector('p'))).toBe('33 results will be loaded into QA round 1 · Step 1 · 2026 phase');
     // Round 1 with nothing re-submitted: no split line, no returned block.
     expect(t).not.toContain('submitted again');
     expect(t).not.toContain('Waiting for their program');
@@ -111,7 +114,10 @@ describe('LoadDrawer', () => {
     answer = () => of(preview({ toLoad: { total: 0, new: 0, resubmitted: 0, byProgram: [], byResultType: [] }, skipped: [] }));
     await render();
     expect(text()).toContain('No new submitted results match this timeline right now.');
-    expect(text()).not.toContain('About 0');
+    expect(squash(byTestId('load-total'))).toBe('0');
+    expect(squash(byTestId('load-hero'))).toContain('results to load');
+    expect(byTestId('load-target')).toBeNull();
+    expect(document.querySelectorAll('qa-cycle-load-breakdown').length).toBe(0);
     expect(text()).not.toContain('This is an estimate');
     expect(loadButton().disabled).toBe(true);
   });
@@ -135,7 +141,8 @@ describe('LoadDrawer', () => {
       );
     await render();
     const t = text();
-    expect(t).toContain('About 33 results will be loaded into QA round 2, step 3 (2026 phase)');
+    expect(squash(byTestId('load-total'))).toBe('33');
+    expect(squash(byTestId('load-target'))).toBe('QA round 2 · Step 3 · 2026 phase');
     expect(t).toContain('28 new and 5 submitted again after being returned in round 1');
     expect(loadButton().disabled).toBe(false);
   });
@@ -170,7 +177,7 @@ describe('LoadDrawer', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(text()).toContain('About 33 results');
+    expect(squash(byTestId('load-total'))).toBe('33');
   });
 
   it('no QA catalog for the cycle year (409 LOADS_CATALOG_MISSING): says why, no "Try again", no start', async () => {
@@ -180,6 +187,89 @@ describe('LoadDrawer', () => {
     expect(text()).not.toContain('We could not get the preview');
     expect([...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Try again')).toBe(false);
     expect(loadButton().disabled).toBe(true);
+  });
+
+  describe('hierarchy', () => {
+    it('puts the total first and big, with where it goes and the knowledge products under it', async () => {
+      await render();
+      const hero = byTestId('load-hero')!;
+      expect(hero).toBeTruthy();
+      expect(squash(byTestId('load-total'))).toBe('33');
+      expect(byTestId('load-total')!.className).toContain('--fs-30');
+      expect(squash(byTestId('load-target'))).toBe('QA round 1 · Step 1 · 2026 phase');
+      // Knowledge products of the preview: 2 to review, 1 + 0 auto-validated.
+      expect(squash(byTestId('load-kp'))).toBe('Knowledge products: 2 to review · 1 auto-validated (not assessed)');
+      // The "·" wraps together with the part after it: never alone at the end of a line on a phone.
+      const dot = [...byTestId('load-kp')!.querySelectorAll('span[aria-hidden="true"]')].find((s) => s.textContent?.trim() === '·')!;
+      expect(dot.parentElement).not.toBe(byTestId('load-kp'));
+      expect(dot.parentElement!.textContent).toContain('auto-validated');
+      // The estimate note sits with the figure it qualifies.
+      expect(squash(hero)).toContain('This is an estimate: the load checks every result again and may skip a few more.');
+      // The figure comes before the breakdown and the skip list.
+      const breakdown = document.querySelector('qa-cycle-load-breakdown')!;
+      expect(hero.compareDocumentPosition(breakdown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('shows the scope as label/value pairs, one chip per program', async () => {
+      const fixture = TestBed.createComponent(Host);
+      fixture.componentInstance.targets = [T27, { ...T28, programs: ['SP02', 'SP03'], types: [] }];
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const scope = byTestId('load-scope')!;
+      expect(scope.tagName).toBe('DL');
+      const pairs = [...scope.querySelectorAll('dt')].map((dt) => {
+        const dd = dt.nextElementSibling!;
+        const chips = [...dd.querySelectorAll('li')].map(squash);
+        return [squash(dt), chips.length ? chips : squash(dd)];
+      });
+      expect(pairs).toEqual([
+        ['Science programs', ['SP02', 'SP03']],
+        ['Result types', 'All result types'],
+      ]);
+      expect([...document.querySelectorAll('[data-testid="load-scope-program"]')].map(squash)).toEqual(['SP02', 'SP03']);
+    });
+
+    it('gives each breakdown row a decorative bar as wide as its count relative to the largest of its group', async () => {
+      await render();
+      const groups = [...document.querySelectorAll('qa-cycle-load-breakdown')];
+      expect(groups.map((g) => squash(g.querySelector('h3')))).toEqual(['By science program', 'By result type']);
+      const widths = (g: Element) => [...g.querySelectorAll('qa-progress')].map((bar) => (bar.firstElementChild as HTMLElement).style.width);
+      // Programs: one row of 33, the largest. Types: Knowledge product 3, innovation_dev 30 (the largest).
+      expect(widths(groups[0])).toEqual(['100%']);
+      expect(widths(groups[1])).toEqual(['10%', '100%']);
+      const bars = [...document.querySelectorAll('qa-cycle-load-breakdown qa-progress')];
+      expect(bars.length).toBe(3);
+      expect(bars.every((bar) => bar.getAttribute('aria-hidden') === 'true')).toBe(true);
+      // The number stays in the text, next to its name.
+      const typeRow = groups[1].querySelectorAll('[data-testid="load-breakdown-row"]')[1];
+      expect(squash(typeRow)).toBe('innovation_dev 30');
+    });
+
+    it('keeps the long explanation, folded under "How loads work" after the figure', async () => {
+      await render();
+      const how = byTestId('load-how') as HTMLDetailsElement;
+      expect(how.tagName).toBe('DETAILS');
+      expect(how.open).toBe(false);
+      expect(squash(how.querySelector('summary'))).toBe('How loads work');
+      expect(squash(how)).toContain('Only one load runs at a time in the cycle.');
+      expect(byTestId('load-hero')!.compareDocumentPosition(how) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('while the preview loads: a skeleton in the new shape (summary card, ten breakdown rows)', async () => {
+      // Never answers: render by hand, since whenStable would wait for the pending preview.
+      answer = () => NEVER;
+      const fixture = TestBed.createComponent(Host);
+      fixture.detectChanges();
+      await Promise.resolve();
+      fixture.detectChanges();
+      const loading = document.querySelector('qa-loading')!;
+      expect(loading.getAttribute('aria-busy')).toBe('true');
+      expect(squash(loading)).toContain('Loading the preview');
+      expect(loading.querySelector('[data-testid="load-hero-skeleton"]')).toBeTruthy();
+      expect(loading.querySelectorAll('[data-testid="load-breakdown-row-skeleton"]').length).toBe(10);
+      expect(loadButton().disabled).toBe(true);
+    });
   });
 
   const buttonByText = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label);
