@@ -4,6 +4,7 @@ import { FinishedLoad } from './cycle-loads';
 import { formatNumber } from './cycle.logic';
 import { LoadDrawerNames } from './load-drawer';
 import { LoadReturned } from './load-returned';
+import { LoadBreakdown, programRows, typeRows } from './load-breakdown';
 import { failureLabel, skipLabel } from './load.copy';
 
 /**
@@ -12,7 +13,7 @@ import { failureLabel, skipLabel } from './load.copy';
  */
 @Component({
   selector: 'qa-cycle-load-summary-drawer',
-  imports: [QaButtonImports, QaDrawerImports, QaLoadingImports, LoadReturned],
+  imports: [QaButtonImports, QaDrawerImports, QaLoadingImports, LoadReturned, LoadBreakdown],
   template: `
     <qa-drawer [(open)]="open" [title]="title()" [subtitle]="subtitle()" width="720px">
       @if (open() && load(); as l) {
@@ -34,30 +35,10 @@ import { failureLabel, skipLabel } from './load.copy';
             <span class="font-(family-name:--qa-mono) font-semibold text-(--text) tabular-nums">{{ fmt(s.loadedResubmitted) }}</span> submitted again after being returned in round 1.
           </p>
         }
-        @if (s.byProgram.length) {
+        @if (s.byProgram.length || s.byResultType.length) {
           <div class="grid gap-6 sm:grid-cols-2">
-            <div>
-              <h3 class="m-0 mb-1 text-(length:--fs-12) font-medium text-(--text-muted)">Loaded by science program</h3>
-              <ul class="m-0 flex list-none flex-col p-0">
-                @for (row of s.byProgram; track row.programId) {
-                  <li [qaReveal]="$index" class="flex min-h-9 items-center justify-between gap-3 border-b border-(--surface-4)">
-                    <span class="min-w-0 truncate text-(length:--fs-13) text-(--text)">{{ names().program(row.programId, row.code) }}</span>
-                    <span class="font-(family-name:--qa-mono) text-(length:--fs-13) font-semibold text-(--text) tabular-nums">{{ fmt(row.count) }}</span>
-                  </li>
-                }
-              </ul>
-            </div>
-            <div>
-              <h3 class="m-0 mb-1 text-(length:--fs-12) font-medium text-(--text-muted)">Loaded by result type</h3>
-              <ul class="m-0 flex list-none flex-col p-0">
-                @for (row of s.byResultType; track row.key) {
-                  <li [qaReveal]="$index" class="flex min-h-9 items-center justify-between gap-3 border-b border-(--surface-4)">
-                    <span class="min-w-0 truncate text-(length:--fs-13) text-(--text)">{{ names().type(row.key) }}</span>
-                    <span class="font-(family-name:--qa-mono) text-(length:--fs-13) font-semibold text-(--text) tabular-nums">{{ fmt(row.count) }}</span>
-                  </li>
-                }
-              </ul>
-            </div>
+            <qa-cycle-load-breakdown heading="Loaded by science program" [rows]="programs()" />
+            <qa-cycle-load-breakdown heading="Loaded by result type" [rows]="types()" />
           </div>
         }
         @if (s.skipped.length) {
@@ -92,6 +73,8 @@ export class LoadSummaryDrawer {
   protected readonly skip = skipLabel;
   protected readonly failure = failureLabel;
 
+  protected readonly programs = computed(() => programRows(this.load()?.detail.summary.byProgram ?? [], this.names()));
+  protected readonly types = computed(() => typeRows(this.load()?.detail.summary.byResultType ?? [], this.names()));
   protected readonly title = computed(() => (this.load()?.detail.status === 'failed' ? 'The load stopped' : 'Results loaded'));
   protected readonly subtitle = computed(() => {
     const l = this.load();
