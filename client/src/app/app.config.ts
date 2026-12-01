@@ -14,10 +14,14 @@ import { requestSafetyInterceptor } from './core/http/request-safety.interceptor
 import { actingRoleInterceptor } from './core/api/acting-role';
 import { AuthSession } from './core/auth/auth-session';
 import { startSession } from './core/auth/session-start';
+import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
+import { QaErrorStateMatcher } from './core/forms/field-error';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
+    // Red field borders only after a change (or a save attempt), like the error messages (UX-6).
+    provideErrorStateMatcher(QaErrorStateMatcher),
     provideRouter(routes),
     provideClientHydration(),
     provideHttpClient(withFetch(), withInterceptors([requestSafetyInterceptor, actingRoleInterceptor, authInterceptor])),
