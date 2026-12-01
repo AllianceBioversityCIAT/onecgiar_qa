@@ -229,3 +229,70 @@ describe('TimelineDrawer — next step opening (23-nov demo)', () => {
     expect(document.querySelector('[brnCalendarHeader]')?.textContent?.trim()).toBe('February 2027');
   });
 });
+
+describe('TimelineDrawer — step times with the time picker', () => {
+  const field = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const clock = (label: string) => document.querySelector<HTMLButtonElement>(`qa-time-picker button[aria-label="${label}, choose"]`);
+  const option = (part: 'hour' | 'minute', text: string) =>
+    [...document.querySelectorAll<HTMLElement>(`[data-testid="qa-time-picker-${part}s"] [role="option"]`)].find((o) => o.textContent?.trim() === text)!;
+  /** Also lets the popover finish opening or closing. */
+  const settleLong = async (fixture: ComponentFixture<Host>) => {
+    await settle(fixture);
+    await new Promise((r) => setTimeout(r, 30));
+    await settle(fixture);
+  };
+  const newTimeline = async () => {
+    const fixture = TestBed.createComponent(Host);
+    await settle(fixture);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+    return fixture;
+  };
+
+  it('every step time has a clock button named after its field', async () => {
+    await newTimeline();
+    for (const label of ['Step 1 opening time, 24-hour, Rome', 'Step 1 closing time, 24-hour, Rome', 'Step 2 opening time, 24-hour, Rome']) {
+      expect(clock(label), label).not.toBeNull();
+      expect(field(label).closest('qa-time-picker'), label).toBe(clock(label)!.closest('qa-time-picker'));
+    }
+  });
+
+  it('picking the closing time from the clock fills the next opening, as typing it and leaving the field does', async () => {
+    const fixture = await newTimeline();
+    const typed = field('Step 1 closes');
+    typed.value = '02 Dec 2026';
+    typed.dispatchEvent(new Event('input'));
+    typed.dispatchEvent(new Event('blur'));
+    await settle(fixture);
+    expect(field('Step 2 opens').value).toBe('03 Dec 2026');
+
+    clock('Step 1 closing time, 24-hour, Rome')!.click();
+    await settleLong(fixture);
+    option('hour', '17').click();
+    await settleLong(fixture);
+    option('minute', '30').click();
+    await settleLong(fixture);
+
+    expect(field('Step 1 closing time, 24-hour, Rome').value).toBe('17:30');
+    expect(field('Step 2 opens').value).toBe('02 Dec 2026');
+    expect(field('Step 2 opening time, 24-hour, Rome').value).toBe('17:31');
+    expect(document.querySelector('[data-testid="qa-time-picker-minutes"]')).toBeNull();
+  });
+
+  it('a time out of range keeps its red outline inside the time picker after a save attempt', async () => {
+    const fixture = await newTimeline();
+    const input = field('Step 1 opening time, 24-hour, Rome');
+    input.value = '2500';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('blur'));
+    await settle(fixture);
+    expect(input.value).toBe('25:00');
+
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^Create /.test(b.textContent?.trim() ?? ''))!.click();
+    await settle(fixture);
+
+    expect(input.closest('qa-time-picker')).not.toBeNull();
+    expect(input.getAttribute('data-error')).toBe('true');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+  });
+});
