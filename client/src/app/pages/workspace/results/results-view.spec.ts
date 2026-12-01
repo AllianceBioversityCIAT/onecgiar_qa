@@ -512,6 +512,119 @@ describe('ResultsView on the worklist API', () => {
       expect(api.last().query.status).toEqual(['quality_assessed']);
     });
   });
+  describe('comes back to the same place after opening a result (UX-02)', () => {
+    const headerButton = (harness: RouterTestingHarness, label: string) =>
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('thead th button')].find((b) => b.textContent?.includes(label))!;
+    const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => row(String(from + i)));
+
+    /** The shell's scrolling <main> around the routed view; jsdom has no layout, so scrollTop is a plain value. */
+    const inMain = async () => {
+      const harness = await RouterTestingHarness.create();
+      const main = document.createElement('main');
+      let top = 0;
+      Object.defineProperty(main, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => (top = v) });
+      document.body.appendChild(main);
+      main.appendChild(harness.fixture.nativeElement);
+      const scrollTo = (v: number) => {
+        top = v;
+        main.dispatchEvent(new Event('scroll'));
+      };
+      return { harness, main, scrollTo, top: () => top, reset: () => (top = 0) };
+    };
+
+    afterEach(() => document.querySelectorAll('body > main').forEach((m) => m.remove()));
+
+    it('the order goes to the URL and comes back with Back and with the bare /results link', async () => {
+      const harness = await open('/results?timeline=29');
+      headerButton(harness, 'Title').click();
+      await settle(harness);
+      headerButton(harness, 'Title').click();
+      await settle(harness);
+      expect(api.last().query).toMatchObject({ sort: 'title', dir: 'desc' });
+      const url = router.url;
+      expect(url).toContain('sort=title:desc');
+
+      await router.navigateByUrl('/results/9890?timeline=29');
+      await settle(harness);
+      api.calls.length = 0;
+      await router.navigateByUrl(url); // browser Back / the header arrow
+      await settle(harness);
+      expect(api.calls[0].query).toMatchObject({ sort: 'title', dir: 'desc' });
+      expect(headerButton(harness, 'Title').closest('th')!.getAttribute('aria-sort')).toBe('descending');
+
+      await router.navigateByUrl('/results/9890?timeline=29');
+      await settle(harness);
+      api.calls.length = 0;
+      await router.navigateByUrl('/results'); // the menu / "Back to results"
+      await settle(harness);
+      expect(api.calls[0].query).toMatchObject({ sort: 'title', dir: 'desc' });
+      expect(router.url).toContain('sort=title:desc');
+    });
+
+    it('a ?sort= the table does not offer is dropped (default order)', async () => {
+      await open('/results?sort=password:desc');
+      expect(api.last().query.sort).toBeUndefined();
+    });
+
+    it('reloads as many rows as "Load more" had brought and scrolls back to where the list was', async () => {
+      api.pageAnswer = (_id, q) =>
+        of(q.cursor ? page(rows(2000, 25), { nextCursor: 'c3' }) : page(rows(1000, q.limit ?? 25), { nextCursor: 'c2' }));
+      const { harness, scrollTo, top, reset } = await inMain();
+      await harness.navigateByUrl('/results?timeline=29');
+      await settle(harness);
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Load more'))!.click();
+      await settle(harness);
+      expect(codes(harness)).toHaveLength(50);
+      scrollTo(1800);
+
+      await router.navigateByUrl('/results/1030?timeline=29');
+      await settle(harness);
+      reset(); // the review page starts at the top of <main>
+      api.calls.length = 0;
+      await router.navigateByUrl('/results?timeline=29');
+      await settle(harness);
+      expect(api.calls[0].query.limit).toBe(50);
+      expect(codes(harness)).toHaveLength(50);
+      expect(top()).toBe(1800);
+    });
+
+    it('more rows than one request holds (100): the first 100, then the next pages until the count', async () => {
+      let n = 0;
+      api.pageAnswer = (_id, q) => of(page(rows(1000 + 1000 * n++, q.limit ?? 25), { nextCursor: 'more' }));
+      const harness = await open('/results?timeline=29');
+      const more = () =>
+        [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Load more'))!;
+      for (let i = 0; i < 5; i++) {
+        more().click();
+        await settle(harness);
+      }
+      expect(codes(harness)).toHaveLength(150);
+      await router.navigateByUrl('/results/1000?timeline=29');
+      await settle(harness);
+      api.calls.length = 0;
+      await router.navigateByUrl('/results');
+      await settle(harness);
+      expect(api.calls.map((c) => [c.query.limit, c.query.cursor ?? null])).toEqual([[100, null], [25, 'more'], [25, 'more']]);
+      expect(codes(harness)).toHaveLength(150);
+    });
+
+    it('another list (a new filter or search) starts at the top with one page', async () => {
+      api.pageAnswer = (_id, q) => of(page(rows(1000, q.limit ?? 25), { nextCursor: 'c2' }));
+      const { harness, scrollTo, top, reset } = await inMain();
+      await harness.navigateByUrl('/results?timeline=29');
+      await settle(harness);
+      scrollTo(900);
+      await router.navigateByUrl('/results/1003?timeline=29');
+      await settle(harness);
+      reset();
+      api.calls.length = 0;
+      await router.navigateByUrl('/results?timeline=29&q=bean');
+      await settle(harness);
+      expect(api.calls[0].query.limit).toBe(25);
+      expect(top()).toBe(0);
+    });
+  });
+
   it('UX-11: an empty timeline says "No results yet" even with a filter on (the counters ignore the filters)', async () => {
     api.pageAnswer = () => of(page([], { counters: { pending: 0, finished: 0, total: 0 } }));
     const harness = await open('/results?timeline=30&status=pending');

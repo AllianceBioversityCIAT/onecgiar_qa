@@ -30,6 +30,23 @@ export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], prog
 /** Rows per request ("Load more" asks for the next ones). */
 export const PAGE_LIMIT = 25;
 
+/** Most rows the API sends in one page (contract: `limit` 1 to 100). */
+const MAX_PAGE_LIMIT = 100;
+
+/** Server-side order of the list; `null` = the default order (by code). */
+export interface ResultsSort {
+  readonly key: WorklistSort;
+  readonly dir: 'asc' | 'desc';
+}
+
+/** What a full load restores besides the filters: the order and how many rows were on screen (UX-02). */
+export interface ResultsLoadOptions {
+  /** Order to load with; left out = the order already set. */
+  readonly sort?: ResultsSort | null;
+  /** Rows to have loaded when the load ends (more pages are fetched until then); default one page. */
+  readonly rows?: number;
+}
+
 const NO_OPTIONS: WorklistOptions = { programs: [], resultTypes: [], statuses: [] };
 const NO_COUNTERS: WorklistCounters = { pending: 0, finished: 0, total: 0 };
 
@@ -59,7 +76,7 @@ export class ResultsStore {
   readonly refreshing = signal(false);
 
   private filters: ResultsFilters = NO_FILTERS;
-  private sort: { readonly key: WorklistSort; readonly dir: 'asc' | 'desc' } | null = null;
+  private sort: ResultsSort | null = null;
   private generation = 0;
   /** A full load (timelines, options, first page) is running: a query change restarts it instead of refreshing the timeline still on screen. */
   private fullLoad = false;
@@ -67,9 +84,14 @@ export class ResultsStore {
   readonly timeline = computed(() => this.timelines().find((t) => t.id === this.timelineId()) ?? null);
   readonly readOnlyReason = computed(() => readOnlyReasonOf(this.timeline(), this.writable()));
 
-  /** First load, a new URL, or "Try again": timelines, then the options and the first page of the chosen one. */
-  async load(filters: ResultsFilters = this.filters): Promise<void> {
+  /**
+   * First load, a new URL, or "Try again": timelines, then the options and the first page of the chosen one.
+   * Coming back to the list can ask for its order and for as many rows as it had loaded (UX-02).
+   */
+  async load(filters: ResultsFilters = this.filters, options: ResultsLoadOptions = {}): Promise<void> {
     this.filters = filters;
+    if (options.sort !== undefined) this.sort = options.sort;
+    const wanted = Math.max(PAGE_LIMIT, options.rows ?? PAGE_LIMIT);
     const gen = ++this.generation;
     this.fullLoad = true;
     // A refresh this load overtakes never clears its own flag (its answer is dropped).
@@ -80,8 +102,8 @@ export class ResultsStore {
       if (gen !== this.generation) return;
       this.timelines.set(answer.timelines);
       // A timeline in the URL that is not offered to the caller falls back to the default (dropped like any unknown value).
-      const wanted = filters.timelineId;
-      const id = wanted !== null && answer.timelines.some((t) => t.id === wanted) ? wanted : answer.defaultTimelineId;
+      const asked = filters.timelineId;
+      const id = asked !== null && answer.timelines.some((t) => t.id === asked) ? asked : answer.defaultTimelineId;
       this.timelineId.set(id);
       if (id === null) {
         this.clearPage();
@@ -89,9 +111,17 @@ export class ResultsStore {
         this.state.set('ready');
         return;
       }
-      const [options] = await Promise.all([firstValueFrom(this.api.worklistOptions(id)), this.fetchFirst(gen)]);
+      const [menus] = await Promise.all([
+        firstValueFrom(this.api.worklistOptions(id)),
+        this.fetchFirst(gen, Math.min(wanted, MAX_PAGE_LIMIT)),
+      ]);
       if (gen !== this.generation) return;
-      this.options.set(options);
+      // Asked for more rows than one request holds: the next pages, until the count is reached or the list ends.
+      while (wanted > MAX_PAGE_LIMIT && this.rows().length < wanted && this.nextCursor() && !this.moreError()) {
+        await this.loadMore();
+        if (gen !== this.generation) return;
+      }
+      this.options.set(menus);
       this.state.set('ready');
     } catch (error) {
       if (gen !== this.generation) return;
@@ -115,7 +145,7 @@ export class ResultsStore {
   }
 
   /** Sorted on the server; `null` = the default order (by code). */
-  async setSort(sort: { readonly key: WorklistSort; readonly dir: 'asc' | 'desc' } | null): Promise<void> {
+  async setSort(sort: ResultsSort | null): Promise<void> {
     this.sort = sort;
     await this.refresh();
   }
@@ -159,10 +189,10 @@ export class ResultsStore {
     }
   }
 
-  private async fetchFirst(gen: number): Promise<void> {
+  private async fetchFirst(gen: number, limit = PAGE_LIMIT): Promise<void> {
     const id = this.timelineId();
     if (id === null) return;
-    const page = await firstValueFrom(this.api.worklist(id, this.query()));
+    const page = await firstValueFrom(this.api.worklist(id, { ...this.query(), limit }));
     if (gen !== this.generation) return;
     this.rows.set(page.rows);
     this.counters.set(page.counters);
