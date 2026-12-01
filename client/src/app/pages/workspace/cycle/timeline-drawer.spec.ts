@@ -1,19 +1,21 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { OFFICIAL_TIMELINE, TIMELINES, Timeline } from './cycle.mock';
-import { TimelineDrawer, TimelineRequest, TimelineSaveEvent } from './timeline-drawer';
+import { RomeClock } from '../../../core/domain/rome-clock';
+import { TimelineDrawer, TimelineRequest, TimelineSaveEvent, TimelineSaveFeedback } from './timeline-drawer';
 
 const SUB = TIMELINES.find((t) => t.id !== OFFICIAL_TIMELINE.id)!;
 
 @Component({
   imports: [TimelineDrawer],
-  template: `<qa-cycle-timeline-drawer [(open)]="open" [request]="request()" [official]="official()" [live]="true" (saveTimeline)="saved.push($event)" />`,
+  template: `<qa-cycle-timeline-drawer [(open)]="open" [request]="request()" [official]="official()" [live]="true" [feedback]="feedback()" (saveTimeline)="saved.push($event)" />`,
 })
 class Host {
   readonly open = signal(true);
   readonly request = signal<TimelineRequest>({ timeline: SUB });
   readonly official = signal<Timeline>(OFFICIAL_TIMELINE);
   readonly saved: TimelineSaveEvent[] = [];
+  readonly feedback = signal<TimelineSaveFeedback | null>(null);
 }
 
 const nameInput = () => document.querySelector<HTMLInputElement>('#cycle-tl-name')!;
@@ -170,8 +172,8 @@ describe('TimelineDrawer — required step dates (UX-15)', () => {
     await settle(fixture);
 
     const alert = document.querySelector('input[aria-label="Step 1 opens"]')!.closest('div.border-b')?.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain('Enter an opening date');
-    expect(alert?.textContent).toContain('Enter a closing date');
+    expect(alert?.textContent).toContain('Opening date is missing. Every step needs one to save, for example 06 Jul 2026.');
+    expect(alert?.textContent).toContain('Closing date is missing. Every step needs one to save, for example 11 Jul 2026.');
     expect(document.querySelector('input[aria-label="Step 1 closes"]')?.getAttribute('data-error')).toBe('true');
     expect(fixture.componentInstance.saved).toEqual([]);
   });
@@ -227,5 +229,228 @@ describe('TimelineDrawer — next step opening (23-nov demo)', () => {
     document.querySelector<HTMLButtonElement>('button[aria-label="Pick step 2 opening date"]')!.click();
     await settle(fixture);
     expect(document.querySelector('[brnCalendarHeader]')?.textContent?.trim()).toBe('February 2027');
+  });
+});
+
+describe('TimelineDrawer — step times with the time picker', () => {
+  const field = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const clock = (label: string) => document.querySelector<HTMLButtonElement>(`qa-time-picker button[aria-label="${label}, choose"]`);
+  const option = (part: 'hour' | 'minute', text: string) =>
+    [...document.querySelectorAll<HTMLElement>(`[data-testid="qa-time-picker-${part}s"] [role="option"]`)].find((o) => o.textContent?.trim() === text)!;
+  /** Also lets the popover finish opening or closing. */
+  const settleLong = async (fixture: ComponentFixture<Host>) => {
+    await settle(fixture);
+    await new Promise((r) => setTimeout(r, 30));
+    await settle(fixture);
+  };
+  const newTimeline = async () => {
+    const fixture = TestBed.createComponent(Host);
+    await settle(fixture);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+    return fixture;
+  };
+
+  it('every step time has a clock button named after its field', async () => {
+    await newTimeline();
+    for (const label of ['Step 1 opening time, 24-hour, Rome', 'Step 1 closing time, 24-hour, Rome', 'Step 2 opening time, 24-hour, Rome']) {
+      expect(clock(label), label).not.toBeNull();
+      expect(field(label).closest('qa-time-picker'), label).toBe(clock(label)!.closest('qa-time-picker'));
+    }
+  });
+
+  it('picking the closing time from the clock fills the next opening, as typing it and leaving the field does', async () => {
+    const fixture = await newTimeline();
+    const typed = field('Step 1 closes');
+    typed.value = '02 Dec 2026';
+    typed.dispatchEvent(new Event('input'));
+    typed.dispatchEvent(new Event('blur'));
+    await settle(fixture);
+    expect(field('Step 2 opens').value).toBe('03 Dec 2026');
+
+    clock('Step 1 closing time, 24-hour, Rome')!.click();
+    await settleLong(fixture);
+    option('hour', '17').click();
+    await settleLong(fixture);
+    option('minute', '30').click();
+    await settleLong(fixture);
+
+    expect(field('Step 1 closing time, 24-hour, Rome').value).toBe('17:30');
+    expect(field('Step 2 opens').value).toBe('02 Dec 2026');
+    expect(field('Step 2 opening time, 24-hour, Rome').value).toBe('17:31');
+    expect(document.querySelector('[data-testid="qa-time-picker-minutes"]')).toBeNull();
+  });
+
+  it('a time out of range keeps its red outline inside the time picker after a save attempt', async () => {
+    const fixture = await newTimeline();
+    const input = field('Step 1 opening time, 24-hour, Rome');
+    input.value = '2500';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('blur'));
+    await settle(fixture);
+    expect(input.value).toBe('25:00');
+
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^Create /.test(b.textContent?.trim() ?? ''))!.click();
+    await settle(fixture);
+
+    expect(input.closest('qa-time-picker')).not.toBeNull();
+    expect(input.getAttribute('data-error')).toBe('true');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('TimelineDrawer — step row notice (cause and what to do)', () => {
+  const field = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const notice = (step: number) => document.getElementById(`cycle-tl-step-${step}-err`);
+  const type = async (fixture: ComponentFixture<Host>, label: string, value: string) => {
+    const input = field(label);
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('blur'));
+    await settle(fixture);
+  };
+  const newTimeline = async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+    return fixture;
+  };
+
+  it('saving with empty dates shows one notice for the row, with its icon, and both problems as a short list', async () => {
+    const fixture = await newTimeline();
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^Create /.test(b.textContent?.trim() ?? ''))!.click();
+    await settle(fixture);
+
+    const box = notice(1)!;
+    expect(box.getAttribute('role')).toBe('alert');
+    expect(box.getAttribute('data-testid')).toBe('cycle-step-row-error');
+    expect(box.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect([...box.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual([
+      'Opening date is missing. Every step needs one to save, for example 06 Jul 2026.',
+      'Closing date is missing. Every step needs one to save, for example 11 Jul 2026.',
+    ]);
+    expect(box.closest('div.border-b')?.querySelectorAll('[role="alert"]').length).toBe(1);
+    expect(field('Step 1 opens').getAttribute('aria-describedby')).toBe(box.id);
+    expect(field('Step 1 closes').getAttribute('aria-describedby')).toBe(box.id);
+  });
+
+  it('an opening in the past names the step, says the Rome time now and what to do', async () => {
+    TestBed.configureTestingModule({ providers: [{ provide: RomeClock, useValue: { minute: signal('2026-12-01T17:07'), tick: () => undefined } }] });
+    const fixture = await newTimeline();
+    await type(fixture, 'Step 1 opens', '01 Dec 2026');
+    await type(fixture, 'Step 1 opening time, 24-hour, Rome', '10:00');
+
+    const box = notice(1)!;
+    expect(box.getAttribute('role')).toBe('alert');
+    expect(box.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(box.querySelector('p')?.textContent?.trim()).toBe("Step 1 can't open in the past. It is 17:07 in Rome now (01 Dec 2026): choose that time or later.");
+    expect(field('Step 1 opens').getAttribute('data-error')).toBe('true');
+    expect(field('Step 1 opening time, 24-hour, Rome').getAttribute('aria-describedby')).toBe(box.id);
+  });
+
+  it('two problems of one row stay in one notice: opening before the previous close and closing before opening', async () => {
+    const fixture = await newTimeline();
+    await type(fixture, 'Step 1 opens', '01 Feb 2030');
+    await type(fixture, 'Step 1 closes', '07 Feb 2030');
+    await type(fixture, 'Step 1 closing time, 24-hour, Rome', '08:00');
+    await type(fixture, 'Step 2 opens', '06 Feb 2030');
+    await type(fixture, 'Step 2 closes', '05 Feb 2030');
+
+    const box = notice(2)!;
+    expect(document.querySelectorAll('[data-testid="cycle-step-row-error"]').length).toBe(1);
+    expect([...box.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual([
+      'Step 2 must open after step 1 closes (07 Feb 2030, 08:00). Choose a later opening date or time.',
+      'Step 2 must close after it opens (06 Feb 2030, 08:01). Choose a later closing date or time.',
+    ]);
+  });
+
+  it('a server refusal on a step date names the step and the field; other server text stays as sent, in the same notice', async () => {
+    const fixture = await newTimeline();
+    fixture.componentInstance.feedback.set({
+      message: '',
+      fields: [
+        { field: 'steps[0].opensAt', code: 'BEFORE_TODAY', message: 'This date cannot be in the past.' },
+        { field: 'steps[1].opensAt', code: 'OVERLAPS_PREVIOUS_STEP', message: 'This step must open after the previous step closes.' },
+        { field: 'steps[1].audience', code: 'AUDIENCE_ORDER', message: 'Each audience can be used once, in the workflow order.' },
+      ],
+    });
+    await settle(fixture);
+
+    expect(notice(1)?.querySelector('p')?.textContent?.trim()).toBe("Step 1 can't open in the past. Choose an opening date and time from now on (Rome time).");
+    expect([...(notice(2)?.querySelectorAll('li') ?? [])].map((li) => li.textContent?.trim())).toEqual([
+      'Step 2 must open after step 1 closes. Choose a later opening date or time.',
+      'Each audience can be used once, in the workflow order.',
+    ]);
+  });
+});
+
+describe('TimelineDrawer — room for the step name (review 01-dec, after the time picker)', () => {
+  /**
+   * "QA Platform open for assessors", the longest default step name, is 181 px in Manrope 400 at 13 px (font
+   * metrics, measured 01-dec), + 20 px padding + 2 px border of the name input.
+   */
+  const NAME_ROOM_PX = 203;
+  const REM = 16;
+  const GAP_X = 12; // gap-x-3
+  const PADDING_X = 2 * 14; // px-[14px]
+
+  it('a step goes on one line only from a container width where its name column still fits the longest name', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+    const row = document.querySelector<HTMLElement>('[data-testid="cycle-step-row"], div.grid.grid-cols-\\[24px_minmax\\(0\\,1fr\\)_minmax\\(0\\,1fr\\)_40px\\]')!;
+
+    // The one-line (table) template and the container width it starts at: `@3xl` (48rem) or `@min-[Nrem]`.
+    const m = /@(3xl|min-\[([\d.]+)rem\]):grid-cols-\[([^\]]+)\]/.exec(row.className);
+    expect(m, 'one-line template').not.toBeNull();
+    const from = (m![1] === '3xl' ? 48 : Number(m![2])) * REM;
+    const columns = m![3].split('_');
+    const fixed = columns.filter((c) => /^\d+px$/.test(c)).reduce((sum, c) => sum + parseInt(c, 10), 0);
+    const nameColumn = from - fixed - GAP_X * (columns.length - 1) - PADDING_X;
+
+    expect(nameColumn).toBeGreaterThanOrEqual(NAME_ROOM_PX);
+    expect(document.querySelector('input[aria-label="Step 1 name"]')?.className).not.toContain('truncate');
+  });
+
+  it('in the two-row layout Opens and Closes get the same width, in their own columns (review 01-dec)', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+    const MID = '@min-[42rem]:@max-[56rem]:';
+    const row = document.querySelector<HTMLElement>('[data-testid="cycle-step-row"]')!;
+    const mid = (el: Element) => [...el.classList].filter((c) => c.startsWith(MID)).map((c) => c.slice(MID.length));
+    const cell = (label: string) =>
+      [...row.querySelectorAll<HTMLElement>('span[aria-hidden="true"]')].find((s) => s.textContent?.trim().startsWith(label))!.parentElement!;
+    const pick = (classes: string[], prefix: string) => classes.find((c) => c.startsWith(prefix));
+    const [opens, closes] = [mid(cell('Opens')), mid(cell('Closes'))];
+
+    expect(pick(opens, 'col-span-')).toBe(pick(closes, 'col-span-'));
+    expect(pick(opens, 'col-start-')).toBe('col-start-2');
+    expect(pick(closes, 'col-start-')).toBe('col-start-3');
+    // `col-span-*` writes the whole `grid-column`, so it resets the start line: every cell that changes its span in
+    // this range must set its start in the same range, or it falls into the 24 px number column (what happened).
+    for (const el of row.querySelectorAll('*')) {
+      const classes = mid(el);
+      if (pick(classes, 'col-span-')) expect(pick(classes, 'col-start-'), el.className).toBeTruthy();
+    }
+  });
+});
+
+describe('TimelineDrawer — step times at large text (review 01-dec, 390 px at 200%)', () => {
+  it('the time field is as wide as 5 characters plus its real padding, so it grows with the text and never clips', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+
+    for (const label of ['Step 1 opening time, 24-hour, Rome', 'Step 1 closing time, 24-hour, Rome']) {
+      const classes = [...document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.classList];
+      // The clock button sits in a pr-9 (2.25rem) gutter: rem grows with the root font, so the width counts it in rem
+      // too (+ 10 px left padding + 2 px border + 1 px for the caret), never as a fixed number of px.
+      expect(classes, label).toContain('pr-9');
+      expect(classes, label).toContain('pl-[10px]');
+      expect(classes, label).toContain('w-[calc(5ch+2.25rem+13px)]');
+      expect(classes, label).toContain('min-w-[calc(5ch+2.25rem+13px)]');
+      expect(classes.filter((c) => /^(min-)?w-\[(\d+px|max\()/.test(c)), label).toEqual([]);
+    }
   });
 });

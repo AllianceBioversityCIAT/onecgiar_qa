@@ -48,6 +48,15 @@ export const FIELD_HEAD_HELP: readonly FieldHeadHelp[] = [
   },
 ];
 
+/**
+ * ⓘ next to "Review & publish" (QA Lead, 1-dic-2026: why does it exist?). The last sentence follows the publish rule
+ * the dialog states (F-005 + F-012): running timelines keep their version for results already in review.
+ */
+export const PUBLISH_HELP =
+  "Your changes are saved as a draft. Assessors don't see them until you publish. Review & publish lists every change " +
+  "so you can undo any before publishing. Timelines that haven't started use the new version. In running ones, results " +
+  'nobody has started take it and Hidden / View only changes reach all; results already in review keep theirs.';
+
 export const REQUIRED_HIDDEN_HELP =
   'This field is required in the reporting tool but not assessed in QA, so no assessor will check it.';
 
