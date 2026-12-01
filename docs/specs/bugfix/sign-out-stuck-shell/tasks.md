@@ -43,7 +43,7 @@ T-1 → T-2
 - **Skills:** angular-developer, tdd, systematic-debugging
 
 ## T-2: Sign-out and expiry always reach the login screen (regression)
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1
 - **Requirements:** FR-1 (both scenarios, incl. BUT "must NOT stay on a workspace URL with an empty user" and AND IT MUST "still call the server logout"), FR-2 (deep link kept), NFR-3; accepted-gap human check (requirements § 7)
