@@ -74,6 +74,31 @@ describe('StepDrawer', () => {
     expect(nameError()).toBe('');
   });
 
+  it('tabbing through an empty new step shows no error until a field is changed or a save is tried (UX-6)', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: SUB, isOfficial: false, index: null });
+    await settle(fixture);
+    const opens = field('input[aria-labelledby="cycle-step-opens"]');
+    const opensError = () => document.querySelector('#cycle-step-opens-err')?.textContent?.trim() ?? '';
+    opens.value = '';
+    opens.dispatchEvent(new Event('input'));
+    await settle(fixture);
+
+    for (const input of [nameInput(), field('input[aria-labelledby="cycle-step-closes"]')]) {
+      input.dispatchEvent(new Event('focus'));
+      input.dispatchEvent(new Event('blur'));
+    }
+    await settle(fixture);
+    expect(nameError()).toBe('');
+    expect(opensError()).toBe('');
+
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Add step')!.click();
+    await settle(fixture);
+    expect(nameError()).toBe('Enter a name for the step.');
+    expect(opensError()).not.toBe('');
+    expect(fixture.componentInstance.sent).toEqual([]);
+  });
+
   it('a new step sends the Rome times typed next to its dates, tidied to HH:mm (P2-4021)', async () => {
     const fixture = TestBed.createComponent(Host);
     fixture.componentInstance.request.set({ timeline: SUB, isOfficial: false, index: null });

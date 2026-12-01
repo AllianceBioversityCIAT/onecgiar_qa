@@ -174,6 +174,24 @@ describe('SpResultPage', () => {
     expect(el().textContent).toContain('Change response');
   });
 
+  it('tabbing past the empty text shows no error until it is changed or saved (UX-6)', async () => {
+    await open(spResult());
+    radio('disagree').click();
+    await settle();
+    const bodyError = () => el().querySelector('[id^=sp-response-body-error]')?.textContent?.trim() ?? '';
+    textarea()!.dispatchEvent(new Event('focus'));
+    textarea()!.dispatchEvent(new Event('blur'));
+    await settle();
+    expect(bodyError()).toBe('');
+    expect(textarea()!.getAttribute('aria-invalid')).toBeNull();
+
+    await type('x');
+    await type('  ');
+    textarea()!.dispatchEvent(new Event('blur'));
+    await settle();
+    expect(bodyError()).toBe('Explain why you disagree.');
+  });
+
   it('a clarification the assessor answered is the program\'s turn again: not "Answered", and the form is open', async () => {
     const ask = {
       id: 10,

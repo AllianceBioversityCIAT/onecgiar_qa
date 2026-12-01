@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, linkedSignal, model, output
 import { DefaultStep } from '../../../core/api/cycles.models';
 import { ApiFieldError } from '../../../core/http/api-envelope';
 import { FormField, applyEach, form, validate } from '@angular/forms/signals';
+import { errorVisible } from '../../../core/forms/field-error';
 import { requiredText } from '../../../core/forms/text-validators';
 import { HlmInput } from '@spartan/input';
 import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaMultiSelect, QaSelectOption, QaSwitch, QaTimeMask, QaTooltipImports, discardGuard } from '../../../ui';
@@ -464,7 +465,7 @@ export class TimelineDrawer {
   protected readonly confirmRow = linkedSignal<TimelineRequest, number | null>({ source: this.request, computation: () => null });
 
   protected readonly nameError = computed(
-    () => (this.tried() || this.tlForm.name().touched() ? (this.tlForm.name().errors()[0]?.message ?? '') : '') || this.serverError('name'),
+    () => (errorVisible(this.tlForm.name(), this.tried()) ? (this.tlForm.name().errors()[0]?.message ?? '') : '') || this.serverError('name'),
   );
   protected readonly programsError = computed(
     () => (this.tried() ? (this.tlForm.programs().errors()[0]?.message ?? '') : '') || this.serverError('programIds'),

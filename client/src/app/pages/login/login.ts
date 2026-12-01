@@ -16,6 +16,7 @@ import { HlmFieldImports } from '@spartan/field';
 import { HlmInput } from '@spartan/input';
 import { HlmSpinner } from '@spartan/spinner';
 import { AuthSession } from '../../core/auth/auth-session';
+import { errorVisible } from '../../core/forms/field-error';
 import { emailText, requiredText } from '../../core/forms/text-validators';
 import { AUTH_ERROR, isChallenge } from '../../core/auth/auth.models';
 import { DeepLink } from '../../core/auth/deep-link';
@@ -123,6 +124,10 @@ export class LoginPage {
     required(fields.password, { message: 'Enter your password.' });
   });
 
+  /** Sign in (or Set password) was pressed: every error of that form shows from then on. */
+  protected readonly loginTried = signal(false);
+  protected readonly passwordTried = signal(false);
+
   protected readonly passwordModel = signal({ newPassword: '', confirm: '' });
   protected readonly passwordForm = form(this.passwordModel, (fields) => {
     required(fields.newPassword, { message: 'Enter a new password.' });
@@ -173,6 +178,7 @@ export class LoginPage {
     this.recovering.set(false);
     this.passwordSignIn.set(true);
     this.loginForm().reset({ email: email || this.model().email, password: '' });
+    this.loginTried.set(false);
   }
 
   protected trackPointer(event: PointerEvent): void {
@@ -187,10 +193,10 @@ export class LoginPage {
     return `${(x * depth).toFixed(1)}px ${(y * depth).toFixed(1)}px`;
   }
 
-  /** Errors show once the field was touched (blur) or a submit was attempted. */
-  protected showErrors(field: FieldTree<string>): boolean {
+  /** Errors show once the field was changed and left, or after a submit attempt (UX-6). */
+  protected showErrors(field: FieldTree<string>, tried: boolean): boolean {
     const state = field();
-    return state.touched() && state.invalid();
+    return state.invalid() && errorVisible(state, tried);
   }
 
   protected async onSubmit(event: Event): Promise<void> {
@@ -198,6 +204,7 @@ export class LoginPage {
     if (this.locked()) return;
     this.failure.set(null);
     this.notice.set(null);
+    this.loginTried.set(true);
     await submit(this.loginForm, async () => {
       try {
         // Pasted credentials often carry a space; Cognito never accepts one at either end.
@@ -218,6 +225,7 @@ export class LoginPage {
     event.preventDefault();
     if (this.locked()) return;
     this.failure.set(null);
+    this.passwordTried.set(true);
     await submit(this.passwordForm, async () => {
       try {
         await this.session.completeNewPassword(this.passwordModel().newPassword.trim());

@@ -59,6 +59,20 @@ describe('TimelineDrawer', () => {
     expect(nameError()).toBe('Enter a name for the timeline.');
   });
 
+  it('tabbing past the empty name of a new timeline shows no error until it is changed or saved (UX-6)', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+
+    nameInput().dispatchEvent(new Event('focus'));
+    nameInput().dispatchEvent(new Event('blur'));
+    await settle(fixture);
+    expect(nameError()).toBe('');
+
+    await leaveNameEmpty(fixture);
+    expect(nameError()).toBe('Enter a name for the timeline.');
+  });
+
   it('a new timeline starts every step at the server defaults, 00:00 to 23:59 Rome time (P2-4021)', async () => {
     const fixture = TestBed.createComponent(Host);
     fixture.componentInstance.request.set({ timeline: null });

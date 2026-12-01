@@ -437,4 +437,75 @@ describe('LoginPage', () => {
       expect(document.activeElement?.getAttribute('data-testid')).toBe('forgot-password');
     });
   });
+
+  describe('error timing (UX-6): tabbing through empty fields shows nothing', () => {
+    const blur = (host: HTMLElement, id: string) => {
+      const input = host.querySelector<HTMLInputElement>(`#${id}`)!;
+      input.dispatchEvent(new Event('focus'));
+      input.dispatchEvent(new Event('blur'));
+    };
+
+    it('sign in: no error on tabbing through; a changed field shows its error when left; Sign in shows all', async () => {
+      const { host, fixture, openPasswordSignIn, type, submit, text, http } = await setup();
+      openPasswordSignIn();
+      blur(host, 'email');
+      blur(host, 'password');
+      fixture.detectChanges();
+      expect(text('#email-error')).toBe('');
+      expect(text('#password-error')).toBe('');
+
+      type('email', 'ana@');
+      blur(host, 'email');
+      fixture.detectChanges();
+      expect(text('#email-error')).toBe('Enter a valid email address, like name@cgiar.org.');
+      expect(text('#password-error')).toBe('');
+
+      await submit();
+      http.expectNone(`${API}/auth/login`);
+      expect(text('#password-error')).toBe('Enter your password.');
+    });
+
+    it('new-password challenge: no error on tabbing through the two empty fields', async () => {
+      const { host, http, type, submit, settle, fixture, text } = await setup();
+      type('email', 'new@cgiar.org');
+      type('password', 'temp');
+      await submit();
+      http.expectOne(`${API}/auth/login`).flush(ok({ challenge: 'NEW_PASSWORD_REQUIRED', session: 'c1' }));
+      await settle();
+      blur(host, 'new-password');
+      blur(host, 'confirm-password');
+      fixture.detectChanges();
+      expect(text('#new-password-error')).toBe('');
+      expect(text('#confirm-password-error')).toBe('');
+    });
+
+    it('recovery: no error on tabbing through the request and reset forms; a save attempt shows them', async () => {
+      const { host, http, click, submitForm, settle, fixture, text } = await setup();
+      click('[data-testid="password-sign-in"]');
+      click('[data-testid="forgot-password"]');
+      await fixture.whenStable();
+      blur(host, 'recovery-email');
+      fixture.detectChanges();
+      expect(text('#recovery-email-error')).toBe('');
+
+      const email = host.querySelector<HTMLInputElement>('#recovery-email')!;
+      email.value = 'ana@partner.org';
+      email.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      await submitForm('forgot-form');
+      http.expectOne(`${API}/auth/forgot-password`).flush(ok({ accepted: true }), { status: 202, statusText: 'Accepted' });
+      await settle();
+
+      for (const id of ['reset-code', 'reset-new-password', 'reset-confirm-password']) blur(host, id);
+      fixture.detectChanges();
+      expect(text('#reset-code-error')).toBe('');
+      expect(text('#reset-new-password-error')).toBe('');
+      expect(text('#reset-confirm-password-error')).toBe('');
+
+      await submitForm('reset-form');
+      http.expectNone(`${API}/auth/reset-password`);
+      expect(text('#reset-code-error')).toBe('Enter the verification code.');
+      expect(text('#reset-new-password-error')).toBe('Enter a new password.');
+    });
+  });
 });

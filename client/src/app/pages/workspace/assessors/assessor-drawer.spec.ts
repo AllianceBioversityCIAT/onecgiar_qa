@@ -153,3 +153,76 @@ describe('AssessorDrawer invite form required marks (QA run 27-nov #5)', () => {
     expect(roleLabel.parentElement?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('*');
   });
 });
+
+describe('AssessorDrawer error timing (UX-6)', () => {
+  beforeAll(() => {
+    Element.prototype.scrollIntoView ??= () => undefined;
+  });
+
+  afterEach(() => document.querySelectorAll('.cdk-overlay-container').forEach((n) => (n.innerHTML = '')));
+
+  const IDS = ['first-name', 'last-name', 'email', 'nick'] as const;
+  const input = (id: (typeof IDS)[number]) => document.querySelector<HTMLInputElement>(`#assessor-drawer-${id}`)!;
+  const error = (id: (typeof IDS)[number]) => document.querySelector(`#assessor-drawer-${id}-error`)?.textContent?.trim() ?? '';
+  const shownErrors = () => IDS.filter((id) => error(id) !== '');
+
+  async function settle(fixture: { whenStable(): Promise<unknown> }) {
+    await fixture.whenStable();
+    await new Promise((r) => setTimeout(r, 30));
+    await fixture.whenStable();
+  }
+
+  async function renderInvite() {
+    TestBed.configureTestingModule({
+      providers: [
+        AssessorsStore,
+        { provide: UsersApi, useValue: { listAll: () => of([]), replace: vi.fn(), create: vi.fn() } },
+        { provide: CatalogsApi, useValue: { resultTypes: () => of([{ key: 'kp', name: 'Knowledge product' }]), sciencePrograms: () => of([]) } },
+        { provide: Toasts, useValue: { error: vi.fn(), success: vi.fn(), info: vi.fn() } },
+      ],
+    });
+    await TestBed.inject(AssessorsStore).load();
+    const fixture = TestBed.createComponent(AssessorDrawer);
+    fixture.componentRef.setInput('session', { mode: 'new', id: null, confirmRemove: false, seq: 1 });
+    fixture.componentRef.setInput('open', true);
+    fixture.autoDetectChanges();
+    await settle(fixture);
+    return fixture;
+  }
+
+  it('tabbing through the empty invite form shows no error', async () => {
+    const fixture = await renderInvite();
+    for (const id of IDS) {
+      input(id).dispatchEvent(new Event('focus'));
+      input(id).dispatchEvent(new Event('blur'));
+    }
+    await settle(fixture);
+    expect(shownErrors()).toEqual([]);
+  });
+
+  it('a field the user changed and left shows its error; the untouched ones stay quiet', async () => {
+    const fixture = await renderInvite();
+    const first = input('first-name');
+    first.value = 'Ada';
+    first.dispatchEvent(new Event('input'));
+    first.value = '   ';
+    first.dispatchEvent(new Event('input'));
+    first.dispatchEvent(new Event('blur'));
+    input('last-name').dispatchEvent(new Event('blur'));
+    const email = input('email');
+    email.value = 'ada@';
+    email.dispatchEvent(new Event('input'));
+    email.dispatchEvent(new Event('blur'));
+    await settle(fixture);
+    expect(error('first-name')).toBe('Enter their first name.');
+    expect(error('email')).toBe('Enter a valid email address.');
+    expect(error('last-name')).toBe('');
+  });
+
+  it('a save attempt on the empty form shows every error', async () => {
+    const fixture = await renderInvite();
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Send invitation')!.click();
+    await settle(fixture);
+    expect(shownErrors()).toEqual([...IDS]);
+  });
+});

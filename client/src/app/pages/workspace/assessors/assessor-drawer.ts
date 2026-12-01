@@ -1,6 +1,7 @@
 import { Component, DestroyRef, computed, effect, inject, input, linkedSignal, model, untracked } from '@angular/core';
 import { FieldTree, FormField, form, submit } from '@angular/forms/signals';
 import { HlmInputImports } from '@spartan/input';
+import { errorVisible } from '../../../core/forms/field-error';
 import { emailText, requiredText } from '../../../core/forms/text-validators';
 import { UnsavedChanges } from '../../../core/forms/unsaved-changes';
 import { submission } from '../../../core/http/submission';
@@ -214,9 +215,10 @@ export class AssessorDrawer {
     [this.personForm.nick, 'nick'],
   ]);
 
+  /** A field's own error waits for a save attempt or a change (UX-6); a server answer on it shows at once. */
   protected showError(field: FieldTree<string>): boolean {
     const state = field();
-    return (state.touched() && state.invalid()) || this.serverField()?.field === this.fieldOf.get(field);
+    return (state.invalid() && errorVisible(state, this.triedSave())) || this.serverField()?.field === this.fieldOf.get(field);
   }
 
   protected errorOf(field: FieldTree<string>): string {
