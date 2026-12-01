@@ -5,7 +5,7 @@ import {
   type TimelineStepState,
   type TimelineViewStep,
 } from '../admin-config/timelines/timeline-view.js';
-import type { RomeMinute } from '../admin-config/rome-date.js';
+import { compareMinutes, type RomeMinute } from '../admin-config/rome-date.js';
 import { Permission, RoleCode } from '../users/permissions.js';
 
 // The role-step table (design 7.1, FR-1, FR-2, DD-2): which role works in which
@@ -124,6 +124,30 @@ export function roleStepState(
     hasLoad: timing.hasLoad,
   });
   return { position: step.position, state: view.stepStates[step.position] };
+}
+
+/**
+ * The reviewer row whose step is live on a timeline now, for a caller with no
+ * reviewer row of its own there (an ADMIN that only reads): the first row, in
+ * flow order, whose step is `in_progress`; else the `upcoming` one that opens
+ * soonest; else the last one (its step `closed`: the timeline is over).
+ * `undefined` when the timeline has no reviewer step. The states are
+ * `roleStepState`'s, so a timeline on hold reads every step `upcoming`.
+ */
+export function liveReviewerRow(timing: StepTiming): RoleStepRow | undefined {
+  const judged = enabledReviewerRows().flatMap((row) => {
+    const step = stepOfRole(row, timing.steps);
+    const state = roleStepState(row, timing);
+    return step === undefined || state === null
+      ? []
+      : [{ row, opensAt: step.opensAt, state: state.state }];
+  });
+  const open = judged.find((entry) => entry.state === 'in_progress');
+  if (open !== undefined) return open.row;
+  const next = judged
+    .filter((entry) => entry.state === 'upcoming')
+    .sort((a, b) => compareMinutes(a.opensAt, b.opensAt))[0];
+  return next?.row ?? judged.at(-1)?.row;
 }
 
 /** FR-2: may this role write now? Only while its step is `in_progress`. */

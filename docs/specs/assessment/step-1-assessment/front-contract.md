@@ -110,8 +110,8 @@ data: {
 ```
 
 - `roles` holds the caller's enabled reviewer roles on that timeline (`['ASSESSOR']`) and, for a caller with the admin permission, `'ADMIN'` as well. An admin not assigned to a timeline sees `['ADMIN']`. **beyond § 6**
-- `step` is the step of the caller's role (`null` when the timeline has none).
-- `defaultTimelineId` is the official timeline when offered, else the one whose first step opens earliest, else `null`.
+- `step` is the step of the caller's reviewer role (`null` when the timeline has none). On a timeline where the caller has no reviewer row (an admin that only reads), it is the reviewer step that is live now: the first one, in flow order (Assessors, Lead assessors, TPB, PPU), that is `in_progress`; else the `upcoming` one that opens soonest; else the last one (`closed`: the timeline is over). Same fields either way.
+- `defaultTimelineId`, in the list order: a timeline whose `step` is `in_progress` (the official one first); else the one whose `step` opens soonest; else the official one; else the first; `null` for an empty list (`server/src/assessment/default-timeline.ts`).
 - Errors: 401 `AUTH_TOKEN_INVALID`, `AUTH_USER_NOT_ADMITTED`.
 
 ### 4.2 `GET /timelines/:timelineId/worklist`

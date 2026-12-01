@@ -23,6 +23,7 @@ import {
   audienceStepState,
   currentStepPositionsOf,
   enabledReviewerRows,
+  liveReviewerRow,
   roleStepState,
   type StepTiming,
 } from './role-steps.js';
@@ -176,9 +177,10 @@ export class WorklistService {
 
   /**
    * FR-3: the timelines of the active cycle the caller may read a worklist
-   * from (ADMIN: all; otherwise those with an enabled reviewer row), and the
-   * default (the official one, else the earliest step-1 opening). Two
-   * statements: the timelines, then which of them hold a load.
+   * from (ADMIN: all; otherwise those with an enabled reviewer row), each with
+   * the caller's step (no reviewer row there: the live one, `liveReviewerRow`),
+   * and the default (`pickDefaultTimeline`). Two statements: the timelines,
+   * then which of them hold a load.
    */
   async timelines(user: AuthenticatedUser): Promise<WorklistTimelines> {
     const all = await this.store.findTimelines(user.id);
@@ -201,14 +203,20 @@ export class WorklistService {
         now,
         hasLoad: withLoad.has(timeline.id),
       };
-      const audience =
-        access.reviewerRows[0]?.audience ??
-        enabledReviewerRows()[0]?.audience ??
-        null;
-      const step = timeline.steps.find((s) => s.audience === audience);
-      const roleRow = enabledReviewerRows().find(
-        (row) => row.audience === audience,
-      );
+      // A reviewer sees its own step. A caller with no reviewer row here (an
+      // ADMIN that only reads) sees the step that is live now, so a timeline
+      // past step 1 does not read as closed and win the default from the one
+      // that has not started (QA bug: the active complementary batch shown
+      // Closed, the empty Main Batch opened).
+      const ownAudience = access.reviewerRows[0]?.audience;
+      const roleRow =
+        ownAudience === undefined
+          ? liveReviewerRow(timing)
+          : enabledReviewerRows().find((row) => row.audience === ownAudience);
+      const step =
+        roleRow === undefined
+          ? undefined
+          : timeline.steps.find((s) => s.audience === roleRow.audience);
       const state =
         step === undefined || roleRow === undefined
           ? null
