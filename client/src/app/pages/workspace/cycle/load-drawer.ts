@@ -119,8 +119,8 @@ export interface LoadDrawerNames {
                       <p data-testid="load-kp" class="m-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                         <span class="text-(--text-3)">Knowledge products: </span>
                         <span><span class="font-semibold text-(--text) tabular-nums">{{ fmt(p.kpGroups.review) }}</span> to review </span>
-                        <span aria-hidden="true" class="text-(--text-muted)">· </span>
-                        <span><span class="font-semibold text-(--text) tabular-nums">{{ fmt(p.kpGroups.autoChecked + p.kpGroups.notInQa) }}</span> auto-validated (not assessed)</span>
+                        <!-- The separator travels with the part after it, so a wrap never leaves it hanging at the end of a line. -->
+                        <span><span aria-hidden="true" class="text-(--text-muted)">· </span><span class="font-semibold text-(--text) tabular-nums">{{ fmt(p.kpGroups.autoChecked + p.kpGroups.notInQa) }}</span> auto-validated (not assessed)</span>
                       </p>
                     }
                     <p class="m-0 text-(length:--fs-12) text-(--text-3)">This is an estimate: the load checks every result again and may skip a few more.</p>
