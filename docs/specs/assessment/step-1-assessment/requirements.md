@@ -132,7 +132,7 @@ A reviewer SHALL be able to write on an assessment only while their role's step 
 
 ### FR-3: Timeline filter and default (3909 AC5)
 
-The worklist SHALL offer a timeline choice listing only the active cycle's timelines the user is assigned to under an enabled reviewer role. For an ADMIN it lists every timeline of the active cycle. The default SHALL be the official timeline when it is among them, otherwise the first one by step-1 opening time. With no timeline, the worklist is empty with an explanatory state.
+The worklist SHALL offer a timeline choice listing only the active cycle's timelines the user is assigned to under an enabled reviewer role. For an ADMIN it lists every timeline of the active cycle. The default SHALL be a timeline whose step is in progress (the official one first), otherwise the one whose step opens soonest, otherwise the official one, otherwise the first. The step judged is the caller's reviewer step; on a timeline where the caller has no reviewer row (an ADMIN that only reads) it is the reviewer step live now (in progress, else the next to open, else the last). With no timeline, the worklist is empty with an explanatory state.
 
 #### Scenario: Default is official
 - GIVEN A is assigned to the official timeline O and the additional timeline B

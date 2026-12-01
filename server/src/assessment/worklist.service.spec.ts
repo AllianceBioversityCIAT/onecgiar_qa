@@ -357,6 +357,129 @@ describe('FR-3: timeline choice', () => {
   });
 });
 
+describe('FR-3: the step of a timeline where the caller has no reviewer row (admin)', () => {
+  const MAY = new Date('2026-05-10T10:00:00Z'); // timeline 2: step 3 (lead assessors) open
+  const JUNE = new Date('2026-06-10T10:00:00Z'); // timeline 2: every step closed
+
+  /** Steps that open in 2027: the official batch has not started. */
+  const futureSteps = () =>
+    defaultFakeSteps().map((step) => ({
+      ...step,
+      opensAt: step.opensAt.replace('2026', '2027') as never,
+      closesAt: step.closesAt.replace('2026', '2027') as never,
+    }));
+
+  /** Official timeline 1 not started; additional timeline 2 on the default 2026 steps, with a load. */
+  function liveSetup(now: Date) {
+    const ctx = setup(now);
+    ctx.world.timelines[0].steps = futureSteps();
+    ctx.world.memberships.push(
+      membership({ resultCode: 1 }),
+      membership({ resultCode: 2, timelineId: 2 }),
+    );
+    return ctx;
+  }
+
+  const stepOf = (
+    answer: Awaited<ReturnType<WorklistService['timelines']>>,
+    id: number,
+  ) => answer.timelines.find((t) => t.id === id)?.step;
+
+  it('an admin reads the step in progress (the Lead step) and opens that batch, not the one that has not started', async () => {
+    const { service } = liveSetup(MAY);
+
+    const answer = await service.timelines(admin());
+
+    expect(stepOf(answer, 2)).toMatchObject({
+      position: 3,
+      name: 'Step 3',
+      state: 'in_progress',
+    });
+    expect(stepOf(answer, 1)).toMatchObject({
+      position: 1,
+      state: 'upcoming',
+    });
+    expect(answer.defaultTimelineId).toBe(2);
+    expect(answer.timelines.find((t) => t.id === 2)?.roles).toEqual(['ADMIN']);
+  });
+
+  it('with no step in progress, an admin reads the upcoming reviewer step that opens soonest', async () => {
+    // Timeline 2: step 1 closed, step 2 (programs: no reviewer row) open, step 3 (lead) opens on 1 May.
+    const { service } = liveSetup(APRIL);
+
+    const answer = await service.timelines(admin());
+
+    expect(stepOf(answer, 2)).toMatchObject({
+      position: 3,
+      opensAt: '2026-05-01T00:00',
+      state: 'upcoming',
+    });
+    // Both upcoming: the one that opens first wins the default.
+    expect(answer.defaultTimelineId).toBe(2);
+  });
+
+  it('a timeline whose every step has closed reads closed, on its last reviewer step', async () => {
+    const { world, service } = liveSetup(JUNE);
+    world.timelines[0].steps = defaultFakeSteps(); // the official one has ended too
+
+    const answer = await service.timelines(admin());
+
+    expect(stepOf(answer, 2)).toMatchObject({ position: 3, state: 'closed' });
+    expect(stepOf(answer, 1)).toMatchObject({ position: 3, state: 'closed' });
+    // Nothing open or upcoming: pickDefaultTimeline falls back to the official one.
+    expect(answer.defaultTimelineId).toBe(1);
+  });
+
+  it('a reviewer with its own row still reads its own step, closed or not, and the default does not move', async () => {
+    const { world, service } = liveSetup(MAY);
+    world.timelineUsers.push(
+      { timelineId: 1, userId: 10, roleCode: 'ASSESSOR' },
+      { timelineId: 2, userId: 10, roleCode: 'ASSESSOR' },
+    );
+
+    const answer = await service.timelines(assessorA());
+
+    expect(stepOf(answer, 2)).toMatchObject({ position: 1, state: 'closed' });
+    expect(stepOf(answer, 1)).toMatchObject({
+      position: 1,
+      state: 'upcoming',
+    });
+    expect(answer.defaultTimelineId).toBe(1);
+  });
+
+  it('an admin who is also assessor of one timeline reads its own step there and the live step elsewhere', async () => {
+    const { world, service } = liveSetup(MAY);
+    const adminAssessor = userOf(
+      99,
+      [assignment('ADMIN', null), assignment('ASSESSOR', 'policy_change')],
+      [1],
+    );
+    world.timelineUsers.push({
+      timelineId: 2,
+      userId: 99,
+      roleCode: 'ASSESSOR',
+    });
+    world.timelines.push({
+      id: 3,
+      name: 'Additional C',
+      kind: 'additional',
+      steps: defaultFakeSteps(),
+    });
+    world.memberships.push(membership({ resultCode: 3, timelineId: 3 }));
+
+    const answer = await service.timelines(adminAssessor);
+
+    // Own ASSESSOR row on 2: its step 1, closed, exactly as before.
+    expect(stepOf(answer, 2)).toMatchObject({ position: 1, state: 'closed' });
+    // No reviewer row on 3: the live step.
+    expect(stepOf(answer, 3)).toMatchObject({
+      position: 3,
+      state: 'in_progress',
+    });
+    expect(answer.defaultTimelineId).toBe(3);
+  });
+});
+
 describe('FR-4: filters and search', () => {
   function tenPendingThreeAuto() {
     const ctx = setup();
