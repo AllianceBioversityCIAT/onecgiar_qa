@@ -435,3 +435,22 @@ describe('TimelineDrawer — room for the step name (review 01-dec, after the ti
     }
   });
 });
+
+describe('TimelineDrawer — step times at large text (review 01-dec, 390 px at 200%)', () => {
+  it('the time field is as wide as 5 characters plus its real padding, so it grows with the text and never clips', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+
+    for (const label of ['Step 1 opening time, 24-hour, Rome', 'Step 1 closing time, 24-hour, Rome']) {
+      const classes = [...document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.classList];
+      // The clock button sits in a pr-9 (2.25rem) gutter: rem grows with the root font, so the width counts it in rem
+      // too (+ 10 px left padding + 2 px border + 1 px for the caret), never as a fixed number of px.
+      expect(classes, label).toContain('pr-9');
+      expect(classes, label).toContain('pl-[10px]');
+      expect(classes, label).toContain('w-[calc(5ch+2.25rem+13px)]');
+      expect(classes, label).toContain('min-w-[calc(5ch+2.25rem+13px)]');
+      expect(classes.filter((c) => /^(min-)?w-\[(\d+px|max\()/.test(c)), label).toEqual([]);
+    }
+  });
+});
