@@ -31,6 +31,7 @@ import {
   defaultAiJobsPause,
   SqsAiJobsPublisher,
 } from '../ai-suggestions/sqs-ai-jobs.publisher.js';
+import { reportingStateConfig } from '../config/reporting-state.config.js';
 import { aiJobsConfig } from '../config/ai-jobs.config.js';
 import { dynamoDbConfig } from '../config/dynamodb.config.js';
 import { AI_ENQUEUE, AiEnqueueService } from './ai-enqueue.service.js';
@@ -44,6 +45,11 @@ import {
 import { LoadsController } from './loads.controller.js';
 import { LOAD_RUNNER, LoadsService } from './loads.service.js';
 import { DrizzleLoadsStore, LOADS_STORE } from './loads.store.js';
+import { ReportingStateSweeper } from './reporting-state-sweeper.js';
+import {
+  REPORTING_STATE_CHECK,
+  ReportingStateCheck,
+} from './reporting-state.check.js';
 import {
   DrizzleLoadsTransactions,
   LOADS_TRANSACTIONS,
@@ -75,6 +81,7 @@ import { SNAPSHOT_STORE } from './snapshot-store.port.js';
     DynamoDbModule,
     ConfigModule.forFeature(catalogsConfig),
     ConfigModule.forFeature(aiJobsConfig),
+    ConfigModule.forFeature(reportingStateConfig),
     // The SQS client reuses the DynamoDB principal (sqsClientConfig).
     ConfigModule.forFeature(dynamoDbConfig),
     // Spec assessment/ai-suggestions FR-1: the effective configuration (its
@@ -90,6 +97,10 @@ import { SNAPSHOT_STORE } from './snapshot-store.port.js';
     LoadsUnitOfWork,
     LoadsService,
     LoadRunner,
+    // @akili-spec escalation/round-2-live-result-list
+    ReportingStateCheck,
+    ReportingStateSweeper,
+    { provide: REPORTING_STATE_CHECK, useExisting: ReportingStateCheck },
     { provide: LOAD_RUNNER, useExisting: LoadRunner },
     // Reporting's program ids are not QA's: the decorator maps them by code.
     ReportingResultsFeedClient,

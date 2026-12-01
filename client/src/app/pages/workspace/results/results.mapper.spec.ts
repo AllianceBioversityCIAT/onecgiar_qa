@@ -27,7 +27,7 @@ const timeline = (patch: Partial<WorklistTimeline> = {}): WorklistTimeline => ({
 });
 
 describe('results.mapper', () => {
-  it('every one of the 8 statuses has its FR-5 label and a pill class', () => {
+  it('every one of the 10 statuses has its FR-5 label and a pill class', () => {
     for (const status of QA_STATUSES) {
       const vm = toRowVm(row({ status }));
       expect(vm.statusLabel).toBe(STATUS_LABELS[status]);
@@ -35,6 +35,11 @@ describe('results.mapper', () => {
     }
     expect(STATUS_LABELS.quality_assessed).toBe('Quality Assessed');
     expect(STATUS_LABELS.pending_tpb_review).toBe('Pending for TPB review');
+    // LRL-R-6: the two removed states have their own label and a neutral grey pill.
+    expect(STATUS_LABELS.removed).toBe('Removed');
+    expect(STATUS_LABELS.removed_not_submitted).toBe('Removed from QA process (Not submitted)');
+    expect(toRowVm(row({ status: 'removed' })).statusClass).toContain('qa-tag--muted');
+    expect(toRowVm(row({ status: 'removed_not_submitted' })).statusClass).toContain('qa-tag--muted');
   });
 
   it('meta is the program code, plus the nickname once assessed; "—" when the assessor has none', () => {

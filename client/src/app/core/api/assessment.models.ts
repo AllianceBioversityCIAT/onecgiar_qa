@@ -10,7 +10,7 @@
 
 import type { ActingRole } from './acting-role';
 
-/** The 8 QA statuses (contract § 3.1). Closed set, in display order. */
+/** The 10 QA statuses (contract § 3.1). Closed set, in display order. */
 export const QA_STATUSES = [
   'pending',
   'returned_to_program',
@@ -20,6 +20,8 @@ export const QA_STATUSES = [
   'unresolved',
   'quality_assessed',
   'auto_validated',
+  'removed',
+  'removed_not_submitted',
 ] as const;
 export type QaStatus = (typeof QA_STATUSES)[number];
 
@@ -331,6 +333,8 @@ export interface AssessmentSummary {
 export interface AssessmentView {
   /** The membership's round: 1 for an assessor, 2 for a Lead Assessor (an ADMIN reads the latest). Absent = 1. */
   readonly round?: 1 | 2;
+  /** The membership this one replaced (round 2 only); the Round 1 / Round 2 switch is offered when it is set. */
+  readonly previousMembershipId: number | null;
   readonly header: {
     readonly resultCode: number;
     readonly title: string | null;

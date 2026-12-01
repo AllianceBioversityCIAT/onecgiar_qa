@@ -40,6 +40,7 @@ import {
 import {
   timelineResults,
   type TimelineResultEndReason,
+  type TimelineResultReportingState,
   type TimelineResultStatus,
 } from '../database/drizzle/schema/timeline-results.js';
 import { users } from '../database/drizzle/schema/users.js';
@@ -96,6 +97,9 @@ export interface MembershipRecord {
   status: TimelineResultStatus;
   ended: boolean;
   endReason: TimelineResultEndReason | null;
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
+  /** The stored Reporting state of the membership; `null` = as submitted. Read by the SP view only. */
+  reportingState: TimelineResultReportingState | null;
   /** `timeline_results.snapshot_sk`, with the `SNAP#` prefix as the load runner wrote it (P-7). */
   snapshotSk: string;
   /** The year of the membership's cycle: the catalog year (P-14). */
@@ -602,6 +606,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           status: t.status,
           endedAt: t.endedAt,
           endReason: t.endReason,
+          reportingState: t.reportingState,
           snapshotSk: t.snapshotSk,
           cycleYear: cycles.year,
           previousMembershipId: t.previousMembershipId,
@@ -719,6 +724,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       status: row.status,
       ended: row.endedAt !== null,
       endReason: row.endReason,
+      reportingState: row.reportingState,
       snapshotSk: row.snapshotSk,
       cycleYear: row.cycleYear,
       previousMembershipId: row.previousMembershipId,

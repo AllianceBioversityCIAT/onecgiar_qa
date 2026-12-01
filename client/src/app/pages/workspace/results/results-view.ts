@@ -1,15 +1,15 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, PRIMARY_OUTLET, ParamMap, Router, convertToParamMap, RouterLink } from '@angular/router';
 import { filter } from 'rxjs';
 import { HlmInput } from '@spartan/input';
 import { QA_STATUSES, QaStatus } from '../../../core/api/assessment.models';
-import { TableSort } from '../../../core/list/table-sort';
+import { SortState, TableSort } from '../../../core/list/table-sort';
 import { QaButtonImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard } from '../../../ui';
 import { ResultsSkeleton } from './results-skeleton';
-import { ResultsFiltersMemory } from './results-filters-memory';
-import { ResultsFilters, ResultsStore } from './results-store';
+import { ResultsFiltersMemory, ResultsListPlace } from './results-filters-memory';
+import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
 import { ResultsTable, SortDir, SortKey } from './results-table';
 import { STATUS_LABELS, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
 
@@ -60,6 +60,34 @@ export function readFilters(params: ParamMap): ResultsFilters {
   };
 }
 
+/** Columns the list can be sorted by (`?sort=<key>:<asc|desc>`). */
+const SORT_KEYS: readonly SortKey[] = ['code', 'title', 'resultType', 'comments', 'status'];
+
+type ListSort = SortState<SortKey>;
+
+/** A sort the table offers, or `null` (the default order). Anything else (old link, hand-edited URL) is dropped. */
+function asListSort(sort: ResultsSort | null | undefined): ListSort | null {
+  if (!sort || !(SORT_KEYS as readonly string[]).includes(sort.key)) return null;
+  return { key: sort.key as SortKey, dir: sort.dir === 'desc' ? 'desc' : 'asc' };
+}
+
+/** The order a /results URL carries: `?sort=title:desc`. Unknown keys or directions = the default order. */
+export function readSort(params: ParamMap): ListSort | null {
+  const [key = '', dir = ''] = (params.get('sort') ?? '').split(':');
+  if (dir !== 'asc' && dir !== 'desc') return null;
+  return asListSort({ key: key as SortKey, dir });
+}
+
+const sortParam = (sort: ListSort | null): string | null => (sort ? `${sort.key}:${sort.dir}` : null);
+
+/** Identity of a URL for the navigation checks below: its filters and its order. */
+const urlKey = (f: ResultsFilters, sort: ListSort | null): string => `${JSON.stringify(f)}|${sortParam(sort) ?? ''}`;
+
+/** Identity of a list for its remembered place: filters and order, without the timeline (compared apart). */
+function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): string {
+  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.q.trim(), sortParam(sort)]);
+}
+
 /**
  * "Results in QA" on the worklist API (T-18): the caller's results of one timeline, filtered, searched
  * and sorted on the server, with "Load more" (the API pages by cursor and gives no filtered total).
@@ -75,6 +103,7 @@ export class ResultsView {
   private readonly router = inject(Router);
   private readonly memory = inject(ResultsFiltersMemory);
   protected readonly store = inject(ResultsStore);
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
 
   // Deep links (the Overview, a notification): ?timeline=29&status=pending&program=…&type=…&q=…
   // The filters are read from the URL on load and again on every navigation to /results (a notification
@@ -98,14 +127,28 @@ export class ResultsView {
   /** The URL filters this view wrote itself: its NavigationEnd is not a new request. */
   private written: string | null = null;
 
+  /** Last `scrollTop` of the shell's scrolling `<main>` (read on scroll; saved when the view goes away). */
+  private scrollTop = 0;
+  /** Scroll position to give back once the restored rows are on screen (UX-02). */
+  private readonly pendingScroll = signal<number | null>(null);
+
   constructor() {
     const params = inject(ActivatedRoute).snapshot.queryParamMap;
-    // A bare /results (the review page's "Back to results") reopens the list as it was left.
+    // A bare /results (the review page's "Back to results", the menu) reopens the list as it was left.
     const remembered = params.keys.length === 0 ? this.memory.last : null;
     const initial = remembered ?? readFilters(params);
-    this.created = JSON.stringify(remembered ? readFilters(params) : initial); // the creating URL, bare or not
-    this.apply(initial);
-    if (remembered) this.writeUrl(remembered);
+    const initialSort = remembered ? asListSort(this.memory.sort) : readSort(params);
+    // The creating URL, bare or not.
+    this.created = remembered ? urlKey(readFilters(params), readSort(params)) : urlKey(initial, initialSort);
+    // Rows and scroll come back only to the same list (same filters, order and timeline); used once.
+    const place = this.memory.place;
+    this.memory.place = null;
+    const samePlace =
+      !!place &&
+      place.key === listKey(initial, initialSort) &&
+      (initial.timelineId === null || initial.timelineId === place.timelineId);
+    this.apply(initial, initialSort, samePlace ? place : null);
+    if (remembered) this.writeUrl(remembered, initialSort);
     // Re-seed from the event's own URL: the router reuses this view for a new ?query, and a same-URL
     // reload leaves `snapshot` untouched, so neither would reach the menus otherwise.
     this.router.events
@@ -118,16 +161,56 @@ export class ResultsView {
         const segments = url.root.children[PRIMARY_OUTLET]?.segments ?? [];
         if (segments.length !== 1 || segments[0].path !== 'results') return;
         const next = readFilters(url.queryParamMap);
-        const key = JSON.stringify(next);
+        const nextSort = readSort(url.queryParamMap);
+        const key = urlKey(next, nextSort);
         const first = this.created;
         this.created = null;
         if (first === key) return;
         const own = this.written;
         this.written = null;
         if (own === key) return;
-        this.apply(next);
+        this.apply(next, nextSort);
       });
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.searchTimer));
+
+    // The page scrolls inside the shell's <main>, not the window.
+    const destroyRef = inject(DestroyRef);
+    afterNextRender(() => {
+      const scroller = this.scroller();
+      if (!scroller) return;
+      const onScroll = () => (this.scrollTop = scroller.scrollTop);
+      scroller.addEventListener('scroll', onScroll, { passive: true });
+      destroyRef.onDestroy(() => scroller.removeEventListener('scroll', onScroll));
+    });
+    // Back to the remembered height only after the rows are painted (earlier, there is nothing to scroll to).
+    afterRenderEffect(() => {
+      const top = this.pendingScroll();
+      if (top === null || !this.rows().length) return;
+      const scroller = this.scroller();
+      if (scroller) scroller.scrollTop = top;
+      this.scrollTop = top;
+      this.pendingScroll.set(null);
+    });
+    destroyRef.onDestroy(() => {
+      clearTimeout(this.searchTimer);
+      this.rememberPlace();
+    });
+  }
+
+  private scroller(): HTMLElement | null {
+    return this.host.closest('main');
+  }
+
+  /** Leaving the list (opening a result): keep which list it was, how many rows it had and how far down it was. */
+  private rememberPlace(): void {
+    const id = this.store.timelineId();
+    const rows = this.store.rows().length;
+    if (this.store.state() !== 'ready' || id === null || !rows) return;
+    this.memory.place = { key: listKey(this.current(), this.currentSort()), timelineId: id, rows, scrollTop: this.scrollTop };
+  }
+
+  private currentSort(): ListSort | null {
+    const key = this.sort.key();
+    return key ? { key, dir: this.sort.dir() } : null;
   }
 
   // ---------- Timeline ----------
@@ -237,9 +320,10 @@ export class ResultsView {
     this.pushSort();
   }
 
+  /** The order travels like the filters: to the server, the URL (`?sort=`) and the memory (UX-02). */
   private pushSort(): void {
-    const key = this.sort.key();
-    void this.store.setSort(key ? { key, dir: this.sort.dir() } : null);
+    void this.store.setSort(this.currentSort());
+    this.syncUrl();
   }
 
   // ---------- Applied filters ----------
@@ -273,15 +357,30 @@ export class ResultsView {
     this.refetch();
   }
 
-  /** The URL decides everything again: menus, search and timeline, then a fresh load. */
-  private apply(f: ResultsFilters): void {
+  /**
+   * The URL decides everything again: menus, search, order and timeline, then a fresh load. Coming back to
+   * the same list (`place`) also reloads as many rows as it had and then scrolls back to where it was.
+   */
+  private apply(f: ResultsFilters, sort: ListSort | null, place: ResultsListPlace | null = null): void {
     clearTimeout(this.searchTimer);
     this.statuses.set(f.statuses);
     this.programs.set(f.programIds.map(String));
     this.types.set(f.typeKeys);
     this.search.set(f.q);
+    this.sort.set(sort);
+    this.pendingScroll.set(null);
     this.memory.last = f;
-    void this.store.load(f);
+    this.memory.sort = sort;
+    const load = this.store.load(f, { sort, rows: place?.rows });
+    if (!place) return;
+    void load.then(() => {
+      // Only if it is still that list: a filter, search or sort changed meanwhile starts at the top.
+      const same =
+        this.store.state() === 'ready' &&
+        this.store.timelineId() === place.timelineId &&
+        listKey(this.current(), this.currentSort()) === place.key;
+      if (same) this.pendingScroll.set(place.scrollTop);
+    });
   }
 
   private refetch(): void {
@@ -293,19 +392,22 @@ export class ResultsView {
   /** The URL carries what the menus say now (the list's source of truth); no history entry per change. */
   private syncUrl(): void {
     const filters: ResultsFilters = { ...this.current(), timelineId: this.store.timelineId() };
+    const sort = this.currentSort();
     this.memory.last = filters;
-    this.writeUrl(filters);
+    this.memory.sort = sort;
+    this.writeUrl(filters, sort);
   }
 
-  private writeUrl(f: ResultsFilters): void {
+  private writeUrl(f: ResultsFilters, sort: ListSort | null): void {
     const queryParams = {
       timeline: f.timelineId,
       status: f.statuses.length ? f.statuses.join(',') : null,
       program: f.programIds.length ? f.programIds.join(',') : null,
       type: f.typeKeys.length ? f.typeKeys.join(',') : null,
       q: f.q.trim() ? f.q : null,
+      sort: sortParam(sort),
     };
-    this.written = JSON.stringify(readFilters(this.paramsOf(f)));
+    this.written = urlKey(readFilters(this.paramsOf(f)), sort);
     void this.router.navigate(['/results'], { queryParams, replaceUrl: true });
   }
 

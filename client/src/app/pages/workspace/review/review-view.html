@@ -37,7 +37,10 @@
           <div class="flex min-w-0 flex-1 flex-col" [class.min-h-0]="!narrow() && !compact()">
             <div #scroller class="flex-1 bg-(--surface-3) py-8 max-[1100px]:px-6 max-sm:px-4 max-sm:py-5" [class]="narrow() || compact() ? 'px-10' : 'min-h-0 overflow-x-hidden overflow-y-auto ' + (layout.navigatorCollapsed() ? 'px-12' : 'px-10')">
               @let h = page.header;
-              @if (store.actingRoles().length) {
+              @if (store.canSwitchRound()) {
+                <qa-review-round-switch class="mb-4" [round]="store.viewingEarlier() ? 1 : 2" [busy]="store.switchingRound()" (roundChange)="store.selectRound($event)" />
+              }
+              @if (store.actingRoles().length && !store.readOnly()) {
                 <!-- admin/acts-as-reviewer: the Admin picks the role it acts as on this result (top of the page). A quiet tool row, not a
                      card: it is an admin preview, so it must not outrank the result title (Juanpa, 2026-11-25). -->
                 <qa-admin-role-picker
@@ -66,6 +69,8 @@
               <!-- Title row -->
               <div #titleRow class="mb-5 flex flex-wrap items-start gap-x-4 gap-y-3 max-sm:mb-4">
                 <div class="flex min-w-[min(100%,320px)] flex-[1_1_320px] flex-col">
+                  <!-- UX-08: the way back to the list, on every width (the shell's arrows hide on phones). The list restores its own filters. -->
+                  <a hlmBtn qaBtn tone="link" size="sm" flush="start" routerLink="/results" class="mb-1 self-start" data-testid="review-back-to-results"><span aria-hidden="true">←</span> Back to results</a>
                   <h1 class="m-0 text-(length:--fs-20) max-sm:text-(length:--fs-18) leading-[1.3] font-bold tracking-[-0.01em] text-pretty wrap-anywhere text-(--text)">{{ h.title }}</h1>
                   <!-- P2-4136 (AC3): code, Science Program, type and status in sight; timeline and step on the line below. -->
                   <div class="mt-1 flex flex-wrap items-center gap-2" data-testid="review-header-meta">
@@ -221,6 +226,7 @@
   [text]="commentForm.text"
   [showError]="showCommentError()"
   [serverError]="commentError()"
+  [maxLength]="maxComment"
   [focusTick]="focusTick()"
   [quickComments]="quickComments()"
   [adding]="sending()"

@@ -142,7 +142,8 @@ export type QaMultiSelectAppearance = 'filter' | 'field';
                     <span data-option-note class="text-(length:--fs-11) font-medium text-(--text-3)">{{ option.note }}</span>
                   </span>
                 } @else {
-                  <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
+                  <!-- A label too long for the panel is cut; the tooltip reads it whole. -->
+                  <span class="min-w-0 flex-1 truncate" [attr.title]="option.label">{{ option.label }}</span>
                 }
                 @if (option.count !== undefined && option.count !== null) {
                   <span class="flex-none font-(family-name:--qa-mono) text-(length:--fs-12) font-semibold text-(--text-4) tabular-nums">{{ option.count }}</span>

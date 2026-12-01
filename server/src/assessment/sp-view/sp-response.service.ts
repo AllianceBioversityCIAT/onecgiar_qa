@@ -57,7 +57,7 @@ import {
   SpStepClosedError,
 } from './sp-view.errors.js';
 import { STATE_OF_KIND } from './sp-state.js';
-import { SpViewService } from './sp-view.service.js';
+import { isRemovedInReporting, SpViewService } from './sp-view.service.js';
 import {
   SP_VIEW_STORE,
   type SpResponseRecord,
@@ -134,13 +134,22 @@ export class SpResponseService {
       scope === null ||
       !scope.visible ||
       scope.deleted ||
-      scope.state === 'withdrawn' ||
-      (!session.isReportingAdmin && scope.programId !== session.programId)
+      scope.state === 'withdrawn'
+    ) {
+      throw new SpNotFoundError();
+    }
+    // @akili-spec escalation/round-2-live-result-list (LRL-R-3, judgment R-2):
+    // the session's program is compared with the OWNER (the program of the
+    // latest membership), never with the comment membership's own program.
+    const owner = await this.view.ownerOf(scope.timelineId, scope.resultCode);
+    if (
+      owner === null ||
+      (!session.isReportingAdmin && owner.programId !== session.programId)
     ) {
       throw new SpNotFoundError();
     }
     const context = await this.view.timelineFor(
-      scope.programId,
+      owner.programId,
       scope.timelineId,
       at,
     );
@@ -153,13 +162,20 @@ export class SpResponseService {
       throw new SpNotFoundError();
     }
     const membership = await this.view.membershipFor(
-      scope.programId,
+      owner.programId,
       context,
       scope.resultCode,
+      owner,
     );
     if (membership.membershipId !== scope.membershipId) {
       throw new SpNotFoundError();
     }
+    // @akili-spec escalation/round-2-live-result-list (LRL-R-3, judgment R-1):
+    // once a round-2 membership exists the program's step is over for the
+    // result, whatever the step window says.
+    if (owner.hasRoundTwo) throw new SpStepClosedError();
+    // @akili-spec escalation/round-2-live-result-list (LRL-R-6): a removed row is read only.
+    if (isRemovedInReporting(membership)) throw new SpStepClosedError();
     if (context.stepState !== 'in_progress') throw new SpStepClosedError();
     const to = STATE_OF_KIND[input.kind];
     if (

@@ -3719,7 +3719,7 @@ describe('a round-2 membership beside a returned round-1 one (FR-2, FR-5, FR-8)'
       s.sql.startsWith('insert into `timeline_results`'),
     )!;
     expect(insert.sql).toMatch(
-      /`entry_round`, `previous_membership_id`, `changed_fields`, `title`\) values/,
+      /`entry_round`, `previous_membership_id`, `changed_fields`, `title`, `reporting_state`, `reporting_checked_at`\) values/,
     );
     expect(insert.sql).not.toContain('kind');
     expect(insert.params.slice(-3)).toEqual([2, 7, '["title"]']);
@@ -4448,7 +4448,9 @@ describe('the title of a membership reaches the INSERT (FR-24, design 7.8)', () 
       const insert = inTransaction(log).find((s) =>
         s.sql.startsWith('insert into `timeline_results`'),
       )!;
-      expect(insert.sql).toMatch(/`changed_fields`, `title`\) values/);
+      expect(insert.sql).toMatch(
+        /`changed_fields`, `title`, `reporting_state`, `reporting_checked_at`\) values/,
+      );
       expect(insert.params.at(-1)).toBe(title);
     },
   );

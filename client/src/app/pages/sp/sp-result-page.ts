@@ -137,7 +137,12 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
                 @for (f of s.fields; track f.key) {
                   <article [qaReveal]="$index" class="flex flex-col gap-3 rounded-lg border bg-(--surface) px-4 py-3.5" [class]="f.comments.length ? 'border-(--border-accent)' : 'border-(--border)'">
                     <div class="flex flex-col gap-1">
-                      <h3 class="m-0 text-(length:--fs-13) font-semibold text-(--text-3)">{{ f.label }}</h3>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="m-0 min-w-0 text-(length:--fs-13) font-semibold wrap-anywhere text-(--text-3)">{{ f.label }}</h3>
+                        @if (f.core) {
+                          <span class="qa-tag qa-tag--core gap-1 px-1.5 py-px" data-testid="sp-core-tag"><svg class="qa-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.7-5.1 4.6 1.4 6.7L12 17.3l-6 3.4 1.4-6.7-5.1-4.6 6.8-.7z" /></svg>Core</span>
+                        }
+                      </div>
                       <qa-sp-field-value [value]="f.value" [labels]="f.labels" [notApplicable]="f.notApplicable" />
                     </div>
                     @for (c of f.comments; track c.id) {
