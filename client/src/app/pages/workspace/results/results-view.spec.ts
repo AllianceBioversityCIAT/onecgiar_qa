@@ -524,4 +524,16 @@ describe('ResultsView on the worklist API', () => {
     expect(api.last().query.q).toBe('testin ceters');
   });
 
+  it('UX-16: a long Status option can be read whole (wider panel, tooltip on the cut label)', async () => {
+    const long = 'Removed from QA process (Not submitted in the reporting tool)';
+    api.optionsAnswer = () => of({ ...OPTIONS, statuses: [...OPTIONS.statuses, { key: 'unresolved' as const, label: long }] });
+    const harness = await open('/results');
+    harness.routeNativeElement!.querySelector<HTMLButtonElement>('qa-multi-select button[aria-label="Status"]')!.click();
+    await settle(harness);
+    const panel = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Status"]')!;
+    expect(panel.style.width).toBe('340px');
+    const label = [...panel.querySelectorAll<HTMLElement>('span')].find((s) => s.textContent?.trim() === long)!;
+    expect(label.getAttribute('title')).toBe(long);
+    document.querySelectorAll('.cdk-overlay-container').forEach((c) => (c.innerHTML = ''));
+  });
 });

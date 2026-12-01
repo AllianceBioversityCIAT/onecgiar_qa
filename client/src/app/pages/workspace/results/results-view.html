@@ -48,7 +48,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35" /></svg>
             <input hlmInput type="text" maxlength="200" placeholder="Search by code or title..." aria-label="Search by code or title" [value]="search()" (input)="onSearch($event)" class="h-auto min-w-0 flex-1 rounded-none border-none bg-transparent p-0 text-(length:--fs-14) text-(--text) shadow-none placeholder:text-(--text-muted) focus-visible:ring-0 md:text-(length:--fs-14)" />
           </label>
-          <qa-multi-select [value]="statuses()" (valueChange)="setStatuses($event)" [options]="statusOptions()" label="Status" [searchable]="false" panelWidth="280px" listMaxHeight="none" />
+          <qa-multi-select [value]="statuses()" (valueChange)="setStatuses($event)" [options]="statusOptions()" label="Status" [searchable]="false" panelWidth="340px" listMaxHeight="none" />
           <qa-multi-select [value]="programs()" (valueChange)="setPrograms($event)" [options]="programOptions()" label="Science program" searchPlaceholder="Search programs" emptyText="Nothing matches that search." panelWidth="320px" />
           <qa-multi-select [value]="types()" (valueChange)="setTypes($event)" [options]="typeOptions()" label="Result type" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
         </div>
