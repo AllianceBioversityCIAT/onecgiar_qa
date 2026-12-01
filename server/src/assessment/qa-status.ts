@@ -4,6 +4,7 @@ import type { StepAudience } from '../admin-config/timelines/default-steps.js';
 import type { ResultAssessmentStatus } from '../database/drizzle/schema/result-assessments.js';
 import type {
   TimelineResultEndReason,
+  TimelineResultReportingState,
   TimelineResultStatus,
 } from '../database/drizzle/schema/timeline-results.js';
 
@@ -21,6 +22,9 @@ export const QA_STATUSES = [
   'unresolved',
   'quality_assessed',
   'auto_validated',
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
+  'removed',
+  'removed_not_submitted',
 ] as const;
 export type QaStatus = (typeof QA_STATUSES)[number];
 
@@ -33,6 +37,9 @@ export const QA_STATUS_LABELS: Readonly<Record<QaStatus, string>> = {
   unresolved: 'Unresolved',
   quality_assessed: 'Quality Assessed',
   auto_validated: 'Auto-validated',
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
+  removed: 'Removed',
+  removed_not_submitted: 'Removed from QA process (Not submitted)',
 };
 
 /**
@@ -60,6 +67,12 @@ export interface StatusRule {
    * never matches an input that leaves it out.
    */
   readonly ppuStepClosed?: boolean;
+  /**
+   * @akili-spec escalation/round-2-live-result-list (LRL-R-6): the stored
+   * `timeline_results.reporting_state`. A row that names it never matches an
+   * input that leaves it out or reads NULL.
+   */
+  readonly reportingState?: readonly TimelineResultReportingState[];
 }
 
 /** FR-5, row by row, in the order of the requirement's table. */
@@ -98,6 +111,17 @@ export const STATUS_RULES: readonly StatusRule[] = [
     currentStep: ['ppu'],
     assessmentStatus: ['pending'],
   },
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-6): the Reporting
+  // Tool's stored answer for a returned, not-resubmitted membership. Both rows
+  // sit before the generic `pending` row (a returned membership may have no
+  // assessment row) and before `clarification_requested` and
+  // `returned_to_program`, which would otherwise catch a returned assessment.
+  { status: 'removed', endReason: ['returned'], reportingState: ['removed'] },
+  {
+    status: 'removed_not_submitted',
+    endReason: ['returned'],
+    reportingState: ['not_submitted'],
+  },
   {
     status: 'pending',
     membershipStatus: ['pending'],
@@ -132,6 +156,8 @@ export interface StatusInputs {
   currentStep?: StepAudience | null;
   /** The timeline's `ppu` step is closed (DD-P5); left out by readers that never see step 5 (the SP view). */
   ppuStepClosed?: boolean;
+  /** The stored Reporting state of the membership (LRL-R-6); left out or NULL = as submitted. */
+  reportingState?: TimelineResultReportingState | null;
 }
 
 function holds<T>(allowed: readonly T[] | undefined, value: T): boolean {
@@ -154,7 +180,10 @@ export function statusOf(inputs: StatusInputs): QaStatus | null {
         (inputs.currentStep != null &&
           row.currentStep.includes(inputs.currentStep))) &&
       (row.ppuStepClosed === undefined ||
-        row.ppuStepClosed === (inputs.ppuStepClosed ?? null)),
+        row.ppuStepClosed === (inputs.ppuStepClosed ?? null)) &&
+      (row.reportingState === undefined ||
+        (inputs.reportingState != null &&
+          row.reportingState.includes(inputs.reportingState))),
   );
   return rule?.status ?? null;
 }
@@ -173,6 +202,8 @@ export interface StatusSqlColumns {
   currentStep?: SQLWrapper;
   /** 1 or 0: the timeline's `ppu` step is closed (DD-P5). Left out: no row that names it matches. */
   ppuStepClosed?: SQLWrapper;
+  /** `timeline_results.reporting_state`, nullable (LRL-R-6). Left out: no row that names it matches. */
+  reportingState?: SQLWrapper;
 }
 
 // The literals come from the closed constants above, never from a request, so
@@ -228,6 +259,13 @@ function ruleCondition(rule: StatusRule, columns: StatusSqlColumns): SQL {
       columns.ppuStepClosed === undefined
         ? sql.raw('1 = 0')
         : sql`${columns.ppuStepClosed} = ${sql.raw(rule.ppuStepClosed ? '1' : '0')}`,
+    );
+  }
+  if (rule.reportingState) {
+    conditions.push(
+      columns.reportingState === undefined
+        ? sql.raw('1 = 0')
+        : listCondition(columns.reportingState, rule.reportingState),
     );
   }
   if (rule.currentStep) {

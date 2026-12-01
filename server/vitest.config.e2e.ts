@@ -30,6 +30,8 @@ export default defineConfig({
       COGNITO_ADMIN_SECRET_ACCESS_KEY: 'test-admin-secret-access-key',
       // The release sweeper (P2-3910) stays off; a test that needs it turns it on.
       RELEASE_SWEEP_INTERVAL_MS: '0',
+      // The Reporting-state sweeper (round-2-live-result-list) stays off too.
+      REPORTING_STATE_SWEEP_INTERVAL_MS: '0',
       // SP view (P2-3911): a dummy key (>= 32 characters) and link template.
       SP_ACCESS_API_KEY: 'test-sp-access-key-0000000000000000',
       SP_REPORTING_RESULT_URL:

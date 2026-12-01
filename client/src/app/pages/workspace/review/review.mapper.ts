@@ -341,6 +341,10 @@ export function formatValue(
 
 const isAutoValidated = (view: Pick<AssessmentView, 'header'>): boolean =>
   view.header.status === 'auto_validated';
+
+/** A removed result (LRL-R-6) opens read only, with its comments: no write control, whatever `writable` says. */
+export const isRemoved = (view: Pick<AssessmentView, 'header'>): boolean =>
+  view.header.status === 'removed' || view.header.status === 'removed_not_submitted';
 /**
  * A field of a result nobody assesses, as context: its value, with no mark, no Core tag, no count and no button.
  * The API still sends it as Assessed and grey (seen on TEST, 17-nov: 9039 and 9816 read "7 pending").
@@ -867,7 +871,7 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const writable = view.writable;
   // Nothing is assessed on an auto-validated result, whatever the caller may write elsewhere.
   const auto = isAutoValidated(view);
-  const canAct = writable && writes && !auto;
+  const canAct = writable && writes && !auto && !isRemoved(view);
   const roundTwo = view.round === 2;
   const fieldsOf = (fields: readonly AssessmentField[]): readonly AssessmentField[] =>
     auto ? fields.map(asContext) : roundTwo ? fields.map(leadContext) : fields;
@@ -884,7 +888,7 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const counted = judge ? assessed.filter((f) => (f.thread ?? []).some((t) => isCase(t, mode))) : assessed;
   const lead = (f: AssessmentField): LeadContext => ({
     mode: judge ? mode : 'lead',
-    decide: writes && !auto,
+    decide: writes && !auto && !isRemoved(view),
     othersGreen: !judge && greyCores.every((k) => k === f.key),
     remove,
     me,

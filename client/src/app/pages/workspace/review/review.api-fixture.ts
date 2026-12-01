@@ -58,6 +58,7 @@ export const field = (over: Partial<AssessmentField> & Pick<AssessmentField, 'ke
  * the Theory of Change group, a section with labels and a not-applicable field, and one "other" key. */
 export function viewFixture(over: Partial<AssessmentView> = {}): AssessmentView {
   return {
+    previousMembershipId: null,
     header: {
       resultCode: 9890,
       title: 'Seed systems for maize',

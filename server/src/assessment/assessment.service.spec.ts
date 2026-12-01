@@ -346,6 +346,35 @@ describe('FR-8: the view of an assessment', () => {
     expect(view.readOnlyReason).toBe('finished');
   });
 
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-6): one status source for the row and the header.
+  it.each([
+    ['removed', 'removed'],
+    ['not_submitted', 'removed_not_submitted'],
+    [null, 'returned_to_program'],
+  ] as const)(
+    'a returned, not resubmitted membership with Reporting state %s reads %s in its header',
+    async (reportingState, expected) => {
+      const { world, service, add } = setup();
+      const membership = await add(
+        5001,
+        { 'general.title': 'Old title' },
+        { endReason: 'returned', reportingState },
+      );
+      world.assessments.push({
+        id: 71,
+        membershipId: membership.id,
+        stepPosition: 1,
+        status: 'returned',
+        finishedBy: 10,
+        finishedAt: new Date('2026-03-09T08:00:00.000Z'),
+      });
+
+      const view = await service.open(assessorA(), 1, 5001);
+
+      expect(view.header.status).toBe(expected);
+    },
+  );
+
   it('is read only outside the step window, with the reason, and still opens', async () => {
     const { service, add } = setup(APRIL);
     await add(5001);
@@ -371,6 +400,22 @@ describe('FR-8: the view of an assessment', () => {
     expect(fieldOf(first, 'general.title')).toMatchObject({
       value: 'Round one',
     });
+  });
+
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-4): the view says which membership it replaced.
+  it('previousMembershipId: the round-1 predecessor of a round-2 membership; null on round 1 and on a new round 2', async () => {
+    const { service, add } = setup();
+    const roundOne = await add(5001, { 'general.title': 'Round one' }, { round: 1 });
+    const roundTwo = await add(5001, { 'general.title': 'Round two' }, { round: 2, previousMembershipId: roundOne.id });
+    await add(5002, { 'general.title': 'New round two' }, { round: 2, previousMembershipId: null });
+
+    const latest = await service.open(admin(), 1, 5001);
+    expect(latest.previousMembershipId).toBe(roundOne.id);
+    expect(roundTwo.previousMembershipId).toBe(roundOne.id);
+    const first = await service.open(admin(), 1, 5001, 1);
+    expect(first.previousMembershipId).toBeNull();
+    const fresh = await service.open(admin(), 1, 5002);
+    expect(fresh.previousMembershipId).toBeNull();
   });
 
   it('ignores `round` for a reviewer: their own row decides', async () => {

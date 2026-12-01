@@ -35,6 +35,7 @@ class FakeReviewStore {
   readonly view = signal<AssessmentView | null>(null);
   readonly timelineId = signal<number | null>(null);
   readonly mode = signal<'assessor' | 'lead' | 'tpb' | 'ppu'>('assessor');
+  readonly readOnly = signal(false);
 }
 
 function setup(views: AiSuggestionView[] = [GENDER, RESULT_CATEGORY_VIEW, USE_NUMBERS_VIEW]) {

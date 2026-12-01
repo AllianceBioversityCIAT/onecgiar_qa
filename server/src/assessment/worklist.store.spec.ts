@@ -2,7 +2,10 @@
 import { sql } from 'drizzle-orm';
 import { MySqlDialect } from 'drizzle-orm/mysql-core';
 import { drizzle } from 'drizzle-orm/mysql2';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { describe, expect, it } from 'vitest';
+import { ListWorklistQuery } from './dto/worklist.query.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import { resultAssessments } from '../database/drizzle/schema/result-assessments.js';
 import { timelineResults } from '../database/drizzle/schema/timeline-results.js';
@@ -81,6 +84,7 @@ const expectedCase = new MySqlDialect().sqlToQuery(
   statusSqlCase({
     membershipStatus: timelineResults.status,
     endReason: timelineResults.endReason,
+    reportingState: timelineResults.reportingState,
     assessmentStatus: resultAssessments.status,
     hasClarificationThread: sql.raw('THREAD'),
     // P2-3916 (DD-T3): the audience of the joined assessment's step.
@@ -331,8 +335,9 @@ describe('DrizzleWorklistStore current-step join (DD-3)', () => {
 
 // P2-3911: the comments the Science Program answered.
 describe('DrizzleWorklistStore answeredBySp (P2-3911)', () => {
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-2): the count reads the row's chain.
   const ANSWERED =
-    '(select COUNT(*) from `assessment_comments` where (`assessment_comments`.`assessment_id` = `result_assessments`.`id` and `assessment_comments`.`deleted_at` is null and `assessment_comments`.`state` in (?, ?, ?)))';
+    '(select COUNT(*) from `assessment_comments` inner join `result_assessments` `chain_a` on `chain_a`.`id` = `assessment_comments`.`assessment_id` where ((`chain_a`.`timeline_result_id` = `timeline_results`.`id` or `chain_a`.`timeline_result_id` = `timeline_results`.`previous_membership_id`) and `assessment_comments`.`deleted_at` is null and `assessment_comments`.`state` in (?, ?, ?)))';
 
   it('counts accepted, accepted-with-comment and disagreed comments of the row', () => {
     const { sql: text, params } = pageSql(criteria());
@@ -359,4 +364,184 @@ describe('DrizzleWorklistStore answeredBySp (P2-3911)', () => {
     );
     expect(text).toContain(`order by (${ANSWERED}) desc`);
   });
+});
+
+// @akili-spec escalation/round-2-live-result-list (LRL-R-1, LRL-R-2, LRL-R-7, D-7, DD-1)
+// One live row per result code: a membership is a row unless a later membership of the
+// same (timeline, code) is admitted by the CALLER'S scope too. The row-level outcomes are
+// checked on real data at the qatest HITL; here the statements are pinned by what they say.
+describe('DrizzleWorklistStore one row per result code (LRL-R-1, LRL-R-7, DD-1)', () => {
+  const adminAccess = (): WorklistAccess => ({
+    reviewerRows: [],
+    admin: true,
+    disabledRoles: [],
+  });
+  const adminScope = () => scope({ access: adminAccess() });
+  const adminCriteria = (overrides: Partial<WorklistPageCriteria> = {}) =>
+    criteria({ access: adminAccess(), ...overrides });
+
+  /** The later-membership predicate: same timeline and code, a later round, then the caller's scope. */
+  const LATER_HEAD =
+    'NOT EXISTS ((select 1 from `timeline_results` `later` where (`later`.`timeline_id` = `timeline_results`.`timeline_id` and `later`.`result_code` = `timeline_results`.`result_code` and `later`.`entry_round` > `timeline_results`.`entry_round` and ';
+  const laterOf = (text: string): string => {
+    const start = text.indexOf(LATER_HEAD);
+    expect(start).toBeGreaterThan(-1);
+    // The predicate is the balanced parenthesis opened at "not exists (".
+    let depth = 0;
+    for (let i = text.indexOf('(', start); i < text.length; i++) {
+      if (text[i] === '(') depth++;
+      if (text[i] === ')' && --depth === 0) return text.slice(start, i + 1);
+    }
+    throw new Error('unbalanced NOT EXISTS');
+  };
+
+  it('hides a membership with a later one the admin scope admits, in the page and in the counters (R-1 admin, R-7)', () => {
+    for (const text of [
+      pageSql(adminCriteria()).sql,
+      store.buildCountQuery(adminScope()).toSQL().sql,
+    ]) {
+      const later = laterOf(whereOf(text));
+      // The admin scope, evaluated on the later membership (DD-1: same scope SQL inside).
+      expect(later).toContain('`later`.`status` <> ?');
+    }
+  });
+
+  it('repeats the caller scope on the later membership, so an assessor (round 1 only) keeps its round-1 row (D-7)', () => {
+    const page = pageSql(criteria());
+    const later = laterOf(whereOf(page.sql));
+    expect(later).toContain('`later`.`entry_round` = ?');
+    expect(later).toContain('`later`.`result_type_key` in (?)');
+    expect(later).toContain('`later`.`program_clarisa_id` in (?, ?)');
+    // Never the outer row's columns for the scope: those would test the row itself.
+    expect(later).not.toContain('`timeline_results`.`result_type_key`');
+    const count = laterOf(store.buildCountQuery(scope()).toSQL().sql);
+    expect(count).toContain('`later`.`entry_round` = ?');
+  });
+
+  it('keeps the escalation EXISTS of a Lead/TPB/PPU row bound to the later membership', () => {
+    const tpb = resolveAccess(
+      {
+        assignments: [
+          {
+            roleCode: 'TPB',
+            roleIsActive: true,
+            isActive: true,
+            revokedAt: null,
+            resultTypeKey: null,
+            programId: null,
+          },
+        ],
+        programScope: [],
+        exclusions: [],
+      },
+      ['TPB'],
+      false,
+    );
+    const later = laterOf(whereOf(pageSql(criteria({ access: tpb })).sql));
+    expect(later).toContain('`later`.`id`');
+    expect(later).toContain('`later`.`timeline_id`');
+    // Only the correlation head names the outer row; the scope after it reads `later`.
+    const afterHead = later.slice(LATER_HEAD.length);
+    expect(afterHead).not.toContain('`timeline_results`.`id`');
+    expect(afterHead).not.toContain('`timeline_results`.`timeline_id`');
+  });
+
+  it('puts the predicate in the one WHERE the keyset shares, so paging neither repeats nor skips a code', () => {
+    const paged = pageSql(
+      adminCriteria({
+        after: { value: 'x', resultCode: 10179, membershipId: 5 },
+      }),
+    );
+    const where = whereOf(paged.sql);
+    const at = where.indexOf(LATER_HEAD);
+    expect(at).toBeGreaterThan(-1);
+    // Before the keyset comparison, in the same statement: not a post-filter of the page.
+    expect(at).toBeLessThan(
+      where.indexOf('`timeline_results`.`result_code` > ?'),
+    );
+    expect(paged.sql.startsWith('select ')).toBe(true);
+    expect(paged.sql.match(/limit \?$/)).not.toBeNull();
+    expect(paged.sql).not.toContain('group by');
+  });
+
+  it('asks nothing of the later membership beyond the scope: one ended timeline_closed still hides the earlier row (design 7.1)', () => {
+    const later = laterOf(whereOf(pageSql(adminCriteria()).sql));
+    expect(later).not.toContain('`later`.`ended_at`');
+    expect(later).not.toContain('`later`.`end_reason`');
+  });
+});
+
+describe('DrizzleWorklistStore counts over the chain (LRL-R-2)', () => {
+  const CHAIN =
+    '(`chain_a`.`timeline_result_id` = `timeline_results`.`id` or `chain_a`.`timeline_result_id` = `timeline_results`.`previous_membership_id`)';
+  const JOIN =
+    'inner join `result_assessments` `chain_a` on `chain_a`.`id` = `assessment_comments`.`assessment_id`';
+
+  /** Every `(select COUNT(*) from assessment_comments ...)` of the statement, balanced. */
+  const countSubselects = (text: string): string[] => {
+    const found: string[] = [];
+    const head = '(select COUNT(*) from `assessment_comments`';
+    for (
+      let at = text.indexOf(head);
+      at > -1;
+      at = text.indexOf(head, at + 1)
+    ) {
+      let depth = 0;
+      for (let i = at; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        if (text[i] === ')' && --depth === 0) {
+          found.push(text.slice(at, i + 1));
+          break;
+        }
+      }
+    }
+    return found;
+  };
+
+  it('counts comments of every assessment of the membership and of its previous membership, withdrawn and deleted excluded', () => {
+    const { sql: text, params } = pageSql(criteria());
+    const [comments] = countSubselects(text);
+    expect(comments).toContain(JOIN);
+    expect(comments).toContain(CHAIN);
+    expect(comments).toContain('`assessment_comments`.`state` <> ?');
+    expect(comments).toContain('`assessment_comments`.`deleted_at` is null');
+    expect(params).toContain('withdrawn');
+    // Not bound to the one assessment the row joins (that counts 6 or 2, never 8).
+    expect(comments).not.toContain('= `result_assessments`.`id`');
+  });
+
+  it('counts the answered comments over the same chain', () => {
+    const [, answered] = countSubselects(pageSql(criteria()).sql);
+    expect(answered).toContain(JOIN);
+    expect(answered).toContain(CHAIN);
+    expect(answered).toContain('`assessment_comments`.`state` in (?, ?, ?)');
+  });
+
+  it('sorts by the chain count', () => {
+    const { sql: text } = pageSql(
+      criteria({
+        sort: {
+          key: 'comments',
+          dir: 'desc',
+          programOrder: [],
+          resultTypeOrder: [],
+        },
+      }),
+    );
+    expect(text).toMatch(
+      /order by \(\(select COUNT\(\*\)[^]*chain_a[^]*\) desc/,
+    );
+  });
+});
+
+// The new statuses travel through the existing filter (LRL-R-6, design 6).
+describe('ListWorklistQuery status filter (design 6)', () => {
+  it.each(['removed', 'removed_not_submitted'])(
+    'accepts %s',
+    async (status) => {
+      const query = plainToInstance(ListWorklistQuery, { status });
+      expect(await validate(query)).toEqual([]);
+      expect(query.status).toEqual([status]);
+    },
+  );
 });
