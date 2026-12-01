@@ -12,7 +12,7 @@ import { toApiError } from '../../../core/http/api-envelope';
 import { OvAssessorLoad } from './ov-assessor-load';
 import { NextItemsVm, OvNextItems } from './ov-next-items';
 import { OvRanked, RankedVm } from './ov-ranked';
-import { OvSample } from './ov-sample';
+import { OVERVIEW_SAMPLE_BLOCKS, OvSample } from './ov-sample';
 import { OvSplit, SplitVm } from './ov-split';
 import { OvLink, OvYourWork, YourWorkVm } from './ov-your-work';
 import {
@@ -209,6 +209,8 @@ export class OverviewView {
   private readonly session = inject(AuthSession);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  /** The blocks with no endpoint yet (prototype figures, "Sample" tag): hidden unless the token turns them on. */
+  protected readonly showSamples = inject(OVERVIEW_SAMPLE_BLOCKS);
 
   /** Page title: greets the signed-in user by first name, or plainly when the profile has none. */
   protected readonly greeting = computed(() => {

@@ -1,5 +1,12 @@
-import { Component } from '@angular/core';
+import { Component, InjectionToken } from '@angular/core';
 import { QaTooltip } from '../../../ui';
+
+/**
+ * Whether the Overview paints the blocks no endpoint answers yet, with the prototype's figures and the "Sample" tag.
+ * Off since 2026-12-01 (Yeck and Santi): production opened for the QA Lead and example figures next to the real
+ * ones mislead. Turn a block back on by connecting it to its endpoint, not by flipping this.
+ */
+export const OVERVIEW_SAMPLE_BLOCKS = new InjectionToken<boolean>('OVERVIEW_SAMPLE_BLOCKS', { factory: () => false });
 
 /**
  * Wraps an Overview block that still shows the design prototype's figures (no API answers it yet) and marks it with a
