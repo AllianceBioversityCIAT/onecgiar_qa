@@ -1,5 +1,8 @@
-import { Component, Directive, computed, contentChild, input, model, viewChild } from '@angular/core';
-import { BrnDialogState } from '@spartan-ng/brain/dialog';
+import { DEFAULT_DIALOG_CONFIG, Dialog, DialogConfig } from '@angular/cdk/dialog';
+import { Component, Directive, computed, contentChild, inject, input, model, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, NavigationStart, Router } from '@angular/router';
+import { BrnDialogService, BrnDialogState } from '@spartan-ng/brain/dialog';
 import { BrnSheet, BrnSheetImports } from '@spartan-ng/brain/sheet';
 import { injectQaTokens } from '../tokens/qa-tokens';
 
@@ -30,6 +33,10 @@ export class QaDrawerHeader {
  * Built on BrnSheet: overlay, Esc / overlay click to close, focus trap and focus return.
  * `closeGuard` runs before Esc / overlay click / X close it; returning false keeps it open without
  * any close-and-reopen flicker. Setting `open` to false from code always closes (no guard).
+ * Browser Back (or the header arrow) never closes it by itself: the route guard asks about unsaved
+ * changes first; "Cancel" keeps the drawer and what was typed, and a Back that does go through
+ * closes it if the view stays on screen. Any other close from outside puts `open` back to false,
+ * so the button that opens the drawer always opens it again.
  *
  * <qa-drawer [(open)]="inviteOpen" title="Invite assessor" subtitle="They get an email…" width="720px" [closeGuard]="askDiscard">
  *   <span qaDrawerHeader>…avatar…</span>
@@ -41,12 +48,21 @@ export class QaDrawerHeader {
   selector: 'qa-drawer',
   imports: [BrnSheetImports],
   host: { class: 'contents', '[attr.title]': 'null' },
+  providers: [
+    // The sheet's CDK dialog disposes itself on every popstate by default (closeOnNavigation), before
+    // the route guard runs: "Cancel" on "You have unsaved changes" kept the page but lost the drawer.
+    // This drawer gets its own dialog stack without that; leaving is the router's call.
+    { provide: DEFAULT_DIALOG_CONFIG, useValue: { ...new DialogConfig(), closeOnNavigation: false } },
+    Dialog,
+    BrnDialogService,
+  ],
   template: `
     <brn-sheet
       #sheet="brnSheet"
       side="right"
       [state]="open() ? 'open' : 'closed'"
       (stateChanged)="onStateChanged($event)"
+      (closed)="onClosed()"
     >
       <brn-sheet-overlay
         class="qa-tokens bg-(--overlay) data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
@@ -105,6 +121,23 @@ export class QaDrawer {
 
   constructor() {
     injectQaTokens();
+    // A Back the guard let through (nothing typed, or "OK") while this view stays mounted (same
+    // component, other params): close as the CDK default did, but only once the navigation is done.
+    let backId = -1;
+    inject(Router)
+      .events.pipe(takeUntilDestroyed())
+      .subscribe((event) => {
+        if (event instanceof NavigationStart) backId = event.navigationTrigger === 'popstate' ? event.id : -1;
+        else if (event instanceof NavigationEnd && event.id === backId && this.open()) this.open.set(false);
+      });
+  }
+
+  /**
+   * The sheet is gone (CDK disposed it) while `open` still says open: closed from outside, not by
+   * Esc / overlay / X (those go through onStateChanged). Sync the model so the next open works.
+   */
+  protected onClosed(): void {
+    if (this.open()) this.open.set(false);
   }
 
   protected onStateChanged(state: BrnDialogState): void {
