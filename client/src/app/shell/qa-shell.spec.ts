@@ -9,6 +9,7 @@ import { QaTokensLoader } from '../ui';
 import { ActiveCycle } from './active-cycle';
 import { QaShell } from './qa-shell';
 import { WorkspaceLayout } from './workspace-layout';
+import { ResultsFiltersMemory } from '../pages/workspace/results/results-filters-memory';
 
 describe('QaShell — sign out', () => {
   const session = { user: signal(null), isSignedIn: () => true, signOut: vi.fn(() => Promise.resolve()) };
@@ -101,17 +102,45 @@ describe('QaShell — top-bar search', () => {
     shell.searchResults(event, box('  2341  '));
 
     expect(event.defaultPrevented).toBe(true);
-    expect(navigate).toHaveBeenCalledWith(['/results'], { queryParams: { q: '2341' }, queryParamsHandling: undefined });
+    // Never seen Results yet: no timeline, so the server's default.
+    expect(navigate).toHaveBeenCalledWith(['/results'], { queryParams: { timeline: null, q: '2341' } });
   });
 
-  it('on Results it keeps the timeline and filters; an empty box clears only the search', () => {
+  it('from another page it opens Results on the last timeline seen there, with only the search', () => {
+    const shell = create(true);
+    TestBed.inject(ResultsFiltersMemory).last = { timelineId: 7, statuses: ['pending'], programIds: [3], typeKeys: [], q: 'old' };
+    const router = TestBed.inject(Router);
+    vi.spyOn(router, 'url', 'get').mockReturnValue('/overview');
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    shell.searchResults(new Event('submit', { cancelable: true }), box('soil'));
+
+    expect(navigate).toHaveBeenCalledWith(['/results'], { queryParams: { timeline: 7, q: 'soil' } });
+  });
+
+  it('on Results it keeps the timeline and filters and only changes the search', () => {
     const shell = create(true);
     const router = TestBed.inject(Router);
     vi.spyOn(router, 'url', 'get').mockReturnValue('/results?timeline=4&status=in_review&q=old');
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
-    shell.searchResults(new Event('submit', { cancelable: true }), box('   '));
+    shell.searchResults(new Event('submit', { cancelable: true }), box('2341'));
 
-    expect(navigate).toHaveBeenCalledWith(['/results'], { queryParams: { q: null }, queryParamsHandling: 'merge' });
+    expect(navigate).toHaveBeenCalledWith(['/results'], { queryParams: { q: '2341' }, queryParamsHandling: 'merge' });
+  });
+
+  it('an empty box does nothing: it neither clears the search on Results nor leaves another page', () => {
+    const shell = create(true);
+    const router = TestBed.inject(Router);
+    const url = vi.spyOn(router, 'url', 'get').mockReturnValue('/results?timeline=4&q=old');
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const event = new Event('submit', { cancelable: true });
+
+    shell.searchResults(event, box('   '));
+    url.mockReturnValue('/overview');
+    shell.searchResults(new Event('submit', { cancelable: true }), box(''));
+
+    expect(event.defaultPrevented).toBe(true); // the form never reloads the page
+    expect(navigate).not.toHaveBeenCalled();
   });
 });
