@@ -383,3 +383,32 @@ describe('TimelineDrawer — step row notice (cause and what to do)', () => {
     ]);
   });
 });
+
+describe('TimelineDrawer — room for the step name (review 01-dec, after the time picker)', () => {
+  /**
+   * "QA Platform open for assessors", the longest default step name, is 181 px in Manrope 400 at 13 px (font
+   * metrics, measured 01-dec), + 20 px padding + 2 px border of the name input.
+   */
+  const NAME_ROOM_PX = 203;
+  const REM = 16;
+  const GAP_X = 12; // gap-x-3
+  const PADDING_X = 2 * 14; // px-[14px]
+
+  it('a step goes on one line only from a container width where its name column still fits the longest name', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: null });
+    await settle(fixture);
+    const row = document.querySelector<HTMLElement>('[data-testid="cycle-step-row"], div.grid.grid-cols-\\[24px_minmax\\(0\\,1fr\\)_minmax\\(0\\,1fr\\)_40px\\]')!;
+
+    // The one-line (table) template and the container width it starts at: `@3xl` (48rem) or `@min-[Nrem]`.
+    const m = /@(3xl|min-\[([\d.]+)rem\]):grid-cols-\[([^\]]+)\]/.exec(row.className);
+    expect(m, 'one-line template').not.toBeNull();
+    const from = (m![1] === '3xl' ? 48 : Number(m![2])) * REM;
+    const columns = m![3].split('_');
+    const fixed = columns.filter((c) => /^\d+px$/.test(c)).reduce((sum, c) => sum + parseInt(c, 10), 0);
+    const nameColumn = from - fixed - GAP_X * (columns.length - 1) - PADDING_X;
+
+    expect(nameColumn).toBeGreaterThanOrEqual(NAME_ROOM_PX);
+    expect(document.querySelector('input[aria-label="Step 1 name"]')?.className).not.toContain('truncate');
+  });
+});
