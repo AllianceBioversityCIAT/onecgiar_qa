@@ -1,4 +1,4 @@
-import { commonRowVm, commonSections, commonValue, countCommon, describeChange, effective, rowVm, toEdit } from './fields-config';
+import { commonRowVm, commonSections, commonValue, countCommon, describeChange, effective, rowVm, toEdit, withTocSection } from './fields-config';
 
 describe('fields-config', () => {
   it('describes a state change with the flags it turns on', () => {
@@ -129,5 +129,28 @@ describe('fields-config', () => {
     expect(agreed.varies).toBeUndefined();
     expect(agreed.active).toBe(true);
     expect(agreed.effective).toEqual({ state: 'assessed', core: true, ai: true });
+  });
+
+  // ── Theory of Change section (P2-4254, same rule as Review / server OQ-7) ──
+  it('moves the ToC fields (toc.* and the Science Program) to a "Theory of Change" section just before the section that held them', () => {
+    const t = type('policy_change', {
+      general_information: [f('general.title')],
+      contributors_partners: [f('contributors.lead_center'), f('toc.planned_result'), f('toc.entries'), f('contributors.science_programs'), f('partners.not_applicable')],
+      evidence: [f('evidence.items')],
+    });
+    const grouped = withTocSection(t);
+    expect(grouped.sections.map((s) => [s.key, s.label, s.fields.map((x) => x.key)])).toEqual([
+      ['general_information', 'general_information', ['general.title']],
+      ['theory_of_change', 'Theory of Change', ['toc.planned_result', 'toc.entries', 'contributors.science_programs']],
+      ['contributors_partners', 'contributors_partners', ['contributors.lead_center', 'partners.not_applicable']],
+      ['evidence', 'evidence', ['evidence.items']],
+    ]);
+    // Same field objects: drafts, keys and what is published do not change.
+    expect(grouped.sections[1].fields[0]).toBe(t.sections[1].fields[1]);
+    // No ToC field: the type is left as it is.
+    const plain = type('x', { general_information: [f('general.title')] });
+    expect(withTocSection(plain)).toBe(plain);
+    // A section that only held ToC fields is not left empty.
+    expect(withTocSection(type('y', { contributors_partners: [f('toc.entries')] })).sections.map((s) => s.key)).toEqual(['theory_of_change']);
   });
 });

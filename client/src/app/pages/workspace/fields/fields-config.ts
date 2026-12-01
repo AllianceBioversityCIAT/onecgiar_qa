@@ -4,9 +4,11 @@ import {
   FieldConfigEdit,
   FieldConfigField,
   FieldConfigResultType,
+  FieldConfigSection,
   FieldOptions,
   FieldVisibility,
 } from '../../../core/api/field-config.models';
+import { TOC_SECTION_KEY, TOC_SECTION_LABEL, isTocField } from '../../../core/api/assessment.models';
 import { FIELD_STATES } from './fields-copy';
 
 export type FieldState = FieldVisibility;
@@ -60,6 +62,24 @@ export function sameConfig(a: FieldConfig, b: FieldConfig): boolean {
 /** Every field of a result type, in catalog order. */
 export function fieldsOf(type: FieldConfigResultType): readonly FieldConfigField[] {
   return type.sections.flatMap((s) => s.fields);
+}
+
+/**
+ * Reporting sends the ToC fields inside "Contributors & partners". They go to their own "Theory of Change" section,
+ * just before the section that holds the first of them, as Review shows them (server `buildAssessmentView`, OQ-7).
+ * Only the grouping on screen: keys, draft and PATCH stay the same.
+ */
+export function withTocSection(type: FieldConfigResultType): FieldConfigResultType {
+  const toc = type.sections.flatMap((s) => s.fields.filter((f) => isTocField(f.key)));
+  if (toc.length === 0) return type;
+  const owner = type.sections.find((s) => s.fields.some((f) => isTocField(f.key)))!.key;
+  const sections: FieldConfigSection[] = [];
+  for (const s of type.sections) {
+    if (s.key === owner) sections.push({ key: TOC_SECTION_KEY, label: TOC_SECTION_LABEL, fields: toc });
+    const rest = s.fields.filter((f) => !isTocField(f.key));
+    if (rest.length > 0) sections.push(rest.length === s.fields.length ? s : { ...s, fields: rest });
+  }
+  return { ...type, sections };
 }
 
 /** Map key of one field of one result type (overrides and pending edits). */

@@ -298,4 +298,47 @@ describe('FieldsView — Common fields (F-004)', () => {
     const options = picker().options();
     expect(options.find((o) => o.value === 'policy_change')!.description).toContain('2 unpublished');
   });
+
+  // ── P2-4254: ToC fields in their own section, and "Not applicable" says what it belongs to ──
+
+  /** Reporting's "Contributors & partners" with the ToC fields inside, as the catalog sends it. */
+  const contributors = (toc: Options) => ({
+    key: 'contributors_partners',
+    label: 'Contributors & partners',
+    fields: [
+      field('contributors.lead_center', assessed),
+      field('toc.planned_result', toc),
+      field('toc.entries', toc),
+      field('contributors.science_programs', toc),
+      field('partners.not_applicable', viewOnly),
+    ],
+  });
+  const tocView = (types: number) => {
+    const data = view([assessed, assessed, assessed]);
+    return {
+      ...data,
+      resultTypes: data.resultTypes.slice(0, types).map((t) => ({ ...t, sections: [...t.sections, contributors(assessed)] })),
+    };
+  };
+
+  it('Common fields shows the ToC fields in a "Theory of Change" section before "Contributors & partners", each with its own count', async () => {
+    await render(tocView(3));
+    expect(picker().value()).toBe(COMMON);
+    expect(sectionBars()).toEqual(['Generalinformation1of2assessed', 'TheoryofChange3of3assessed', 'Contributors&partners1of2assessed']);
+    expect(['toc.planned_result', 'toc.entries', 'contributors.science_programs'].every((k) => segmentedOf(k) !== undefined)).toBe(true);
+    expect(text(host.querySelector('qa-fields-section:nth-of-type(3)'))).not.toContain('toc.entries');
+    expect(rowOf('partners.not_applicable')!.row().name).toBe('External partners: not applicable');
+    expect(host.textContent).toContain('External partners: not applicable');
+  });
+
+  it('a result type shows its ToC fields in the same section, and the edit still goes to the same key', async () => {
+    await render(tocView(1));
+    expect(picker().value()).toBe('policy_change');
+    expect(sectionBars()).toEqual(['Generalinformation1of2assessed', 'Policychange0of1assessed', 'TheoryofChange3of3assessed', 'Contributors&partners1of2assessed']);
+    segmentedOf('toc.entries')!.value.set('view_only');
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: [item('policy_change', 'toc.entries', viewOnly)] });
+    req.flush(ok(tocView(1)));
+    await settle();
+  });
 });

@@ -20,6 +20,7 @@ import {
   fromOptions,
   isActive,
   rowVm,
+  withTocSection,
 } from './fields-config';
 import { FieldsColumnHeader } from './fields-column-header';
 import { FIELD_STATES } from './fields-copy';
@@ -48,7 +49,8 @@ export class FieldsView {
   protected readonly store = inject(FieldsStore);
 
   // ── State ──────────────────────────────────────────────────────────────
-  private readonly types = computed(() => this.store.view()?.resultTypes ?? []);
+  /** Result types as the matrix shows them: the ToC fields in their own section, as in Review. */
+  private readonly types = computed(() => (this.store.view()?.resultTypes ?? []).map(withTocSection));
   /**
    * Result type being configured (or `COMMON_FIELDS`): kept while it exists. Otherwise Common fields when the
    * result types share fields (the baseline, P2-4254), else the first result type.

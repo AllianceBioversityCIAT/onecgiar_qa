@@ -316,6 +316,16 @@ export interface AssessmentField {
 
 /** Key of the Theory of Change section: always sent complete, whatever the field configuration (FR-9). */
 export const TOC_SECTION_KEY = 'theory_of_change';
+export const TOC_SECTION_LABEL = 'Theory of Change';
+
+/**
+ * The fields of the Theory of Change group (OQ-7): every `toc.*` field plus `contributors.science_programs`. Same
+ * rule as the server's `isTocField` (`server/src/assessment/assessment-view.ts`), which builds Review's ToC section;
+ * Fields groups its rows with it so both screens show the same section.
+ */
+export function isTocField(key: string): boolean {
+  return key.startsWith('toc.') || key === 'contributors.science_programs';
+}
 
 export interface AssessmentSection {
   /** `theory_of_change` for the ToC group. */
