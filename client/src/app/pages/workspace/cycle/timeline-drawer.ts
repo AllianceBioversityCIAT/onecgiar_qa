@@ -187,9 +187,14 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
             <span id="cycle-tl-steps" class="text-(length:--fs-14) font-semibold text-(--text)">Steps</span>
             <span class="text-(length:--fs-12) leading-[1.5] font-normal text-pretty text-(--text-muted)">Rome time (CET / CEST), 24-hour clock</span>
           </div>
-          <!-- Wide drawer: table-like grid with a sticky header. Narrow (< 48rem): each step stacks as a card row with inline labels. -->
+          <!--
+            One line per step (table with a sticky header) only from 56rem, where the name column still gets ~240px
+            next to the two 232px date + time columns: below that the longest default name ("QA Platform open for
+            assessors") was cut. 42-56rem (the 880px drawer on a desktop): the name takes its own line, then Opens,
+            Closes and Loads results side by side. Narrow (< 42rem): each step stacks as a card with inline labels.
+          -->
           <div class="rounded-lg border border-(--border)">
-            <div aria-hidden="true" class="sticky top-0 z-10 hidden min-h-9 grid-cols-[24px_minmax(0,1fr)_232px_232px_44px_22px] items-center gap-3 rounded-t-[8px] border-b border-(--surface-4) bg-(--surface-3) px-[14px] text-(length:--fs-12) font-medium text-(--text-muted) @3xl:grid">
+            <div aria-hidden="true" class="sticky top-0 z-10 hidden min-h-9 grid-cols-[24px_minmax(0,1fr)_232px_232px_44px_22px] items-center gap-3 rounded-t-[8px] border-b border-(--surface-4) bg-(--surface-3) px-[14px] text-(length:--fs-12) font-medium text-(--text-muted) @min-[56rem]:grid">
               <span></span><span>Step name</span><span>Opens@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span><span>Closes@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span><span class="text-center">Load</span><span></span>
             </div>
             @for (rf of tlForm.steps; track $index; let i = $index, last = $last) {
@@ -200,72 +205,72 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
               }
               <div [class]="last ? '' : 'border-b border-(--surface-4)'">
                 @if (confirmRow() === i) {
-                  <div class="flex min-h-[52px] flex-wrap items-center gap-2 px-[14px] py-2 @3xl:py-0">
+                  <div class="flex min-h-[52px] flex-wrap items-center gap-2 px-[14px] py-2 @min-[56rem]:py-0">
                     <span class="mr-auto text-(length:--fs-13) text-(--text-2)">Remove step {{ i + 1 }}?</span>
                     <button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="confirmRow.set(null)">Keep it</button>
                     <button hlmBtn qaBtn tone="danger" size="sm" type="button" (click)="removeRow(i)">Remove</button>
                   </div>
                 } @else {
-                  <div class="grid grid-cols-[24px_minmax(0,1fr)_minmax(0,1fr)_40px] items-center gap-x-3 gap-y-2 px-[14px] py-3 @3xl:min-h-[52px] @3xl:grid-cols-[24px_minmax(0,1fr)_232px_232px_44px_22px] @3xl:gap-y-0 @3xl:py-0">
+                  <div data-testid="cycle-step-row" class="grid grid-cols-[24px_minmax(0,1fr)_minmax(0,1fr)_40px] @min-[42rem]:@max-[56rem]:grid-cols-[24px_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-[14px] py-3 @min-[56rem]:min-h-[52px] @min-[56rem]:grid-cols-[24px_minmax(0,1fr)_232px_232px_44px_22px] @min-[56rem]:gap-y-0 @min-[56rem]:py-0">
                     <span class="font-(family-name:--qa-mono) text-(length:--fs-12) font-semibold text-(--text-muted)">{{ i + 1 }}</span>
-                    <span class="col-span-2 min-w-0 @3xl:col-span-1">
-                      <input hlmInput type="text" [formField]="rf.name" [attr.aria-label]="'Step ' + (i + 1) + ' name'" [title]="row.name" placeholder="QA platform open for assessors" [attr.data-error]="tried() && !row.name.trim()" class="h-10 min-w-0 rounded-lg border-(--border) bg-(--field-bg) px-[10px] py-0 text-(length:--fs-13) text-ellipsis text-(--text) shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                    <span class="col-span-2 min-w-0 @min-[56rem]:col-span-1">
+                      <input hlmInput type="text" [formField]="rf.name" [attr.aria-label]="'Step ' + (i + 1) + ' name'" [title]="row.name" placeholder="QA platform open for assessors" [attr.data-error]="tried() && !row.name.trim()" class="h-10 min-w-0 rounded-lg border-(--border) bg-(--field-bg) px-[10px] py-0 text-(length:--fs-13) text-ellipsis text-(--text) shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
                     </span>
-                    <span class="col-span-2 col-start-2 flex min-w-0 flex-col gap-1 @3xl:col-span-1 @3xl:col-start-auto">
-                      <span aria-hidden="true" class="text-(length:--fs-12) font-medium text-(--text-muted) @3xl:hidden">Opens@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span>
+                    <span class="col-span-2 col-start-2 flex min-w-0 flex-col gap-1 @min-[42rem]:@max-[56rem]:col-span-1 @min-[56rem]:col-span-1 @min-[56rem]:col-start-auto">
+                      <span aria-hidden="true" class="text-(length:--fs-12) font-medium text-(--text-muted) @min-[56rem]:hidden">Opens@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span>
                       @if (i < closedCount() || i === activeIndex()) {
                         <!-- A fixed date says why on hover or focus (Juanpa, 2026-11-25). -->
-                        <span class="flex min-h-10 items-center gap-1.5 text-(length:--fs-13) text-(--text-3) tabular-nums @3xl:min-h-8">{{ row.start }}, {{ row.startTime }}
+                        <span class="flex min-h-10 items-center gap-1.5 text-(length:--fs-13) text-(--text-3) tabular-nums @min-[56rem]:min-h-8">{{ row.start }}, {{ row.startTime }}
                           <button type="button" [qaTooltip]="i < closedCount() ? 'This step has closed: its dates stay as the record of the cycle.' : 'This step is open, so its opening date and time cannot change. You can still move its closing date.'" [attr.aria-label]="'Why step ' + (i + 1) + ' opening date is fixed'" class="flex size-4 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-(--text-muted) outline-none hover:text-(--primary) focus-visible:shadow-(--focus-ring)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg></button>
                         </span>
                       } @else {
                       <span class="flex min-w-0 flex-wrap gap-1.5">
                       <span class="relative flex min-w-[min(100%,calc(11ch+48px))] flex-1 font-(family-name:--qa-mono) text-(length:--fs-13)">
-                        <input hlmInput type="text" [formField]="rf.start" [attr.aria-label]="'Step ' + (i + 1) + ' opens'" placeholder="Select date" [attr.data-error]="bad(i, 'start')" [attr.aria-invalid]="bad(i, 'start') || null" [attr.aria-describedby]="bad(i, 'start') ? rowErrorId(i) : null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                        <input hlmInput type="text" [formField]="rf.start" [attr.aria-label]="'Step ' + (i + 1) + ' opens'" placeholder="Select date" [attr.data-error]="bad(i, 'start')" [attr.aria-invalid]="bad(i, 'start') || null" [attr.aria-describedby]="bad(i, 'start') ? rowErrorId(i) : null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
                         <qa-date-picker [value]="rf.start().value()" [openAt]="openingRef(i)" (valueChange)="rf.start().value.set($event)" [label]="'Pick step ' + (i + 1) + ' opening date'" class="absolute top-1/2 right-1 -translate-y-1/2" />
                       </span>
                       <qa-time-picker [value]="rf.startTime().value()" (valueChange)="rf.startTime().value.set($event); tidyTime(i, 'startTime')" [label]="'Step ' + (i + 1) + ' opening time, 24-hour, Rome'">
-                        <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.startTime" [attr.aria-label]="'Step ' + (i + 1) + ' opening time, 24-hour, Rome'" placeholder="00:00" (blur)="tidyTime(i, 'startTime')" [attr.data-error]="bad(i, 'startTime')" [attr.aria-invalid]="bad(i, 'startTime') || null" [attr.aria-describedby]="bad(i, 'startTime') ? rowErrorId(i) : null" class="h-10 w-[calc(5ch+50px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                        <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.startTime" [attr.aria-label]="'Step ' + (i + 1) + ' opening time, 24-hour, Rome'" placeholder="00:00" (blur)="tidyTime(i, 'startTime')" [attr.data-error]="bad(i, 'startTime')" [attr.aria-invalid]="bad(i, 'startTime') || null" [attr.aria-describedby]="bad(i, 'startTime') ? rowErrorId(i) : null" class="h-10 w-[calc(5ch+50px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
                       </qa-time-picker>
                       </span>
                       }
                     </span>
-                    <span class="col-span-2 col-start-2 flex min-w-0 flex-col gap-1 @3xl:col-span-1 @3xl:col-start-auto">
-                      <span aria-hidden="true" class="text-(length:--fs-12) font-medium text-(--text-muted) @3xl:hidden">Closes@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span>
+                    <span class="col-span-2 col-start-2 flex min-w-0 flex-col gap-1 @min-[42rem]:@max-[56rem]:col-span-1 @min-[42rem]:@max-[56rem]:col-start-3 @min-[56rem]:col-span-1 @min-[56rem]:col-start-auto">
+                      <span aria-hidden="true" class="text-(length:--fs-12) font-medium text-(--text-muted) @min-[56rem]:hidden">Closes@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span>
                       @if (i < closedCount()) {
-                        <span class="flex min-h-10 items-center gap-1.5 text-(length:--fs-13) text-(--text-3) tabular-nums @3xl:min-h-8">{{ row.end ? row.end + ', ' + row.endTime : '—' }}
+                        <span class="flex min-h-10 items-center gap-1.5 text-(length:--fs-13) text-(--text-3) tabular-nums @min-[56rem]:min-h-8">{{ row.end ? row.end + ', ' + row.endTime : '—' }}
                           <button type="button" [qaTooltip]="'This step has closed: its dates stay as the record of the cycle.'" [attr.aria-label]="'Why step ' + (i + 1) + ' closing date is fixed'" class="flex size-4 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-(--text-muted) outline-none hover:text-(--primary) focus-visible:shadow-(--focus-ring)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg></button>
                         </span>
                       } @else {
                       <span class="flex min-w-0 flex-wrap gap-1.5">
                       <span class="relative flex min-w-[min(100%,calc(11ch+48px))] flex-1 font-(family-name:--qa-mono) text-(length:--fs-13)">
-                        <input hlmInput type="text" [formField]="rf.end" [attr.aria-label]="'Step ' + (i + 1) + ' closes'" (blur)="fillNextOpening(i)" [placeholder]="last && !live() ? 'Optional' : 'Select date'" [attr.data-error]="bad(i, 'end')" [attr.aria-invalid]="bad(i, 'end') || null" [attr.aria-describedby]="bad(i, 'end') ? rowErrorId(i) : null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                        <input hlmInput type="text" [formField]="rf.end" [attr.aria-label]="'Step ' + (i + 1) + ' closes'" (blur)="fillNextOpening(i)" [placeholder]="last && !live() ? 'Optional' : 'Select date'" [attr.data-error]="bad(i, 'end')" [attr.aria-invalid]="bad(i, 'end') || null" [attr.aria-describedby]="bad(i, 'end') ? rowErrorId(i) : null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
                         <qa-date-picker [value]="rf.end().value()" [openAt]="row.start" (valueChange)="rf.end().value.set($event); fillNextOpening(i)" [label]="'Pick step ' + (i + 1) + ' closing date'" class="absolute top-1/2 right-1 -translate-y-1/2" />
                       </span>
                       <qa-time-picker [value]="rf.endTime().value()" (valueChange)="rf.endTime().value.set($event); tidyTime(i, 'endTime')" [label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'">
-                        <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.endTime" [attr.aria-label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'" placeholder="23:59" (blur)="tidyTime(i, 'endTime')" [attr.data-error]="bad(i, 'endTime')" [attr.aria-invalid]="bad(i, 'endTime') || null" [attr.aria-describedby]="bad(i, 'endTime') ? rowErrorId(i) : null" class="h-10 w-[calc(5ch+50px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @3xl:h-8 dark:bg-(--field-bg)" />
+                        <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.endTime" [attr.aria-label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'" placeholder="23:59" (blur)="tidyTime(i, 'endTime')" [attr.data-error]="bad(i, 'endTime')" [attr.aria-invalid]="bad(i, 'endTime') || null" [attr.aria-describedby]="bad(i, 'endTime') ? rowErrorId(i) : null" class="h-10 w-[calc(5ch+50px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
                       </qa-time-picker>
                       </span>
                       }
                     </span>
-                    <span class="col-span-3 col-start-2 flex min-h-10 items-center justify-between gap-3 @3xl:col-span-1 @3xl:col-start-auto @3xl:min-h-0 @3xl:justify-center">
-                      <span aria-hidden="true" class="text-(length:--fs-13) font-medium text-(--text-2) @3xl:hidden">Loads results</span>
+                    <span class="col-span-3 col-start-2 flex min-h-10 items-center justify-between gap-3 @min-[42rem]:@max-[56rem]:col-span-1 @min-[42rem]:@max-[56rem]:col-start-4 @min-[42rem]:@max-[56rem]:min-h-0 @min-[42rem]:@max-[56rem]:flex-col @min-[42rem]:@max-[56rem]:items-start @min-[42rem]:@max-[56rem]:justify-start @min-[42rem]:@max-[56rem]:gap-1 @min-[56rem]:col-span-1 @min-[56rem]:col-start-auto @min-[56rem]:min-h-0 @min-[56rem]:justify-center">
+                      <span aria-hidden="true" class="text-(length:--fs-13) font-medium text-(--text-2) @min-[42rem]:@max-[56rem]:text-(length:--fs-12) @min-[42rem]:@max-[56rem]:text-(--text-muted) @min-[56rem]:hidden">Loads results</span>
                       @if (i === 0 || i < closedCount() || fixedSteps()) {
                         <span class="text-(length:--fs-13) text-(--text-3)">{{ i === 0 || row.batch ? 'Yes' : 'No' }}</span>
                       } @else {
                         <qa-switch [checked]="row.batch" (checkedChange)="patchRow(i, { batch: $event })" [aria-label]="'Step ' + (i + 1) + ' loads results'" />
                       }
                     </span>
-                    <span class="col-start-4 row-start-1 flex justify-end @3xl:col-start-auto @3xl:row-start-auto @3xl:block">
+                    <span class="col-start-4 row-start-1 flex justify-end @min-[56rem]:col-start-auto @min-[56rem]:row-start-auto @min-[56rem]:block">
                       @if (i >= closedCount() && !fixedSteps()) {
-                      <button type="button" (click)="confirmRow.set(i)" [attr.aria-label]="'Remove step ' + (i + 1)" class="flex size-10 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-(--text-3) outline-none hover:text-(--danger) focus-visible:shadow-(--focus-ring) @3xl:size-[22px]"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg></button>
+                      <button type="button" (click)="confirmRow.set(i)" [attr.aria-label]="'Remove step ' + (i + 1)" class="flex size-10 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-(--text-3) outline-none hover:text-(--danger) focus-visible:shadow-(--focus-ring) @min-[56rem]:size-[22px]"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg></button>
                       }
                     </span>
                   </div>
                   @if (rowErrors(i); as errors) {
                     @if (errors.length) {
                       <!-- One notice per row, under the step name (Yeck with the QA Lead, 01-dec): the cause and what to do. -->
-                      <div class="pr-[14px] pb-3 pl-[50px] @3xl:pt-1">
+                      <div class="pr-[14px] pb-3 pl-[50px] @min-[56rem]:pt-1">
                         <div role="alert" [id]="rowErrorId(i)" data-testid="cycle-step-row-error" class="flex items-start gap-2 rounded-lg border border-(--danger)/30 bg-(--danger-bg) px-3 py-2 text-(length:--fs-13) leading-[1.5] font-medium text-pretty text-(--danger-strong)">
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
                           @if (errors.length === 1) {
@@ -286,7 +291,7 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
             } @empty {
               <p class="m-0 px-[14px] py-4 text-(length:--fs-13) text-pretty text-(--text-3)">No steps yet. Add the first step, or start from the main batch.</p>
             }
-            <div class="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-t border-(--surface-4) px-[6px] py-1 @3xl:py-0">
+            <div class="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-t border-(--surface-4) px-[6px] py-1 @min-[56rem]:py-0">
               @if (!fixedSteps() && d.steps.length < maxSteps()) {
                 <button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="addRow()">Add step</button>
               } @else if (fixedSteps()) {
