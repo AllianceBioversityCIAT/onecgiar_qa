@@ -50,3 +50,37 @@ spawns: implementer not reported by host (56 tool calls, 129170 tokens), ended c
 
 Decisions: none beyond the spec. Execute-time spec edits: none.
 Running totals vs budget (3 tasks · ~110 LOC · 3 rounds): 1 task · ~91 LOC · 1 review round — within budget.
+
+### T-2: Client — contract and header view model — PASS
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-02 |
+| Final status | PASS (attempt 1 of 3) |
+| Requirements | NFR-1; FR-1 (data for configured / not configured) |
+| Skills / effort | `angular-developer` (as listed) · Implementer `low` (deviation from the `medium` default: mechanical, one field + one mapping line), Reviewer `high` |
+| Review | `checklist` (task field); predicate not met (`Consumers` is not `none`) → conformance Reviewer ran |
+
+**Attempt 1**
+
+- Files changed: `client/src/app/core/api/assessment.models.ts`, `client/src/app/pages/workspace/review/review-model.ts`, `client/src/app/pages/workspace/review/review.mapper.ts`, `client/src/app/pages/workspace/review/review.mapper.spec.ts` (+29).
+- Environment: `client/node_modules` was missing; `npm ci` (locked deps, no `package.json` change).
+- Red run: with the mapper line removed, a TS2741 compile error (VM field required); for an assertion red, `reportingUrl: undefined as unknown as null` → 3 failed (`expected undefined to be 'https://reporting.example/result/9890'`, `expected undefined to be null`).
+- Falsifier 1 (`reportingUrl: null` always): 1 failed — `expected null to be 'https://reporting.example/result/9890'`. Reverted.
+- Falsifier 2 (no `?? null`, cast so it compiles): 1 failed — absent case `expected undefined to be null`. Without the cast strict TS refuses it at compile time. Reverted.
+- Disqualifier: the absent case asserts `'reportingUrl' in view.header` is false on the plain `viewFixture()`.
+- Verification (Implementer): `npx ng build` green · `npx ng test --watch=false` 102 files, 1286 passed, 1 skipped.
+- Evidence re-run (Leader-inline, non-author): **VERIFIED** — build OK; `Tests 1286 passed | 1 skipped (1287)`, `Test Files 102 passed (102)`.
+- Reviewer: **PASS** — matches design § 9 (client field optional, VM field required, `toHeaderVm` sole producer) and NFR-1; falsifiers traced through the fixture.
+- runtime events: none.
+
+spawns: implementer not reported by host (10 tool calls, 78578 tokens), ended complete; reviewer not reported by host, ended complete.
+
+Not Done / Assumptions: none.
+
+**ADVISORY (4R, Reviewer — recorded, not work):**
+- READABILITY: `review.mapper.spec.ts:6` adds a second import from `./review.mapper`; fold `toHeaderVm` into the existing import (line 7).
+- READABILITY: `withHeader(extra: object)` is loosely typed; `Partial<AssessmentView['header']>` would catch a misspelled key.
+
+Decisions: Implementer effort `low` (see table). Execute-time spec edits: none.
+Running totals vs budget (3 tasks · ~110 LOC · 3 rounds): 2 tasks · ~120 LOC · 2 review rounds — LOC already ~9 % over the ~110 estimate with one task left (see T-3 entry for the tripwire check).

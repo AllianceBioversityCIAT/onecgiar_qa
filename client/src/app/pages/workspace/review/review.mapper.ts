@@ -822,6 +822,7 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
           : READ_ONLY_INSTRUCTIONS,
     // Comments become visible to the program only when the assessment ends (FR-14, FR-15).
     locked: canAct && !ended && !isJudge(mode),
+    reportingUrl: h.reportingUrl ?? null,
     details: [
       { label: 'Science program', value: programName },
       { label: 'Timeline', value: h.timeline.name },

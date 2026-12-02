@@ -59,7 +59,7 @@ T-1 → T-2 → T-3
 
 ## T-2: Client — contract and header view model
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1
 - **Requirements:** NFR-1; FR-1 (data for "configured" / "not configured")
