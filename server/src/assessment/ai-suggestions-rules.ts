@@ -2,6 +2,7 @@
 import type { AiSuggestionItem } from '../ai-suggestions/ai-suggestion.store.js';
 import {
   AI_LEVEL_FIELDS,
+  aiRunIdOf,
   productionFieldOf,
 } from '../ai-suggestions/ai-config.js';
 import type { AiValueKind } from '../ai-suggestions/production-contract.js';
@@ -219,7 +220,9 @@ const isUsable = (item: AiSuggestionItem): boolean => {
  * becomes `available` (its nullable quote, source and model mapped to the
  * schema's types), a stored `unavailable` item keeps its reason (an unknown one
  * reads `failed`), and an eligible field with nothing stored is `pending`.
- * Stored items of a field that is not eligible are not shown. `marks` is
+ * Stored items of a field that is not eligible are not shown; with `missing`
+ * `failed` (F-027, `missingFieldStatus`) a field with nothing stored reads
+ * `unavailable` / `failed` instead of `pending`. `marks` is
  * given for the TPB only (FR-9); `defects` collects the suggestion ids whose
  * stored shape had to be repaired, for a log line of ids only (NFR-2).
  */
@@ -228,11 +231,16 @@ export function toSuggestionViews(
   items: readonly AiSuggestionItem[],
   marks?: ReadonlyMap<string, AiUsageMark>,
   defects: string[] = [],
+  missing: MissingFieldStatus = 'pending',
 ): AiSuggestionView[] {
   const byField = new Map(items.map((item) => [item.fieldKey, item]));
   return fields.map((fieldKey): AiSuggestionView => {
     const item = byField.get(fieldKey);
-    if (item === undefined) return { status: 'pending', fieldKey };
+    if (item === undefined) {
+      return missing === 'pending'
+        ? { status: 'pending', fieldKey }
+        : { status: 'unavailable', fieldKey, unavailableReason: 'failed' };
+    }
     if (item.status === 'available') {
       if (!isUsable(item)) {
         defects.push(item.suggestionId);
@@ -329,4 +337,57 @@ export function checkAboveAi(
     return 'reason_not_one_line';
   }
   return null;
+}
+
+/**
+ * F-027: how long the jobs of a load may run before a field the worker never
+ * stored stops reading `pending`. 585 jobs (65 results x 9 fields) take far
+ * less; a run past this is stuck (worker down, AI service auth, DLQ).
+ */
+export const AI_PENDING_MAX_MS = 2 * 60 * 60 * 1000;
+
+export type MissingFieldStatus = 'pending' | 'failed';
+
+/** The run counters of the snapshot's load (`AIRUN#load-<id>`), as `AiRunStore.get` reads them. */
+export interface AiRunFacts {
+  expected: number;
+  produced: number;
+  unavailable: number;
+  failed: number;
+  createdAt?: string | null;
+}
+
+/**
+ * F-027: what an eligible field with no stored item reads. `pending` only while
+ * a job can still answer: the run of the load exists with jobs expected, the
+ * worker has not answered all of them, and it started less than
+ * `AI_PENDING_MAX_MS` ago. Otherwise `failed` ("can be requested again", the
+ * admin re-enqueue of FR-3): no job was ever queued (queue off, send failed),
+ * the run finished without this field, or it is stuck.
+ */
+export function missingFieldStatus(
+  run: AiRunFacts | null,
+  now: Date,
+): MissingFieldStatus {
+  if (run === null || !(run.expected > 0)) return 'failed';
+  if (run.produced + run.unavailable + run.failed >= run.expected) {
+    return 'failed';
+  }
+  const started =
+    typeof run.createdAt === 'string' ? Date.parse(run.createdAt) : Number.NaN;
+  if (!Number.isFinite(started)) return 'failed';
+  return now.getTime() - started > AI_PENDING_MAX_MS ? 'failed' : 'pending';
+}
+
+/**
+ * The run id of a snapshot key (`<phaseYear>#<cycle>#<timeline>#<load>`,
+ * `snapshotSortSuffix`): one run per load (DD-1). `null` when the key does not
+ * end in a load id.
+ */
+export function aiRunIdOfSnapKey(snapKey: string): string | null {
+  const parts = snapKey.split('#');
+  const last = parts.length === 4 ? parts[3] : '';
+  if (!/^\d+$/.test(last)) return null;
+  const loadId = Number(last);
+  return loadId > 0 ? aiRunIdOf(loadId) : null;
 }
