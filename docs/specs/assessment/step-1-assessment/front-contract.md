@@ -339,8 +339,10 @@ Quick comments are open to any live grant of `ASSESSOR`, `LEAD_ASSESSOR`, `TPB` 
 
 | Route | Request | Response |
 |---|---|---|
-| `GET /quick-comments?role=` | `role`: one of the four roles. Anything else is a 400 | 200, `data: [{ id, body, createdAt }]`, newest first, the same list for everyone with a live grant of the role |
-| `POST /quick-comments` | `{ role, body }`; `body` trimmed, 1 to 2,000 characters | **201** with the new entry, or **200** with the existing entry when the same text (case-sensitive) is already saved for the role. Only the first writes an audit row |
+| `GET /quick-comments?role=` | `role`: one of the four roles. Anything else is a 400 | 200, `data: [{ id, body, createdAt }]`: the saved texts newest first, then the role's fixed texts of the old platform (F-006), the same list for everyone with a live grant of the role |
+| `POST /quick-comments` | `{ role, body }`; `body` trimmed, 1 to 2,000 characters | **201** with the new entry, or **200** with the existing entry when the same text (case-sensitive) is already saved for the role or is one of its fixed texts. Only the first writes an audit row |
+
+**Fixed texts (F-006).** The old QA platform's quick comments are served in every list, from code (`server/src/assessment/quick-comments.fixed.ts`), not from the database: `ASSESSOR` and `LEAD_ASSESSOR` get the 14 assessor texts, `TPB` its 2 texts, `PPU` none (the old platform had none). Their `id` is negative and stable, and `createdAt` is `2021-10-27T00:00:00.000Z`. They cannot be edited or removed yet (admin editing is a later story).
 
 Errors: 400 `VALIDATION_FAILED` (and `MALFORMED_JSON` on the POST), 401, 403 `AUTH_PERMISSION_DENIED`, 413 `PAYLOAD_TOO_LARGE` (POST), 503.
 
