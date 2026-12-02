@@ -32,6 +32,8 @@ export interface ReviewError {
   readonly code: string;
   /** Catalog text, safe to show as is. */
   readonly message: string;
+  /** False when reading again cannot help (the result does not exist or is out of scope): the page offers no retry. */
+  readonly retryable?: boolean;
 }
 
 /**
@@ -61,6 +63,7 @@ export interface DecidingState {
 const NOT_FOUND: ReviewError = {
   code: ASSESSMENT_ERROR.NOT_FOUND,
   message: 'This result does not exist or is not in your scope.',
+  retryable: false,
 };
 const NO_TIMELINE: ReviewError = {
   code: ASSESSMENT_ERROR.TIMELINES_NOT_FOUND,
@@ -320,6 +323,8 @@ export class ReviewStore implements OnDestroy {
       void this.loadThreads({ timelineId, resultCode }, view);
     } catch (error) {
       const e = toApiError(error);
+      // 404 / 403: the result does not exist or is not in the caller's scope; reading it again gives the same answer.
+      if (e.status === 404 || e.status === 403) return this.fail(seq, { code: e.code, message: NOT_FOUND.message, retryable: false });
       this.fail(seq, { code: e.code, message: e.message });
     }
   }

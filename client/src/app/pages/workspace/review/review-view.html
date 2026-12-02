@@ -8,7 +8,9 @@
   @case ('error') {
     <div class="flex min-h-[50dvh] items-center px-6 py-10 sm:px-10">
       <qa-state-card alert class="w-full max-w-[520px]" heading="We could not open this result" [message]="store.error()?.message ?? null">
-        <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="retry()">Try again</button>
+        @if (store.error()?.retryable !== false) {
+          <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="retry()">Try again</button>
+        }
         <a hlmBtn qaBtn tone="link" size="sm" routerLink="/results">Back to results</a>
       </qa-state-card>
     </div>

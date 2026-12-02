@@ -170,6 +170,15 @@ describe('ReviewView on the assessment API', () => {
       expect(el.querySelector('h1')?.textContent).toContain('Seed systems for maize');
     });
 
+    it('a result that does not exist or is out of scope (404): a plain message and no "Try again" (night 2-dic)', async () => {
+      api.view.mockReturnValueOnce(throwError(() => new ApiError({ status: 404, code: 'ASSESSMENT_NOT_FOUND', message: 'Not found.' })));
+      const el = await open();
+      const alert = el.querySelector('[role="alert"]')!;
+      expect(text(alert)).toContain('This result does not exist or is not in your scope.');
+      expect(byName(el, 'Try again')).toBeFalsy();
+      expect(el.querySelector('a[href="/results"]')?.textContent).toContain('Back to results');
+    });
+
     it('P2-4136 AC3: the header shows the Science Program, the timeline and the step, not only inside the ⓘ', async () => {
       const el = await open();
       const meta = el.querySelector('[data-testid="review-header-meta"]')!;
