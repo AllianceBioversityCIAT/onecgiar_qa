@@ -126,3 +126,9 @@ spawns: implementer not reported by host (24 tool calls, 107412 tokens), ended c
 
 Decisions: skill deviation above. Execute-time spec edits: none.
 Running totals vs budget: 3 tasks · **192 added / 8 removed LOC** (T-1 ≈ 87, T-2 ≈ 29, T-3 ≈ 73 + 3 header lines) · 3 review rounds. **Over the raised ~170 LOC budget → tripwire stop, escalated to Santi.**
+
+### Budget tripwire — after T-3
+
+- Delta: 192 added / 8 removed LOC against the ~170 raised after T-2 (original ~110). Tasks 3/3, review rounds 3/3 (within budget).
+- Cause: test code (T-3 alone +61 spec lines for six role/state cases); no scope beyond the approved tasks.
+- Escalated to Santi (2026-12-02). **Decision (Santi): accepted ~192 LOC; continue.** Not auto-approved.
