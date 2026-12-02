@@ -49,7 +49,7 @@
 | Target | `client/CLAUDE.md` — "Angular Best Practices", after "Implement lazy loading for feature routes" |
 | Edit | `- A lazy page whose code cannot load (an old tab after a deploy) is reloaded once by \`core/navigation/page-load-recovery.ts\` (router \`withNavigationErrorHandler\`, loop guard \`qa.pageLoadRetry\`); leaving for \`/login\` goes through \`AuthSession\`'s private \`goToLogin()\`. Do not add a second navigation error handler.` |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-02) |
 
 ### P2
 
@@ -59,7 +59,7 @@
 | Target | `client/CLAUDE.md` — new line at the end of "Angular Best Practices" |
 | Edit | `- To check deploy-dependent behavior (missing lazy chunk, old tab) on TEST, block the page's \`chunk-*.js\` in Chrome DevTools (Network → Block request URL) instead of waiting for another deploy.` |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-02) |
 
 ### P3
 
@@ -69,7 +69,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source spec `bugfix/sign-out-stuck-shell` (≈ 506 LOC vs ≈ 215; tests ≈ 2.5× their estimate, driven by the disqualifier that required router tests through the real `appConfig`). Recurrence 3: raise the priority of the pending budget-template item (auth entry P2). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-02) |
 
 ### Archive Step 3 (constitution sync)
 

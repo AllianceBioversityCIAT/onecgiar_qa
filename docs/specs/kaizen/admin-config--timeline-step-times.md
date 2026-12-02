@@ -111,7 +111,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Recurrence: `admin-config/timeline-step-times` — test LOC ≈ 2,370 vs ≈ 900 planned (×2.6), driven by the two-zone and per-clause gates. Add this spec as a source. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-02) |
 
 ### P7
 
