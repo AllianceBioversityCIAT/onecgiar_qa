@@ -261,6 +261,11 @@ export class ReviewStore implements OnDestroy {
 
   /** Only the newest load writes its answer (a quick switch of result never shows an older one). */
   private seq = 0;
+  /**
+   * F-036: the round the URL asked for (`?round=1|2`, each worklist row passes its own), null = the latest. Every read
+   * of this result asks it again, so a write's re-read never jumps a Lead's round-1 page to round 2.
+   */
+  private askedRound: 1 | 2 | null = null;
   /** Two green/grey writes were on their way at once: their answers may land out of order. */
   private overlapped = false;
   /** Only the newest read of the program's responses is painted (two re-reads may be on their way at once). */
@@ -279,9 +284,10 @@ export class ReviewStore implements OnDestroy {
     );
   }
 
-  /** `code` and `timeline` as the URL carries them. */
-  async load(code: string | null, timeline: string | null): Promise<void> {
+  /** `code`, `timeline` and `round` as the URL carries them (`round` other than 1 or 2 = none: the latest round). */
+  async load(code: string | null, timeline: string | null, round: string | null = null): Promise<void> {
     const seq = ++this.seq;
+    this.askedRound = round === '1' ? 1 : round === '2' ? 2 : null;
     // The busy marks belong to the result left behind (its answers are dropped by `still`).
     this.validating.set(new Set());
     this.deciding.set(null);
@@ -312,7 +318,8 @@ export class ReviewStore implements OnDestroy {
       }
       // A role picked on another result never travels to this one.
       this.acting.keepOnly(timelineId, resultCode);
-      const view = await firstValueFrom(this.api.view(timelineId, resultCode));
+      const asked = this.askedRound;
+      const view = await firstValueFrom(asked === null ? this.api.view(timelineId, resultCode) : this.api.view(timelineId, resultCode, asked));
       if (seq !== this.seq) return;
       this.timelineId.set(timelineId);
       this.resultCode.set(resultCode);
@@ -327,8 +334,8 @@ export class ReviewStore implements OnDestroy {
   }
 
   /** Retry after an error, with the same URL values. */
-  retry(code: string | null, timeline: string | null): Promise<void> {
-    return this.load(code, timeline);
+  retry(code: string | null, timeline: string | null, round: string | null = null): Promise<void> {
+    return this.load(code, timeline, round);
   }
 
   // ---------- Green / grey (FR-10) ----------
@@ -939,7 +946,7 @@ export class ReviewStore implements OnDestroy {
     if (!at) return true;
     try {
       const earlier = this.viewingEarlier();
-      const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode, earlier ? 1 : undefined));
+      const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode, earlier ? 1 : (this.askedRound ?? undefined)));
       // The Admin switched round while this read was on its way: its answer belongs to the other round.
       if (!this.still(at) || earlier !== this.viewingEarlier()) return true;
       if (!fresh()) return false;

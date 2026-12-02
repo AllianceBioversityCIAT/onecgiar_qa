@@ -637,7 +637,7 @@ export class OverviewView {
       // The row counts every status it names, so its link filters by all of them (?status=a,b; UX-28).
       rows: copy.rows.map((r) => ({ label: r.label, count: fmt(count(r.statuses)), link: results(r.statuses.join(',')) })),
       action: next
-        ? { label: copy.action, link: { path: ['/results', String(next.code)], query: { timeline: String(next.timelineId) } } }
+        ? { label: copy.action, link: { path: ['/results', String(next.code)], query: { timeline: String(next.timelineId), round: next.round ? String(next.round) : null } } }
         : { label: 'Open your results', link: results(null) },
     };
   });

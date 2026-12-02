@@ -91,6 +91,9 @@ describe('OverviewView (real data + Sample blocks)', () => {
   let fixture: ComponentFixture<OverviewView>;
   /** Query params the page opens with, besides `as`. */
   let url: Params = {};
+  /** The worklist rows the page reads (ROWS unless a test says otherwise). */
+  let rows: readonly WorklistRow[] = ROWS;
+  beforeEach(() => (rows = ROWS));
   const render = async (as?: string, assignments: readonly object[] = ADMIN_AND_ASSESSOR, failing = false, samples = false): Promise<HTMLElement> => {
     TestBed.configureTestingModule({
       providers: [
@@ -100,7 +103,7 @@ describe('OverviewView (real data + Sample blocks)', () => {
           provide: CyclesApi,
           useValue: { list: () => (failing ? throwError(() => new Error('Network down')) : of([{ id: 7, status: 'active' }])), timelines: () => of([TIMELINE]) },
         },
-        { provide: AssessmentApi, useValue: { worklist: () => of(page(ROWS)), timelines: () => of(WORKLIST_TIMELINES) } },
+        { provide: AssessmentApi, useValue: { worklist: () => of(page([...rows])), timelines: () => of(WORKLIST_TIMELINES) } },
         ...(samples ? [{ provide: OVERVIEW_SAMPLE_BLOCKS, useValue: true }] : []),
       ],
     });
@@ -153,6 +156,13 @@ describe('OverviewView (real data + Sample blocks)', () => {
     const action = [...el.querySelectorAll('qa-ov-your-work a')].find((a) => a.textContent?.includes('Continue reviewing'));
     expect(action?.getAttribute('href')).toBe('/results/10160?timeline=43');
     expect(el.querySelector('qa-ov-your-work')?.textContent).toMatch(/2\s*results to assess/);
+  });
+
+  it('F-036: "Continue reviewing" opens the round of its row when the server names it', async () => {
+    rows = ROWS.map((r) => (r.resultCode === 10160 ? { ...r, round: 1 as const } : r));
+    const el = await render('assessor');
+    const action = [...el.querySelectorAll('qa-ov-your-work a')].find((a) => a.textContent?.includes('Continue reviewing'));
+    expect(action?.getAttribute('href')).toBe('/results/10160?timeline=43&round=1');
   });
 
   it('says the data could not load and shows no zeros as if they were real', async () => {
