@@ -1,5 +1,7 @@
 # Validation Report — Reporting phase per cycle
 
+> **Update 2026-12-02: R-1 closed** — manual check done on qatest (desktop by the Leader via Claude in Chrome, phone by Santi; `execution.md` T-4, `evidence/`); T-4 `[x]`. **Archive-ready.** Original verdict below.
+>
 > **Verdict: WARN — not archive-ready yet.** The code meets FR-1, FR-3 (as amended) and FR-4, plus every FR-2 clause jsdom can test. The build, lint and all suites are green at `710ca1b`; the only failures are the 6 known Windows-only unit tests. **One thing blocks archive:** the manual browser check of the Cycle screen (desktop and 375 px), which is a T-4 done criterion. It is owned by Santi and needs migration `0017` applied to `qadb` first. Until then T-4 stays `[~]` and the design gate reads `WARN (unverified)`.
 
 ## 1. Document Control
