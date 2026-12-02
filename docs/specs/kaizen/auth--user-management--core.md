@@ -73,7 +73,7 @@
 | Target | `docs/specs/general-setup/design.md` — budget line guidance |
 | Edit | "Derive the test-LOC estimate from the requirements' defect-class gates (one suite per gate: role × route matrices, concurrency fakes, log spies, contract fixtures), not from a production-to-test ratio." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-02) — placed as a `Budget` row in the template's Conventions table (the template had no budget line) |
 
 ### P3
 
