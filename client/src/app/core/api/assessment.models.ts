@@ -122,7 +122,10 @@ export interface WorklistRow {
   readonly resultType: KeyLabel;
   /** Open comments. */
   readonly comments: number;
-  /** Always 0 for now. */
+  /**
+   * Comments the Science Program answered (accepted, accepted with a comment, disagreed; deleted ones left out),
+   * over the row's whole chain like `comments`. Sorted with `sort=answered`.
+   */
   readonly answeredBySp: number;
   readonly assessedBy: Person | null;
   readonly status: QaStatus;
