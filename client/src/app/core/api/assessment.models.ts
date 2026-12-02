@@ -299,6 +299,11 @@ export interface AssessmentField {
   readonly notApplicable: boolean;
   /** Reporting's help text for the field tooltip. Absent when the catalog has none, and always under `other`. */
   readonly description?: string;
+  /**
+   * F-033: Reporting requires the field for this result (`required`, or a `required_when` that holds). Absent under
+   * `other` and on an older server: then the field is always shown.
+   */
+  readonly required?: boolean;
   // Round 2 (absent on a step-1 server; read absent as the round-1 value noted on each).
   /** The key changed since round 1. Round 1: `false`. */
   readonly updated?: boolean;
