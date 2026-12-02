@@ -364,6 +364,12 @@ export interface AssessmentView {
      * Act as, or an acting role outside the round): read only. Absent on an older server.
      */
     readonly reviewerRole?: ActingRole | null;
+    /**
+     * F-036 (step-1 front contract 6.3b): the caller may delete another reviewer's comment on this view (the Lead of the
+     * result type in round 1, or an Admin acting as `ASSESSOR`; the Lead in round 2). It never looks at a comment: the
+     * route still refuses one's own, a withdrawn or an answered one (409). Absent on an older server = `false`.
+     */
+    readonly canDeleteComments?: boolean;
   };
   readonly sections: readonly AssessmentSection[];
   /** Snapshot keys missing from the catalog, read only. */

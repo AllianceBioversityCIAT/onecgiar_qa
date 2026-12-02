@@ -98,7 +98,7 @@ export interface ThreadReader {
   readonly canWithdraw: boolean;
   /** False once the server said the programs step is closed: the clarification form is not offered (P2-3911). */
   readonly canClarify?: boolean;
-  /** Round 2 (Lead): another reviewer's open comment may be deleted (`deleteOpen`). */
+  /** Another reviewer's open comment may be deleted (`deleteOpen`): the Lead in round 2, the Lead of the type in round 1. */
   readonly canDelete?: boolean;
 }
 
@@ -117,9 +117,17 @@ export function withdrawOpen(view: Pick<AssessmentView, 'writable' | 'readOnlyRe
  * Round 2 (Lead): another reviewer's comment can be deleted while the Lead writes on the review (contract § 4.4).
  * `lead`: the caller reads as the Lead (a TPB also writes on a round-2 view, and the server refuses its delete). The
  * server also refuses the Lead's own comment and one the program answered; the comment-level rule is the mapper's.
+ *
+ * Round 1 (F-036, step-1 contract 6.3b): the Lead works step 1 as an Assessor (`reviewerRole` ASSESSOR), so `lead` is
+ * false there; only the server knows whether the caller leads the result type, and says it in
+ * `header.canDeleteComments`. Absent (an older server) = no delete. Round 2 keeps its own rule.
  */
-export function deleteOpen(view: Pick<AssessmentView, 'writable'> & Pick<Partial<AssessmentView>, 'round'>, lead: boolean): boolean {
-  return lead && view.round === 2 && view.writable;
+export function deleteOpen(
+  view: Pick<AssessmentView, 'writable'> & Pick<Partial<AssessmentView>, 'round'> & { readonly header?: Pick<AssessmentView['header'], 'canDeleteComments'> },
+  lead: boolean,
+): boolean {
+  if (!view.writable) return false;
+  return view.round === 2 ? lead : view.header?.canDeleteComments === true;
 }
 
 export interface TocVm {
@@ -994,7 +1002,7 @@ export function toCommentVm(
     authorId: c.author.id,
     open: c.state === 'open',
     canWithdraw: reader.canWithdraw && c.state === 'open' && reader.me !== null && c.author.id === reader.me,
-    // Round 2 (Lead): another reviewer's open comment (contract § 4.4); the program never sees round-2 comments.
+    // Another reviewer's open comment: the Lead in round 2 (contract § 4.4), the Lead of the type in round 1 (F-036).
     canDelete: reader.canDelete === true && c.state === 'open' && reader.me !== null && c.author.id !== reader.me,
     who: reviewerLabel(c.author),
     role: 'Assessor',

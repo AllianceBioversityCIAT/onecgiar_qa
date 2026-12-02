@@ -1181,3 +1181,51 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     expect(toCommentVm(comment({ author: { id: 9, nickname: null } })).who).toBe('—');
   });
 });
+
+describe('F-036: the Lead deletes another assessor\'s comment in round 1 (header.canDeleteComments)', () => {
+  const LEAD = 77;
+  const withFlag = (flag: boolean | undefined, over: Partial<AssessmentView> = {}): AssessmentView => {
+    const view = viewFixture(over);
+    const header = flag === undefined ? view.header : { ...view.header, canDeleteComments: flag };
+    // Another assessor's open comment (mchen, 1053) and the Lead's own (77).
+    const sections = view.sections.map((s) => ({
+      ...s,
+      fields: s.fields.map((f) =>
+        f.key === 'general.description' ? { ...f, comments: [comment(), comment({ id: 4, author: { id: LEAD, nickname: 'lea' }, body: 'Mine.' })] } : f,
+      ),
+    }));
+    return { ...view, header, sections };
+  };
+  const drawerOf = (view: AssessmentView) => {
+    const reader = { me: LEAD, canWithdraw: withdrawOpen(view), canDelete: deleteOpen(view, false) };
+    const drawer = toDrawerVm(findField(view, 'general.description')!, 'comment', reader);
+    return (id: number) => drawer.comments.find((c) => (c as { id?: number }).id === id) as { canDelete?: boolean; canWithdraw?: boolean };
+  };
+
+  it('true: the round-1 drawer offers Delete on another assessor\'s open comment; the own one keeps Withdraw, never Delete', () => {
+    const byId = drawerOf(withFlag(true));
+    expect(byId(1).canDelete).toBe(true);
+    expect(byId(1).canWithdraw).toBe(false);
+    expect(byId(4).canDelete).toBe(false);
+    expect(byId(4).canWithdraw).toBe(true);
+  });
+
+  it('false, or absent (an older server), offers no Delete in round 1', () => {
+    expect(drawerOf(withFlag(false))(1).canDelete).toBe(false);
+    expect(drawerOf(withFlag(undefined))(1).canDelete).toBe(false);
+    expect(deleteOpen(withFlag(undefined), true)).toBe(false);
+  });
+
+  it('true on a view the caller cannot write (finished, step closed) still offers nothing', () => {
+    expect(deleteOpen(withFlag(true, { writable: false, readOnlyReason: 'finished' }), false)).toBe(false);
+    expect(deleteOpen(withFlag(true, { writable: false, readOnlyReason: 'step_closed' }), false)).toBe(false);
+  });
+
+  it('round 2 keeps its own rule: the Lead reading as the Lead, flag or not', () => {
+    const r2 = roundTwoViewFixture();
+    expect(deleteOpen(r2, true)).toBe(true);
+    expect(deleteOpen(r2, false)).toBe(false);
+    expect(deleteOpen({ ...r2, header: { ...r2.header, canDeleteComments: true } }, false)).toBe(false);
+    expect(deleteOpen({ ...r2, header: { ...r2.header, canDeleteComments: false } }, true)).toBe(true);
+  });
+});
