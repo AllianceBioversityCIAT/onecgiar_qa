@@ -113,7 +113,9 @@ const admin = user([grant('ADMIN', null)]);
 
 describe('effectiveRow (DD-T11)', () => {
   it('a Lead who is also TPB: LEAD_ASSESSOR while pending, TPB once pending_tpb_review, whatever the row order', () => {
+    // F-036: the Lead's step-1 ASSESSOR row (round 1) comes first; it never covers a round-2 membership.
     expect(leadAndTpb.reviewerRows.map((row) => row.role)).toEqual([
+      'ASSESSOR',
       'LEAD_ASSESSOR',
       'TPB',
     ]);

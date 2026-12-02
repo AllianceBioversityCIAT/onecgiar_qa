@@ -196,7 +196,8 @@ data: {
     program: { id, code, name }, resultType: { key, label },
     timeline: { id, name },
     step: { position, name } | null,
-    status
+    status,
+    canDeleteComments: boolean            // 6.3b
   },
   sections: [{ key, label, fields: Field[] }],
   other: Field[],
@@ -308,6 +309,12 @@ Permission: the comment's author, while the comment is `open` and step 1 or step
 Errors: 400 `VALIDATION_FAILED`, 401, 403, 404, 409, 503.
 
 The 404 answers are byte-equal. They are **not** time-equal: a request that resolves further before refusing takes measurably longer. This is the same accepted pattern as the read in 5.1.
+
+### 6.3b Round-1 delete and `header.canDeleteComments`
+
+The Lead Assessor of a result type also works step 1 as an Assessor on that type, and may delete another assessor's comment on the round-1 view: `POST /assessment-comments/:commentId/delete` (the route of `escalation/round-2` 4.4, same body and errors). A QA Admin acting as `ASSESSOR` (`X-Acting-Role`) may too. A plain Assessor, and any caller who does not lead the type, still gets the 404 `ASSESSMENT_NOT_FOUND` of 6.3, whatever the step state. A Lead's delete is recorded as `LEAD_ASSESSOR` (an acting Admin as `ASSESSOR`: the history names the acting role).
+
+`header.canDeleteComments` (boolean, always present) tells the front whether to show the delete control on another author's live comment. It is `true` only when the view is writable, the review has not ended, and the caller leads the result type (round 1) or is the Lead (round 2). It is `false` for a plain Assessor, TPB, PPU, a read-only Admin, a finished assessment, an ended review and a closed step: exactly the cases where the route refuses every comment. It never looks at a comment, so a comment the route refuses (own, deleted, withdrawn, answered) is still a 409 `ASSESSMENT_COMMENT_NOT_DELETABLE`; reload the view on any 409. Edge: in round 1 with no assessment created yet the flag may be `true`, but no other reviewer's comment exists.
 
 ### 6.4 `POST …/assessment/finish`
 

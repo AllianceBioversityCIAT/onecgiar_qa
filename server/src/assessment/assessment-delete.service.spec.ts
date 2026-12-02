@@ -467,17 +467,19 @@ describe('FR-10 BUT the comment is not deletable (409 ASSESSMENT_COMMENT_NOT_DEL
 });
 
 describe('FR-10 BUT outside the Lead scope: the 404 that tells nothing', () => {
-  it('a missing comment, a result with no round-2 membership of the Lead, a result type outside the Lead, and a non-Lead all get the same body and write nothing', async () => {
+  it('a missing comment, a result type outside the Lead, and a non-Lead all get the same body and write nothing; a result with no round-2 membership of the Lead reaches its ended round-1 membership of a led type, the round-1 409', async () => {
     const missing = setup();
     const noMembership = setup();
     const otherType = setup();
+    // Both memberships of the result leave the Lead's type: a round-1 row of a
+    // type the Lead leads would answer as round 1 does (the 409 below).
+    otherType.world.memberships[0]!.resultTypeKey = 'innovation_development';
     otherType.world.memberships[1]!.resultTypeKey = 'innovation_development';
     // Step 1 is open, so no step refusal comes before the 404 for the round-1 reviewer.
     const reviewer = setup({ now: new Date('2026-11-15T10:00:00Z') });
 
     const bodies = [
       await refusal(missing.remove(9999)),
-      await refusal(noMembership.remove(7100)),
       await refusal(otherType.remove(7001)),
       await refusal(reviewer.remove(7001, assessor())),
     ];
@@ -489,6 +491,13 @@ describe('FR-10 BUT outside the Lead scope: the 404 that tells nothing', () => {
         body: { code: 'ASSESSMENT_NOT_FOUND' },
       });
     }
+    // Comment 7100 sits on the ended round-1 membership of result 5002, of a type
+    // the Lead leads: the round-1 order answers (step closed, check 4, before the
+    // ended membership, check 7), not F-036's 404 for every round-1 membership.
+    expect(await refusal(noMembership.remove(7100))).toMatchObject({
+      status: 409,
+      body: { code: 'ASSESSMENT_STEP_CLOSED' },
+    });
     for (const s of [missing, noMembership, otherType, reviewer]) {
       expect(s.world.audits).toEqual([]);
       expect(s.world.commentEvents).toEqual([]);
@@ -669,5 +678,186 @@ describe('FR-8 the agree guard ignores a dead escalate (a decision on a deleted 
       fieldKey: CORE[0],
       validated: true,
     });
+  });
+});
+
+// @akili-spec bugfix/lead-round-one-delete
+// Round 1 (FR-1, NFR-1): the Lead of the result's type deletes another
+// assessor's comment of a pending step-1 assessment; a plain Assessor stays the
+// 404. Result 6001 with a pending round-1 assessment (id 11) and an open comment
+// 7501 of assessor 10 on a non-core field. Step 1 is open on 15 Nov 2026.
+const STEP_ONE_OPEN = new Date('2026-11-15T10:00:00Z');
+const NON_CORE = ASSESSED[5]!;
+
+function roundOneSetup(now: Date = STEP_ONE_OPEN) {
+  const world = new InMemoryAssessmentWorld();
+  world.timelines.push({
+    id: 1,
+    name: 'Official',
+    kind: 'official',
+    steps: STEPS,
+  });
+  world.timelineUsers.push(
+    { timelineId: 1, userId: 10, roleCode: 'ASSESSOR' },
+    { timelineId: 1, userId: 20, roleCode: 'LEAD_ASSESSOR' },
+  );
+  world.users.push({ id: 10, nickname: 'Ana' }, { id: 20, nickname: 'Lia' });
+  world.fieldConfigItems['policy_change'] = items();
+  world.versionItems[1] = { policy_change: items() };
+  world.memberships.push({
+    timelineId: 1,
+    programId: 1,
+    resultTypeKey: 'policy_change',
+    id: 11,
+    resultCode: 6001,
+    title: 'Round one',
+    round: 1,
+  });
+  world.assessments.push({
+    id: 11,
+    membershipId: 11,
+    stepPosition: 1,
+    status: 'pending',
+  });
+  world.comments.push(comment(7501, NON_CORE, 'open', { assessmentId: 11 }));
+  const service = new AssessmentService(
+    new InMemoryAssessmentStore(world),
+    new InMemoryWorklistStore(world),
+    new InMemoryTimelineLoads(world),
+    new FakeSnapshotStore(),
+    {
+      forYear: vi.fn(() => Promise.resolve(catalog)),
+    } satisfies FieldCatalogSource,
+    new FakeFieldConfigEffective(world),
+    {
+      listSciencePrograms: () => Promise.resolve([]),
+      listResultTypes: () => Promise.resolve([]),
+    } as unknown as CatalogService,
+    new AuthorizationService(),
+    () => now,
+    new InMemoryAssessmentUnitOfWork(world),
+    noReleaseDispatch,
+  );
+  return {
+    world,
+    service,
+    remove: (commentId: number, user = lead()) =>
+      service.deleteComment(user, commentId, RID),
+  };
+}
+
+describe('FR-1 Delete in round 1', () => {
+  it('the Lead of the type deletes another assessor comment: who and when are stored, the history names LEAD_ASSESSOR, and nothing ends or is validated', async () => {
+    const { world, remove } = roundOneSetup();
+
+    const result = await remove(7501);
+
+    expect(result).toMatchObject({
+      id: 7501,
+      state: 'open',
+      deletedAt: '2026-11-15T10:00:00.000Z',
+      deletedBy: 20,
+    });
+    expect(world.comments.find((c) => c.id === 7501)).toMatchObject({
+      deletedBy: 20,
+      state: 'open',
+    });
+    expect(world.commentEvents).toEqual([
+      {
+        commentId: 7501,
+        actorId: 20,
+        actorRole: 'LEAD_ASSESSOR',
+        fromState: 'open',
+        toState: 'open',
+        at: new Date('2026-11-15T10:00:00.000Z'),
+      },
+    ]);
+    expect(auditActions(world)).toEqual(['comment_delete']);
+    expect(world.assessments.find((a) => a.id === 11)!.status).toBe('pending');
+    expect(world.validations).toEqual([]);
+    expect(world.writeLog).not.toContain('deleteDecision');
+  });
+
+  it('BUT a plain Assessor gets the 404 that tells nothing, with step 1 open and with step 1 closed (never a 409), and writes nothing', async () => {
+    const open = roundOneSetup();
+    const closed = roundOneSetup(new Date('2026-11-21T10:00:00Z'));
+    const missing = roundOneSetup();
+
+    const bodies = [
+      await refusal(missing.remove(9999, assessor())),
+      await refusal(open.remove(7501, assessor())),
+      await refusal(closed.remove(7501, assessor())),
+    ];
+
+    for (const body of bodies) {
+      expect(body).toEqual(bodies[0]);
+      expect(body).toMatchObject({
+        status: 404,
+        body: { code: 'ASSESSMENT_NOT_FOUND' },
+      });
+    }
+    for (const s of [open, closed]) {
+      expect(s.world.audits).toEqual([]);
+      expect(s.world.commentEvents).toEqual([]);
+      expect(
+        s.world.comments.every((c) => (c.deletedAt ?? null) === null),
+      ).toBe(true);
+    }
+  });
+
+  it('BUT a Lead of another type (Assessor of policy change, Lead of KP) gets the same 404 with step 1 open and closed, though step 1 is writable for them as an Assessor', async () => {
+    // User 30 holds both grants and both timeline assignments (D2, as in
+    // scope-lead-assessor.spec.ts): the type is the only thing that refuses.
+    const otherTypeLead = (): AuthenticatedUser =>
+      ({
+        ...userOf(30, 'ASSESSOR'),
+        assignments: [
+          assignment('ASSESSOR'),
+          { ...assignment('LEAD_ASSESSOR'), resultTypeKey: 'KP' },
+        ],
+      }) as AuthenticatedUser;
+    const build = (now?: Date) => {
+      const s = roundOneSetup(now);
+      s.world.timelineUsers.push(
+        { timelineId: 1, userId: 30, roleCode: 'ASSESSOR' },
+        { timelineId: 1, userId: 30, roleCode: 'LEAD_ASSESSOR' },
+      );
+      s.world.users.push({ id: 30, nickname: 'Lou' });
+      return s;
+    };
+    const open = build();
+    const closed = build(new Date('2026-11-21T10:00:00Z'));
+    // The fixture first: with step 1 open this caller writes on the result as an
+    // Assessor, so the 404 below is the type, never a scope miss.
+    await expect(
+      open.service.validate(
+        otherTypeLead(),
+        1,
+        6001,
+        { validated: true, fieldKeys: [NON_CORE] },
+        RID,
+      ),
+    ).resolves.toMatchObject({ status: 'pending' });
+    const writes = (w: InMemoryAssessmentWorld) =>
+      JSON.stringify([w.comments, w.commentEvents, w.audits]);
+    const afterFixture = writes(open.world);
+
+    const bodies = [
+      await refusal(build().remove(9999, otherTypeLead())),
+      await refusal(open.remove(7501, otherTypeLead())),
+      await refusal(closed.remove(7501, otherTypeLead())),
+    ];
+
+    for (const body of bodies) {
+      expect(body).toEqual(bodies[0]);
+      expect(body).toMatchObject({
+        status: 404,
+        body: { code: 'ASSESSMENT_NOT_FOUND' },
+      });
+    }
+    expect(writes(open.world)).toBe(afterFixture);
+    expect(
+      closed.world.comments.every((c) => (c.deletedAt ?? null) === null),
+    ).toBe(true);
   });
 });

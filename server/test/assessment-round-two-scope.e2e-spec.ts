@@ -161,7 +161,7 @@ describe('Round 2 scope of the Lead (e2e)', () => {
   });
 
   describe('FR-1 Lead opens a round-2 result in scope', () => {
-    it('lists the round-2 membership as Pending and not the round-1 one', async () => {
+    it('lists the round-2 membership as Pending; the round-1 one is its step-1 work, read only once step 1 closed (F-036)', async () => {
       const res = await a.send('get', '/timelines/1/worklist', {
         token: lead(),
       });
@@ -179,7 +179,10 @@ describe('Round 2 scope of the Lead (e2e)', () => {
           r.status,
           r.readOnlyReason,
         ]),
-      ).toEqual([[roundTwoId, resultCode, 'pending', null]]);
+      ).toEqual([
+        [roundOneId, resultCode, 'returned_to_program', 'step_closed'],
+        [roundTwoId, resultCode, 'pending', null],
+      ]);
     });
 
     it('opens it writable on step 3, Pending, with the step-1 structure of the type (FR-2)', async () => {
@@ -211,7 +214,7 @@ describe('Round 2 scope of the Lead (e2e)', () => {
   });
 
   describe('FR-1 what the Lead never reaches (404, the body of a missing result)', () => {
-    it('answers the same 404 for another type, another program, round 1 only, an unassigned timeline and a missing code', async () => {
+    it('answers the same 404 for another type, another program, an unassigned timeline and a missing code; round 1 only is its step-1 work (F-036)', async () => {
       // Other type and other program: round-2 memberships outside the Lead's grant.
       a.world.memberships.push(
         {
@@ -260,7 +263,6 @@ describe('Round 2 scope of the Lead (e2e)', () => {
       for (const res of [
         await a.send('get', resultPath('', 7001), { token: lead() }),
         await a.send('get', resultPath('', 7002), { token: lead() }),
-        await a.send('get', resultPath('', 7003), { token: lead() }),
         await a.send('get', resultPath('', 7004, 2), { token: lead() }),
         await a.send('get', resultPath('', 7004), { token: lead() }),
       ]) {
@@ -269,14 +271,21 @@ describe('Round 2 scope of the Lead (e2e)', () => {
           withoutRequestMeta(missing.body),
         );
       }
+      // F-036: the round-1 result of a led type is the Lead's step-1 work, listed read only (step 1 is closed here).
+      // (Its view is not opened: this fixture membership has no snapshot.)
       const listed = await a.send('get', '/timelines/1/worklist', {
         token: lead(),
       });
-      expect(
-        (listed.body.data.rows as Array<{ resultCode: number }>).map(
-          (r) => r.resultCode,
-        ),
-      ).toEqual([resultCode]);
+      const rows = listed.body.data.rows as Array<{
+        resultCode: number;
+        readOnlyReason: string | null;
+      }>;
+      expect(rows.map((r) => r.resultCode).sort((x, y) => x - y)).toEqual(
+        [resultCode, resultCode, 7003].sort((x, y) => x - y),
+      );
+      expect(rows.find((r) => r.resultCode === 7003)?.readOnlyReason).toBe(
+        'step_closed',
+      );
     });
 
     it('an ASSESSOR does not reach a round-2 membership (FR-1 Assessor does not reach round 2)', async () => {
