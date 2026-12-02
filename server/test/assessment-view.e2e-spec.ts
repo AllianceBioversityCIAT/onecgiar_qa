@@ -156,6 +156,9 @@ describe('GET assessment view (e2e)', () => {
     });
 
     // @akili-spec changes/cycle-reporting-phase (FR-3)
+    // The 2025 cycle is marked active in the fake because both views only serve active-cycle
+    // timelines (one active cycle at most in production). The case proves the link uses the
+    // result's own cycle phase; FR-3's closed-cycle scenario is forward-looking (amended 2026-12-02).
     it('takes the phase of the cycle of the result, not of the active cycle', async () => {
       a.world.timelines[0]!.reportingPhaseId = 36;
       a.world.timelines[1]!.cycleYear = 2025;

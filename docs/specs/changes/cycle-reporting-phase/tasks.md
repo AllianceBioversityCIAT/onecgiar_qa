@@ -151,7 +151,7 @@ T-2 and T-3 are independent of each other (server link vs client contract) and m
 
 ## T-5: Docs — business rule and module guides
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** XS
 - **Depends on:** T-1, T-2
 - **Requirements:** FR-4; keeps the module guides true after T-1

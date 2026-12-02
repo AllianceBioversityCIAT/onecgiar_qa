@@ -163,3 +163,57 @@ FR-3 "Closed cycle after a new one opens" cannot be observed through either view
 | Review rounds | 7 | 4 (T-1 ×2 parallel lens, T-2 ×1, T-3 ×1) |
 
 Within the amended budget.
+
+### T-5: Docs — business rule and module guides
+
+- **Final status:** PASS (attempt 2)
+- **Date:** 2026-12-02
+- **Requirements covered:** FR-4; module guides kept true after T-1; plus the comment-only e2e notes Santi approved at the T-2/T-3 gate
+- **Skills / effort:** none required (`cognitive-doc-design` optional) · Implementer `low` → `medium` on rework · Reviewer `high` · lens checklist
+- **Ran in parallel with T-4** (docs/server comments vs `client/`).
+
+#### Attempt 1 — FAIL
+
+- **Files changed:** `docs/qa-context.md` (rule `:54`, glossary `:63`, both "Santi, 2026-12-02"), `server/src/admin-config/AGENTS.md` (`:15` "ten logged writes", `:39` log list + `cycle_reporting_phase_update`, `:78` no-key sentence + `PUT /cycles/:id/reporting-phase`), `server/src/database/AGENTS.md` (`:25` nullable `reporting_phase_id`, 0017 additive, manual down script), comment-only notes in `server/test/assessment-view.e2e-spec.ts:159-161` and `server/test/sp-view.e2e-spec.ts:141-143`.
+- **Red run:** `grep -c "cycle_reporting_phase_update" server/src/admin-config/AGENTS.md` → `0` before the edit.
+- **Implementer verification:** "PRMS phase" at qa-context `:54`, `:63`; `cycle_reporting_phase_update` count 1; `reporting_phase_id` count 1; "ten" = 10 `AdminConfigAction` members; sweep for "nine" → none; the two e2e files 35 tests passed.
+- **Leader pre-review sweep / re-run:** the four greps re-run, identical (VERIFIED).
+- **Reviewer:** FAIL (verbatim issue):
+  > 1. **Discovered Issue:** `server/src/admin-config/AGENTS.md:18`, in the same Files table as the edited `:15` row, still says `CyclesController (3 routes)`. Since T-1 the controller has 4 routes: `POST /`, `GET /`, `POST :id/activate` and `PUT :id/reporting-phase` (`cycles.controller.ts:96`, `:116`, `:135`, `:161`). This is a count written for the old state, and the guide is now false.
+  >     * **Violated Rule:** `docs/specs/changes/cycle-reporting-phase/tasks.md` § T-5. "Requirements: … keeps the module guides true after T-1". "Done criteria: … the paragraph around each insertion reads true". "Review: … restatement sweep". The Disqualifier also forbids "an AGENTS line that contradicts T-1's actual route".
+  >     * **Remediation Suggestion:** Change it to `CyclesController (4 routes: create, list, activate, reporting-phase)`, following the `TimelinesController (7 routes: …)` style at `:20`. Re-run the sweep grep `routes` on that file.
+- **runtime events:** none
+
+#### Attempt 2 — PASS
+
+- **Files changed:** `server/src/admin-config/AGENTS.md:18` → `CyclesController (4 routes: create, list, activate, reporting-phase)`.
+- **Sweep:** `grep -n -iE "[0-9]+ routes|\b(one|…|ten)\b|routes:"` over both AGENTS files — `:13`, `:15`, `:24`, `:39`, `:78` true; `database/AGENTS.md:25` consistent; other hits unrelated.
+- **Evidence re-run (Leader-inline):** VERIFIED — `CyclesController` 4 routes at `:18`; `cycle_reporting_phase_update` 1; `reporting_phase_id` 1; "the ten logged" 1; "PRMS phase" 2 lines; full server e2e after T-4/T-5 landed: Test Files 48 passed (48), Tests 1441 passed (1441).
+- **Reviewer:** PASS — FR-4 met with date and source; counts and lists match the code; AGENTS route text matches `@HttpCode(200)`, class-level `@RequirePermission`, no `@Idempotent()`; e2e comments are comment-only and agree with the amended FR-3 and P-1.
+- **runtime events:** none
+- **spawns:** implementer (attempt 1) 8 calls, 84130 tokens, ended partial (assumptions only); reviewer 19 calls, 82756 tokens, ended fail; implementer (attempt 2) 5 calls, 74179 tokens, ended complete; reviewer 15 calls, 64477 tokens, ended complete
+
+#### Not Done / Assumptions (Implementer attempt 1, verbatim)
+
+> - `server/src/database/AGENTS.md` line 14's migration list stops at 0008 and does not mention 0009–0016. I did not touch it; it is outside T-5.
+> - The new comment in the two e2e files is 3 lines, not the 1–2 you asked for, because of line width.
+> - Line endings: qa-context.md uses CRLF and I kept that. The two test files are LF; git warns it will convert them to CRLF.
+
+#### ADVISORY (recorded — no rework)
+
+- RISK / docs truth: `docs/qa-context.md:75` open question ("When moving to the next year (2027), is a new phase created, or is the active one reconfigured?") looks answered by the new rule at `:54` — ask Santi at the gate; do not settle it without him.
+- READABILITY: `admin-config/AGENTS.md:31` lock-order list omits the new write (cycle row `FOR UPDATE`).
+- RISK: `database/AGENTS.md:25` does not call the 0017 down script **lossy** (0006/0008 entries do).
+- READABILITY: `sp-view.e2e-spec.ts:146` variable `closed` names a cycle the comment says is active; the comments say "marked active" where the fake defaults `cycleStatus` to `active`.
+- READABILITY: `## Idempotency` parenthetical gives no repeat-safe reason for the reporting-phase route.
+- Pending for `staging` (pre-existing, out of scope): `database/AGENTS.md:14` migration list stops at 0008.
+
+#### Budget running totals
+
+| Measure | Budget | After T-1, T-2, T-3, T-5 |
+|---|---|---|
+| Tasks | 5 | 4 done |
+| LOC (prod + tests + docs) | ~1,200 | ~922 (T-5 ~13) |
+| Review rounds | 7 | 6 (T-5 ×2) |
+
+Within budget. T-4 attempt 1 already had one review round (FAIL) → 7 reached; the T-4 attempt-2 review will make 8 — the review-round tripwire will fire at the T-4 gate.
