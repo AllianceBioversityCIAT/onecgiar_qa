@@ -20,6 +20,8 @@ import { alias } from 'drizzle-orm/mysql-core';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import { cycles, type CycleStatus } from '../database/drizzle/schema/cycles.js';
+import { fieldConfigVersions } from '../database/drizzle/schema/field-config-versions.js';
+import { resultAssessments } from '../database/drizzle/schema/result-assessments.js';
 import {
   timelineAuditEvents,
   type NewTimelineAuditEvent,
@@ -123,6 +125,10 @@ export interface AiJobMembership {
   resultTypeKey: string;
   /** With the `SNAP#` prefix, as the runner wrote it. */
   snapshotSk: string;
+  /** The field-configuration number of the membership's lowest-step assessment; null when the result was not started. */
+  pinnedVersion: number | null;
+  /** The `field_config_versions` id of that number in the membership's cycle; null with no pin or no version row. */
+  pinnedVersionId: number | null;
 }
 
 /** A load and who started it (the list and the detail of FR-10). The status is as stored: the lease is applied by the reader. */
@@ -638,14 +644,43 @@ export class DrizzleLoadsStore implements LoadsStore {
     return row;
   }
 
-  async listAiJobMemberships(loadId: number): Promise<AiJobMembership[]> {
-    return await this.db
+  // @akili-spec bugfix/ai-enqueue-field-version
+  // ONE statement: each membership with the pin of its lowest-step assessment
+  // row (the first row keeps the version the result started under; the
+  // (membership, step) unique key makes it at most one row) and the version row
+  // of that number in the membership's cycle. Both joins are LEFT: a result not
+  // started has no pin, a number with no version row has a number and no id.
+  buildAiJobMemberships(loadId: number) {
+    const lowestStep = alias(resultAssessments, 'lowest_step');
+    return this.db
       .select({
         resultCode: timelineResults.resultCode,
         resultTypeKey: timelineResults.resultTypeKey,
         snapshotSk: timelineResults.snapshotSk,
+        pinnedVersion: resultAssessments.fieldConfigVersion,
+        pinnedVersionId: fieldConfigVersions.id,
       })
       .from(timelineResults)
+      .leftJoin(
+        resultAssessments,
+        and(
+          eq(resultAssessments.timelineResultId, timelineResults.id),
+          eq(
+            resultAssessments.stepPosition,
+            this.db
+              .select({ lowest: sql`min(${lowestStep.stepPosition})` })
+              .from(lowestStep)
+              .where(eq(lowestStep.timelineResultId, timelineResults.id)),
+          ),
+        ),
+      )
+      .leftJoin(
+        fieldConfigVersions,
+        and(
+          eq(fieldConfigVersions.cycleId, timelineResults.cycleId),
+          eq(fieldConfigVersions.number, resultAssessments.fieldConfigVersion),
+        ),
+      )
       .where(
         and(
           eq(timelineResults.loadId, loadId),
@@ -654,6 +689,10 @@ export class DrizzleLoadsStore implements LoadsStore {
         ),
       )
       .orderBy(asc(timelineResults.resultCode));
+  }
+
+  async listAiJobMemberships(loadId: number): Promise<AiJobMembership[]> {
+    return await this.buildAiJobMemberships(loadId).execute();
   }
 
   async findLoadById(loadId: number): Promise<TimelineLoad | undefined> {
