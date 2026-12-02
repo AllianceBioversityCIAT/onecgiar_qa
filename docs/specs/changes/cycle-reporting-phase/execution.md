@@ -69,3 +69,8 @@
 | Review rounds | 7 | 2 (parallel lens A + B, one round of T-1) |
 
 **Budget tripwire fired:** LOC after T-1 alone exceeds the whole-spec budget. Cause: the T-1 test plan (≈ 40 e2e cases incl. every-role 403/401 table rows, OpenAPI pins, falsifier-backed SQL pins) and the P-9 sweep across 10 test files were sized at a fraction of what they cost; production code (≈130) is within its share. Run stopped for Santi's decision before T-2.
+
+#### Tripwire decision
+
+- 2026-12-02 — Santi: "seguir con presupuesto ampliado". LOC budget raised to ~1,200 (`design.md` § 12 amended, same commit). Tasks (5) and review rounds (7) unchanged. Not auto-approved — explicit user decision.
+- Next wave: T-2 (server link) and T-3 (client contract) in parallel — disjoint packages (`server/` pnpm vs `client/` npm), no shared build output, both depend only on T-1.
