@@ -286,3 +286,16 @@ Within budget. T-4 attempt 1 already had one review round (FAIL) → 7 reached; 
 - 2026-12-02 — Santi: "si apruebo sigue". Approves the overrun: 8 review rounds (budget 7) and ~1,212 LOC (amended budget ~1,200). Not auto-approved — explicit user decision.
 - No further task is executable: T-1, T-2, T-3, T-5 `[x]`; T-4 `[~]` waits only for Santi's manual browser check (desktop + 375 px) after `0017` is applied to `qadb`.
 - Open item for Santi (not settled): `docs/qa-context.md:75` open question about 2027 (new phase vs reconfigure) — looks answered by the rule at `:54`, kept until he confirms.
+
+#### Manual browser check on qatest — desktop part (Leader, Claude in Chrome, 2026-12-02)
+
+After the deploy of `dev` (`d403f25`), on `https://qatest.ciat.cgiar.org/cycle`, as ADMIN, desktop window 1366 px:
+
+- Row: "PRMS phase 36" with **Edit** under the subtitle — PASS.
+- Keyboard: Tab from the subtitle lands on **Edit** with a visible focus ring; Enter opens the form with focus in the input (teal border); Tab reaches **Save**, **Clear**, **Cancel**, each with a visible ring — PASS (the input cue is the border colour change only; visible, but the weakest of the four).
+- Letters typed into the input are ignored (field stays empty) — PASS.
+- `0` + Enter → server 400: red border, "This value is not valid." under the field, typed `0` kept; `aria-invalid="true"`, `aria-describedby` = help + error, error `role="alert"` — PASS.
+- Cancel → the row shows 36 again and focus returns to **Edit** — PASS. No value was changed (no Save of a valid value, no Clear).
+- Santi confirmed on qatest the same day that **Open in Reporting** carries `?phase=` after setting 36.
+- **Not done — 375 px:** the browser window would not shrink below the screen width (`innerWidth` stayed 2560) and the app refuses to load inside a frame (`frame-ancestors`), so the phone-width check could not run from the automation. Owed: Santi, DevTools device mode at 375 px. T-4 stays `[~]` until then.
+- Advisory: the 400 message "This value is not valid." is generic; a hint such as "Enter a whole number from 1" would help the admin.
