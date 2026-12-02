@@ -232,16 +232,19 @@ describe('ReviewView on the assessment API', () => {
   describe('fields (FR-9, NFR-8)', () => {
     it('the green/grey mark has an icon and the accessible name "Validated" / "Not validated"', async () => {
       const el = await open();
+      // The icon beside the name is decorative: the meaning is in the text, not in color alone.
+      const decorative = (c: Element) => [...c.querySelectorAll('qa-review-state-chips > span')][0].querySelector('[aria-hidden="true"]');
       const title = card(el, 'Title of Result');
-      const description = card(el, 'Description of Result');
       expect(text(title.querySelector('qa-review-state-chips')!.parentElement!)).toContain('Validated');
       expect(text(title)).not.toContain('Not validated');
-      expect(text(description)).toContain('Not validated');
-      // The icon beside the name is decorative: the meaning is in the text, not in color alone.
-      for (const c of [title, description]) {
-        const mark = [...c.querySelectorAll('qa-review-state-chips > span')][0];
-        expect(mark.querySelector('[aria-hidden="true"]')).not.toBeNull();
-      }
+      expect(decorative(title)).not.toBeNull();
+      // F-029: a commented field carries the Comment mark only; an uncommented grey field reads "Not validated".
+      expect(text(card(el, 'Description of Result'))).not.toMatch(/Validated/);
+      byName(el, 'Geographic location, 2 pending')!.click();
+      harness.detectChanges();
+      const countries = card(el, 'Countries');
+      expect(text(countries)).toContain('Not validated');
+      expect(decorative(countries)).not.toBeNull();
     });
 
     it('a View only field shows its value and no mark, no Core tag and no button', async () => {

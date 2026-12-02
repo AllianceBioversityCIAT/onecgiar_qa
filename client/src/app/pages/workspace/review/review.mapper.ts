@@ -413,14 +413,16 @@ function chips(f: AssessmentField): StateChip[] {
   // P2-3917: the Reporting value moved after the Lead and the TPB judged it. TODO(design): Juanpa — borrows "changes".
   if (f.changedInReporting) updated.push({ kind: 'changes', label: `Changed in Reporting Tool on ${romeDay(f.changedInReporting.detectedAt)}`, count: 0 });
   if (!isAssessed(f)) return updated;
-  const states: StateChip[] = [
-    isGreen(f)
-      ? { kind: 'ok', label: 'Validated', count: 0 }
-      : { kind: 'not', label: 'Not validated', count: 0 },
-  ];
-  if (isCarried(f)) states.push({ kind: 'agreed', label: CARRIED_LABEL, count: 0 });
-  states.push(...updated);
   const open = openComments(f).length;
+  // F-029 (QA Lead, 2-dic; F-009: a comment counts as the field handled): a commented field carries the Comment
+  // mark only, never "Validated" / "Not validated" (nor the carried-green hint) beside it. The buttons stay.
+  const states: StateChip[] = open
+    ? []
+    : [
+        isGreen(f) ? { kind: 'ok', label: 'Validated', count: 0 } : { kind: 'not', label: 'Not validated', count: 0 },
+        ...(isCarried(f) ? [{ kind: 'agreed' as const, label: CARRIED_LABEL, count: 0 }] : []),
+      ];
+  states.push(...updated);
   if (open) states.push({ kind: 'com', label: 'Commented', count: open });
   return states;
 }
