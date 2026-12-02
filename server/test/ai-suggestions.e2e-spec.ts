@@ -3,6 +3,10 @@ import { PutItemCommand } from '@aws-sdk/client-dynamodb';
 import type request from 'supertest';
 import type { ConfigItem } from '../src/admin-config/field-config/field-config-diff.js';
 import { snapshotKeyOf } from '../src/ingestion/load-rules.js';
+import {
+  AI_PENDING_MAX_MS,
+  aiRunIdOfSnapKey,
+} from '../src/assessment/ai-suggestions-rules.js';
 import { assertAiSchema, toAttributeMap } from './support/ai-contract.js';
 import {
   bearer,
@@ -151,6 +155,12 @@ describe('AI suggestions (e2e)', () => {
       snapshotSk: written.snapshotSk,
     });
     configure([GENDER, CLIMATE, POVERTY, IRL]);
+    // The load queued its jobs half an hour before the services' clock (2026-03-15T10:00Z): still running.
+    await a.aiRuns.setExpected(
+      aiRunIdOfSnapKey(snapKey)!,
+      4,
+      new Date('2026-03-15T09:30:00.000Z'),
+    );
   });
 
   afterEach(async () => {
@@ -219,6 +229,46 @@ describe('AI suggestions (e2e)', () => {
       const res = await getViews();
 
       expect(res.body.data).toEqual([{ status: 'pending', fieldKey: GENDER }]);
+    });
+
+    // F-027 (prod, 2-dic-2026): "Suggestion in progress" forever when no job could answer.
+    it('a field nobody will answer is unavailable (failed), not pending: no job queued for the load', async () => {
+      // What a load with the queue off leaves (the unit rule covers the missing run item too).
+      await a.aiRuns.setExpected(
+        aiRunIdOfSnapKey(snapKey)!,
+        0,
+        new Date('2026-03-15T09:30:00.000Z'),
+      );
+      await available(GENDER, 1);
+      const res = await getViews();
+      expect(res.status).toBe(200);
+      expect(res.body.data.map((v: { status: string }) => v.status)).toEqual([
+        'available',
+        'unavailable',
+        'unavailable',
+        'unavailable',
+      ]);
+      expect(res.body.data[1]).toEqual({
+        status: 'unavailable',
+        fieldKey: CLIMATE,
+        unavailableReason: 'failed',
+      });
+    });
+
+    it('a run stuck past the longest wait reads failed for the fields it never stored', async () => {
+      a.setClock(
+        new Date(
+          Date.parse('2026-03-15T09:30:00.000Z') + AI_PENDING_MAX_MS + 60_000,
+        ),
+      );
+      const res = await getViews();
+      expect(res.body.data).toEqual(
+        [GENDER, CLIMATE, POVERTY, IRL].map((fieldKey) => ({
+          status: 'unavailable',
+          fieldKey,
+          unavailableReason: 'failed',
+        })),
+      );
     });
 
     it('ignores the items of another prompt version', async () => {

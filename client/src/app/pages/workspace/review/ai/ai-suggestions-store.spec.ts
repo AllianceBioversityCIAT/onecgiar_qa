@@ -2,8 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { AiSuggestionsApi } from '../../../../core/api/ai-suggestions-api';
 import { AiSuggestionEvent, AiSuggestionView } from '../../../../core/api/ai-suggestions.models';
-import { AI_NOT_AVAILABLE } from './ai-chip.vm';
-import { AiSuggestionsStore } from './ai-suggestions-store';
+import { AI_NOT_AVAILABLE, AI_PENDING, AI_PENDING_STALE_REASON } from './ai-chip.vm';
+import { AI_POLL_DELAYS_MS, AiSuggestionsStore } from './ai-suggestions-store';
 
 const views: AiSuggestionView[] = [
   {
@@ -39,9 +39,11 @@ const views: AiSuggestionView[] = [
 
 class FakeApi {
   list$: Observable<readonly AiSuggestionView[]> = of(views);
+  calls = 0;
   events: { id: string; event: AiSuggestionEvent }[] = [];
   failEvents = false;
   list(): Observable<readonly AiSuggestionView[]> {
+    this.calls += 1;
     return this.list$;
   }
   sendEvent(_t: number, _r: number, id: string, event: AiSuggestionEvent): Observable<void> {
@@ -167,5 +169,85 @@ describe('AiSuggestionsStore', () => {
         },
       },
     ]);
+  });
+
+  // F-027 (prod, 2-dic-2026): a field the server answers `pending` was read once and showed
+  // "Suggestion in progress" forever. It is re-read with a bounded backoff and ends in a clear state.
+  describe('pending fields (F-027)', () => {
+    const pending: AiSuggestionView[] = [{ status: 'pending', fieldKey: 'general.gender_tag' }];
+    const total = AI_POLL_DELAYS_MS.reduce((a: number, b: number) => a + b, 0);
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('re-reads a pending field and shows the suggestion once the server has it', async () => {
+      api.list$ = of(pending);
+      await store.load(3, 5001);
+      expect(store.chipFor('general.gender_tag')).toMatchObject({
+        kind: 'pending',
+        label: AI_PENDING,
+      });
+      api.list$ = of(views);
+      await vi.advanceTimersByTimeAsync(AI_POLL_DELAYS_MS[0]);
+      expect(store.chipFor('general.gender_tag')).toMatchObject({ kind: 'available' });
+      const calls = api.calls;
+      await vi.advanceTimersByTimeAsync(total);
+      expect(api.calls).toBe(calls);
+    });
+
+    it('stops after the last wait and says the suggestion is not available, with a way to check again', async () => {
+      api.list$ = of(pending);
+      await store.load(3, 5001);
+      await vi.advanceTimersByTimeAsync(total);
+      expect(api.calls).toBe(1 + AI_POLL_DELAYS_MS.length);
+      expect(store.chipFor('general.gender_tag')).toEqual({
+        kind: 'unavailable',
+        fieldKey: 'general.gender_tag',
+        label: AI_NOT_AVAILABLE,
+        reason: AI_PENDING_STALE_REASON,
+        retry: true,
+      });
+      await vi.advanceTimersByTimeAsync(total * 2);
+      expect(api.calls).toBe(1 + AI_POLL_DELAYS_MS.length);
+    });
+
+    it('a failed re-read keeps the backoff going and still ends', async () => {
+      api.list$ = of(pending);
+      await store.load(3, 5001);
+      api.list$ = throwError(() => new Error('503'));
+      await vi.advanceTimersByTimeAsync(total);
+      expect(store.chipFor('general.gender_tag', true)).toMatchObject({
+        kind: 'unavailable',
+        reason: AI_PENDING_STALE_REASON,
+      });
+    });
+
+    it('a reload of the same result (after a write) does not restart the wait', async () => {
+      api.list$ = of(pending);
+      await store.load(3, 5001);
+      await vi.advanceTimersByTimeAsync(total);
+      await store.load(3, 5001);
+      expect(store.chipFor('general.gender_tag')).toMatchObject({
+        kind: 'unavailable',
+        retry: true,
+      });
+    });
+
+    it('check again reads once more and waits again', async () => {
+      api.list$ = of(pending);
+      await store.load(3, 5001);
+      await vi.advanceTimersByTimeAsync(total);
+      api.list$ = of(views);
+      await store.checkAgain();
+      expect(store.chipFor('general.gender_tag')).toMatchObject({ kind: 'available' });
+    });
+
+    it('another result starts its own wait and the old timer does nothing', async () => {
+      api.list$ = of(pending);
+      await store.load(3, 5001);
+      await vi.advanceTimersByTimeAsync(total);
+      await store.load(3, 5002);
+      expect(store.chipFor('general.gender_tag')).toMatchObject({ kind: 'pending' });
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AiChip } from './ai-chip';
+import { AiSuggestionsStore } from './ai-suggestions-store';
 import { AiChipVm, toAiChipVm } from './ai-chip.vm';
 
 const red = toAiChipVm({
@@ -142,5 +143,45 @@ describe('AiChip', () => {
     const pending = render({ kind: 'pending', fieldKey: 'x', label: 'Suggestion in progress' });
     await pending.fixture.whenStable();
     expect(pending.fixture.componentInstance.shown).toEqual([]);
+  });
+
+  it('shows the evidence quote of an Impact Area tag (F-028)', () => {
+    const { el } = render({ ...red, quote: 'trained 1,200 women farmers' } as typeof red);
+    expect(el.querySelector('blockquote')?.textContent).toContain('trained 1,200 women farmers');
+  });
+
+  it('a suggestion that never came offers "Check again", which reads the suggestions again (F-027)', async () => {
+    let resolve!: () => void;
+    const checkAgain = vi.fn(() => new Promise<void>((r) => (resolve = r)));
+    TestBed.configureTestingModule({ providers: [{ provide: AiSuggestionsStore, useValue: { checkAgain } }] });
+    const { fixture, el } = render({
+      kind: 'unavailable',
+      fieldKey: 'general.gender_tag',
+      label: 'Suggestion not available',
+      reason: 'The AI has not answered yet.',
+      retry: true,
+    });
+    const button = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Check again'))!;
+    expect(button).toBeTruthy();
+    button.click();
+    fixture.detectChanges();
+    expect(checkAgain).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    button.click();
+    expect(checkAgain).toHaveBeenCalledTimes(1);
+    resolve();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+  });
+
+  it('reports shown when a pending chip turns into a suggestion while on screen', async () => {
+    const { fixture } = render({ kind: 'pending', fieldKey: 'general.gender_tag', label: 'Suggestion in progress' });
+    await fixture.whenStable();
+    expect(fixture.componentInstance.shown).toEqual([]);
+    fixture.componentInstance.vm.set(red);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.shown).toEqual(['general.gender_tag']);
   });
 });

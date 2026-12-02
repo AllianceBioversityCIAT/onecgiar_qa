@@ -62,7 +62,7 @@ export type AiChipVm =
       /** IRL / IUL: "Evidence explicitly supports level X" (only with a verified quote); null for the Impact Area tags. */
       readonly headline: string | null;
       readonly explanation: string;
-      /** The verified quote of the evidence (IRL / IUL), else null. */
+      /** The verified quote of the evidence (IRL / IUL and, F-028, the Impact Area tags); null when none was verified. */
       readonly quote: string | null;
       readonly source: string | null;
       /** Third-Party Broker only: "Copied by the reviewer" / "Copied and edited"; null otherwise. */
@@ -73,6 +73,8 @@ export type AiChipVm =
       readonly fieldKey: string;
       readonly label: string;
       readonly reason: string;
+      /** F-027: the server kept saying `pending` past the last wait: the chip offers "Check again". */
+      readonly retry?: true;
     }
   | { readonly kind: 'pending'; readonly fieldKey: string; readonly label: string };
 
@@ -102,6 +104,8 @@ export function scoredSignal(signal: AiSignal): AiScoredSignal | null {
 
 export const AI_NOT_AVAILABLE = 'Suggestion not available';
 export const AI_PENDING = 'Suggestion in progress';
+/** F-027: a field still `pending` after the last re-read. */
+export const AI_PENDING_STALE_REASON = 'The AI has not answered yet.';
 
 /** Plain-English reason per code (FR-6, AC8). The field stays fully assessable in every case. */
 export const AI_UNAVAILABLE_REASONS: Readonly<Record<AiUnavailableReason, string>> = {
@@ -144,7 +148,8 @@ function availableVm(view: AvailableSuggestionView, reported: AiReported): AiChi
   }
   const level = isLevelField(view.fieldKey);
   const rawQuote = view.evidenceQuote ?? '';
-  const quote = level && view.quoteVerified && rawQuote.trim() !== '' ? rawQuote : null;
+  // F-028 (QA lead, 2-dic-2026): every scored field shows its verified evidence quote, the Impact Area tags too.
+  const quote = view.quoteVerified && rawQuote.trim() !== '' ? rawQuote : null;
   // IRL / IUL are shown only as "Evidence explicitly supports level X" with its quote (MG's pilot decision).
   // The worker stores a level without a verified quote as unavailable; a stray one is treated the same here.
   if (level && quote === null) {

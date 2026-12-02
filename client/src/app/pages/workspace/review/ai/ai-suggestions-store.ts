@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AiSuggestionsApi } from '../../../../core/api/ai-suggestions-api';
 import {
@@ -8,12 +8,16 @@ import {
 } from '../../../../core/api/ai-suggestions.models';
 import {
   AI_NOT_AVAILABLE,
+  AI_PENDING_STALE_REASON,
   AI_READ_FAILED_REASON,
   AiChipVm,
   AiReported,
   copyTextOf,
   toAiChipVm,
 } from './ai-chip.vm';
+
+/** Waits between two re-reads of a result with a `pending` field (F-027); after the last one the field is stale. */
+export const AI_POLL_DELAYS_MS: readonly number[] = [5_000, 10_000, 20_000, 40_000, 60_000];
 
 export type AiLoadState = 'idle' | 'loading' | 'ready' | 'failed';
 
@@ -22,7 +26,11 @@ export type AiLoadState = 'idle' | 'loading' | 'ready' | 'failed';
  * the result (`providers: [AiSuggestionsStore]`) and call `load` once the timeline and result are known.
  *
  * Nothing here can block the reviewer (NFR-1): a failed read turns every field into "Suggestion not
- * available", and events are fire-and-forget (a failure is swallowed). The AI never validates or comments:
+ * available", and events are fire-and-forget (a failure is swallowed).
+ *
+ * F-027: a field the server answers `pending` (the worker has not stored it yet) is read again after each
+ * wait of `AI_POLL_DELAYS_MS`, silently. When the last wait passes and it is still pending, the chip says
+ * "Suggestion not available" with "Check again" (`checkAgain`), never "in progress" forever. The AI never validates or comments:
  * `copied` only hands back the text for the comment box; saving stays the reviewer's action (FR-7, AC6).
  */
 @Injectable()
@@ -37,32 +45,60 @@ export class AiSuggestionsStore {
   private readonly copiedSent = new Set<string>();
   /** Fields whose comment box holds a copied suggestion not saved yet (this result only). */
   private readonly copiedFields = new Set<string>();
+  /** F-027: the pending fields of this result outlived every re-read. */
+  private readonly stale = signal(false);
+  /** The next re-read of a pending field, and how many waits this result already used. */
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollAttempt = 0;
+  /** Bumped on each read, so the answer of an older re-read is dropped. */
+  private readSeq = 0;
 
   readonly state = this.loadState.asReadonly();
   readonly failed = computed(() => this.loadState() === 'failed');
 
   /** One chip per AI-input field of the result. A field absent from the map gets no chip. */
   readonly byField = computed<ReadonlyMap<string, AiChipVm>>(
-    () => new Map(this.views().map((view) => [view.fieldKey, toAiChipVm(view)])),
+    () => new Map(this.views().map((view) => [view.fieldKey, this.vmOf(view)])),
   );
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.stopPolling());
+  }
 
   async load(timelineId: number, resultCode: number): Promise<void> {
     // A copy belongs to the result it was made on: the same field key on the next result starts clean. The
-    // page reloads the same result after each write; that keeps the copies.
-    if (!this.isKey(timelineId, resultCode)) this.copiedFields.clear();
+    // page reloads the same result after each write; that keeps the copies and the waits already used.
+    if (!this.isKey(timelineId, resultCode)) {
+      this.copiedFields.clear();
+      this.stopPolling();
+      this.pollAttempt = 0;
+      this.stale.set(false);
+    }
     this.key.set({ timelineId, resultCode });
     this.loadState.set('loading');
+    const seq = ++this.readSeq;
     try {
       const views = await firstValueFrom(this.api.list(timelineId, resultCode));
       // A later load for another result wins.
-      if (!this.isKey(timelineId, resultCode)) return;
+      if (!this.isKey(timelineId, resultCode) || seq !== this.readSeq) return;
       this.views.set(views);
       this.loadState.set('ready');
+      this.afterRead();
     } catch {
-      if (!this.isKey(timelineId, resultCode)) return;
+      if (!this.isKey(timelineId, resultCode) || seq !== this.readSeq) return;
       this.views.set([]);
       this.loadState.set('failed');
     }
+  }
+
+  /** "Check again" on a stale chip: one more read now, then a fresh set of waits. */
+  async checkAgain(): Promise<void> {
+    const key = this.key();
+    if (key === null) return;
+    this.stopPolling();
+    this.pollAttempt = 0;
+    this.stale.set(false);
+    await this.load(key.timelineId, key.resultCode);
   }
 
   /**
@@ -74,7 +110,7 @@ export class AiSuggestionsStore {
   chipFor(fieldKey: string, aiInput = false, reported: AiReported = null): AiChipVm | null {
     if (reported !== null) {
       const view = this.views().find((v) => v.fieldKey === fieldKey);
-      if (view) return toAiChipVm(view, reported);
+      if (view) return view.status === 'pending' ? this.vmOf(view) : toAiChipVm(view, reported);
     }
     const vm = this.byField().get(fieldKey);
     if (vm) return vm;
@@ -151,6 +187,60 @@ export class AiSuggestionsStore {
     } catch {
       return false;
     }
+  }
+
+  private vmOf(view: AiSuggestionView): AiChipVm {
+    if (view.status === 'pending' && this.stale()) {
+      return {
+        kind: 'unavailable',
+        fieldKey: view.fieldKey,
+        label: AI_NOT_AVAILABLE,
+        reason: AI_PENDING_STALE_REASON,
+        retry: true,
+      };
+    }
+    return toAiChipVm(view);
+  }
+
+  /** After a read: a pending field gets the next wait (if any is left), none stops the waits. */
+  private afterRead(): void {
+    if (!this.views().some((view) => view.status === 'pending')) {
+      this.stopPolling();
+      this.stale.set(false);
+      return;
+    }
+    if (this.pollTimer !== null || this.stale()) return;
+    if (this.pollAttempt >= AI_POLL_DELAYS_MS.length) {
+      this.stale.set(true);
+      return;
+    }
+    const key = this.key()!;
+    const delay = AI_POLL_DELAYS_MS[this.pollAttempt];
+    this.pollAttempt += 1;
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = null;
+      void this.reread(key.timelineId, key.resultCode);
+    }, delay);
+  }
+
+  /** A silent re-read: no loading state, and a failure keeps what is shown (the next wait still runs). */
+  private async reread(timelineId: number, resultCode: number): Promise<void> {
+    if (!this.isKey(timelineId, resultCode)) return;
+    const seq = ++this.readSeq;
+    try {
+      const views = await firstValueFrom(this.api.list(timelineId, resultCode));
+      if (!this.isKey(timelineId, resultCode) || seq !== this.readSeq) return;
+      this.views.set(views);
+      this.loadState.set('ready');
+    } catch {
+      if (!this.isKey(timelineId, resultCode) || seq !== this.readSeq) return;
+    }
+    this.afterRead();
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
+    this.pollTimer = null;
   }
 
   private suggestionIdOf(fieldKey: string): string | null {

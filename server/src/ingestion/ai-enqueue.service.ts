@@ -154,11 +154,13 @@ export class AiEnqueueService implements AiEnqueuePort {
   async status(timelineId: number, loadId: number): Promise<AiRunStatus> {
     await this.loadOf(timelineId, loadId);
     const runId = aiRunIdOf(loadId);
-    const counters = (await this.runs.get(runId)) ?? {
-      expected: 0,
-      produced: 0,
-      unavailable: 0,
-      failed: 0,
+    const run = await this.runs.get(runId);
+    // The route answers the counters only (F-027 added `createdAt` to the record).
+    const counters = {
+      expected: run?.expected ?? 0,
+      produced: run?.produced ?? 0,
+      unavailable: run?.unavailable ?? 0,
+      failed: run?.failed ?? 0,
     };
     // A run nobody wrote is not complete, even at 0 = 0 + 0.
     const written = counters.expected > 0;

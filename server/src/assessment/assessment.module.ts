@@ -39,6 +39,10 @@ import {
   AiSuggestionsController,
 } from './ai-suggestions.controller.js';
 import { AiSuggestionsService } from './ai-suggestions.service.js';
+import {
+  AI_RUN_STORE,
+  DynamoAiRunStore,
+} from '../ai-suggestions/ai-run.store.js';
 import { AI_USAGE_STORE, DrizzleAiUsageStore } from './ai-usage.store.js';
 import { AssessmentController } from './assessment.controller.js';
 import { AssessmentService } from './assessment.service.js';
@@ -165,6 +169,8 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
     // AI suggestions (ai-suggestions T-5, T-8): the worker's items in DynamoDB, the usage rows in MySQL.
     { provide: AI_SUGGESTION_STORE, useClass: DynamoAiSuggestionStore },
     { provide: AI_USAGE_STORE, useClass: DrizzleAiUsageStore },
+    // F-027: the run counters of a load tell a field still coming from one that never will.
+    { provide: AI_RUN_STORE, useClass: DynamoAiRunStore },
     AiSuggestionsService,
     // The Science Program view (P2-3911): link codes and SP sessions, the machine-key and session guards.
     { provide: SP_ACCESS_STORE, useClass: DrizzleSpAccessStore },
