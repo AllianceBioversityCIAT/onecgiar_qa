@@ -107,6 +107,7 @@ import {
   enabledReviewerRows,
   findRoleStep,
   isWithdrawWindowOpen,
+  programsStepStarted,
   stepOfRole,
   type StepTiming,
 } from './role-steps.js';
@@ -2910,6 +2911,8 @@ export class AssessmentService {
           ),
           // DD-P5: Pending PPU reads Unresolved once step 5 is closed.
           ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
+          // F-034: a returned assessment reads Assessed until step 2 starts, as in the list.
+          programsStepStarted: programsStepStarted(timing),
           hasClarificationThread: comments.some(
             (c) => c.state === 'clarification_requested',
           ),

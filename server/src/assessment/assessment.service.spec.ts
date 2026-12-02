@@ -340,7 +340,8 @@ describe('FR-8: the view of an assessment', () => {
       assessedBy: { id: 10, nickname: 'Ana' },
       finishedAt: '2026-03-09T08:00:00.000Z',
     });
-    expect(view.header.status).toBe('returned_to_program');
+    // F-034: step 1 is open, the program does not see the comments yet.
+    expect(view.header.status).toBe('assessed');
     // FR-16: an ended assessment accepts no write.
     expect(view.writable).toBe(false);
     expect(view.readOnlyReason).toBe('finished');
@@ -374,6 +375,23 @@ describe('FR-8: the view of an assessment', () => {
       expect(view.header.status).toBe(expected);
     },
   );
+
+  it('F-034: a returned assessment reads Returned to program in its header once step 2 has started', async () => {
+    const { world, service, add } = setup(APRIL);
+    const membership = await add(5001, { 'general.title': 'Old title' });
+    world.assessments.push({
+      id: 72,
+      membershipId: membership.id,
+      stepPosition: 1,
+      status: 'returned',
+      finishedBy: 10,
+      finishedAt: new Date('2026-03-09T08:00:00.000Z'),
+    });
+
+    const view = await service.open(assessorA(), 1, 5001);
+
+    expect(view.header.status).toBe('returned_to_program');
+  });
 
   it('is read only outside the step window, with the reason, and still opens', async () => {
     const { service, add } = setup(APRIL);

@@ -10,9 +10,11 @@
 
 import type { ActingRole } from './acting-role';
 
-/** The 10 QA statuses (contract § 3.1). Closed set, in display order. */
+/** The 11 QA statuses (contract § 3.1). Closed set, in display order. */
 export const QA_STATUSES = [
   'pending',
+  // F-034: the assessor finished with comments; the program sees them once step 2 starts (then Returned to program).
+  'assessed',
   'returned_to_program',
   'clarification_requested',
   'pending_tpb_review',

@@ -822,11 +822,11 @@ describe('ReviewView on the assessment API', () => {
         expect(document.activeElement?.id).toBe('review-field-toc.entries');
       });
 
-      it('P2-4138: a grey core field with a comment: the footer announces Returned to program', async () => {
+      it('P2-4138, F-034: a grey core field with a comment: the footer announces Assessed', async () => {
         api.view.mockImplementation(() => of(tocCommented()));
         const el = await open();
         await toConfirm(el);
-        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Returned to program. This cannot be undone.');
+        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Assessed. This cannot be undone.');
         expect(el.querySelector('qa-review-footer [role="alert"]')).toBeNull();
       });
 
@@ -843,7 +843,7 @@ describe('ReviewView on the assessment API', () => {
         api.view.mockReturnValue(of(tocCommented()));
         const el = await open();
         await toConfirm(el);
-        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Returned to program. This cannot be undone.');
+        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Assessed. This cannot be undone.');
         api.view.mockReturnValueOnce(of(finishedView()));
         byName(el, 'Finish assessment')!.click();
         await settle();
@@ -854,13 +854,13 @@ describe('ReviewView on the assessment API', () => {
         expect(toasts.success).toHaveBeenCalledWith('Assessment finished: returned to the program.');
       });
 
-      it('step 1, every core green and a comment on another field: the footer announces Returned to program (OQ-2)', async () => {
+      it('step 1, every core green and a comment on another field: the footer announces Assessed (OQ-2, F-034)', async () => {
         const base = viewFixture(); // step 1, one open comment on general.description (not core)
         const coreGreen = { ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.core ? { ...f, validated: true } : f)) })) };
         api.view.mockImplementation(() => of(coreGreen));
         const el = await open();
         await toConfirm(el);
-        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Returned to program. This cannot be undone.');
+        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Assessed. This cannot be undone.');
       });
 
       it('409 ASSESSMENT_CORE_UNCOMMENTED: names the core fields still open, by their label, and stays on the page', async () => {
