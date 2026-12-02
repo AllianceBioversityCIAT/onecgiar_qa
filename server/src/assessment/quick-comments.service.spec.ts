@@ -56,6 +56,10 @@ function setup(now = new Date('2026-11-13T10:00:00.500Z')) {
   return { world, service, clock };
 }
 
+/** The saved entries of a list: the fixed list of the old platform has negative ids (F-006). */
+const savedOnly = <T extends { id: number }>(list: T[]): T[] =>
+  list.filter((q) => q.id > 0);
+
 async function refusal(promise: Promise<unknown>) {
   try {
     await promise;
@@ -82,7 +86,7 @@ describe('FR-12: shared by role', () => {
     const seenByB = await service.list(assessorB(), 'ASSESSOR');
 
     expect(saved.created).toBe(true);
-    expect(seenByB).toEqual([
+    expect(savedOnly(seenByB)).toEqual([
       {
         id: saved.comment.id,
         body: 'Please add the evidence link',
@@ -92,8 +96,8 @@ describe('FR-12: shared by role', () => {
     expect(
       await refusal(service.list(tpb(), 'ASSESSOR')),
     ).toMatchObject({ status: 403, body: { code: 'AUTH_PERMISSION_DENIED' } });
-    // The TPB user reads their own role's list, which is empty.
-    expect(await service.list(tpb(), 'TPB')).toEqual([]);
+    // The TPB user reads their own role's list, which has no saved text.
+    expect(savedOnly(await service.list(tpb(), 'TPB'))).toEqual([]);
   });
 
   it('a TPB user cannot save into the ASSESSOR list either, and nothing is stored', async () => {
@@ -129,9 +133,9 @@ describe('FR-12: shared by role', () => {
     const { world, service } = setup();
     const admin = userOf(22, [grant('ADMIN')]);
     await service.save(admin, 'LEAD_ASSESSOR', 'From the admin', 'req-a');
-    expect((await service.list(admin, 'LEAD_ASSESSOR')).map((q) => q.body)).toEqual([
-      'From the admin',
-    ]);
+    expect(
+      savedOnly(await service.list(admin, 'LEAD_ASSESSOR')).map((q) => q.body),
+    ).toEqual(['From the admin']);
     expect(world.quickComments).toHaveLength(1);
   });
 
@@ -142,7 +146,9 @@ describe('FR-12: shared by role', () => {
     await service.save(assessorB(), 'ASSESSOR', 'Second text', 'r2');
     clock.at = new Date('2026-11-13T10:10:00Z');
     await service.save(assessorA(), 'ASSESSOR', 'Third text', 'r3');
-    expect((await service.list(assessorA(), 'ASSESSOR')).map((q) => q.body)).toEqual([
+    expect(
+      savedOnly(await service.list(assessorA(), 'ASSESSOR')).map((q) => q.body),
+    ).toEqual([
       'Third text',
       'Second text',
       'First text',
@@ -218,5 +224,94 @@ describe('FR-21: the audit of a quick-comment save', () => {
     expect(world.quickComments[0]!.createdAt).toEqual(
       new Date('2026-11-13T10:00:00.000Z'),
     );
+  });
+});
+
+describe('F-006: the fixed quick comments of the old QA platform', () => {
+  // Expected texts copied from the old platform's
+  // QA/server/sql/2025/QA_PROCCES_2025/9.QUICK_COMMENTS.txt, not from the code.
+  const OLD_ASSESSOR = [
+    'One of the links is not working - [link]',
+    'Check typo - [specify]',
+    'Please spell out acronyms',
+    'Please include updated reference link',
+    'Please provide reason or justification',
+    'Please provide publicly available evidence',
+    'Please provide quantitative information',
+    'This information/link to evidence is required',
+    'Policy recommendations by CGIAR are not to be considered as Policy change, but could be reported as Innovation use',
+    'It is/is not part of Web of Science (WOS) core collection',
+    'It is/is not an open access journal article',
+    'Please provide evidence for the Impact Area score 2',
+    'Please make the title more informative and add the following aspects (select): “what it is”, “what it does”, “for what/whom” and “from/by whom”. Suggested title: (specify)',
+    'The description is not clear enough to a non-specialist audience, please specify/clarify...',
+  ];
+  const OLD_TPB = [
+    'The already reported data is correct - nothing to change',
+    'Please implement the changes suggested by the assessor',
+  ];
+
+  it('an empty database still serves the old list: 14 texts to ASSESSOR and LEAD_ASSESSOR, 2 to TPB, none to PPU', async () => {
+    const { world, service } = setup();
+    const bodies = async (user: AuthenticatedUser, role: string) =>
+      (await service.list(user, role)).map((q) => q.body);
+
+    expect(await bodies(assessorA(), 'ASSESSOR')).toEqual(OLD_ASSESSOR);
+    expect(
+      await bodies(userOf(40, [grant('LEAD_ASSESSOR')]), 'LEAD_ASSESSOR'),
+    ).toEqual(OLD_ASSESSOR);
+    expect(await bodies(tpb(), 'TPB')).toEqual(OLD_TPB);
+    expect(await bodies(userOf(41, [grant('PPU')]), 'PPU')).toEqual([]);
+    // Nothing was written to serve them.
+    expect(world.quickComments).toEqual([]);
+    expect(world.audits).toEqual([]);
+  });
+
+  it('fixed entries have unique negative ids and a fixed date, and the role check still applies', async () => {
+    const { service } = setup();
+    const list = await service.list(assessorA(), 'ASSESSOR');
+    const ids = list.map((q) => q.id);
+    expect(ids.every((id) => id < 0)).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(list[0]).toEqual({
+      id: -1,
+      body: 'One of the links is not working - [link]',
+      createdAt: '2021-10-27T00:00:00.000Z',
+    });
+    expect(await refusal(service.list(tpb(), 'ASSESSOR'))).toMatchObject({
+      status: 403,
+    });
+  });
+
+  it('saved texts come first, newest first, then the fixed list', async () => {
+    const { service } = setup();
+    await service.save(assessorA(), 'ASSESSOR', 'A team text', 'r1');
+    const bodies = (await service.list(assessorB(), 'ASSESSOR')).map(
+      (q) => q.body,
+    );
+    expect(bodies).toEqual(['A team text', ...OLD_ASSESSOR]);
+  });
+
+  it('saving a fixed text answers the fixed entry, created false, and writes nothing', async () => {
+    const { world, service } = setup();
+    const again = await service.save(
+      assessorA(),
+      'ASSESSOR',
+      '  Please spell out acronyms ',
+      'r1',
+    );
+    expect(again).toEqual({
+      comment: {
+        id: -3,
+        body: 'Please spell out acronyms',
+        createdAt: '2021-10-27T00:00:00.000Z',
+      },
+      created: false,
+    });
+    expect(world.quickComments).toEqual([]);
+    expect(world.audits).toEqual([]);
+    // The same text is a fixed one only for its role: the TPB saves it as a new text.
+    const forTpb = await service.save(tpb(), 'TPB', 'Please spell out acronyms', 'r2');
+    expect(forTpb.created).toBe(true);
   });
 });

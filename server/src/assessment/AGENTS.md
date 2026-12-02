@@ -17,6 +17,7 @@ An assessor (or an ADMIN, read only unless it acts as a role with `X-Acting-Role
 | `assessment.store.ts`, `assessment.unit-of-work.ts` | Read and write ports with their Drizzle adapters; one READ COMMITTED transaction per write |
 | `assessment-rules.ts`, `comment-transitions.ts`, `role-steps.ts`, `scope.ts`, `qa-status.ts` | Pure: the end rule; the comment state table (`open`, `withdrawn`, the author's clarification answer and every program response are `reachable`, P2-3911); the role-step table (ASSESSOR is the only enabled writer); scope and the write decision; the status table, read by `statusOf` (TS) and `statusSqlCase` (SQL) so the two cannot drift |
 | `quick-comments.controller.ts`, `quick-comments.service.ts` | `GET` and `POST /quick-comments` |
+| `quick-comments.fixed.ts` | F-006: the old platform's fixed quick comments per role, served after the saved ones (negative ids, no DB row) |
 | `release.service.ts`, `release.store.ts`, `releases.controller.ts` | The release outbox and its two admin routes |
 | `release-sweeper.ts` | `ReleaseSweeper`: the timer that dispatches the outbox every `RELEASE_SWEEP_INTERVAL_MS` (P2-3910 bug) |
 | `title-backfill.ts` | Bootstrap hook (not awaited): fills `timeline_results.title` for memberships written before the column existed |

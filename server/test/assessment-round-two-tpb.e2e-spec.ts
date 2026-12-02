@@ -507,8 +507,11 @@ describe('the Third-Party Broker in step 4 (e2e, P2-3916)', () => {
       expect(saved.status).toBe(201);
       const list = await a.send('get', '/quick-comments?role=TPB', { token: tpb() });
       expect(list.status).toBe(200);
+      // The saved text first, then the TPB's fixed texts of the old platform (F-006).
       expect(list.body.data.map((q: any) => q.body)).toEqual([
         'Program evidence is sufficient',
+        'The already reported data is correct - nothing to change',
+        'Please implement the changes suggested by the assessor',
       ]);
     });
   });
