@@ -136,3 +136,4 @@ Running totals vs budget: 3 tasks · **192 added / 8 removed LOC** (T-1 ≈ 87, 
 ### Pending items — owners (2026-12-02)
 
 - `SP_REPORTING_RESULT_URL` on TEST and PROD (design P-7): **owner Cris** (sets the server env vars). Santi asked Cris to validate it on 2026-12-02. Proposed PROD value: `https://reporting.cgiar.org/result/result-detail/{resultCode}/general-information`; the TEST value (production PRMS or the PRMS test instance) is still to be confirmed.
+- **Update (Cris, Slack, 2026-12-02 10:10):** `SP_REPORTING_RESULT_URL` already exists on both QA servers — PROD `reporting.cgiar.org/result/result-detail/{resultCode}/general-information`, TEST `prtest.ciat.cgiar.org/result/result-detail/{resultCode}/general-information` (Slack hides the `https://` scheme; the server refuses to start without it, so a running server implies a valid value). Design P-7 is now confirmed; no deploy change needed for the link.
