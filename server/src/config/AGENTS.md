@@ -12,7 +12,7 @@ Environment validation and typed configuration. This is the **only** place in th
 | `openapi.config.ts` | `openApiConfig`: `enabled` — `OPENAPI_ENABLED` if set, else on unless `NODE_ENV=production` |
 | `catalogs.config.ts` | `catalogsConfig`: `REPORTING_API_URL`, `CLARISA_API_URL` and the shared `CLARISA_API_KEY` (base URLs and key of the catalog sources) |
 | `notifications.config.ts` | `notificationsConfig`: Notification Microservice base URL (`NOTIFICATION_API_URL`, default production), `enabled` (`NOTIFICATION_EMAIL_ENABLED`), `appUrl` (`APP_URL`, else the first `https://` of `ALLOWED_ORIGINS`). The service is authenticated with `CLARISA_API_KEY`, still read only in `catalogs.config.ts` |
-| `cognito-admin.config.ts` | `cognitoAdminConfig`: region, pool id and `credentials` only when both `COGNITO_ADMIN_*` keys are set (else the SDK default chain, i.e. the host's IAM role) |
+| `cognito-admin.config.ts` | `cognitoAdminConfig`: region, pool id, `usernameMode` (`COGNITO_USERNAME_MODE`, default `email`; `COGNITO_USERNAME_MODES`) and `credentials` only when both `COGNITO_ADMIN_*` keys are set (else the SDK default chain, i.e. the host's IAM role) |
 | `ai-jobs.config.ts` | `aiJobsConfig`: optional `AI_JOBS_QUEUE_URL` and `AWS_REGION` for the AI job queue (spec assessment/ai-suggestions); the SQS client uses the DynamoDB keys when set (`sqsClientConfig`), else the default chain |
 | `sp-access.config.ts` | `spAccessConfig`: optional `SP_ACCESS_API_KEY` (secret; the `x-api-key` of `POST /sp-access/codes`) and `SP_REPORTING_RESULT_URL` (the "Open in Reporting" template) of the Science Program view (P2-3911) |
 | `release.config.ts` | `releaseConfig`: `sweepIntervalMs` from `RELEASE_SWEEP_INTERVAL_MS` (default 60000; `0` = sweeper off) of the release outbox sweep (P2-3910 bug) |
@@ -32,6 +32,7 @@ Environment validation and typed configuration. This is the **only** place in th
 | `COGNITO_REGION`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` | yes | the pool and QA's app client |
 | `COGNITO_CLIENT_SECRET` | yes | **secret**: local `.env` or the secret store only; never a value in `.env.example` |
 | `COGNITO_ADMIN_ACCESS_KEY_ID`, `COGNITO_ADMIN_SECRET_ACCESS_KEY` | no — both or neither | **secret**: local development only (IAM user `qa-cognito-service`: `AdminGetUser`, `AdminCreateUser` on the pool). Absent in TEST/PROD, where the host's IAM role is used. One without the other fails startup |
+| `COGNITO_USERNAME_MODE` | no — default `email` | how QA names the Cognito accounts it creates (P2-4258). `email`: the email is the `Username` (pools with `UsernameAttributes=[email]`: DEV, TEST, local). `generated`: a random UUID is the `Username` and the email a verified attribute; resend and the first-login challenge look the real username up by email. **PROD: `generated`** (its shared pool uses the email as an alias and refuses an email `Username`). Any other value fails startup |
 | `COGNITO_URL` | yes | Hosted UI domain, `https://` only |
 | `COGNITO_USER_POOL_URL` | no | user-pool API endpoint override, `https://` only |
 | `COGNITO_SSO_PROVIDER` | no — default `CGIAR-AzureAD` | Hosted UI identity provider sent as `identity_provider` by `GET /auth/provider-url`: the provider the app client enables (DEV, TEST: `CGIAR-AzureAD`; PROD: `CGIAR-Account`). When set: not empty, no whitespace, else startup fails |
