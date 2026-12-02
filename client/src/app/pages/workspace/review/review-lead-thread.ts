@@ -6,6 +6,7 @@ import { QaButtonImports, QaMenuImports } from '../../../ui';
 import { ReviewDeleteComment } from './review-delete-comment';
 import { ThreadItemVm } from './review-model';
 import { ReviewStore } from './review-store';
+import { matchesText } from '../../../core/list/text-match';
 
 /** The editor's question, by decision (Lead step 3, TPB step 4, PPU step 5). */
 const EDITOR_TITLES: Readonly<Record<DecisionKind, string>> = {
@@ -90,8 +91,7 @@ export class ReviewLeadThread {
   protected readonly savingQuick = this.store.savingQuick;
   protected readonly query = signal('');
   protected readonly matches = computed(() => {
-    const q = this.query().trim().toLowerCase();
-    return this.store.quickComments().filter((c) => !q || c.body.toLowerCase().includes(q));
+    return this.store.quickComments().filter((c) => matchesText(this.query(), c.body));
   });
   protected readonly hasQuickList = computed(() => this.store.quickComments().length > 0);
   /** The last text this block saved as a quick comment; the link says "Saved" until the text changes. */

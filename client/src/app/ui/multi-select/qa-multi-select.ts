@@ -4,6 +4,7 @@ import { HlmInput } from '@spartan/input';
 import { provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spartan-ng/brain/popover';
 import { QaPopoverImports } from '../popover/qa-popover';
 import { injectQaTokens } from '../tokens/qa-tokens';
+import { matchesText } from '../../core/list/text-match';
 
 export interface QaMultiSelectOption {
   readonly value: string;
@@ -202,8 +203,7 @@ export class QaMultiSelect {
     return sel.length <= this.summaryMax() ? sel.join(', ') : `${sel.length} selected`;
   });
   protected readonly filtered = computed(() => {
-    const q = this.query().trim().toLowerCase();
-    return q ? this.options().filter((o) => o.label.toLowerCase().includes(q)) : this.options();
+    return this.options().filter((o) => matchesText(this.query(), o.label));
   });
 
   constructor() {
