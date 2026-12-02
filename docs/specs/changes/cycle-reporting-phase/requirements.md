@@ -73,7 +73,7 @@ The system SHALL let an ADMIN set a cycle's PRMS phase id to a positive whole nu
 #### Scenario: Closed cycle
 
 - GIVEN the 2025 cycle is closed
-- WHEN an ADMIN sets its PRMS phase id
+- WHEN an ADMIN sets its PRMS phase id through the API (the Cycle screen does not reach closed cycles — FR-2)
 - THEN the value is saved
 - BUT it must NOT change the cycle's status or any other cycle field
 
@@ -98,11 +98,11 @@ The system SHALL let an ADMIN set a cycle's PRMS phase id to a positive whole nu
 
 ### FR-2: The Cycle screen shows and edits the value
 
-The Cycle screen SHALL show the selected cycle's PRMS phase id and let the admin edit it.
+The Cycle screen SHALL show the **active** cycle's PRMS phase id and let the admin edit it. The screen only ever holds the active cycle (decision: Santi, 2026-12-02, judgment J-1); the value set while the cycle is active stays stored after it closes.
 
 #### Scenario: Show and edit
 
-- GIVEN an ADMIN on the Cycle screen of the 2026 cycle
+- GIVEN an ADMIN on the Cycle screen while the 2026 cycle is active
 - WHEN the page loads
 - THEN it shows "PRMS phase" with the stored value, or "Not set"
 - AND an edit control lets the admin type a number, save it, or clear it
@@ -116,6 +116,13 @@ The Cycle screen SHALL show the selected cycle's PRMS phase id and let the admin
 - AND on a refusal (`400`) the field shows the error message next to it and keeps the typed value
 - AND on a network or server error the existing error toast appears and the stored value stays shown
 - AND IT MUST accept only whole numbers in the field (no letters), keyboard-reachable, with a visible label
+
+#### Scenario: No active cycle
+
+- GIVEN there is no active cycle (only a draft, or none)
+- WHEN the Cycle screen loads
+- THEN no PRMS phase field is shown
+- BUT it must NOT offer to edit a draft or a closed cycle's value on this screen (that stays an API action, FR-1)
 
 #### Scenario: Phone width
 
@@ -147,8 +154,9 @@ The Open in Reporting link SHALL add the cycle's PRMS phase id as the `phase` pa
 #### Scenario: Template already has a query string
 
 - GIVEN a template that already contains `?` (e.g. `…/{resultCode}?tab=1`)
-- THEN `phase` is added as another parameter (`…?tab=1&phase=36`)
-- BUT it must NOT produce a second `?`, and must NOT change the rest of the address
+- THEN `phase` is added as another parameter (`…?tab=1&phase=36`), before any `#fragment`
+- BUT it must NOT produce a second `?`, and must NOT change, re-encode or normalize any other character of the address
+- AND IT MUST NOT fail on any template the server accepts at startup (`https://` + `{resultCode}`)
 
 #### Scenario: No template
 
@@ -188,7 +196,7 @@ The Open in Reporting link SHALL add the cycle's PRMS phase id as the `phase` pa
 | ID | Title | Scenarios | Owning task(s) |
 |---|---|---|---|
 | FR-1 | Admin sets, changes or clears the phase id | Set · Change/clear · Closed · Invalid · Not admin · Unknown cycle | Phase 3 |
-| FR-2 | Cycle screen shows and edits it | Show/edit · States · Phone | Phase 3 |
+| FR-2 | Cycle screen shows and edits it (active cycle) | Show/edit · States · No active cycle · Phone | Phase 3 |
 | FR-3 | The link opens the reviewed version | Has phase · Without · Closed cycle · Query string · No template | Phase 3 |
 | FR-4 | Business rule recorded | — | Phase 3 |
 | NFR-1…4 | Compatibility, reversibility, accessibility | — | Phase 3 |

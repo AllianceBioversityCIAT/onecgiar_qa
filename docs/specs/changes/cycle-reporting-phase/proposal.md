@@ -112,7 +112,7 @@ When an assessor clicks **Open in Reporting**, PRMS opens the **same version** o
 | R2 | New column needs `pnpm db:migrate` on `qadb`, TEST and PROD | Juanda / Cris |
 | R3 | Stacked on `feat/review-open-in-reporting`; that branch must reach `staging` first (Yeck's OK) | Yeck |
 | R4 | Does PRMS accept `?phase=` on every result page, or only `general-information`? `UNVERIFIED — confirm at source before relying on it` | Santi (check in PRMS) |
-| Q1 | Can a closed cycle's phase id still be edited? Default: yes, admin only | Santi |
+| Q1 | Can a closed cycle's phase id still be edited? Decided: yes, admin only, through the API; the Cycle screen edits the active cycle only (Santi, 2026-12-02, judgment J-1) | Santi |
 | Q2 | Should the SP view's link also get `?phase=`? Default: yes, same function (programs also see a version) | Santi |
 | Q3 | Is the phase id the same number on TEST and PROD for the same year? If not, each environment sets its own (it is data, not config, so that works) | Santi / Juanda |
 
