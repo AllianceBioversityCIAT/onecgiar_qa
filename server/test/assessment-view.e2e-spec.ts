@@ -203,6 +203,7 @@ describe('GET assessment view (e2e)', () => {
         reviewerRole: 'ASSESSOR',
         reportingUrl:
           'https://reporting.test.invalid/result/5001/general-information',
+        canDeleteComments: false,
       });
       expect(res.body.data.sections.map((s: { key: string }) => s.key)).toEqual(
         [

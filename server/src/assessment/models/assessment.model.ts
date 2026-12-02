@@ -95,6 +95,14 @@ export class AssessmentHeaderModel {
       'The "Open in Reporting" address of the result: the configured template (`SP_REPORTING_RESULT_URL`) with `{resultCode}` replaced, the same address as the Science Program view. `null` when no template is configured',
   })
   reportingUrl!: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    example: false,
+    description:
+      "The caller may delete another reviewer's comment on this view (`POST /assessment-comments/:id/delete`): the view is writable, the membership has not ended, and the caller leads the result type in round 1 (or is an Admin acting as `ASSESSOR`) or is the Lead in round 2. It never inspects a comment: a comment the route refuses (own, deleted, withdrawn, answered) stays a 409",
+  })
+  canDeleteComments!: boolean;
 }
 
 export class AssessmentCommentAuthorModel {

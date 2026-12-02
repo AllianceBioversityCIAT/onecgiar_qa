@@ -119,6 +119,16 @@ describe('Worklist routes (e2e)', () => {
               closesAt: '2026-03-31T23:59',
               state: 'in_progress',
             },
+            roleSteps: [
+              {
+                role: 'ASSESSOR',
+                position: 1,
+                name: 'Step 1',
+                opensAt: '2026-03-01T00:00',
+                closesAt: '2026-03-31T23:59',
+                state: 'in_progress',
+              },
+            ],
           },
         ],
         defaultTimelineId: 1,

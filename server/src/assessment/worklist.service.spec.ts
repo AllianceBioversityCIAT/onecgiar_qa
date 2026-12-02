@@ -1148,7 +1148,7 @@ describe('Round 2: the Lead worklist and the current step', () => {
     return built;
   }
 
-  it('lists the round-2 memberships of the Lead scope as Pending, and nothing else', async () => {
+  it('lists the memberships of the Lead scope as Pending (round 2, and round 1 as its step-1 work, F-036), and nothing else', async () => {
     const { world, service } = leadWorld();
     world.memberships.push(
       round2(1),
@@ -1157,9 +1157,53 @@ describe('Round 2: the Lead worklist and the current step', () => {
       round2(4, { programId: 2 }),
     );
     const page = await service.list(lead(), 1);
-    expect(codes(page)).toEqual([1]);
+    expect(codes(page)).toEqual([1, 2]);
     expect(page.rows[0]!.status).toBe('pending');
     expect(page.noActiveRole).toBe(false);
+  });
+
+  it('F-036: a Lead assigned as Lead only is offered the timeline as ASSESSOR and LEAD_ASSESSOR, at step 1 while it runs (not "opens" step 3)', async () => {
+    const { world, service } = leadWorld();
+    world.memberships.push(round2(1, { round: 1 }));
+    const offered = await service.timelines(lead());
+    expect(offered.timelines.map((t) => t.id)).toEqual([1]);
+    expect(offered.timelines[0]).toMatchObject({
+      roles: ['ASSESSOR', 'LEAD_ASSESSOR'],
+      step: { position: 1, state: 'in_progress' },
+      roleSteps: [
+        { role: 'ASSESSOR', position: 1, state: 'in_progress' },
+        { role: 'LEAD_ASSESSOR', position: 3, state: 'upcoming' },
+      ],
+    });
+    // Its step-1 row is writable (the F-036 lock-out was readOnlyReason step_upcoming).
+    const page = await service.list(lead(), 1);
+    expect(page.rows.map((row) => row.readOnlyReason)).toEqual([null]);
+  });
+
+  it('F-036: once step 1 closed, the option step of a Lead is its own step 3', async () => {
+    const { world, service } = (() => {
+      const built = setup(new Date('2026-05-10T10:00:00Z'));
+      built.world.timelineUsers.push({
+        timelineId: 1,
+        userId: 11,
+        roleCode: 'LEAD_ASSESSOR',
+      });
+      return built;
+    })();
+    world.memberships.push(round2(1));
+    const [option] = (await service.timelines(lead())).timelines;
+    expect(option.step).toMatchObject({ position: 3, state: 'in_progress' });
+  });
+
+  it('a pure Assessor keeps one role and its own step (no roleSteps change)', async () => {
+    const { world, service } = setup();
+    world.timelineUsers.push({ timelineId: 1, userId: 10, roleCode: 'ASSESSOR' });
+    world.memberships.push(membership({ resultCode: 1 }));
+    const [option] = (await service.timelines(assessorA())).timelines;
+    expect(option.roles).toEqual(['ASSESSOR']);
+    expect(option.roleSteps).toEqual([
+      expect.objectContaining({ role: 'ASSESSOR', position: 1 }),
+    ]);
   });
 
   it('a Lead of another timeline sees none of it (assignment gates the timeline)', async () => {
