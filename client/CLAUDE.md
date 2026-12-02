@@ -13,9 +13,11 @@ You are an expert in TypeScript, Angular, and scalable web application developme
 - Do NOT set `changeDetection: ChangeDetectionStrategy.OnPush` explicitly. `OnPush` is the default in Angular v22+.
 - Use signals for state management
 - Implement lazy loading for feature routes
+- A lazy page whose code cannot load (an old tab after a deploy) is reloaded once by `core/navigation/page-load-recovery.ts` (router `withNavigationErrorHandler`, loop guard `qa.pageLoadRetry`); leaving for `/login` goes through `AuthSession`'s private `goToLogin()`. Do not add a second navigation error handler.
 - Do NOT use the `@HostBinding` and `@HostListener` decorators. Put host bindings inside the `host` object of the `@Component` or `@Directive` decorator instead
 - Use `NgOptimizedImage` for all static images.
   - `NgOptimizedImage` does not work for inline base64 images.
+- To check deploy-dependent behavior (missing lazy chunk, old tab) on TEST, block the page's `chunk-*.js` in Chrome DevTools (Network → Block request URL) instead of waiting for another deploy.
 
 ## Accessibility Requirements
 
