@@ -330,19 +330,32 @@ export function formatValue(
 ): string {
   if (field.notApplicable) return 'Not applicable';
   const { value, labels } = field;
-  const lists = field.subfieldLists
+  const named = field.subfieldLists
     ? { ...SUBFIELD_LISTS, ...field.subfieldLists }
     : SUBFIELD_LISTS;
+  // F-031: the field's own list, read as the one list of `labels` no subfield names (Reporting puts the own id of a
+  // select with subfields in `value`: "Length of training" `{ value: 3, degree: null }`). It labels `value` and a plain
+  // id, so the id never shows raw and a subfield list holding the same id never wins.
+  const own = ownList(labels, named);
+  const lists = own && !Object.hasOwn(named, 'value') ? { ...named, value: own } : named;
   if (isEmpty(value)) return '—';
   if (Array.isArray(value)) {
     const items = value.filter((v) => !isBlankEntry(v));
     if (!items.length) return '—';
     return items.every((v) => !isObject(v))
-      ? items.map((v) => scalarText(v, labels, undefined, !!labels)).join(', ')
+      ? items.map((v) => scalarText(v, labels, own, !!labels)).join(', ')
       : items.map((v) => entryText(v, labels, lists)).join('\n');
   }
   if (isObject(value)) return entryText(value, labels, lists);
-  return scalarText(value, labels, undefined, !!labels);
+  return scalarText(value, labels, own, !!labels);
+}
+
+/** The one list of `labels` that no subfield names (the field's own), or undefined when there is none or several. */
+function ownList(labels: FieldLabels | null, named: Readonly<Record<string, string>>): string | undefined {
+  if (!labels) return undefined;
+  const claimed = new Set(Object.values(named));
+  const own = Object.keys(labels).filter((list) => !claimed.has(list));
+  return own.length === 1 ? own[0] : undefined;
 }
 
 const isAutoValidated = (view: Pick<AssessmentView, 'header'>): boolean =>

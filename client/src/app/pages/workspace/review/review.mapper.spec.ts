@@ -309,6 +309,25 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       );
     });
 
+    it('F-031: a select field sent as { value, subfields } labels its own id by its own list ("Length of training": 3 reads Short-term)', () => {
+      // As the QA feed carries it (server/src/ingestion/fixtures/results-details.json): the own id in `value`, the
+      // degree as a subfield; `labels` holds the field's own list and its subfield's.
+      const labels = { capdev_training_lengths: { '3': 'Short-term', '4': 'Long-term' }, capdev_degrees: { '1': 'PhD', '2': 'Master' } };
+      const lengthOf = (value: unknown) => formatValue({ value, labels, notApplicable: false, subfieldLists: { degree: 'capdev_degrees' } });
+      expect(lengthOf({ value: 3, degree: null })).toBe('Short-term');
+      expect(lengthOf({ value: 4, degree: 2 })).toBe('Value: Long-term · Degree: Master');
+      // The own list wins over a subfield list that holds the same id (never "Master" for a length 2).
+      expect(formatValue({ value: { value: 2, degree: null }, labels: { capdev_training_lengths: { '2': 'Two' }, capdev_degrees: { '2': 'Master' } }, notApplicable: false, subfieldLists: { degree: 'capdev_degrees' } })).toBe('Two');
+      // A field with one list and no subfield lists, and a plain id of a field whose labels also carry a subfield list.
+      expect(formatValue({ value: { value: 7 }, labels: { sizes: { '7': 'Large' } }, notApplicable: false })).toBe('Large');
+      expect(formatValue({ value: 2, labels: { capdev_training_lengths: { '2': 'Two' }, capdev_degrees: { '2': 'Master' } }, notApplicable: false, subfieldLists: { degree: 'capdev_degrees' } })).toBe('Two');
+      // Through the card: the id never shows raw when the label is there.
+      const card = toFieldVm(field({ key: 'capacity_sharing.length_of_training', label: 'Length of training', type: 'single_select', value: { value: 3, degree: null }, labels, subfieldLists: { degree: 'capdev_degrees' } }), true);
+      expect(card.value).toBe('Short-term');
+      // No label for the id: the id, as before (nothing invented).
+      expect(lengthOf({ value: 5, degree: null })).toBe('5');
+    });
+
     it('booleans read Yes/No and empty values a dash', () => {
       expect(formatValue({ value: false, labels: null, notApplicable: false })).toBe('No');
       expect(formatValue({ value: null, labels: null, notApplicable: false })).toBe('—');
