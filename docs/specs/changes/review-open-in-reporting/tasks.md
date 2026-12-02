@@ -31,7 +31,7 @@ T-1 → T-2 → T-3
 
 ## T-1: Server — `reportingUrl` in the assessment view header
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** FR-2 (all clauses)
