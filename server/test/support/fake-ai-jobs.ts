@@ -1,4 +1,5 @@
 // @akili-spec assessment/ai-suggestions
+import { FieldConfigNoVersionError } from '../../src/admin-config/admin-config.errors.js';
 import type {
   EffectiveFieldConfig,
   FieldConfigEffective,
@@ -74,13 +75,30 @@ const AI_FIELDS_BY_TYPE: Record<string, string[]> = {
 /**
  * `effectiveFor` over a fixed table: the listed fields are AI input, plus one
  * marked field that is not in production (never a job). A type in `failing`
- * throws, as an unreadable configuration does.
+ * throws, as an unreadable configuration does. A type in `noEffective` has no
+ * started version: `effectiveFor` throws `FieldConfigNoVersionError` while
+ * `currentFor` (the cycle's latest, started or not) still answers.
+ * `versionItems` answers per version id from `versions` (empty when unset).
  */
 export class FakeFieldConfigEffective implements FieldConfigEffective {
   readonly failing = new Set<string>();
+  readonly noEffective = new Set<string>();
+  readonly versions = new Map<number, ConfigItem[]>();
   readonly calls: string[] = [];
 
   async effectiveFor(
+    cycleId: number,
+    timelineId: number,
+    resultTypeKey: string,
+  ): Promise<EffectiveFieldConfig> {
+    if (this.noEffective.has(resultTypeKey)) {
+      this.calls.push(resultTypeKey);
+      throw new FieldConfigNoVersionError(timelineId);
+    }
+    return this.currentFor(cycleId, timelineId, resultTypeKey);
+  }
+
+  async currentFor(
     _cycleId: number,
     timelineId: number,
     resultTypeKey: string,
@@ -106,16 +124,8 @@ export class FakeFieldConfigEffective implements FieldConfigEffective {
     };
   }
 
-  currentFor(
-    cycleId: number,
-    timelineId: number,
-    resultTypeKey: string,
-  ): Promise<EffectiveFieldConfig> {
-    return this.effectiveFor(cycleId, timelineId, resultTypeKey);
-  }
-
-  async versionItems(): Promise<ConfigItem[]> {
-    return [];
+  async versionItems(versionId: number): Promise<ConfigItem[]> {
+    return this.versions.get(versionId) ?? [];
   }
   async latestVersionItems(): Promise<ConfigItem[] | null> {
     return null;

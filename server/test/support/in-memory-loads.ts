@@ -268,11 +268,20 @@ export class InMemoryLoadsStore implements LoadsStore {
         (r) => r.loadId === loadId && r.status === 'pending' && !r.endedAt,
       )
       .sort((a, b) => a.resultCode - b.resultCode)
-      .map((r) => ({
-        resultCode: r.resultCode,
-        resultTypeKey: r.resultTypeKey,
-        snapshotSk: r.snapshotSk,
-      }));
+      .map((r) => {
+        // No assessments in this world: a test sets the pin on the result itself.
+        const pin = r as TimelineResult & {
+          pinnedVersion?: number | null;
+          pinnedVersionId?: number | null;
+        };
+        return {
+          resultCode: r.resultCode,
+          resultTypeKey: r.resultTypeKey,
+          snapshotSk: r.snapshotSk,
+          pinnedVersion: pin.pinnedVersion ?? null,
+          pinnedVersionId: pin.pinnedVersionId ?? null,
+        };
+      });
   }
 
   /** Autocommit: nothing to hold. */
