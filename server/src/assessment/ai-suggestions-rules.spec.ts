@@ -4,10 +4,13 @@ import { assertAiSchema } from '../../test/support/ai-contract.js';
 import type { AiSuggestionItem } from '../ai-suggestions/ai-suggestion.store.js';
 import { RoleCode } from '../users/permissions.js';
 import {
+  AI_PENDING_MAX_MS,
   AI_UNAVAILABLE_REASONS,
   aiAudienceOf,
+  aiRunIdOfSnapKey,
   checkAboveAi,
   isEdited,
+  missingFieldStatus,
   toSuggestionViews,
 } from './ai-suggestions-rules.js';
 import type { MembershipFacts, ReviewerRow, WorklistAccess } from './scope.js';
@@ -333,6 +336,75 @@ describe('checkAboveAi (FR-8 validated_above_ai)', () => {
   it('refuses a reason with a line break, blank, or over 200 characters', () => {
     for (const reason of ['two\nlines', '   ', 'x'.repeat(201)]) {
       expect(checkAboveAi(irl, { ...ok, reason })).toBe('reason_not_one_line');
+    }
+  });
+});
+
+// F-027 (prod, 2-dic-2026): an eligible field the worker never stored read `pending`
+// forever, also when no job was ever queued for its load. `pending` now means a job
+// can still answer; otherwise the field is `failed` ("can be requested again").
+describe('missingFieldStatus (F-027)', () => {
+  const now = new Date('2026-12-02T10:00:00.000Z');
+  const run = (
+    over: Partial<Parameters<typeof missingFieldStatus>[0] & object> = {},
+  ) => ({
+    expected: 9,
+    produced: 2,
+    unavailable: 1,
+    failed: 0,
+    createdAt: '2026-12-02T09:30:00.000Z',
+    ...over,
+  });
+
+  it('pending while the run of the load is recent and not finished', () => {
+    expect(missingFieldStatus(run(), now)).toBe('pending');
+  });
+
+  it('failed when no job was ever queued for the load (no run, or nothing expected)', () => {
+    expect(missingFieldStatus(null, now)).toBe('failed');
+    expect(missingFieldStatus(run({ expected: 0 }), now)).toBe('failed');
+  });
+
+  it('failed when the worker already answered every job of the run', () => {
+    expect(
+      missingFieldStatus(run({ produced: 5, unavailable: 2, failed: 2 }), now),
+    ).toBe('failed');
+  });
+
+  it('failed when the run is older than the longest wait, or its age is unknown', () => {
+    const old = new Date(now.getTime() - AI_PENDING_MAX_MS - 1).toISOString();
+    expect(missingFieldStatus(run({ createdAt: old }), now)).toBe('failed');
+    expect(missingFieldStatus(run({ createdAt: null }), now)).toBe('failed');
+    expect(missingFieldStatus(run({ createdAt: 'not a date' }), now)).toBe(
+      'failed',
+    );
+  });
+
+  it('toSuggestionViews shows a missing field as failed when told so, schema-valid', () => {
+    const views = toSuggestionViews(
+      ['general.gender_tag', 'general.climate_tag'],
+      [available('general.gender_tag')],
+      undefined,
+      [],
+      'failed',
+    );
+    expect(views[1]).toEqual({
+      status: 'unavailable',
+      fieldKey: 'general.climate_tag',
+      unavailableReason: 'failed',
+    });
+    for (const view of views) assertAiSchema('ai-suggestion-view', view);
+  });
+});
+
+describe('aiRunIdOfSnapKey (F-027)', () => {
+  it('reads the load of the snapshot key (phaseYear#cycle#timeline#load)', () => {
+    expect(aiRunIdOfSnapKey('2026#000003#00000012#0000000045')).toBe('load-45');
+  });
+
+  it('null for a key it cannot read', () => {
+    for (const key of ['', 'abc', '2026#3#12#x', '2026#3#12#0']) {
+      expect(aiRunIdOfSnapKey(key)).toBeNull();
     }
   });
 });

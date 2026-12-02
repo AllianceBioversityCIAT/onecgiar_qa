@@ -29,7 +29,24 @@ describe('toAiChipVm (FR-6)', () => {
     ['red', 'Review'],
   ] as const)('labels an Impact Area %s signal "%s"', (signal, label) => {
     const vm = toAiChipVm(available({ signal }));
-    expect(vm).toMatchObject({ kind: 'available', label, headline: null, quote: null });
+    // F-028: an Impact Area tag shows its verified evidence quote too (no "supports level" headline).
+    expect(vm).toMatchObject({
+      kind: 'available',
+      label,
+      headline: null,
+      quote: 'trained 1,200 women farmers',
+      source: 'https://example.org/e.pdf',
+    });
+  });
+
+  it('an Impact Area tag without a verified quote still shows, without a quote', () => {
+    for (const over of [
+      { quoteVerified: false },
+      { evidenceQuote: '  ' },
+      { evidenceQuote: null },
+    ]) {
+      expect(toAiChipVm(available(over))).toMatchObject({ kind: 'available', quote: null });
+    }
   });
 
   it('never says "Incorrect"', () => {
