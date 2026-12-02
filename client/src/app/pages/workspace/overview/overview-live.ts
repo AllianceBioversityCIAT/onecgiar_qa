@@ -37,6 +37,8 @@ export interface OvTimeline {
 export interface OvRow {
   readonly timelineId: number;
   readonly code: number;
+  /** F-036: the membership's round (a Lead lists one result in both); absent on an older server. */
+  readonly round?: 1 | 2;
   readonly status: QaStatus;
   readonly program: ProgramRef;
   readonly type: KeyLabel;
@@ -102,6 +104,7 @@ function toRow(timelineId: number, r: WorklistRow): OvRow {
   return {
     timelineId,
     code: r.resultCode,
+    ...(r.round === undefined ? {} : { round: r.round }),
     status: r.status,
     program: r.program,
     type: r.resultType,

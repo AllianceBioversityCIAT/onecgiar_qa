@@ -136,6 +136,15 @@ export class WorklistRowModel {
   title!: string | null;
 
   @ApiProperty({
+    type: Number,
+    enum: [1, 2],
+    example: 1,
+    description:
+      'The round of the membership. A Lead Assessor can list one result twice (round 1 as Assessor, round 2 as Lead): pass it as `round` to the assessment view so the row opens its own round',
+  })
+  round!: number;
+
+  @ApiProperty({
     type: Boolean,
     description:
       'A round-2 re-entry whose fields changed since the previous round',

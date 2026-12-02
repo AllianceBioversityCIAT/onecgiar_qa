@@ -21,6 +21,7 @@ export function toRowVm(row: WorklistRow): ResultRowVm {
   return {
     id: row.membershipId,
     code: String(row.resultCode),
+    round: row.round ?? null,
     title: row.title ?? String(row.resultCode),
     meta: `${row.program.code}${assessor}`,
     type: row.resultType.label,

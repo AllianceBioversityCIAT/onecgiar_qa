@@ -123,6 +123,11 @@ export interface WorklistRow {
   readonly membershipId: number;
   readonly resultCode: number;
   readonly title: string | null;
+  /**
+   * F-036: the membership's round. A Lead lists one result twice (round 1 as Assessor, round 2 as Lead); the row link
+   * passes it as `round` so each row opens its own round. Absent on an older server: the link opens the latest round.
+   */
+  readonly round?: 1 | 2;
   /** A round-2 re-entry whose fields changed since the previous round. */
   readonly updated: boolean;
   readonly program: ProgramRef;

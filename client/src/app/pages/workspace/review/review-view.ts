@@ -90,6 +90,8 @@ export class ReviewView {
   private readonly route = inject(ActivatedRoute);
   private readonly routeCode = toSignal(this.route.paramMap.pipe(map((p) => p.get('code'))), { initialValue: null });
   private readonly routeTimeline = toSignal(this.route.queryParamMap.pipe(map((p) => p.get('timeline'))), { initialValue: null });
+  /** F-036: the round the row opened (`?round=1|2`); absent = the latest round, as old links and bookmarks read it. */
+  private readonly routeRound = toSignal(this.route.queryParamMap.pipe(map((p) => p.get('round'))), { initialValue: null });
   /** UX-07: the open section travels in the URL (`?section=2`, 1-based), so a reload or a shared link lands on it. */
   private readonly routeSection = toSignal(this.route.queryParamMap.pipe(map((p) => p.get('section'))), { initialValue: null });
   private readonly router = inject(Router);
@@ -269,6 +271,7 @@ export class ReviewView {
     effect(() => {
       const code = this.routeCode();
       const timeline = this.routeTimeline();
+      const round = this.routeRound();
       untracked(() => {
         // Nothing typed or asked on the result left behind travels to the next one (the same field keys repeat).
         this.drawerOpen.set(false);
@@ -282,7 +285,7 @@ export class ReviewView {
         this.endingWrite.set(null);
         this.reasonOpen.set(false);
         this.reasonAsk.set(null);
-        void this.store.load(code, timeline);
+        void this.store.load(code, timeline, round);
       });
     });
     // UX-23: the browser tab names the result ("8565 · Review · PRMS Quality Assurance"); the route's own title
@@ -316,7 +319,7 @@ export class ReviewView {
   }
 
   protected retry(): void {
-    void this.store.retry(this.routeCode(), this.routeTimeline());
+    void this.store.retry(this.routeCode(), this.routeTimeline(), this.routeRound());
   }
 
   /** The navigator's collapse is the focus control: it collapses the main menu too (FR-8 AC2). */

@@ -102,6 +102,8 @@ export interface WorklistRow {
   membershipId: number;
   resultCode: number;
   title: string | null;
+  /** F-036: the membership's round; the view link passes it as `round`, so each row opens its own round. */
+  round: number;
   /** FR-6: a round-2 re-entry with changed fields; the keys never leave the store (DD-11). */
   updated: boolean;
   program: { id: number; code: string; name: string };
@@ -553,6 +555,7 @@ export class WorklistService {
       membershipId: record.membershipId,
       resultCode: record.resultCode,
       title: record.title,
+      round: record.round,
       updated: record.updated,
       program: {
         id: record.programId,
