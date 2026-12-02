@@ -40,7 +40,7 @@ T-0 brings the code every later task edits. T-2 and T-3 both edit `server/src/as
 
 ## T-1: Add `leadsType` to the scope rules
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-0
 - **Requirements:** FR-1 (*Delete*: "a Lead of type T"; *Refusals*: "a result type the caller does not lead → 404"), FR-2 (*Admin acting*), NFR-1

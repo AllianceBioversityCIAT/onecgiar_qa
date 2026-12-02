@@ -41,10 +41,37 @@
 - **ADVISORY (4R, not gating):**
   - RELIABILITY: "Full server suite green" is not literal on this Windows machine; failures recorded above with cause; confirm green in CI/Linux.
   - RISK: re-run both diff checks against `HEAD` after the commit (done below).
-- **Post-commit diff checks (HEAD form, per Verification):** recorded after the commit — see the T-0 commit line below.
+- **Post-commit diff checks (HEAD form, per Verification):** after commit `f132b66`, `git diff --stat 0dc7415 HEAD -- server` → empty and `git diff --name-only origin/staging HEAD -- client` → empty.
 - **Falsifiers:** not observed (the brief made them optional); completeness is proven by the empty `git diff --stat 0dc7415 -- server` (the task's Disqualifier).
 - **Requirements covered:** FR-5 (worklist, step in force, writable view with `reviewerRole = 'ASSESSOR'`; no Lead power for an Assessor; no-overlap rule kept) via Yeck's ported tests.
 - **Decisions made:** none beyond the brief. The Done-when's "full server suite green" is read as "green except the 6 pre-existing Windows artifacts", accepted by the Reviewer.
 - **spawns:** implementer 8 calls, 79255 tokens, ended complete (reported with `Not Done / Assumptions` only on the 6 environment failures — no owed item, closed by the baseline check above); reviewer 10 calls, 51346 tokens, ended complete.
 - **Running totals (budget: 4 tasks, ~310 LOC written + ~560 ported, 5 review rounds):** tasks 1/4 · LOC written 0, ported 501+/61− · review rounds 1/5. Within budget.
 - **Gate:** gated mode — stopping for the user before T-1.
+
+### T-1: Add `leadsType` to the scope rules — PASS (attempt 2)
+
+- **Date:** 2026-12-02
+- **Attempts:** 2 (1 Reviewer FAIL, out-of-scope whitespace edit)
+- **Skills / effort:** nestjs-feature, nestjs-testing, tdd (as listed) · attempt 1 medium, attempt 2 high (effort bump per FAIL)
+- **Approval:** user asked to run to the end ("continua hasta que termines", 2026-12-02) — routine gates pass; exceptions still stop.
+- **Pre-check:** `git grep -n "leadsType" -- server` → empty before the task.
+- **Red run (stub returning `false`):** 5 failed | 1 passed — `AssertionError: expected false to be true // Object.is equality` on case 1 ("a Lead of T leads a round-1 result of type T …"), and on the P-3, excluded-program, Admin-acting and `*` cases; "plain Assessor of T → false" passes (correct for a stub).
+- **Falsifier 1 (`rowCovers(row, facts)` for the Lead row):** case 1 red `expected false to be true`; also P-3, excluded, `*` — 4 failed | 2 passed. Restored.
+- **Falsifier 2 (type read from the round-1 `ASSESSOR` row):** P-3 case red `expected true to be false` (X reads `true`); plain Assessor also red — 2 failed | 4 passed. Restored.
+- **Attempt 1:**
+  - Files: `server/src/assessment/scope.ts` (+`leadsType`), `server/src/assessment/scope-lead-assessor.spec.ts` (+`describe('leadsType')`, 6 cases, `RoleCode` import).
+  - Verification: lint clean · build OK · unit `6 failed | 4539 passed | 6 skipped (4551)` (= the 6 T-0 baseline artifacts) · Leader re-run identical, `scope-lead-assessor.spec.ts` 16/16 — VERIFIED.
+  - Reviewer: `STATUS: FAIL` — (1) Discovered Issue: the diff changes `const REVIEWED_STATUSES: readonly TimelineResultStatus[]` to `const REVIEWED_STATUSES:readonly TimelineResultStatus[]` (`scope.ts:261`), unrelated to `leadsType`. Violated Rule: tasks.md § T-1 *Scope* ("one exported pure function `leadsType(access, facts)`"); reviewer checklist *Stability & Integrity*. Remediation: restore the space so the `scope.ts` diff holds only the `leadsType` block; re-run lint and build. Logic, fixtures (Disqualifier: rows from `resolveAccess`), red run and both falsifiers accepted.
+- **Attempt 2:**
+  - Files: `server/src/assessment/scope.ts` (space restored). `git diff -U0` → one hunk `@@ -236,0 +237,24 @@`, 0 lines removed.
+  - Verification: lint exit 0 · build OK · unit `6 failed | 4539 passed | 6 skipped (4551)`. Leader re-run (non-author): identical — **VERIFIED**.
+  - Reviewer (same reviewer context, resumed): `STATUS: PASS` — the blocker is fixed; `leadsType` unchanged; § 7.1, DD-1, P-3, P-10, P-11 hold.
+- **ADVISORY (4R, not gating):**
+  - RISK: an Admin acting as `LEAD_ASSESSOR` gets `false` from `leadsType` — as § 7.1 is written (only a `byAdmin` `ASSESSOR` row counts, FR-2). Not a gap for T-2's refusal order.
+  - RELIABILITY: no case covers `programs.mode === 'in'` (non-empty `programScope`).
+  - READABILITY: the type/program check copies `rowCovers` (`scope.ts:229-234`); a shared private helper is a candidate for a later spec.
+- **Requirements covered:** FR-1 (Lead of type T; type not led), FR-2 (Admin acting), NFR-1 (plain Assessor → false).
+- **Decisions made:** none.
+- **spawns:** implementer 19 calls, 113700 tokens, ended complete; reviewer 8 calls, 41324 tokens, ended complete (FAIL); implementer 5 calls, 68741 tokens, ended complete; reviewer (resumed) not reported by host, ended complete (PASS).
+- **Running totals (budget: 4 tasks, ~310 LOC written, 5 review rounds):** tasks 2/4 · LOC written 93 (24 prod + 69 tests) · review rounds 3/5. Within budget.

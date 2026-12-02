@@ -234,6 +234,30 @@ export function rowCovers(row: ReviewerRow, facts: MembershipFacts): boolean {
     : row.programs.ids.includes(facts.programId);
 }
 
+// @akili-spec bugfix/lead-round-one-delete
+/**
+ * Does the caller lead the membership's result type (FR-1, FR-2)? True for a
+ * `LEAD_ASSESSOR` row that covers its type and program, round ignored (its
+ * types come from the Lead grants only, P-10; the round-1 `ASSESSOR` row merges
+ * Assessor and Lead grants, P-3), or for an Admin acting as `ASSESSOR`. Not
+ * `rowCovers`: that one rejects a row of another round.
+ */
+export function leadsType(
+  access: WorklistAccess,
+  facts: MembershipFacts,
+): boolean {
+  return access.reviewerRows.some((row) => {
+    if (row.byAdmin === true) return row.role === RoleCode.ASSESSOR;
+    if (row.role !== RoleCode.LEAD_ASSESSOR) return false;
+    const typeCovered =
+      row.resultTypes === 'all' || row.resultTypes.includes(facts.resultType);
+    if (!typeCovered) return false;
+    return row.programs.mode === 'all'
+      ? !row.programs.excluded.includes(facts.programId)
+      : row.programs.ids.includes(facts.programId);
+  });
+}
+
 const REVIEWED_STATUSES: readonly TimelineResultStatus[] = [
   'pending',
   'auto_validated',

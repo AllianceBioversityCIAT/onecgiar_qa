@@ -7,9 +7,10 @@ import {
   type AssignmentView,
   type AuthorizationSubject,
 } from '../users/authorization.service.js';
-import { Permission, roleCovers } from '../users/permissions.js';
+import { Permission, RoleCode, roleCovers } from '../users/permissions.js';
 import {
   effectiveRow,
+  leadsType,
   listedFor,
   resolveAccess,
   writeDecision,
@@ -188,5 +189,72 @@ describe('F-036: a Lead assessor works step 1 on the types they lead', () => {
       },
     ]);
     expect(accessOf(revoked, ['LEAD_ASSESSOR']).reviewerRows).toEqual([]);
+  });
+});
+
+// @akili-spec bugfix/lead-round-one-delete
+describe('leadsType: does the caller lead the result type (FR-1, FR-2)', () => {
+  it('a Lead of T leads a round-1 result of type T (the Lead row is round 2, its round is ignored)', () => {
+    const access = accessOf(
+      user([grant('LEAD_ASSESSOR', 'innovation_development')]),
+      ['LEAD_ASSESSOR'],
+    );
+    expect(leadsType(access, membership({ round: 1 }))).toBe(true);
+  });
+
+  it('Assessor on X and Lead on Y: leads Y only, though the round-1 row merges both (P-3)', () => {
+    const access = accessOf(
+      user([
+        grant('ASSESSOR', 'policy_change'),
+        grant('LEAD_ASSESSOR', 'innovation_development'),
+      ]),
+      ['ASSESSOR', 'LEAD_ASSESSOR'],
+    );
+    expect(
+      leadsType(access, membership({ resultType: 'policy_change' })),
+    ).toBe(false);
+    expect(
+      leadsType(access, membership({ resultType: 'innovation_development' })),
+    ).toBe(true);
+  });
+
+  it('a Lead of T whose program is excluded from their scope does not lead it', () => {
+    const subject: AuthorizationSubject = {
+      assignments: [grant('LEAD_ASSESSOR', 'innovation_development')],
+      programScope: [],
+      exclusions: [{ programId: 1, status: 'active' }],
+    };
+    const access = accessOf(subject, ['LEAD_ASSESSOR']);
+    expect(leadsType(access, membership({ programId: 1 }))).toBe(false);
+    expect(leadsType(access, membership({ programId: 2 }))).toBe(true);
+  });
+
+  it('a plain Assessor of T does not lead it', () => {
+    const access = accessOf(
+      user([grant('ASSESSOR', 'innovation_development')]),
+      ['ASSESSOR'],
+    );
+    expect(leadsType(access, membership())).toBe(false);
+  });
+
+  it('an Admin acting as ASSESSOR leads any type; an Admin with no acting role and no grants does not', () => {
+    const admin = user([]);
+    const acting = resolveAccess(admin, [], true, RoleCode.ASSESSOR);
+    expect(
+      leadsType(acting, membership({ resultType: 'policy_change' })),
+    ).toBe(true);
+    expect(
+      leadsType(acting, membership({ resultType: 'innovation_development' })),
+    ).toBe(true);
+    expect(leadsType(resolveAccess(admin, [], true), membership())).toBe(false);
+  });
+
+  it('a Lead with a * grant leads every type', () => {
+    const access = accessOf(user([grant('LEAD_ASSESSOR', '*')]), [
+      'LEAD_ASSESSOR',
+    ]);
+    expect(
+      leadsType(access, membership({ resultType: 'policy_change' })),
+    ).toBe(true);
   });
 });
