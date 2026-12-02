@@ -1,4 +1,5 @@
 import { RoleName } from '../../../core/auth/auth.models';
+import { roleCovers } from '../../../core/access/role-definitions';
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -234,10 +235,14 @@ export class OverviewView {
    */
   /**
    * The Overviews the signed-in user may see: one per role they hold (23-nov demo: an assessor must not see the
-   * admin's figures). Several roles → "Viewing as" picks among them; one role → no menu.
+   * admin's figures). Several roles → "Viewing as" picks among them; one role → no menu. F-036: a Lead assessor also
+   * works step 1, so the Lead grant gives the Assessor Overview too (first, while it is the step they work first).
    */
   protected readonly roleOptions = computed<readonly QaSelectOption[]>(() => {
-    const held = new Set((this.session.user()?.assignments ?? []).map((a) => ROLE_OF[a.role]));
+    const roles = Object.keys(ROLE_OF) as RoleName[];
+    const held = new Set(
+      (this.session.user()?.assignments ?? []).flatMap((a) => roles.filter((r) => roleCovers(a.role, r)).map((r) => ROLE_OF[r])),
+    );
     const own = OVERVIEW_ROLES.filter((r) => held.has(r.value));
     return own.length ? own : OVERVIEW_ROLES.filter((r) => r.value === 'assessor');
   });

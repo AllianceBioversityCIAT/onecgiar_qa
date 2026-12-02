@@ -85,8 +85,13 @@ export interface WorklistTimeline {
   readonly kind: 'official' | 'additional';
   /** The caller's enabled reviewer roles here, plus `'ADMIN'` for an admin (beyond § 6). */
   readonly roles: readonly string[];
-  /** The step of the caller's role; `null` when the timeline has none. */
+  /**
+   * The step of the caller's role in force: among their reviewer roles, the one in progress, else the next to open,
+   * else the last that closed (F-036: a Lead assessor also works step 1). `null` when the timeline has none.
+   */
   readonly step: WorklistStep | null;
+  /** F-036: the step of each reviewer role of the caller (a Lead: `ASSESSOR` step 1, `LEAD_ASSESSOR` step 3). Absent on an older server. */
+  readonly roleSteps?: readonly (WorklistStep & { readonly role: string })[];
 }
 
 export interface WorklistTimelines {

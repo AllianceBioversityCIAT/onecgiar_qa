@@ -1,5 +1,6 @@
 // Pure helpers and view models of the Cycle view (ported from the mockup's cyPhaseState,
 // cardVM and officialRelative).
+import { roleCovers } from '../../../core/access/role-definitions';
 import { StepAudience } from '../../../core/api/cycles.models';
 import { DEFAULT_CLOSES_TIME, DEFAULT_OPENS_TIME, calendarDate, nowInRome, todayInRome, zoneAt } from '../../../core/domain/rome-date';
 import { CORRECTION_AUDIENCE, CycleStep, TODAY, Timeline } from './cycle.mock';
@@ -341,7 +342,10 @@ export function timelineVM(t: Timeline, loadable = false): TimelineVM {
   // Who should be working now: the step in progress, else (on hold) the first step whose day came.
   const inForce = closed ? -1 : steps.findIndex((s) => s.state === 'active') >= 0 ? steps.findIndex((s) => s.state === 'active') : steps.findIndex((s) => s.waiting);
   const need = inForce >= 0 ? AUDIENCE_ROLE[t.steps[inForce].audienceKey ?? 'programs'] : undefined;
-  if (need && t.assigned && t.assigned[need.role] === 0) steps[inForce].nobody = `No ${need.plural} assigned`;
+  // F-036: a Lead assessor works step 1 too, so lead assessors count as people for the assessors step.
+  const assigned = t.assigned;
+  const covering = need && assigned ? (Object.keys(assigned) as (keyof typeof assigned)[]).filter((role) => roleCovers(role, need.role)).reduce((sum, role) => sum + assigned[role], 0) : null;
+  if (need && covering === 0) steps[inForce].nobody = `No ${need.plural} assigned`;
   const rail = states.map((s) => (closed ? 'done' : s.kind));
   const ai = rail.indexOf('active');
   const pct = ai >= 0 && states[ai].kind === 'active' ? (states[ai] as { pct: number }).pct : 0;
