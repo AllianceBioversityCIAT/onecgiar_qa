@@ -112,3 +112,69 @@
 - **Actual after 2 of 3 tasks:** ≈555 LOC (≈190 production incl. the in-memory fake, ≈360 tests) · 2 review rounds, both first-attempt PASS.
 - **Cause:** test volume — T-2 alone added ≈312 spec lines (6 tests with a spec-local disagreeing fake and per-lot log assertions); production is ≈2× its estimate (the resolution/tally rewrite in `ai-enqueue.service.ts` is ≈135 lines changed). Review rounds are on budget.
 - **Status:** run stopped for the user's decision before T-3 (never auto-approved).
+- **User decision (Santi, 2026-12-02):** option 1 — continue with T-3, budget re-baselined to ≈700 LOC; review rounds stay 4.
+
+### T-3: Prove the re-enqueue route recovers a load, document the line, plan the prod recovery — PASS
+
+- **Date:** 2026-12-02
+- **Attempts:** 1
+- **Skills:** nestjs-testing (task list, no deviation). Effort: medium.
+- **Attempt 1**
+  - Files changed: `server/test/support/fake-ai-jobs.ts` (`FakeFieldConfigEffective` gains `noEffective` — `effectiveFor` throws `FieldConfigNoVersionError` for those types — and `versions` — `versionItems(versionId)` answers per id; `currentFor` is its own method and no longer delegates to `effectiveFor`, clearing the P-10 disqualifier), `server/test/ingestion-ai-jobs.e2e-spec.ts` (one case: "POST recovers a load whose timeline had no started version, repeatably and without touching memberships"), `server/src/ingestion/AGENTS.md:58` (the `ai_enqueue` line names `skipReasons`, comma-joined `reason=count`, omitted when nothing was skipped).
+  - Red run: the case was first run with the fake and case already in place (green), so the red is the falsifier run on the T-1 service (`git show 2389bd9:server/src/ingestion/ai-enqueue.service.ts`, still `effectiveFor`), restored after (`git diff HEAD --quiet` confirmed):
+    ```
+     ❯ test/ingestion-ai-jobs.e2e-spec.ts (7 tests | 1 failed) 1557ms
+         × POST recovers a load whose timeline had no started version, repeatably and without touching memberships 187ms
+    AssertionError: expected { expected: +0, sent: +0, failed: +0 } to deeply equal { Object (expected, sent, ...) }
+    - Expected
+    + Received
+      {
+    -   "expected": 110,
+    +   "expected": 0,
+        "failed": 0,
+    -   "sent": 110,
+    +   "sent": 0,
+      }
+     ❯ test/ingestion-ai-jobs.e2e-spec.ts:133:29
+     Test Files  1 failed (1)
+          Tests  1 failed | 6 passed (7)
+    ```
+  - Implementer verification: targeted e2e 7/7; `pnpm lint` clean; `pnpm build` ok; unit `6 failed | 4528 passed | 6 skipped` (baseline 6 only); `pnpm test:e2e` 48 files / 1407 tests passed.
+  - Evidence re-run (Leader inline): targeted e2e 7/7, `pnpm lint` clean, `pnpm build` exit 0 → **VERIFIED**.
+  - Reviewer: **PASS** — scope test/fake/doc only; P-10 disqualifier cleared; FR-3 THEN (`expected 110`, `sent == expected`), AND (same sorted job keys on repeat), BUT (membership rows equal) proven through HTTP; red fails on the behavioral assertion; `AGENTS.md:58` matches the shipped line (`ai-enqueue.service.ts:237`, `:289-291`); runbook covers T-3 "Manual" 1–4 and P-12 as design § 11 defines it.
+  - runtime events: none
+- spawns: implementer 17 calls, 95104 tokens, ended complete; reviewer 10 calls, 42718 tokens, ended complete
+- **Known evidence gap (recorded per the Reviewer):** T-3 asks for "assessment rows read before and after are equal"; the ingestion e2e world wires no assessment store (`server/test/support/ingestion-app.ts`), so only membership rows are asserted. Low risk: `requeue` (`ai-enqueue.service.ts:221-245`) has no assessment write path (lists memberships, publishes jobs, sets the run counter). Prod is covered by runbook step 6.
+- **ADVISORY (4R, non-gating):**
+  - Readability: the case counts the two `requeue` lines but does not assert `outcome: ok` / no `skipReasons` on them.
+  - Risk (runbook): the log is JSON — filter on `"event":"ai_enqueue"`, `"route":"requeue"`, `"loadId":1`, not `route=requeue`; `outcome: failed` is logged at warn level. Applied in the runbook below.
+- **Implementer assumptions (verbatim):**
+  - "Assessment rows read before and after" is asserted over `loadsWorld.results` (the membership rows). The `InMemoryLoadsStore` world holds no assessments (its own comment says so), so there is no assessment table to compare.
+  - The new case uses `noEffective` on both `policy_change` and `knowledge_product`, so the `expected` of 110 matches the existing sync world (55×2).
+  - I added no pinned-version e2e case. T-3's scope names only the late-publication case, but the `versions` map in the fake is ready for one. The forward pointer applies if a pin is ever set: use exactly `pinnedVersion` / `pinnedVersionId` on the result row.
+  - The `ai-contract.spec.ts` manifest failure is pre-existing and was unaffected.
+- **Decisions:** the Leader rewrote the Implementer's runbook step 5 — it described P-12 as run-counter vs worker timestamps; design § 11 P-12 is timeline-opening vs version-publication times. Reviewer confirmed the correction. Log filter written in JSON form per the Reviewer's risk advisory.
+- **Requirements covered:** FR-3 (route), FR-1 regression through HTTP; P-12 settling check planned (manual).
+- **Final verification:** green (unit baseline 6 only; e2e 1407/1407).
+- **Budget running totals:** tasks 3/3 · LOC ≈615 (against the re-baselined ≈700) · review rounds 3/4.
+
+## Post-deploy runbook — recover load 1 (timeline 2)
+
+Run by Santi or Cris after the fix is deployed to prod. Not a merge gate.
+
+1. Warn MG that the AI jobs for load 1 will be re-sent (safe: the worker skips suggestions it already stored).
+2. As ADMIN, `POST /api/v1/timelines/2/loads/1/ai-jobs`. Expect HTTP 200 with `expected > 0`, `sent == expected`, `failed: 0`. A 409 `AI_JOBS_DISABLED` means `AI_JOBS_QUEUE_URL` is not set in that environment: stop and ask Cris.
+3. Find the log line (JSON) with `"event":"ai_enqueue"`, `"route":"requeue"`, `"loadId":1`; include warn level (a `failed` outcome is logged as warn). Expect `jobs > 0`, `"outcome":"ok"` and no `skipReasons`. If `skipReasons` is present, read it as `reason=count`: `no_version` (the cycle has no published version), `type_not_in_timeline`, `timeline_not_found`, `pinned_version_missing` (a membership's pinned number has no version row), `error` (the config read failed). Any `skippedTypes > 0` makes the requeue outcome `failed` (`ai-enqueue.service.ts:226-229`). Fix the cause and POST again; repeats are safe.
+4. `GET /api/v1/timelines/2/loads/1/ai-jobs`: `expected` equals the POST's; `produced + unavailable` climbs to `expected`; wait for `complete: true` with `failed: 0`.
+5. Confirm P-12 from prod: the time timeline 2's step 1 opened vs the publication times of cycle 1's field config versions (expected 17:10 Rome vs 17:16–17:39 Rome). Record the observed values here.
+6. No membership or assessment status changes. If any moved, stop and report.
+
+**Result:** _pending — fill in after the prod run (date, who, POST answer, log line outcome, P-12 values)._
+
+## 3. Summary
+
+- **Status:** all 3 tasks PASS on the first attempt (3 review rounds of 4).
+- **Fix:** the AI enqueue resolves eligible fields by the version the reviewer sees — the membership's lowest-step pinned version (`versionItems`), else the cycle's latest (`currentFor`); a pin with no version row is skipped as `pinned_version_missing`. `effectiveFor` is no longer called from ingestion. Each `ai_enqueue` line counts skipped resolutions by reason in `skipReasons`.
+- **Budget:** ≈615 LOC against the original ~250 (tripwire fired after T-2; Santi re-baselined to ≈700). Cause: test volume.
+- **Open, outside the merge gate:** the store SQL has never run against MySQL (accepted risk — check on TEST with the re-enqueue route before prod); the prod recovery runbook above; P-12 confirmation.
+- **Pending for archive:** update the `assessment/ai-suggestions#FR-1` text (design § 10 reversion challenge); persona drift fix and the retired `nestjs-expert` Skill Map row (on `staging`); merge-time conflict with Yeck's `cea9a53` in `ai-enqueue.service.ts` `status()` (P-13).

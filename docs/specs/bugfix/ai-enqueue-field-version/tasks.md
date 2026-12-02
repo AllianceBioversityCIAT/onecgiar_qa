@@ -82,7 +82,7 @@ T-1 → T-2 → T-3
 
 ## T-3: Prove the re-enqueue route recovers a load, document the line, plan the prod recovery
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-2
 - **Requirements:** FR-3 (Scenario: Recovering load 1 — THEN `expected` = sum, AND same keys on repeat, BUT no membership/assessment change); FR-1 regression through HTTP; P-12 settling check.
