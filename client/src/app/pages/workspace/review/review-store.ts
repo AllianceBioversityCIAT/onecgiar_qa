@@ -133,6 +133,8 @@ const DELETE_REFUSALS: Readonly<Record<string, string>> = {
   [ASSESSMENT_ERROR.READ_ONLY]: 'You can only read this review.',
   [ASSESSMENT_ERROR.NOT_FOUND]: 'This comment is no longer on this result. The page now shows it as it is.',
 };
+/** F-036: the Lead deletes in round 1 while the assessors step (step 1) is open. */
+const ROUND_ONE_DELETE_STEP_CLOSED = 'The assessors step is closed, so comments can no longer be deleted.';
 
 /** Why a green write on one field was refused in round 2, by code: shown next to the field, not in a toast. */
 const FIELD_REFUSALS: Readonly<Record<string, string>> = {
@@ -669,11 +671,11 @@ export class ReviewStore implements OnDestroy {
     );
   }
 
-  // ---------- Round 2: the Lead deletes another reviewer's comment (round-2 contract § 4.4) ----------
+  // ---------- The Lead deletes another reviewer's comment (round-2 contract § 4.4; round 1: step-1 contract 6.3b) ----------
 
   /**
    * The Lead deletes a round-1 comment of this result, or another Lead's round-2 comment (the page asked for a
-   * confirmation first). One write at a time. The answer does not say whether the review ended, so the view is
+   * confirmation first). F-036: in round 1 the Lead of the type deletes another assessor's comment (same route). One write at a time. The answer does not say whether the review ended, so the view is
    * always read again; an end it shows is said in a toast. A refusal is said next to the control, by code.
    */
   async deleteComment(commentId: number): Promise<DecisionOutcome> {
@@ -681,6 +683,7 @@ export class ReviewStore implements OnDestroy {
     if (!at || this.readOnly() || this.deleting() !== null || this.deciding() || this.finishing() || this.validating().size > 0) return { ok: false, message: '' };
     this.deleting.set(commentId);
     this.dropDeleteError(commentId);
+    const round = this.view()?.round;
     try {
       await firstValueFrom(this.api.deleteComment(commentId));
       if (!this.still(at)) return { ok: true };
@@ -692,7 +695,8 @@ export class ReviewStore implements OnDestroy {
     } catch (error) {
       const e = toApiError(error);
       if (!this.still(at)) return { ok: false, message: e.message };
-      const known = DELETE_REFUSALS[e.code];
+      // F-036: a round-1 delete answers to step 1 (the assessors step), not to the Lead's step 3.
+      const known = e.code === ASSESSMENT_ERROR.STEP_CLOSED && round !== 2 ? ROUND_ONE_DELETE_STEP_CLOSED : DELETE_REFUSALS[e.code];
       // Every refusal by code means the comment or the review moved; no answer at all may mean it was deleted.
       if (known || e.status === 0) await this.reload();
       const message = known ?? e.message;

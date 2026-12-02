@@ -85,8 +85,13 @@ export interface WorklistTimeline {
   readonly kind: 'official' | 'additional';
   /** The caller's enabled reviewer roles here, plus `'ADMIN'` for an admin (beyond § 6). */
   readonly roles: readonly string[];
-  /** The step of the caller's role; `null` when the timeline has none. */
+  /**
+   * The step of the caller's role in force: among their reviewer roles, the one in progress, else the next to open,
+   * else the last that closed (F-036: a Lead assessor also works step 1). `null` when the timeline has none.
+   */
   readonly step: WorklistStep | null;
+  /** F-036: the step of each reviewer role of the caller (a Lead: `ASSESSOR` step 1, `LEAD_ASSESSOR` step 3). Absent on an older server. */
+  readonly roleSteps?: readonly (WorklistStep & { readonly role: string })[];
 }
 
 export interface WorklistTimelines {
@@ -359,6 +364,12 @@ export interface AssessmentView {
      * Act as, or an acting role outside the round): read only. Absent on an older server.
      */
     readonly reviewerRole?: ActingRole | null;
+    /**
+     * F-036 (step-1 front contract 6.3b): the caller may delete another reviewer's comment on this view (the Lead of the
+     * result type in round 1, or an Admin acting as `ASSESSOR`; the Lead in round 2). It never looks at a comment: the
+     * route still refuses one's own, a withdrawn or an answered one (409). Absent on an older server = `false`.
+     */
+    readonly canDeleteComments?: boolean;
   };
   readonly sections: readonly AssessmentSection[];
   /** Snapshot keys missing from the catalog, read only. */

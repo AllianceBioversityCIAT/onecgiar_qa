@@ -68,7 +68,7 @@
                 </div>
               }
               @if (c.canDelete && c.id !== undefined) {
-                <!-- Round 2 (Lead, tramo 4): another reviewer's comment. TODO(design): Juanpa -->
+                <!-- Another reviewer's comment: the Lead in round 2 (tramo 4), the Lead of the type in round 1 (F-036). TODO(design): Juanpa -->
                 <qa-review-delete-comment [commentId]="c.id" [who]="c.who" />
               }
             </li>
