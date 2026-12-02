@@ -15,6 +15,8 @@ import type {
 /** Every status the API may name, filters included (FR-5). */
 export const QA_STATUSES = [
   'pending',
+  // F-034 (QA lead, 2026-12-02): finished with comments while step 2 has not started.
+  'assessed',
   'returned_to_program',
   'clarification_requested',
   'pending_tpb_review',
@@ -30,6 +32,7 @@ export type QaStatus = (typeof QA_STATUSES)[number];
 
 export const QA_STATUS_LABELS: Readonly<Record<QaStatus, string>> = {
   pending: 'Pending',
+  assessed: 'Assessed',
   returned_to_program: 'Returned to program',
   clarification_requested: 'Clarification requested',
   pending_tpb_review: 'Pending for TPB review',
@@ -73,6 +76,12 @@ export interface StatusRule {
    * input that leaves it out or reads NULL.
    */
   readonly reportingState?: readonly TimelineResultReportingState[];
+  /**
+   * F-034: the timeline's `programs` step (step 2) has started, the moment the
+   * program sees the comments (`commentsVisibleIn`). A row that names it never
+   * matches an input that leaves it out.
+   */
+  readonly programsStepStarted?: boolean;
 }
 
 /** FR-5, row by row, in the order of the requirement's table. */
@@ -134,6 +143,16 @@ export const STATUS_RULES: readonly StatusRule[] = [
     assessmentStatus: ['returned'],
     clarificationThread: true,
   },
+  // F-034: the assessor finished with comments but step 2 has not started, so
+  // the program does not see them yet: the result is Assessed, not Returned to
+  // program. A reader that leaves the step out (the SP view) reads the row below.
+  {
+    status: 'assessed',
+    membershipStatus: ['pending'],
+    endReason: [null],
+    assessmentStatus: ['returned'],
+    programsStepStarted: false,
+  },
   {
     status: 'returned_to_program',
     membershipStatus: ['pending'],
@@ -158,6 +177,8 @@ export interface StatusInputs {
   ppuStepClosed?: boolean;
   /** The stored Reporting state of the membership (LRL-R-6); left out or NULL = as submitted. */
   reportingState?: TimelineResultReportingState | null;
+  /** The timeline's `programs` step has started (F-034); left out by the SP view, which shows comments only from step 2 on. */
+  programsStepStarted?: boolean;
 }
 
 function holds<T>(allowed: readonly T[] | undefined, value: T): boolean {
@@ -183,7 +204,9 @@ export function statusOf(inputs: StatusInputs): QaStatus | null {
         row.ppuStepClosed === (inputs.ppuStepClosed ?? null)) &&
       (row.reportingState === undefined ||
         (inputs.reportingState != null &&
-          row.reportingState.includes(inputs.reportingState))),
+          row.reportingState.includes(inputs.reportingState))) &&
+      (row.programsStepStarted === undefined ||
+        row.programsStepStarted === (inputs.programsStepStarted ?? null)),
   );
   return rule?.status ?? null;
 }
@@ -204,6 +227,8 @@ export interface StatusSqlColumns {
   ppuStepClosed?: SQLWrapper;
   /** `timeline_results.reporting_state`, nullable (LRL-R-6). Left out: no row that names it matches. */
   reportingState?: SQLWrapper;
+  /** 1 or 0: the timeline's `programs` step has started (F-034). Left out: no row that names it matches. */
+  programsStepStarted?: SQLWrapper;
 }
 
 // The literals come from the closed constants above, never from a request, so
@@ -259,6 +284,13 @@ function ruleCondition(rule: StatusRule, columns: StatusSqlColumns): SQL {
       columns.ppuStepClosed === undefined
         ? sql.raw('1 = 0')
         : sql`${columns.ppuStepClosed} = ${sql.raw(rule.ppuStepClosed ? '1' : '0')}`,
+    );
+  }
+  if (rule.programsStepStarted !== undefined) {
+    conditions.push(
+      columns.programsStepStarted === undefined
+        ? sql.raw('1 = 0')
+        : sql`${columns.programsStepStarted} = ${sql.raw(rule.programsStepStarted ? '1' : '0')}`,
     );
   }
   if (rule.reportingState) {

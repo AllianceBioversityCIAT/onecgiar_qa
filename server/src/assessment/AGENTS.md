@@ -17,6 +17,7 @@ An assessor (or an ADMIN, read only unless it acts as a role with `X-Acting-Role
 | `assessment.store.ts`, `assessment.unit-of-work.ts` | Read and write ports with their Drizzle adapters; one READ COMMITTED transaction per write |
 | `assessment-rules.ts`, `comment-transitions.ts`, `role-steps.ts`, `scope.ts`, `qa-status.ts` | Pure: the end rule; the comment state table (`open`, `withdrawn`, the author's clarification answer and every program response are `reachable`, P2-3911); the role-step table (ASSESSOR is the only enabled writer); scope and the write decision; the status table, read by `statusOf` (TS) and `statusSqlCase` (SQL) so the two cannot drift |
 | `quick-comments.controller.ts`, `quick-comments.service.ts` | `GET` and `POST /quick-comments` |
+| `quick-comments.fixed.ts` | F-006: the old platform's fixed quick comments per role, served after the saved ones (negative ids, no DB row) |
 | `release.service.ts`, `release.store.ts`, `releases.controller.ts` | The release outbox and its two admin routes |
 | `release-sweeper.ts` | `ReleaseSweeper`: the timer that dispatches the outbox every `RELEASE_SWEEP_INTERVAL_MS` (P2-3910 bug) |
 | `title-backfill.ts` | Bootstrap hook (not awaited): fills `timeline_results.title` for memberships written before the column existed |
@@ -177,6 +178,7 @@ Order of every write: **timeline row `FOR SHARE`** (`lockTimelineShared`; the lo
 - **A write is checked with the caller's role row, not just `canReview`.** ADMIN holds every permission (P-35) and writes through this module only with `X-Acting-Role`, as that role's `byAdmin` row; otherwise `ASSESSMENT_READ_ONLY`.
 - **Out of scope looks like missing:** the same 404 body. The bodies are byte-equal but not time-equal; this is accepted.
 - **The status is computed on read, never stored.** Change the table in `qa-status.ts` only.
+- **Assessed vs Returned to program (F-034, 2026-12-02).** An assessment ended `returned` reads `assessed` until the timeline's `programs` step starts (`programsStepStarted` in `role-steps.ts`, the same test as the SP view's `commentsVisibleIn`), then `returned_to_program`. Input `programsStepStarted`: TS from the timing, SQL as a per-timeline literal (`WorklistScope.programsStepStarted`). A reader that leaves it out (the SP view) never reads Assessed.
 - **The database carries the invariants:** one assessment per membership and step, one release per assessment, one quick comment per role and text hash. A lost race is a typed 409 or a no-op, never a duplicate row.
 - **Idempotency retention.** `idempotency_keys.response_body` keeps the comment body, the value copy and the author's nickname until the key's retention purge. A withdraw does not clear it. Do not add data to a keyed answer that the purge window should not hold.
 - **Typed errors from the catalog.** A new `ASSESSMENT_*` code goes in `common/error-codes.ts` and in `front-contract.md` (section 9). A code in `assessment.errors.ts` missing from the contract is a review failure: `grep -o "ASSESSMENT_[A-Z_]*" assessment.errors.ts | sort -u` must equal the same extraction from the contract.

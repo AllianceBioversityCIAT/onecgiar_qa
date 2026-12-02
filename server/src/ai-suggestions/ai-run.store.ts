@@ -23,11 +23,16 @@ export interface AiRunCounters {
   failed: number;
 }
 
+/** The counters and when the run was first written (F-027: a stuck run stops reading pending). */
+export interface AiRunRecord extends AiRunCounters {
+  createdAt?: string | null;
+}
+
 export interface AiRunStore {
   /** FR-2: SET (never ADD) the jobs a run expects, so a lot retry does not double it. */
   setExpected(runId: string, expected: number, now: Date): Promise<void>;
   /** FR-3 status: one GetItem; `null` when neither side wrote the run yet. */
-  get(runId: string): Promise<AiRunCounters | null>;
+  get(runId: string): Promise<AiRunRecord | null>;
 }
 
 /**
@@ -46,7 +51,7 @@ export class DynamoAiRunStore implements AiRunStore {
     this.entity = createAiRunEntity(client, table);
   }
 
-  async get(runId: string): Promise<AiRunCounters | null> {
+  async get(runId: string): Promise<AiRunRecord | null> {
     const { data } = await this.entity.get({ runId }).go();
     if (data === null) return null;
     return {
@@ -54,6 +59,7 @@ export class DynamoAiRunStore implements AiRunStore {
       produced: data.produced ?? 0,
       unavailable: data.unavailable ?? 0,
       failed: data.failed ?? 0,
+      createdAt: data.createdAt ?? null,
     };
   }
 

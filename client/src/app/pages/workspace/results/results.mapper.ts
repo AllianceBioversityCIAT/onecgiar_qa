@@ -25,6 +25,7 @@ export function toRowVm(row: WorklistRow): ResultRowVm {
     meta: `${row.program.code}${assessor}`,
     type: row.resultType.label,
     comments: row.comments,
+    answeredBySp: row.answeredBySp,
     updated: row.updated,
     status: row.status,
     statusLabel: STATUS_LABELS[row.status] ?? row.status,

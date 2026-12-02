@@ -7,6 +7,7 @@ import { evidenceEntry } from '../../core/domain/evidence-entry';
 /** QA status labels of the SP view (P2-3911 AC5). */
 export const SP_STATUS_LABEL: Readonly<Record<QaStatus, string>> = {
   pending: 'Pending',
+  assessed: 'Assessed',
   returned_to_program: 'Returned to program',
   clarification_requested: 'Clarification requested',
   pending_tpb_review: 'Pending for TPB review',
@@ -20,6 +21,7 @@ export const SP_STATUS_LABEL: Readonly<Record<QaStatus, string>> = {
 
 const STATUS_TONE: Readonly<Record<QaStatus, QaBadgeStatus>> = {
   pending: 'pending',
+  assessed: 'assessed',
   returned_to_program: 'editing',
   clarification_requested: 'awaiting',
   pending_tpb_review: 'indigo',

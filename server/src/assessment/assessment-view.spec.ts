@@ -295,6 +295,30 @@ describe("buildAssessmentView: Reporting's visible_when (F-015)", () => {
   });
 });
 
+describe("buildAssessmentView: Reporting's required / required_when (F-033)", () => {
+  const fieldIn = (view: ReturnType<typeof build>, key: string) =>
+    view.sections.flatMap((s) => s.fields).find((f) => f.key === key)!;
+
+  it('says whether Reporting requires each field: required, optional, or required under its required_when on the values', () => {
+    const view = build({ values: { 'partners.not_applicable': true } });
+    expect(fieldIn(view, 'general.title').required).toBe(true);
+    expect(fieldIn(view, 'contributors.other_centers').required).toBe(false);
+    // required_when: partners.not_applicable eq false, or a knowledge product (no visible_when, so it is always returned).
+    expect(fieldIn(view, 'partners.is_lead_by_partner').required).toBe(false);
+    const applies = build({ values: { 'partners.not_applicable': false } });
+    expect(fieldIn(applies, 'partners.is_lead_by_partner').required).toBe(true);
+  });
+
+  it('a required_when the values cannot judge reads as required (fails closed: the field stays on the page)', () => {
+    expect(fieldIn(build(), 'partners.is_lead_by_partner').required).toBe(true);
+  });
+
+  it('an "Other fields" key has no catalog row, so no requirement', () => {
+    const view = build({ values: { 'legacy.key': 'kept' } });
+    expect(view.other[0]).not.toHaveProperty('required');
+  });
+});
+
 describe('buildAssessmentView: the Theory of Change (FR-9, OQ-7)', () => {
   it('shows toc.entries read only with all 3 contributions when it is configured Hidden, and keeps another Hidden field out', () => {
     const view = build({

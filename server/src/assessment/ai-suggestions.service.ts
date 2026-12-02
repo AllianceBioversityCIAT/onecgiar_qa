@@ -10,13 +10,24 @@ import {
   type AiSuggestionStore,
 } from '../ai-suggestions/ai-suggestion.store.js';
 import { productionFieldOf } from '../ai-suggestions/ai-config.js';
+import {
+  AI_RUN_STORE,
+  type AiRunStore,
+} from '../ai-suggestions/ai-run.store.js';
+import {
+  ADMIN_CONFIG_CLOCK,
+  type AdminConfigClock,
+} from '../admin-config/admin-config.clock.js';
 import { snapshotKeyOf } from '../ingestion/load-rules.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
 import {
   aiAudienceOf,
+  aiRunIdOfSnapKey,
   checkAboveAi,
   isEdited,
+  missingFieldStatus,
   toSuggestionViews,
+  type MissingFieldStatus,
   type AiSignalValue,
   type AiSuggestionView,
 } from './ai-suggestions-rules.js';
@@ -58,6 +69,8 @@ export class AiSuggestionsService {
     private readonly suggestions: AiSuggestionStore,
     @Inject(AI_USAGE_STORE) private readonly usage: AiUsageStore,
     @Inject(ASSESSMENT_STORE) private readonly store: AssessmentStore,
+    @Inject(AI_RUN_STORE) private readonly runs: AiRunStore,
+    @Inject(ADMIN_CONFIG_CLOCK) private readonly clock: AdminConfigClock,
   ) {}
 
   /** FR-4, FR-5, FR-9. */
@@ -91,7 +104,11 @@ export class AiSuggestionsService {
           )
         : undefined;
     const defects: string[] = [];
-    const views = toSuggestionViews(fields, items, marks, defects);
+    const stored = new Set(items.map((item) => item.fieldKey));
+    const missing = fields.some((key) => !stored.has(key))
+      ? await this.missingStatusOf(context.membership)
+      : 'pending';
+    const views = toSuggestionViews(fields, items, marks, defects, missing);
     if (defects.length > 0) {
       this.logger.warn(
         `ai_suggestion_shape_repaired membership=${context.membership.membershipId} suggestions=${defects.join(',')}`,
@@ -208,6 +225,37 @@ export class AiSuggestionsService {
     fields: MissingReasonsRow[];
   }> {
     return { basis: 'shown', fields: await this.usage.missingReasons() };
+  }
+
+  /**
+   * F-027: whether a field the worker has not stored can still come (`pending`)
+   * or never will (`failed`), from the run of the snapshot's load (one GetItem,
+   * only when a field is missing). A failed read keeps `pending`: the client
+   * bounds its own wait, and the view never 503s for this.
+   */
+  private async missingStatusOf(membership: {
+    snapshotSk: string;
+    membershipId: number;
+  }): Promise<MissingFieldStatus> {
+    const runId = aiRunIdOfSnapKey(snapshotKeyOf(membership.snapshotSk));
+    if (runId === null) return 'pending';
+    try {
+      const status = missingFieldStatus(
+        await this.runs.get(runId),
+        this.clock(),
+      );
+      if (status === 'failed') {
+        this.logger.warn(
+          `ai_suggestions_not_produced membership=${membership.membershipId} run=${runId}`,
+        );
+      }
+      return status;
+    } catch (error) {
+      this.logger.warn(
+        `ai_run_read_failed membership=${membership.membershipId} run=${runId} name=${(error as Error).name}`,
+      );
+      return 'pending';
+    }
   }
 
   /** One Query on the membership's snapshot; a DynamoDB failure is a 503 (NFR-1). */

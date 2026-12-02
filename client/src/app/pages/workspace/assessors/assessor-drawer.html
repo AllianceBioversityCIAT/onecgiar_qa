@@ -199,8 +199,12 @@
         emptyText="Nothing matches that search."
         panelWidth="320px"
         sideOffset="4"
+        [disabled]="!programsLoaded()"
         class="w-full"
       />
+      @if (!programsLoaded()) {
+        <span class="text-(length:--fs-13) text-(--text-muted)">Science programs could not load right now. Reload the page to pick them.</span>
+      }
       @if (programsError()) {
         <span class="text-(length:--fs-13) text-(--danger)" role="alert">{{ programsError() }}</span>
       }

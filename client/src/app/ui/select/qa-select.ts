@@ -21,6 +21,7 @@ import { provideBrnPopoverConfig, provideBrnPopoverDefaultOptions } from '@spart
 import { QaPopoverImports } from '../popover/qa-popover';
 import { BrnSelect, BrnSelectImports } from '@spartan-ng/brain/select';
 import { injectQaTokens } from '../tokens/qa-tokens';
+import { matchesText } from '../../core/list/text-match';
 
 export interface QaSelectOption {
   readonly value: string;
@@ -297,10 +298,7 @@ export class QaSelect {
   protected readonly hasValue = computed(() => !!this.value());
 
   protected readonly rows = computed(() => {
-    const q = this.query().trim().toLowerCase();
-    const list = q
-      ? this.options().filter((o) => o.label.toLowerCase().includes(q) || !!o.description?.toLowerCase().includes(q))
-      : this.options();
+    const list = this.options().filter((o) => matchesText(this.query(), o.label, o.description));
     return list.map((option, i, all) => ({
       option,
       heading: option.group && option.group !== all[i - 1]?.group ? option.group : null,

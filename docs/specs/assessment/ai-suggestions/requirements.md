@@ -32,7 +32,7 @@
 **FR-4 Read.** `GET /api/v1/timelines/:timelineId/results/:resultCode/ai-suggestions` returns one view per eligible field of the membership's snapshot, validated against `ai-suggestion-view.schema.json`:
 - stored `available` → `available` view (signal, suggestedValue, explanation, evidenceQuote, quoteVerified, evidenceSource, promptVersion, modelId, suggestionId);
 - stored `unavailable` → `unavailable` + `unavailableReason`;
-- eligible and not stored → `pending`.
+- eligible and not stored → `pending` only while a job can still answer: the run `AIRUN#load-<loadId>` of the snapshot's load exists with `expected > 0`, `produced + unavailable + failed < expected`, and its `createdAt` is less than `AI_PENDING_MAX_MS` (2 h) old. Otherwise → `unavailable` / `failed` (no job queued, run finished without the field, or stuck; F-027, 2-dic-2026: prod showed "Suggestion in progress" forever). A failed run read keeps `pending` (the client bounds its wait).
 - One DynamoDB Query: `pk = RESULT#<code>`, `sk begins_with AI#<snapKey>#`, filtered to the production `promptVersion`.
 - Scope and 404 follow the assessment view (`timelines/:timelineId/results/:resultCode/assessment`): out of scope or not in the timeline → the same 404 body.
 
@@ -43,7 +43,8 @@
 **FR-6 Chip (client).**
 - Impact Area tags: signal colour green / amber / red with the explanation; the red label reads **"Review"**, never "Incorrect".
 - IRL / IUL (pilot, MG's decision): "Evidence explicitly supports level X" plus the quote, shown only when `quoteVerified`.
-- `unavailable`: "Suggestion not available" + a human reason per code (incl. `no_supporting_quote` → "No quote in the evidence supports a level"). `pending`: "Suggestion in progress". The field stays fully assessable in every case.
+- Impact Area tags also show the evidence quote when `quoteVerified` (F-028, QA lead 2-dic-2026), with no "supports level" headline.
+- `unavailable`: "Suggestion not available" + a human reason per code (incl. `no_supporting_quote` → "No quote in the evidence supports a level"). `pending`: "Suggestion in progress", re-read silently after 5 s, 10 s, 20 s, 40 s and 60 s (`AI_POLL_DELAYS_MS`); still pending after the last wait → "Suggestion not available" + "The AI has not answered yet." + a "Check again" button (F-027). The field stays fully assessable in every case.
 - No chip on fields that are not eligible; nothing for PPU.
 
 **FR-6b Indicative fields (contract 2.0.0, MG's scope change for December, back lead 2026-11-17).** Two more fields, on their own prompt version (`v1-1.0.0`; the 7 scored ones stay on `v2-1.0.0`): `general.result_type` (all result types, `valueKind: category`) and `innovation_use.current_use.actors` (`valueKind: use_numbers`, one suggestion that covers actors, organizations and measures; `projection_2030` is not included). Eligibility is unchanged (FR-1: in `production.json` and Assessed). The API reads each field's prompt version, value kind and scale from `production.json`, never hard-coded. Their view has `signal: "indicative"`, no colour and no quote; the chip reads "AI suggestion (indicative)" with "Indicative · no evidence quote", shows the suggested value and the explanation; category shows the suggested and reported category; use numbers shows the suggested numbers per user group next to the reported ones and says "covers actors, organizations and measures". "Copy to comment", `shown`, `copied` and `comment_saved` work the same; `validated_above_ai` and the reason stay IRL/IUL only. Usage rows of indicative fields store `ai_signal = indicative` and no levels (migration `0012`).

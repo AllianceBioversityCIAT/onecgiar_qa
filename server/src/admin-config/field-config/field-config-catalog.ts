@@ -48,6 +48,12 @@ export interface CatalogField {
    * result's values (F-015). Absent when the row has none.
    */
   visibleWhen?: VisibleWhen;
+  /**
+   * Reporting's `required_when` (same grammar): a `conditional` field is
+   * required only when it holds on the result's values (F-033). Absent when
+   * the row has none or a shape this grammar does not know.
+   */
+  requiredWhen?: VisibleWhen;
 }
 
 /**
@@ -194,6 +200,10 @@ const withVisibleWhen = (
   visibleWhen: VisibleWhen | undefined,
 ): { visibleWhen?: VisibleWhen } => (visibleWhen ? { visibleWhen } : {});
 
+const withRequiredWhen = (
+  requiredWhen: VisibleWhen | undefined,
+): { requiredWhen?: VisibleWhen } => (requiredWhen ? { requiredWhen } : {});
+
 /**
  * Reporting JSON to the field catalog (design 7.1). Top-level fields only
  * (S-1). `"*"` is expanded; section ties keep array position (the sort is
@@ -253,6 +263,7 @@ export function shapeCatalog(raw: unknown): FieldCatalog {
       ...withSubfieldLists(subfieldListsOf(r)),
       ...(r.description === undefined ? {} : { description: r.description }),
       ...withVisibleWhen(conditionOf(r.visible_when)),
+      ...withRequiredWhen(r.required ? undefined : conditionOf(r.required_when)),
     };
   });
 

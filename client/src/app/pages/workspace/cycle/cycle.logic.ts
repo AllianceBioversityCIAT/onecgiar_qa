@@ -81,7 +81,9 @@ export function stepState(p: CycleStep, t: Timeline): StepState {
     else st = { kind: 'future', days: Math.round((s0.getTime() - TODAY.getTime()) / DAY) };
   }
   if (t.status === 'Closed' && st.kind !== 'done') {
-    st = { kind: 'done', text: st.kind === 'active' ? `${formatNumber(st.done)} of ${formatNumber(st.of)} reviewed` : 'Not opened' };
+    // A live timeline has no reviewed count yet (no progress endpoint): "0 of N reviewed" would be made up.
+    const reviewed = st.kind === 'active' && t.apiId == null ? `${formatNumber(st.done)} of ${formatNumber(st.of)} reviewed` : '';
+    st = { kind: 'done', text: st.kind === 'active' ? reviewed : 'Not opened' };
   }
   return st;
 }
@@ -325,7 +327,8 @@ export function timelineVM(t: Timeline, loadable = false): TimelineVM {
       ...cardLines(p),
       opensTime: opensTimeOf(p),
       hasBatch: p.batch,
-      syncText: !sync ? '' : st.kind === 'active' ? 'Last synced 2 hours ago' : `Synced until ${shortDate(p.end || p.start)}`,
+      // "Last synced 2 hours ago" is sample text: a live timeline does not know its last sync time yet.
+      syncText: !sync ? '' : st.kind === 'active' ? (soon ? '' : 'Last synced 2 hours ago') : `Synced until ${shortDate(p.end || p.start)}`,
       state: st.kind,
       doneText: st.kind === 'done' ? st.text : '',
       pct: st.kind === 'active' ? st.pct : 0,
@@ -333,7 +336,9 @@ export function timelineVM(t: Timeline, loadable = false): TimelineVM {
       of: st.kind === 'active' ? formatNumber(st.of) : '',
       days: st.kind === 'future' ? st.days : 0,
       dayWord: st.kind === 'future' && st.days === 1 ? 'day' : 'days',
-      hasProgress: st.kind === 'active' && st.of > 0,
+      // Live data has no reviewed count nor per-program breakdown yet: the step says "In progress" instead of a
+      // bar stuck at 0 and a "View progress" drawer with sample rows (the QA Lead would read them as real).
+      hasProgress: !soon && st.kind === 'active' && st.of > 0,
       waiting: held && (i === 0 || (opens != null && opens <= now)),
       nobody: '',
     };

@@ -61,7 +61,8 @@ Returned as `status` on worklist rows and the view header; accepted by the `stat
 | Key | Label | Produced today |
 |---|---|---|
 | `pending` | Pending | yes |
-| `returned_to_program` | Returned to program | yes |
+| `assessed` | Assessed | yes (F-034, 2026-12-02: the assessment ended `returned` and the timeline's `programs` step has not started; the program does not see the comments yet) |
+| `returned_to_program` | Returned to program | yes (from the moment the `programs` step starts) |
 | `clarification_requested` | Clarification requested | yes |
 | `pending_tpb_review` | Pending for TPB review | yes (round 2: P2-3912, P2-3916) |
 | `pending_ppu` | Pending PPU | yes (round 2, steps 4-5: P2-3916, P2-3917) |
@@ -154,7 +155,7 @@ meta.page.nextCursor: string | null
 |---|---|
 | `updated` | A round-2 re-entry whose fields changed since the previous round. The changed keys never leave the server |
 | `counters.pending` | Rows with status `pending` |
-| `counters.finished` | `quality_assessed`, `returned_to_program` and `clarification_requested` |
+| `counters.finished` | `quality_assessed`, `assessed`, `returned_to_program` and `clarification_requested` |
 | `counters.total` | Every membership of the caller's scope under the Auto-validated hiding. **beyond § 6** |
 | counters | Ignore the filters and the page. They follow the Auto-validated hiding only |
 | `writable` | The caller can write now: an enabled reviewer role whose step is open. An admin with no reviewer row is never writable |
@@ -339,8 +340,10 @@ Quick comments are open to any live grant of `ASSESSOR`, `LEAD_ASSESSOR`, `TPB` 
 
 | Route | Request | Response |
 |---|---|---|
-| `GET /quick-comments?role=` | `role`: one of the four roles. Anything else is a 400 | 200, `data: [{ id, body, createdAt }]`, newest first, the same list for everyone with a live grant of the role |
-| `POST /quick-comments` | `{ role, body }`; `body` trimmed, 1 to 2,000 characters | **201** with the new entry, or **200** with the existing entry when the same text (case-sensitive) is already saved for the role. Only the first writes an audit row |
+| `GET /quick-comments?role=` | `role`: one of the four roles. Anything else is a 400 | 200, `data: [{ id, body, createdAt }]`: the saved texts newest first, then the role's fixed texts of the old platform (F-006), the same list for everyone with a live grant of the role |
+| `POST /quick-comments` | `{ role, body }`; `body` trimmed, 1 to 2,000 characters | **201** with the new entry, or **200** with the existing entry when the same text (case-sensitive) is already saved for the role or is one of its fixed texts. Only the first writes an audit row |
+
+**Fixed texts (F-006).** The old QA platform's quick comments are served in every list, from code (`server/src/assessment/quick-comments.fixed.ts`), not from the database: `ASSESSOR` and `LEAD_ASSESSOR` get the 14 assessor texts, `TPB` its 2 texts, `PPU` none (the old platform had none). Their `id` is negative and stable, and `createdAt` is `2021-10-27T00:00:00.000Z`. They cannot be edited or removed yet (admin editing is a later story).
 
 Errors: 400 `VALIDATION_FAILED` (and `MALFORMED_JSON` on the POST), 401, 403 `AUTH_PERMISSION_DENIED`, 413 `PAYLOAD_TOO_LARGE` (POST), 503.
 

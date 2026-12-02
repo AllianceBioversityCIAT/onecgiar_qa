@@ -23,6 +23,8 @@ export interface Cycle {
   readonly startsOn: string | null;
   readonly endsOn: string | null;
   readonly createdAt: string;
+  /** PRMS phase id of this cycle; absent on an older server, null when not set. */
+  readonly reportingPhaseId?: number | null;
 }
 
 /** Workflow order; each audience at most once per timeline, in this order. */

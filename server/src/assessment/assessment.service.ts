@@ -1,5 +1,7 @@
 // @akili-spec assessment/step-1-assessment
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
+import { spAccessConfig } from '../config/sp-access.config.js';
 import {
   ADMIN_CONFIG_CLOCK,
   type AdminConfigClock,
@@ -57,6 +59,7 @@ import {
 } from './assessment.errors.js';
 import type { CommentState } from '../database/drizzle/schema/assessment-comments.js';
 import { loggedWrite, type WriteLogTrace } from './assessment-log.js';
+import { reportingUrlFor } from './reporting-link.js';
 import {
   ASSESSMENT_UNIT_OF_WORK,
   type AssessmentUnitOfWork,
@@ -107,6 +110,7 @@ import {
   enabledReviewerRows,
   findRoleStep,
   isWithdrawWindowOpen,
+  programsStepStarted,
   stepOfRole,
   type StepTiming,
 } from './role-steps.js';
@@ -177,6 +181,8 @@ export interface AssessmentHeader {
    * PPU / Unresolved → PPU). `null` for ADMIN without `X-Acting-Role`.
    */
   reviewerRole: RoleCode | null;
+  /** "Open in Reporting" (FR-2): the configured template filled with the result code; null when none is configured. */
+  reportingUrl: string | null;
 }
 
 export interface AssessmentSummary {
@@ -367,6 +373,10 @@ export class AssessmentService {
     @Optional()
     @Inject(RESULTS_FEED)
     private readonly feed?: ResultsFeed,
+    /** changes/review-open-in-reporting (DD-2): the "Open in Reporting" template; absent in unit specs that build the service by hand (header reads null). */
+    @Optional()
+    @Inject(spAccessConfig.KEY)
+    private readonly spAccess?: ConfigType<typeof spAccessConfig>,
   ) {}
 
   /**
@@ -2910,11 +2920,18 @@ export class AssessmentService {
           ),
           // DD-P5: Pending PPU reads Unresolved once step 5 is closed.
           ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
+          // F-034: a returned assessment reads Assessed until step 2 starts, as in the list.
+          programsStepStarted: programsStepStarted(timing),
           hasClarificationThread: comments.some(
             (c) => c.state === 'clarification_requested',
           ),
         }),
         reviewerRole: role,
+        reportingUrl: reportingUrlFor(
+          this.spAccess?.reportingResultUrl,
+          membership.resultCode,
+          membership.reportingPhaseId,
+        ),
       },
       round: membership.round,
       previousMembershipId: membership.previousMembershipId,

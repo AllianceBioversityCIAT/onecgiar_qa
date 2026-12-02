@@ -1,12 +1,13 @@
 import { QaStatus } from '../../../core/api/assessment.models';
 
 /*
- * The 10 QA statuses as text and pill, shared by Results and Review (one home, so both screens always agree).
+ * The 11 QA statuses as text and pill, shared by Results and Review (one home, so both screens always agree).
  */
 
 /** FR-5 labels, as the contract spells them (§ 3.1). The server also sends them in `/worklist/options`. */
 export const STATUS_LABELS: Readonly<Record<QaStatus, string>> = {
   pending: 'Pending',
+  assessed: 'Assessed',
   returned_to_program: 'Returned to program',
   clarification_requested: 'Clarification requested',
   pending_tpb_review: 'Pending for TPB review',
@@ -26,6 +27,8 @@ export const STATUS_LABELS: Readonly<Record<QaStatus, string>> = {
 const BADGE = 'qa-tag qa-dot';
 export const STATUS_CLASSES: Readonly<Record<QaStatus, string>> = {
   pending: `${BADGE} qa-tag--neutral`,
+  // F-034: the assessor's part is done, nothing is with the program yet (blue, like "Submitted").
+  assessed: `${BADGE} qa-tag--info`,
   returned_to_program: `${BADGE} qa-tag--warn`,
   clarification_requested: `${BADGE} qa-tag--info`,
   pending_tpb_review: `${BADGE} qa-tag--indigo`,

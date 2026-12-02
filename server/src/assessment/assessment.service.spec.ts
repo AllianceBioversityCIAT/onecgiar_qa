@@ -117,6 +117,7 @@ let nextId = 1;
 function setup(
   now: Date = MARCH,
   snapshots: FakeSnapshotStore = new FakeSnapshotStore(),
+  reportingResultUrl?: string,
 ) {
   const world = new InMemoryAssessmentWorld();
   world.timelines.push({
@@ -148,6 +149,10 @@ function setup(
     () => now,
     new InMemoryAssessmentUnitOfWork(world),
     noReleaseDispatch,
+    undefined,
+    reportingResultUrl === undefined
+      ? undefined
+      : { apiKey: undefined, reportingResultUrl },
   );
   /**
    * A membership in timeline 1 whose snapshot was written by the REAL
@@ -233,6 +238,7 @@ describe('FR-8: the view of an assessment', () => {
       step: { position: 1, name: 'Step 1' },
       status: 'pending',
       reviewerRole: 'ASSESSOR',
+      reportingUrl: null,
     });
     expect(view.sections.map((s) => s.key)).toEqual([
       'general_information',
@@ -249,6 +255,42 @@ describe('FR-8: the view of an assessment', () => {
     expect(view.writable).toBe(true);
     expect(view.readOnlyReason).toBeNull();
     expect(view.assessment).toBeNull();
+  });
+
+  // @akili-spec changes/review-open-in-reporting (FR-2)
+  it('fills header.reportingUrl from the configured template', async () => {
+    const { service, add } = setup(
+      MARCH,
+      new FakeSnapshotStore(),
+      'https://reporting.example.org/result/{resultCode}/general-information',
+    );
+    await add(5001);
+
+    const view = await service.open(assessorA(), 1, 5001);
+
+    expect(view.header.reportingUrl).toBe(
+      'https://reporting.example.org/result/5001/general-information',
+    );
+  });
+
+  // @akili-spec changes/cycle-reporting-phase (FR-3)
+  it('adds the phase of the membership cycle to header.reportingUrl, and nothing when the cycle has none', async () => {
+    const template =
+      'https://reporting.example.org/result/{resultCode}/general-information';
+    const withPhase = setup(MARCH, new FakeSnapshotStore(), template);
+    withPhase.world.timelines[0]!.reportingPhaseId = 36;
+    await withPhase.add(5001);
+    const without = setup(MARCH, new FakeSnapshotStore(), template);
+    await without.add(5001);
+
+    expect(
+      (await withPhase.service.open(assessorA(), 1, 5001)).header.reportingUrl,
+    ).toBe(
+      'https://reporting.example.org/result/5001/general-information?phase=36',
+    );
+    expect(
+      (await without.service.open(assessorA(), 1, 5001)).header.reportingUrl,
+    ).toBe('https://reporting.example.org/result/5001/general-information');
   });
 
   it('falls back to the snapshot title when the membership has none yet', async () => {
@@ -340,7 +382,8 @@ describe('FR-8: the view of an assessment', () => {
       assessedBy: { id: 10, nickname: 'Ana' },
       finishedAt: '2026-03-09T08:00:00.000Z',
     });
-    expect(view.header.status).toBe('returned_to_program');
+    // F-034: step 1 is open, the program does not see the comments yet.
+    expect(view.header.status).toBe('assessed');
     // FR-16: an ended assessment accepts no write.
     expect(view.writable).toBe(false);
     expect(view.readOnlyReason).toBe('finished');
@@ -374,6 +417,23 @@ describe('FR-8: the view of an assessment', () => {
       expect(view.header.status).toBe(expected);
     },
   );
+
+  it('F-034: a returned assessment reads Returned to program in its header once step 2 has started', async () => {
+    const { world, service, add } = setup(APRIL);
+    const membership = await add(5001, { 'general.title': 'Old title' });
+    world.assessments.push({
+      id: 72,
+      membershipId: membership.id,
+      stepPosition: 1,
+      status: 'returned',
+      finishedBy: 10,
+      finishedAt: new Date('2026-03-09T08:00:00.000Z'),
+    });
+
+    const view = await service.open(assessorA(), 1, 5001);
+
+    expect(view.header.status).toBe('returned_to_program');
+  });
 
   it('is read only outside the step window, with the reason, and still opens', async () => {
     const { service, add } = setup(APRIL);

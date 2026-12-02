@@ -521,7 +521,9 @@ export class ReviewView {
   /** A field named under the footer's reason: its section opens and the focus moves to its card. */
   protected goField(key: string): void {
     const view = this.store.view();
-    const i = view ? view.sections.findIndex((s) => s.fields.some((f) => f.key === key)) : -1;
+    // By section key: the page may show fewer sections than the API sends (F-033 drops one left with no field).
+    const sectionKey = view?.sections.find((s) => s.fields.some((f) => f.key === key))?.key;
+    const i = this.sections().findIndex((s) => s.key === sectionKey);
     if (i < 0) return;
     if (i !== this.idx()) this.goSection(i);
     afterNextRender(

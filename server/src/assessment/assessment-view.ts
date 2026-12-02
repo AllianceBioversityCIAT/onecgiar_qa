@@ -126,6 +126,13 @@ export interface ViewField {
   comments: ViewComment[];
   /** The catalog has the field and the snapshot has no key for it (FR-8 "Not applicable"). */
   notApplicable: boolean;
+  /**
+   * F-033: Reporting requires the field for this result: `required`, or a
+   * `required_when` that holds on the values (one the values cannot judge
+   * reads as required). The page hides an empty field that is not required.
+   * Absent under `other` (no catalog row).
+   */
+  required?: boolean;
 }
 
 export interface ViewSection {
@@ -152,6 +159,24 @@ export interface AssessmentView {
   sections: ViewSection[];
   /** Snapshot keys missing from the catalog, read only (FR-8). */
   other: ViewField[];
+}
+
+/**
+ * F-033: Reporting requires the field for this result. A `conditional` field
+ * is required when its `required_when` holds (`isVisible`, which fails open:
+ * a condition the values cannot judge, or an unknown shape, reads as required).
+ */
+function isRequired(
+  field: CatalogField,
+  resultType: string,
+  values: Readonly<Record<string, unknown>>,
+): boolean {
+  if (field.requirement === 'required') return true;
+  if (field.requirement === 'optional') return false;
+  return (
+    field.requiredWhen === undefined ||
+    isVisible(field.requiredWhen, resultType, values)
+  );
 }
 
 /** The mode a configured field is shown in; `null` when it is not returned at all. */
@@ -198,6 +223,7 @@ export function buildAssessmentView(
     },
     mode: FieldMode,
     core: boolean,
+    required?: boolean,
   ): ViewField => {
     const present = Object.hasOwn(values, field.key);
     const assessed = mode === 'assessed';
@@ -217,6 +243,7 @@ export function buildAssessmentView(
       validated: assessed && input.validated.get(field.key) === true,
       comments: assessed ? [...(commentsOf.get(field.key) ?? [])] : [],
       notApplicable: !present,
+      ...(required === undefined ? {} : { required }),
     };
   };
 
@@ -233,7 +260,7 @@ export function buildAssessmentView(
     if (conditional && !isVisible(field.visibleWhen, resultType, values)) {
       return null;
     }
-    return shape(field, mode, core);
+    return shape(field, mode, core, isRequired(field, resultType, values));
   };
 
   const applicable = applicableFields(catalog, resultType);

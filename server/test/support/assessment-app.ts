@@ -30,6 +30,10 @@ import {
   type AiSuggestionStore,
 } from '../../src/ai-suggestions/ai-suggestion.store.js';
 import { AI_USAGE_STORE } from '../../src/assessment/ai-usage.store.js';
+import {
+  AI_RUN_STORE,
+  DynamoAiRunStore,
+} from '../../src/ai-suggestions/ai-run.store.js';
 import { createFakeDynamoClient } from './fake-dynamodb-client.js';
 import { InMemoryAiUsageStore } from './in-memory-ai-usage.js';
 import { FakeSnapshotStore } from './fake-snapshot-store.js';
@@ -161,6 +165,8 @@ export async function buildAssessmentApp(
         ? Promise.reject(new Error('dynamodb down'))
         : aiStore.listForSnapshot(...args),
   };
+  // F-027: the run counters of a load, in the same fake table (the worker's side writes them there).
+  const aiRuns = new DynamoAiRunStore(aiDynamo.client, 'cgiar-qa-test');
   const aiUsage = new InMemoryAiUsageStore(world);
   // The SP view (P2-3911): link codes and SP sessions.
   const spAccess = new InMemorySpAccessStore();
@@ -251,6 +257,8 @@ export async function buildAssessmentApp(
     .useValue(aiSuggestions)
     .overrideProvider(AI_USAGE_STORE)
     .useValue(aiUsage)
+    .overrideProvider(AI_RUN_STORE)
+    .useValue(aiRuns)
     .overrideProvider(SP_ACCESS_STORE)
     .useValue(spAccess)
     .overrideProvider(SP_VIEW_STORE)
@@ -390,6 +398,7 @@ export async function buildAssessmentApp(
     catalogSource,
     idempotency,
     aiDynamo,
+    aiRuns,
     aiSource,
     aiUsage,
     spAccess,

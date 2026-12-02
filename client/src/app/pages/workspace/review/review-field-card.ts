@@ -1,4 +1,5 @@
 import { Component, computed, input, output } from '@angular/core';
+import { textLinks } from '../../../core/domain/text-links';
 import { QaTooltipImports } from '../../../ui';
 import { AiChip } from './ai/ai-chip';
 import type { AiChipVm } from './ai/ai-chip.vm';
@@ -33,6 +34,9 @@ export class ReviewFieldCard {
   readonly aiReadOnly = input(false);
   readonly aiShown = output();
   readonly aiCopy = output();
+
+  /** F-030: the value as text and links, so an evidence link opens (in a new tab). */
+  protected readonly valueParts = computed(() => textLinks(this.field().value));
 
   protected readonly toneClass = computed(() => {
     const f = this.field();

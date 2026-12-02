@@ -170,6 +170,24 @@ describe('ReviewView on the assessment API', () => {
       expect(el.querySelector('h1')?.textContent).toContain('Seed systems for maize');
     });
 
+    it('a result that does not exist or is out of scope (404): the server reason and no "Try again" (night 2-dic)', async () => {
+      api.view.mockReturnValueOnce(
+        throwError(() => new ApiError({ status: 404, code: 'ASSESSMENT_NOT_FOUND', message: 'This result is not available to you in this timeline.' })),
+      );
+      const el = await open();
+      const alert = el.querySelector('[role="alert"]')!;
+      expect(text(alert)).toContain('This result is not available to you in this timeline.');
+      expect(byName(el, 'Try again')).toBeFalsy();
+      expect(el.querySelector('a[href="/results"]')?.textContent).toContain('Back to results');
+    });
+
+    it('a 403 without a server message falls back to the scope message, still without "Try again" (night 2-dic)', async () => {
+      api.view.mockReturnValueOnce(throwError(() => new ApiError({ status: 403, code: 'FORBIDDEN', message: '' })));
+      const el = await open();
+      expect(text(el.querySelector('[role="alert"]')!)).toContain('This result does not exist or is not in your scope.');
+      expect(byName(el, 'Try again')).toBeFalsy();
+    });
+
     it('P2-4136 AC3: the header shows the Science Program, the timeline and the step, not only inside the ⓘ', async () => {
       const el = await open();
       const meta = el.querySelector('[data-testid="review-header-meta"]')!;
@@ -216,6 +234,48 @@ describe('ReviewView on the assessment API', () => {
       expect(el.querySelector('[data-testid="review-read-only"]')).toBeNull();
     });
 
+    describe('Open in Reporting link (FR-1)', () => {
+      const URL = 'https://reporting.example/result/9890';
+      const withUrl = (over: Partial<AssessmentView> = {}) => {
+        const v = viewFixture(over);
+        return { ...v, header: { ...v.header, reportingUrl: URL } };
+      };
+      const link = (el: Element) => el.querySelector<HTMLAnchorElement>('[data-testid="review-open-in-reporting"]');
+
+      it('assessor view with a URL: a new-tab link next to Check all', async () => {
+        api.view.mockReturnValue(of(withUrl()));
+        const el = await open();
+        const a = link(el)!;
+        expect(a).not.toBeNull();
+        expect(a.getAttribute('href')).toBe(URL);
+        expect(a.getAttribute('target')).toBe('_blank');
+        expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+        expect(text(a)).toBe('Open in Reporting (opens in a new tab)');
+        expect(a.querySelector('.sr-only')!.textContent).toBe(' (opens in a new tab)');
+        expect(byName(el, 'Check all')).toBeDefined();
+      });
+
+      it('reportingUrl null: no link, Check all unchanged', async () => {
+        const v = viewFixture();
+        api.view.mockReturnValue(of({ ...v, header: { ...v.header, reportingUrl: null } }));
+        const el = await open();
+        expect(link(el)).toBeNull();
+        expect(byName(el, 'Check all')).toBeDefined();
+      });
+
+      it('field absent: no link and no error', async () => {
+        const el = await open();
+        expect(link(el)).toBeNull();
+      });
+
+      it('read only view with a URL: the link is still there', async () => {
+        api.view.mockReturnValue(of(withUrl({ writable: false, readOnlyReason: 'step_closed' })));
+        const el = await open();
+        expect(link(el)?.getAttribute('href')).toBe(URL);
+        expect(byName(el, 'Check all')).toBeUndefined();
+      });
+    });
+
     it('links to the written QA guide in a new tab, and to no other outside address (F-014)', async () => {
       const el = await open();
       const outside = [...el.querySelectorAll('a')].filter((a) => a.getAttribute('href')?.startsWith('http'));
@@ -232,16 +292,19 @@ describe('ReviewView on the assessment API', () => {
   describe('fields (FR-9, NFR-8)', () => {
     it('the green/grey mark has an icon and the accessible name "Validated" / "Not validated"', async () => {
       const el = await open();
+      // The icon beside the name is decorative: the meaning is in the text, not in color alone.
+      const decorative = (c: Element) => [...c.querySelectorAll('qa-review-state-chips > span')][0].querySelector('[aria-hidden="true"]');
       const title = card(el, 'Title of Result');
-      const description = card(el, 'Description of Result');
       expect(text(title.querySelector('qa-review-state-chips')!.parentElement!)).toContain('Validated');
       expect(text(title)).not.toContain('Not validated');
-      expect(text(description)).toContain('Not validated');
-      // The icon beside the name is decorative: the meaning is in the text, not in color alone.
-      for (const c of [title, description]) {
-        const mark = [...c.querySelectorAll('qa-review-state-chips > span')][0];
-        expect(mark.querySelector('[aria-hidden="true"]')).not.toBeNull();
-      }
+      expect(decorative(title)).not.toBeNull();
+      // F-029: a commented field carries the Comment mark only; an uncommented grey field reads "Not validated".
+      expect(text(card(el, 'Description of Result'))).not.toMatch(/Validated/);
+      byName(el, 'Geographic location, 2 pending')!.click();
+      harness.detectChanges();
+      const countries = card(el, 'Countries');
+      expect(text(countries)).toContain('Not validated');
+      expect(decorative(countries)).not.toBeNull();
     });
 
     it('a View only field shows its value and no mark, no Core tag and no button', async () => {
@@ -268,6 +331,32 @@ describe('ReviewView on the assessment API', () => {
       const el = await open();
       expect(card(el, 'Title of Result').querySelector('button[aria-label="Field guidance"]')).not.toBeNull();
       expect(card(el, 'Description of Result').querySelector('button[aria-label="Field guidance"]')).toBeNull();
+    });
+
+    it('F-030: a link in a field value is clickable and opens in a new tab, the rest of the value stays text', async () => {
+      const view = viewFixture();
+      const general = view.sections[0];
+      const evidence = field({
+        key: 'evidence.items',
+        label: 'Evidence',
+        type: 'list',
+        value: [
+          { link: 'https://cgspace.cgiar.org/handle/10568/1', is_public_file: true, gender_related: false, description: 'Table 3' },
+          { link: 'https://example.org/private.pdf', is_public_file: false, description: null },
+        ],
+      });
+      api.view.mockReturnValue(of({ ...view, sections: [{ ...general, fields: [...general.fields, evidence] }, ...view.sections.slice(1)] }));
+      const el = await open();
+      const links = [...card(el, 'Evidence').querySelectorAll('a')];
+      expect(links.map((a) => a.getAttribute('href'))).toEqual(['https://cgspace.cgiar.org/handle/10568/1', 'https://example.org/private.pdf']);
+      for (const a of links) {
+        expect(a.getAttribute('target')).toBe('_blank');
+        expect(a.getAttribute('rel')).toContain('noopener');
+      }
+      expect(text(card(el, 'Evidence'))).toContain('Where to find it: Table 3');
+      expect(text(card(el, 'Evidence'))).toContain('(Private)');
+      // A value with no link has no anchor.
+      expect(card(el, 'Description of Result').querySelector('a')).toBeNull();
     });
 
     it('Core tag on the core Assessed field only', async () => {
@@ -822,11 +911,23 @@ describe('ReviewView on the assessment API', () => {
         expect(document.activeElement?.id).toBe('review-field-toc.entries');
       });
 
-      it('P2-4138: a grey core field with a comment: the footer announces Returned to program', async () => {
+      it('F-033: with a section the page leaves out (only empty optional fields), the named core field still opens its own section', async () => {
+        const v = viewFixture();
+        const empty = { key: 'optional_only', label: 'Optional only', fields: [field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null })] };
+        api.view.mockReturnValue(of({ ...v, sections: [empty, ...v.sections] }));
+        const el = await open();
+        expect(text(el)).not.toContain('Optional only');
+        await toConfirm(el);
+        byName(el.querySelector('qa-review-footer')!, 'Go to ToC contributions')!.click();
+        await settle();
+        expect(document.activeElement?.id).toBe('review-field-toc.entries');
+      });
+
+      it('P2-4138, F-034: a grey core field with a comment: the footer announces Assessed', async () => {
         api.view.mockImplementation(() => of(tocCommented()));
         const el = await open();
         await toConfirm(el);
-        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Returned to program. This cannot be undone.');
+        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Assessed. This cannot be undone.');
         expect(el.querySelector('qa-review-footer [role="alert"]')).toBeNull();
       });
 
@@ -843,7 +944,7 @@ describe('ReviewView on the assessment API', () => {
         api.view.mockReturnValue(of(tocCommented()));
         const el = await open();
         await toConfirm(el);
-        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Returned to program. This cannot be undone.');
+        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Assessed. This cannot be undone.');
         api.view.mockReturnValueOnce(of(finishedView()));
         byName(el, 'Finish assessment')!.click();
         await settle();
@@ -854,13 +955,13 @@ describe('ReviewView on the assessment API', () => {
         expect(toasts.success).toHaveBeenCalledWith('Assessment finished: returned to the program.');
       });
 
-      it('step 1, every core green and a comment on another field: the footer announces Returned to program (OQ-2)', async () => {
+      it('step 1, every core green and a comment on another field: the footer announces Assessed (OQ-2, F-034)', async () => {
         const base = viewFixture(); // step 1, one open comment on general.description (not core)
         const coreGreen = { ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.core ? { ...f, validated: true } : f)) })) };
         api.view.mockImplementation(() => of(coreGreen));
         const el = await open();
         await toConfirm(el);
-        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Returned to program. This cannot be undone.');
+        expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Assessed. This cannot be undone.');
       });
 
       it('409 ASSESSMENT_CORE_UNCOMMENTED: names the core fields still open, by their label, and stays on the page', async () => {

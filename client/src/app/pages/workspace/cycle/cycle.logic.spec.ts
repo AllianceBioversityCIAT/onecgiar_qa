@@ -195,6 +195,34 @@ describe('cycle.logic', () => {
     });
   });
 
+  describe('timelineVM — a live timeline shows no sample progress (no progress endpoint yet)', () => {
+    const live = (status: Timeline['status'], audience = 'Assessors'): Timeline => ({
+      ...timeline(status, [{ ...step('Assess', '02 Nov 2026', '05 Nov 2026'), audience, state: 'in_progress' }]),
+      results: 65,
+    });
+
+    it('the step in progress says "In progress": no "0 of 65 reviewed" and no "View progress" with sample rows', () => {
+      const [s] = timelineVM(live('Live')).steps;
+      expect(s.state).toBe('active');
+      expect(s.hasProgress).toBe(false);
+    });
+
+    it('a correction step in progress does not claim a sync time it does not know', () => {
+      const [s] = timelineVM(live('Live', 'Nobody in QA')).steps;
+      expect(s.syncText).toBe('');
+    });
+
+    it('a closed live timeline does not report "0 of 65 reviewed" for the step that was running', () => {
+      const [s] = timelineVM(live('Closed')).steps;
+      expect(s.doneText).not.toMatch(/reviewed/);
+    });
+
+    it('the sample timelines (no API id) keep their progress', () => {
+      const sample: Timeline = { ...live('Live'), apiId: undefined };
+      expect(timelineVM(sample).steps[0].hasProgress).toBe(true);
+    });
+  });
+
   describe('timelineVM — "Load results into QA round N" in the menu', () => {
     it('is offered only when the view says the timeline can load, named after the round in force', () => {
       const t = timeline('Live', [step('Assess', '10 Nov 2026', '12 Nov 2026')]);

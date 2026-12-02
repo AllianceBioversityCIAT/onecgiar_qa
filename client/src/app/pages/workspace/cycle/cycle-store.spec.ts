@@ -213,6 +213,27 @@ describe('CycleStore', () => {
     expect(store.subTimelines()[0].version).toBe(6);
   });
 
+  it('PRMS phase: saves and clears from the answer; a refusal keeps the value and returns the field', async () => {
+    await load([{ id: 2, status: 'active' }]);
+    expect(store.reportingPhaseId()).toBeNull();
+    for (const value of [36, null]) {
+      const saved = store.setReportingPhase(value);
+      const req = http.expectOne(`${API}/cycles/2/reporting-phase`);
+      expect(req.request.body).toEqual({ reportingPhaseId: value });
+      req.flush(ok({ id: 2, status: 'active', reportingPhaseId: value }));
+      expect(await saved).toEqual({ ok: true });
+      expect(store.cycle()?.reportingPhaseId).toBe(value);
+      expect(store.reportingPhaseId()).toBe(value);
+    }
+    store.cycle.set({ ...store.cycle()!, reportingPhaseId: 36 });
+    const refused = store.setReportingPhase(0);
+    http
+      .expectOne(`${API}/cycles/2/reporting-phase`)
+      .flush(fail(400, 'VALIDATION_FAILED', [{ field: 'reportingPhaseId', code: 'MIN', message: 'Too small' }]), { status: 400, statusText: 'Bad' });
+    expect(await refused).toMatchObject({ ok: false, fields: [{ field: 'reportingPhaseId' }] });
+    expect(store.cycle()?.reportingPhaseId).toBe(36);
+  });
+
   it('a quiet reload after a replay that fails keeps the screen instead of the error state', async () => {
     await load([{ id: 2, status: 'active' }]);
     TestBed.inject(WriteEvents).recordReplay('PATCH', `${API}/timelines/7`);

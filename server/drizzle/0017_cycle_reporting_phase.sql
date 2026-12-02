@@ -1,0 +1,1 @@
+ALTER TABLE `cycles` ADD `reporting_phase_id` int unsigned;

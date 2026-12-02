@@ -61,7 +61,7 @@ export function readFilters(params: ParamMap): ResultsFilters {
 }
 
 /** Columns the list can be sorted by (`?sort=<key>:<asc|desc>`). */
-const SORT_KEYS: readonly SortKey[] = ['code', 'title', 'resultType', 'comments', 'status'];
+const SORT_KEYS: readonly SortKey[] = ['code', 'title', 'resultType', 'comments', 'answered', 'status'];
 
 type ListSort = SortState<SortKey>;
 

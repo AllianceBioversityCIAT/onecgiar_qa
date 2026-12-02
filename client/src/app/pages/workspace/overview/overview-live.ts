@@ -231,6 +231,8 @@ export function heroCounts(rows: readonly OvRow[]) {
   const count = (s: QaStatus) => rows.filter((r) => r.status === s).length;
   return {
     pending: count('pending'),
+    // F-034: finished by the assessor, step 2 not started.
+    assessed: count('assessed'),
     withProgram: count('returned_to_program'),
     clarification: count('clarification_requested'),
     tpbPending: count('pending_tpb_review'),
@@ -247,7 +249,7 @@ export function typeRows(rows: readonly OvRow[]) {
   for (const r of inQa(rows)) {
     const row = by.get(r.type.key) ?? { key: r.type.key, type: r.type.label, r1: 0, r2: 0, qa: 0 };
     if (r.status === 'quality_assessed') row.qa++;
-    else if (r.status === 'pending' || r.status === 'returned_to_program' || r.status === 'clarification_requested') row.r1++;
+    else if (r.status === 'pending' || r.status === 'assessed' || r.status === 'returned_to_program' || r.status === 'clarification_requested') row.r1++;
     else row.r2++;
     by.set(r.type.key, row);
   }

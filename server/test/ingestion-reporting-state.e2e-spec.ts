@@ -83,6 +83,7 @@ function buildWorld() {
     activatedBy: 1,
     closedAt: null,
     closedBy: null,
+    reportingPhaseId: null,
   });
   world.admin.timelines.push({
     id: 11,
