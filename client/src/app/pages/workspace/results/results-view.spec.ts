@@ -304,6 +304,7 @@ describe('ResultsView on the worklist API', () => {
   it('counters.byStatus (front contract § 9.2): the round-2 statuses with results show their count, unfiltered; 0 says nothing', async () => {
     const byStatus = {
       pending: 3,
+      assessed: 0,
       returned_to_program: 0,
       clarification_requested: 1,
       pending_tpb_review: 2,

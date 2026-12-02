@@ -634,6 +634,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         assessmentStatus: assessment?.status ?? null,
         currentStep: this.world.stepAudienceOf(m, assessment),
         ppuStepClosed: scope.ppuStepClosed === true,
+        programsStepStarted: scope.programsStepStarted,
         hasClarificationThread:
           assessment !== undefined &&
           this.world.comments.some(

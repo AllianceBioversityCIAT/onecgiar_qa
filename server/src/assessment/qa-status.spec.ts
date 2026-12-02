@@ -56,6 +56,31 @@ describe('statusOf (FR-5 table)', () => {
       { assessmentStatus: 'returned', endReason: 'returned' },
       'returned_to_program',
     ],
+    // F-034: the program sees the comments only once step 2 has started.
+    [
+      'returned assessment, membership not ended, step 2 not started: Assessed',
+      { assessmentStatus: 'returned', programsStepStarted: false },
+      'assessed',
+    ],
+    [
+      'returned assessment, membership not ended, step 2 started',
+      { assessmentStatus: 'returned', programsStepStarted: true },
+      'returned_to_program',
+    ],
+    [
+      'returned assessment, membership ended returned (the program took it back), step 2 not started',
+      {
+        assessmentStatus: 'returned',
+        endReason: 'returned',
+        programsStepStarted: false,
+      },
+      'returned_to_program',
+    ],
+    [
+      'quality-assessed assessment, step 2 not started: still Quality Assessed',
+      { assessmentStatus: 'quality_assessed', programsStepStarted: false },
+      'quality_assessed',
+    ],
     [
       'quality-assessed assessment, membership not ended',
       { assessmentStatus: 'quality_assessed' },
@@ -114,6 +139,7 @@ describe('statusOf (FR-5 table)', () => {
     expect(produced.has('unresolved')).toBe(true);
     expect([...QA_STATUSES]).toEqual([
       'pending',
+      'assessed',
       'returned_to_program',
       'clarification_requested',
       'pending_tpb_review',
@@ -129,6 +155,7 @@ describe('statusOf (FR-5 table)', () => {
   it('labels every status as the requirement words them', () => {
     expect(QA_STATUS_LABELS).toEqual({
       pending: 'Pending',
+      assessed: 'Assessed',
       returned_to_program: 'Returned to program',
       clarification_requested: 'Clarification requested',
       pending_tpb_review: 'Pending for TPB review',
@@ -268,6 +295,7 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
       currentStep: sql.raw('a_step'),
       ppuStepClosed: sql.raw('p_closed'),
       reportingState: sql.raw('r_state'),
+      programsStepStarted: sql.raw('p2_started'),
     }),
   );
 
@@ -284,6 +312,7 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
         "WHEN m_end = 'returned' AND r_state = 'not_submitted' THEN 'removed_not_submitted' " +
         "WHEN m_status = 'pending' AND (a_status IS NULL OR a_status = 'pending') THEN 'pending' " +
         "WHEN m_status = 'pending' AND (m_end IS NULL OR m_end = 'returned') AND a_status = 'returned' AND thread = 1 THEN 'clarification_requested' " +
+        "WHEN m_status = 'pending' AND m_end IS NULL AND a_status = 'returned' AND p2_started = 0 THEN 'assessed' " +
         "WHEN m_status = 'pending' AND (m_end IS NULL OR m_end = 'returned') AND a_status = 'returned' AND thread = 0 THEN 'returned_to_program' " +
         "WHEN a_status = 'escalated' THEN 'pending_tpb_review' " +
         "WHEN a_status = 'quality_assessed' THEN 'quality_assessed' ELSE NULL END",
@@ -352,6 +381,20 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
     );
   });
 
+  it('never matches the Assessed row when the step-2 column is left out (F-034)', () => {
+    const without = dialect.sqlToQuery(
+      statusSqlCase({
+        membershipStatus: sql.raw('m_status'),
+        endReason: sql.raw('m_end'),
+        assessmentStatus: sql.raw('a_status'),
+        hasClarificationThread: sql.raw('thread'),
+      }),
+    );
+    expect(without.sql).toContain(
+      "WHEN m_status = 'pending' AND m_end IS NULL AND a_status = 'returned' AND 1 = 0 THEN 'assessed'",
+    );
+  });
+
   it('never matches a step row when the step column is left out', () => {
     const without = dialect.sqlToQuery(
       statusSqlCase({
@@ -403,6 +446,7 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
       a_step: inputs.currentStep ?? null,
       p_closed: inputs.ppuStepClosed ? 1 : 0,
       r_state: inputs.reportingState ?? null,
+      p2_started: inputs.programsStepStarted ? 1 : 0,
     };
     return (
       rows.find((row) => conditionHolds(row.condition, env))?.status ?? null
@@ -435,19 +479,22 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
             for (const currentStep of steps) {
               for (const ppuStepClosed of [false, true]) {
                 for (const reportingState of states) {
-                  const inputs = {
-                    membershipStatus,
-                    endReason,
-                    assessmentStatus,
-                    hasClarificationThread,
-                    currentStep,
-                    ppuStepClosed,
-                    reportingState,
-                  };
-                  expect(evaluate(inputs), JSON.stringify(inputs)).toBe(
-                    statusOf(inputs),
-                  );
-                  compared += 1;
+                  for (const programsStepStarted of [false, true]) {
+                    const inputs = {
+                      membershipStatus,
+                      endReason,
+                      assessmentStatus,
+                      hasClarificationThread,
+                      currentStep,
+                      ppuStepClosed,
+                      reportingState,
+                      programsStepStarted,
+                    };
+                    expect(evaluate(inputs), JSON.stringify(inputs)).toBe(
+                      statusOf(inputs),
+                    );
+                    compared += 1;
+                  }
                 }
               }
             }
@@ -455,7 +502,7 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
         }
       }
     }
-    expect(compared).toBe(4500);
-    expect(rows).toHaveLength(13);
+    expect(compared).toBe(9000);
+    expect(rows).toHaveLength(14);
   });
 });

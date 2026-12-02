@@ -465,6 +465,19 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(vm.canFinish).toBe(false);
     });
 
+    it('F-034: finished with comments before step 2: the header reads Assessed, with who assessed it', () => {
+      const view = viewFixture({
+        writable: false,
+        readOnlyReason: 'finished',
+        header: { ...viewFixture().header, status: 'assessed' },
+        assessment: { status: 'returned', assessedBy: { id: 1053, nickname: 'mchen' }, finishedAt: '2026-11-12T20:12:29.000Z' },
+      });
+      const vm = toReviewVm(view);
+      expect(vm.header.status).toBe('Assessed');
+      expect(vm.header.showAssessedBy).toBe(true);
+      expect(vm.header.assessor).toBe('mchen');
+    });
+
     it('an assessor with no nickname reads "—", never a name', () => {
       const view = viewFixture({
         assessment: { status: 'returned', assessedBy: { id: 7, nickname: null }, finishedAt: null },
@@ -715,10 +728,10 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(toReviewVm(withdrawn).finishTo).toBe('');
     });
 
-    it('a grey core field WITH a comment that still stands is Returned to program, nothing blocks it', () => {
+    it('F-034: a grey core field WITH a comment that still stands is Assessed (step 2 not started), nothing blocks it', () => {
       const page = toReviewVm(tocCommented(viewFixture()));
       expect(page.finishBlockedBy).toEqual([]);
-      expect(page.finishTo).toBe('Returned to program');
+      expect(page.finishTo).toBe('Assessed');
     });
 
     it('F-009: a comment counts as the field handled everywhere the page counts progress (round 1)', () => {
@@ -757,13 +770,13 @@ describe('review.mapper (API assessment view → Review view models)', () => {
 
     it('step 1: a comment that still stands, on a field that is not core, returns it even with every core green', () => {
       // The fixture: step 1, one open comment on general.description (not core).
-      expect(toReviewVm(coreGreen(viewFixture())).finishTo).toBe('Returned to program');
+      expect(toReviewVm(coreGreen(viewFixture())).finishTo).toBe('Assessed');
     });
 
     it('step 1: a comment on a key outside the catalog ("Other fields") counts too', () => {
       const clean = everyField(coreGreen(viewFixture()), (f) => ({ ...f, comments: [] }));
       const view = { ...clean, other: [field({ key: 'legacy.note', label: 'legacy.note', mode: 'view', comments: [comment()] })] };
-      expect(toReviewVm(view).finishTo).toBe('Returned to program');
+      expect(toReviewVm(view).finishTo).toBe('Assessed');
     });
 
     it('step 1: with no comment left (none, or only withdrawn ones) every core green is Quality Assessed', () => {
@@ -775,7 +788,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
 
     it('a later step counts the core fields only: every core green is Quality Assessed, comments or not', () => {
       expect(toReviewVm(atStep(coreGreen(viewFixture()), 3)).finishTo).toBe('Quality Assessed');
-      expect(toReviewVm(atStep(tocCommented(viewFixture()), 3)).finishTo).toBe('Returned to program'); // toc.entries grey, commented
+      expect(toReviewVm(atStep(tocCommented(viewFixture()), 3)).finishTo).toBe('Assessed'); // toc.entries grey, commented
       expect(toReviewVm(atStep(viewFixture(), 3)).finishTo).toBe(''); // toc.entries grey with no comment: refused
     });
 

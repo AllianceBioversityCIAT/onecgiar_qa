@@ -181,6 +181,7 @@ describe('Worklist routes (e2e)', () => {
         autoValidated: 0,
         byStatus: {
           pending: 3,
+          assessed: 0,
           returned_to_program: 0,
           clarification_requested: 0,
           pending_tpb_review: 0,

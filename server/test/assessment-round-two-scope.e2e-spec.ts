@@ -381,6 +381,7 @@ describe('Round 2 scope of the Lead (e2e)', () => {
         autoValidated: 0,
         byStatus: {
           pending: 0,
+          assessed: 0,
           returned_to_program: 1,
           clarification_requested: 0,
           pending_tpb_review: 1,

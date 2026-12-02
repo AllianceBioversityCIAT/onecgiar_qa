@@ -61,7 +61,8 @@ Returned as `status` on worklist rows and the view header; accepted by the `stat
 | Key | Label | Produced today |
 |---|---|---|
 | `pending` | Pending | yes |
-| `returned_to_program` | Returned to program | yes |
+| `assessed` | Assessed | yes (F-034, 2026-12-02: the assessment ended `returned` and the timeline's `programs` step has not started; the program does not see the comments yet) |
+| `returned_to_program` | Returned to program | yes (from the moment the `programs` step starts) |
 | `clarification_requested` | Clarification requested | yes |
 | `pending_tpb_review` | Pending for TPB review | yes (round 2: P2-3912, P2-3916) |
 | `pending_ppu` | Pending PPU | yes (round 2, steps 4-5: P2-3916, P2-3917) |
@@ -154,7 +155,7 @@ meta.page.nextCursor: string | null
 |---|---|
 | `updated` | A round-2 re-entry whose fields changed since the previous round. The changed keys never leave the server |
 | `counters.pending` | Rows with status `pending` |
-| `counters.finished` | `quality_assessed`, `returned_to_program` and `clarification_requested` |
+| `counters.finished` | `quality_assessed`, `assessed`, `returned_to_program` and `clarification_requested` |
 | `counters.total` | Every membership of the caller's scope under the Auto-validated hiding. **beyond § 6** |
 | counters | Ignore the filters and the page. They follow the Auto-validated hiding only |
 | `writable` | The caller can write now: an enabled reviewer role whose step is open. An admin with no reviewer row is never writable |
