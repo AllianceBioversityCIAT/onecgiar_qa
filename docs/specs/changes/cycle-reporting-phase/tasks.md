@@ -80,7 +80,7 @@ T-2 and T-3 are independent of each other (server link vs client contract) and m
 
 ## T-2: Server — the link carries the cycle's phase
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1
 - **Requirements:** FR-3 (all scenarios)
@@ -107,7 +107,7 @@ T-2 and T-3 are independent of each other (server link vs client contract) and m
 
 ## T-3: Client — cycle contract, API call and store action
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1
 - **Requirements:** FR-2 (data and save result), NFR-2

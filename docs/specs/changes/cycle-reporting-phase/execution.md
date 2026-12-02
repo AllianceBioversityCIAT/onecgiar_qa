@@ -74,3 +74,90 @@
 
 - 2026-12-02 — Santi: "seguir con presupuesto ampliado". LOC budget raised to ~1,200 (`design.md` § 12 amended, same commit). Tasks (5) and review rounds (7) unchanged. Not auto-approved — explicit user decision.
 - Next wave: T-2 (server link) and T-3 (client contract) in parallel — disjoint packages (`server/` pnpm vs `client/` npm), no shared build output, both depend only on T-1.
+
+### T-3: Client — cycle contract, API call and store action
+
+- **Final status:** PASS (attempt 1)
+- **Date:** 2026-12-02
+- **Requirements covered:** FR-2 (data and save result), NFR-2
+- **Skills / effort:** `angular-developer` (as listed) · Implementer `medium` · Reviewer `high` · review mode: lens checklist
+- **Ran in parallel with T-2** (disjoint packages; the Leader re-ran both after both workers had reported).
+
+#### Attempt 1
+
+- **Files changed (client/src/app/):** `core/api/cycles.models.ts`, `core/api/cycles-api.ts`, `core/api/cycles-api.spec.ts`, `pages/workspace/cycle/cycle-store.ts`, `pages/workspace/cycle/cycle-store.spec.ts` (5 files, +59).
+- **Implementer verification:** `npx ng build` success; `npx ng test --watch=false` Test Files 102 passed (102); Tests 1294 passed, 1 skipped (1295) (1292 before).
+- **Falsifiers (red, reverted):** (1) no `NO_QUEUE` → `AssertionError: expected false to be true // Object.is equality`; (2) optimistic `cycle.set` before the response → `AssertionError: expected +0 to be 36 // Object.is equality` (refusal case); (3) clear sent as `undefined` → `AssertionError: expected { reportingPhaseId: undefined } to deeply equal { reportingPhaseId: null }`.
+- **Evidence re-run (Leader-inline):** VERIFIED — `npx ng build` exit 0; `npx ng test --watch=false` Test Files 102 passed (102), Tests 1294 passed | 1 skipped (1295).
+- **Reviewer:** PASS — model, API (`PUT …/reporting-phase`, `NO_QUEUE`, like `activate`) and store (cycle set only from the response, `draft` untouched, errors through the existing `failure()`) conform to design § 8 State, § 9 and J-7. "Existing toast path" is met: every cycle write is `silent()`, and the existing path is the view toasting `outcome.message` (`cycle-view.ts:157`, `:253`, `:262`); the visible toast is FR-2 States in T-4 (coverage table "T-4 (store result: T-3)"). No disqualifier hit (real 400 flush; every request flushed).
+- **runtime events:** none
+- **spawns:** implementer 19 calls, 97591 tokens, ended partial (assumptions only — no owed item, no blocker; no continuation); reviewer 11 calls, 42676 tokens, ended complete
+
+#### Not Done / Assumptions (Implementer, verbatim)
+
+> - **No separate red run.** I did not produce a pre-implementation red run. The new specs would have failed on a type error from the missing method, not on an assertion. I wrote the implementation straight after the specs, so the three falsifiers are the only reds I observed.
+> - **Error handling.** The request is silent like `activate`, so the interceptor does not toast. Both a refusal and any other error come back as `{ ok: false, message, fields }`, and the view shows the toast, as it already does for `create` and `update`. No success toast is added; T-4 can add one.
+> - **No active cycle.** `setReportingPhase` returns `{ ok: false, ... }` without sending a request.
+> - **`server/` untouched.** Its `git status` entries come from the parallel T-2 work.
+
+#### ADVISORY (recorded — no rework)
+
+- READABILITY: an extra store `reportingPhaseId` computed (not in the scope list, additive, used by the spec). If T-4 reads `cycle()` directly, keep only one way to read the value.
+- READABILITY: the action returns `TimelineSaveOutcome` for a cycle-level save (the "existing result shape").
+- TESTS: the refusal case seeds 36 with `store.cycle.set(...)` instead of a server answer (acceptable: the success loop proves the answer path).
+
+#### Forward pointers → T-4 (copy into the T-4 brief)
+
+- The store has no in-flight guard: double-save protection depends on the view's `[loading]`/disabled Save (FR-2 States).
+- The view must toast `outcome.message` **only when `fields` is empty**; on a 400 the field error shows under the input and there is no toast (FR-2 "on a refusal (400) the field shows the error message").
+- No success toast exists; T-4 decides deliberately whether one is wanted (FR-2 only requires the new value to show without a reload).
+
+### T-2: Server — the link carries the cycle's phase
+
+- **Final status:** PASS (attempt 1)
+- **Date:** 2026-12-02
+- **Requirements covered:** FR-3 (Has phase · Without · Query string · No template · `BUT` unchanged); "Closed cycle after a new one opens" — see the spec tension below
+- **Skills / effort:** `nestjs-feature`, `nestjs-testing` (as listed) · Implementer `medium` · Reviewer `high` · review mode: lens checklist
+
+#### Attempt 1
+
+- **Files changed (server/):** `src/assessment/reporting-link.ts`, `reporting-link.spec.ts`, `assessment.store.ts`, `assessment.service.ts`, `assessment.service.spec.ts`, `sp-view/sp-view.service.ts`, `sp-view/sp-view.service.spec.ts` (new); `test/support/in-memory-assessment.ts`, `test/assessment-view.e2e-spec.ts`, `test/sp-view.e2e-spec.ts` (+169/−6 tracked, +32 new; prod +28).
+- **Implementer verification (via `npx`):** lint exit 0; build OK; unit 4540 passed, 6 failed (baseline); e2e 48 files, 1441 passed, both view suites ran; `tsc --noEmit` 28 errors, none on `reportingPhaseId` / `MembershipRecord` / new files.
+- **Reds (red, reverted):**
+  - predicted (phase ignored): `Expected "…/8561/general-information?phase=36"`, `Received "…/8561/general-information"`;
+  - (1) URL API: `Expected "https://R.Example.ORG:443/a%20b/8561?phase=36"`, `Received "https://r.example.org/a%20b/8561?phase=36"`;
+  - (2) always `?`: `Received "…general-information?tab=1?phase=36"` (the `?tab=1#top` case also red);
+  - (3) SP view passes `null`: SP e2e same-address `Received "…/5001/general-information"`, and the closed-cycle case red;
+  - (4) fake reads the first (active) timeline's phase: assessment e2e and SP e2e `Expected "…?phase=30"`, `Received "…?phase=36"`.
+- **Evidence re-run (Leader-inline):** VERIFIED — `npx oxlint --type-aware src/ test/` exit 0; `npx nest build` exit 0; `npx vitest run` Test Files 2 failed | 136 passed | 1 skipped (139), Tests 6 failed | 4540 passed | 6 skipped (4552) (same 6 baseline failures); e2e Test Files 48 passed (48), Tests 1441 passed (1441).
+- **Reviewer:** PASS — text insertion before `#` with `?`/`&`, no parsing, J-12 doc comment; `reportingPhaseId` selected through the existing `innerJoin(cycles…)` (`assessment.store.ts:614`, mapper `:733`, DD-3); both views pass `membership.reportingPhaseId`; existing pins untouched; the normalizable-character case meets the Disqualifier; both view suites ran.
+- **runtime events:** none
+- **spawns:** implementer 32 calls, 126429 tokens, ended partial (assumptions only — no owed item, no blocker; no continuation); reviewer 19 calls, 62029 tokens, ended complete
+
+#### Not Done / Assumptions (Implementer, verbatim)
+
+> - **Closed-cycle case:** the fake world's timeline lookups drop non-active cycles, which gave 404 on the assessment view and the SP view. The 2025 / phase 30 timeline therefore keeps its fake cycle status `active`, with `cycleYear` 2025 and phase 30. Timeline 1 (2026) holds phase 36. The check still tells (4) apart, as the red above shows, but it is not a literal closed cycle.
+> - **SP unit spec:** it tests `reportingUrlOf`. Calling `SpViewService.result()` from a unit test would need heavy stubs. The call site and the same-address check are covered by the SP e2e case. Falsifier (3) went red there, not in the unit spec.
+> - **Spec deviations:** the spec lists the "same address" check under the SP view unit spec. It lives in the SP e2e instead. The test count is slightly above the list because of the new `sp-view.service.spec.ts`.
+> - **Prettier:** it flags 79 files across the repo, so I did not reformat. I reverted prettier's accidental reformat of 3 pre-existing lines in `assessment.service.spec.ts`.
+
+#### Spec tension (raised to Santi at this gate — not an implementation FAIL)
+
+FR-3 "Closed cycle after a new one opens" cannot be observed through either view today. The membership query has no cycle-status filter (`assessment.store.ts:698-706`), but both views resolve the timeline first through queries that keep only the active cycle: the assessment view via `assessment.service.ts:3084-3085` → `worklist.store.ts:356-359` (`eq(cycles.status, 'active')`); the SP view via `sp-view.service.ts:213-214` → `sp-view.store.ts:213-216`. At most one cycle is active (`schema/cycles.ts:60`, `uq_cycles_active_key`), so a 2025 result returns 404 once 2026 is active. Premise P-1 traced the path but missed the active-only timeline filter. The shipped code already takes the phase from the result's own cycle, so it is correct whenever closed-cycle results become readable. The e2e "closed-cycle" cases model a state production cannot reach (two active cycles). Amendment proposal pending Santi's answer.
+
+#### ADVISORY (recorded — no rework)
+
+- RISK: add a comment to the two e2e "closed-cycle" cases explaining why the 2025 cycle is `active` in the fake (pending the tension decision).
+- READABILITY: `reportingUrlFor` takes `phaseId?: number | null` while `reportingUrlOf` requires it; making both required would stop a future caller from silently dropping the phase.
+- RELIABILITY: `sp-view.service.spec.ts` builds the service with six positional `{} as never` arguments.
+- RELIABILITY: `typeof phaseId !== 'number'` accepts `NaN`/`0`; harmless under the DB/DTO range.
+
+#### Budget running totals (amended budget ~1,200 LOC)
+
+| Measure | Budget | After T-1, T-2, T-3 |
+|---|---|---|
+| Tasks | 5 | 3 done |
+| LOC (prod + tests) | ~1,200 | ~909 (T-1 ~649, T-2 ~201, T-3 ~59) |
+| Review rounds | 7 | 4 (T-1 ×2 parallel lens, T-2 ×1, T-3 ×1) |
+
+Within the amended budget.
