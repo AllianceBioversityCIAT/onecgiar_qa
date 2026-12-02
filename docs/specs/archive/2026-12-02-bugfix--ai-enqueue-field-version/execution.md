@@ -178,3 +178,15 @@ Run by Santi or Cris after the fix is deployed to prod. Not a merge gate.
 - **Budget:** ≈615 LOC against the original ~250 (tripwire fired after T-2; Santi re-baselined to ≈700). Cause: test volume.
 - **Open, outside the merge gate:** the store SQL has never run against MySQL (accepted risk — check on TEST with the re-enqueue route before prod); the prod recovery runbook above; P-12 confirmation.
 - **Pending for archive:** update the `assessment/ai-suggestions#FR-1` text (design § 10 reversion challenge); persona drift fix and the retired `nestjs-expert` Skill Map row (on `staging`); merge-time conflict with Yeck's `cea9a53` in `ai-enqueue.service.ts` `status()` (P-13).
+
+## 4. Post-merge check on TEST (qatest) — 2026-12-02
+
+- **Merges:** `dev` `c585bf7`, `staging-center` `7bd9b86`, `staging` `51c75d3`. Yeck's `cea9a53` (`status()`) is in `staging` beside this fix; no `effectiveFor` call is left in `ai-enqueue.service.ts` (P-13 settled at merge).
+- **Who / how:** Santi's request, run by Claude Code in Chrome on `qatest.ciat.cgiar.org` with the `admin@prms.pr` session (API calls from the page, a bearer obtained from the session's own refresh cookie).
+- **Load used:** timeline 51 "test ome" (cycle 34), load 39, synced 2026-12-02 20:53 UTC, after the `dev` deploy. The sync itself wrote `expected: 740`; before this fix a timeline that opened before its versions got 0.
+- **Before:** `GET .../timelines/51/loads/39/ai-jobs` → `expected 740, produced 94, unavailable 632, failed 0, complete false`, not moving (14 jobs missing).
+- **Re-enqueue:** `POST .../timelines/51/loads/39/ai-jobs` → HTTP 200, `{expected: 740, sent: 740, failed: 0}`. The new store SQL ran on MySQL and returned the same membership set as the sync (A-1 / R-1 closed).
+- **After (~20 s):** `produced 95, unavailable 645, failed 0, complete true` (95 + 645 = 740).
+- **Not checked on TEST:** the `ai_enqueue route=requeue` log line (no log access from the browser; ask Cris), and membership/assessment rows before vs after (no snapshot taken; `requeue` has no write path to them, A-2).
+- **Noted:** 645 of 740 jobs ended `unavailable` (no suggestion). Not caused by this fix; open question for the AI worker owners.
+- **Verdict:** FR-3 and the FR-1 regression confirmed on TEST. Spec closed. The prod runbook above stays to run after the deploy to `main`.
