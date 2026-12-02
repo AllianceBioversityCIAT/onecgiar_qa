@@ -82,6 +82,7 @@ function cycleRow(id: number, status: Cycle['status'] = 'active'): Cycle {
     activatedBy: status === 'draft' ? null : 1,
     closedAt: status === 'closed' ? created : null,
     closedBy: status === 'closed' ? 1 : null,
+    reportingPhaseId: null,
   };
 }
 

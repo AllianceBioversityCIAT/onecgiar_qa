@@ -199,7 +199,7 @@ export async function buildAdminConfigApp() {
 
   /** One request; `key` adds an `Idempotency-Key`, `token: null` sends no credentials. */
   const send = (
-    method: 'get' | 'post' | 'patch' | 'delete',
+    method: 'get' | 'post' | 'put' | 'patch' | 'delete',
     path: string,
     options: { token?: string | null; key?: string; body?: object } = {},
   ) => {

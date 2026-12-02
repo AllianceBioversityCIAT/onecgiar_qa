@@ -77,8 +77,8 @@ describe('Cycles routes (e2e)', () => {
 
   describe('FR-16: access', () => {
     type Route = [
-      'create' | 'list' | 'activate',
-      'get' | 'post',
+      'create' | 'list' | 'activate' | 'reporting-phase',
+      'get' | 'post' | 'put',
       string,
       object?,
     ];
@@ -86,6 +86,13 @@ describe('Cycles routes (e2e)', () => {
       ['create', 'post', '/cycles', { year: 2031 }],
       ['list', 'get', '/cycles'],
       ['activate', 'post', '/cycles/1/activate'],
+      // @akili-spec changes/cycle-reporting-phase
+      [
+        'reporting-phase',
+        'put',
+        '/cycles/1/reporting-phase',
+        { reportingPhaseId: 36 },
+      ],
     ];
 
     it('has a 403 row for every grantable role (a new role without one fails here)', () => {
@@ -143,13 +150,19 @@ describe('Cycles routes (e2e)', () => {
       const created = await w.send('post', '/cycles', { body: { year: 2031 } });
       const listed = await w.send('get', '/cycles');
       const activated = await w.send('post', '/cycles/1/activate');
+      const phased = await w.send('put', '/cycles/1/reporting-phase', {
+        body: { reportingPhaseId: 36 },
+      });
 
-      expect([created.status, listed.status, activated.status]).toEqual([
-        201, 200, 200,
-      ]);
+      expect([
+        created.status,
+        listed.status,
+        activated.status,
+        phased.status,
+      ]).toEqual([201, 200, 200, 200]);
     });
 
-    it('declares ADMIN_ACCESS on each of its 3 routes and none as public', () => {
+    it('declares ADMIN_ACCESS on each of its 4 routes and none as public', () => {
       const reflector = new Reflector();
       const served = Object.getOwnPropertyNames(CyclesController.prototype)
         .map((name) => CyclesController.prototype[name as never] as unknown)
@@ -178,6 +191,11 @@ describe('Cycles routes (e2e)', () => {
         { route: 'POST ', permission: 'ADMIN_ACCESS', isPublic: undefined },
         {
           route: 'POST :id/activate',
+          permission: 'ADMIN_ACCESS',
+          isPublic: undefined,
+        },
+        {
+          route: 'PUT :id/reporting-phase',
           permission: 'ADMIN_ACCESS',
           isPublic: undefined,
         },
@@ -210,6 +228,7 @@ describe('Cycles routes (e2e)', () => {
         startsOn: null,
         endsOn: null,
         createdAt: ISO,
+        reportingPhaseId: null,
       });
       expect(w.world.cycles).toHaveLength(1);
       expect(w.world.cycles[0]).toMatchObject({
@@ -318,6 +337,7 @@ describe('Cycles routes (e2e)', () => {
           startsOn: null,
           endsOn: null,
           createdAt: ISO,
+          reportingPhaseId: null,
         },
         {
           id: 1,
@@ -328,6 +348,7 @@ describe('Cycles routes (e2e)', () => {
           startsOn: null,
           endsOn: null,
           createdAt: ISO,
+          reportingPhaseId: null,
         },
         {
           id: 2,
@@ -338,6 +359,7 @@ describe('Cycles routes (e2e)', () => {
           startsOn: null,
           endsOn: null,
           createdAt: ISO,
+          reportingPhaseId: null,
         },
       ]);
     });
@@ -465,6 +487,236 @@ describe('Cycles routes (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.headers['idempotency-replayed']).toBeUndefined();
       expect(w.db.idempotency).toHaveLength(0);
+    });
+  });
+
+  // --- cycle-reporting-phase FR-1: PUT /cycles/:id/reporting-phase --------------
+
+  // @akili-spec changes/cycle-reporting-phase
+  describe('cycle-reporting-phase FR-1: PUT /cycles/:id/reporting-phase', () => {
+    const put = (id: number, body: object, token?: string) =>
+      w.send('put', `/cycles/${id}/reporting-phase`, {
+        body,
+        ...(token === undefined ? {} : { token }),
+      });
+    /** The stored value as a fresh read of the list shows it, never what the request carried. */
+    const phaseOf = async (id: number) => {
+      const res = await w.send('get', '/cycles');
+      expect(res.status).toBe(200);
+      const cycle = (res.body.data as Array<Record<string, unknown>>).find(
+        (c) => c.id === id,
+      );
+      return cycle!.reportingPhaseId;
+    };
+
+    it('a cycle starts without a value', async () => {
+      const id = await createCycle(2026);
+
+      expect(await phaseOf(id)).toBeNull();
+    });
+
+    it('sets the value: 200 with the cycle, and the list reads it from then on', async () => {
+      const id = await createCycle(2026);
+      await activateCycle(id);
+
+      const res = await put(id, { reportingPhaseId: 36 });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({
+        id,
+        year: 2026,
+        name: '2026 cycle',
+        status: 'active',
+        timelineCount: 0,
+        startsOn: null,
+        endsOn: null,
+        createdAt: ISO,
+        reportingPhaseId: 36,
+      });
+      expect(await phaseOf(id)).toBe(36);
+    });
+
+    it('is repeat-safe: the same value twice is 200 both times and still 36', async () => {
+      const id = await createCycle(2026);
+
+      const first = await put(id, { reportingPhaseId: 36 });
+      const second = await put(id, { reportingPhaseId: 36 });
+
+      expect([first.status, second.status]).toEqual([200, 200]);
+      expect(await phaseOf(id)).toBe(36);
+    });
+
+    it('changes the value, then clears it with null', async () => {
+      const id = await createCycle(2026);
+      await put(id, { reportingPhaseId: 36 });
+
+      const changed = await put(id, { reportingPhaseId: 37 });
+      expect(changed.status).toBe(200);
+      expect(await phaseOf(id)).toBe(37);
+
+      const cleared = await put(id, { reportingPhaseId: null });
+      expect(cleared.status).toBe(200);
+      expect(cleared.body.data.reportingPhaseId).toBeNull();
+      expect(await phaseOf(id)).toBeNull();
+    });
+
+    it('accepts the ends of the range: 1 and 4294967295', async () => {
+      const id = await createCycle(2026);
+
+      for (const value of [1, 4_294_967_295]) {
+        expect((await put(id, { reportingPhaseId: value })).status).toBe(200);
+        expect(await phaseOf(id)).toBe(value);
+      }
+    });
+
+    it('saves on a closed cycle and changes neither its status nor any other field', async () => {
+      const closed = await createCycle(2025);
+      await activateCycle(closed);
+      await activateCycle(await createCycle(2026)); // closes 2025
+      const before = JSON.parse(rows()) as Array<Record<string, unknown>>;
+      expect(before.find((c) => c.id === closed)!.status).toBe('closed');
+
+      const res = await put(closed, { reportingPhaseId: 35 });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.status).toBe('closed');
+      expect(await phaseOf(closed)).toBe(35);
+      const after = JSON.parse(rows()) as Array<Record<string, unknown>>;
+      expect(after).toEqual(
+        before.map((row) =>
+          row.id === closed ? { ...row, reportingPhaseId: 35 } : row,
+        ),
+      );
+    });
+
+    it('only touches the cycle it names', async () => {
+      const first = await createCycle(2026);
+      const second = await createCycle(2027);
+
+      await put(first, { reportingPhaseId: 36 });
+
+      expect(await phaseOf(first)).toBe(36);
+      expect(await phaseOf(second)).toBeNull();
+    });
+
+    it.each<[string, object, Array<[string, string]>]>([
+      ['0', { reportingPhaseId: 0 }, [['reportingPhaseId', 'INVALID']]],
+      ['-1', { reportingPhaseId: -1 }, [['reportingPhaseId', 'INVALID']]],
+      [
+        '1.5',
+        { reportingPhaseId: 1.5 },
+        [['reportingPhaseId', 'INVALID_TYPE']],
+      ],
+      [
+        'the text "36"',
+        { reportingPhaseId: '36' },
+        [['reportingPhaseId', 'INVALID_TYPE']],
+      ],
+      [
+        '4294967296',
+        { reportingPhaseId: 4_294_967_296 },
+        [['reportingPhaseId', 'INVALID']],
+      ],
+      ['a missing field', {}, [['reportingPhaseId', 'REQUIRED']]],
+      [
+        'an extra key',
+        { reportingPhaseId: 40, other: 1 },
+        [['other', 'UNKNOWN_FIELD']],
+      ],
+    ])(
+      'refuses %s with 400 VALIDATION_FAILED and leaves the stored value as it was',
+      async (_name, body, fields) => {
+        const id = await createCycle(2026);
+        await put(id, { reportingPhaseId: 36 });
+        const begun = w.unitOfWork.begun;
+
+        const res = await put(id, body);
+
+        expectError(res, 400, 'VALIDATION_FAILED');
+        expect(fieldsOf(res)).toEqual(fields);
+        expect(await phaseOf(id)).toBe(36);
+        // The pipe answers before any transaction opens.
+        expect(w.unitOfWork.begun).toBe(begun);
+      },
+    );
+
+    it('refuses a body that is not valid JSON with 400 MALFORMED_JSON', async () => {
+      const id = await createCycle(2026);
+      await put(id, { reportingPhaseId: 36 });
+
+      const res = await request(w.app.getHttpServer())
+        .put(`/api/v1/cycles/${id}/reporting-phase`)
+        .set('Authorization', w.adminToken)
+        .set('Content-Type', 'application/json')
+        .send('{"reportingPhaseId":');
+
+      expectError(res, 400, 'MALFORMED_JSON');
+      expect(await phaseOf(id)).toBe(36);
+    });
+
+    for (const role of NON_ADMINS) {
+      it(`${role} gets 403 AUTH_PERMISSION_DENIED and the stored value is unchanged`, async () => {
+        const id = await createCycle(2026);
+        await put(id, { reportingPhaseId: 36 });
+
+        const res = await put(
+          id,
+          { reportingPhaseId: 99 },
+          bearer(`sub-${role.toLowerCase()}`),
+        );
+
+        expectError(res, 403, 'AUTH_PERMISSION_DENIED');
+        expect(await phaseOf(id)).toBe(36);
+      });
+    }
+
+    it('answers 404 CYCLES_NOT_FOUND for an unknown cycle', async () => {
+      await createCycle(2026);
+
+      const res = await put(999, { reportingPhaseId: 36 });
+
+      expectError(res, 404, 'CYCLES_NOT_FOUND');
+    });
+
+    it('is not keyed: an Idempotency-Key on it stores nothing', async () => {
+      const id = await createCycle(2026);
+
+      const res = await w.send('put', `/cycles/${id}/reporting-phase`, {
+        key: 'phase-key-1',
+        body: { reportingPhaseId: 36 },
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['idempotency-replayed']).toBeUndefined();
+    });
+
+    it('logs one line with the new action and the ids only, never the value', async () => {
+      const id = await createCycle(2026);
+
+      const ok = await put(id, { reportingPhaseId: 3606 });
+      const missing = await put(999, { reportingPhaseId: 3606 });
+
+      const lineOf = (res: request.Response) =>
+        spy.eventsOf('admin_config', res.headers['x-request-id'] as string);
+      expect(lineOf(ok)).toEqual([
+        {
+          event: 'admin_config',
+          actorId: w.admin.id,
+          action: 'cycle_reporting_phase_update',
+          targetId: id,
+          outcome: 'ok',
+          requestId: ok.headers['x-request-id'],
+          idempotency: 'none',
+        },
+      ]);
+      expect(lineOf(missing)).toMatchObject([
+        {
+          action: 'cycle_reporting_phase_update',
+          outcome: 'refused',
+          reason: 'CYCLES_NOT_FOUND',
+        },
+      ]);
+      expect(spy.lines.filter((l) => l.includes('3606'))).toEqual([]);
     });
   });
 
@@ -654,7 +906,7 @@ describe('Cycles routes (e2e)', () => {
   // --- OpenAPI ----------------------------------------------------------------
 
   describe('OpenAPI', () => {
-    it('documents the three routes: the key header on create only, the codes each can answer, the Cycle model', () => {
+    it('documents the four routes: the key header on create only, the codes each can answer, the Cycle model', () => {
       const doc = buildOpenApiDocument(w.app);
       const paths = doc.paths as Record<string, Record<string, any>>;
       const create = paths['/api/v1/cycles']!.post;
@@ -691,8 +943,33 @@ describe('Cycles routes (e2e)', () => {
           'startsOn',
           'endsOn',
           'createdAt',
+          'reportingPhaseId',
         ]),
       );
+      // @akili-spec changes/cycle-reporting-phase
+      const phase = paths['/api/v1/cycles/{id}/reporting-phase']!.put;
+      expect(phase.summary).toBeTruthy();
+      expect(Object.keys(phase.responses)).toEqual(
+        expect.arrayContaining(['200', '400', '401', '403', '404']),
+      );
+      expect(
+        (phase.parameters ?? []).map((p: { name: string }) => p.name),
+      ).not.toContain('Idempotency-Key');
+      expect(schemas.CycleModel.properties.reportingPhaseId).toMatchObject({
+        type: 'number',
+        nullable: true,
+      });
+      expect(
+        schemas.UpdateCycleReportingPhaseDto.properties.reportingPhaseId,
+      ).toMatchObject({
+        type: 'number',
+        nullable: true,
+        minimum: 1,
+        maximum: 4294967295,
+      });
+      expect(schemas.UpdateCycleReportingPhaseDto.required).toEqual([
+        'reportingPhaseId',
+      ]);
       expect(schemas.CreateCycleDto.properties.year).toMatchObject({
         type: 'number',
         minimum: 2020,

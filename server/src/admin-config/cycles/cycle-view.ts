@@ -14,6 +14,8 @@ export interface CycleView {
   /** Latest closing over the steps of its timelines, or null when it has none. */
   endsOn: string | null;
   createdAt: Date;
+  /** The PRMS phase this cycle belongs to, or null when none is set. */
+  reportingPhaseId: number | null;
 }
 
 /** The display name of a cycle (FR-1: year 2027 → "2027 cycle"). */
@@ -29,5 +31,6 @@ export function toCycleView(row: CycleSummaryRow): CycleView {
     startsOn: row.startsOn,
     endsOn: row.endsOn,
     createdAt: row.createdAt,
+    reportingPhaseId: row.reportingPhaseId,
   };
 }

@@ -49,7 +49,7 @@ T-2 and T-3 are independent of each other (server link vs client contract) and m
 
 ## T-1: Server — phase id column, edit route and cycle view field
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** FR-1 (all scenarios), NFR-1, NFR-2 (cycle response), NFR-3
