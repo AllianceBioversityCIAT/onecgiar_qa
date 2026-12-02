@@ -135,7 +135,7 @@ Out of scope (Yeck). Contract for him: show the delete control on another author
 
 ### Reversion challenge (Step 2.3) — DD-2
 
-Reverted behavior: F-036's 404 for every non-Admin round-1 delete. **What does removing it break?** If removed, a non-Lead Assessor on a closed step 1 would get 409 `ASSESSMENT_STEP_CLOSED` instead of 404 — the NFR-1 leak — because the step check runs after the callback (P-1). **Answer in the design:** the callback is narrowed, not removed (§ 7.2 check 3). The existing tests that pin round-2 delete refusals (`assessment-delete.service.spec.ts:470` non-Lead 404, `:501` Admin 403) are round-2 cases and stay unchanged (FR-4); the round-1 regression tests are new (T-2).
+Reverted behavior: F-036's 404 for every non-Admin round-1 delete. **What does removing it break?** If removed, a non-Lead Assessor on a closed step 1 would get 409 `ASSESSMENT_STEP_CLOSED` instead of 404 — the NFR-1 leak — because the step check runs after the callback (P-1). **Answer in the design:** the callback is narrowed, not removed (§ 7.2 check 3). The existing tests that pin round-2 delete refusals (`assessment-delete.service.spec.ts:470` non-Lead 404, `:501` Admin 403) are round-2 cases and stay unchanged (FR-4), except the sub-cases whose fixture reaches a round-1 membership of a led type (`noMembership`, `otherType`; and `assessment-round-two-delete.e2e-spec.ts` "comment outside the result types of the Lead"), updated per FR-4 as amended 2026-12-02; the round-1 regression tests are new (T-2).
 
 ## 11. Premise Ledger
 

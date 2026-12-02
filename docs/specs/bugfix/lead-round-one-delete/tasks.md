@@ -65,7 +65,7 @@ T-0 brings the code every later task edits. T-2 and T-3 both edit `server/src/as
 
 ## T-2: Allow the round-1 delete (regression test first)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** FR-1 (*Delete* — all clauses incl. "AND IT MUST record … `LEAD_ASSESSOR`", "BUT it must NOT change any field validation, nor end the assessment"; *Refusals* — every bullet and "AND IT MUST keep the 404 for a plain Assessor"), FR-2 (*Admin acting*, incl. "BUT it must NOT delete without the header" → 403), FR-4, NFR-1, NFR-2
@@ -81,14 +81,14 @@ T-0 brings the code every later task edits. T-2 and T-3 both edit `server/src/as
   - Same file: the comment is gone from the view thread and from the program view; `comment_events` row has `actor_role = 'LEAD_ASSESSOR'`; one `comment_delete` audit row; validations and assessment status unchanged (still `pending`).
   - Refusals: own comment 409 `ASSESSMENT_COMMENT_NOT_DELETABLE`; withdrawn 409; already deleted (second delete) 409 (NFR-2); answered by the program 409; assessment finished 409 `ASSESSMENT_FINISHED`; step 1 closed (Lead) 409 `ASSESSMENT_STEP_CLOSED`; type not led 404; plain Assessor 404 **with step open and with step closed** (NFR-1: never 409); Admin without header 403 `ASSESSMENT_READ_ONLY`; Admin with `X-Acting-Role: ASSESSOR` 200 and `actor_role = 'ASSESSOR'`.
   - `server/src/assessment/assessment-delete.service.spec.ts`: a round-1 `describe` with the Lead allowed case and the plain-Assessor 404 (unit level, no DB).
-  - Round 2: existing `assessment-delete.service.spec.ts` (`:285-644`) and `test/assessment-round-two-*.e2e-spec.ts` run unchanged (FR-4).
+  - Round 2: existing `assessment-delete.service.spec.ts` (`:285-644`) and `test/assessment-round-two-*.e2e-spec.ts` run unchanged (FR-4), except the round-1-fixture cases FR-4 (amended 2026-12-02) names: `assessment-delete.service.spec.ts` `noMembership` / `otherType` and the `assessment-round-two-delete.e2e-spec.ts` "outside the result types of the Lead" case.
 - **Verification:** `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot && pnpm test:e2e --reporter=dot`
 - **Falsifier:** (a) drop `!leadsType(…)` from the callback (refuse all of round 1 again) → the regression test red with 404. (b) Remove the callback narrowing entirely (let round 1 through for everyone) → "plain Assessor, step closed" red: 409 instead of 404. (c) Write `actorRole: context.roleCode` in round 1 → the `actor_role` assertion red (`'ASSESSOR'` ≠ `'LEAD_ASSESSOR'`). (d) Run the round-2 end check in round 1 → the "status still pending" assertion must stay green; if a fixture can make it end, use one with every core field green except the commented one.
 - **Red run:** expected on the base code: regression test → `expected 200, got 404` (`ASSESSMENT_NOT_FOUND`), from the F-036 callback `found.round === 1 && !scoped.admin` (`assessment.service.ts:2443`). Observe and quote it before editing `deleteAt`.
 - **Disqualifier:** a 404 red caused by fixture setup (no Lead assignment, comment on another result, timeline not loaded) is not the assertion — the fixture must first show the Lead's view of the result opens writable (200, `writable: true`) and the comment is in the thread. An e2e green under a mocked clock that keeps step 1 open for every case proves nothing for "step closed": that case needs the step dates set closed.
 - **Consumers:** `server/src/assessment/assessment-delete.service.spec.ts` (`:470` non-Lead 404, `:501` Admin 403 — round 2, must stay green); `server/test/assessment-round-two-*.e2e-spec.ts` delete scenarios; `server/src/assessment/scope-lead-assessor.spec.ts` (F-036). Run `git grep -n "deleteComment\|/delete'" -- server/test server/src` at task start and add any other hit.
 - **Review:** full — scope rule, refusal order and an NFR-1 leak path
-- **Done when:** the regression red quoted, then green; every refusal case green with the exact code; falsifiers (a)–(c) observed red; round-2 suites green unchanged; `pnpm build` green
+- **Done when:** the regression red quoted, then green; every refusal case green with the exact code; falsifiers (a)–(c) observed red; round-2 suites green (unchanged but for the FR-4 round-1-fixture cases); `pnpm build` green
 - **Skills:** nestjs-feature, nestjs-testing, tdd
 
 ## T-3: Add `header.canDeleteComments` to the view

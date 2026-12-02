@@ -97,12 +97,12 @@ The assessment view header SHALL carry `canDeleteComments` (boolean, always pres
 
 ### FR-4: Round 2 does not change
 
-The round-2 delete (`escalation/round-2#FR-10`) SHALL keep its behavior, answers and tests.
+The round-2 delete (`escalation/round-2#FR-10`) SHALL keep its behavior and answers. Its existing tests stay unchanged, except the cases whose fixture sends the Lead's delete to a **round-1** membership of a type the Lead leads: those pinned F-036's "404 for every round-1 membership", which this bug reverses, and are updated (Santi, 2026-12-02, T-2 Pivot Record).
 
 #### Scenario: Round-2 regression
 - GIVEN the existing round-2 delete tests
 - WHEN the suite runs after the change
-- THEN they pass unchanged (after T-0, which brings Yeck's own updates to `assessment-round-two-scope.e2e-spec.ts`; FR-4 binds T-1…T-3)
+- THEN they pass unchanged, except the round-1-fixture cases above: a "type outside the Lead" case retypes the round-1 row too and keeps its 404; a "no round-2 membership" case reaching an ended round-1 membership of a led type expects the round-1 answer (409) (after T-0, which brings Yeck's own updates to `assessment-round-two-scope.e2e-spec.ts`; FR-4 binds T-1…T-3)
 
 ### FR-5: The Lead works round 1 as an Assessor (F-036, ported)
 
