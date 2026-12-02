@@ -6,7 +6,7 @@ const TITLES = ['w-[70%]', 'w-[55%]', 'w-[80%]', 'w-[62%]', 'w-[48%]', 'w-[75%]'
 
 /**
  * Results page while it loads: the timeline line, the filter bar and the table card with the same
- * responsive grid as `results-table.ts` (cards < 640px, 5 columns, 6 from 896px), 10 rows.
+ * responsive grid as `results-table.ts` (cards < 640px, 5 columns, 7 from 896px), 10 rows.
  */
 @Component({
   selector: 'qa-results-skeleton',
@@ -25,11 +25,12 @@ const TITLES = ['w-[70%]', 'w-[55%]', 'w-[80%]', 'w-[62%]', 'w-[48%]', 'w-[75%]'
       </div>
       <qa-skeleton class="h-3 w-64" />
       <div class="@container overflow-hidden rounded-xl border border-(--border) bg-(--surface)">
-        <div class="hidden h-10 items-center gap-x-3 border-b border-(--border) bg-(--surface-3) px-5 @min-[640px]:grid" [class]="grid">
+        <div data-skeleton-header class="hidden h-10 items-center gap-x-3 border-b border-(--border) bg-(--surface-3) px-5 @min-[640px]:grid" [class]="grid">
           <qa-skeleton class="h-2.5 w-10" />
           <qa-skeleton class="h-2.5 w-12" />
           <qa-skeleton class="hidden h-2.5 w-20 @min-[896px]:block" />
           <qa-skeleton class="h-2.5 w-16 justify-self-end" />
+          <qa-skeleton class="hidden h-2.5 w-20 justify-self-end @min-[896px]:block" />
           <qa-skeleton class="h-2.5 w-12 justify-self-end" />
         </div>
         @for (i of rows; track i) {
@@ -44,6 +45,7 @@ const TITLES = ['w-[70%]', 'w-[55%]', 'w-[80%]', 'w-[62%]', 'w-[48%]', 'w-[75%]'
             </div>
             <qa-skeleton class="hidden h-3 w-28 @min-[896px]:block" />
             <qa-skeleton class="hidden h-3 w-5 justify-self-end @min-[640px]:block" />
+            <qa-skeleton class="hidden h-3 w-5 justify-self-end @min-[896px]:block" />
             <qa-skeleton class="col-start-2 row-start-1 h-5 w-20 justify-self-end rounded-md @min-[640px]:col-start-auto @min-[640px]:row-start-auto" />
           </div>
         }
@@ -58,6 +60,6 @@ export class ResultsSkeleton {
   protected readonly grid =
     'grid-cols-[minmax(0,1fr)_auto_40px] ' +
     '@min-[640px]:grid-cols-[96px_minmax(0,1fr)_72px_150px_32px] ' +
-    '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_180px_84px_150px_32px] ' +
-    '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_160px_32px]';
+    '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_150px_84px_104px_160px_32px] ' +
+    '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_160px_32px]';
 }
