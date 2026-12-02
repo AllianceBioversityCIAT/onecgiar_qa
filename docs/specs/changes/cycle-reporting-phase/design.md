@@ -6,7 +6,7 @@
 |---|---|
 | Spec path | `docs/specs/changes/cycle-reporting-phase` |
 | Requirements | `requirements.md` FR-1…FR-4, NFR-1…NFR-4 |
-| Status | Draft |
+| Status | Approved (Santi, 2026-12-02) |
 | Depth | Standard |
 | Verified at | `3501a78` (worktree `D:/PRMS/onecgiar_qa-review-open`) |
 | Stack skills | server: `nestjs-feature` (lead), `nestjs-data`, `nestjs-testing` · client: `angular-developer`, `tailwind-design-system` |

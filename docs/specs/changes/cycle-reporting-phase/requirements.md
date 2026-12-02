@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Spec path | `docs/specs/changes/cycle-reporting-phase` |
-| Status | Draft |
+| Status | Approved (Santi, 2026-12-02) |
 | Type | Change |
 | Deliverable | software |
 | AI Agent | no |
