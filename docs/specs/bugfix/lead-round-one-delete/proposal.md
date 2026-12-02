@@ -131,7 +131,7 @@ Option A:
 - A Lead deletes another assessor's comment on a round-1 result of a type they lead, core or not: 200, the comment leaves the thread, the counts and the program view.
 - The Lead cannot delete their own comment, an answered one, or one on a type they do not lead (409 / 404 as today).
 - A plain Assessor still gets 404 on the delete route.
-- `header.canDeleteComments` is `true` only for a Lead of the result's type whose view is writable and whose assessment is still pending; `false` for everyone else.
+- `header.canDeleteComments` is `true` for the Lead of the result's type in round 1 (and an Admin acting as `ASSESSOR`, OQ-2) with a writable view and a pending assessment, and for the Lead in round 2 (OQ-3, implemented as recommended); `false` otherwise.
 - Every round-2 delete test still passes.
 
 ## Next Step

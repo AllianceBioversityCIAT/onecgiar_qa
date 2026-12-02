@@ -79,7 +79,7 @@
 ### T-2: Allow the round-1 delete (regression test first) — PASS (attempt 3; paused once for a spec tension)
 
 - **Date:** 2026-12-02 · **Attempts:** 1 (no Reviewer yet) · **Skills / effort:** nestjs-feature, nestjs-testing, tdd · high (scope rule + NFR-1 leak path)
-- **Files (uncommitted, kept in the tree):** `server/src/assessment/assessment.service.ts` (`deleteAt` round-1 branch, checks 3/6/7/8, `actorRole`), `assessment.controller.ts` (route description), `server/src/assessment/AGENTS.md` (Delete row), `assessment-delete.service.spec.ts` (+round-1 `describe`, 2 tests), new `server/test/assessment-round-one-delete.e2e-spec.ts` (12 tests).
+- **Files (uncommitted, kept in the tree):** `server/src/assessment/assessment.service.ts` (`deleteAt` round-1 branch, checks 3/6/7/8, `actorRole`), `assessment.controller.ts` (route description), `server/src/assessment/AGENTS.md` (Delete row), `assessment-delete.service.spec.ts` (+round-1 `describe`, 2 tests), new `server/test/assessment-round-one-delete.e2e-spec.ts` (12 tests at T-2 close; final count after attempt 3: 14 tests).
 - **Disqualifier pre-check:** the Lead's view → 200, `writable: true`, `header.reviewerRole: 'ASSESSOR'`, the non-core field thread = `[7001]`; step-closed case uses a clock after step 1 closes.
 - **Red run (base code):** `AssertionError: {"status":404,"code":"ASSESSMENT_NOT_FOUND","message":"This result is not available to you in this timeline."}: expected 404 to be 200` (text re-captured under falsifier (a), which restores the same refusal).
 - **Falsifiers:** (a) 8/12 red, the 404 above · (b) only "plain Assessor, step closed" red, `expected 409 to be 404` · (c) regression red, `"actorRole": "ASSESSOR"` vs `"LEAD_ASSESSOR"` · (d) 12/12 stay green — the end check is guarded by `comment.assessmentId === membership.previousAssessmentId`, never true in round 1.
@@ -140,10 +140,19 @@
 | T-0 Port F-036 server part (Yeck) | PASS | 1 | `f132b66` |
 | T-1 `leadsType` | PASS | 2 | `df23435` |
 | T-2 Round-1 delete | PASS | 3 (one Pivot: FR-4 amended with Santi) | `adb90de` |
-| T-3 `header.canDeleteComments` | PASS | 1 (+1 continuation) | this commit |
+| T-3 `header.canDeleteComments` | PASS | 1 (+1 continuation) | e6198e0 |
 
 - **Behavior shipped:** on the result types they lead, a Lead can delete another assessor's comment in round 1 while the round-1 assessment is open and the program has not answered. An Admin acting as `ASSESSOR` can too. Everyone else gets the same 404 as before, step open or closed. The view tells the front with `header.canDeleteComments`.
 - **Spec edits during execution:** FR-4 amended (Santi, 2026-12-02: round-2 behavior unchanged; the round-2 test cases whose fixture reached a round-1 membership of a led type were updated), plus the T-3 Falsifier correction (the OpenAPI model is not typed against the header).
 - **Known environment noise:** 6 unit failures on this Windows checkout (`no-qa-tokens` ×5 for path separators, `ai-contract` ×1 for the checkout hash), unchanged from `0043749`. `ingestion-ai-jobs` e2e is flaky under full-suite load. Confirm green in CI/Linux.
 - **Budget:** exceeded on tests (~887 vs ~260 lines) and Reviewer verdicts (8 vs 5); escalated after T-2 and accepted by the user. A Kaizen input for `/akili-archive`, with the same pattern as KZ-auth--user-management--core-2.
 - **Open for the merge:** `fix/lead-assessor-round-one` → `staging-center` with `--no-ff`; `staging-center` → `staging` needs Yeck's OK. The client part of F-036 (Yeck's front) and the front's use of `canDeleteComments` are out of this spec.
+
+## Constitution Impact: T-0, T-3
+
+- **Module reshaped:** `server/src/assessment`. New public response field `header.canDeleteComments` (T-3) and the round-1 delete rule (T-1/T-2). `server/src/assessment/AGENTS.md:72` (Delete row) is already updated, and the front contracts (`assessment/step-1-assessment`, `escalation/round-2` 4.4) too.
+- **T-0 (F-036, Yeck's port) changed a public surface not yet in any guide:**
+  - A Lead assessor works step 1 as an Assessor: `LEAD_ASSESSOR` implies `ASSESSOR` through `IMPLIED_ROLES` and `roleCovers(held, wanted)` (`server/src/users/permissions.ts`), the one rule the reviewer checks read.
+  - The worklist `step` now means the step of the caller's role in force (the one in progress, else the next to open, else the last closed), and there is a new `roleSteps` array with the step of each reviewer role of the caller (`server/src/assessment/models/worklist.model.ts`).
+- **Pending for `/akili-archive` (not edited here, shared-file discipline):** whether `server/src/assessment/AGENTS.md`, a `server/src/users` guide and the step-1 front contract need a line for the T-0 surface above.
+- **Pending:** CodeGraph re-index.

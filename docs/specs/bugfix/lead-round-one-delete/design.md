@@ -49,6 +49,7 @@ server/src/assessment/
   assessment.service.spec.ts         # :227 header toEqual gains canDeleteComments
 server/test/
   assessment-round-one-delete.e2e-spec.ts   # new
+  assessment-round-two-delete.e2e-spec.ts   # FR-4 (amended 2026-12-02): one fixture that reached a round-1 membership of a led type
   assessment-view.e2e-spec.ts               # :157 header toEqual gains canDeleteComments
 docs/specs/assessment/step-1-assessment/front-contract.md  # header flag + round-1 delete
 docs/specs/escalation/round-2/front-contract.md            # § 4.4: one line pointing at it

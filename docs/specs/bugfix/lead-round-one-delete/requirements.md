@@ -14,7 +14,7 @@
 | Depth | Lite |
 | Approval Mode | gated |
 | Depends on | none. The Lead's round-1 access (F-036) is ported into this spec (FR-5, T-0) from `origin/fix/roles-lead-assessor-assesses` (`7317e60`, `0dc7415`, Yeck): that branch will not be merged (Yeck, 2026-12-02: "esa no la vamos a subir, es solo por si te ahorra algo") |
-| Decisions at the requirements gate | Santi, 2026-12-02: deletes only while the round-1 assessment is open (OQ-1); an Admin acting as Assessor may delete (OQ-2); the history names the Lead role (R2). OQ-3 (flag also in round 2) recommended, to confirm with Yeck |
+| Decisions at the requirements gate | Santi, 2026-12-02: deletes only while the round-1 assessment is open (OQ-1); an Admin acting as Assessor may delete (OQ-2); the history names the Lead role (R2). OQ-3 (flag also in round 2) recommended, to confirm with Yeck — implemented as recommended (T-3); still to confirm with Yeck |
 
 ## 2. Executive Summary
 
