@@ -7,7 +7,7 @@ import {
 } from '../admin-config/admin-config.clock.js';
 import { isLiveAssignment } from '../users/current-user.cache.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
-import { RoleCode } from '../users/permissions.js';
+import { RoleCode, roleCovers } from '../users/permissions.js';
 import { AssessmentQuickCommentsForbiddenError } from './assessment.errors.js';
 import { loggedWrite } from './assessment-log.js';
 import {
@@ -128,15 +128,17 @@ export class QuickCommentsService {
 
   /**
    * A role that writes comments, and a live grant of that role itself (not
-   * ADMIN's every permission, P-35) or a live ADMIN grant: a QA Admin acting as
-   * a reviewer role uses that role's shared list (admin/acts-as-reviewer).
+   * ADMIN's every permission, P-35), of a role that stands for it (F-036: a
+   * Lead assessor works step 1, so it uses the ASSESSOR list too) or a live
+   * ADMIN grant: a QA Admin acting as a reviewer role uses that role's shared
+   * list (admin/acts-as-reviewer).
    */
   private assertGrant(user: AuthenticatedUser, role: string): void {
     if (
       !QUICK_COMMENT_ROLES.includes(role) ||
       !user.assignments.some(
         (assignment) =>
-          (assignment.roleCode === role ||
+          (roleCovers(assignment.roleCode, role) ||
             assignment.roleCode === RoleCode.ADMIN) &&
           isLiveAssignment(assignment),
       )

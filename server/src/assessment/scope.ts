@@ -9,7 +9,11 @@ import type {
 import { isLiveAssignment } from '../users/current-user.cache.js';
 import type { AuthorizationSubject } from '../users/authorization.service.js';
 import { ALL_RESULT_TYPES } from '../users/effective-scope.js';
-import { findRoleDefinition, RoleCode } from '../users/permissions.js';
+import {
+  findRoleDefinition,
+  RoleCode,
+  roleCovers,
+} from '../users/permissions.js';
 import {
   audienceStepState,
   enabledReviewerRows,
@@ -108,15 +112,26 @@ export function resolveAccess(
       };
     }
   }
+  // F-036: a timeline assignment and a live grant of a role that stands for
+  // this one count (`roleCovers`): a Lead assessor works step 1 as an
+  // Assessor on the types they lead, with no second grant or assignment. A
+  // grant counts only through an assignment it stands for: assigned here as
+  // Lead only, an Assessor grant on another type adds no step-1 type.
   const liveGrantsOf = (role: string) =>
     user.assignments.filter(
       (assignment) =>
-        isLiveAssignment(assignment) && assignment.roleCode === role,
+        isLiveAssignment(assignment) &&
+        timelineRoles.some(
+          (held) =>
+            roleCovers(held, role) && roleCovers(assignment.roleCode, held),
+        ),
     );
+  const assignedAs = (role: string) =>
+    timelineRoles.some((held) => roleCovers(held, role));
 
   const reviewerRows: ReviewerRow[] = [];
   for (const row of enabledReviewerRows()) {
-    if (!timelineRoles.includes(row.role) || row.audience === null) continue;
+    if (!assignedAs(row.role) || row.audience === null) continue;
     const grants = liveGrantsOf(row.role);
     if (grants.length === 0 || row.round === null) continue;
     reviewerRows.push({
@@ -138,7 +153,7 @@ export function resolveAccess(
   )
     .map((row) => row.role)
     .filter(
-      (role) => timelineRoles.includes(role) && liveGrantsOf(role).length > 0,
+      (role) => assignedAs(role) && liveGrantsOf(role).length > 0,
     );
 
   return {

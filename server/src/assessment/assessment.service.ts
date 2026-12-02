@@ -2430,8 +2430,20 @@ export class AssessmentService {
     const target = await this.store.findCommentContext(commentId);
     if (target === null) throw new AssessmentNotFoundError();
     // The Lead's membership of the comment's result: the scope, the step and the end are the decision's.
+    // F-036: a Lead also holds a round-1 (step-1) row now; the delete exists on round 2 only, so a
+    // result whose membership in the caller's scope is round 1 stays the 404 that tells nothing.
     const { timeline, access, membership, facts, hasLoad, decision } =
-      await this.resolveWrite(user, target.timelineId, target.resultCode, now);
+      await this.resolveWrite(
+        user,
+        target.timelineId,
+        target.resultCode,
+        now,
+        // An Admin keeps its own answers (403 read only, or its acting row's).
+        (found, scoped) =>
+          found.round === 1 && !scoped.admin
+            ? new AssessmentNotFoundError()
+            : undefined,
+      );
     // P2-3916 (FR-11, DD-T6) / P2-3917 (DD-P8): a TPB only decides and finishes; a PPU only marks Done.
     if (
       decision.row.role === RoleCode.TPB ||
@@ -2629,6 +2641,15 @@ export class AssessmentService {
     timelineId: number,
     resultCode: number,
     now: RomeMinute,
+    /**
+     * F-036: a refusal of the membership itself, judged before the step
+     * window (the Lead's delete exists on round 2 only, so a round-1
+     * membership is the 404, not a closed step).
+     */
+    refuse?: (
+      membership: MembershipRecord,
+      access: WorklistAccess,
+    ) => Error | undefined,
   ) {
     const [timeline] = await this.worklist.findTimelines(user.id, timelineId);
     if (timeline === undefined) throw new AssessmentNotFoundError();
@@ -2650,6 +2671,8 @@ export class AssessmentService {
       ...currentStepPositionsOf(timeline.steps),
     });
     if (membership === null) throw new AssessmentNotFoundError();
+    const refusal = refuse?.(membership, access);
+    if (refusal !== undefined) throw refusal;
     const hasLoad = (await this.loads.withLoad([timeline.id])).has(timeline.id);
     const facts = membershipFacts(membership);
     const decision = this.assertWritable(
