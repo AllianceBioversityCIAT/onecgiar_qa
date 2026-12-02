@@ -145,11 +145,13 @@ The Open in Reporting link SHALL add the cycle's PRMS phase id as the `phase` pa
 - GIVEN the result's cycle has no phase id
 - THEN the address is exactly today's (no `phase` parameter)
 
-#### Scenario: Closed cycle after a new one opens
+#### Scenario: Closed cycle after a new one opens (forward-looking)
 
 - GIVEN the 2025 cycle (phase `30`) is closed and the 2026 cycle (phase `36`) is active
 - WHEN a 2025 result's view is read
 - THEN its address carries `phase=30`
+
+> **Amended 2026-12-02 (Santi, at the T-2/T-3 gate):** today neither view can serve a closed cycle's result — both resolve the timeline through active-cycle-only queries (`worklist.store.ts:356-359`, `sp-view.store.ts:213-216`; one active cycle at most, `uq_cycles_active_key`), so a 2025 result returns `404` once 2026 is active. This scenario applies once closed-cycle results become readable. What holds now and is tested: the link takes the phase from **the result's own cycle**, never from the active cycle (e2e cases with two cycles of different phases; the fake marks both `active` because the views only serve the active cycle).
 
 #### Scenario: Template already has a query string
 

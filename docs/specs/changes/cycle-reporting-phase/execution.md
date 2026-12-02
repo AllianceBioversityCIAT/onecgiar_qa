@@ -145,6 +145,8 @@
 
 FR-3 "Closed cycle after a new one opens" cannot be observed through either view today. The membership query has no cycle-status filter (`assessment.store.ts:698-706`), but both views resolve the timeline first through queries that keep only the active cycle: the assessment view via `assessment.service.ts:3084-3085` → `worklist.store.ts:356-359` (`eq(cycles.status, 'active')`); the SP view via `sp-view.service.ts:213-214` → `sp-view.store.ts:213-216`. At most one cycle is active (`schema/cycles.ts:60`, `uq_cycles_active_key`), so a 2025 result returns 404 once 2026 is active. Premise P-1 traced the path but missed the active-only timeline filter. The shipped code already takes the phase from the result's own cycle, so it is correct whenever closed-cycle results become readable. The e2e "closed-cycle" cases model a state production cannot reach (two active cycles). Amendment proposal pending Santi's answer.
 
+**Decision (Santi, 2026-12-02):** "Mark as future". Execute-time spec edits (meaning of approved requirements unchanged for current behavior): `requirements.md` FR-3 closed-cycle scenario marked forward-looking with an amendment note; `design.md` § 11 P-1 corrected; `tasks.md` coverage row annotated. Also approved: a comment in the two e2e closed-cycle cases explaining why the fake 2025 cycle is `active` — carried into the T-5 brief. Next Reviewer briefs (T-4, T-5) carry "conformance to `requirements.md` FR-3 and `design.md` § 11 P-1 as amended 2026-12-02".
+
 #### ADVISORY (recorded — no rework)
 
 - RISK: add a comment to the two e2e "closed-cycle" cases explaining why the 2025 cycle is `active` in the fake (pending the tension decision).

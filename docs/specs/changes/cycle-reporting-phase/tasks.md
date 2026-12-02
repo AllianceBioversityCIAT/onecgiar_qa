@@ -35,7 +35,7 @@ T-2 and T-3 are independent of each other (server link vs client contract) and m
 | FR-2 Phone width | T-4 (human check) |
 | FR-3 Has phase — both views, same address | T-2 |
 | FR-3 Without phase → address unchanged | T-2 |
-| FR-3 Closed cycle after a new one opens | T-2 |
+| FR-3 Closed cycle after a new one opens (forward-looking, amended 2026-12-02; own-cycle phase tested) | T-2 |
 | FR-3 Query string → `&`, before `#` · `BUT` no second `?`, nothing re-encoded · `AND IT MUST NOT` fail | T-2 |
 | FR-3 No template → `null` | T-2 |
 | FR-3 `BUT` not dependent on role/round/step/read-only/status | T-2 (unchanged path; existing review-page specs stay green) |
