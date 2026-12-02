@@ -45,18 +45,40 @@ import {
 export const DEFAULT_WORKLIST_LIMIT = 25;
 export const MAX_WORKLIST_LIMIT = 100;
 
+export interface WorklistStepView {
+  position: number;
+  name: string;
+  opensAt: string;
+  closesAt: string;
+  state: string;
+}
+
 export interface WorklistTimelineOption {
   id: number;
   name: string;
   kind: TimelineKind;
   roles: string[];
-  step: {
-    position: number;
-    name: string;
-    opensAt: string;
-    closesAt: string;
-    state: string;
-  } | null;
+  /**
+   * The step of the caller's role in force (F-036): of the caller's reviewer
+   * roles, the one whose step is in progress, else the next to open, else the
+   * last that closed. One role = that role's step, as before.
+   */
+  step: WorklistStepView | null;
+  /** F-036: the step of each reviewer role of the caller, in step order (a Lead: ASSESSOR step 1 and LEAD_ASSESSOR step 3). */
+  roleSteps: (WorklistStepView & { role: string })[];
+}
+
+/**
+ * F-036: the step in force among the caller's role steps: one in progress,
+ * else the earliest upcoming, else the last closed.
+ */
+function stepInForce<T extends WorklistStepView>(steps: readonly T[]): T | null {
+  return (
+    steps.find((step) => step.state === 'in_progress') ??
+    steps.find((step) => step.state === 'upcoming') ??
+    steps.at(-1) ??
+    null
+  );
 }
 
 export interface WorklistTimelines {
@@ -206,24 +228,37 @@ export class WorklistService {
         now,
         hasLoad: withLoad.has(timeline.id),
       };
-      // A reviewer sees its own step. A caller with no reviewer row here (an
-      // ADMIN that only reads) sees the step that is live now, so a timeline
-      // past step 1 does not read as closed and win the default from the one
-      // that has not started (QA bug: the active complementary batch shown
-      // Closed, the empty Main Batch opened).
-      const ownAudience = access.reviewerRows[0]?.audience;
-      const roleRow =
-        ownAudience === undefined
-          ? liveReviewerRow(timing)
-          : enabledReviewerRows().find((row) => row.audience === ownAudience);
-      const step =
-        roleRow === undefined
-          ? undefined
-          : timeline.steps.find((s) => s.audience === roleRow.audience);
-      const state =
-        step === undefined || roleRow === undefined
+      const stepOf = (audience: string | null): WorklistStepView | null => {
+        const step = timeline.steps.find((s) => s.audience === audience);
+        const roleRow = enabledReviewerRows().find(
+          (row) => row.audience === audience,
+        );
+        const state =
+          step === undefined || roleRow === undefined
+            ? null
+            : roleStepState(roleRow, timing);
+        return step === undefined || state === null
           ? null
-          : roleStepState(roleRow, timing);
+          : {
+              position: step.position,
+              name: step.name,
+              opensAt: step.opensAt,
+              closesAt: step.closesAt,
+              state: state.state,
+            };
+      };
+      const roleSteps = access.reviewerRows.flatMap((row) => {
+        const step = stepOf(row.audience);
+        return step === null ? [] : [{ role: row.role as string, ...step }];
+      });
+      // No reviewer row (an ADMIN that only reads): the step that is live now,
+      // so a timeline past step 1 does not read as closed and win the default
+      // from the one that has not started (QA bug: the active complementary
+      // batch shown Closed, the empty Main Batch opened).
+      const inForce =
+        access.reviewerRows.length === 0
+          ? stepOf(liveReviewerRow(timing)?.audience ?? null)
+          : stepInForce(roleSteps);
       const option: WorklistTimelineOption = {
         id: timeline.id,
         name: timeline.name,
@@ -233,15 +268,16 @@ export class WorklistService {
           ...(admin ? ['ADMIN'] : []),
         ],
         step:
-          step === undefined || state === null
+          inForce === null
             ? null
             : {
-                position: step.position,
-                name: step.name,
-                opensAt: step.opensAt,
-                closesAt: step.closesAt,
-                state: state.state,
+                position: inForce.position,
+                name: inForce.name,
+                opensAt: inForce.opensAt,
+                closesAt: inForce.closesAt,
+                state: inForce.state,
               },
+        roleSteps,
       };
       return { option, opensAt: timeline.steps[0]?.opensAt ?? '' };
     });

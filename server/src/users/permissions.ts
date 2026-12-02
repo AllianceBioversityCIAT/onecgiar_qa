@@ -84,6 +84,27 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
   },
 ];
 
+/**
+ * F-036 (QA Lead, 2-dic-2026): the roles a role also stands for. A Lead
+ * assessor has every right of an Assessor on the result types they lead
+ * (step 1 included), plus the Lead's own (step 3). It is the reason the D2
+ * rule (`role-assignments.repository.ts`) keeps refusing both grants on one
+ * type: the Lead grant already carries the Assessor one. Never the other way:
+ * an Assessor does not stand for a Lead.
+ */
+const IMPLIED_ROLES: Readonly<Partial<Record<string, readonly RoleCode[]>>> = {
+  [RoleCode.LEAD_ASSESSOR]: [RoleCode.ASSESSOR],
+};
+
+/**
+ * Does holding `held` (a grant or a timeline assignment) cover `wanted`? The
+ * one rule every reviewer check reads (`resolveAccess`, the timeline
+ * eligibility, the quick comments, the readiness).
+ */
+export function roleCovers(held: string, wanted: string): boolean {
+  return held === wanted || (IMPLIED_ROLES[held]?.some((role) => role === wanted) ?? false);
+}
+
 export function findRoleDefinition(code: string): RoleDefinition | undefined {
   return ROLE_DEFINITIONS.find((role) => role.code === code);
 }

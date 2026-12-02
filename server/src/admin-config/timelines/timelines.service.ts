@@ -6,6 +6,7 @@ import type {
 } from '../../database/drizzle/schema/timelines.js';
 import { CatalogService } from '../../users/catalogs/catalog.service.js';
 import { isLiveAssignment } from '../../users/current-user.cache.js';
+import { roleCovers } from '../../users/permissions.js';
 import { UserNotFoundError } from '../../users/users.errors.js';
 import {
   ADMIN_CONFIG_CLOCK,
@@ -658,8 +659,9 @@ export class TimelinesService {
 
           // @akili-spec admin-config/cycle-timelines
           // Eligibility: the user exists, is active, and holds a LIVE grant of
-          // exactly this role (`isLiveAssignment`: not revoked, role active and
-          // known). Holding some other role never qualifies.
+          // this role (`isLiveAssignment`: not revoked, role active and
+          // known), or of a role that stands for it (`roleCovers`, F-036: a
+          // Lead assessor qualifies as an Assessor). Any other role never does.
           const user = await users.findById(command.userId);
           if (!user) throw new UserNotFoundError(command.userId);
           if (!user.isActive) {
@@ -669,7 +671,8 @@ export class TimelinesService {
           if (
             !held.some(
               (grant) =>
-                grant.roleCode === command.role && isLiveAssignment(grant),
+                roleCovers(grant.roleCode, command.role) &&
+                isLiveAssignment(grant),
             )
           ) {
             throw new TimelineUserNotEligibleError('role_not_held');

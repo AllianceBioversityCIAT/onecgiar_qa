@@ -7,6 +7,7 @@
 - A new **Quality Assurance (QA)** platform for the results reported in PRMS (Reporting Tool), built from scratch in Q4 2026. *(Yeck, 2026-10-05)*
 - It replaces the current QA app (`qa.cgiar.org`), which PRMS today only shows inside an iframe, with no data exchange. *(Yeck, 2026-10-05)*
 - Team: Yeck (front), Juanda (back), Juanpa (design), Santi (QA business). *(Yeck, 2026-10-06)*
+- QA process owner: **Mariagiulia (MG)**. She decides the rules of the QA process (who reviews what, in which step, what each role may do); questions about the flow or role powers go to her. *(Santi, 2026-12-02)*
 
 ## QA flow (per result)
 1. **Assessor** reviews each field: approves it or comments what to change. They can withdraw a comment while the program has not answered it. Any answer from the program, a rejection included, opens the field again for the assessor. *(Santi via Yeck, 2026-11-12)*
