@@ -688,6 +688,77 @@ describe('ReviewView on the assessment API', () => {
         expect(anywhere('Save as quick comment')).toBeDefined();
       });
 
+      describe("F-036: a Lead in round 1 deletes another assessor's comment (header.canDeleteComments)", () => {
+        const LEAD = 77;
+        /** Round 1 as a Lead works it: the server names ASSESSOR; mchen's open comment and the Lead's own. */
+        const leadRoundOne = (flag: boolean | undefined): AssessmentView => {
+          const view = viewFixture();
+          const header = { ...view.header, reviewerRole: 'ASSESSOR' as const, ...(flag === undefined ? {} : { canDeleteComments: flag }) };
+          return {
+            ...view,
+            header,
+            sections: view.sections.map((s) => ({
+              ...s,
+              fields: s.fields.map((f) =>
+                f.key === 'general.description' ? { ...f, comments: [comment(), comment({ id: 4, author: { id: LEAD, nickname: 'lea' }, body: 'Mine.' })] } : f,
+              ),
+            })),
+          };
+        };
+
+        beforeEach(() => {
+          TestBed.overrideProvider(AuthSession, { useValue: { user: signal({ id: LEAD, assignments: [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }] }) } });
+        });
+
+        it('true: Delete on the other assessor\'s comment only, asked first; confirming sends one POST (a second tap sends nothing) and reads the view again', async () => {
+          api.view.mockReturnValue(of(leadRoundOne(true)));
+          const slow = new Subject<AssessmentComment>();
+          api.deleteComment.mockReturnValueOnce(slow);
+          const el = await open();
+          await openThread(el, 'View comments2 for Description of Result');
+          expect(anywhere('Delete the comment by mchen')).toBeDefined();
+          expect(anywhere('Delete the comment by lea')).toBeUndefined();
+          // The round-1 page stays the assessor's: no round-2 decisions on the card.
+          expect(el.querySelector('[data-testid="lead-thread"]')).toBeNull();
+          anywhere('Delete the comment by mchen')!.click();
+          harness.detectChanges();
+          const confirm = anywhere('Delete comment')!;
+          confirm.click();
+          harness.detectChanges();
+          expect(confirm.getAttribute('aria-busy')).toBe('true');
+          confirm.click();
+          slow.next(comment({ id: 1 }));
+          slow.complete();
+          await settle();
+          await settle();
+          expect(api.deleteComment).toHaveBeenCalledTimes(1);
+          expect(api.deleteComment).toHaveBeenCalledWith(1);
+          expect(api.view).toHaveBeenCalledTimes(2);
+        });
+
+        it.each([false, undefined])('%s: no Delete in round 1 (an older server sends no flag)', async (flag) => {
+          api.view.mockReturnValue(of(leadRoundOne(flag)));
+          const el = await open();
+          await openThread(el, 'View comments2 for Description of Result');
+          expect(anywhere('Delete the comment by mchen')).toBeUndefined();
+          expect([...document.querySelectorAll('button')].some((b) => text(b) === 'Withdraw comment')).toBe(true);
+        });
+
+        it('a step-1 close refusal names the assessors step, not the Lead step', async () => {
+          api.view.mockReturnValue(of(leadRoundOne(true)));
+          api.deleteComment.mockReturnValueOnce(refusal(409, 'ASSESSMENT_STEP_CLOSED', 'raw'));
+          const el = await open();
+          await openThread(el, 'View comments2 for Description of Result');
+          anywhere('Delete the comment by mchen')!.click();
+          harness.detectChanges();
+          anywhere('Delete comment')!.click();
+          await settle();
+          const alerts = [...document.querySelectorAll('[role="alert"]')].map(text).join(' ');
+          expect(alerts).toContain('The assessors step is closed');
+          expect(alerts).not.toContain('Lead assessors step');
+        });
+      });
+
       it('a view-only field never gets the comment form', async () => {
         const el = await open();
         expect(byName(el, 'Add comment for Result code')).toBeUndefined();
