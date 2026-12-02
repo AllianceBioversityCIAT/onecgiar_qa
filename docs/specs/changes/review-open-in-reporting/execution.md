@@ -132,3 +132,7 @@ Running totals vs budget: 3 tasks · **192 added / 8 removed LOC** (T-1 ≈ 87, 
 - Delta: 192 added / 8 removed LOC against the ~170 raised after T-2 (original ~110). Tasks 3/3, review rounds 3/3 (within budget).
 - Cause: test code (T-3 alone +61 spec lines for six role/state cases); no scope beyond the approved tasks.
 - Escalated to Santi (2026-12-02). **Decision (Santi): accepted ~192 LOC; continue.** Not auto-approved.
+
+### Pending items — owners (2026-12-02)
+
+- `SP_REPORTING_RESULT_URL` on TEST and PROD (design P-7): **owner Cris** (sets the server env vars). Santi asked Cris to validate it on 2026-12-02. Proposed PROD value: `https://reporting.cgiar.org/result/result-detail/{resultCode}/general-information`; the TEST value (production PRMS or the PRMS test instance) is still to be confirmed.
