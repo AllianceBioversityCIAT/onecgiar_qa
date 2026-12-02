@@ -112,3 +112,12 @@ Santi, in chat after the T-1 gate: "sigue hasta qye termines" — continue past 
 
 - Branch `fix/sign-out-stuck-shell` (worktree `D:/Desarrollo Empresa/onecgiar_qa-signout`). Next per team flow: `git merge --no-ff` into `staging-center`; `staging` needs Yeck's OK.
 - Open follow-ups: Santi's qatest check after a deploy; the Reviewer advisories above (not tasks); persona drift fix on `staging`; at archive, align design § 8 wording (reset also on `urlAfterRedirects`) and the T-1 scope (environment initializer).
+
+## 4. Post-merge check on TEST (qatest) — 2026-12-01 / 2026-12-02
+
+- **Merges (Yeck OK 1-dic):** `dev` `8f57e71`, `staging-center` `ac63f72`, `staging` `10897e6` (full client suite on the merged `staging` before push: 102 files, 1283 passed, 1 skipped; `ng build` green). `main` reached through PR #15 (`d16fa0a`).
+- **Fix deployed:** qatest served `main-H7OZGCAE.js`, which contains `qa.pageLoadRetry`.
+- **Normal paths (Leader, Chrome, `admin@prms.pr` session):** Results, Cycle, Fields, Assessors, Overview opened in-app, no full load, `qa.pageLoadRetry` null throughout. **Sign out** → `/login` in-app, no full load, Sign in screen shown.
+- **Old-tab case (Santi, Chrome DevTools request blocking, replaces waiting for a second deploy):** fresh load on `/cycle`; the Assessors chunk blocked (Network → Block request URL); page reloaded on Cycle; click **Assessors** → one full load, `qa.pageLoadRetry = "/assessors"`, the page stayed blank with no further reload (loop guard held; the blocked retry ended at `/`, the accepted JD-8 case). Blocking removed, F5 → Overview; click **Assessors** → page shown in-app and `qa.pageLoadRetry` cleared.
+- **Not checked on TEST:** sign-out with the login chunk blocked (same handler path, checked locally in T-2's manual check) and session expiry (unit test 4).
+- **Verdict:** FR-3 and NFR-1 confirmed on TEST; FR-1 normal sign-out confirmed on TEST. Spec closed.

@@ -239,6 +239,8 @@ export interface ResultHeaderVm {
   readonly showAssessedBy: boolean;
   readonly instructions: string;
   readonly locked: boolean;
+  /** Link to the result in Reporting; `null` when not configured or the server did not send it. */
+  readonly reportingUrl: string | null;
   readonly details: readonly { readonly label: string; readonly value: string }[];
 }
 

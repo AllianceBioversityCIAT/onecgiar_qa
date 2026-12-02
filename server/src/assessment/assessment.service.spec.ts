@@ -117,6 +117,7 @@ let nextId = 1;
 function setup(
   now: Date = MARCH,
   snapshots: FakeSnapshotStore = new FakeSnapshotStore(),
+  reportingResultUrl?: string,
 ) {
   const world = new InMemoryAssessmentWorld();
   world.timelines.push({
@@ -148,6 +149,10 @@ function setup(
     () => now,
     new InMemoryAssessmentUnitOfWork(world),
     noReleaseDispatch,
+    undefined,
+    reportingResultUrl === undefined
+      ? undefined
+      : { apiKey: undefined, reportingResultUrl },
   );
   /**
    * A membership in timeline 1 whose snapshot was written by the REAL
@@ -233,6 +238,7 @@ describe('FR-8: the view of an assessment', () => {
       step: { position: 1, name: 'Step 1' },
       status: 'pending',
       reviewerRole: 'ASSESSOR',
+      reportingUrl: null,
     });
     expect(view.sections.map((s) => s.key)).toEqual([
       'general_information',
@@ -249,6 +255,22 @@ describe('FR-8: the view of an assessment', () => {
     expect(view.writable).toBe(true);
     expect(view.readOnlyReason).toBeNull();
     expect(view.assessment).toBeNull();
+  });
+
+  // @akili-spec changes/review-open-in-reporting (FR-2)
+  it('fills header.reportingUrl from the configured template', async () => {
+    const { service, add } = setup(
+      MARCH,
+      new FakeSnapshotStore(),
+      'https://reporting.example.org/result/{resultCode}/general-information',
+    );
+    await add(5001);
+
+    const view = await service.open(assessorA(), 1, 5001);
+
+    expect(view.header.reportingUrl).toBe(
+      'https://reporting.example.org/result/5001/general-information',
+    );
   });
 
   it('falls back to the snapshot title when the membership has none yet', async () => {

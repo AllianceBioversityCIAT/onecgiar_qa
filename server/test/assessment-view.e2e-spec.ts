@@ -163,6 +163,8 @@ describe('GET assessment view (e2e)', () => {
         step: { position: 1, name: 'Step 1' },
         status: 'pending',
         reviewerRole: 'ASSESSOR',
+        reportingUrl:
+          'https://reporting.test.invalid/result/5001/general-information',
       });
       expect(res.body.data.sections.map((s: { key: string }) => s.key)).toEqual(
         [
