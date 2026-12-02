@@ -48,7 +48,7 @@ When an assessor clicks **Open in Reporting**, PRMS opens the **same version** o
 - **Server:** nullable `reporting_phase_id` on `cycles` (migration); a route for the admin to set or clear it; the assessment header link adds `phase` when the result's cycle has it. One shared link function for both views.
 - **Client:** show and edit the value on the Cycle screen (admin only), with help text: *"The `phase=` number in the PRMS address of a result."*
 - **Docs:** add the business rule (one QA cycle = one PRMS phase) to `docs/qa-context.md` with date and source.
-- **Tests:** link with/without phase; the route (admin only, validation, audit); the Cycle screen field.
+- **Tests:** link with/without phase; the route (admin only, validation, one log line); the Cycle screen field.
 
 ## 6. Non-Goals
 
@@ -65,7 +65,7 @@ When an assessor clicks **Open in Reporting**, PRMS opens the **same version** o
 | Admin | New field on the Cycle screen |
 | Assessors, Lead assessors, TPB, PPU, Admin | The review link opens the reviewed version |
 | `server/src/database/drizzle/schema/cycles.ts` + new migration | New nullable column (`qadb` migration step by the team) |
-| `server/src/admin-config/cycles/**` | New edit route, DTO, audit |
+| `server/src/admin-config/cycles/**` | New edit route, DTO, log action |
 | `server/src/assessment/reporting-link.ts`, `assessment.service.ts` | Link adds `phase` |
 | `client/src/app/pages/workspace/cycle/**`, `client/src/app/core/api/cycles-api.ts` | Show / edit the value |
 | `docs/qa-context.md` | Business rule |
@@ -120,7 +120,7 @@ When an assessor clicks **Open in Reporting**, PRMS opens the **same version** o
 
 - With the 2026 cycle set to `36`, result 8561's review link on qatest is `https://prtest.ciat.cgiar.org/result/result-detail/8561/general-information?phase=36` and opens the reviewed version.
 - With the value empty, the link is unchanged from today.
-- Only the admin can set the value; the change is audited.
+- Only the admin can set the value; the write is logged (one `admin_config` line — cycles have no audit table).
 - `npx ng build`, client tests, server lint/build/tests/e2e green.
 
 ## 14. Next Step
