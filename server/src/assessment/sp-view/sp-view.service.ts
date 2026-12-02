@@ -16,7 +16,10 @@ import {
   TIMELINE_LOADS,
   type TimelineLoads,
 } from '../../admin-config/timelines/timeline-loads.js';
-import { spAccessConfig } from '../../config/sp-access.config.js';
+import {
+  reportingResultUrl,
+  spAccessConfig,
+} from '../../config/sp-access.config.js';
 import { titleOf } from '../../ingestion/load-rules.js';
 import { CatalogService } from '../../users/catalogs/catalog.service.js';
 import { AssessmentService } from '../assessment.service.js';
@@ -469,10 +472,7 @@ export class SpViewService {
 
   /** "Open in Reporting": the configured template with the result code, or null. */
   reportingUrlOf(resultCode: number): string | null {
-    const template = this.config.reportingResultUrl;
-    return template === undefined
-      ? null
-      : template.split('{resultCode}').join(encodeURIComponent(resultCode));
+    return reportingResultUrl(this.config.reportingResultUrl, resultCode);
   }
 }
 

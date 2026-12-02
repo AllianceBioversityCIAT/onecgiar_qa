@@ -163,6 +163,9 @@ describe('GET assessment view (e2e)', () => {
         step: { position: 1, name: 'Step 1' },
         status: 'pending',
         reviewerRole: 'ASSESSOR',
+        // F-032: the SP view's link template (vitest.config.e2e.ts).
+        reportingUrl:
+          'https://reporting.test.invalid/result/5001/general-information',
       });
       expect(res.body.data.sections.map((s: { key: string }) => s.key)).toEqual(
         [

@@ -240,6 +240,8 @@ export interface ResultHeaderVm {
   readonly instructions: string;
   readonly locked: boolean;
   readonly details: readonly { readonly label: string; readonly value: string }[];
+  /** F-032: the result in Reporting ("Open in Reporting", new tab), as the SP view links it; null = no link. */
+  readonly reportingUrl: string | null;
 }
 
 export const isAssessable =(d: FieldDef): boolean => d.mode === 'core' || d.mode === 'assessed';

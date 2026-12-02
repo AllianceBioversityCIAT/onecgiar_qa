@@ -86,6 +86,16 @@ export class AssessmentHeaderModel {
       'The reviewer role this view was built for (DD-T11). With `X-Acting-Role`, that role when it fits the round. Otherwise the caller role whose step the result is at, among the roles the caller holds: `pending` → `LEAD_ASSESSOR`, `pending_tpb_review` → `TPB`, `pending_ppu` / `unresolved` → `PPU`; a result that ended reads the role of the step that ended it. `null` for ADMIN without `X-Acting-Role`. `assessment`, `writable`, `decidable` and `choices` follow it',
   })
   reviewerRole!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example:
+      'https://reporting.cgiar.org/result/result-detail/5001/general-information',
+    description:
+      'F-032: the result in the Reporting Tool, to check what was reported ("Open in Reporting"): the `SP_REPORTING_RESULT_URL` template of the Science Program view with the result code; null when it is not configured',
+  })
+  reportingUrl!: string | null;
 }
 
 export class AssessmentCommentAuthorModel {
