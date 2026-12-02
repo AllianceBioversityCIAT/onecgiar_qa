@@ -239,8 +239,6 @@ export class AssessorsStore {
   async edit(id: string, input: PersonInput): Promise<SaveOutcome> {
     const before = this.find(id);
     if (!before) return { ok: false, message: 'This person is no longer in the list. Reload the page.' };
-    const noTypes = typesProblem(input);
-    if (noTypes) return noTypes;
     const cat = this.catalogState();
 
     const nick = input.nick.trim();
@@ -248,6 +246,11 @@ export class AssessorsStore {
     const firstName = before.namesLocked ? before.firstName : input.firstName.trim();
     const lastName = before.namesLocked ? before.lastName : input.lastName.trim();
     const sameRoles = sameGrants(grantsOf(input, cat), rolesFor(before.role, before.assessTypes, before.leadTypes, cat));
+    // The type rules only guard roles this save rewrites. Unchanged roles keep the server's grants:
+    // with the result types catalog down, a grant on "all" types reads as no types (F-037), and
+    // refusing here blocked every other change, programs included.
+    const noTypes = sameRoles ? null : typesProblem(input);
+    if (noTypes) return noTypes;
     const kept = input.blocked.filter((b) => b.code);
     const manual = (list: readonly { code: string; reason: string }[]) =>
       list.flatMap((b) => {
