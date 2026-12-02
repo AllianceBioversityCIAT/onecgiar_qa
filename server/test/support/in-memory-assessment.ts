@@ -110,6 +110,8 @@ export interface FakeTimeline {
   cycleStatus?: CycleStatus;
   /** Year of the timeline's cycle, the catalog year of the view. Default 2026. */
   cycleYear?: number;
+  /** PRMS phase id of the timeline's cycle. Default none (`null`). */
+  reportingPhaseId?: number | null;
   name: string;
   kind: TimelineKind;
   steps: WorklistStep[];
@@ -807,6 +809,7 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       reportingState: found.reportingState ?? null,
       snapshotSk: found.snapshotSk ?? `SNAP#${found.resultCode}`,
       cycleYear: timeline?.cycleYear ?? 2026,
+      reportingPhaseId: timeline?.reportingPhaseId ?? null,
       previousMembershipId: found.previousMembershipId ?? null,
       changedFields: found.changedFields ?? null,
       previousAssessmentId:

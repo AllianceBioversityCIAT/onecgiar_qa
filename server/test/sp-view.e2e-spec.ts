@@ -122,6 +122,44 @@ describe('SP view reads (e2e)', () => {
       expect(res.body.data.step.state).toBe('in_progress');
     });
 
+    // @akili-spec changes/cycle-reporting-phase (FR-3)
+    it('adds the phase of the cycle to header.reportingUrl, the same address as the assessment view', async () => {
+      a.world.timelines[0]!.reportingPhaseId = 36;
+      const sp = await get(`/sp/timelines/1/results/${w.codeA}`).expect(200);
+      const assessor = await a.send(
+        'get',
+        `/timelines/1/results/${w.codeA}/assessment`,
+        { token: bearer('sub-policy') },
+      );
+
+      const expected = `https://reporting.test.invalid/result/${w.codeA}/general-information?phase=36`;
+      expect(sp.body.data.header.reportingUrl).toBe(expected);
+      expect(assessor.body.data.header.reportingUrl).toBe(expected);
+    });
+
+    // @akili-spec changes/cycle-reporting-phase (FR-3)
+    it('takes the phase of the cycle of the result, not of the active cycle', async () => {
+      a.world.timelines[0]!.reportingPhaseId = 36;
+      const closed = a.world.timelines[2]!;
+      closed.cycleYear = 2025;
+      closed.reportingPhaseId = 30;
+      a.world.memberships.push({
+        id: 20,
+        timelineId: 3,
+        resultCode: w.codeA,
+        title: 'Result A',
+        programId: 1,
+        resultTypeKey: 'policy_change',
+        snapshotSk: a.world.memberships[0]!.snapshotSk,
+      });
+
+      const res = await get(`/sp/timelines/3/results/${w.codeA}`).expect(200);
+
+      expect(res.body.data.header.reportingUrl).toBe(
+        `https://reporting.test.invalid/result/${w.codeA}/general-information?phase=30`,
+      );
+    });
+
     it('filters by status and result type on the server', async () => {
       const byStatus = await get(
         '/sp/timelines/1/results?status=pending',
