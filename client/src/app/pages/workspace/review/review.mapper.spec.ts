@@ -285,6 +285,59 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     });
   });
 
+  describe('F-033: empty fields Reporting does not require are not shown', () => {
+    const withSection = (fields: readonly AssessmentField[]): AssessmentView => {
+      const v = viewFixture();
+      return { ...v, sections: [...v.sections, { key: 'policy_change_info', label: 'Policy change', fields }] };
+    };
+    const shown = (vm: ReturnType<typeof toReviewVm>, key: string) => vm.sections.find((s) => s.key === key)?.fields.map((f) => f.id) ?? [];
+
+    it('hides an empty optional field (null, empty list, absent key) and keeps any field with a value or that is required', () => {
+      const vm = toReviewVm(
+        withSection([
+          field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null }),
+          field({ key: 'opt.list', label: 'Opt list', mode: 'view', required: false, value: [] }),
+          field({ key: 'opt.absent', label: 'Opt absent', mode: 'view', required: false, value: null, notApplicable: true }),
+          field({ key: 'opt.blank', label: 'Opt blank entries', mode: 'view', required: false, value: [{ amount: null, unit: null }] }),
+          field({ key: 'opt.value', label: 'Opt value', mode: 'view', required: false, value: 'Reported' }),
+          field({ key: 'opt.no', label: 'Opt no', mode: 'view', required: false, value: false }),
+          field({ key: 'req.empty', label: 'Req empty', mode: 'view', required: true, value: null }),
+          field({ key: 'old.server', label: 'Old server', mode: 'view', value: null }),
+        ]),
+      );
+      expect(shown(vm, 'policy_change_info')).toEqual(['opt.value', 'opt.no', 'req.empty', 'old.server']);
+    });
+
+    it('keeps an empty optional field that is core or carries a comment, and leaves a hidden assessed field out of the counts', () => {
+      const base = toReviewVm(withSection([field({ key: 'keep', label: 'Keep', value: 'x' })]));
+      const vm = toReviewVm(
+        withSection([
+          field({ key: 'keep', label: 'Keep', value: 'x' }),
+          field({ key: 'core.empty', label: 'Core empty', core: true, required: false, value: null }),
+          field({ key: 'commented.empty', label: 'Commented empty', required: false, value: null, comments: [comment({ id: 8, fieldKey: 'commented.empty' })] }),
+          field({ key: 'assessed.empty', label: 'Assessed empty', required: false, value: null }),
+        ]),
+      );
+      expect(shown(vm, 'policy_change_info')).toEqual(['keep', 'core.empty', 'commented.empty']);
+      // Only the two kept assessed fields join the totals; the hidden one never asks for attention.
+      expect(vm.total).toBe(base.total + 2);
+      expect(vm.sections.find((s) => s.key === 'policy_change_info')!.open).toBe(2);
+    });
+
+    it('drops a section left with no field, and never hides a Theory of Change field (always complete, OQ-7)', () => {
+      const v = withSection([field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null })]);
+      const toc = v.sections.find((s) => s.key === 'theory_of_change')!;
+      const vm = toReviewVm({
+        ...v,
+        sections: v.sections.map((s) =>
+          s === toc ? { ...s, fields: [...s.fields, field({ key: 'toc.narrative', label: 'Narrative', mode: 'view', required: false, value: null })] } : s,
+        ),
+      });
+      expect(vm.sections.map((s) => s.key)).not.toContain('policy_change_info');
+      expect(vm.sections.find((s) => s.key === 'theory_of_change')!.toc!.groups.flatMap((g) => g.items).some((c) => c.eyebrow === 'Narrative')).toBe(true);
+    });
+  });
+
   describe('values and labels (FR-8, FR-20)', () => {
     it('labels when the snapshot has them, the id for a null label or no labels, "Not applicable" when absent', () => {
       const geo = toReviewVm(viewFixture()).sections[2].fields;

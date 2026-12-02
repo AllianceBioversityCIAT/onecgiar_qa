@@ -2,6 +2,7 @@
 import {
   AssessmentComment,
   AssessmentField,
+  AssessmentSection,
   AssessmentView,
   CommentClarification,
   CommentThread,
@@ -377,6 +378,19 @@ const asContext = (f: AssessmentField): AssessmentField => ({ ...f, mode: 'view'
  */
 const leadContext = (f: AssessmentField): AssessmentField =>
   f.actionable === false ? { ...f, mode: 'view' } : f;
+
+/**
+ * F-033 (QA Lead, 2-dic: "as before"): an empty field Reporting does not require for this result (`required: false`
+ * from the server's catalog read, `required_when` included) is not shown. Never hidden: a field with a value, a
+ * required one, one the server does not say about (`required` absent: `other`, an older server), a core Assessed field
+ * (Finish needs it reachable), and one with any comment or round-1 thread. The ToC section is not filtered (OQ-7).
+ */
+const quietlyEmpty = (f: AssessmentField): boolean =>
+  f.required === false &&
+  !(f.mode === 'assessed' && f.core) &&
+  f.comments.length === 0 &&
+  !f.thread?.length &&
+  (f.notApplicable || formatValue(f) === '—');
 
 const openComments = (f: AssessmentField): readonly AssessmentComment[] =>
   f.comments.filter((c) => c.state !== 'withdrawn');
@@ -898,7 +912,13 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const roundTwo = view.round === 2;
   const fieldsOf = (fields: readonly AssessmentField[]): readonly AssessmentField[] =>
     auto ? fields.map(asContext) : roundTwo ? fields.map(leadContext) : fields;
-  const assessed = view.sections.flatMap((s) => fieldsOf(s.fields)).filter(isAssessed);
+  // F-033: the fields the page shows, before anything is counted (a hidden field never asks for attention).
+  const shownOf = (s: AssessmentSection): readonly AssessmentField[] =>
+    s.key === TOC_SECTION_KEY ? fieldsOf(s.fields) : fieldsOf(s.fields).filter((f) => !quietlyEmpty(f));
+  const shownSections = view.sections
+    .map((s) => ({ section: s, fields: shownOf(s) }))
+    .filter(({ section, fields }) => fields.length > 0 || section.fields.length === 0);
+  const assessed = shownSections.flatMap((s) => s.fields).filter(isAssessed);
   const greyCores = assessed.filter((f) => f.core && !isGreen(f)).map((f) => f.key);
   const remove = canAct && deleteOpen(view, leadCaller);
   const judge = isJudge(mode);
@@ -916,9 +936,8 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     remove,
     me,
   });
-  const sections: ReviewSectionVm[] = view.sections.map((s) => {
+  const sections: ReviewSectionVm[] = shownSections.map(({ section: s, fields }) => {
     const isToc = s.key === TOC_SECTION_KEY;
-    const fields = fieldsOf(s.fields);
     return {
       key: s.key,
       name: s.label,

@@ -410,6 +410,14 @@ export class AssessmentFieldModel {
   })
   notApplicable!: boolean;
 
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'F-033: Reporting requires the field for this result (`required`, or a `required_when` that holds on the values; one the values cannot judge reads as true). The review page hides an empty field that is not required. Absent under `other`',
+  })
+  required?: boolean;
+
   @ApiPropertyOptional({
     type: AssessmentReportingChangeModel,
     description:

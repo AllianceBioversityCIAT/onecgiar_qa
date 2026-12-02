@@ -871,6 +871,18 @@ describe('ReviewView on the assessment API', () => {
         expect(document.activeElement?.id).toBe('review-field-toc.entries');
       });
 
+      it('F-033: with a section the page leaves out (only empty optional fields), the named core field still opens its own section', async () => {
+        const v = viewFixture();
+        const empty = { key: 'optional_only', label: 'Optional only', fields: [field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null })] };
+        api.view.mockReturnValue(of({ ...v, sections: [empty, ...v.sections] }));
+        const el = await open();
+        expect(text(el)).not.toContain('Optional only');
+        await toConfirm(el);
+        byName(el.querySelector('qa-review-footer')!, 'Go to ToC contributions')!.click();
+        await settle();
+        expect(document.activeElement?.id).toBe('review-field-toc.entries');
+      });
+
       it('P2-4138: a grey core field with a comment: the footer announces Returned to program', async () => {
         api.view.mockImplementation(() => of(tocCommented()));
         const el = await open();
