@@ -217,3 +217,66 @@ Within the amended budget.
 | Review rounds | 7 | 6 (T-5 ×2) |
 
 Within budget. T-4 attempt 1 already had one review round (FAIL) → 7 reached; the T-4 attempt-2 review will make 8 — the review-round tripwire will fire at the T-4 gate.
+
+### T-4: Client — PRMS phase on the Cycle screen
+
+- **Final status:** code PASS (attempt 2) · task **`[~]` — the manual browser check (Done criteria) is still owed**
+- **Date:** 2026-12-02
+- **Requirements covered:** FR-2 Show/edit, States, No active cycle (jsdom); NFR-4 label, `aria-invalid`, `role="alert"`, `aria-describedby` (jsdom). Owed: FR-2 Phone width and NFR-4 visible focus (manual).
+- **Skills / effort:** `angular-developer`, `tailwind-design-system`, `impeccable-bridge` (as listed; impeccable-bridge in ENV-1 reuse mode, no engine run) · Implementer `medium` → `high` on rework · Reviewer `high` · lens checklist
+- **Forward pointers carried from T-3:** all four copied into the brief (in-flight guard via `[loading]`, toast only when `fields` empty, deliberate success-toast choice, one read path).
+
+#### Attempt 1 — FAIL
+
+- **Files changed:** `client/src/app/pages/workspace/cycle/cycle-view.html` (+45), `cycle-view.ts` (+50), `cycle-view.spec.ts` (new, 11 tests).
+- **Implementer verification:** `npx ng build` OK (only warning: pre-existing `qa-tokens.css` budget +163 B); `npx ng test --watch=false` Test Files 103 passed (103), Tests 1305 passed | 1 skipped (1306).
+- **Falsifiers (red, reverted):** (1) row for the draft → `× shows no phase row without an active cycle, even with a draft` `AssertionError: expected <div …(2)>…(3)</div> to be null`; (2) clear the typed value on refusal → `× a field refusal shows under the input, keeps the typed value and raises no toast` `AssertionError: expected '' to be '0'`; (3) no guard/`[loading]` → `× Save while pending is disabled and sends nothing twice` `AssertionError: expected false to be true`; (4) Clear sends `0` → `× Clear sends null and shows "Not set"` `AssertionError: expected "vi.fn()" to be called once with arguments: [ null ]`.
+- **Red run:** the predicted greenfield red was not observed (spec green on its first run). One genuine red: help-text test `TypeError: Cannot read properties of null (reading 'split')` — `aria-describedby` missing because `HlmInput` binds it as a host binding; fixed with `hlmField` on the `<form>` and `hlmFieldDescription` on the help/error spans (as the login pages do). The four assertion-level falsifier reds stand in for the greenfield red (Reviewer-accepted).
+- **Evidence re-run (Leader-inline):** VERIFIED — `npx ng build` exit 0; `npx ng test --watch=false` Test Files 103 passed (103), Tests 1305 passed | 1 skipped (1306); server e2e Test Files 48 passed (48), Tests 1441 passed (1441).
+- **Reviewer:** FAIL (verbatim issue):
+  > 1. **Discovered Issue:** When the save fails with a network or server error (`fields` empty), `savePhase` raises the toast but leaves the form open. The input shows the typed `37` and the stored `36` appears nowhere on screen. The test `'a server error without fields raises the toast and keeps the stored value'` only checks the toast and that no field error shows. Nothing in it checks the stored value, so the name claims more than the test proves.
+  >    * **Violated Rule:** `docs/specs/changes/cycle-reporting-phase/requirements.md` FR-2 § Scenario: States, "on a network or server error the existing error toast appears **and the stored value stays shown**". `design.md` § 8 States: "other error → existing toast, stored value shown."
+  >    * **Remediation Suggestion:** On a non-field error, make the stored value visible. The simplest way is to close the form (`cancelPhase()`) after the toast, so the row shows `store.reportingPhaseId()`. Then add `expect(q('cycle-reporting-phase-value')!.textContent).toContain('36')` and `expect(q('cycle-reporting-phase-input')).toBeNull()` to that test, and confirm it goes red when the form stays open. The other option is to keep the form open for a retry. Then the Leader needs a spec amendment from Santi that rewords FR-2/§ 8 (for example "stored value unchanged"), and the test must still assert `store.reportingPhaseId() === 36`.
+- **Leader decision:** first remediation (close the form on a non-field error) — no spec amendment.
+- **runtime events:** none
+
+#### Attempt 2 — PASS
+
+- **Files changed:** `cycle-view.ts` (`savePhase` non-field branch: toast, then `cancelPhase()`), `cycle-view.spec.ts` (server-error test asserts the value row shows 36 and the input is gone; `[advisory-grade]` extra: the field-refusal test asserts the error id is in `aria-describedby`).
+- **New red (`cancelPhase()` commented out, reverted):** `× a server error without fields raises the toast and keeps the stored value` → `TypeError: Cannot read properties of null (reading 'textContent')` at the value-row assertion — judged **behavioural** by the Reviewer (earlier assertions in the test pass; the asserted element is absent).
+- **Evidence re-run (Leader-inline):** VERIFIED — `npx ng build` exit 0; `npx ng test --watch=false` Test Files 103 passed (103), Tests 1305 passed | 1 skipped (1306).
+- **Reviewer:** PASS — FR-2 States met (toast, form closes, stored value shown, focus to Edit); the 400-with-fields branch unchanged; disqualifiers hold (unresolved-promise pending state, unique `data-testid`s); FR-3 / P-1 amendments unaffected; scope limited to the three cycle-view files.
+- **runtime events:** none
+- **spawns:** implementer (attempt 1) 38 calls, 159397 tokens, ended partial (assumptions only); reviewer 20 calls, 61360 tokens, ended fail; implementer (attempt 2) 15 calls, 81275 tokens, ended complete; reviewer 9 calls, 46822 tokens, ended complete
+
+#### Implementer choices (attempt 1, recorded)
+
+- No success toast: the value sits in an `aria-live="polite"` span and focus returns to Edit (the store's `setReportingPhase` does not toast either).
+- An empty Save is refused in the view with "Enter the PRMS phase number, or use Clear." and sends nothing.
+- `0` and out-of-range values are sent as typed and left to the server's 400 (as FR-2 expects); `maxlength="10"` as a cheap digit-count guard.
+- `hlmField` on the form adds its default styling; no new tokens.
+
+#### Manual browser check — owed (Done criteria)
+
+- **Probe (Leader, 2026-12-02), per *Deferring a check*:** assumption "the Cycle screen cannot be rendered with real data from this worktree". Checked: no `server/.env` in this worktree; migration `0017` is not applied to the shared `qadb` (human step — the server's cycle select now reads `reporting_phase_id`); the client has no mock/demo mode for cycles (`cycle.mock.ts` holds types only) and every route needs a Cognito login. Result: blocker confirmed for this session.
+- **Owner:** Santi (per T-4 Done criteria), after Juanda/Cris apply `0017` to `qadb`: Cycle screen at desktop and 375 px — row and form visible, no horizontal scroll, Tab reaches Edit/input/Save/Clear/Cancel with a visible focus ring (check the input's 1 px border cue, `focus-visible:ring-0`), error read next to the field; screenshots into this entry. Then T-4 flips to `[x]`.
+
+#### ADVISORY (recorded — no rework)
+
+- A11Y: the `aria-live` span is created together with its content, so most screen readers will not announce the new value (focus to Edit is the effective feedback; NFR-4 does not require an announcement).
+- COPY: the empty-Save message offers "Clear" even when no value exists (Clear is hidden then).
+- VISUAL: `hlmField` adds `flex flex-col w-full gap-3 *:w-full`; `max-sm:w-full` on the form is now redundant — confirm at 375 px.
+- A11Y: the input's focus cue is a 1 px border change (`focus-visible:ring-0`, copied from the drawers) — judge against "visible focus" in the manual check.
+- TESTS: write `q(...)?.textContent` so a future red shows as an assertion diff, not a `TypeError`.
+- RELIABILITY: the refusal branch shows `outcome.fields[0].message` whatever field it names; filter on `reportingPhaseId` if the DTO grows.
+- Spotted by the Implementer, out of scope: the drawers' own `[attr.aria-describedby]` (e.g. `timeline-drawer.ts:121`) may never land on `hlmInput` for the same host-binding reason — candidate for a separate bug proposal.
+
+#### Budget (amended ~1,200 LOC; 7 review rounds)
+
+| Measure | Budget | Final |
+|---|---|---|
+| Tasks | 5 | 4 `[x]`, T-4 `[~]` (manual check owed) |
+| LOC (prod + tests + docs) | ~1,200 | **~1,212** (T-4 ~290: +96 prod, 192 spec) |
+| Review rounds | 7 | **8** (T-1 ×2, T-2 ×1, T-3 ×1, T-5 ×2, T-4 ×2) |
+
+**Budget tripwire fired at the T-4 gate:** review rounds 8 > 7 (the two FAIL → rework loops on T-4 and T-5); LOC ~1,212 ≈ the amended ~1,200 (+1 %). Stopped for Santi.
