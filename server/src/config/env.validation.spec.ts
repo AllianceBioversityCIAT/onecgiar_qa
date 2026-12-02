@@ -265,6 +265,30 @@ describe('validateEnv: COGNITO_SSO_PROVIDER (optional)', () => {
   });
 });
 
+// P2-4258: how QA names the Cognito accounts it creates.
+describe('validateEnv: COGNITO_USERNAME_MODE (optional)', () => {
+  it.each(['email', 'generated'])('accepts %s', (value) => {
+    expect(() =>
+      validateEnv({ ...VALID, COGNITO_USERNAME_MODE: value }),
+    ).not.toThrow();
+  });
+
+  it('accepts it unset (the default email applies)', () => {
+    expect(() => validateEnv({ ...VALID })).not.toThrow();
+  });
+
+  it.each([
+    ['empty', ''],
+    ['an unknown mode', 'uuid'],
+    ['another case', 'Generated'],
+    ['a trailing space', 'generated '],
+  ])('rejects %s, naming the variable', (_name, value) => {
+    expect(() =>
+      validateEnv({ ...VALID, COGNITO_USERNAME_MODE: value }),
+    ).toThrow('COGNITO_USERNAME_MODE');
+  });
+});
+
 // @akili-spec escalation/round-2-live-result-list
 describe('validateEnv: REPORTING_STATE_SWEEP_INTERVAL_MS', () => {
   it.each(['0', '1000', '3600000', '86400000', 5000, ''])(

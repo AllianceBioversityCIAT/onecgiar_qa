@@ -28,6 +28,8 @@ export default defineConfig({
       // Dummy values (both or neither): lets the OpenAPI test prove no key value leaks.
       COGNITO_ADMIN_ACCESS_KEY_ID: 'AKIATESTADMINKEY0000',
       COGNITO_ADMIN_SECRET_ACCESS_KEY: 'test-admin-secret-access-key',
+      // The e2e Cognito fakes take the email as the username (P2-4258).
+      COGNITO_USERNAME_MODE: 'email',
       // The release sweeper (P2-3910) stays off; a test that needs it turns it on.
       RELEASE_SWEEP_INTERVAL_MS: '0',
       // The Reporting-state sweeper (round-2-live-result-list) stays off too.

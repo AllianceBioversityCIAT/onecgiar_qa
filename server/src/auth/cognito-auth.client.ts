@@ -91,6 +91,17 @@ export interface RefreshResult {
 
 type Json = Record<string, unknown>;
 
+/**
+ * The username lookup of the first-login challenge (P2-4258), bound to
+ * `CognitoAdminClient` in `AuthModule`. A token, not the class: that client
+ * imports `UpstreamUnavailableError` from here (no import cycle).
+ */
+export const COGNITO_USERNAMES = Symbol('COGNITO_USERNAMES');
+export interface CognitoUsernames {
+  /** The username Cognito wants for this email in the challenge answer. */
+  cognitoUsername(email: string): Promise<string>;
+}
+
 const isObject = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === 'string' && v !== '';
@@ -131,6 +142,9 @@ export class CognitoAuthClient {
   constructor(
     @Inject(authConfig.KEY)
     private readonly config: ConfigType<typeof authConfig>,
+    /** Only for the challenge's real username (P2-4258); no other admin call from here. */
+    @Inject(COGNITO_USERNAMES)
+    private readonly admin: CognitoUsernames,
   ) {}
 
   /** `InitiateAuth USER_PASSWORD_AUTH`; the username is the email. */
@@ -158,13 +172,20 @@ export class CognitoAuthClient {
     };
   }
 
-  /** `RespondToAuthChallenge NEW_PASSWORD_REQUIRED`. */
+  /**
+   * `RespondToAuthChallenge NEW_PASSWORD_REQUIRED`. With an email alias (PROD's
+   * shared pool, `COGNITO_USERNAME_MODE=generated`) Cognito wants the account's
+   * real username in `USERNAME` and in the `SECRET_HASH`, not the email the
+   * person typed (P2-4258): it is looked up on the server by the email. In
+   * `email` mode the email is used as before, with no extra call.
+   */
   async completeNewPassword(
-    username: string,
+    email: string,
     newPassword: string,
     session: string,
   ): Promise<CognitoTokens> {
     const refusal = 'AUTH_CHALLENGE_EXPIRED';
+    const username = await this.admin.cognitoUsername(email);
     const body = await this.idp(refusal, 'RespondToAuthChallenge', {
       ChallengeName: 'NEW_PASSWORD_REQUIRED',
       ClientId: this.config.cognito.clientId,

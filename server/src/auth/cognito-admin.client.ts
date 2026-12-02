@@ -1,8 +1,10 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import {
   AdminCreateUserCommand,
   AdminGetUserCommand,
+  AliasExistsException,
   UnsupportedUserStateException,
   UserNotFoundException,
   UsernameExistsException,
@@ -39,6 +41,11 @@ export type ResendOutcome = 'resent' | 'not_applicable';
 export interface CognitoAccount {
   /** Cognito `UserStatus`, e.g. `FORCE_CHANGE_PASSWORD`, `CONFIRMED`. */
   status?: string;
+  /**
+   * The account's real `Username` (P2-4258): a UUID when the pool names its
+   * accounts or uses the email as an alias. Never logged (it identifies a person).
+   */
+  username?: string;
 }
 
 type Operation = 'AdminGetUser' | 'AdminCreateUser';
@@ -47,6 +54,63 @@ type Operation = 'AdminGetUser' | 'AdminCreateUser';
 function errorName(error: unknown): string {
   const name = error instanceof Error ? error.name : undefined;
   return name !== undefined && /^\w{1,64}$/.test(name) ? name : 'unknown';
+}
+
+/** The SDK's `$metadata` of a service error; absent on network failures and timeouts. */
+function metadataOf(error: unknown): {
+  httpStatusCode?: unknown;
+  requestId?: unknown;
+} {
+  const meta =
+    typeof error === 'object' && error !== null && '$metadata' in error
+      ? (error as { $metadata?: unknown }).$metadata
+      : undefined;
+  return typeof meta === 'object' && meta !== null ? meta : {};
+}
+
+/** The HTTP status AWS answered, only as a 3-digit number. */
+function httpStatusOf(error: unknown): string {
+  const status = metadataOf(error).httpStatusCode;
+  return typeof status === 'number' && status >= 100 && status <= 599
+    ? String(status)
+    : 'none';
+}
+
+/** The AWS request id (for AWS support / CloudTrail), only if it is a bare token. */
+function requestIdOf(error: unknown): string {
+  const id = metadataOf(error).requestId;
+  return typeof id === 'string' && /^[\w-]{1,64}$/.test(id) ? id : 'unknown';
+}
+
+const THROTTLED = new Set([
+  'TooManyRequestsException',
+  'LimitExceededException',
+  'ThrottlingException',
+]);
+const PERMISSION = new Set([
+  'AccessDeniedException',
+  'NotAuthorizedException',
+  'UnrecognizedClientException',
+  'InvalidSignatureException',
+  'ExpiredTokenException',
+  'CredentialsProviderError',
+]);
+
+/**
+ * Why an admin call failed, from the error name and status only (P2-4258: a
+ * bare 503 hid that PROD's pool refuses an email-shaped `Username`).
+ */
+function failureReason(error: unknown): string {
+  const name = errorName(error);
+  if (name === 'AbortError' || name === 'TimeoutError') return 'timeout';
+  if (THROTTLED.has(name)) return 'throttled';
+  if (PERMISSION.has(name)) return 'permission';
+  if (name === 'InvalidParameterException') return 'invalid_parameter';
+  if (name === 'ResourceNotFoundException') return 'pool_not_found';
+  const status = metadataOf(error).httpStatusCode;
+  if (typeof status === 'number' && status >= 500) return 'upstream_error';
+  if (typeof status !== 'number') return 'network';
+  return 'refused';
 }
 
 /**
@@ -58,7 +122,7 @@ function errorName(error: unknown): string {
  * name only (NFR-2).
  */
 @Injectable()
-export class CognitoAdminClient {
+export class CognitoAdminClient implements OnModuleInit {
   private readonly logger = new Logger(CognitoAdminClient.name);
 
   constructor(
@@ -66,11 +130,25 @@ export class CognitoAdminClient {
     private readonly config: Pick<
       ConfigType<typeof cognitoAdminConfig>,
       'userPoolId'
-    >,
+    > &
+      Partial<Pick<ConfigType<typeof cognitoAdminConfig>, 'usernameMode'>>,
     @Inject(COGNITO_IDP_CLIENT) private readonly idp: CognitoIdpSender,
   ) {}
 
-  /** `AdminGetUser`; `null` when the pool has no such user. The username is the email. */
+  /** One line at startup: which username mode this environment runs (P2-4258). No personal data. */
+  onModuleInit(): void {
+    this.logger.log(`cognito_admin username_mode=${this.usernameMode}`);
+  }
+
+  private get usernameMode(): 'email' | 'generated' {
+    return this.config.usernameMode === 'generated' ? 'generated' : 'email';
+  }
+
+  /**
+   * `AdminGetUser`; `null` when the pool has no such user. Looked up by the
+   * email: it is the username (`email` pools) or an alias of it, which
+   * `AdminGetUser` accepts as well (both pools, P-4).
+   */
   async getUser(email: string): Promise<CognitoAccount | null> {
     try {
       const output = (await this.call(
@@ -78,8 +156,8 @@ export class CognitoAdminClient {
           UserPoolId: this.config.userPoolId,
           Username: email,
         }),
-      )) as { UserStatus?: string };
-      return { status: output.UserStatus };
+      )) as { UserStatus?: string; Username?: string };
+      return { status: output.UserStatus, username: output.Username };
     } catch (error) {
       if (error instanceof UserNotFoundException) return null;
       throw this.unavailable('AdminGetUser', error);
@@ -87,16 +165,32 @@ export class CognitoAdminClient {
   }
 
   /**
+   * The username Cognito wants for this email in calls that take the real one
+   * (the `NEW_PASSWORD_REQUIRED` answer and its `SECRET_HASH`, a `RESEND`).
+   * `email` mode: the email, no call. `generated` mode: the account's real
+   * `Username` (`AdminGetUser` on the email alias); the email when the pool has
+   * no such account, so the caller's own call is refused as before.
+   */
+  async cognitoUsername(email: string): Promise<string> {
+    if (this.usernameMode === 'email') return email;
+    const account = await this.getUser(email);
+    return account?.username ?? email;
+  }
+
+  /**
    * `AdminCreateUser` with a verified email and the given names; Cognito emails
-   * the temporary password. An account that already exists is never touched
-   * (`UsernameExistsException` → `existing_account`).
+   * the temporary password. The `Username` is the email (`email` mode) or a
+   * random UUID (`generated` mode, P2-4258). An account that already exists is
+   * never touched (`UsernameExistsException`, or `AliasExistsException` when
+   * the verified email already belongs to another account → `existing_account`).
    */
   async createUser(input: CreateCognitoUserInput): Promise<CreateUserOutcome> {
     try {
       await this.call(
         new AdminCreateUserCommand({
           UserPoolId: this.config.userPoolId,
-          Username: input.email,
+          Username:
+            this.usernameMode === 'generated' ? randomUUID() : input.email,
           UserAttributes: [
             { Name: 'email', Value: input.email },
             { Name: 'email_verified', Value: 'true' },
@@ -114,9 +208,12 @@ export class CognitoAdminClient {
       this.logger.log('cognito_admin op=AdminCreateUser outcome=created');
       return 'created';
     } catch (error) {
-      if (error instanceof UsernameExistsException) {
+      if (
+        error instanceof UsernameExistsException ||
+        error instanceof AliasExistsException
+      ) {
         this.logger.log(
-          'cognito_admin op=AdminCreateUser outcome=existing_account',
+          `cognito_admin op=AdminCreateUser outcome=existing_account error=${errorName(error)}`,
         );
         return 'existing_account';
       }
@@ -128,14 +225,26 @@ export class CognitoAdminClient {
    * Re-sends the invitation: `AdminCreateUser` with `MessageAction: 'RESEND'`
    * (new temporary password, new validity window). A user who is no longer in
    * the invited state (`UnsupportedUserStateException`) or no longer exists is
-   * `not_applicable`.
+   * `not_applicable`. `RESEND` needs the real username: in `generated` mode it
+   * is looked up first (`AdminGetUser` on the email), P2-4258.
    */
   async resendInvitation(email: string): Promise<ResendOutcome> {
+    let username = email;
+    if (this.usernameMode === 'generated') {
+      const account = await this.getUser(email);
+      if (account?.username === undefined) {
+        this.logger.log(
+          'cognito_admin op=AdminCreateUser outcome=not_applicable error=UserNotFoundException',
+        );
+        return 'not_applicable';
+      }
+      username = account.username;
+    }
     try {
       await this.call(
         new AdminCreateUserCommand({
           UserPoolId: this.config.userPoolId,
-          Username: email,
+          Username: username,
           MessageAction: 'RESEND',
           DesiredDeliveryMediums: ['EMAIL'],
         }),
@@ -171,13 +280,18 @@ export class CognitoAdminClient {
     }
   }
 
-  /** Throttling, 5xx, timeout, network, or a pool/IAM misconfiguration: all are "Cognito unavailable" to the caller. */
+  /**
+   * Throttling, 5xx, timeout, network, or a pool/IAM/parameter misconfiguration:
+   * all are "Cognito unavailable" to the caller. The log says which (AWS name,
+   * HTTP status, request id, classified reason), never the AWS message or the
+   * email (NFR-2).
+   */
   private unavailable(
     operation: Operation,
     error: unknown,
   ): UpstreamUnavailableError {
     this.logger.warn(
-      `cognito_admin op=${operation} outcome=unavailable error=${errorName(error)}`,
+      `cognito_admin op=${operation} outcome=unavailable error=${errorName(error)} status=${httpStatusOf(error)} requestId=${requestIdOf(error)} reason=${failureReason(error)}`,
     );
     return new UpstreamUnavailableError();
   }
