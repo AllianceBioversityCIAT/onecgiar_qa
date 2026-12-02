@@ -5,6 +5,7 @@ import { QaButtonImports, QaDrawerCloseGuard, QaDrawerImports, QaMenuImports } f
 import { ReviewDeleteComment } from './review-delete-comment';
 import { ReviewInstructionNote } from './review-instruction-note';
 import { FieldComment } from './review.mock';
+import { matchesText } from '../../../core/list/text-match';
 
 /**
  * What the form at the bottom does: the assessor adds a comment, the lead assessor writes the instruction for the
@@ -106,8 +107,7 @@ export class ReviewCommentsDrawer {
     return false;
   };
   protected readonly matches = computed(() => {
-    const q = this.query().trim().toLowerCase();
-    return this.quickComments().filter((c) => !q || c.text.toLowerCase().includes(q));
+    return this.quickComments().filter((c) => matchesText(this.query(), c.text));
   });
   protected readonly hasDraft = computed(() => !!this.text()().value().trim());
   /** Characters of the draft as the API counts them (trimmed, by code point). */

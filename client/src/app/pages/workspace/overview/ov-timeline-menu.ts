@@ -6,6 +6,7 @@ import { QaMenuImports } from '../../../ui';
 import { OvAutofocus, OvScrollTo } from './ov-dom';
 import { fmt, timelineInfo } from './overview-calc';
 import { Timeline, TimelineStatus } from './overview.mock';
+import { matchesText } from '../../../core/list/text-match';
 
 interface TimelineRowVm {
   readonly id: string;
@@ -135,7 +136,7 @@ export class OvTimelineMenu {
   private readonly q = computed(() => this.query().trim().toLowerCase());
   private readonly rows = computed(() =>
     this.timelines()
-      .filter((b) => !this.q() || b.name.toLowerCase().includes(this.q()))
+      .filter((b) => matchesText(this.query(), b.name))
       .map((b) => {
         const i = timelineInfo(b);
         const row: TimelineRowVm = { id: b.id, name: b.name, count: fmt(b.results), step: i.step, steps: i.steps, when: i.when, date: i.date, status: b.status };
