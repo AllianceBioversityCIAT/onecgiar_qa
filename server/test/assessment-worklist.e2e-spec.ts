@@ -211,6 +211,7 @@ describe('Worklist routes (e2e)', () => {
         membershipId: expect.any(Number),
         resultCode: 101,
         title: 'Result 101',
+        round: 1,
         updated: false,
         program: { id: 1, code: 'SP01', name: 'Breeding' },
         resultType: { key: 'KP', label: 'Knowledge product' },

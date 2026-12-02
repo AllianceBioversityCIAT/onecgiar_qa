@@ -72,7 +72,7 @@ export class AssessmentController {
   @ApiOperation({
     summary: 'Open the assessment view of a result',
     description:
-      'The header, the sections and fields in the order of the cycle catalog (only those that apply to the result type and are not Hidden), each with its value, labels, configuration, validation and comments; the snapshot keys the catalog lacks under `other`; and whether the caller may write and why not. A result outside the caller scope is the same 404 as a code that does not exist. `round` is for an ADMIN, who reads the latest round by default. A read never creates the assessment.',
+      'The header, the sections and fields in the order of the cycle catalog (only those that apply to the result type and are not Hidden), each with its value, labels, configuration, validation and comments; the snapshot keys the catalog lacks under `other`; and whether the caller may write and why not. A result outside the caller scope is the same 404 as a code that does not exist. Without `round` the caller reads the latest round in its scope; with it, an ADMIN reads that round and a reviewer reads it when its scope holds it (else the latest, as without it). A read never creates the assessment.',
   })
   @ApiOkEnvelope(AssessmentViewModel)
   @ApiErrorResponses({
