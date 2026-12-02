@@ -280,3 +280,9 @@ Within budget. T-4 attempt 1 already had one review round (FAIL) → 7 reached; 
 | Review rounds | 7 | **8** (T-1 ×2, T-2 ×1, T-3 ×1, T-5 ×2, T-4 ×2) |
 
 **Budget tripwire fired at the T-4 gate:** review rounds 8 > 7 (the two FAIL → rework loops on T-4 and T-5); LOC ~1,212 ≈ the amended ~1,200 (+1 %). Stopped for Santi.
+
+#### Tripwire decision (T-4 gate)
+
+- 2026-12-02 — Santi: "si apruebo sigue". Approves the overrun: 8 review rounds (budget 7) and ~1,212 LOC (amended budget ~1,200). Not auto-approved — explicit user decision.
+- No further task is executable: T-1, T-2, T-3, T-5 `[x]`; T-4 `[~]` waits only for Santi's manual browser check (desktop + 375 px) after `0017` is applied to `qadb`.
+- Open item for Santi (not settled): `docs/qa-context.md:75` open question about 2027 (new phase vs reconfigure) — looks answered by the rule at `:54`, kept until he confirms.
