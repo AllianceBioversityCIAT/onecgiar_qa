@@ -84,6 +84,7 @@ const ROLE_COPY: Readonly<
     one: 'result to assess', many: 'results to assess', done: 'assessed', action: 'Continue reviewing',
     rows: [
       { label: 'Pending', statuses: ['pending'] },
+      { label: 'Assessed', statuses: ['assessed'] },
       { label: 'With the program', statuses: ['returned_to_program', 'clarification_requested'] },
       { label: 'Quality assessed', statuses: ['quality_assessed'] },
     ],
@@ -492,7 +493,14 @@ export class OverviewView {
       total: fmt(c.total),
       rounds: [
         round('r1', 'Round 1', 'Assessors and science programs', [
-          { n: 1, name: AUDIENCE_SHORT.assessors, stages: [stage('pending', 'Pending', c.pending, 'bg-(--surface-6)', 'pending')] },
+          {
+            n: 1,
+            name: AUDIENCE_SHORT.assessors,
+            stages: [
+              stage('pending', 'Pending', c.pending, 'bg-(--surface-6)', 'pending'),
+              stage('assessed', 'Assessed', c.assessed, 'bg-(--chart-1)', 'assessed'),
+            ],
+          },
           {
             n: 2,
             name: AUDIENCE_SHORT.programs,

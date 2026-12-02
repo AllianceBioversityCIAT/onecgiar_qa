@@ -78,6 +78,7 @@ const admin = () => userOf(99, [assignment('ADMIN', null)]);
 /** `counters.byStatus` with every status at 0. */
 const NO_STATUS = {
   pending: 0,
+  assessed: 0,
   returned_to_program: 0,
   clarification_requested: 0,
   pending_tpb_review: 0,
@@ -999,6 +1000,52 @@ describe('paging a result code held in two rounds (admin reads both)', () => {
   });
 });
 
+describe('F-034: Assessed until step 2 starts', () => {
+  /** One round-1 membership whose assessor finished with comments (`returned`), read by the ADMIN at `now`. */
+  const finishedWithComments = (now: Date) => {
+    const { world, service } = setup(now);
+    world.memberships.push(membership({ id: 95, resultCode: 7 }));
+    world.users.push({ id: 10, nickname: 'Ann' });
+    world.assessments.push({
+      id: 95,
+      membershipId: 95,
+      stepPosition: 1,
+      status: 'returned',
+      finishedBy: 10,
+    });
+    return service;
+  };
+
+  it('step 1 open: the row reads Assessed, names who assessed it, and counts as finished', async () => {
+    const service = finishedWithComments(MARCH);
+    const page = await service.list(admin(), 1);
+    expect(page.rows).toHaveLength(1);
+    expect(page.rows[0]).toMatchObject({
+      status: 'assessed',
+      assessedBy: { id: 10, nickname: 'Ann' },
+    });
+    expect(page.counters).toMatchObject({ pending: 0, finished: 1 });
+    expect(page.counters.byStatus).toEqual({ ...NO_STATUS, assessed: 1 });
+    expect(
+      codes(await service.list(admin(), 1, { statuses: ['assessed'] })),
+    ).toEqual([7]);
+    expect(
+      codes(
+        await service.list(admin(), 1, { statuses: ['returned_to_program'] }),
+      ),
+    ).toEqual([]);
+  });
+
+  it('step 2 started: the same row reads Returned to program', async () => {
+    const page = await finishedWithComments(APRIL).list(admin(), 1);
+    expect(page.rows[0]).toMatchObject({ status: 'returned_to_program' });
+    expect(page.counters.byStatus).toEqual({
+      ...NO_STATUS,
+      returned_to_program: 1,
+    });
+  });
+});
+
 describe('FR-19: clarification predicate', () => {
   it('lists a membership whose clarification_requested comment the user wrote, as clarification_requested and read-only', async () => {
     const { world, service } = setup(APRIL);
@@ -1102,7 +1149,7 @@ describe('options (FR-4: filter options inside the scope)', () => {
     expect(options.resultTypes).toEqual([
       { key: 'policy_change', label: 'Policy change' },
     ]);
-    expect(options.statuses).toHaveLength(10);
+    expect(options.statuses).toHaveLength(11);
     expect(options.statuses[0]).toEqual({ key: 'pending', label: 'Pending' });
   });
 
@@ -1291,11 +1338,12 @@ describe('Round 2: the Lead worklist and the current step', () => {
     ).toEqual({
       1: 'pending_tpb_review',
       2: 'pending',
-      3: 'returned_to_program',
+      // F-034: the clock is in step 1, so the round-1 return is not with the program yet.
+      3: 'assessed',
     });
     expect(all.counters.total).toBe(3);
     // FR-14: the Lead's review has ended, so the escalated row is finished, not pending.
-    // Rows: 1 escalated, 2 pending, 3 returned_to_program.
+    // Rows: 1 escalated, 2 pending, 3 assessed.
     expect(all.counters).toEqual({
       pending: 1,
       finished: 2,
@@ -1305,7 +1353,7 @@ describe('Round 2: the Lead worklist and the current step', () => {
         ...NO_STATUS,
         pending: 1,
         pending_tpb_review: 1,
-        returned_to_program: 1,
+        assessed: 1,
       },
     });
   });
@@ -1363,6 +1411,7 @@ describe('counters.byStatus (round-2 contract adjustments)', () => {
 
     expect(page.counters.byStatus).toEqual({
       pending: 4,
+      assessed: 0,
       returned_to_program: 0,
       clarification_requested: 0,
       pending_tpb_review: 2,

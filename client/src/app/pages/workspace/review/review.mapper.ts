@@ -867,14 +867,16 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
 }
 
 /**
- * The status Finish would give now. Round 1: returned while a core field is grey or any comment stands. Round 2
+ * The status Finish would give now. Round 1: returned while a core field is grey or any comment stands, which the
+ * result shows as Assessed: a round-1 Finish happens in step 1, before the program sees the comments in step 2
+ * (F-034; the server reads Returned to program once step 2 starts). Round 2
  * (contract § 4.3): Quality Assessed when no core field is effectively grey, else escalated, which the result shows
  * as Pending for TPB review (a grey core field with no escalate is refused by the server, not announced here).
  */
 function finishOutcome(view: AssessmentView, assessed: readonly AssessmentField[]): string {
   const grey = assessed.some((f) => f.core && !isGreen(f));
   if (view.round === 2) return grey ? STATUS_LABELS.pending_tpb_review : STATUS_LABELS.quality_assessed;
-  return grey || returnsOnAnyComment(view) ? STATUS_LABELS.returned_to_program : STATUS_LABELS.quality_assessed;
+  return grey || returnsOnAnyComment(view) ? STATUS_LABELS.assessed : STATUS_LABELS.quality_assessed;
 }
 
 /** TPB (P2-3916 § 5): Pending PPU once any item sides with the assessor, Quality Assessed when all side with the program. */

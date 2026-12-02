@@ -24,6 +24,7 @@ import {
   currentStepPositionsOf,
   enabledReviewerRows,
   liveReviewerRow,
+  programsStepStarted,
   roleStepState,
   type StepTiming,
 } from './role-steps.js';
@@ -134,6 +135,8 @@ export interface WorklistOptions {
 
 const FINISHED_STATUSES: readonly QaStatus[] = [
   'quality_assessed',
+  // F-034: finished with comments, step 2 not started yet.
+  'assessed',
   'returned_to_program',
   'clarification_requested',
   // Round-2 FR-14: the Lead's review has ended.
@@ -330,6 +333,8 @@ export class WorklistService {
         audienceStepState('programs', timing) === 'in_progress',
       // P2-3917 (DD-P5): Pending PPU reads Unresolved once step 5 is closed.
       ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
+      // F-034: a returned assessment reads Assessed until the program sees its comments.
+      programsStepStarted: programsStepStarted(timing),
       // FR-4 as amended by F-010: listed with no status filter; a status filter
       // that does not name it leaves it out like any other status.
       hideAutoValidated:

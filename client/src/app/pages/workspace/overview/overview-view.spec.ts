@@ -238,8 +238,8 @@ describe('overview-live', () => {
   });
 
   it('counts the hero by status, leaving auto-validated KPs out of the results in QA', () => {
-    const c = heroCounts([ov('pending'), ov('returned_to_program'), ov('pending_tpb_review'), ov('quality_assessed'), ov('auto_validated')]);
-    expect(c).toMatchObject({ pending: 1, withProgram: 1, tpbPending: 1, qa: 1, total: 4 });
+    const c = heroCounts([ov('pending'), ov('assessed'), ov('returned_to_program'), ov('pending_tpb_review'), ov('quality_assessed'), ov('auto_validated')]);
+    expect(c).toMatchObject({ pending: 1, assessed: 1, withProgram: 1, tpbPending: 1, qa: 1, total: 5 });
   });
 
   it('short dates keep the year when it is not this year in Rome (UX-22)', () => {
@@ -252,7 +252,8 @@ describe('overview-live', () => {
   });
 
   it('splits each result type into Round 1, Round 2 and quality assessed', () => {
-    const rows = typeRows([ov('pending'), ov('clarification_requested'), ov('pending_ppu'), ov('quality_assessed'), ov('auto_validated')]);
-    expect(rows).toEqual([expect.objectContaining({ key: 'policy_change', r1: 2, r2: 1, qa: 1, pct: 25 })]);
+    const rows = typeRows([ov('pending'), ov('assessed'), ov('clarification_requested'), ov('pending_ppu'), ov('quality_assessed'), ov('auto_validated')]);
+    // F-034: Assessed is still Round 1 (step 2 has not started).
+    expect(rows).toEqual([expect.objectContaining({ key: 'policy_change', r1: 3, r2: 1, qa: 1, pct: 20 })]);
   });
 });

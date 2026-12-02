@@ -176,6 +176,17 @@ export function audienceStepState(
 }
 
 /**
+ * F-034: the timeline's `programs` step (step 2) has started, in progress or
+ * closed. From then on the program sees the round-1 comments (the SP view's
+ * `commentsVisibleIn`, the same test), so only then is a returned assessment
+ * Returned to program. No `programs` step: never.
+ */
+export function programsStepStarted(timing: StepTiming): boolean {
+  const state = audienceStepState('programs', timing);
+  return state === 'in_progress' || state === 'closed';
+}
+
+/**
  * OQ-8 (FR-13): the window in which an author may withdraw their own comment,
  * step 1 (`assessors`) or step 2 (`programs`) in progress. It is not the role's
  * write window: an ended assessment does not close it, and an assessor may
