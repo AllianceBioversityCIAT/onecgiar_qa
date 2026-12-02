@@ -720,6 +720,29 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(page.finishTo).toBe('Returned to program');
     });
 
+    it('F-009: a comment counts as the field handled everywhere the page counts progress (round 1)', () => {
+      const before = toReviewVm(viewFixture());
+      const after = toReviewVm(tocCommented(viewFixture()));
+      const toc = (vm: typeof before) => vm.sections.find((s) => s.isToc)!;
+      expect(after.resolved).toBe(before.resolved + 1);
+      expect(toc(after).open).toBe(toc(before).open - 1);
+      expect(toc(before).toc!.reviewed).toBe(0);
+      expect(toc(after).toc!.reviewed).toBe(1); // the ToC "N reviewed" count, not only the green ones
+      expect(after.finishBlockedBy).toEqual([]);
+    });
+
+    it('F-009: a withdrawn comment puts the field back to pending', () => {
+      const withdrawn = toReviewVm(
+        everyField(viewFixture(), (f) =>
+          f.key === 'toc.entries' ? { ...f, comments: [comment({ id: 9, state: 'withdrawn', withdrawnAt: '2026-11-12T11:00:00.000Z' })] } : f,
+        ),
+      );
+      const toc = withdrawn.sections.find((s) => s.isToc)!;
+      expect(toc.toc!.reviewed).toBe(0);
+      expect(toc.open).toBe(toReviewVm(viewFixture()).sections.find((s) => s.isToc)!.open);
+      expect(withdrawn.resolved).toBe(toReviewVm(viewFixture()).resolved);
+    });
+
     it('names every blocking core field, in page order', () => {
       const two = everyField(viewFixture(), (f) => (f.key === 'general.title' ? { ...f, validated: false } : f));
       expect(toReviewVm(two).finishBlockedBy).toEqual(['Title of Result', 'ToC contributions']);

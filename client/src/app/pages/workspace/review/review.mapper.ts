@@ -128,7 +128,7 @@ export interface TocVm {
   /** Contribution cards. */
   readonly count: number;
   readonly programs: number;
-  /** Assessed ToC fields that are green. */
+  /** Assessed ToC fields handled: green, or (round 1, F-009) carrying a comment that still stands. */
   readonly reviewed: number;
   /** ToC fields the configuration marks as Assessed (0 = the whole section is shown for context only). */
   readonly assessed: number;
@@ -709,7 +709,12 @@ function answerCard(f: AssessmentField, status: CardStatusVm): TocCardVm {
  * contribution, `contributors.science_programs` one group per contributing program. A field's mark and buttons sit
  * on its first card (`id` = the field key); its other cards read `key#n`.
  */
-export function toTocVm(fields: readonly AssessmentField[], writable: boolean, lead?: (f: AssessmentField) => LeadContext): TocVm {
+export function toTocVm(
+  fields: readonly AssessmentField[],
+  writable: boolean,
+  lead?: (f: AssessmentField) => LeadContext,
+  handled: (f: AssessmentField) => boolean = isGreen,
+): TocVm {
   const main: TocCardVm[] = [];
   const programGroups: TocGroupVm[] = [];
   let count = 0;
@@ -773,7 +778,7 @@ export function toTocVm(fields: readonly AssessmentField[], writable: boolean, l
     groups,
     count,
     programs: Math.max(programGroups.length, count > 0 ? 1 : 0),
-    reviewed: fields.filter((f) => isAssessed(f) && isGreen(f)).length,
+    reviewed: fields.filter((f) => isAssessed(f) && handled(f)).length,
     assessed: fields.filter(isAssessed).length,
   };
 }
@@ -941,7 +946,8 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
       name: s.label,
       isToc,
       fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f))),
-      toc: isToc ? toTocVm(fields, cardAct, lead) : null,
+      // F-009: in round 1 the ToC "N reviewed" counts a commented field too, like `open` and the footer.
+      toc: isToc ? toTocVm(fields, cardAct, lead, judge || roundTwo ? isGreen : isResolved) : null,
       open: fields.filter((f) => isAssessed(f) && !resolved(f)).length,
     };
   });
