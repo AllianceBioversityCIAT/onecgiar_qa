@@ -117,7 +117,6 @@ let nextId = 1;
 function setup(
   now: Date = MARCH,
   snapshots: FakeSnapshotStore = new FakeSnapshotStore(),
-  reportingResultUrl?: string,
 ) {
   const world = new InMemoryAssessmentWorld();
   world.timelines.push({
@@ -149,8 +148,6 @@ function setup(
     () => now,
     new InMemoryAssessmentUnitOfWork(world),
     noReleaseDispatch,
-    undefined,
-    { apiKey: undefined, reportingResultUrl },
   );
   /**
    * A membership in timeline 1 whose snapshot was written by the REAL
@@ -236,7 +233,6 @@ describe('FR-8: the view of an assessment', () => {
       step: { position: 1, name: 'Step 1' },
       status: 'pending',
       reviewerRole: 'ASSESSOR',
-      reportingUrl: null,
     });
     expect(view.sections.map((s) => s.key)).toEqual([
       'general_information',
@@ -253,21 +249,6 @@ describe('FR-8: the view of an assessment', () => {
     expect(view.writable).toBe(true);
     expect(view.readOnlyReason).toBeNull();
     expect(view.assessment).toBeNull();
-  });
-
-  it('F-032: the header links the result in Reporting with the SP view\'s template, null without one', async () => {
-    const template =
-      'https://reporting.cgiar.org/result/result-detail/{resultCode}/general-information';
-    const { service, add } = setup(MARCH, new FakeSnapshotStore(), template);
-    await add(5001);
-    expect((await service.open(assessorA(), 1, 5001)).header.reportingUrl).toBe(
-      'https://reporting.cgiar.org/result/result-detail/5001/general-information',
-    );
-    const bare = setup();
-    await bare.add(5002);
-    expect(
-      (await bare.service.open(assessorA(), 1, 5002)).header.reportingUrl,
-    ).toBeNull();
   });
 
   it('falls back to the snapshot title when the membership has none yet', async () => {

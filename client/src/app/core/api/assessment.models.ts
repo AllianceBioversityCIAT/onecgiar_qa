@@ -364,8 +364,6 @@ export interface AssessmentView {
      * Act as, or an acting role outside the round): read only. Absent on an older server.
      */
     readonly reviewerRole?: ActingRole | null;
-    /** F-032: the result in Reporting ("Open in Reporting"); null when the server has no link template, absent on an older server. */
-    readonly reportingUrl?: string | null;
   };
   readonly sections: readonly AssessmentSection[];
   /** Snapshot keys missing from the catalog, read only. */

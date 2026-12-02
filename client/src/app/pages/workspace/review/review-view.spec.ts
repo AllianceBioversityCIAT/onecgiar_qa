@@ -184,26 +184,6 @@ describe('ReviewView on the assessment API', () => {
       expect(context.getAttribute('title')).toBe('Official timeline 2026 · Step 1 · Assessment');
     });
 
-    it('F-032: "Open in Reporting" takes the reviewer to the result in Reporting, in a new tab; no link when the server has none', async () => {
-      const url = 'https://reporting.cgiar.org/result/result-detail/9890/general-information';
-      const view = viewFixture();
-      api.view.mockReturnValue(of({ ...view, header: { ...view.header, reportingUrl: url } }));
-      const el = await open();
-      const link = el.querySelector<HTMLAnchorElement>('[data-testid="review-open-reporting"]')!;
-      expect(link).not.toBeNull();
-      expect(link.getAttribute('href')).toBe(url);
-      expect(link.getAttribute('target')).toBe('_blank');
-      expect(link.getAttribute('rel')).toContain('noopener');
-      expect(text(link)).toContain('Open in Reporting');
-    });
-
-    it('F-032: no "Open in Reporting" when the server sends no link (older server, or no template configured)', async () => {
-      const view = viewFixture();
-      api.view.mockReturnValue(of({ ...view, header: { ...view.header, reportingUrl: null } }));
-      const el = await open();
-      expect(el.querySelector('[data-testid="review-open-reporting"]')).toBeNull();
-    });
-
     it('reads the timeline of the URL; without one it opens the default timeline', async () => {
       await open();
       expect(api.view).toHaveBeenLastCalledWith(29, 9890);

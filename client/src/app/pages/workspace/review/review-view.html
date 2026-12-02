@@ -87,14 +87,6 @@
                   </div>
                   <p class="m-0 mt-1 text-(length:--fs-12) leading-[1.45] font-normal text-pretty wrap-anywhere text-(--text-4)" [title]="h.timeline + ' · ' + h.step" data-testid="review-header-context">{{ h.timeline }} · {{ h.step }}</p>
                 </div>
-                @if (h.reportingUrl; as url) {
-                  <!-- F-032: check in Reporting what was originally reported (same link as the SP view's). -->
-                  <a hlmBtn qaBtn tone="secondary" size="sm" class="flex-none" [href]="url" target="_blank" rel="noopener noreferrer" data-testid="review-open-reporting">
-                    <span>Open in Reporting</span>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-4)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3" /></svg>
-                    <span class="sr-only">(opens in a new tab)</span>
-                  </a>
-                }
                 @if (page.canValidate && page.total > 0) {
                   <!-- Every Assessed field of the result in one request (FR-10). Never for the TPB nor the PPU. -->
                   <div class="flex flex-none items-center gap-2">

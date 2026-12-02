@@ -13,17 +13,3 @@ export const spAccessConfig = registerAs('spAccess', () => ({
   apiKey: process.env.SP_ACCESS_API_KEY || undefined,
   reportingResultUrl: process.env.SP_REPORTING_RESULT_URL || undefined,
 }));
-
-/**
- * "Open in Reporting": the `SP_REPORTING_RESULT_URL` template with the result
- * code, or null when it is not configured. One source for the Science Program
- * view and the assessor's review header (F-032).
- */
-export function reportingResultUrl(
-  template: string | undefined,
-  resultCode: number,
-): string | null {
-  return template === undefined
-    ? null
-    : template.split('{resultCode}').join(encodeURIComponent(resultCode));
-}

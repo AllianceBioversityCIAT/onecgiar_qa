@@ -1,10 +1,5 @@
 // @akili-spec assessment/step-1-assessment
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import type { ConfigType } from '@nestjs/config';
-import {
-  reportingResultUrl,
-  spAccessConfig,
-} from '../config/sp-access.config.js';
 import {
   ADMIN_CONFIG_CLOCK,
   type AdminConfigClock,
@@ -182,11 +177,6 @@ export interface AssessmentHeader {
    * PPU / Unresolved → PPU). `null` for ADMIN without `X-Acting-Role`.
    */
   reviewerRole: RoleCode | null;
-  /**
-   * F-032: the result in Reporting, to check what was reported ("Open in
-   * Reporting", the SP view's `SP_REPORTING_RESULT_URL`); null when unset.
-   */
-  reportingUrl: string | null;
 }
 
 export interface AssessmentSummary {
@@ -377,10 +367,6 @@ export class AssessmentService {
     @Optional()
     @Inject(RESULTS_FEED)
     private readonly feed?: ResultsFeed,
-    /** F-032: the "Open in Reporting" template of the SP view; absent in unit specs that build the service by hand. */
-    @Optional()
-    @Inject(spAccessConfig.KEY)
-    private readonly spAccess?: ConfigType<typeof spAccessConfig>,
   ) {}
 
   /**
@@ -2929,10 +2915,6 @@ export class AssessmentService {
           ),
         }),
         reviewerRole: role,
-        reportingUrl: reportingResultUrl(
-          this.spAccess?.reportingResultUrl,
-          membership.resultCode,
-        ),
       },
       round: membership.round,
       previousMembershipId: membership.previousMembershipId,

@@ -857,8 +857,6 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
       { label: 'Step', value: step ?? '—' },
       { label: 'Assessed by', value: ended ? assessor : '—' },
     ],
-    // F-032: the same link the SP view's "Open in Reporting" uses (server `SP_REPORTING_RESULT_URL`).
-    reportingUrl: h.reportingUrl ?? null,
   };
 }
 
