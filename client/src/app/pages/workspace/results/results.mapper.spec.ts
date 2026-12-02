@@ -58,6 +58,10 @@ describe('results.mapper', () => {
     expect(vm.title).toBe('9890');
   });
 
+  it('keeps the comments the program answered (answeredBySp, P2-4134)', () => {
+    expect(toRowVm(row({ comments: 3, answeredBySp: 2 })).answeredBySp).toBe(2);
+  });
+
   it('the code is text for the table and the link, the row id is the membership (one result can be listed twice)', () => {
     const vm = toRowVm(row({ membershipId: 41 }));
     expect(vm.code).toBe('9890');
