@@ -324,7 +324,8 @@ export class ReviewStore implements OnDestroy {
     } catch (error) {
       const e = toApiError(error);
       // 404 / 403: the result does not exist or is not in the caller's scope; reading it again gives the same answer.
-      if (e.status === 404 || e.status === 403) return this.fail(seq, { code: e.code, message: NOT_FOUND.message, retryable: false });
+      // The server's catalog text says why (e.g. "not available to you in this timeline"); keep it.
+      if (e.status === 404 || e.status === 403) return this.fail(seq, { code: e.code, message: e.message || NOT_FOUND.message, retryable: false });
       this.fail(seq, { code: e.code, message: e.message });
     }
   }
