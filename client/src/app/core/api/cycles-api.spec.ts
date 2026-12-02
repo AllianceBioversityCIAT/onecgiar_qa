@@ -59,6 +59,18 @@ describe('CyclesApi', () => {
     req.flush({ success: true, data: { id: 3, status: 'active' }, meta });
   });
 
+  it('sets and clears the PRMS phase with a PUT, never queued', async () => {
+    for (const value of [36, null]) {
+      const saved = firstValueFrom(api.setReportingPhase({ id: 3 }, value));
+      const req = http.expectOne(`${API}/cycles/3/reporting-phase`);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ reportingPhaseId: value });
+      expect(req.request.context.get(NO_QUEUE)).toBe(true);
+      req.flush({ success: true, data: { id: 3, reportingPhaseId: value }, meta });
+      expect((await saved).reportingPhaseId).toBe(value);
+    }
+  });
+
   it('assigns with userId + role and removes with a 204', async () => {
     void firstValueFrom(api.assign(9, 7, 'ASSESSOR', 'Ada'));
     const assign = http.expectOne(`${API}/timelines/9/users`);

@@ -143,6 +143,44 @@ describe('GET assessment view (e2e)', () => {
   });
 
   describe('FR-8: the view', () => {
+    // @akili-spec changes/cycle-reporting-phase (FR-3)
+    it('adds the phase of the cycle to header.reportingUrl', async () => {
+      a.world.timelines[0]!.reportingPhaseId = 36;
+      const code = await seed(1001, { 'general.title': 'T' });
+
+      const res = await a.send('get', path(code), { token: policy() });
+
+      expect(res.body.data.header.reportingUrl).toBe(
+        'https://reporting.test.invalid/result/5001/general-information?phase=36',
+      );
+    });
+
+    // @akili-spec changes/cycle-reporting-phase (FR-3)
+    // The 2025 cycle is marked active in the fake because both views only serve active-cycle
+    // timelines (one active cycle at most in production). The case proves the link uses the
+    // result's own cycle phase; FR-3's closed-cycle scenario is forward-looking (amended 2026-12-02).
+    it('takes the phase of the cycle of the result, not of the active cycle', async () => {
+      a.world.timelines[0]!.reportingPhaseId = 36;
+      a.world.timelines[1]!.cycleYear = 2025;
+      a.world.timelines[1]!.reportingPhaseId = 30;
+      a.world.timelineUsers.push({
+        timelineId: 2,
+        userId: a.users.policy.id,
+        roleCode: 'ASSESSOR',
+      });
+      const code = await seed(
+        1001,
+        { 'general.title': 'T' },
+        { timelineId: 2 },
+      );
+
+      const res = await a.send('get', path(code, 2), { token: policy() });
+
+      expect(res.body.data.header.reportingUrl).toBe(
+        'https://reporting.test.invalid/result/5001/general-information?phase=30',
+      );
+    });
+
     it('answers the envelope with the header, the sections in catalog order and the writable flag', async () => {
       const code = await seed(1001, { 'general.title': 'A real title' });
 

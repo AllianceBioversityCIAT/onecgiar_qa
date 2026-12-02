@@ -445,7 +445,10 @@ export class SpViewService {
             (x) => x.state === 'clarification_requested',
           ),
         }),
-        reportingUrl: this.reportingUrlOf(membership.resultCode),
+        reportingUrl: this.reportingUrlOf(
+          membership.resultCode,
+          membership.reportingPhaseId,
+        ),
       },
       step: context.step,
       sections: view.sections.map((section) => ({
@@ -469,8 +472,8 @@ export class SpViewService {
   }
 
   /** "Open in Reporting": the configured template with the result code, or null. */
-  reportingUrlOf(resultCode: number): string | null {
-    return reportingUrlFor(this.config.reportingResultUrl, resultCode);
+  reportingUrlOf(resultCode: number, phaseId: number | null): string | null {
+    return reportingUrlFor(this.config.reportingResultUrl, resultCode, phaseId);
   }
 }
 

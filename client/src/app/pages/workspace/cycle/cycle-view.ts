@@ -1,4 +1,6 @@
-import { Component, OnInit, afterNextRender, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { HlmField, HlmFieldDescription } from '@spartan/field';
+import { HlmInput } from '@spartan/input';
 import { Toasts } from '../../../core/http/toasts';
 import { QaButtonImports, QaReveal, QaTabsImports, QaStateCard } from '../../../ui';
 import { CycleSkeleton } from './cycle-skeleton';
@@ -37,7 +39,7 @@ const EMPTY_TIMELINE: Timeline = { id: '', name: '', kind: 'Sub-timeline', statu
  */
 @Component({
   selector: 'qa-cycle-view',
-  imports: [QaButtonImports, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer],
+  imports: [QaButtonImports, HlmField, HlmFieldDescription, HlmInput, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer],
   providers: [CycleStore, CycleLoads],
   templateUrl: './cycle-view.html',
 })
@@ -46,6 +48,7 @@ export class CycleView implements OnInit {
   protected readonly store = inject(CycleStore);
   protected readonly loads = inject(CycleLoads);
   private readonly toasts = inject(Toasts);
+  private readonly injector = inject(Injector);
   /** Minute in Rome: the cards, menus and load offers below run again when it moves (N-3). */
   private readonly clock = inject(RomeClock);
 
@@ -303,6 +306,52 @@ export class CycleView implements OnInit {
       case 'close':
         this.closeConfirmId.set(id);
         break;
+    }
+  }
+
+  // ---- PRMS phase (active cycle only; draft and closed cycles are set through the API) ----
+  // @akili-spec changes/cycle-reporting-phase
+  protected readonly phaseEditing = signal(false);
+  protected readonly phaseDraft = signal('');
+  protected readonly phaseSaving = signal(false);
+  protected readonly phaseError = signal('');
+  private readonly phaseInput = viewChild<ElementRef<HTMLInputElement>>('phaseInput');
+  private readonly phaseEditBtn = viewChild<ElementRef<HTMLButtonElement>>('phaseEditBtn');
+
+  protected editPhase(): void {
+    this.phaseDraft.set(String(this.store.reportingPhaseId() ?? ''));
+    this.phaseError.set('');
+    this.phaseEditing.set(true);
+    afterNextRender(() => this.phaseInput()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected cancelPhase(): void {
+    this.phaseEditing.set(false);
+    afterNextRender(() => this.phaseEditBtn()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** Whole numbers only: anything else typed or pasted is dropped before it shows. */
+  protected typePhase(input: HTMLInputElement): void {
+    input.value = input.value.replace(/\D/g, '');
+    this.phaseDraft.set(input.value);
+  }
+
+  /** `clear` sends null. A 400 field error shows under the input (value kept); any other error is a toast and the form closes so the stored value shows. */
+  protected async savePhase(clear = false): Promise<void> {
+    if (this.phaseSaving()) return;
+    if (!clear && !this.phaseDraft()) {
+      this.phaseError.set('Enter the PRMS phase number, or use Clear.');
+      return;
+    }
+    this.phaseError.set('');
+    this.phaseSaving.set(true);
+    const outcome = await this.store.setReportingPhase(clear ? null : Number(this.phaseDraft()));
+    this.phaseSaving.set(false);
+    if (outcome.ok) this.cancelPhase();
+    else if (outcome.fields.length) this.phaseError.set(outcome.fields[0].message);
+    else {
+      this.toasts.error(outcome.message);
+      this.cancelPhase();
     }
   }
 

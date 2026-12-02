@@ -273,6 +273,26 @@ describe('FR-8: the view of an assessment', () => {
     );
   });
 
+  // @akili-spec changes/cycle-reporting-phase (FR-3)
+  it('adds the phase of the membership cycle to header.reportingUrl, and nothing when the cycle has none', async () => {
+    const template =
+      'https://reporting.example.org/result/{resultCode}/general-information';
+    const withPhase = setup(MARCH, new FakeSnapshotStore(), template);
+    withPhase.world.timelines[0]!.reportingPhaseId = 36;
+    await withPhase.add(5001);
+    const without = setup(MARCH, new FakeSnapshotStore(), template);
+    await without.add(5001);
+
+    expect(
+      (await withPhase.service.open(assessorA(), 1, 5001)).header.reportingUrl,
+    ).toBe(
+      'https://reporting.example.org/result/5001/general-information?phase=36',
+    );
+    expect(
+      (await without.service.open(assessorA(), 1, 5001)).header.reportingUrl,
+    ).toBe('https://reporting.example.org/result/5001/general-information');
+  });
+
   it('falls back to the snapshot title when the membership has none yet', async () => {
     const { service, add } = setup();
     await add(5001, { 'general.title': 'From the snapshot' }, { title: null });

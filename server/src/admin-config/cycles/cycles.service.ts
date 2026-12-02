@@ -176,6 +176,28 @@ export class CyclesService {
     });
   }
 
+  // @akili-spec changes/cycle-reporting-phase
+  /**
+   * FR-1: sets, changes or clears the cycle's PRMS phase id, whatever its
+   * status. One transaction: the cycle row `FOR UPDATE` (first in the lock
+   * order, 404 when absent), then that one column. Repeat-safe: the same value
+   * again is a no-op write, so the route takes no `Idempotency-Key`.
+   */
+  setReportingPhase(
+    ctx: AdminConfigContext,
+    cycleId: number,
+    reportingPhaseId: number | null,
+  ): Promise<CycleChange> {
+    return this.logged('cycle_reporting_phase_update', ctx, cycleId, () =>
+      this.unitOfWork.run(async ({ cycles }) => {
+        const target = await cycles.findById(cycleId, { forUpdate: true });
+        if (!target) throw new CycleNotFoundError(cycleId);
+        await cycles.setReportingPhase(target.id, reportingPhaseId);
+        return { cycleId: target.id };
+      }),
+    );
+  }
+
   // @akili-spec admin-config/cycle-timelines
   private activateOnce(
     ctx: AdminConfigContext,

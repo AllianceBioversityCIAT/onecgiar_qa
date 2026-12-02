@@ -2930,6 +2930,7 @@ export class AssessmentService {
         reportingUrl: reportingUrlFor(
           this.spAccess?.reportingResultUrl,
           membership.resultCode,
+          membership.reportingPhaseId,
         ),
       },
       round: membership.round,

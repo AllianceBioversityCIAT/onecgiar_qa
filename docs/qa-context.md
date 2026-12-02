@@ -51,6 +51,7 @@ When a load brings results into step 1, each KP falls into one of three groups (
 *(Jira Discovery NOST-451, 2026-10-05)*
 - Everything is configured from QA, on the **active phase**. There is no need to look at past years' phases from QA. *(Angel, 2026-10-21)*
 - Each timeline (the official one and the sub-timelines) has its own steps; not all of them have the same ones. *(Juanpa, 2026-10-21)*
+- One QA cycle corresponds to one PRMS phase (version); when a cycle and its batches close, the next cycle opens a new PRMS phase. The admin records the PRMS phase id on the active cycle so the Open in Reporting link opens that version. *(Santi, 2026-12-02)*
 
 ## Mockup screens
 Overview · Results (+ per-field detail with "AI match") · Cycle (phases + batches) · Fields (configuration per result type) · Assessors. *(Juanpa's mockup, 2026-10-05)*
@@ -59,6 +60,7 @@ Overview · Results (+ per-field detail with "AI match") · Cycle (phases + batc
 - **Result**: what a program reports in PRMS and goes through QA.
 - **Batch / mini-batch**: a group of results that enters QA together.
 - **Phase / cycle**: a QA period that coordination opens and closes.
+- **PRMS phase id**: the numeric id of a reporting phase (version) in PRMS. It is not the QA "phase / cycle" term above; one QA cycle maps to one PRMS phase, and the admin records the id on the cycle. *(Santi, 2026-12-02)*
 - **Escalated**: a core-field comment the program disagreed with, which the Lead Assessor sends to the TPB ("Escalate to TPB"). Replaces the earlier term "Highlighted". *(P2-3912; back lead, 2026-11-19)*
 
 ## Open questions (do not assume an answer)
