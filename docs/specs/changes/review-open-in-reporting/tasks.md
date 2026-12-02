@@ -82,7 +82,7 @@ T-1 → T-2 → T-3
 
 ## T-3: Client — Open in Reporting link on the review page
 
-- **Status:** [ ]
+- **Status:** [~]
 - **Size:** S
 - **Depends on:** T-2
 - **Requirements:** FR-1 (all scenarios and clauses), NFR-1, NFR-2
