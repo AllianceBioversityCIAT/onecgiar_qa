@@ -130,7 +130,7 @@ T-2 and T-3 are independent of each other (server link vs client contract) and m
 
 ## T-4: Client — PRMS phase on the Cycle screen
 
-- **Status:** [~] (code PASS 2026-12-02; manual browser check at desktop + 375 px owed — see `execution.md` T-4)
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-3
 - **Requirements:** FR-2 (all scenarios), NFR-4
