@@ -140,4 +140,4 @@ Blast-radius triggers: `live-path` (names a user action: opening the review page
 | LOC (prod + tests) | ~520 (≈190 prod, ≈330 tests — sized from the defect-class gates, KZ-auth--user-management--core-2) |
 | Review rounds | 7 (T-1 and T-4 at two each) |
 
-**Amended 2026-12-02 (Santi, at the T-1 budget tripwire):** LOC budget raised to **~1,200** (prod + tests). T-1 alone used ~649 (≈130 prod, ≈519 tests); tasks and review rounds unchanged. See `execution.md` T-1.
+**Amended 2026-12-02 (Santi, at the T-1 budget tripwire):** LOC budget raised to **~1,200** (prod + tests). T-1 alone used ~649 (≈130 prod, ≈519 tests); tasks and review rounds unchanged. See `execution.md` T-1. **Final (2026-12-02):** ~1,212 LOC and 8 review rounds (T-4, T-5 reworks); overrun approved by Santi at the T-4 gate.

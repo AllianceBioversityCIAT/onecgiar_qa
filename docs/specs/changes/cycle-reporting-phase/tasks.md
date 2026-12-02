@@ -4,7 +4,7 @@
 |---|---|
 | Spec path | `docs/specs/changes/cycle-reporting-phase` |
 | Depth | Standard |
-| Budget (design § 12) | 5 tasks · ~520 LOC · 7 review rounds |
+| Budget (design § 12) | 5 tasks · ~1,200 LOC (amended from ~520, Santi 2026-12-02) · 7 review rounds (8 used, overrun approved by Santi 2026-12-02) |
 | Branch | `feat/cycle-reporting-phase` (stacked on `feat/review-open-in-reporting`) |
 | Worktree | `D:/PRMS/onecgiar_qa-review-open` |
 | Merge strategy | Two reviewable units: **server** (T-1, T-2, T-5 guide lines) then **client** (T-3, T-4); the branch merges to `staging-center` once both pass |

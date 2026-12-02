@@ -197,8 +197,8 @@ The Open in Reporting link SHALL add the cycle's PRMS phase id as the `phase` pa
 
 | ID | Title | Scenarios | Owning task(s) |
 |---|---|---|---|
-| FR-1 | Admin sets, changes or clears the phase id | Set · Change/clear · Closed · Invalid · Not admin · Unknown cycle | Phase 3 |
-| FR-2 | Cycle screen shows and edits it (active cycle) | Show/edit · States · No active cycle · Phone | Phase 3 |
-| FR-3 | The link opens the reviewed version | Has phase · Without · Closed cycle · Query string · No template | Phase 3 |
-| FR-4 | Business rule recorded | — | Phase 3 |
-| NFR-1…4 | Compatibility, reversibility, accessibility | — | Phase 3 |
+| FR-1 | Admin sets, changes or clears the phase id | Set · Change/clear · Closed · Invalid · Not admin · Unknown cycle | T-1 |
+| FR-2 | Cycle screen shows and edits it (active cycle) | Show/edit · States · No active cycle · Phone | T-4 (data: T-3) |
+| FR-3 | The link opens the reviewed version | Has phase · Without · Closed cycle (forward-looking) · Query string · No template | T-2 |
+| FR-4 | Business rule recorded | — | T-5 |
+| NFR-1…4 | Compatibility, reversibility, accessibility | — | NFR-1, NFR-3: T-1 · NFR-2: T-1, T-3 · NFR-4: T-4 |
