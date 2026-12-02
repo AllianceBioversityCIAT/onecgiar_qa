@@ -118,6 +118,32 @@ describe('AI jobs of a sync (FR-2, FR-3)', () => {
     expect(w.ai.runs.expected.get(`load-${loadId}`)).toBe(110);
   });
 
+  // @akili-spec bugfix/ai-enqueue-field-version FR-3, FR-1: a load synced before
+  // any version of the timeline started (effectiveFor: no version; the latest
+  // still answers) is recovered by the route, which moves no membership.
+  it('POST recovers a load whose timeline had no started version, repeatably and without touching memberships', async () => {
+    const loadId = await sync();
+    w.ai.publisher.sent.length = 0;
+    for (const type of ['policy_change', 'knowledge_product'])
+      w.ai.fieldConfig.noEffective.add(type);
+    const before = structuredClone(w.loadsWorld.results);
+
+    const first = await w.send('post', `/timelines/11/loads/${loadId}/ai-jobs`);
+    expect(first.status).toBe(200);
+    expect(first.body.data).toEqual({ expected: 110, sent: 110, failed: 0 });
+    const keys = (jobs: typeof w.ai.publisher.sent) =>
+      jobs.map((j) => `${j.resultCode}|${j.snapKey}|${j.fieldKey}`).sort();
+    const firstKeys = keys(w.ai.publisher.sent);
+
+    const again = await w.send('post', `/timelines/11/loads/${loadId}/ai-jobs`);
+    expect(again.body.data).toEqual({ expected: 110, sent: 110, failed: 0 });
+    expect(keys(w.ai.publisher.sent.slice(110))).toEqual(firstKeys);
+    expect(w.loadsWorld.results).toEqual(before);
+    expect(
+      aiLines().filter((l) => l.includes('"route":"requeue"')),
+    ).toHaveLength(2);
+  });
+
   it('only ADMIN may call them (403 before anything runs)', async () => {
     const loadId = await sync();
     for (const sub of ['sub-assessor', 'sub-tpb', 'sub-ppu', 'sub-guest']) {
