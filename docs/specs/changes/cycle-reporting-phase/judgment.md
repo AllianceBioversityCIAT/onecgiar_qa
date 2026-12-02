@@ -27,3 +27,14 @@ Both judges: **not ready**. One severe finding confirmed by both (J-1), one seve
 | J-9 | A-8 · B-9 | suggestion | Requirement index says "Phase 3"; no tasks yet | expected (tasks are Phase 3), info |
 | J-10 | B-8 | suggestion | Phase ids 30 / 36 in FR-3 are illustrative | one judge, info |
 | J-11 | A-6 | info | P-9 typed literals confirmed in several files (B) — compiler catches them | info |
+
+## Round 1 fix and scoped re-judgment
+
+- Fix delta: commit `ff53614` (requirements FR-1/FR-2/FR-3, design § 2/4/6/7/8/10/11, proposal Q1). J-1 resolved by Santi's decision (screen edits the active cycle only; draft/closed via API — DD-8, P-14). J-2 → `ValidateIf(value !== null)` + `IsInt/Min/Max` (P-15). J-3 → text insertion, no URL parsing (DD-4, P-16). J-4 → § 4 files. J-5 → P-7 counts re-derived (5 server files, 4 client files). J-6 → count line. J-7 → `NO_QUEUE`. J-8 → error codes named.
+- Re-judgment (same two judges, scope = this ledger + delta): **both judges: J-1…J-8 resolved, no severe new defect.** P-7, P-14, P-15, P-16 reproduced by both.
+- New items (info, not fixed):
+  - J-12 (A warning · B suggestion): a template that already holds `phase=` gets a second one, and a template ending in `&` gives `&&phase=`; no deployed template does either (P-12). Accepted as out of scope; T-2 records it in the link function's doc comment.
+  - J-13 (A warning): P-9 cites a judge's typing check, not a command — it stays `UNVERIFIED`, settled by T-1's build.
+  - J-14 (B suggestion): P-7 lists the strict `Cycle` importers only; other `cycles.models` imports are other types, caught by the compiler.
+
+JUDGMENT: APPROVED ✅
