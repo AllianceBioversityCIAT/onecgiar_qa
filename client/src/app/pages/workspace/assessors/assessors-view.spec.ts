@@ -263,4 +263,24 @@ describe('AssessorsView', () => {
       }
     });
   });
+
+  describe('rows of people without a nickname (night 2-dic)', () => {
+    it('the role and result-type buttons name the person, never "Change role of : …"', async () => {
+      const harness = await open('/assessors');
+      await settle(harness);
+      const labels = [...(harness.routeNativeElement as HTMLElement).querySelectorAll('[aria-label]')].map((b) => b.getAttribute('aria-label') ?? '');
+      const cells = labels.filter((l) => /^(Change role of|Role of|Change result types of|Result types of) /.test(l));
+      expect(cells.length).toBeGreaterThan(0);
+      for (const l of cells) expect(l).not.toMatch(/ of :|^(Role of|Result types of) $/);
+      expect(cells.some((l) => l.includes('Ada Lovelace'))).toBe(true);
+    });
+
+    it('the progress column says it is not tracked yet, not "No results loaded yet"', async () => {
+      const harness = await open('/assessors');
+      await settle(harness);
+      const text = (harness.routeNativeElement as HTMLElement).textContent ?? '';
+      expect(text).not.toContain('No results loaded yet');
+      expect(text).toContain('Not tracked yet');
+    });
+  });
 });
