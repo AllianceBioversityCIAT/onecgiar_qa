@@ -86,6 +86,15 @@ export class AssessmentHeaderModel {
       'The reviewer role this view was built for (DD-T11). With `X-Acting-Role`, that role when it fits the round. Otherwise the caller role whose step the result is at, among the roles the caller holds: `pending` → `LEAD_ASSESSOR`, `pending_tpb_review` → `TPB`, `pending_ppu` / `unresolved` → `PPU`; a result that ended reads the role of the step that ended it. `null` for ADMIN without `X-Acting-Role`. `assessment`, `writable`, `decidable` and `choices` follow it',
   })
   reviewerRole!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'https://reporting.example.org/result/4021/general-information',
+    description:
+      'The "Open in Reporting" address of the result: the configured template (`SP_REPORTING_RESULT_URL`) with `{resultCode}` replaced, the same address as the Science Program view. `null` when no template is configured',
+  })
+  reportingUrl!: string | null;
 }
 
 export class AssessmentCommentAuthorModel {

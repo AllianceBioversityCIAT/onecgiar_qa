@@ -109,6 +109,16 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
   });
 
   describe('the TPB (step 4)', () => {
+    it('shows the Open in Reporting link, and no Check all (FR-1)', async () => {
+      const v = tpbViewFixture();
+      api.view.mockReturnValue(of({ ...v, header: { ...v.header, reportingUrl: 'https://reporting.example/result/9890' } }));
+      const el = await open();
+      const a = el.querySelector<HTMLAnchorElement>('[data-testid="review-open-in-reporting"]')!;
+      expect(a.getAttribute('href')).toBe('https://reporting.example/result/9890');
+      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(byName(el, 'Check all')).toBeUndefined();
+    });
+
     it('no check, no Check all, no comment button: the escalated items with the Lead\'s reason and the two choices', async () => {
       const el = await open();
       expect(byName(el, 'Check all')).toBeUndefined();
@@ -209,6 +219,15 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
 
   describe('the PPU (step 5)', () => {
     beforeEach(() => api.view.mockReturnValue(of(ppuViewFixture())));
+
+    it('shows the Open in Reporting link, and no Check all (FR-1)', async () => {
+      const v = ppuViewFixture();
+      api.view.mockReturnValue(of({ ...v, header: { ...v.header, reportingUrl: 'https://reporting.example/result/9890' } }));
+      const el = await open();
+      const a = el.querySelector<HTMLAnchorElement>('[data-testid="review-open-in-reporting"]')!;
+      expect(a.getAttribute('href')).toBe('https://reporting.example/result/9890');
+      expect(byName(el, 'Check all')).toBeUndefined();
+    });
 
     it('no Finish and no AI; the case shows the Lead\'s and the TPB\'s decisions and the Reporting change', async () => {
       ai.list.mockReturnValue(of([SUGGESTION]));

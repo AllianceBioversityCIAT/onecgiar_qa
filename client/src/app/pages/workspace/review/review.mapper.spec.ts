@@ -3,6 +3,7 @@ import { AssessmentField, AssessmentView } from '../../../core/api/assessment.mo
 import { FieldVm } from './review-model';
 import { clarificationThread, comment, field, programResponse, viewFixture } from './review.api-fixture';
 import { roundTwoViewFixture, threadItem as threadItemOf, withThread } from './review.round2-fixture';
+import { toHeaderVm } from './review.mapper';
 import { coreUncommentedMessage, coreUndecidedMessage, deleteOpen, findField, formatValue, pendingAnswers, pendingAnswersBanner, readOnlyBanner, returnsOnAnyComment, toCommentVm, toDrawerVm, toFieldVm, toReviewVm, withPendingAnswers, withdrawOpen } from './review.mapper';
 
 const byLabel = (fields: readonly FieldVm[], label: string): FieldVm =>
@@ -1179,5 +1180,27 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       open: true,
     });
     expect(toCommentVm(comment({ author: { id: 9, nickname: null } })).who).toBe('—');
+  });
+
+  describe('header reportingUrl (open-in-reporting, FR-1 / NFR-1)', () => {
+    const withHeader = (extra: object): AssessmentView => {
+      const base = viewFixture();
+      return { ...base, header: { ...base.header, ...extra } };
+    };
+
+    it('carries the URL when the server sends it', () => {
+      const vm = toHeaderVm(withHeader({ reportingUrl: 'https://reporting.example/result/9890' }));
+      expect(vm.reportingUrl).toBe('https://reporting.example/result/9890');
+    });
+
+    it('is null when the server sends null (not configured)', () => {
+      expect(toHeaderVm(withHeader({ reportingUrl: null })).reportingUrl).toBeNull();
+    });
+
+    it('is null when the field is absent (older server)', () => {
+      const view = viewFixture();
+      expect('reportingUrl' in view.header).toBe(false);
+      expect(toHeaderVm(view).reportingUrl).toBeNull();
+    });
   });
 });
