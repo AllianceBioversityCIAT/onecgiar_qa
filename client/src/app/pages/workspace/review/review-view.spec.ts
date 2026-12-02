@@ -292,16 +292,19 @@ describe('ReviewView on the assessment API', () => {
   describe('fields (FR-9, NFR-8)', () => {
     it('the green/grey mark has an icon and the accessible name "Validated" / "Not validated"', async () => {
       const el = await open();
+      // The icon beside the name is decorative: the meaning is in the text, not in color alone.
+      const decorative = (c: Element) => [...c.querySelectorAll('qa-review-state-chips > span')][0].querySelector('[aria-hidden="true"]');
       const title = card(el, 'Title of Result');
-      const description = card(el, 'Description of Result');
       expect(text(title.querySelector('qa-review-state-chips')!.parentElement!)).toContain('Validated');
       expect(text(title)).not.toContain('Not validated');
-      expect(text(description)).toContain('Not validated');
-      // The icon beside the name is decorative: the meaning is in the text, not in color alone.
-      for (const c of [title, description]) {
-        const mark = [...c.querySelectorAll('qa-review-state-chips > span')][0];
-        expect(mark.querySelector('[aria-hidden="true"]')).not.toBeNull();
-      }
+      expect(decorative(title)).not.toBeNull();
+      // F-029: a commented field carries the Comment mark only; an uncommented grey field reads "Not validated".
+      expect(text(card(el, 'Description of Result'))).not.toMatch(/Validated/);
+      byName(el, 'Geographic location, 2 pending')!.click();
+      harness.detectChanges();
+      const countries = card(el, 'Countries');
+      expect(text(countries)).toContain('Not validated');
+      expect(decorative(countries)).not.toBeNull();
     });
 
     it('a View only field shows its value and no mark, no Core tag and no button', async () => {
@@ -328,6 +331,32 @@ describe('ReviewView on the assessment API', () => {
       const el = await open();
       expect(card(el, 'Title of Result').querySelector('button[aria-label="Field guidance"]')).not.toBeNull();
       expect(card(el, 'Description of Result').querySelector('button[aria-label="Field guidance"]')).toBeNull();
+    });
+
+    it('F-030: a link in a field value is clickable and opens in a new tab, the rest of the value stays text', async () => {
+      const view = viewFixture();
+      const general = view.sections[0];
+      const evidence = field({
+        key: 'evidence.items',
+        label: 'Evidence',
+        type: 'list',
+        value: [
+          { link: 'https://cgspace.cgiar.org/handle/10568/1', is_public_file: true, gender_related: false, description: 'Table 3' },
+          { link: 'https://example.org/private.pdf', is_public_file: false, description: null },
+        ],
+      });
+      api.view.mockReturnValue(of({ ...view, sections: [{ ...general, fields: [...general.fields, evidence] }, ...view.sections.slice(1)] }));
+      const el = await open();
+      const links = [...card(el, 'Evidence').querySelectorAll('a')];
+      expect(links.map((a) => a.getAttribute('href'))).toEqual(['https://cgspace.cgiar.org/handle/10568/1', 'https://example.org/private.pdf']);
+      for (const a of links) {
+        expect(a.getAttribute('target')).toBe('_blank');
+        expect(a.getAttribute('rel')).toContain('noopener');
+      }
+      expect(text(card(el, 'Evidence'))).toContain('Where to find it: Table 3');
+      expect(text(card(el, 'Evidence'))).toContain('(Private)');
+      // A value with no link has no anchor.
+      expect(card(el, 'Description of Result').querySelector('a')).toBeNull();
     });
 
     it('Core tag on the core Assessed field only', async () => {
@@ -876,6 +905,18 @@ describe('ReviewView on the assessment API', () => {
 
       it('P2-4138: the named core field is a link that opens its section and puts the focus on its card', async () => {
         const el = await open();
+        await toConfirm(el);
+        byName(el.querySelector('qa-review-footer')!, 'Go to ToC contributions')!.click();
+        await settle();
+        expect(document.activeElement?.id).toBe('review-field-toc.entries');
+      });
+
+      it('F-033: with a section the page leaves out (only empty optional fields), the named core field still opens its own section', async () => {
+        const v = viewFixture();
+        const empty = { key: 'optional_only', label: 'Optional only', fields: [field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null })] };
+        api.view.mockReturnValue(of({ ...v, sections: [empty, ...v.sections] }));
+        const el = await open();
+        expect(text(el)).not.toContain('Optional only');
         await toConfirm(el);
         byName(el.querySelector('qa-review-footer')!, 'Go to ToC contributions')!.click();
         await settle();
