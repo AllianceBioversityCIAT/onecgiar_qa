@@ -33,7 +33,7 @@
       </div>
       <div class="flex flex-col gap-[3px] border-t border-(--border) bg-(--surface) px-3 py-2.5">
         <span class="text-(length:--fs-12) font-medium text-(--st-submitted-fg)">Now</span>
-        <span class="text-(length:--fs-14) leading-[1.55] font-normal text-pretty wrap-anywhere text-(--text)">{{ f.value }}</span>
+        <span class="text-(length:--fs-14) leading-[1.55] font-normal text-pretty wrap-anywhere text-(--text)">@for (part of valueParts(); track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</span>
       </div>
     </div>
   } @else if (f.scale) {
@@ -51,7 +51,7 @@
     </div>
   } @else {
     <!-- A view-only field is context, not work: plain text without the fill, so the fields to assess stand out. -->
-    <div class="box-border w-full rounded-lg bg-(--surface-5) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-pretty wrap-anywhere whitespace-pre-line text-(--text) group-data-[view=true]/field:bg-transparent group-data-[view=true]/field:px-0 group-data-[view=true]/field:py-0 group-data-[view=true]/field:text-(--text-3)">{{ f.value }}</div>
+    <div class="box-border w-full rounded-lg bg-(--surface-5) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-pretty wrap-anywhere whitespace-pre-line text-(--text) group-data-[view=true]/field:bg-transparent group-data-[view=true]/field:px-0 group-data-[view=true]/field:py-0 group-data-[view=true]/field:text-(--text-3)">@for (part of valueParts(); track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</div>
   }
 
   @if (f.instruction) {
