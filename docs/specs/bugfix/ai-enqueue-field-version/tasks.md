@@ -14,7 +14,7 @@ T-1 → T-2 → T-3
 
 ## T-1: Return each re-enqueue membership's pin in the one store statement
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-1 (Scenario: A result already started keeps its pinned version — the *first row* rule; Scenario: Pinned version with no version row — the store half: number without id), NFR-3 (re-enqueue: one store statement)
