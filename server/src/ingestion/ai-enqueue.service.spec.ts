@@ -18,6 +18,7 @@ import type {
 import type { ConfigItem } from '../admin-config/field-config/field-config-diff.js';
 import {
   FieldConfigNoVersionError,
+  FieldConfigTypeNotInTimelineError,
   TimelineNotFoundError,
 } from '../admin-config/admin-config.errors.js';
 import { AiJobsDisabledError } from '../ai-suggestions/ai-errors.js';
@@ -353,11 +354,21 @@ describe('field resolution (bugfix/ai-enqueue-field-version FR-1, FR-2)', () => 
       failed: 0,
     });
     expect(publisher.sent).toHaveLength(6);
+    // akili-test: the requeue sends the same keys as the lot, and its line is clean.
+    expect(fieldsOfJobs(publisher.sent)).toEqual([
+      '1001:general.gender_tag',
+      '1001:general.poverty_tag',
+      '1002:general.gender_tag',
+      '1002:general.poverty_tag',
+      '1003:general.gender_tag',
+      '1003:general.poverty_tag',
+    ]);
     expect(aiLines()[1]).toMatchObject({
       route: 'requeue',
       outcome: 'ok',
       skippedTypes: 0,
     });
+    expect(aiLines()[1]).not.toHaveProperty('skipReasons');
   });
 
   it('a pinned membership keeps its version N; an unstarted one gets the latest N+1', async () => {
@@ -476,6 +487,47 @@ describe('field resolution (bugfix/ai-enqueue-field-version FR-1, FR-2)', () => 
       skippedTypes: 1,
       skipReasons: 'error=1',
     });
+  });
+
+  // akili-test (FR-2): `type_not_in_timeline` and mixed reasons in ONE line add
+  // up to skippedTypes; a readable pinned resolution beside them still sends.
+  it('mixed skips in one requeue: each reason counted once, summing to skippedTypes, the readable pin still sends', async () => {
+    const fieldConfig = new DisagreeingFieldConfig();
+    fieldConfig.currentError = new FieldConfigTypeNotInTimelineError(
+      11,
+      'policy_change',
+    );
+    fieldConfig.versions.set(40, { policy_change: ['general.gender_tag'] });
+    const pending = [
+      member(1001),
+      member(1002),
+      member(1003, 'policy_change', 'pending', {
+        pinnedVersion: 5,
+        pinnedVersionId: null,
+      }),
+      member(1004, 'policy_change', 'pending', {
+        pinnedVersion: 3,
+        pinnedVersionId: 40,
+      }),
+    ];
+    const { service, publisher } = build(pending, true, fieldConfig);
+    await expect(service.requeue(11, 7)).resolves.toEqual({
+      expected: 1,
+      sent: 1,
+      failed: 0,
+    });
+    expect(fieldsOfJobs(publisher.sent)).toEqual(['1004:general.gender_tag']);
+    const line = aiLines()[0];
+    expect(line).toMatchObject({
+      route: 'requeue',
+      outcome: 'failed',
+      skippedTypes: 2,
+    });
+    expect(String(line.skipReasons).split(',').sort()).toEqual([
+      'pinned_version_missing=1',
+      'type_not_in_timeline=1',
+    ]);
+    expect(JSON.stringify(line)).not.toMatch(/100[1-4]|does not cover/);
   });
 
   it('reads once per resolution per load: currentFor per type, versionItems per (type, pin), effectiveFor never', async () => {
