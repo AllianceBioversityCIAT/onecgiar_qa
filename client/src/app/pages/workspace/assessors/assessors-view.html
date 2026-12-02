@@ -161,8 +161,9 @@
                   <span class="text-(length:--fs-11) font-medium text-(--text-4)">{{ r.progExtra }}</span>
                 }
                 @if (!r.progRows.length) {
-                  <!-- Review progress needs the results module (no API yet): nothing is invented here. -->
-                  <span class="text-(length:--fs-12) font-normal text-(--text-muted)">No results loaded yet</span>
+                  <!-- Review progress per person has no API yet (UX-10): say that, not "No results loaded yet", which reads as a
+                       failed load once a timeline has results. -->
+                  <span class="text-(length:--fs-12) font-normal text-(--text-muted)">Not tracked yet</span>
                 }
               </td>
               <td class="z-[1] min-w-0 p-0" [class]="cell.menu">

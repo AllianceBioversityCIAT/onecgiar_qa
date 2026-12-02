@@ -17,7 +17,7 @@ import { ROLE_OPTIONS, TeamMember, TeamRole } from './assessors.models';
       <button
         brnPopoverTrigger
         type="button"
-        [attr.aria-label]="'Change role of ' + member().nick + ': ' + member().role"
+        [attr.aria-label]="'Change role of ' + (member().nick || member().name) + ': ' + member().role"
         class="box-border flex min-h-8 w-full min-w-0 cursor-pointer flex-col items-start justify-center gap-1 @max-[59.375rem]:flex-row @max-[59.375rem]:items-center @max-[59.375rem]:gap-1.5 @max-[40rem]:min-h-10 @max-[40rem]:flex-wrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-left hover:border-(--border) hover:bg-(--surface) focus-visible:shadow-(--focus-ring) focus-visible:outline-none aria-expanded:border-(--border-accent) aria-expanded:bg-(--surface)"
       >
         <span class="max-w-full min-w-0 truncate @max-[40rem]:whitespace-normal @max-[40rem]:[overflow-wrap:anywhere] text-(length:--fs-13) font-medium text-(--text-2)">{{ member().noRole ? 'No role' : member().role }}</span>
@@ -28,7 +28,7 @@ import { ROLE_OPTIONS, TeamMember, TeamRole } from './assessors.models';
       <ng-template brnPopoverContent>
         <div
           role="listbox"
-          [attr.aria-label]="'Role of ' + member().nick"
+          [attr.aria-label]="'Role of ' + (member().nick || member().name)"
           class="qa-tokens box-border flex w-[240px] max-w-[calc(100vw-32px)] flex-col gap-px rounded-xl border border-(--border-raised) bg-(--surface-raised) p-3 shadow-(--shadow-pop) animate-in fade-in-0 zoom-in-95 duration-100"
         >
           @for (o of options; track o.role) {
