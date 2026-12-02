@@ -213,6 +213,21 @@ describe('ReviewView on the assessment API', () => {
       expect(api.view).toHaveBeenLastCalledWith(31, 9890);
     });
 
+    it('F-036: reads the round of the URL (each worklist row opens its own round) and keeps it on every read again', async () => {
+      await open('/results/9890?timeline=29&round=1');
+      expect(api.view).toHaveBeenLastCalledWith(29, 9890, 1);
+
+
+      await harness.navigateByUrl('/results/9890?timeline=29&round=2');
+      await harness.fixture.whenStable();
+      expect(api.view).toHaveBeenLastCalledWith(29, 9890, 2);
+
+      // Anything but 1 or 2 is no round: the latest, as an old link (no `round`) opens it.
+      await harness.navigateByUrl('/results/9890?timeline=29&round=7');
+      await harness.fixture.whenStable();
+      expect(api.view).toHaveBeenLastCalledWith(29, 9890);
+    });
+
     it('a code that is not a positive integer is "not found" without a request', async () => {
       const el = await open('/results/QA-1?timeline=29');
       expect(api.view).not.toHaveBeenCalled();

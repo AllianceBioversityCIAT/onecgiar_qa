@@ -12,6 +12,8 @@ export interface ResultRowVm {
   /** The row's own id (the membership): one result can be listed more than once. */
   readonly id: number;
   readonly code: string;
+  /** F-036: the membership's round, carried by the row link (`?round=`); null on an older server (the latest opens). */
+  readonly round: 1 | 2 | null;
   readonly title: string;
   /** Second line under the title: "SP02 · mchen" (the nickname once someone assessed it). */
   readonly meta: string;
@@ -162,7 +164,7 @@ const CELL = {
             <td class="flex items-center self-stretch" [class]="cell.code">
               <a
                 [routerLink]="['/results', r.code]"
-                [queryParams]="reviewParams()"
+                [queryParams]="reviewParams().get(r.id)"
                 class="font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) font-semibold whitespace-nowrap text-(--accent) outline-none after:absolute after:inset-0 focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-(--primary)"
                 [class]="last && !footer() ? 'after:rounded-b-[11px]' : ''"
               >{{ r.code }}</a>
@@ -232,9 +234,15 @@ export class ResultsTable {
   protected readonly grid = GRID;
   protected readonly cell = CELL;
   protected readonly sortOptions = SORT_OPTIONS;
+  /** The review link of each row (by row id): its timeline and, when the server named it, its own round (F-036). */
   protected readonly reviewParams = computed(() => {
     const timeline = this.timelineId();
-    return timeline === null ? null : { timeline };
+    return new Map(
+      this.rows().map((r) => {
+        const params = { ...(timeline === null ? {} : { timeline }), ...(r.round === null ? {} : { round: r.round }) };
+        return [r.id, Object.keys(params).length ? params : null] as const;
+      }),
+    );
   });
   protected readonly sortValue = computed(() => {
     const key = this.sortKey();
