@@ -82,6 +82,7 @@ export async function runRealLoad(
       activatedBy: 1,
       closedAt: null,
       closedBy: null,
+      reportingPhaseId: null,
     };
     world.admin.cycles.push(cycle);
     world.admin.timelines.push({

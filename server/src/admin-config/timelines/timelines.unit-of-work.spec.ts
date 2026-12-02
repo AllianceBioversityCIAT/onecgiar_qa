@@ -898,6 +898,7 @@ describe('timeline edit over the in-memory world (FR-9, FR-10, NFR-3, NFR-5; the
       activatedBy: 1,
       closedAt: null,
       closedBy: null,
+      reportingPhaseId: null,
     });
     const timeline = {
       cycleId: 1,
