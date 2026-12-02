@@ -1950,15 +1950,20 @@ describe('assign and remove users (FR-14, FR-15, FR-13, DD-10)', () => {
     });
 
     it('refuses a role the user does not hold, whichever other roles she holds', async () => {
-      const { w, ana, bea, assign } = await assigning();
+      const { w, ana, assign } = await assigning();
       const before = w.written();
 
-      // Bea holds LEAD_ASSESSOR only; Ana holds ASSESSOR and TPB, not PPU or LEAD_ASSESSOR.
-      await notEligible(assign(bea.id, 'ASSESSOR'), 'role_not_held');
+      // Ana holds ASSESSOR and TPB, not PPU or LEAD_ASSESSOR: an Assessor never stands for a Lead.
       await notEligible(assign(ana.id, 'PPU'), 'role_not_held');
       await notEligible(assign(ana.id, 'LEAD_ASSESSOR'), 'role_not_held');
 
       expect(w.written()).toBe(before);
+    });
+
+    it('F-036: a Lead assessor grant qualifies for the Assessor role too (a Lead has every right of an Assessor)', async () => {
+      const { bea, assign } = await assigning();
+      // Bea holds LEAD_ASSESSOR only.
+      expect((await assign(bea.id, 'ASSESSOR')).created).toBe(true);
     });
 
     it('accepts each of the four roles for a user who holds them all', async () => {
@@ -2467,7 +2472,7 @@ describe('assign and remove users (FR-14, FR-15, FR-13, DD-10)', () => {
       const { w, timelineId, bea, assign } = await assigning();
       lines.length = 0;
 
-      await refusal(assign(bea.id, 'ASSESSOR'));
+      await refusal(assign(bea.id, 'PPU'));
       await refusal(w.service.remove(w.ctx(), timelineId, 999));
 
       expect(lines).toEqual([

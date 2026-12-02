@@ -256,9 +256,14 @@ describe('FR-1 result type: exact key or *', () => {
     ).toBe(false);
   });
 
-  it('a LEAD_ASSESSOR grant gives no ASSESSOR row (disabled, separate role)', () => {
+  it('F-036: a LEAD_ASSESSOR grant stands for the ASSESSOR grant on its types (the Lead also works step 1)', () => {
     const lead = user([grant('LEAD_ASSESSOR', 'policy_change')], [SP01]);
-    expect(accessOf(lead, ['ASSESSOR']).reviewerRows).toEqual([]);
+    expect(
+      accessOf(lead, ['ASSESSOR']).reviewerRows.map((row) => [
+        row.role,
+        row.resultTypes,
+      ]),
+    ).toEqual([['ASSESSOR', ['policy_change']]]);
   });
 });
 
@@ -702,9 +707,16 @@ describe('FR-1 Lead sees only round-2 memberships in their scope', () => {
   const round2 = (change: Partial<MembershipFacts> = {}) =>
     membership({ resultType: 'innovation_development', round: 2, ...change });
 
-  it('builds one LEAD_ASSESSOR row on round 2, audience lead_assessors, with the covered type and program', () => {
+  it('builds the LEAD_ASSESSOR row on round 2, audience lead_assessors, with the covered type and program (plus its step-1 ASSESSOR row, F-036)', () => {
     expect(access).toEqual({
       reviewerRows: [
+        {
+          role: 'ASSESSOR',
+          round: 1,
+          audience: 'assessors',
+          resultTypes: ['innovation_development'],
+          programs: { mode: 'in', ids: [SP01] },
+        },
         {
           role: 'LEAD_ASSESSOR',
           round: 2,
@@ -720,8 +732,8 @@ describe('FR-1 Lead sees only round-2 memberships in their scope', () => {
 
   it('lists the round-2 membership of their type and program, and nothing else', () => {
     expect(listedFor(access, round2())).toBe(true);
-    // Round-1 membership of the same result, another type, another program.
-    expect(listedFor(access, round2({ round: 1 }))).toBe(false);
+    // F-036: the round-1 membership of a led type is the Lead's step-1 work; another type or program is not.
+    expect(listedFor(access, round2({ round: 1 }))).toBe(true);
     expect(listedFor(access, round2({ resultType: 'policy_change' }))).toBe(
       false,
     );

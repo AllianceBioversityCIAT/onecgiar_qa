@@ -17,7 +17,7 @@ T-0 brings the code every later task edits. T-2 and T-3 both edit `server/src/as
 
 ## T-0: Port the server part of F-036 (Yeck's Lead round-1 access)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-5 (*Lead sees and works step 1* — all clauses: worklist, step in force, writable view with `reviewerRole = 'ASSESSOR'`; BUT no Lead power for an Assessor; AND IT MUST keep the no-overlap rule)

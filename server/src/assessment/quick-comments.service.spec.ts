@@ -125,6 +125,23 @@ describe('FR-12: shared by role', () => {
     ).toMatchObject({ status: 403 });
   });
 
+  it('F-036: a Lead assessor reads and saves the ASSESSOR list (works step 1) and keeps its own list', async () => {
+    const { clock, service } = setup(new Date('2026-11-13T10:00:00Z'));
+    const lead = userOf(30, [grant('LEAD_ASSESSOR')]);
+    await service.save(assessorA(), 'ASSESSOR', 'From an assessor', 'req-l1');
+    clock.at = new Date('2026-11-13T10:05:00Z');
+    await service.save(lead, 'ASSESSOR', 'From the lead in step 1', 'req-l2');
+    expect((await service.list(lead, 'ASSESSOR')).map((q) => q.body)).toEqual([
+      'From the lead in step 1',
+      'From an assessor',
+    ]);
+    expect(await service.list(lead, 'LEAD_ASSESSOR')).toEqual([]);
+    // An Assessor never reads the Lead's list.
+    expect(
+      await refusal(service.list(assessorA(), 'LEAD_ASSESSOR')),
+    ).toMatchObject({ status: 403 });
+  });
+
   it('a live ADMIN reads and saves the list of the reviewer role it acts as (admin/acts-as-reviewer)', async () => {
     const { world, service } = setup();
     const admin = userOf(22, [grant('ADMIN')]);
