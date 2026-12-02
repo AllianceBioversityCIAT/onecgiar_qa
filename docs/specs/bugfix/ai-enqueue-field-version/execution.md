@@ -64,3 +64,51 @@
 - **Decisions:** builder extraction (`buildAiJobMemberships`) to read the SQL through `toSQL()` — implementer's choice of how "lowest" is expressed (correlated subquery), allowed by design § 7.6.
 - **Final verification:** green (baseline 6 only).
 - **Budget running totals:** tasks 1/3 · LOC ≈105 (55 prod/fake + ≈50 spec) of ~250 · review rounds 1/4.
+
+### T-2: Resolve fields by the reviewer's version and log skip reasons (regression) — PASS
+
+- **Date:** 2026-12-02
+- **Attempts:** 1
+- **Skills:** nestjs-feature, nestjs-testing, tdd (task list, no deviation). Effort: **high** (deviation from the `medium` default — reason: the version choice and the tally cache across lots are easy to get subtly wrong, per the task's own Review note). Model: T2 `sonnet`, no escalation.
+- **Attempt 1**
+  - Files changed: `server/src/ingestion/ai-enqueue.service.ts` (resolution keys `latest:<type>` → `currentFor`, `pinned:<type>:<versionId>` → `versionItems`, `missing:<type>:<number>` → skip with no read; `AiTally.fieldsByType` → `AiTally.resolutions: Map<string, {fields} | {reason}>`; `reasonOf` maps errors to `no_version` / `type_not_in_timeline` / `timeline_not_found` / `error`; `skipReasons` (`reason=count`, comma-joined, omitted when nothing skipped) on the lot and requeue lines; optional `Pinnable` fields on `sendFor`, `AiLotMembership` unchanged; `effectiveFor` no longer called), `server/src/ingestion/ai-enqueue.service.spec.ts` (spec-local `DisagreeingFieldConfig` fake; pin fields on `member()` and the `listAiJobMemberships` mock; tests 1–5 + an error→reason mapping test). `load-runner.ts` unchanged (only `new AiTally()`).
+  - Red run (test 1 written first, unchanged service):
+    ```
+    FAIL ... > regression: a timeline opened before every version still gets its jobs (lot and requeue)
+    AssertionError: expected [] to have a length of 6 but got +0
+    - Expected
+    + Received
+    - 6
+    + 0
+     ❯ src/ingestion/ai-enqueue.service.spec.ts:326:28
+        326|     expect(publisher.sent).toHaveLength(6);
+    ```
+  - Implementer verification: target spec 17/17; `pnpm lint` clean; `pnpm build` ok; full unit `6 failed | 4528 passed | 6 skipped` (baseline 6 only); `pnpm test:e2e` 48 files / 1406 tests passed (no e2e file edited).
+  - Falsifiers (post-change, restored, file identical to backup after): (1) resolution via `effectiveFor` → 5 red, test 1 `expected [] to have a length of 6 but got +0`; (2) pinned via `currentFor` → test 2 red `expected [ '1001:general.gender_tag', …(5) ] to deeply equal [ …(4) ]` + read-count test red; (3) missing id falls back to latest → test 3 red `expected { expected: 4, sent: 4, failed: +0 } to deeply equal { expected: +0, sent: +0, failed: +0 }`; (4) skipped entry not re-counted on a later lot (counting-condition mutation instead of a literal `null` cache — same defect class, accepted by the Reviewer) → test 4 red on the second lot's line.
+  - `grep -rn effectiveFor server/src/ingestion/ --include=*.ts` excluding specs: no matches.
+  - Evidence re-run (Leader inline): `npx vitest run src/ingestion/ai-enqueue` 17/17, `pnpm lint` clean, `pnpm build` exit 0, `effectiveFor` grep empty → **VERIFIED**.
+  - Reviewer: **PASS** — resolution keys and reads match design § 7.1 and the read route's `configOf` (`assessment.service.ts:3164-3171`, 409 ↔ `pinned_version_missing`, no fallback); DD-4 cache re-counts skipped entries on every lot and `skippedTypes` equals the sum of reason counts (FR-2); requeue goes through the same `sendFor` (FR-3); errors stay caught (NFR-1); log carries codes and counts only (NFR-2); read counts asserted (NFR-3); disqualifiers not triggered.
+  - runtime events: none
+- spawns: implementer 39 calls, 132859 tokens, ended complete; reviewer 11 calls, 57913 tokens, ended complete
+- **ADVISORY (4R, non-gating):**
+  - Reliability: no unit case for `FieldConfigTypeNotInTimelineError` → `type_not_in_timeline`; the mapping test covers only `timeline_not_found` and `error`. (The Implementer's report said "one per error→reason mapping": inaccurate.)
+  - Reliability: test 1's requeue half asserts count and `expected: 6`, not the job keys nor the absence of `skipReasons` (test 2 does assert requeue keys).
+  - Readability: the spec's `build()` casts any fake to `FakeFieldConfigEffective`, hiding the real type.
+  - Resilience: a pinned version with no items for the type gives `{ fields: [] }` — no jobs and no skip count (matches the read route and the old behavior); worth knowing when reading the `ai_enqueue` line.
+- **Assumptions (Implementer, verbatim):**
+  - `skippedTypes` counts distinct resolution keys skipped in that lot. The reason counts add up to it.
+  - `skipReasons` is a comma-joined string, `reason=count`.
+  - The lot route reads no pins, because the lot memberships carry none (DD-2). The pin fields are an optional `Pinnable` type on `sendFor`, so `AiLotMembership` is unchanged.
+  - I ran prettier `--write` on the two files because `--check` flagged them. `git diff --stat` shows 421 insertions and 26 deletions across the two files, and git prints an LF-to-CRLF warning on both. Please eyeball the line endings.
+  - `server/src/ingestion/AGENTS.md:58` was not updated, as stated (T-3).
+  (Leader checked: both files stay LF as in `HEAD`; the diff is identical with `--ignore-cr-at-eol`, so no whole-file reformat. Assumptions only — not a continuation.)
+- **Requirements covered:** FR-1 (all scenarios), FR-2, FR-3 (service half), NFR-1, NFR-2, NFR-3.
+- **Final verification:** green (baseline 6 only); e2e green.
+- **Budget running totals:** tasks 2/3 · LOC ≈555 (T-1 ≈105 + T-2 ≈450: ≈135 production, ≈312 spec) against ~250 · review rounds 2/4. **Budget tripwire fired** — see below.
+
+## Budget Tripwire: after T-2 (2026-12-02)
+
+- **Budget (design § 10):** 3 tasks · ~250 LOC (≈80 production, ≈170 tests/fakes/docs) · 4 review rounds.
+- **Actual after 2 of 3 tasks:** ≈555 LOC (≈190 production incl. the in-memory fake, ≈360 tests) · 2 review rounds, both first-attempt PASS.
+- **Cause:** test volume — T-2 alone added ≈312 spec lines (6 tests with a spec-local disagreeing fake and per-lot log assertions); production is ≈2× its estimate (the resolution/tally rewrite in `ai-enqueue.service.ts` is ≈135 lines changed). Review rounds are on budget.
+- **Status:** run stopped for the user's decision before T-3 (never auto-approved).

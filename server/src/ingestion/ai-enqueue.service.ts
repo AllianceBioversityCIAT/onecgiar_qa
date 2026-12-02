@@ -5,6 +5,11 @@ import {
   type AdminConfigClock,
 } from '../admin-config/admin-config.clock.js';
 import {
+  FieldConfigNoVersionError,
+  FieldConfigTypeNotInTimelineError,
+  TimelineNotFoundError,
+} from '../admin-config/admin-config.errors.js';
+import {
   FIELD_CONFIG_EFFECTIVE,
   type FieldConfigEffective,
 } from '../admin-config/field-config/field-config.module.js';
@@ -43,15 +48,54 @@ export interface AiLotMembership {
   status: string;
 }
 
+/** Why a resolution gave no job (FR-2): a closed set, never a message. */
+export type SkipReason =
+  | 'no_version'
+  | 'type_not_in_timeline'
+  | 'timeline_not_found'
+  | 'pinned_version_missing'
+  | 'error';
+
+/** The eligible fields of one resolution, or the reason it has none. */
+export type Resolution = { fields: readonly string[] } | { reason: SkipReason };
+
+/** The pin of a membership (`listAiJobMemberships`); absent on the lot route, which reads none (DD-2). */
+interface Pinnable {
+  pinnedVersion?: number | null;
+  pinnedVersionId?: number | null;
+}
+
+// @akili-spec bugfix/ai-enqueue-field-version
+/** DD-1: `latest:<type>` | `pinned:<type>:<versionId>` | `missing:<type>:<number>`. */
+function resolutionKeyOf(
+  membership: Pinnable & { resultTypeKey: string },
+): string {
+  const type = membership.resultTypeKey;
+  if (membership.pinnedVersion == null) return `latest:${type}`;
+  if (membership.pinnedVersionId == null) {
+    return `missing:${type}:${membership.pinnedVersion}`;
+  }
+  return `pinned:${type}:${membership.pinnedVersionId}`;
+}
+
+function reasonOf(error: unknown): SkipReason {
+  if (error instanceof FieldConfigNoVersionError) return 'no_version';
+  if (error instanceof FieldConfigTypeNotInTimelineError) {
+    return 'type_not_in_timeline';
+  }
+  if (error instanceof TimelineNotFoundError) return 'timeline_not_found';
+  return 'error';
+}
+
 /**
- * What one load keeps between its lots (DD-1): the jobs counted per result code
- * (SET, so a lot sent twice counts once) and the eligible fields per result
- * type (one configuration read per type and load; `null` = the configuration
- * could not be read, so the type gets no job).
+ * What one load keeps between its lots (DD-1, DD-4): the jobs counted per result
+ * code (SET, so a lot sent twice counts once) and one resolution per key (one
+ * configuration read per resolution and load; an entry holds the eligible
+ * fields or the skip reason, so every later lot counts it again).
  */
 export class AiTally {
   readonly jobsByCode = new Map<number, number>();
-  readonly fieldsByType = new Map<string, readonly string[] | null>();
+  readonly resolutions = new Map<string, Resolution>();
 
   get expected(): number {
     let total = 0;
@@ -139,6 +183,7 @@ export class AiEnqueueService implements AiEnqueuePort {
           failed: result.failed,
           expected: tally.expected,
           skippedTypes: result.skippedTypes,
+          ...(result.skipReasons ? { skipReasons: result.skipReasons } : {}),
           counterFailed: result.counterFailed ? 1 : 0,
         },
       );
@@ -189,6 +234,7 @@ export class AiEnqueueService implements AiEnqueuePort {
       failed: result.failed,
       expected: tally.expected,
       skippedTypes: result.skippedTypes,
+      ...(result.skipReasons ? { skipReasons: result.skipReasons } : {}),
       counterFailed: result.counterFailed ? 1 : 0,
     });
     return {
@@ -215,21 +261,38 @@ export class AiEnqueueService implements AiEnqueuePort {
 
   private async sendFor(
     load: AiEnqueueLoad,
-    memberships: readonly Omit<AiLotMembership, 'status'>[],
+    memberships: readonly (Omit<AiLotMembership, 'status'> & Pinnable)[],
     tally: AiTally,
   ) {
     const runId = aiRunIdOf(load.id);
     const jobs: AiJobMessage[] = [];
+    // @akili-spec bugfix/ai-enqueue-field-version
+    // FR-1/FR-2: resolve each distinct key once per load (the tally caches it);
+    // a skipped entry counts its reason again on every later lot.
     let skippedTypes = 0;
-    for (const type of new Set(memberships.map((m) => m.resultTypeKey))) {
-      if (!tally.fieldsByType.has(type)) {
-        tally.fieldsByType.set(type, await this.fieldsOf(load, type));
-      }
-      if (tally.fieldsByType.get(type) === null) skippedTypes += 1;
-    }
+    const skipCounts = new Map<SkipReason, number>();
+    const seen = new Set<string>();
     for (const membership of memberships) {
-      const fields = tally.fieldsByType.get(membership.resultTypeKey) ?? null;
-      if (fields === null) continue;
+      const key = resolutionKeyOf(membership);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      let entry = tally.resolutions.get(key);
+      if (entry === undefined) {
+        entry = await this.resolve(load, membership);
+        tally.resolutions.set(key, entry);
+      }
+      if ('reason' in entry) {
+        skippedTypes += 1;
+        skipCounts.set(entry.reason, (skipCounts.get(entry.reason) ?? 0) + 1);
+      }
+    }
+    const skipReasons = [...skipCounts]
+      .map(([reason, count]) => `${reason}=${count}`)
+      .join(',');
+    for (const membership of memberships) {
+      const entry = tally.resolutions.get(resolutionKeyOf(membership));
+      if (entry === undefined || 'reason' in entry) continue;
+      const fields = entry.fields;
       tally.jobsByCode.set(membership.resultCode, fields.length);
       const snapKey = snapshotKeyOf(membership.snapshotSk);
       for (const fieldKey of fields) {
@@ -255,23 +318,51 @@ export class AiEnqueueService implements AiEnqueuePort {
         counterFailed = true;
       }
     }
-    return { jobs: jobs.length, ...sent, skippedTypes, counterFailed };
+    return {
+      jobs: jobs.length,
+      ...sent,
+      skippedTypes,
+      skipReasons,
+      counterFailed,
+    };
   }
 
-  /** FR-1 for one result type; `null` when its configuration cannot be read (the type gets no job, the lot goes on). */
-  private async fieldsOf(
+  /**
+   * FR-1 for one resolution: the eligible fields of what the reviewer sees
+   * (the pinned version, else the cycle's latest), or the reason it has none.
+   * Never throws: the type gets no job and the lot goes on.
+   */
+  private async resolve(
     load: AiEnqueueLoad,
-    resultTypeKey: string,
-  ): Promise<readonly string[] | null> {
+    membership: Pinnable & { resultTypeKey: string },
+  ): Promise<Resolution> {
+    const type = membership.resultTypeKey;
+    if (membership.pinnedVersion != null) {
+      if (membership.pinnedVersionId == null) {
+        return { reason: 'pinned_version_missing' };
+      }
+      try {
+        return {
+          fields: eligibleFields(
+            await this.fieldConfig.versionItems(
+              membership.pinnedVersionId,
+              type,
+            ),
+          ),
+        };
+      } catch (error) {
+        return { reason: reasonOf(error) };
+      }
+    }
     try {
-      const config = await this.fieldConfig.effectiveFor(
+      const config = await this.fieldConfig.currentFor(
         load.cycleId,
         load.timelineId,
-        resultTypeKey,
+        type,
       );
-      return eligibleFields(config.items);
-    } catch {
-      return null;
+      return { fields: eligibleFields(config.items) };
+    } catch (error) {
+      return { reason: reasonOf(error) };
     }
   }
 

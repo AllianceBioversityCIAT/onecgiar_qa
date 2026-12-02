@@ -42,7 +42,7 @@ T-1 → T-2 → T-3
 
 ## T-2: Resolve fields by the reviewer's version and log skip reasons (regression)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:**
