@@ -216,6 +216,48 @@ describe('ReviewView on the assessment API', () => {
       expect(el.querySelector('[data-testid="review-read-only"]')).toBeNull();
     });
 
+    describe('Open in Reporting link (FR-1)', () => {
+      const URL = 'https://reporting.example/result/9890';
+      const withUrl = (over: Partial<AssessmentView> = {}) => {
+        const v = viewFixture(over);
+        return { ...v, header: { ...v.header, reportingUrl: URL } };
+      };
+      const link = (el: Element) => el.querySelector<HTMLAnchorElement>('[data-testid="review-open-in-reporting"]');
+
+      it('assessor view with a URL: a new-tab link next to Check all', async () => {
+        api.view.mockReturnValue(of(withUrl()));
+        const el = await open();
+        const a = link(el)!;
+        expect(a).not.toBeNull();
+        expect(a.getAttribute('href')).toBe(URL);
+        expect(a.getAttribute('target')).toBe('_blank');
+        expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+        expect(text(a)).toBe('Open in Reporting (opens in a new tab)');
+        expect(a.querySelector('.sr-only')!.textContent).toBe(' (opens in a new tab)');
+        expect(byName(el, 'Check all')).toBeDefined();
+      });
+
+      it('reportingUrl null: no link, Check all unchanged', async () => {
+        const v = viewFixture();
+        api.view.mockReturnValue(of({ ...v, header: { ...v.header, reportingUrl: null } }));
+        const el = await open();
+        expect(link(el)).toBeNull();
+        expect(byName(el, 'Check all')).toBeDefined();
+      });
+
+      it('field absent: no link and no error', async () => {
+        const el = await open();
+        expect(link(el)).toBeNull();
+      });
+
+      it('read only view with a URL: the link is still there', async () => {
+        api.view.mockReturnValue(of(withUrl({ writable: false, readOnlyReason: 'step_closed' })));
+        const el = await open();
+        expect(link(el)?.getAttribute('href')).toBe(URL);
+        expect(byName(el, 'Check all')).toBeUndefined();
+      });
+    });
+
     it('links to the written QA guide in a new tab, and to no other outside address (F-014)', async () => {
       const el = await open();
       const outside = [...el.querySelectorAll('a')].filter((a) => a.getAttribute('href')?.startsWith('http'));

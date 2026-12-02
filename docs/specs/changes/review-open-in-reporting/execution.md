@@ -84,3 +84,45 @@ Not Done / Assumptions: none.
 
 Decisions: Implementer effort `low` (see table). Execute-time spec edits: none.
 Running totals vs budget (3 tasks · ~110 LOC · 3 rounds): 2 tasks · ~120 LOC · 2 review rounds — LOC already ~9 % over the ~110 estimate with one task left (see T-3 entry for the tripwire check).
+
+### Budget tripwire — after T-2
+
+- Delta: ~120 LOC after 2 of 3 tasks against a ~110 LOC budget (design § 12); T-3 expected to add ~40 → ~160 total. Tasks (3) and review rounds (2 of 3) within budget.
+- Cause: estimate too low for test code and doc comments (T-1 ≈ 91, T-2 ≈ 29); no scope added beyond the approved tasks.
+- Stopped and asked Santi (2026-12-02), quoting the rule that a "keep going" mandate does not cover the tripwire. **Decision (Santi): continue with T-3; budget raised to ~170 LOC.** Not auto-approved.
+
+### Concurrency event — after T-2
+
+- After the T-2 commit (`cd38ae3`), another session checked out `fix/lead-assessor-round-one` in the main checkout `D:/PRMS/onecgiar_qa` (reflog `HEAD@{0}`). The spec's commits were intact on `feat/review-open-in-reporting`. Per `AGENTS.md` (*one AKILI session per checkout; extra sessions use `git worktree`*), the Leader did not switch the shared checkout back; T-3 runs in the worktree `D:/PRMS/onecgiar_qa-review-open`.
+
+### T-3: Client — Open in Reporting link on the review page — Reviewer PASS, task `[~]` (manual browser check owed)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-02 |
+| Final status | Reviewer PASS (attempt 1 of 3); task kept `[~]` — the manual 375 px / desktop check in its Done criteria is not done yet |
+| Requirements | FR-1 (all scenarios), NFR-1, NFR-2 |
+| Skills / effort | `angular-developer`, `tailwind-design-system` · Implementer `medium`, Reviewer `high`. Deviation: `impeccable-bridge` dropped — the task reuses the SP view's button, no new visual direction |
+| Review | `checklist` (task field); predicate not met (`Consumers` not `none`, overrides (b) DOM hook) → conformance Reviewer ran |
+| Worktree | `D:/PRMS/onecgiar_qa-review-open` (see *Concurrency event*) |
+
+**Attempt 1**
+
+- Files changed: `client/src/app/pages/workspace/review/review-view.html` (+12/−4), `review-view.spec.ts` (+42), `review-view.judge.spec.ts` (+19).
+- Red run (specs before the template): 4 failed — TPB/PPU `TypeError: Cannot read properties of null (reading 'getAttribute')` (the missing anchor itself); assessor `expected null not to be null`; read-only `expected undefined to be 'https://reporting.example/result/9890'`.
+- Falsifier F1 (link inside `page.canValidate`): 3 red (TPB, PPU, read-only). F2 (drop `rel`): 2 red `expected null to be 'noopener noreferrer'`. F3 (anchor unconditional): 2 red `expected <a … hlmbtn …> to be null`. All reverted (`cmp` against backup).
+- Verification (Implementer): `npx ng build` green · `npx ng test --watch=false` 102 files, 1292 passed, 1 skipped.
+- Evidence re-run (Leader-inline, non-author): **VERIFIED** — build OK; `Tests 1292 passed | 1 skipped (1293)`, `Test Files 102 passed (102)`.
+- Reviewer: **PASS** — condition, link-first order, *Check all* unchanged, anchor identical to the SP link plus the test id, title row (DD-5), `flex-wrap` matches design § 8 *Responsive*; TPB/PPU/read-only fixtures set the URL explicitly (no vacuous pass).
+- runtime events: none.
+
+spawns: implementer not reported by host (24 tool calls, 107412 tokens), ended complete; reviewer not reported by host (9 tool calls, 41904 tokens), ended complete.
+
+**Not Done (owed, no blocker):** the manual browser check from the Done criteria and requirements § 7 (*"human check in the browser at 375 px and desktop at the validate pause"*): link visible in the title area, no horizontal scroll at 375 px, Tab reaches it with a visible focus ring, it opens PRMS in a new tab — with screenshots here. It needs a logged-in session against a running API (VPN to the shared DB + Cognito login), which the Leader cannot do for Santi. Owner: Santi. T-3 stays `[~]` until it is recorded.
+
+**ADVISORY (4R, Reviewer — recorded, not work):**
+- READABILITY: the PPU judge case asserts `href` only; the TPB case also asserts `rel` — make them symmetric.
+- RISK (low): `[href]` binds a server-built URL; Angular sanitizes unsafe schemes and the value comes from a validated `https://` env template.
+
+Decisions: skill deviation above. Execute-time spec edits: none.
+Running totals vs budget: 3 tasks · **192 added / 8 removed LOC** (T-1 ≈ 87, T-2 ≈ 29, T-3 ≈ 73 + 3 header lines) · 3 review rounds. **Over the raised ~170 LOC budget → tripwire stop, escalated to Santi.**
