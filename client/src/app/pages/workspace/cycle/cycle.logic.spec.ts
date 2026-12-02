@@ -287,6 +287,11 @@ describe('cycle.logic', () => {
       expect(timelineVM(future).steps[0].nobody).toBe('');
     });
 
+    it('F-036: a Lead assessor assigned covers the assessors step (they work step 1 too); an Assessor never covers the lead step', () => {
+      expect(timelineVM(live({ ...none, LEAD_ASSESSOR: 1 })).needsPeople).toBe(false);
+      expect(timelineVM(live({ ...none, ASSESSOR: 3 }, 'lead_assessors')).steps[0].nobody).toBe('No lead assessors assigned');
+    });
+
     it('a step for programs never warns (programs are not assigned to timelines)', () => {
       expect(timelineVM(live(none, 'programs')).needsPeople).toBe(false);
     });

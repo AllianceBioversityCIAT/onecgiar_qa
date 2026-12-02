@@ -10,7 +10,7 @@ import { Timeline } from '../../../core/api/cycles.models';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { OVERVIEW_SAMPLE_BLOCKS } from './ov-sample';
 import { OverviewView } from './overview-view';
-import { allRows, heroCounts, OvRow, OvTimeline, typeRows, whenText } from './overview-live';
+import { allRows, heroCounts, loadRole, OvRow, OvTimeline, typeRows, whenText } from './overview-live';
 import { QaMultiSelect } from '../../../ui';
 
 /**
@@ -210,6 +210,15 @@ describe('OverviewView (real data + Sample blocks)', () => {
     expect(decodeURIComponent(row.getAttribute('href') ?? '')).toContain('status=returned_to_program,clarification_requested');
   });
 
+  it('F-036: a Lead assessor works step 1 too: opens on their Assessor Overview and can switch to Lead', async () => {
+    const el = await render(undefined, [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]);
+    const view = fixture.componentInstance as unknown as { role: () => string; roleOptions: () => readonly { value: string }[] };
+    expect(view.roleOptions().map((o) => o.value)).toEqual(['assessor', 'lead']);
+    expect(view.role()).toBe('assessor');
+    expect(el.querySelector('qa-select[label="Viewing as"]')).not.toBeNull();
+    expect(el.querySelector('qa-ov-your-work')).not.toBeNull();
+  });
+
   it('shows an assessor only their own Overview, with no "Viewing as" and no admin figures (23-nov demo)', async () => {
     const el = await render('admin', [{ role: 'ASSESSOR', resultTypeKey: 'policy_change' }]);
     expect(el.querySelector('qa-select[label="Viewing as"]')).toBeNull();
@@ -235,6 +244,31 @@ describe('overview-live', () => {
     allRows(api, 43).subscribe((rows) => (codes = rows.map((r) => r.code)));
     expect(codes).toEqual([1, 2]);
     expect(calls.map((c) => c.cursor ?? null)).toEqual([null, 'next']);
+  });
+
+  it('F-036: each role reads its own step of a timeline (a Lead: Assessor step 1, Lead step 3), not the one step in force', async () => {
+    const both = {
+      timelines: [
+        {
+          id: 43, name: 'Main', kind: 'official', roles: ['ASSESSOR', 'LEAD_ASSESSOR'],
+          step: { position: 1, name: 'Assessors', opensAt: '2026-12-01T09:00', closesAt: '2026-12-05T17:30', state: 'in_progress' },
+          roleSteps: [
+            { role: 'ASSESSOR', position: 1, name: 'Assessors', opensAt: '2026-12-01T09:00', closesAt: '2026-12-05T17:30', state: 'in_progress' },
+            { role: 'LEAD_ASSESSOR', position: 3, name: 'Lead assessors', opensAt: '2026-12-10T09:00', closesAt: '2026-12-14T17:30', state: 'upcoming' },
+          ],
+        },
+      ],
+      defaultTimelineId: 43,
+      timeZone: 'Europe/Rome',
+    } as unknown as WorklistTimelines;
+    const api = { timelines: () => of(both), worklist: () => of(page([])) } as unknown as AssessmentApi;
+    const stepsOf = (role: 'ASSESSOR' | 'LEAD_ASSESSOR') => {
+      let out: OvTimeline['steps'] = [];
+      loadRole(api, role).subscribe((d) => (out = d.timelines[0]!.steps));
+      return out;
+    };
+    expect(stepsOf('ASSESSOR')).toEqual([expect.objectContaining({ audience: 'assessors', opensAt: '2026-12-01T09:00', state: 'in_progress' })]);
+    expect(stepsOf('LEAD_ASSESSOR')).toEqual([expect.objectContaining({ audience: 'lead_assessors', opensAt: '2026-12-10T09:00', state: 'upcoming' })]);
   });
 
   it('counts the hero by status, leaving auto-validated KPs out of the results in QA', () => {
