@@ -93,7 +93,7 @@ T-0 brings the code every later task edits. T-2 and T-3 both edit `server/src/as
 
 ## T-3: Add `header.canDeleteComments` to the view
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-2
 - **Requirements:** FR-3 (*Flag values* — both rounds, "false in every other case", "BUT it must NOT be true where the route would refuse every comment…"), FR-4
@@ -116,7 +116,7 @@ T-0 brings the code every later task edits. T-2 and T-3 both edit `server/src/as
   8. Admin without header → `false`; Admin acting `ASSESSOR` round 1 → `true`
   9. Lead, round 1, no assessment row yet → `true` (edge pinned; no comment to delete)
 - **Verification:** `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot && pnpm test:e2e --reporter=dot`
-- **Falsifier:** drop `NOT facts.ended` → row 4 red (`true` while the route answers 409). Use `access.admin` instead of the acting row → row 8 red. Remove the key from the model → `pnpm build` red (typed contract).
+- **Falsifier:** drop `NOT facts.ended` → row 4 red (`true` while the route answers 409). Use `access.admin` instead of the acting row → row 8 red. ~~Remove the key from the model → `pnpm build` red (typed contract).~~ Corrected 2026-12-02 (T-3): `AssessmentHeaderModel` (OpenAPI) is not type-linked to `AssessmentHeader`, so removing the model key leaves `pnpm build` green. The OpenAPI property is checked by review only; the header value is pinned by the `toEqual` header specs (P-8) and the row table.
 - **Red run:** expected before the change: row 1 → `expected undefined to be true` (the key does not exist). Quote it in `execution.md`.
 - **Disqualifier:** asserting only the flag without calling the route on the same fixture proves nothing about FR-3's "BUT" clause; every row must check both.
 - **Consumers:** `server/src/assessment/assessment.service.spec.ts:227`, `server/test/assessment-view.e2e-spec.ts:157` (P-8); client readers of the header read keys only (`client/src/app/core/api/assessment.models.ts:361`, `review-store.ts:246`, `review.mapper.ts:55,65`) — no change. Re-run `git grep -n -E "header\)?\.toEqual" -- server` at task start.

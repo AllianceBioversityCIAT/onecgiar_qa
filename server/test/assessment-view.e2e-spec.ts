@@ -163,6 +163,7 @@ describe('GET assessment view (e2e)', () => {
         step: { position: 1, name: 'Step 1' },
         status: 'pending',
         reviewerRole: 'ASSESSOR',
+        canDeleteComments: false,
       });
       expect(res.body.data.sections.map((s: { key: string }) => s.key)).toEqual(
         [

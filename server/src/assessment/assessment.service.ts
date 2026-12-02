@@ -178,6 +178,13 @@ export interface AssessmentHeader {
    * PPU / Unresolved → PPU). `null` for ADMIN without `X-Acting-Role`.
    */
   reviewerRole: RoleCode | null;
+  /**
+   * FR-3 (bugfix/lead-round-one-delete): the caller may delete another
+   * reviewer's comment on this view: writable, the membership not ended, and
+   * the Lead of the type (round 1, or an Admin acting as ASSESSOR) or the Lead
+   * (round 2). Never inspects a comment; per-comment refusals stay the route's 409.
+   */
+  canDeleteComments: boolean;
 }
 
 export interface AssessmentSummary {
@@ -2964,6 +2971,13 @@ export class AssessmentService {
           ),
         }),
         reviewerRole: role,
+        // @akili-spec bugfix/lead-round-one-delete (FR-3, DD-5): the route's own gates, read from the view.
+        canDeleteComments:
+          readOnlyReason === null &&
+          !facts.ended &&
+          (membership.round === 1
+            ? role === RoleCode.ASSESSOR && leadsType(access, facts)
+            : role === RoleCode.LEAD_ASSESSOR),
       },
       round: membership.round,
       previousMembershipId: membership.previousMembershipId,

@@ -86,6 +86,14 @@ export class AssessmentHeaderModel {
       'The reviewer role this view was built for (DD-T11). With `X-Acting-Role`, that role when it fits the round. Otherwise the caller role whose step the result is at, among the roles the caller holds: `pending` → `LEAD_ASSESSOR`, `pending_tpb_review` → `TPB`, `pending_ppu` / `unresolved` → `PPU`; a result that ended reads the role of the step that ended it. `null` for ADMIN without `X-Acting-Role`. `assessment`, `writable`, `decidable` and `choices` follow it',
   })
   reviewerRole!: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    example: false,
+    description:
+      "The caller may delete another reviewer's comment on this view (`POST /assessment-comments/:id/delete`): the view is writable, the membership has not ended, and the caller leads the result type in round 1 (or is an Admin acting as `ASSESSOR`) or is the Lead in round 2. It never inspects a comment: a comment the route refuses (own, deleted, withdrawn, answered) stays a 409",
+  })
+  canDeleteComments!: boolean;
 }
 
 export class AssessmentCommentAuthorModel {

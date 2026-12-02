@@ -116,3 +116,34 @@
 - **Delta:** test LOC 682 vs ~260 (×2.6). Reviewer verdicts 7 vs 5, and T-3 adds at least 1. Prod LOC 62 vs ~50.
 - **Cause:** T-2 carries the whole FR-1/FR-2/NFR-1 refusal matrix as e2e cases (415 lines), plus the program-view release path the Reviewers required. The FR-4 spec tension cost one attempt, T-1 had one whitespace FAIL, and T-2 ran two parallel lens Reviewers (security surface). This is the same pattern as Active Lesson KZ-auth--user-management--core-2 (a test budget sized from a ratio, not from the gates).
 - **Stop:** "No mandate widens pre-approval: an owner brief that says "never stop" or "treat every gate as approved" pre-approves routine gates only. The exceptions in `/akili-propose` Step 1 *Approval Mode* (HALT, Pivot, budget tripwire, `FATAL_FAIL`, `PRODUCT_BUG`, destructive actions) still stop, and the stop message quotes this sentence." Not auto-approved; awaiting the user before T-3.
+- **User decision (Santi, 2026-12-02):** continue with T-3 ("Seguir con T-3"). The overrun is accepted and recorded; new running budget for T-3: about 1 more review round.
+
+### T-3: Add `header.canDeleteComments` to the view — PASS (attempt 1)
+
+- **Date:** 2026-12-02 · **Attempts:** 1 (+1 continuation) · **Skills / effort:** api-design-principles, nestjs-feature, nestjs-testing (as listed) · medium
+- **Files:** `server/src/assessment/assessment.service.ts` (`AssessmentHeader.canDeleteComments`, computed in `open`: `readOnlyReason === null && !facts.ended && (round 1 ? role === ASSESSOR && leadsType(access, facts) : role === LEAD_ASSESSOR)`), `server/src/assessment/models/assessment.model.ts` (OpenAPI property), `server/src/assessment/assessment.service.spec.ts` (`:227` header `toEqual` + the 9-row flag-vs-route table, 11 `it.each` cases, each opening the view and calling the delete on the same fixture), `server/test/assessment-view.e2e-spec.ts` (`:157` `toEqual`), `docs/specs/assessment/step-1-assessment/front-contract.md` (header shape + § 6.3b), `docs/specs/escalation/round-2/front-contract.md` (§ 4.4 pointer). 227 server lines added, 0 removed.
+- **Header `toEqual` hits** (`git grep -n -E "header\)?\.toEqual" -- server`): `assessment.service.spec.ts:227`, `assessment-view.e2e-spec.ts:157` updated; `sp-view.e2e-spec.ts:148` is the SP header, out of scope.
+- **Red run (row 1, before implementing):** `AssertionError: expected undefined to be true // Object.is equality`; all 11 cases red.
+- **Falsifiers:** (1) `!facts.ended` dropped → row 4 red (`- Expected false / + Received true`). (2) Run as `!access.admin && leadsType(...)` → row 8b red (expected `true`, received `false`). The literal `access.admin || (...)` reading is an equivalent mutant: an acting Admin always passes `leadsType` through its `byAdmin` `ASSESSOR` row (`scope.ts:250`), and an Admin without the header is already `admin_read_only`, so no row can kill it. (3) Removing the OpenAPI model key leaves `pnpm build` green: `AssessmentHeaderModel` is not type-linked to `AssessmentHeader`. The spec claim was false → corrected in `tasks.md` § T-3 Falsifier (execute-time edit, factual, 2026-12-02).
+- **Continuation (1):** the first report carried a Prettier reflow of an unrelated FR-8 test (`assessment.service.spec.ts` ~`:407`, three `add(...)` lines). The Leader caught it before review and the Implementer restored the lines from HEAD. After that, every hunk in the four TS files is an addition. `continuations: 1 (revert unrelated reflow)`.
+- **Verification (Implementer):** lint clean, build green, unit `6 failed | 4553 passed` (baseline), e2e `49 / 1421 passed`. **Evidence re-run (Leader):** identical → **VERIFIED**.
+- **Reviewer (checklist; overrides b response shape, consumers):** `STATUS: PASS`. The formula matches § 7.3 term by term and the route's rule (`:2474-2475`). Every FR-3 "false" noun has its own row, and the "BUT" clause is met because every row opens the view and calls the route. The T-2 FR-4 amendment holds, and the Falsifier correction is accurate (`AssessmentHeaderModel` is used only in `models/assessment.model.ts:54,526-527`).
+- **ADVISORY (4R, not gating):** RELIABILITY: the view reads `effectiveRow(...).role` while the route reads `decision.row.role`; they agree on rows 1–9, but there is no shared helper. CONTRACT: an Admin without the header who holds Lead grants can delete through the route (§ 7.2) but gets the flag `false` (the view is read-only), a false negative FR-3 allows; candidate one-liner for front-contract § 6.3b.
+- **Requirements covered:** FR-3 (flag values in rounds 1 and 2; false otherwise; never true where the route refuses all), FR-4 (round-2 suites unchanged).
+- **spawns:** implementer 42 calls, 154901 tokens, ended complete · implementer (continuation) 3 calls, ended complete · reviewer 13 calls, 58004 tokens, ended complete (PASS).
+- **Running totals:** tasks 4/4 · prod LOC 84 (T-1 24, T-2 38, T-3 22) vs ~50 · test LOC ~887 vs ~260 · Reviewer verdicts 8 vs 5. The overrun was escalated after T-2 and accepted by the user; T-3 used the one round it was given.
+
+## 3. Summary
+
+| Task | Result | Attempts | Commit |
+|---|---|---|---|
+| T-0 Port F-036 server part (Yeck) | PASS | 1 | `f132b66` |
+| T-1 `leadsType` | PASS | 2 | `df23435` |
+| T-2 Round-1 delete | PASS | 3 (one Pivot: FR-4 amended with Santi) | `adb90de` |
+| T-3 `header.canDeleteComments` | PASS | 1 (+1 continuation) | this commit |
+
+- **Behavior shipped:** on the result types they lead, a Lead can delete another assessor's comment in round 1 while the round-1 assessment is open and the program has not answered. An Admin acting as `ASSESSOR` can too. Everyone else gets the same 404 as before, step open or closed. The view tells the front with `header.canDeleteComments`.
+- **Spec edits during execution:** FR-4 amended (Santi, 2026-12-02: round-2 behavior unchanged; the round-2 test cases whose fixture reached a round-1 membership of a led type were updated), plus the T-3 Falsifier correction (the OpenAPI model is not typed against the header).
+- **Known environment noise:** 6 unit failures on this Windows checkout (`no-qa-tokens` ×5 for path separators, `ai-contract` ×1 for the checkout hash), unchanged from `0043749`. `ingestion-ai-jobs` e2e is flaky under full-suite load. Confirm green in CI/Linux.
+- **Budget:** exceeded on tests (~887 vs ~260 lines) and Reviewer verdicts (8 vs 5); escalated after T-2 and accepted by the user. A Kaizen input for `/akili-archive`, with the same pattern as KZ-auth--user-management--core-2.
+- **Open for the merge:** `fix/lead-assessor-round-one` → `staging-center` with `--no-ff`; `staging-center` → `staging` needs Yeck's OK. The client part of F-036 (Yeck's front) and the front's use of `canDeleteComments` are out of this spec.
