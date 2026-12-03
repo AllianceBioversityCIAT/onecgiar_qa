@@ -4,7 +4,7 @@ import { errorVisible } from '../../../core/forms/field-error';
 import { requiredText } from '../../../core/forms/text-validators';
 import { HlmInput } from '@spartan/input';
 import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTooltipImports, discardGuard } from '../../../ui';
-import { AUDIENCES, CORRECTION_AUDIENCE, CycleStep, DEMO_ACCESS, PROGRAMS, ReopenMode, Timeline } from './cycle.mock';
+import { AUDIENCES, CORRECTION_AUDIENCE, CycleStep, PROGRAMS, ReopenMode, Timeline } from './cycle.mock';
 import { formatNumber, parseDate, stepState } from './cycle.logic';
 import { boundaryPart, stepDateIssues, toApiDay } from './cycle.mapper';
 import { DEFAULT_CLOSES_TIME, DEFAULT_OPENS_TIME, parseTime, zoneAt } from '../../../core/domain/rome-date';
@@ -399,7 +399,8 @@ export class StepDrawer {
       closesTime: p.endTime || DEFAULT_CLOSES_TIME,
       batch: p.batch,
       reopen: p.reopen ?? 'comments',
-      access: (p.access ?? DEMO_ACCESS).map((a) => ({ ...a, isNew: false })),
+      // No access list on the step = none (never sample people).
+      access: (p.access ?? []).map((a) => ({ ...a, isNew: false })),
     };
   }
 

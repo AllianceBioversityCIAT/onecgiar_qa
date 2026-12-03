@@ -95,6 +95,11 @@ describe('toAiChipVm (FR-6)', () => {
     },
   );
 
+  it('does not promise a retry the failed state cannot offer', () => {
+    expect(AI_UNAVAILABLE_REASONS.failed).not.toMatch(/requested again|try again/i);
+    expect(AI_UNAVAILABLE_REASONS.failed).toBe('The AI could not finish this field. Assess it without the suggestion.');
+  });
+
   it('says a pending field is in progress', () => {
     expect(toAiChipVm({ status: 'pending', fieldKey: 'general.poverty_tag' })).toEqual({
       kind: 'pending',

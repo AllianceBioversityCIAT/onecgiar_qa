@@ -9,7 +9,8 @@ import { ReviewStore } from './review-store';
  * only holds whether the confirmation is open. Shown only where the view model says `canDelete`. F-036: also in round 1,
  * on another assessor's comment, when the server says the caller leads the result type (`header.canDeleteComments`).
  *
- * TODO(design): Juanpa — provisional look (link button, inline confirmation in the comment's frame). No mockup yet.
+ * Look: a link button whose hit area is at least 24x24 CSS px (WCAG 2.2 target size: `min-w-6` here, height from
+ * `qaBtn` size sm), and the confirmation inline in the comment's frame.
  */
 @Component({
   selector: 'qa-review-delete-comment',
@@ -18,7 +19,7 @@ import { ReviewStore } from './review-store';
   template: `
     @if (confirming()) {
       <div role="alertdialog" [attr.aria-labelledby]="'delete-comment-ask-' + commentId()" class="flex flex-col gap-1.5 rounded-[6px] border border-(--border) bg-(--surface-3) px-2.5 py-2">
-        <span [id]="'delete-comment-ask-' + commentId()" class="text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)">Delete this comment by {{ who() }}? It leaves this result for everyone, with any decision on it. This cannot be undone.</span>
+        <span [id]="'delete-comment-ask-' + commentId()" class="text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)">Delete this comment by {{ who() }}? It is removed from this result for everyone, together with any decision on it.</span>
         <div class="flex flex-wrap items-center gap-2">
           <button hlmBtn qaBtn tone="danger" size="sm" type="button" [loading]="busy()" [disabled]="otherBusy()" (click)="confirm()">Delete comment</button>
           <button hlmBtn qaBtn tone="secondary" size="sm" type="button" [disabled]="busy()" (click)="confirming.set(false)">Cancel</button>
@@ -26,7 +27,7 @@ import { ReviewStore } from './review-store';
       </div>
     } @else {
       <div class="flex">
-        <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" [attr.aria-label]="'Delete the comment by ' + who()" [disabled]="store.deleting() !== null" (click)="confirming.set(true)">Delete</button>
+        <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" class="min-w-6" [attr.aria-label]="'Delete the comment by ' + who()" [disabled]="store.deleting() !== null" (click)="confirming.set(true)">Delete</button>
       </div>
     }
     @if (error(); as message) {

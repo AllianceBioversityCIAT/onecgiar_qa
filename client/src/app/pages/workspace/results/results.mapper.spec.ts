@@ -126,4 +126,13 @@ describe('results.mapper', () => {
     expect(readOnlyText(null)).toBeNull();
     expect(readOnlyText('step_closed')).toContain('closed');
   });
+
+  it('banner copy is exact: admin (FR-4) and the other three unchanged', () => {
+    expect(readOnlyText('admin_read_only')).toBe(
+      'You are viewing this timeline as an admin: results open as Assessor (Lead Assessor in round 2). Switch to Read only in Act as.',
+    );
+    expect(readOnlyText('step_upcoming')).toBe('Your assessment step has not opened yet: results open read only until it does.');
+    expect(readOnlyText('step_closed')).toBe('Your assessment step has closed: results open read only.');
+    expect(readOnlyText('no_step')).toBe('This timeline has no step for your role: results open read only.');
+  });
 });

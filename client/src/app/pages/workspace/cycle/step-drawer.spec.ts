@@ -181,6 +181,18 @@ describe('StepDrawer', () => {
       expect(fixture.componentInstance.sent.map((e) => e.step.name)).toEqual(['Renamed']);
     });
 
+    it('with no extended access shows and sends none, never the sample people', async () => {
+      const fixture = await openClosed();
+      expect(document.body.textContent).not.toContain('SP05');
+      expect(document.body.textContent).not.toContain('SP09');
+
+      await type(fixture, nameInput(), 'Renamed step');
+      button('Save step')!.click();
+      await settle(fixture);
+
+      expect(fixture.componentInstance.sent.map((e) => e.step.access)).toEqual([[]]);
+    });
+
     it('does not send an empty name', async () => {
       const fixture = await openClosed();
       await type(fixture, nameInput(), '   ');

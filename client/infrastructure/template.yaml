@@ -40,6 +40,13 @@ Parameters:
       validation). Function URL hosts of the region are always allowed, because
       CloudFront forwards the origin host, not the viewer host.
 
+  SpFrameAncestors:
+    Type: String
+    Default: ''
+    Description: >
+      Optional space-separated exact origins allowed to frame the /sp pages (e.g.
+      https://reporting.cgiar.org). Sets SP_FRAME_ANCESTORS; empty sends frame-ancestors 'none'.
+
   EnableOriginAccessControl:
     Type: String
     Default: 'false'
@@ -72,6 +79,7 @@ Parameters:
 Conditions:
   HasSecret: !Not [!Equals [!Ref SecretName, '']]
   HasAdditionalAllowedHosts: !Not [!Equals [!Ref AdditionalAllowedHosts, '']]
+  HasSpFrameAncestors: !Not [!Equals [!Ref SpFrameAncestors, '']]
   UseOriginAccessControl: !Equals [!Ref EnableOriginAccessControl, 'true']
   UsePublicFunctionUrl: !Not [!Condition UseOriginAccessControl]
 
@@ -165,6 +173,8 @@ Resources:
           # Set by the Function URL; trusting them gives SSR the real https URL.
           NG_TRUST_PROXY_HEADERS: x-forwarded-for,x-forwarded-proto,x-forwarded-port
           SECRET_NAME: !If [HasSecret, !Ref SecretName, !Ref AWS::NoValue]
+          # Who may frame /sp (server.ts); unset means frame-ancestors 'none'.
+          SP_FRAME_ANCESTORS: !If [HasSpFrameAncestors, !Ref SpFrameAncestors, !Ref AWS::NoValue]
       # SAM takes Tags as a map and adds the lambda:createdBy tag itself.
       Tags:
         Project: !Sub '${ProjectName}-${Environment}'
