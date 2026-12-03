@@ -21,7 +21,6 @@ import {
 } from '../../../core/api/assessment.models';
 import { AccessControl } from '../../../core/access/access-control';
 import { AuthSession } from '../../../core/auth/auth-session';
-import type { Assignment } from '../../../core/auth/auth.models';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
@@ -327,8 +326,8 @@ export class ReviewStore implements OnDestroy {
       const read = () => firstValueFrom(asked === null ? this.api.view(at, resultCode) : this.api.view(at, resultCode, asked));
       let view = await read();
       if (seq !== this.seq) return;
-      // F-035: an Admin who also holds a reviewer grant for this type opens it as that role (still "Read only" in Act as).
-      const own = this.acting.pick() ? null : ownActingRole(view, this.session.user()?.assignments ?? []);
+      // F-035 / admin-default-act-as-assessor: every Admin opens as the round's offered reviewer role (still "Read only" in Act as).
+      const own = this.acting.pick() ? null : defaultActingRole(view);
       if (own) {
         this.acting.set(timelineId, resultCode, own);
         view = await read();
@@ -1029,23 +1028,22 @@ export function canSwitchRound(isAdmin: boolean, hasEarlierRound: boolean): bool
   return isAdmin && hasEarlierRound;
 }
 
-/** The reviewer roles an Admin may also hold by grant (per result type), in the order a round prefers them. */
-const OWN_ROLES_BY_ROUND: Readonly<Record<1 | 2, readonly ActingRole[]>> = {
+/** The reviewer roles an Admin opens a result as by default, in the order a round prefers them (TPB / PPU never). */
+const DEFAULT_ROLES_BY_ROUND: Readonly<Record<1 | 2, readonly ActingRole[]>> = {
   1: ['ASSESSOR', 'LEAD_ASSESSOR'],
   2: ['LEAD_ASSESSOR', 'ASSESSOR'],
 };
 
 /**
- * F-035 (QA lead, 2026-12-02): the role an Admin opens a result as by default, instead of reading only. Only when the
- * server reads it as the Admin with no role (`admin_read_only`, no `actingRole`) and offers a role in "Act as" that
- * the caller also holds by grant for the result's type (an Assessor or Lead Assessor assignment). Round 1 prefers
- * Assessor, round 2 Lead Assessor. `null` for a pure Admin, or for anyone the server already reads as a reviewer.
+ * F-035 (QA lead, 2026-12-02), widened by admin-default-act-as-assessor: the role any Admin opens a result as by
+ * default, instead of reading only. Only when the server reads the caller as the Admin with no role
+ * (`admin_read_only`, no `actingRole`) and offers a role in "Act as". Round 1 prefers Assessor, round 2 Lead
+ * Assessor; the first offered in that order wins. `null` when none is offered, or for anyone the server already
+ * reads as a reviewer. No grant is checked.
  */
-export function ownActingRole(view: AssessmentView, assignments: readonly Assignment[]): ActingRole | null {
+// @akili-spec changes/admin-default-act-as-assessor
+export function defaultActingRole(view: AssessmentView): ActingRole | null {
   if (view.readOnlyReason !== 'admin_read_only' || view.actingRole) return null;
   const offered = view.actingRoles ?? [];
-  const type = view.header.resultType.key;
-  const holds = (role: ActingRole) =>
-    assignments.some((a) => a.role === role && (a.resultTypeKey === undefined || a.resultTypeKey === 'all' || a.resultTypeKey === type));
-  return OWN_ROLES_BY_ROUND[view.round === 2 ? 2 : 1].find((role) => offered.includes(role) && holds(role)) ?? null;
+  return DEFAULT_ROLES_BY_ROUND[view.round === 2 ? 2 : 1].find((role) => offered.includes(role)) ?? null;
 }
