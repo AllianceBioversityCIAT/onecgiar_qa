@@ -688,7 +688,7 @@ export class OverviewView {
 
   protected readonly tpbDecisions: SplitVm = {
     title: 'Your decisions',
-    subtitle: 'How you decided the highlighted fields so far.',
+    subtitle: 'How you decided the escalated fields so far.',
     segments: [
       { label: 'Agreed with program', n: TPB_QUEUE.agreed, cls: 'bg-(--text-4)' },
       { label: 'Required changes', n: TPB_QUEUE.changes, cls: 'bg-(--st-editing-fg)' },
@@ -696,7 +696,7 @@ export class OverviewView {
   };
   protected readonly tpbNext: NextItemsVm = {
     title: 'Next to decide',
-    subtitle: 'Highlighted fields, oldest first. Each one opens with your buttons.',
+    subtitle: 'Escalated fields, oldest first. Each one opens with your buttons.',
     noteLabel: 'Lead assessor’s instruction',
     items: TPB_NEXT,
     role: 'tpb',
