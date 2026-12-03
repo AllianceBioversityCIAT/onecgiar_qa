@@ -34,7 +34,12 @@ Seen on qatest, timeline 52 "P2-3912 Lead UAT", 2026-12-03. Every row cites the 
 | D3 | Banner **"Finished by Assessor MC"** and list subtitle **"SP01 · Assessor MC"** for the Lead | Not a role label: it is the user's nickname. The Assessors drawer pre-fills every new user's nickname as `'Assessor ' + initials`, whatever the role | `client/src/app/pages/workspace/assessors/assessor-drawer.ts:261`; `client/src/app/core/api/acting-role.ts:92` |
 | D4 | Cycle → People, Lead assessors help text: **"…mark as highlight the comments that need the broker, with an instruction (step 3)."** TPB text: **"Decide each highlighted field…"** | Hard-coded text from the earlier "highlight" design, which round 2 replaced with Agree with the program / Escalate to TPB (P2-3912 Jira comment, Yeck 2026-11-20) | `client/src/app/pages/workspace/cycle/timeline-people.logic.ts:19-20` |
 | D5 | TPB opens 10200 while step 4 is open; header says **"Step 3 · QA open for Lead Assessors"** | The header step is the latest assessment of the round. The TPB's step-4 assessment does not exist until its first write, so the Lead's step 3 is shown | `server/src/assessment/assessment.service.ts:3171-3174`; `docs/specs/escalation/round-2-tpb/front-contract.md:52` |
-| D6 | TPB view of 10200: the **Title** (comment accepted by the program, then approved by the Lead) shows a block **"Escalated comments 1"** | The heading is fixed per reader mode (`tpb: 'Escalated comments'`) and the thread lists every live comment, not only escalated ones | `review.mapper.ts:209`, `:567`, `:994`; `round-2-tpb/front-contract.md:60` |
+| D6 | TPB view of 10200: the **Title** (comment accepted by the program, then approved by the Lead) shows a block **"Escalated comments 1"**. Same in the PPU view: **"Cases 1"** on the Title | The heading is fixed per reader mode (`tpb: 'Escalated comments'`, `ppu: 'Cases'`) and the thread lists every live comment, not only escalated ones | `review.mapper.ts:209-210`, `:567`, `:994`; `round-2-tpb/front-contract.md:60` |
+
+**Also seen in the PPU step (same UAT, later the same day):**
+
+- D5 repeats for the PPU: the header reads "Step 4 · Third-Party Broker review" while step 5 is open. Same cause as D5.
+- **D7 (not diagnosed):** the PPU changed climate to Significant in Reporting and re-submitted. The PPU view then showed the tag "Changed in Reporting Tool on 03 Dec 2026", but the field value still read "Not Targeted". Cause: UNVERIFIED — confirm at source before relying on it (snapshot not refreshed until a later sync, or the view reads the round-2 entry value). Owner: Yeck. Kept out of this spec until diagnosed.
 
 ## 4. Proposed Outcome
 
@@ -57,8 +62,10 @@ Seen on qatest, timeline 52 "P2-3912 Lead UAT", 2026-12-03. Every row cites the 
 
 | Item | Why it is out |
 |---|---|
-| **AC 11: Lead deletes other reviewers' comments** | Built and working. Delete is offered only on comments the program has **not** answered, as the spec says (`docs/specs/escalation/round-2/requirements.md:258-267`, OQ-8; `review.mapper.ts:597`). In the UAT every comment was answered, so no Delete showed. If business wants Delete on answered comments, that is a spec change → Open Question Q1 |
-| "Value when commented" missing on the Title thread | By design: hidden when the value at comment time equals today's value (`review.mapper.ts:575`). Q2 asks whether to keep it |
+| **AC 11: Lead deletes other reviewers' comments** | Built and working. Delete is offered only on comments the program has **not** answered, as the spec says (`docs/specs/escalation/round-2/requirements.md:258-267`, OQ-8; `review.mapper.ts:597`). In the UAT every comment was answered, so no Delete showed. Business confirmed this rule (Q1) |
+| "Value when commented" missing on the Title thread | By design: hidden when the value at comment time equals today's value (`review.mapper.ts:575`). Business confirmed it (Q2) |
+| Review shows every Reporting section (AC 1) | Business confirmed it is wanted (Q3). New behavior → its own proposal |
+| PPU view shows the old value after the PPU changed it in Reporting (see D7 below) | Needs a diagnosis first; listed here so it is not lost |
 | Approving the last core field opens "Finish as Quality Assessed?" at once | By design: FR-12 auto-end (`round-2/requirements.md:293-301`; `review-view.ts:397-404`) |
 | First "Load results" failed with "We could not reach the QA service", then worked | Seen once, not reproduced. Track only if it repeats |
 | Step 2 window closed before the program answered | Admin set a one-minute window during the UAT. Not a defect |
@@ -156,10 +163,10 @@ D3 and D4 alone would fit `/akili-quick`. They ride in this spec because they ar
 | Risk | D2 changes a server count also used by the SP view. A wrong rule could change what programs see. Mitigation: consumer list in specify, test both views |
 | Risk | D5 changes a field the overview may read. Same mitigation |
 | Dependency | Back owner: Juanda left 2026-11-27. Yeck covers back changes (P2-3912 Jira comment, 2026-12-03) |
-| Q1 (Santi / Angel) | Should the Lead be able to delete a comment the program **already answered**? The spec says no (OQ-8). AC 11 in Jira does not say |
-| Q2 (Santi) | Keep "value when commented" only when the value changed, or always show it? |
-| Q3 (Angel) | Should the review show the same sections as the Reporting form (Geographic location, Evidence), per AC 1? |
-| Q4 (Angel) | Is AI suggestion "not available" acceptable for closing P2-3912, with the AI story separate? |
+| Q1 — answered | **No.** The Lead must not delete a comment the program already answered (Santi, 2026-12-03). Current behavior and FR-10 / OQ-8 stay. Only the Jira AC 11 wording needs that clarification |
+| Q2 — answered | **Only when the value changed** (Santi, 2026-12-03). Current behavior (`review.mapper.ts:575`) stays; no fix |
+| Q3 — answered | **Yes: the review shows every Reporting section, in the Reporting order** (Santi, 2026-12-03). This is new behavior (AC 1), not a label fix → separate proposal, outside this spec |
+| Q4 (Angel) | Is AI suggestion "not available" acceptable for closing P2-3912, with the AI story separate? Santi has no answer yet; ask Angel |
 | Open from Jira | The three back questions in Yeck's comment of 2026-12-03 (Lead deciding own round-1 comment; `leadsType` per assignment vs grant; `applyEnd` sending `not_qaed` after the first assessor) |
 
 ## 13. Success Criteria
