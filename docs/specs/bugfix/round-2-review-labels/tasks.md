@@ -15,7 +15,7 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 
 ## T-1: Count "answered by SP" by the program-side state
 
-- **Status:** [~] — code PASS; qatest QA list shows 3 for 10199; SP list check pending (needs Reporting's iframe) (see execution.md)
+- **Status:** [x] — code PASS + qatest HITL 2026-12-03: 10199 reads 3 answered in the QA list and the SP list (see execution.md)
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** FR-2 (Scenario: Count survives round 2; BUT clarification / withdrawn / deleted not counted; AND IT MUST equal the SP list), NFR-1

@@ -165,12 +165,16 @@ Build on qatest at check time carried T-1, T-2 and T-5 (value) via Yeck's cherry
 | Task | Check | Observed | Result |
 |---|---|---|---|
 | T-1 | Timeline 52 results list, 10199 | "3 comments" · "3 answered by SP" (no "open") | ✅ QA list |
-| T-1 | SP list, 10199 | Not reachable: `/sp` only opens inside Reporting's iframe with an SP session traded from a one-time code | ⏳ pending — someone with Reporting access |
+| T-1 | SP list, 10199 | Not reachable from the Admin session (`/sp` opens only inside Reporting's iframe). Checked by Santi in Reporting TEST (`prtest.ciat.cgiar.org/quality-assurance`), screenshot 2026-12-03: "Answered by SP 3 / 3" | ✅ equals the QA list (3 = 3) |
 | T-1 / NFR-1 | `GET /api/v1/timelines/52/worklist?limit=25` | 87 ms (2 results; no pre-change baseline on this timeline) | ⚠️ inconclusive, no regression seen |
 | T-2 | 10200 round 2, Act as TPB | "P2-3912 Lead UAT · Step 4 · Third-Party Broker review" | ✅ (DD-3 alone would give step 5 here, so the branch is what shows 4) |
 | T-2 | 10200, Act as PPU | "Step 5 · PPU review" | ✅ |
 | T-2 | 10200, Act as Lead Assessor / Read only | "Step 5 · PPU review" (DD-3, unchanged) | ✅ BUT clause |
 
 Limit: 10200 is already Quality Assessed, so this is not the "before first write" moment of FR-5; the TPB row still proves the role branch since it diverges from DD-3.
+
+Observation outside this spec (not acted on): the SP view of 10199 shows the status badge "Returned to program" while the QA list shows "Quality Assessed" for the same result. To check with Yeck whether the SP view is meant to show the round-1 outcome.
+
+T-1 closed: QA list and SP list both read 3 for 10199. NFR-1 left as observed (87 ms, no baseline).
 
 - **Budget running totals:** tasks 3 / 6 (T-5 reopened once) · production LOC ≈ 175 / ~140 — **over budget** (cause: the labels addendum, ~90 LOC, a spec amendment after qatest) · test LOC ≈ 345 / ~250 — over · review rounds 5 / 8
