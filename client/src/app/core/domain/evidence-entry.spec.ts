@@ -86,7 +86,7 @@ describe('evidence link repeated in file_url (Santi, qatest 4622)', () => {
   });
 
   it('Review and the Science Program view keep both URLs when they differ', () => {
-    const text = `Source: Link · Link: ${URL} · File url: https://files/x.pdf · Where to find it: Table 3, page 12`;
+    const text = `Source: Link · Link: ${URL} · Where to find it: Table 3, page 12 · File url: https://files/x.pdf`;
     expect(asReview(same({ file_url: 'https://files/x.pdf' }))).toBe(text);
     expect(valueLines([same({ file_url: 'https://files/x.pdf' })], labels)).toEqual([{ label: null, text }]);
   });
