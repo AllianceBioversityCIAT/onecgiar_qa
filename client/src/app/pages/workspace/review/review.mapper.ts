@@ -176,8 +176,6 @@ export interface ReviewVm {
   readonly canValidate: boolean;
   /** The page counts what is still open for the caller (the footer's "N fields need your attention"). */
   readonly tracksOpen: boolean;
-  /** Heading of the thread block in a card. */
-  readonly threadTitle: string;
   /**
    * Status the result takes if it is finished now, mirroring the server's `endOnFinish`: empty while Finish would
    * be refused (`finishBlockedBy`); returned while a core field is grey (and commented), and in step 1 also while
@@ -1001,8 +999,7 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     mode,
     canValidate: cardAct && pending,
     tracksOpen: canAct && pending,
-    escalated: null,
-    threadTitle: THREAD_TITLES[mode],
+    escalated: roundTwo && mode === 'lead' ? assessed.filter((f) => f.core && isEscalated(f)).length : null,
     finishTo: mode === 'ppu' || finishBlockedBy.length ? '' : judge ? tpbOutcome(counted) : finishOutcome(view, assessed),
     finishBlockedBy,
     finishBlockedFields: blocked.map((f) => ({ key: f.key, label: f.label })),
