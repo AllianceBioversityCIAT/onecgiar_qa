@@ -285,6 +285,11 @@ describe('FR-7: the PPU sees the current Reporting value under the changed tag',
     expect(description(changed({ detectedAt: at, value: [1, 2] })).nowInReporting).toBe('Not Targeted, Significant');
   });
 
+  it('a field that was Not applicable in the snapshot shows the current value, not "Not applicable"', () => {
+    const f = description(withPpuField((x) => ({ ...x, value: null, notApplicable: true, labels: LABELS, changedInReporting: { detectedAt: at, value: 2 } })));
+    expect(f.nowInReporting).toBe('Significant');
+  });
+
   it('no value, no line', () => {
     expect(description(changed({ detectedAt: at })).nowInReporting).toBe('');
   });
