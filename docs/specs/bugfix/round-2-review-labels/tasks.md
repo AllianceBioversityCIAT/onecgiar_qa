@@ -72,7 +72,7 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 
 ## T-3: Lead finish count and per-field thread titles (front)
 
-- **Status:** [ ]
+- **Status:** [x] — front `fix/review-round2-labels-front` (7b3ac9b, 1b11ec7); qatest dev 2026-12-03: 10200 as TPB "Escalated comments" / "Comments", as PPU "Cases" / "Comments"; Lead finish footer covered by specs (no result at step 3 on TEST)
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** FR-1 (Scenarios: One escalated comment; No escalation; BUT not "0 with comments"; AND round-1 and TPB/PPU texts unchanged), FR-6 (Scenario: Accepted title comment; BUT badges count cases only)
@@ -91,7 +91,7 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 
 ## T-4: Remove "open" and "highlight" from user-visible texts (front)
 
-- **Status:** [ ]
+- **Status:** [x] — front `fix/review-round2-labels-front` (50f8ed0, cce2739, 8d7ecf5); qatest dev 2026-12-03: Results "3 comments", sort "Comments (most first)", no "open"/"highlight" in the bundle
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-3 (Scenario: Quality Assessed result; BUT no "open" in column, empty text, sort labels), FR-4 (Scenario: Help text; AND Overview/Assessors texts; BUT no reachable "highlight")
@@ -110,7 +110,7 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 
 ## T-6: Show "Now in Reporting" under the changed tag (front)
 
-- **Status:** [ ]
+- **Status:** [x] — front `fix/review-round2-labels-front` (6bc7602, 93e4145, 4d5ee57, cf36928); qatest dev 2026-12-03 as the real PPU on 10200: changedInReporting { value "2", labels Significant } reads "Now in Reporting: Significant" at 1440, 390 and 390 with 200 % text
 - **Size:** S
 - **Depends on:** T-5 (widened `changedInReporting`)
 - **Requirements:** FR-7 (Scenario: PPU corrected climate — front part; BUT no empty/wrong line without `value`)
