@@ -301,6 +301,24 @@ export class AssessmentReportingChangeModel {
       'The first time the PPU view saw the Reporting value differ from the value the Lead and the TPB judged (the round-2 snapshot)',
   })
   detectedAt!: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      "The field's current Reporting value, raw (the client formats it with the field's labels). Present only when this request read it from Reporting (the PPU, on a pending result); absent otherwise",
+  })
+  value?: unknown;
+
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: {
+      type: 'object',
+      additionalProperties: { type: 'string', nullable: true },
+    },
+    description:
+      "The Reporting labels of the same read as `value`, as `{ control list: { id: label } }`, cut to the lists the field names (the field's own `labels` hold only what the snapshot had). Present only next to `value` and only when Reporting sent labels for those lists; the client merges them over the field's `labels` to format `value`",
+  })
+  labels?: Record<string, Record<string, string | null>>;
 }
 
 /** The Lead's own round-2 comment (round 2, Lead only): the comment plus the members of a `thread[]` item (T-16). */
