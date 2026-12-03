@@ -145,7 +145,15 @@ describe('router navigation error handler (the app config wiring)', () => {
         { provide: FULL_PAGE_LOAD, useValue: load },
         {
           provide: AuthSession,
-          useValue: { isSignedIn: () => signedIn, bootstrap: async () => {}, startAnonymous: async () => {} },
+          useValue: {
+            isSignedIn: () => signedIn,
+            bootstrap: async () => {
+              // No session work in this test.
+            },
+            startAnonymous: async () => {
+              // No session work in this test.
+            },
+          },
         },
       ],
     });
