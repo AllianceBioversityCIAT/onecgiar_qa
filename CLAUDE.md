@@ -32,10 +32,11 @@ y busca ese correo en la tabla. El rol que salga define qué se permite (§ 2 y 
 
 ## 2) Ramas — flujo del equipo (estricto)
 
-- `main` = producción · `staging` = lo aprobado · `staging-center` = integración de lo terminado, aún sin aprobar · `dev` = pruebas.
-- Nadie hace commits de trabajo en `main`, `staging`, `staging-center` ni `dev`. Esas ramas solo reciben merges.
+- `main` = producción · `staging` = lo aprobado · `dev` = pruebas (qatest).
+- `staging-center` **ya no se usa** (retirada el 3-dic-2026, Yeck: la usaba Juanpa, que ya no está). No se une nada nuevo ahí.
+- Nadie hace commits de trabajo en `main`, `staging` ni `dev`. Esas ramas solo reciben merges.
 - Trabajo de desarrollo = rama propia desde `staging`, nombre `tipo/modulo-tema` (`feat/results-list`, `fix/login-focus`).
-- Terminado → `git merge --no-ff <rama>` a `staging-center`. `staging-center → staging` y `staging → main` solo con OK de Yeck.
+- Terminado → la **misma rama** viaja: primero a `dev` para verla en qatest, después `git merge --no-ff <rama>` a `staging` con OK de Yeck. `staging → main` (producción) también solo con OK de Yeck; el PR a `main` lo abre Santi o Cris.
 - Nunca borrar ramas (locales ni remotas) ni hacer `push --force`, `reset --hard` o merge de `dev` hacia otra rama.
 - Commits semánticos, igual que en PRMS (§ 2.2).
 
@@ -85,13 +86,13 @@ Cuando haga falta, Claude usa esta imagen:
 ### 3.3 Ramas de Juanpa (estricto)
 - 🛑 **Prefijo obligatorio `jp-design/`** → `jp-design/<tema-corto>` en minúsculas y con guiones. Ej.: `jp-design/login-colores`, `jp-design/sidebar-iconos`. Claude propone el nombre a partir de lo que Juanpa cuente.
 - Puede tener **varias** ramas `jp-design/*`, una por idea o pantalla. Si arranca una idea nueva que no tiene nada que ver con la anterior → rama nueva.
-- Nacen de **`staging-center`**, que es donde está la versión más reciente de la app:
+- Nacen de **`staging`**, que es donde está la versión más reciente aprobada de la app:
   ```bash
   git fetch origin
-  git switch -c jp-design/<tema> origin/staging-center
+  git switch -c jp-design/<tema> origin/staging
   ```
-- Si la sesión arranca en una rama que no es `jp-design/*` (`main`, `staging`, `staging-center`, `dev` o la rama de otra persona) → Claude **no edita nada**. Le dice dónde está y lo cambia a una rama suya (o le crea una).
-- **Traer lo nuevo del equipo** a su rama: `git fetch origin && git merge origin/staging-center`. Si sale un conflicto → `git merge --abort`, no se intenta arreglar, y Claude le dice: *"Hay cambios del equipo que chocan con los tuyos; no toqué nada. Avísale a Yeck con el nombre de tu rama."*
+- Si la sesión arranca en una rama que no es `jp-design/*` (`main`, `staging`, `dev` o la rama de otra persona) → Claude **no edita nada**. Le dice dónde está y lo cambia a una rama suya (o le crea una).
+- **Traer lo nuevo del equipo** a su rama: `git fetch origin && git merge origin/staging`. Si sale un conflicto → `git merge --abort`, no se intenta arreglar, y Claude le dice: *"Hay cambios del equipo que chocan con los tuyos; no toqué nada. Avísale a Yeck con el nombre de tu rama."*
 - 🛑 Juanpa nunca hace merge hacia otra rama, nunca sube a otra rama que no sea suya, nunca borra ramas, nunca usa `--force`, `reset --hard`, `rebase` ni `stash`.
 
 ### 3.4 Autonomía para crear, protección para lo de los demás (estricto)
@@ -125,7 +126,7 @@ Juanpa **sí puede construir**: pantallas nuevas, rutas para esas pantallas, com
 - Si lo necesita → recomendación + mensaje para Yeck por Slack (§ 3.8).
 
 ### 3.5 Antes de subir sus cambios (siempre, en este orden)
-1. **Revisión de impacto**: Claude mira `git diff origin/staging-center...HEAD --stat` y cada archivo modificado:
+1. **Revisión de impacto**: Claude mira `git diff origin/staging...HEAD --stat` y cada archivo modificado:
    - Archivo nuevo o solo suyo → ✅.
    - Archivo de los devs con solo diseño o solo líneas agregadas → ✅.
    - Archivo de los devs con lógica cambiada o borrada **sin** confirmación explícita → 🛑 no se sube. Se le muestra el aviso de § 3.9 y se le propone deshacer solo esa parte.
