@@ -132,7 +132,7 @@ export interface WorklistRow {
   readonly updated: boolean;
   readonly program: ProgramRef;
   readonly resultType: KeyLabel;
-  /** Open comments. */
+  /** Every comment on the result, in any state. */
   readonly comments: number;
   /**
    * Comments the Science Program answered (accepted, accepted with a comment, disagreed; deleted ones left out),

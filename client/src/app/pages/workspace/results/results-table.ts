@@ -18,7 +18,7 @@ export interface ResultRowVm {
   /** Second line under the title: "SP02 · mchen" (the nickname once someone assessed it). */
   readonly meta: string;
   readonly type: string;
-  /** Open comments. */
+  /** Every comment on the result (any state). */
   readonly comments: number;
   /** Comments the Science Program answered (accepted, accepted with a comment, disagreed). */
   readonly answeredBySp: number;
@@ -176,13 +176,13 @@ const CELL = {
             <td class="min-w-0 truncate text-(length:--fs-13) text-(--text-3)" [class]="cell.type">{{ r.type }}</td>
             <td class="flex items-center gap-[5px] font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) whitespace-nowrap" [class]="cell.comments">
               @if (r.comments) {
-                <span><span class="font-semibold text-(--text)">{{ r.comments }}</span><span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:sr-only"> open {{ r.comments === 1 ? 'comment' : 'comments' }}</span></span>
+                <span><span class="font-semibold text-(--text)">{{ r.comments }}</span><span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:sr-only"> {{ r.comments === 1 ? 'comment' : 'comments' }}</span></span>
                 <!-- Below 896px the "Answered by SP" column is merged here: in words on cards, "N by SP" under the count. -->
                 <span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:hidden">· {{ r.answeredBySp }} answered by SP</span>
                 <span class="hidden font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:inline @min-[896px]:hidden">{{ r.answeredBySp }} <span class="sr-only">answered </span>by SP</span>
               } @else {
                 <span class="text-(--text-muted) @max-[640px]:hidden">–</span>
-                <span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:hidden">No open comments</span>
+                <span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:hidden">No comments</span>
               }
             </td>
             <td class="items-center font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) whitespace-nowrap" [class]="cell.answered">
