@@ -57,7 +57,7 @@ Science Program users (Lead, Co-Lead, Coordinator, Member, and Reporting admins)
 - **Comment states**
   - Program: from `open`, `accepted`, `accepted_with_comment`, `disagreed` or `clarification_requested` to `accepted`, `accepted_with_comment`, `disagreed` or `clarification_requested`.
   - Author: `clarification_requested` → `open`.
-- **Worklist:** `answeredBySp` counts comments in `accepted`, `accepted_with_comment` and `disagreed`.
+- **Worklist:** `answeredBySp` counts the comments whose program-side state is `accepted`, `accepted_with_comment` or `disagreed` (the same rule as the SP view, from `program-side-state.sql.ts`), so a later Lead, TPB or PPU decision does not remove a comment from the count.
 
 ## Rules
 

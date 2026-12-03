@@ -38,9 +38,11 @@ import {
 } from '../database/drizzle/schema/timelines.js';
 import { users } from '../database/drizzle/schema/users.js';
 import { statusSqlCase, type QaStatus } from './qa-status.js';
+import { programStateSql } from './program-side-state.sql.js';
 import { RoleCode } from '../users/permissions.js';
 import type { CurrentStepPositions } from './role-steps.js';
 import type { ReviewerRow, WorklistAccess } from './scope.js';
+import { ANSWERED_STATES } from './sp-view/sp-view.store.js';
 
 // Port of the worklist reads (design 7.3, FR-1, FR-3..FR-7, FR-19, NFR-1). Three
 // methods, one statement each, whatever the page or the size.
@@ -536,15 +538,18 @@ export class DrizzleWorklistStore implements WorklistStore {
     );
   }
 
-  /** P2-3911: the comments the program answered (accepted, accepted with a comment, disagreed). */
+  /**
+   * P2-3911 + FR-2 (bugfix/round-2-review-labels): the comments the program answered
+   * (accepted, accepted with a comment, disagreed), by the state the PROGRAM reads: a
+   * later Lead, TPB or PPU decision does not take the answer away. Same rule as the SP view.
+   */
   private answeredCount(): SQL<number> {
     return this.chainComments(
       isNull(assessmentComments.deletedAt) as SQL,
-      inArray(assessmentComments.state, [
-        'accepted',
-        'accepted_with_comment',
-        'disagreed',
-      ]),
+      sql`${programStateSql()} IN (${sql.join(
+        ANSWERED_STATES.map((state) => sql`${state}`),
+        sql.raw(', '),
+      )})`,
     );
   }
 
