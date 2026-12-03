@@ -1,5 +1,5 @@
 // @akili-spec escalation/round-2
-import { roundTwoViewFixture, withThread } from './review.round2-fixture';
+import { roundTwoViewFixture, threadItem, withField, withThread } from './review.round2-fixture';
 import { closedPpuView, ppuItem, ppuViewFixture, tpbItem, tpbLeadOwnItem, tpbViewFixture } from './review.round2-judge-fixture';
 import { escalatedUndecidedMessage, reviewerModeOf, toReviewVm } from './review.mapper';
 import { viewFixture } from './review.api-fixture';
@@ -71,7 +71,7 @@ describe('toReviewVm for the TPB (P2-3916, step 4)', () => {
       'Decide each comment the Lead escalated: side with the program or with the assessor, and say why. Finish when every one is decided.',
     );
     expect(page.header.locked).toBe(false);
-    expect(page.threadTitle).toBe('Escalated comments');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Escalated comments');
   });
 
   it('each escalated item shows the Lead\'s reason, offers exactly the two choices and asks for a reason', () => {
@@ -144,7 +144,7 @@ describe('toReviewVm for the PPU (P2-3917, step 5)', () => {
     expect(page.tracksOpen).toBe(true);
     expect(page.total).toBe(1);
     expect(page.resolved).toBe(0);
-    expect(page.threadTitle).toBe('Cases');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Cases');
     expect(page.header.instructions).toBe(
       'Close each case the TPB sided with the assessor: mark it as done once it is solved. The last one closes the result as Quality Assessed.',
     );
@@ -188,7 +188,7 @@ describe('toReviewVm: the Lead and the assessor keep their page (regression)', (
     const page = toReviewVm(roundTwoViewFixture(), true, ME, true);
     expect(page.canValidate).toBe(true);
     expect(page.canFinish).toBe(true);
-    expect(page.threadTitle).toBe('Round 1 comments');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Round 1 comments');
     const [item] = page.sections[0].fields.find((f) => f.label === 'Description of Result')!.leadThread;
     expect(item.mode).toBe('lead');
     expect(item.lead).toBeNull();
@@ -207,26 +207,23 @@ describe('round 2 display labels (UAT 2026-12-03: D1 confirm counts, D6 thread h
   const escalate = { decision: 'escalate' as const, body: 'TPB should check.', decidedAt: '2026-11-25T11:00:00.000Z' };
   const agree = { decision: 'agree_program' as const, body: 'Fine.', decidedAt: '2026-11-25T11:00:00.000Z' };
 
-  it('D1: the Lead\'s confirm counts the escalated comment, not "0 with comments"', () => {
-    const page = toReviewVm(withThread({ decision: escalate }), true, ME, 'lead');
-    expect(page.commented).toBe(1);
-    expect(page.commentedLabel).toBe('escalated to the TPB');
+  it('D1: the Lead in round 2 counts the escalated CORE fields', () => {
+    expect(toReviewVm(withThread({ decision: escalate }), true, ME, 'lead').escalated).toBe(1);
   });
 
-  it('D1: a Lead that only agreed escalated nothing: 0 escalated', () => {
-    const page = toReviewVm(withThread({ decision: agree }), true, ME, 'lead');
-    expect(page.commented).toBe(0);
-    expect(page.commentedLabel).toBe('escalated to the TPB');
+  it('D1: a Lead that only agreed escalated 0 fields', () => {
+    expect(toReviewVm(withThread({ decision: agree }), true, ME, 'lead').escalated).toBe(0);
   });
 
-  it('D1: round 1 keeps "with comments"', () => {
-    const page = toReviewVm(viewFixture(), true, ME);
-    expect(page.commentedLabel).toBe('with comments');
+  it('D1: an escalation on a non-core field is not counted (Finish ignores it)', () => {
+    const view = withField('general.description', (f) => ({ ...f, core: false, thread: [threadItem({ decision: escalate })] }));
+    expect(toReviewVm(view, true, ME, 'lead').escalated).toBe(0);
   });
 
-  it('D1: the TPB confirm names the escalated comments it decided', () => {
-    const page = toReviewVm(tpbViewFixture(), true, ME, 'tpb');
-    expect(page.commentedLabel).toBe('with escalated comments');
+  it('D1: round 1 and the TPB/PPU keep their own text: no escalated count', () => {
+    expect(toReviewVm(viewFixture(), true, ME).escalated).toBeNull();
+    expect(toReviewVm(tpbViewFixture(), true, ME, 'tpb').escalated).toBeNull();
+    expect(toReviewVm(ppuViewFixture(), true, ME, 'ppu').escalated).toBeNull();
   });
 
   it('D6: the TPB sees "Escalated comments" only on a field with an escalated comment; the others say "Comments"', () => {

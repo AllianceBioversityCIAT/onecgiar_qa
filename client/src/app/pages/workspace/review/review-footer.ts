@@ -29,8 +29,8 @@ export class ReviewFooter {
   /** Confirm step. */
   readonly resolvedCount = input(0);
   readonly commentedCount = input(0);
-  /** What the count stands for: round 1 "with comments", the Lead's round 2 "escalated to the TPB". */
-  readonly commentedLabel = input('with comments');
+  /** Round 2, Lead: core fields escalated to the TPB (null = not the Lead's round 2: the count above is used). */
+  readonly escalated = input<number | null>(null);
   readonly skipped = input(0);
   /** Status the result takes when it is finished now: "Quality Assessed" or "Assessed" (round 1, F-034). */
   readonly finishTo = input('');
