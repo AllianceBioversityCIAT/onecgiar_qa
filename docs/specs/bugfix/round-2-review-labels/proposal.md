@@ -16,7 +16,7 @@
 | Visual source | None. Text and count fixes on existing screens |
 | Approval Mode | gated |
 | Branch | `fix/review-round2-uat-findings`, from `origin/staging` |
-| Owners | Front: Yeck (`review-*`, `results-*`, `cycle/*`, `assessors/*`). Back: Yeck acting for the back since 2026-11-27 (Juanda left) |
+| Owners | Front: Yeck (`review-*`, `results-*`, `cycle/*`, `assessors/*`, `overview/*`). Back: **Santi** (decided by Santi, 2026-12-03; Juanda left 2026-11-27) |
 | Requested by | Santi (business / QA product), 2026-12-03 |
 
 ## 2. Intent
@@ -161,7 +161,7 @@ D4 alone would fit `/akili-quick`. They ride in this spec because they are the s
 |---|---|
 | Risk | D2 changes a server count also used by the SP view. A wrong rule could change what programs see. Mitigation: consumer list in specify, test both views |
 | Risk | D5 changes a field the overview may read. Same mitigation |
-| Dependency | Back owner: Juanda left 2026-11-27. Yeck covers back changes (P2-3912 Jira comment, 2026-12-03) |
+| Dependency | Back owner: Santi (2026-12-03), since Juanda left 2026-11-27 |
 | Q1 — answered | **No.** The Lead must not delete a comment the program already answered (Santi, 2026-12-03). Current behavior and FR-10 / OQ-8 stay. Only the Jira AC 11 wording needs that clarification |
 | Q2 — answered | **Only when the value changed** (Santi, 2026-12-03). Current behavior (`review.mapper.ts:575`) stays; no fix |
 | Q3 — answered | **Yes: the review shows every Reporting section, in the Reporting order** (Santi, 2026-12-03). This is new behavior (AC 1), not a label fix → separate proposal, outside this spec |

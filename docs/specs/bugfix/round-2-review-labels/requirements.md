@@ -10,12 +10,12 @@
 |---|---|
 | Source | `proposal.md` (approved by Santi, 2026-12-03), defects D1, D2, D4, D5, D6. D3 withdrawn, D7 not diagnosed (out) |
 | Approval Mode | gated |
-| Owners | **Back (FR-2, FR-5): Santi.** **Front (FR-1, FR-3, FR-4, FR-6): Yeck** (Santi, 2026-12-03) |
+| Owners | **Back (FR-2, FR-5): Santi.** **Front (FR-1, FR-3, FR-4, FR-6): Yeck** (Santi, 2026-12-03; overrides the proposal's first draft) |
 | Branch | `fix/review-round2-uat-findings` |
 
 ## 2. Executive Summary
 
-The round-2 screens show five wrong things to reviewers and admins: a finish message that ignores escalations, an "answered by SP" count that drops after the Lead or TPB decides, the word "open" on closed comments, stale help text, a TPB/PPU header naming the previous step, and an "Escalated comments" / "Cases" heading on fields that have no case. This spec fixes the words and counts only; no flow, state or rule changes.
+The round-2 screens show five defects (six requirements: D2 splits into FR-2 and FR-3) to reviewers and admins: a finish message that ignores escalations, an "answered by SP" count that drops after the Lead or TPB decides, the word "open" on closed comments, stale help text, a TPB/PPU header naming the previous step, and an "Escalated comments" / "Cases" heading on fields that have no case. This spec fixes the words and counts only; no flow, state or rule changes.
 
 ## 3. Glossary
 
@@ -49,14 +49,20 @@ The round-2 screens show five wrong things to reviewers and admins: a finish mes
 ## 6. Functional Requirements
 
 ### FR-1: Lead finish message counts escalations (D1)
-In round 2, the Lead's finish confirmation SHALL state how many fields will be escalated to the TPB.
+In round 2, the Lead's finish confirmation SHALL state how many **core** fields will be escalated to the TPB; with none, it SHALL state only the fields reviewed.
 
 #### Scenario: One escalated comment
 - GIVEN a round-2 result whose 9 core fields are decided and 1 of them holds an escalated round-1 comment
 - WHEN the Lead clicks Finish assessment
 - THEN the confirmation reads "9 fields reviewed, 1 escalated to the TPB" and the result becomes Pending for TPB review
 - BUT it must NOT say "0 with comments"
-- AND IT MUST keep the round-1 assessor text ("N with comments") unchanged
+- AND IT MUST keep the round-1 assessor text ("N with comments") and the TPB/PPU texts unchanged
+
+#### Scenario: No escalation
+- GIVEN every core field is decided and none is escalated
+- WHEN the Lead's finish confirmation shows
+- THEN it reads "N fields reviewed." followed by the existing "The result becomes Quality Assessed" clause
+- BUT it must NOT say "0 escalated" or "with comments"
 
 ### FR-2: "Answered by SP" keeps the program's answer (D2)
 The QA results list SHALL count a comment as answered by SP when its latest program response is accept, accept with comment, or disagree — whatever state a later Lead, TPB or PPU decision moved it to. This is the rule the SP view already applies; the SP view does not change.
@@ -74,17 +80,17 @@ The results list SHALL keep counting every live comment of the chain, and its te
 #### Scenario: Quality Assessed result
 - GIVEN a Quality Assessed result with 3 live comments
 - WHEN a reviewer opens the results list
-- THEN the row reads "3 comments" (narrow layout and screen-reader text alike)
-- BUT it must NOT contain the word "open"
+- THEN the row reads "3 comments" (narrow layout and screen-reader text alike), a row with none reads "No comments", and the sort options read "Comments (most first)" / "Comments (fewest first)"
+- BUT the comments column, its empty text and its sort labels must NOT contain the word "open"
 
 ### FR-4: Help texts describe round 2 (D4)
-Cycle → People SHALL describe the Lead as deciding core-field comments in step 3 (agree with the program or escalate to the TPB) and the TPB as siding with the program or the assessor on each escalated comment in step 4. Every other user-visible text that calls escalated fields "highlighted" (Overview, Assessors) SHALL say "escalated".
+Cycle → People SHALL describe the Lead as deciding core-field comments in step 3 (agree with the program or escalate to the TPB) and the TPB as siding with the program or the assessor on each escalated comment in step 4. Every other reachable user-visible text that calls escalated fields "highlighted" (Overview, Assessors list and drawer) SHALL say "escalated". Texts of the old highlight design that the app can no longer render (the mapper never enables them) are out of scope.
 
 #### Scenario: Help text
 - GIVEN an admin opens Cycle → People on any timeline
 - THEN the Lead and TPB hints match the sentence above
-- AND the Overview TPB texts and the Assessors role description say "escalated"
-- BUT no user-visible text may contain "highlight"
+- AND the Overview texts, the Assessors role descriptions and the Assessors drawer say "escalated"
+- BUT no reachable user-visible text may contain "highlight"
 
 ### FR-5: Header shows the reader's step (D5)
 For a round-2 result, the review header SHALL show the step of the TPB or PPU reading it, even before that reader's first write.
@@ -94,7 +100,8 @@ For a round-2 result, the review header SHALL show the step of the TPB or PPU re
 - WHEN the TPB opens 10200
 - THEN the header reads "Step 4 · Third-Party Broker review"
 - AND for the PPU in step 5 it reads "Step 5 · PPU review"
-- BUT the Lead, assessor and admin headers must NOT change from today
+- AND an Admin acting as TPB or PPU sees that role's step, like the role itself
+- BUT the Lead, assessor and Admin-without-acting-role headers must NOT change from today
 - AND IT MUST NOT change which assessment any write goes to, the status, or the worklist (DD-3 keeps its meaning for everything but the header label)
 
 ### FR-6: Case headings only on cases (D6)
@@ -111,7 +118,7 @@ In the TPB and PPU views, a field's thread SHALL be titled "Escalated comments" 
 
 | ID | Attribute | Scenario | Measure |
 |---|---|---|---|
-| NFR-1 | Performance | Results list with the new answered count | Page query time on qatest timeline 52 no worse than today ± 10 % (one subquery, uses `idx_sp_comment_responses_comment`) |
+| NFR-1 | Performance | Results list with the new answered count (and sort by answered) | Page query time on qatest timeline 52 no worse than today ± 10 %. The count adds correlated subqueries per comment (latest response kind, answered-clarification check) on `idx_sp_comment_responses_comment`; checked at the HITL pause |
 
 ### Defect classes and their gates
 
@@ -127,7 +134,7 @@ In the TPB and PPU views, a field's thread SHALL be titled "Escalated comments" 
 
 | ID | Title | Scenarios | Owning task(s) |
 |---|---|---|---|
-| FR-1 | Lead finish message counts escalations | One escalated comment | tasks.md |
+| FR-1 | Lead finish message counts escalations | One escalated comment; No escalation | tasks.md |
 | FR-2 | "Answered by SP" keeps the program's answer | Count survives round 2 | tasks.md |
 | FR-3 | The comments column does not say "open" | Quality Assessed result | tasks.md |
 | FR-4 | Help texts describe round 2 | Help text | tasks.md |
