@@ -539,6 +539,15 @@ describe('ReviewView on the assessment API', () => {
         expect(api.setValidations).not.toHaveBeenCalled();
       });
 
+      it('the comment box keeps a rem min-height and never shrinks under the footer (large text, narrow phone)', async () => {
+        const el = await open();
+        byName(el, 'Add comment for Title of Result')!.click();
+        await settle();
+        const cls = draftBox().classList;
+        expect(cls.contains('min-h-32')).toBe(true);
+        expect(cls.contains('shrink-0')).toBe(true);
+      });
+
       it('a comment draft does not travel either: the same field of another result opens with an empty box', async () => {
         const el = await open();
         byName(el, 'Add comment for Title of Result')!.click();
@@ -1633,6 +1642,18 @@ describe('ReviewView on the assessment API', () => {
         harness.detectChanges();
         expect(api.deleteComment).not.toHaveBeenCalled();
         expect(text(t)).not.toContain('Delete this comment by mchen?');
+      });
+
+      it('Delete keeps a 24px hit area without looking bigger, and the confirmation says what happens', async () => {
+        api.view.mockReturnValue(of(unanswered()));
+        const el = await open();
+        const t = card(el, 'Description of Result').querySelector('[data-testid="lead-thread"]')!;
+        const del = byName(t, 'Delete the comment by mchen')!;
+        expect(del.classList.contains('min-w-6')).toBe(true);
+        expect(del.className).toMatch(/min-h-(6|8|9|10)\b/);
+        del.click();
+        harness.detectChanges();
+        expect(text(t)).toContain('Delete this comment by mchen? It is removed from this result for everyone, together with any decision on it.');
       });
 
       it('confirming sends one POST (it spins, a second tap does nothing), then the view is read again', async () => {

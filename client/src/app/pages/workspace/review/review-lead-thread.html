@@ -125,7 +125,7 @@
                 [placeholder]="item.noteOptional ? 'Add a note for this case (optional)' : 'Write a comment (required)'"
                 [attr.aria-invalid]="!!errors().get(id)"
                 [attr.aria-describedby]="errors().get(id) ? 'lead-decision-error-' + id : 'lead-decision-count-' + id"
-                class="box-border min-h-20 w-full resize-y rounded-[8px] border bg-(--field-bg) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-(--text) outline-none placeholder:text-(--text-muted) focus:border-(--primary)"
+                class="box-border min-h-28 w-full shrink-0 resize-y rounded-[8px] border bg-(--field-bg) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-(--text) outline-none placeholder:text-(--text-muted) focus:border-(--primary)"
                 [class]="errors().get(id) ? 'border-(--danger)' : 'border-(--border)'"
               ></textarea>
               <span [id]="'lead-decision-count-' + id" class="self-end font-(family-name:--qa-mono) text-(length:--fs-11) text-(--text-4) tabular-nums">{{ length() }} / 2,000</span>
