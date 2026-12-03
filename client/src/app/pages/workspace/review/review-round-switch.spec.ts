@@ -79,6 +79,32 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
       expect(api.view).toHaveBeenLastCalledWith(29, 9890, undefined);
       expect(store.viewingEarlier()).toBe(false);
     });
+
+    it('after the Admin picks a round, a re-read stays on that round, not on the ?round of the link', async () => {
+      const api = {
+        view: vi.fn<(t: number, c: number, round?: 1 | 2) => Observable<AssessmentView>>((_t, _c, round) =>
+          of(round === 1 ? { ...earlier(), previousMembershipId: 77 } : latest()),
+        ),
+        quickComments: vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([])),
+        programResponses: vi.fn<(t: number, c: number) => Observable<readonly CommentThread[]>>(() => of([])),
+      };
+      TestBed.configureTestingModule({
+        providers: [
+          ReviewStore,
+          { provide: AssessmentApi, useValue: api },
+          { provide: Toasts, useValue: { error: vi.fn(), success: vi.fn(), info: vi.fn() } },
+          { provide: AuthSession, useValue: { user: signal({ id: 1, assignments: [{ role: 'ADMIN' }] }) } },
+        ],
+      });
+      const store = TestBed.inject(ReviewStore);
+      await store.load('9890', '29', '1');
+      await store.selectRound(1);
+      await store.selectRound(2);
+      expect(store.view()!.round).toBe(2);
+      await store['reload']();
+      expect(api.view).toHaveBeenLastCalledWith(29, 9890, undefined);
+      expect(store.view()!.round).toBe(2);
+    });
   });
 
   it('a removed result opens read only, no write control, whatever writable says', () => {

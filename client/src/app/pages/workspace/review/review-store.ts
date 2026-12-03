@@ -851,6 +851,8 @@ export class ReviewStore implements OnDestroy {
       // The label and the content move together: `viewingEarlier` changes only once that round's view has landed.
       const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode, round === 1 ? 1 : undefined));
       if (!this.still(at)) return;
+      // The Admin's pick replaces the `?round` of the link: a later re-read must not bring the link's round back.
+      this.askedRound = null;
       this.viewingEarlier.set(round === 1);
       this.view.set(view);
       if (round === 2) this.hasEarlier.set(!!view.previousMembershipId);
