@@ -53,7 +53,7 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 
 ## T-5: `changedInReporting` carries the current Reporting value
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-2 (same file, serial)
 - **Requirements:** FR-7 (Scenario: PPU corrected climate — back part; BUT value absent when not read; AND IT MUST NOT store the value or change snapshot, validation, case)

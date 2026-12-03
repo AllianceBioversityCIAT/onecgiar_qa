@@ -80,3 +80,53 @@ Run notes:
 - **Decisions made:** task held `[~]` after PASS — Done-when includes the qatest HITL check (TPB/PPU headers on 10200).
 - **Final verification:** server lint + build green; tests green except the 6 pre-existing failures.
 - **Budget running totals:** tasks 2 / 6 · production LOC ≈ 50 / ~140 · test LOC ≈ 90 / ~250 · review rounds 2 / 8
+
+### T-5: `changedInReporting` carries the current Reporting value
+
+- **Status:** PASS (attempt 2)
+- **Date:** 2026-12-03
+- **Requirements covered:** FR-7 back part (PPU corrected climate; BUT value absent when not read; AND nothing stored, snapshot / validation / case unchanged)
+- **Attempts:** 2
+- **Skills:** nestjs, nestjs-testing, tdd (task list kept)
+- **Effort:** attempt 1 medium → attempt 2 high (bump after FAIL)
+
+#### Attempt 1 — FAIL
+- **Files changed:** `server/src/assessment/assessment.service.ts`, `server/src/assessment/assessment-view.ts`, `server/src/assessment/models/assessment.model.ts`, `server/test/assessment-round-two-ppu-reporting.e2e-spec.ts`
+- **Red run (observed):** `FAIL test/assessment-round-two-ppu-reporting.e2e-spec.ts > Changed in Reporting Tool (e2e, P2-3917 AC6) > marks the changed case field with the date first seen, and keeps that date on a later open — AssertionError: expected { Object (detectedAt) } to deeply equal { …(2) }` — 1 failed | 4 passed (5).
+- **Falsifier:** `return new Map(Object.entries(now))` → `return none` → same red; restored.
+- **Implementer verification:** oxlint clean · nest build clean · unit 6 failed | 4653 passed | 6 skipped (pre-existing set) · e2e 49 files, 1467 passed.
+- **Evidence re-run (Leader inline):** VERIFIED — identical.
+- **Reviewer:** FAIL (verbatim):
+  > ISSUES:
+  > 1. **Discovered Issue:** In `checkReportingChanges`, `if (changed.length === 0) return none;` (assessment.service.ts, the hunk at about line 3117) returns an empty map even though `feed.details` succeeded and `now` holds the current values. The view still marks the field from its stored date (`findReportingChanges`), so the PPU sees the tag with no "Now in Reporting" line, even though the current value was read in this request. The behavior also depends on the other fields. A field that went back to its snapshot gets `value` = the snapshot value (shown correctly) when any other case field still differs. When it is the only one, or all fields went back, `value` is absent. This is the edge the Leader asked about. When `value` is present it is never wrong: it is the real current value, and showing the snapshot text again is truthful. The problem is that `value` goes missing when it was available.
+  >    * **Violated Rule:** `docs/specs/bugfix/round-2-review-labels/requirements.md` § FR-7: "When the PPU view marks a case field 'Changed in Reporting Tool on <date>', it SHALL also show the field's current Reporting value under the tag". The BUT clause allows only the tag "when the current value is not available (the Reporting read failed, or the reader is not the PPU checking it)", and neither is the case here. `design.md` § 9: "When the read fails or does not run (other readers, ended result), `value` is absent", so it must be present when the read succeeds.
+  >    * **Remediation Suggestion:** After a successful read, return `new Map(Object.entries(now))` on the no-change path as well. Keep the early exit from `recordReportingChanges`, but not from returning the values. For example, compute `now`, and if `changed.length > 0` run the unit of work, then return the map. Add an e2e case: first open with Reporting changed, which stores the date; second open with Reporting back to the snapshot value. Expect `changedInReporting` to equal `{ detectedAt, value: <snapshot raw> }`. Falsifier: put back the `return none` and the case goes red.
+  >
+  > ADVISORY (attempt 1): positive snapshot equality instead of `.not.toBe(...)`; test location in e2e acceptable (record as deviation); assert the feed `details` call count; note on `reportingNow`; `value?: unknown` untyped in OpenAPI — T-6 must type it `unknown`.
+- **runtime events:** none
+
+#### Attempt 2 — PASS
+- **Files changed:** `server/src/assessment/assessment.service.ts` (record only when `changed.length > 0`; return the picked values after every successful read), `server/test/assessment-round-two-ppu-reporting.e2e-spec.ts` (snapshot value injected via a spy on `a.snapshots.get` in `seed()`; positive `toBe(SNAPSHOT_VALUE)`; new "back to the snapshot" case; `details` call-count assertions). View and model files unchanged from attempt 1.
+- **Red run of the new case (against attempt-1 code):** `AssertionError: expected { Object (detectedAt) } to deeply equal { …(2) }` missing `"value": "Original in snapshot"` — 1 failed | 5 passed (6).
+- **Falsifier executed:** restored `if (changed.length === 0) return none;` → new case red; fix restored → 6/6.
+- **Implementer verification:** oxlint clean · nest build 0 · unit 6 failed | 4653 passed | 6 skipped (pre-existing set) · e2e 49 files, 1468 passed.
+- **Evidence re-run (Leader inline):** VERIFIED — lint 0, build 0, unit identical, e2e `Tests 1468 passed (1468)`.
+- **Reviewer (lens checklist):** PASS — prior FAIL resolved; all four read paths give the right `value` presence; DD-5 raw value; no new DB write (same call, now inside an `if`); task tests and disqualifier satisfied; the `snapshots.get` spy is a sound seam (compare and response read through it).
+- **runtime events:** none
+- **spawns:** implementer (a1) 33 calls, ~121k tokens, ended complete; reviewer (a1) 6 calls, ~37k tokens, ended fail; implementer (a2) 29 calls, ~114k tokens, ended complete; reviewer (a2) 5 calls, ~37k tokens, ended complete
+
+#### ADVISORY (4R, not gating)
+- Readability: `reportingHas` doc comment (test file ~:186) still says "the snapshot holds neither key" — stale after the `seed()` overlay.
+- Readability: `assessment-view.ts:390` docstring on `changedInReporting` describes only the date; add that `value` is present only when this request read Reporting.
+- Reliability: a case field missing from Reporting's answer gets no `value` (correct BUT behavior), untested.
+- Reliability: `recordReportingChanges` throwing after a successful read → no values and no tag (date unstored); accepted, NFR-4 logged skip.
+- Risk: `value?: unknown` is untyped in OpenAPI; **T-6 (Yeck) must type the client mirror as `unknown`, not `string`** — forward pointer for T-6's brief.
+
+#### Not Done / Assumptions (verbatim from the Implementer, attempt 2 — assumptions only, no owed item)
+- If `recordReportingChanges` throws after a successful read, the existing catch returns no values and logs a warning. The date stays unstored, so the tag does not appear either. I left this as it was, since it is a logged skip and consistent with NFR-4.
+- I injected the snapshot value with a spy on the in-memory store's `get`. The shared fixtures (`round-two-fixture.ts`, `real-load-writer.ts`) are untouched.
+- The edits to the e2e file landed through the Edit tool because it is CRLF.
+
+- **Decisions made:** test location deviation — task named the service spec; tests live in `server/test/assessment-round-two-ppu-reporting.e2e-spec.ts` because only the e2e world seeds a Reporting feed and a case thread (accepted by both Reviewers).
+- **Final verification:** server lint + build green; unit green except the 6 pre-existing failures; e2e 1468/1468.
+- **Budget running totals:** tasks 3 / 6 · production LOC ≈ 85 / ~140 · test LOC ≈ 190 / ~250 · review rounds 4 / 8

@@ -2847,17 +2847,17 @@ export class AssessmentService {
     // P2-3917 AC6 (FR-9, DD-P6): a PPU reader compares the open cases' fields
     // with Reporting and stores the first sighting of a change; every reader
     // of a result that reached step 5 reads the stored dates (one statement).
-    if (
+    // @akili-spec bugfix/round-2-review-labels (FR-7): the values read here ride on the view only; nothing stores them.
+    const reportingNow =
       ppu &&
       !membership.ended &&
       (assessment === null || assessment.status === 'pending')
-    ) {
-      await this.checkReportingChanges(
-        membership,
-        snapshot.values,
-        roundOneThread,
-      );
-    }
+        ? await this.checkReportingChanges(
+            membership,
+            snapshot.values,
+            roundOneThread,
+          )
+        : new Map<string, unknown>();
     const reportingChanges =
       membership.round !== 1 && membership.tpbAssessment !== null
         ? await this.store.findReportingChanges(membership.membershipId)
@@ -2906,6 +2906,7 @@ export class AssessmentService {
                 r.detectedAt.toISOString(),
               ]),
             ),
+            reportingNow,
           }),
       ...(tpbValidations === null
         ? {}
@@ -3085,7 +3086,8 @@ export class AssessmentService {
     membership: MembershipRecord,
     snapshotValues: Readonly<Record<string, unknown>>,
     thread: readonly { fieldKey: string; state: CommentState }[],
-  ): Promise<void> {
+  ): Promise<ReadonlyMap<string, unknown>> {
+    const none = new Map<string, unknown>();
     const fields = [
       ...new Set(
         thread
@@ -3093,7 +3095,7 @@ export class AssessmentService {
           .map((row) => row.fieldKey),
       ),
     ].sort();
-    if (fields.length === 0 || this.feed === undefined) return;
+    if (fields.length === 0 || this.feed === undefined) return none;
     try {
       const details = await this.feed.details({
         phaseYear: membership.phaseYear,
@@ -3103,27 +3105,33 @@ export class AssessmentService {
       const current = details.results.find(
         (r) => r.resultId === membership.resultId,
       );
-      if (current === undefined) return;
+      if (current === undefined) return none;
       const pick = (values: Readonly<Record<string, unknown>>) =>
         Object.fromEntries(
           fields
             .filter((key) => key in values)
             .map((key) => [key, values[key]]),
         );
-      const changed = changedFields(pick(snapshotValues), pick(current.values));
-      if (changed.length === 0) return;
-      const at = wholeSecond(this.clock());
-      await this.unitOfWork.run(({ assessments }) =>
-        assessments.recordReportingChanges(
-          membership.membershipId,
-          changed,
-          at,
-        ),
-      );
+      const now = pick(current.values);
+      const changed = changedFields(pick(snapshotValues), now);
+      if (changed.length > 0) {
+        const at = wholeSecond(this.clock());
+        await this.unitOfWork.run(({ assessments }) =>
+          assessments.recordReportingChanges(
+            membership.membershipId,
+            changed,
+            at,
+          ),
+        );
+      }
+      // A successful read returns the picked values even when nothing differs now.
+      // @akili-spec bugfix/round-2-review-labels (FR-7, DD-5): the raw current values, for the view only.
+      return new Map(Object.entries(now));
     } catch (error) {
       this.logger.warn(
         `reporting_change_check_failed membership=${membership.membershipId} ${error instanceof Error ? error.name : 'error'}`,
       );
+      return none;
     }
   }
 
