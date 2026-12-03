@@ -83,6 +83,7 @@ import type { ReviewerCaller } from './acting-role.js';
 import {
   annotateForRound,
   buildAssessmentView,
+  reportingNowOf,
   reviewerAuthor,
   type ReviewerAuthor,
   type RoundViewField,
@@ -100,6 +101,7 @@ import { buildValueCopy } from './comment-value-copy.js';
 import { changedFields } from '../ingestion/load-rules.js';
 import {
   RESULTS_FEED,
+  type FeedLabels,
   type ResultsFeed,
 } from '../ingestion/results-feed.port.js';
 import { DECISION_VALUES } from './dto/decide-comment.body.js';
@@ -2848,7 +2850,7 @@ export class AssessmentService {
     // with Reporting and stores the first sighting of a change; every reader
     // of a result that reached step 5 reads the stored dates (one statement).
     // @akili-spec bugfix/round-2-review-labels (FR-7): the values read here ride on the view only; nothing stores them.
-    const reportingNow =
+    const reportingRead =
       ppu &&
       !membership.ended &&
       (assessment === null || assessment.status === 'pending')
@@ -2857,7 +2859,7 @@ export class AssessmentService {
             snapshot.values,
             roundOneThread,
           )
-        : new Map<string, unknown>();
+        : { values: new Map<string, unknown>() };
     const reportingChanges =
       membership.round !== 1 && membership.tpbAssessment !== null
         ? await this.store.findReportingChanges(membership.membershipId)
@@ -2906,7 +2908,13 @@ export class AssessmentService {
                 r.detectedAt.toISOString(),
               ]),
             ),
-            reportingNow,
+            reportingNow: reportingNowOf(
+              reportingRead.values,
+              reportingRead.labels,
+              (key) =>
+                catalog.fields.find((field) => field.key === key)
+                  ?.controlLists ?? [],
+            ),
           }),
       ...(tpbValidations === null
         ? {}
@@ -3086,8 +3094,11 @@ export class AssessmentService {
     membership: MembershipRecord,
     snapshotValues: Readonly<Record<string, unknown>>,
     thread: readonly { fieldKey: string; state: CommentState }[],
-  ): Promise<ReadonlyMap<string, unknown>> {
-    const none = new Map<string, unknown>();
+  ): Promise<{
+    values: ReadonlyMap<string, unknown>;
+    labels?: FeedLabels;
+  }> {
+    const none = { values: new Map<string, unknown>() };
     const fields = [
       ...new Set(
         thread
@@ -3126,7 +3137,11 @@ export class AssessmentService {
       }
       // A successful read returns the picked values even when nothing differs now.
       // @akili-spec bugfix/round-2-review-labels (FR-7, DD-5): the raw current values, for the view only.
-      return new Map(Object.entries(now));
+      // @akili-spec bugfix/round-2-review-labels (FR-7, DD-5): plus the labels of that same read.
+      return {
+        values: new Map(Object.entries(now)),
+        ...(current.labels === undefined ? {} : { labels: current.labels }),
+      };
     } catch (error) {
       this.logger.warn(
         `reporting_change_check_failed membership=${membership.membershipId} ${error instanceof Error ? error.name : 'error'}`,

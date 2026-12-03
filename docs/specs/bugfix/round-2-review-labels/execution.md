@@ -130,3 +130,32 @@ Run notes:
 - **Decisions made:** test location deviation — task named the service spec; tests live in `server/test/assessment-round-two-ppu-reporting.e2e-spec.ts` because only the e2e world seeds a Reporting feed and a case thread (accepted by both Reviewers).
 - **Final verification:** server lint + build green; unit green except the 6 pre-existing failures; e2e 1468/1468.
 - **Budget running totals:** tasks 3 / 6 · production LOC ≈ 85 / ~140 · test LOC ≈ 190 / ~250 · review rounds 4 / 8
+
+#### T-5 reopened — labels addendum (2026-12-03) — PASS
+
+- **Trigger:** qatest check by Yeck (10200 as PPU): "Now in Reporting: 2" instead of "Significant" — the field's `labels` come from the snapshot, which holds only the option chosen at snapshot time (`{"tag_levels":{"1":"Not Targeted"}}`).
+- **Decisions made (execute-time spec edits, FR-7 meaning unchanged):** `design.md` § 9 (contract widened to `{ detectedAt; value?; labels? }`, back and front paragraphs) and § 10 DD-5 amended; `tasks.md` T-5 Scope and T-6 Scope amended. Option chosen by Yeck, agreed by Santi 2026-12-03: Reporting labels of the same read, cut to the field's lists; rejected: merging full lists into the field's own `labels` (also feeds the DD-8 value copy). Work done in a separate git worktree (`D:\PRMS\onecgiar_qa-r2labels`) because the main checkout held another session's uncommitted work.
+- **Attempts:** 1 · effort medium · skills nestjs, nestjs-testing, tdd
+- **Files changed:** `server/src/assessment/assessment-view.ts` (`ReportingNow`, `reportingNowOf` cutting with `labelsForField`; `changedInReporting` gains `labels?`), `server/src/assessment/assessment.service.ts` (`checkReportingChanges` returns `{ values, labels? }` from the same read), `server/src/assessment/models/assessment.model.ts` (`@ApiPropertyOptional` `labels`), `server/test/assessment-round-two-ppu-reporting.e2e-spec.ts` (3 new cases)
+- **Red run (observed):** `FAIL … > carries the Reporting labels of the field lists next to the value, and only those (FR-7) — AssertionError: expected { …(2) } to deeply equal { …(3) }` missing `"labels": { "initiatives": { "21": "Not Targeted", "22": "Significant" } }`. The two negative cases were green on old code (regression locks).
+- **Falsifier executed:** `reportingRead.labels` → `undefined` → 1 failed | 8 passed (9); restored.
+- **Implementer verification:** oxlint clean (one TS2322 fixed with `@ApiPropertyOptional`) · nest build 0 · unit 6 failed | 4653 passed | 6 skipped (pre-existing set) · e2e 49 files, 1471 passed (incl. openapi).
+- **Evidence re-run (Leader inline, worktree):** VERIFIED — lint 0, build 0, unit identical, e2e `Tests 1471 passed (1471)`.
+- **Reviewer (lens checklist, with named checks design § 9 / DD-5 as amended):** PASS — labels from the same `feed.details` read, cut with `labelsForField` against catalog `controlLists`, only inside a `reportingNow` entry (so only with `value`), omitted on a null cut; nothing stored; field `value`/`labels` untouched; the four read paths keep their behavior; cut asserted (unrelated list excluded).
+- **runtime events:** none
+- **spawns:** implementer 52 calls, ~135k tokens, ended complete; reviewer 14 calls, ~47k tokens, ended complete
+
+##### ADVISORY (4R, not gating)
+- Reliability: ended-result path untested (holds by construction via `!membership.ended`); add one e2e assertion next time the suite is touched.
+- Reliability: positive case does not pin the field's own `labels` unchanged (DD-5 rejected merging) — one assertion would guard against that regression.
+- Readability: the new failure test lacks the `callsOf('details')` +1 check its sibling at `:150` has.
+- Readability: `catalog.fields.find(...)` lists lookup duplicates `:1807`; a small helper would dedupe.
+
+##### Not Done / Assumptions (verbatim from the Implementer — assumptions only, no owed item)
+- The cut uses the catalog `controlLists` in the service, because `ViewField` does not carry them. `reportingNowOf` takes a `listsOf` callback and calls the existing `labelsForField`. When it returns null, `labels` is omitted.
+- The field's own `labels` and `value` are unchanged. Nothing is stored.
+- The fixture has no field whose snapshot labels hold an option and whose Reporting value differs, so the test seeds Reporting labels directly. They contain new options (21 and 22) that the snapshot never carried.
+- The e2e test file has CRLF line endings, and the Edit tool preserved them.
+
+- **Final verification:** server lint + build green; unit green except the 6 pre-existing failures; e2e 1471/1471.
+- **Budget running totals:** tasks 3 / 6 (T-5 reopened once) · production LOC ≈ 175 / ~140 — **over budget** (cause: the labels addendum, ~90 LOC, a spec amendment after qatest) · test LOC ≈ 345 / ~250 — over · review rounds 5 / 8

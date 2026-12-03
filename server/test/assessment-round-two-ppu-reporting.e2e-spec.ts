@@ -51,7 +51,10 @@ describe('Changed in Reporting Tool (e2e, P2-3917 AC6)', () => {
     });
   };
   /** Reporting answers the case fields with `values` (the snapshot holds neither key). */
-  const reportingHas = (values: Record<string, unknown>) =>
+  const reportingHas = (
+    values: Record<string, unknown>,
+    labels?: Record<string, Record<string, string | null>>,
+  ) =>
     a.feed.script('details', (q: FeedDetailsQuery): FeedDetails => ({
       phase: q.phaseYear,
       catalogVersion: '1',
@@ -60,6 +63,7 @@ describe('Changed in Reporting Tool (e2e, P2-3917 AC6)', () => {
         resultCode: code,
         resultTypeKey: 'policy_change',
         values,
+        ...(labels === undefined ? {} : { labels }),
       })),
       notEligible: [],
     }));
@@ -146,6 +150,52 @@ describe('Changed in Reporting Tool (e2e, P2-3917 AC6)', () => {
     expect(a.feed.callsOf('details')).toHaveLength(calls + 1);
     expect(mark).toEqual({ detectedAt: '2026-12-04T10:00:00.000Z' });
     expect(mark).not.toHaveProperty('value');
+  });
+
+  // @akili-spec bugfix/round-2-review-labels (FR-7, DD-5): the labels of the same read, cut to the field's lists.
+  it('carries the Reporting labels of the field lists next to the value, and only those (FR-7)', async () => {
+    await seed();
+    // SECOND names the `initiatives` list; FIRST (the title) names none.
+    reportingHas(
+      { [SECOND]: 22 },
+      {
+        initiatives: { '21': 'Not Targeted', '22': 'Significant' },
+        unrelated_list: { '1': 'Never shown' },
+      },
+    );
+    const mark = fieldOf(await open(), SECOND).changedInReporting;
+    expect(mark).toEqual({
+      detectedAt: '2026-12-04T10:00:00.000Z',
+      value: 22,
+      labels: { initiatives: { '21': 'Not Targeted', '22': 'Significant' } },
+    });
+    expect(mark.labels).not.toHaveProperty('unrelated_list');
+  });
+
+  it('leaves labels out when Reporting sent none for the field lists (FR-7)', async () => {
+    await seed();
+    reportingHas(
+      { [FIRST]: 'Corrected in Reporting', [SECOND]: 22 },
+      { unrelated_list: { '1': 'Never shown' } },
+    );
+    const opened = await open();
+    for (const key of [FIRST, SECOND]) {
+      const mark = fieldOf(opened, key).changedInReporting;
+      expect(mark.value).toBeDefined();
+      expect(mark).not.toHaveProperty('labels');
+    }
+  });
+
+  it('leaves labels out with the value when the later read fails, and for the TPB (FR-7)', async () => {
+    await seed();
+    reportingHas({ [SECOND]: 22 }, { initiatives: { '22': 'Significant' } });
+    a.feed.script('details', new Error('reporting down'));
+    await open();
+    const mark = fieldOf(await open(), SECOND).changedInReporting;
+    expect(mark).toEqual({ detectedAt: '2026-12-04T10:00:00.000Z' });
+    expect(mark).not.toHaveProperty('labels');
+    const tpbMark = fieldOf(await open(tpb()), SECOND).changedInReporting;
+    expect(tpbMark).not.toHaveProperty('labels');
   });
 
   it('marks nothing when Reporting holds the snapshot values', async () => {
