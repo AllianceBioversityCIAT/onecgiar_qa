@@ -1,6 +1,5 @@
 import { Component, input, model } from '@angular/core';
-import { QaButtonImports, QaDrawerImports, QaProgress } from '../../../ui';
-import { PROGRAMS, PROGRAM_PROGRESS } from './cycle.mock';
+import { QaDrawerImports, QaProgress } from '../../../ui';
 import { formatNumber } from './cycle.logic';
 
 export interface StepProgress {
@@ -11,10 +10,10 @@ export interface StepProgress {
   of: number;
 }
 
-/** "View progress" drawer of the running step: overall count and the per-program breakdown. */
+/** "View progress" drawer of the running step: overall count (the per-program breakdown has no API yet). */
 @Component({
   selector: 'qa-cycle-progress-drawer',
-  imports: [QaButtonImports, QaDrawerImports, QaProgress],
+  imports: [QaDrawerImports, QaProgress],
   template: `
     @let p = progress();
     <qa-drawer [(open)]="open" [title]="p.title" [subtitle]="p.subtitle" width="720px">
@@ -24,24 +23,10 @@ export interface StepProgress {
           <span class="text-(length:--fs-13) text-(--text-3)">reviewed in this step</span>
           <qa-progress [value]="p.pct" [max]="100" aria-label="Reviewed in this step" class="mt-2 h-2!" />
         </div>
-        <h3 class="m-0 text-(length:--fs-12) font-medium text-(--text-muted)">By science program</h3>
-        <!-- The mockup uses the same per-program sample rows for every step. -->
-        <ul class="m-0 -mt-[14px] flex list-none flex-col p-0">
-          @for (row of rows; track row.code; let last = $last) {
-            <li class="grid min-h-14 grid-cols-[minmax(0,1fr)_100px] items-center gap-4" [class]="last ? '' : 'border-b border-(--surface-4)'">
-              <div class="flex min-w-0 flex-col gap-1.5">
-                <div class="flex min-w-0 items-baseline gap-[10px]"><span class="flex-none font-(family-name:--qa-mono) text-(length:--fs-13) font-semibold text-(--text-2)">{{ row.code }}</span><span class="min-w-0 truncate text-(length:--fs-14) font-normal text-(--text)">{{ row.name }}</span></div>
-                <qa-progress [value]="row.done" [max]="row.of" [attr.aria-label]="row.code + ' reviewed'" />
-              </div>
-              <span class="text-right font-(family-name:--qa-mono) text-(length:--fs-13) tabular-nums"><span class="font-semibold text-(--text)">{{ row.done }}</span><span class="text-(--text-4)"> of {{ row.of }}</span></span>
-            </li>
-          }
-        </ul>
+        <!-- TODO(api): per-program progress of the step. Nothing is invented meanwhile. -->
+        <p role="status" class="m-0 text-(length:--fs-13) text-(--text-3)">Progress per program is not available yet.</p>
       }
-      <div qaDrawerFooter class="contents">
-        <!-- TODO(api): export the comments of this step (.xlsx). -->
-        <button hlmBtn qaBtn tone="secondary" type="button">Export comments</button>
-      </div>
+      <!-- "Export comments" is hidden until the export endpoint exists (Jira P2-3914). -->
     </qa-drawer>
   `,
 })
@@ -50,5 +35,4 @@ export class ProgressDrawer {
   readonly progress = input.required<StepProgress>();
 
   protected readonly fmt = formatNumber;
-  protected readonly rows = PROGRAM_PROGRESS.map((r) => ({ ...r, name: PROGRAMS[r.code] ?? '' }));
 }
