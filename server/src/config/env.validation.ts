@@ -1,3 +1,5 @@
+import { COGNITO_USERNAME_MODES } from './cognito-admin.config.js';
+
 const REQUIRED_ENV_VARS = [
   'DATABASE_URL',
   'AWS_REGION',
@@ -123,6 +125,17 @@ export function validateEnv(
   ) {
     throw new Error(
       'Invalid COGNITO_SSO_PROVIDER: expected a provider name, not empty and without spaces',
+    );
+  }
+  // How QA names the Cognito accounts it creates (P2-4258): a typo must not
+  // silently fall back to `email`, which PROD's alias pool refuses.
+  const usernameMode = config.COGNITO_USERNAME_MODE;
+  if (
+    usernameMode !== undefined &&
+    !(COGNITO_USERNAME_MODES as readonly unknown[]).includes(usernameMode)
+  ) {
+    throw new Error(
+      `Invalid COGNITO_USERNAME_MODE: expected ${COGNITO_USERNAME_MODES.join(' or ')}`,
     );
   }
   // Catalog sources (FR-11): their answers decide who may be granted what.

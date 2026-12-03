@@ -6,7 +6,8 @@ import { ReviewStore } from './review-store';
 /**
  * Round 2 (Lead, P2-3912 tramo 4): "Delete" on another reviewer's comment, with an inline confirmation before the
  * write (round-2 contract § 4.4). The write, its lock and its refusal by code live in `ReviewStore`; this component
- * only holds whether the confirmation is open. Shown only where the view model says `canDelete`.
+ * only holds whether the confirmation is open. Shown only where the view model says `canDelete`. F-036: also in round 1,
+ * on another assessor's comment, when the server says the caller leads the result type (`header.canDeleteComments`).
  *
  * TODO(design): Juanpa — provisional look (link button, inline confirmation in the comment's frame). No mockup yet.
  */

@@ -151,8 +151,12 @@ describe('Delete another reviewer comment (e2e)', () => {
     expect(missing.body.error.code).toBe('ASSESSMENT_NOT_FOUND');
 
     // The same comment, on a result of a type the Lead does not review.
-    a.world.memberships.find((m) => m.id === roundTwoId)!.resultTypeKey =
-      'innovation_development';
+    // Both memberships of the result leave the Lead's type: a round-1 row of a
+    // type the Lead leads would answer as round 1 does (409, not this 404).
+    for (const id of [roundOneId, roundTwoId]) {
+      a.world.memberships.find((m) => m.id === id)!.resultTypeKey =
+        'innovation_development';
+    }
     const outside = await remove(7001);
 
     expect(outside.status).toBe(404);

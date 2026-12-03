@@ -100,6 +100,8 @@ export interface WorklistScope {
   hideAutoValidated: boolean;
   /** P2-3917 (DD-P5): the timeline's `ppu` step is closed (Unresolved); judged in TS once per request. Absent = false. */
   ppuStepClosed?: boolean;
+  /** F-034: the timeline's `programs` step has started (Assessed until then); judged in TS once per request. Absent = no Assessed row matches. */
+  programsStepStarted?: boolean;
 }
 
 export interface WorklistFilters {
@@ -409,7 +411,9 @@ export class DrizzleWorklistStore implements WorklistStore {
   }
 
   /** The QA status of the joined row: the one `CASE` of DD-4. */
-  private statusCase(scope: Pick<WorklistScope, 'ppuStepClosed'>): SQL {
+  private statusCase(
+    scope: Pick<WorklistScope, 'ppuStepClosed' | 'programsStepStarted'>,
+  ): SQL {
     return statusSqlCase({
       membershipStatus: t.status,
       endReason: t.endReason,
@@ -418,6 +422,10 @@ export class DrizzleWorklistStore implements WorklistStore {
       assessmentStatus: a.status,
       currentStep: currentStepAudienceSql(a.stepPosition),
       ppuStepClosed: sql.raw(scope.ppuStepClosed === true ? '1' : '0'),
+      programsStepStarted:
+        scope.programsStepStarted === undefined
+          ? undefined
+          : sql.raw(scope.programsStepStarted ? '1' : '0'),
       hasClarificationThread: exists(
         this.db
           .select({ one: sql`1` })
@@ -542,7 +550,7 @@ export class DrizzleWorklistStore implements WorklistStore {
 
   private sortExpression(
     sort: WorklistPageCriteria['sort'],
-    scope: Pick<WorklistScope, 'ppuStepClosed'>,
+    scope: Pick<WorklistScope, 'ppuStepClosed' | 'programsStepStarted'>,
   ): SQL {
     switch (sort.key) {
       case 'code':

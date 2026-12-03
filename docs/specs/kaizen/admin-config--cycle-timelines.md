@@ -112,7 +112,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source spec `admin-config/cycle-timelines` (≈ 14,000 LOC vs ≈ 2,600; tests ≈ 6.8× their estimate, again driven by concurrency fakes, 401/403 matrices and SQL pins). Recurrence 2, so raise the standardization priority of its pending budget-template item (auth entry P2). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-02) |
 
 ### Archive Step 3 (constitution sync) — no pending items
 

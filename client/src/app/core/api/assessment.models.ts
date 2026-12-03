@@ -10,9 +10,11 @@
 
 import type { ActingRole } from './acting-role';
 
-/** The 10 QA statuses (contract § 3.1). Closed set, in display order. */
+/** The 11 QA statuses (contract § 3.1). Closed set, in display order. */
 export const QA_STATUSES = [
   'pending',
+  // F-034: the assessor finished with comments; the program sees them once step 2 starts (then Returned to program).
+  'assessed',
   'returned_to_program',
   'clarification_requested',
   'pending_tpb_review',
@@ -85,8 +87,13 @@ export interface WorklistTimeline {
   readonly kind: 'official' | 'additional';
   /** The caller's enabled reviewer roles here, plus `'ADMIN'` for an admin (beyond § 6). */
   readonly roles: readonly string[];
-  /** The step of the caller's role; `null` when the timeline has none. */
+  /**
+   * The step of the caller's role in force: among their reviewer roles, the one in progress, else the next to open,
+   * else the last that closed (F-036: a Lead assessor also works step 1). `null` when the timeline has none.
+   */
   readonly step: WorklistStep | null;
+  /** F-036: the step of each reviewer role of the caller (a Lead: `ASSESSOR` step 1, `LEAD_ASSESSOR` step 3). Absent on an older server. */
+  readonly roleSteps?: readonly (WorklistStep & { readonly role: string })[];
 }
 
 export interface WorklistTimelines {
@@ -116,13 +123,21 @@ export interface WorklistRow {
   readonly membershipId: number;
   readonly resultCode: number;
   readonly title: string | null;
+  /**
+   * F-036: the membership's round. A Lead lists one result twice (round 1 as Assessor, round 2 as Lead); the row link
+   * passes it as `round` so each row opens its own round. Absent on an older server: the link opens the latest round.
+   */
+  readonly round?: 1 | 2;
   /** A round-2 re-entry whose fields changed since the previous round. */
   readonly updated: boolean;
   readonly program: ProgramRef;
   readonly resultType: KeyLabel;
   /** Open comments. */
   readonly comments: number;
-  /** Always 0 for now. */
+  /**
+   * Comments the Science Program answered (accepted, accepted with a comment, disagreed; deleted ones left out),
+   * over the row's whole chain like `comments`. Sorted with `sort=answered`.
+   */
   readonly answeredBySp: number;
   readonly assessedBy: Person | null;
   readonly status: QaStatus;
@@ -296,6 +311,11 @@ export interface AssessmentField {
   readonly notApplicable: boolean;
   /** Reporting's help text for the field tooltip. Absent when the catalog has none, and always under `other`. */
   readonly description?: string;
+  /**
+   * F-033: Reporting requires the field for this result (`required`, or a `required_when` that holds). Absent under
+   * `other` and on an older server: then the field is always shown.
+   */
+  readonly required?: boolean;
   // Round 2 (absent on a step-1 server; read absent as the round-1 value noted on each).
   /** The key changed since round 1. Round 1: `false`. */
   readonly updated?: boolean;
@@ -359,6 +379,14 @@ export interface AssessmentView {
      * Act as, or an acting role outside the round): read only. Absent on an older server.
      */
     readonly reviewerRole?: ActingRole | null;
+    /** Link to the result in Reporting; `null` when not configured. Absent on an older server. */
+    readonly reportingUrl?: string | null;
+    /**
+     * F-036 (step-1 front contract 6.3b): the caller may delete another reviewer's comment on this view (the Lead of the
+     * result type in round 1, or an Admin acting as `ASSESSOR`; the Lead in round 2). It never looks at a comment: the
+     * route still refuses one's own, a withdrawn or an answered one (409). Absent on an older server = `false`.
+     */
+    readonly canDeleteComments?: boolean;
   };
   readonly sections: readonly AssessmentSection[];
   /** Snapshot keys missing from the catalog, read only. */

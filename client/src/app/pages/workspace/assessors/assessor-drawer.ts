@@ -50,6 +50,9 @@ const INFO = {
   blocked: 'Programs this person has worked with. They cannot be assigned to them, and the block stays until you remove it.',
 };
 
+/** Note on a saved program that CLARISA no longer lists (picker option and conflict block). */
+const STALE_PROGRAM_NOTE = 'No longer in CLARISA';
+
 function emptyDraft(): PersonDraft {
   return { firstName: '', lastName: '', email: '', nick: '', role: 'Assessor', assessTypes: [], leadTypes: [], programs: [], blocked: [] };
 }
@@ -150,12 +153,23 @@ export class AssessorDrawer {
     return this.store.typeNames().map((t) => (taken.includes(t) ? { value: t, label: t, disabled: true, note: takenBy } : { value: t, label: t }));
   }
   private readonly blockedCodes = computed(() => this.draft().blocked.filter((b) => b.code).map((b) => b.code));
-  protected readonly programOptions = computed<readonly QaMultiSelectOption[]>(() =>
-    this.store
+  protected readonly programOptions = computed<readonly QaMultiSelectOption[]>(() => {
+    const catalog = this.store
       .programCodes()
       .filter((c) => !this.blockedCodes().includes(c))
-      .map((c) => ({ value: c, label: c + ' ' + this.store.programName(c) })),
-  );
+      .map((c): QaMultiSelectOption => ({ value: c, label: c + ' ' + this.store.programName(c) }));
+    // Saved programs CLARISA no longer lists ("#<id>") are kept on save, so they must be options too,
+    // or nobody can uncheck them and the server refuses every save (Santi, prod 2-dic-2026).
+    const stale = this.draft()
+      .programs.filter((c) => this.isStaleProgram(c))
+      .map((c): QaMultiSelectOption => ({ value: c, label: c, note: STALE_PROGRAM_NOTE }));
+    return [...stale, ...catalog];
+  });
+
+  /** A code the loaded catalog does not list. Unknown while the catalog is down, so never flagged then. */
+  protected isStaleProgram(code: string): boolean {
+    return !!code && this.programsLoaded() && !this.store.programCodes().includes(code);
+  }
 
   /** How the new person will sign in (account type rule, design integration review 5). */
   /** Server or rule message for the result types / programs pickers. */
@@ -314,7 +328,7 @@ export class AssessorDrawer {
   }
 
   protected programName(code: string): string {
-    return this.store.programName(code);
+    return this.isStaleProgram(code) ? STALE_PROGRAM_NOTE : this.store.programName(code);
   }
 
   // Closing, saving, removing

@@ -152,6 +152,8 @@ At the end the Lead's decisions become comment states (`agree_program` → `lead
 
 The Lead deletes another reviewer's comment while step 3 is open: a round-1 comment of this result, or another Lead's round-2 comment. The comment leaves the thread, the counts, the end rules and the program view; a decision on it is dropped. The answer does not say whether the review ended: **re-read the view after a delete**, because a delete can end the review. Refused with 409 `ASSESSMENT_COMMENT_NOT_DELETABLE`: the Lead's own comment (withdraw it), one already deleted or withdrawn, one the program already answered.
 
+Round 1 and the view flag `header.canDeleteComments`: step-1 front contract 6.3b.
+
 ### 4.5 Withdraw
 
 `POST /assessment-comments/:id/withdraw` (step-1 6.3) also works for a Lead's own round-2 comment while step 3 is open. After the end, the withdraw of an **escalated** own comment answers 409 `ASSESSMENT_COMMENT_NOT_OPEN` (the state moved), not `ASSESSMENT_FINISHED`; an own comment still `open` at the end answers `ASSESSMENT_FINISHED` while step 3 is open, and `ASSESSMENT_STEP_CLOSED` after it closes.

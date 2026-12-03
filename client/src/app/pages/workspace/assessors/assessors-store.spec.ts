@@ -182,6 +182,41 @@ describe('AssessorsStore', () => {
     expect(users['replace'].mock.calls[0][1].exclusions).toEqual([]);
   });
 
+  it('F-037: result types down (Reporting 503) and an Assessor on "all" types: picking programs still saves, grants untouched', async () => {
+    TestBed.resetTestingModule();
+    users['listAll'].mockReturnValue(of([u({ roles: [{ role: 'ASSESSOR', resultTypes: 'all' }] })]));
+    TestBed.configureTestingModule({
+      providers: [
+        AssessorsStore,
+        { provide: UsersApi, useValue: users },
+        {
+          provide: CatalogsApi,
+          useValue: {
+            resultTypes: () => throwError(() => new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Down.' })),
+            sciencePrograms: () =>
+              of([
+                { id: 436, code: 'SP01', name: 'Breeding' },
+                { id: 437, code: 'SP02', name: 'Farming' },
+                { id: 438, code: 'SP03', name: 'Foods' },
+                { id: 439, code: 'SP04', name: 'Landscapes' },
+              ]),
+          },
+        },
+        { provide: Toasts, useValue: { error: vi.fn(), success: vi.fn(), info: vi.fn() } },
+      ],
+    });
+    const s2 = TestBed.inject(AssessorsStore);
+    await s2.load();
+    expect(s2.missingCatalogs()).toEqual(['types']);
+    const m = s2.team()[0];
+    const outcome = await s2.edit('7', input({ assessTypes: m.assessTypes, leadTypes: m.leadTypes, programs: ['SP01', 'SP02', 'SP03', 'SP04'] }));
+    expect(outcome).toEqual({ ok: true });
+    expect(users['replace']).toHaveBeenCalledTimes(1);
+    const body = users['replace'].mock.calls[0][1];
+    expect(body.programs).toEqual([436, 437, 438, 439]);
+    expect(body.roles).toEqual([{ role: 'ASSESSOR', resultTypes: 'all' }]);
+  });
+
   it('an assessor without result types is refused (it would revoke every grant)', async () => {
     expect(await store.invite(input({ assessTypes: [] }))).toMatchObject({ ok: false, field: 'types' });
     expect(await store.edit('7', input({ assessTypes: [] }))).toMatchObject({ ok: false, field: 'types' });

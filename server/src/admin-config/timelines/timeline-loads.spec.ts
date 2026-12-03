@@ -126,6 +126,7 @@ function cycleRow(id: number): Cycle {
     activatedBy: 1,
     closedAt: null,
     closedBy: null,
+    reportingPhaseId: null,
   };
 }
 

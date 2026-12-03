@@ -20,6 +20,7 @@ import { spAccessConfig } from '../../config/sp-access.config.js';
 import { titleOf } from '../../ingestion/load-rules.js';
 import { CatalogService } from '../../users/catalogs/catalog.service.js';
 import { AssessmentService } from '../assessment.service.js';
+import { reportingUrlFor } from '../reporting-link.js';
 import {
   ASSESSMENT_STORE,
   type AssessmentStore,
@@ -444,7 +445,10 @@ export class SpViewService {
             (x) => x.state === 'clarification_requested',
           ),
         }),
-        reportingUrl: this.reportingUrlOf(membership.resultCode),
+        reportingUrl: this.reportingUrlOf(
+          membership.resultCode,
+          membership.reportingPhaseId,
+        ),
       },
       step: context.step,
       sections: view.sections.map((section) => ({
@@ -468,11 +472,8 @@ export class SpViewService {
   }
 
   /** "Open in Reporting": the configured template with the result code, or null. */
-  reportingUrlOf(resultCode: number): string | null {
-    const template = this.config.reportingResultUrl;
-    return template === undefined
-      ? null
-      : template.split('{resultCode}').join(encodeURIComponent(resultCode));
+  reportingUrlOf(resultCode: number, phaseId: number | null): string | null {
+    return reportingUrlFor(this.config.reportingResultUrl, resultCode, phaseId);
   }
 }
 

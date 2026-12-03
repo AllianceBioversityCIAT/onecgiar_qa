@@ -111,12 +111,23 @@ describe('DrizzleAssessmentStore.buildMembershipQuery', () => {
     );
   });
 
-  it('ignores the round asked for when the caller is a reviewer: only their own row round is in the statement', () => {
+  // F-036: a reviewer may hold two rounds of one result (a Lead: round 1 as Assessor, round 2 as Lead).
+  it('puts the round a reviewer asked for first inside its scope, never as a filter: a round outside the scope reads as no round', () => {
     const own = membershipSql(criteria({ round: null }));
-    const asked = membershipSql(criteria({ round: 2 }));
+    const asked = membershipSql(criteria({ round: 1 }));
+    // The WHERE is the scope alone (only the row round of the reviewer row), the same as with no round.
     expect(count(whereOf(asked.sql), ROUND)).toBe(1);
-    expect(asked.sql).toBe(own.sql);
-    expect(asked.params).toEqual(own.params);
+    expect(whereOf(asked.sql)).toBe(whereOf(own.sql));
+    expect(asked.sql).toContain(
+      ' order by (`timeline_results`.`entry_round` = ?) desc, `timeline_results`.`entry_round` desc limit ?',
+    );
+    // The asked round is bound right before the limit.
+    expect(asked.params.slice(-2)).toEqual([1, 1]);
+    expect(asked.params.slice(0, -2)).toEqual(own.params.slice(0, -1));
+    // No round: the latest round inside the scope, as before.
+    expect(own.sql).toContain(
+      ' order by `timeline_results`.`entry_round` desc limit ?',
+    );
   });
 
   it('scopes an ADMIN by "not not_in_qa" alone, with no round when none is asked for', () => {

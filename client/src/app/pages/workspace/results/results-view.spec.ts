@@ -128,6 +128,22 @@ describe('ResultsView on the worklist API', () => {
     expect(codes(harness)).toEqual(['9890', '9891']);
   });
 
+  it('F-036: a Lead lists both memberships of one result (round 1 as Assessor, round 2 as Lead), one row each, each opening its own round', async () => {
+    api.pageAnswer = () =>
+      of(page([row('9890', { membershipId: 501, round: 1 }), row('9890', { membershipId: 502, round: 2, status: 'pending', updated: true })]));
+    const harness = await open('/results');
+    const links = [...(harness.routeNativeElement?.querySelectorAll<HTMLAnchorElement>('tbody a') ?? [])];
+    expect(links.map((a) => a.textContent?.trim())).toEqual(['9890', '9890']);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/results/9890?timeline=29&round=1', '/results/9890?timeline=29&round=2']);
+  });
+
+  it('a row with no round (an older server) keeps the link without one: the review opens the latest round', async () => {
+    api.pageAnswer = () => of(page([row('9890')]));
+    const harness = await open('/results');
+    const links = [...(harness.routeNativeElement?.querySelectorAll<HTMLAnchorElement>('tbody a') ?? [])];
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/results/9890?timeline=29']);
+  });
+
   it('loading shows the skeleton with the shape of the table', async () => {
     const pending = new Subject<WorklistPage>();
     api.pageAnswer = () => pending;
@@ -170,6 +186,65 @@ describe('ResultsView on the worklist API', () => {
     await settle(harness);
     expect(api.last().query).toMatchObject({ sort: 'status', dir: 'desc' });
     expect(header.closest('th')!.getAttribute('aria-sort')).toBe('descending');
+  });
+
+  describe('P2-4134: "Comments answered by SP" column (AC9 of P2-3909)', () => {
+    const headers = (harness: RouterTestingHarness) => [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('thead th button')];
+    const answeredHeader = (harness: RouterTestingHarness) => headers(harness).find((b) => b.textContent?.includes('Answered by SP'));
+
+    it('sits right after Comments and shows the row\'s answeredBySp in the cell under it', async () => {
+      api.pageAnswer = () => of(page([row('9890', { comments: 3, answeredBySp: 2 })]));
+      const harness = await open('/results');
+      const header = answeredHeader(harness);
+      expect(header).toBeDefined();
+      expect(header!.getAttribute('aria-label')).toBe('Answered by SP: comments answered by the Science Program');
+      expect(header!.getAttribute('title')).toBe('Comments answered by the Science Program');
+      const labels = headers(harness).map((b) => b.textContent?.replace(/\s+/g, ' ').trim());
+      const at = labels.findIndex((l) => l?.includes('Answered by SP'));
+      expect(labels[at - 1]).toBe('Comments');
+      const cells = harness.routeNativeElement!.querySelectorAll('tbody tr td');
+      expect(cells[at].textContent?.replace(/\s+/g, ' ').trim()).toBe('2 answered by SP');
+      // Below 896px the column is merged into the comments cell: in words on cards, "2 by SP" under the count.
+      const merged = cells[at - 1].textContent?.replace(/\s+/g, ' ') ?? '';
+      expect(merged).toContain('· 2 answered by SP');
+    });
+
+    it('none answered reads as a dash, like Comments', async () => {
+      api.pageAnswer = () => of(page([row('9890', { comments: 1, answeredBySp: 0 })]));
+      const harness = await open('/results');
+      const at = headers(harness).findIndex((b) => b.textContent?.includes('Answered by SP'));
+      const cell = harness.routeNativeElement!.querySelectorAll('tbody tr td')[at];
+      expect(cell.textContent).toContain('–');
+    });
+
+    it('sorting by it asks the server for sort=answered, both directions', async () => {
+      const harness = await open('/results');
+      answeredHeader(harness)!.click();
+      await settle(harness);
+      expect(api.last().query).toMatchObject({ sort: 'answered', dir: 'asc' });
+      expect(answeredHeader(harness)!.closest('th')!.getAttribute('aria-sort')).toBe('ascending');
+      answeredHeader(harness)!.click();
+      await settle(harness);
+      expect(api.last().query).toMatchObject({ sort: 'answered', dir: 'desc' });
+      expect(router.url).toContain('sort=answered:desc');
+    });
+
+    it('a shared ?sort=answered:desc link keeps that order', async () => {
+      await open('/results?sort=answered:desc');
+      expect(api.last().query).toMatchObject({ sort: 'answered', dir: 'desc' });
+    });
+
+    it('the skeleton header has as many columns as the real table', async () => {
+      const pending = new Subject<WorklistPage>();
+      api.pageAnswer = () => pending;
+      const harness = await RouterTestingHarness.create('/results');
+      harness.detectChanges();
+      const skeletonColumns = harness.routeNativeElement!.querySelector('qa-results-skeleton [data-skeleton-header]')!.children.length;
+      pending.next(page([row('9890')]));
+      pending.complete();
+      await settle(harness);
+      expect(skeletonColumns).toBe(headers(harness).length);
+    });
   });
 
   it('the table shows the rows in the order the server sent them (no client sort)', async () => {
@@ -245,6 +320,7 @@ describe('ResultsView on the worklist API', () => {
   it('counters.byStatus (front contract § 9.2): the round-2 statuses with results show their count, unfiltered; 0 says nothing', async () => {
     const byStatus = {
       pending: 3,
+      assessed: 0,
       returned_to_program: 0,
       clarification_requested: 1,
       pending_tpb_review: 2,

@@ -3472,8 +3472,9 @@ describe('Timelines routes: defaults, create, list and detail (e2e)', () => {
 
       const refused = [
         await assign(timelineId, off.id, 'ASSESSOR'), // inactive; ASSESSOR and TPB grants
-        await assign(timelineId, userIdOf('sub-lead_assessor'), 'ASSESSOR'), // only LEAD_ASSESSOR
+        await assign(timelineId, userIdOf('sub-lead_assessor'), 'TPB'), // only LEAD_ASSESSOR
         await assign(timelineId, userIdOf('sub-assessor'), 'PPU'), // only ASSESSOR
+        await assign(timelineId, userIdOf('sub-assessor'), 'LEAD_ASSESSOR'), // an Assessor never stands for a Lead
         await assign(timelineId, multi, 'ASSESSOR'), // ASSESSOR revoked, TPB live
       ];
 
@@ -3483,6 +3484,16 @@ describe('Timelines routes: defaults, create, list and detail (e2e)', () => {
       expect(rows()).toBe(before);
       // Her live TPB grant still qualifies her for TPB.
       expect((await assign(timelineId, multi, 'TPB')).status).toBe(201);
+    });
+
+    it('F-036: a user holding only LEAD_ASSESSOR qualifies for ASSESSOR (a Lead has every right of an Assessor)', async () => {
+      const { timelineId } = await setup();
+      const res = await assign(
+        timelineId,
+        userIdOf('sub-lead_assessor'),
+        'ASSESSOR',
+      );
+      expect(res.status).toBe(201);
     });
 
     it('a closed cycle is 409 CYCLES_CLOSED for an assign and for a remove, and writes nothing', async () => {
@@ -3585,7 +3596,7 @@ describe('Timelines routes: defaults, create, list and detail (e2e)', () => {
       const refused = await assign(
         timelineId,
         userIdOf('sub-lead_assessor'),
-        'ASSESSOR',
+        'TPB',
       );
       const id = assigned.body.data.assignmentId as number;
       const removed = await unassign(timelineId, id);

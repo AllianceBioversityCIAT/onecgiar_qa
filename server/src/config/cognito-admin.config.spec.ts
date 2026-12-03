@@ -39,4 +39,18 @@ describe('cognitoAdminConfig', () => {
       expect(cognitoAdminConfig().credentials).toBeUndefined();
     },
   );
+
+  // P2-4258: PROD's shared pool uses an email alias, so the username cannot be the email.
+  it('defaults the username mode to email (TEST and local unchanged)', () => {
+    delete process.env.COGNITO_USERNAME_MODE;
+    expect(cognitoAdminConfig().usernameMode).toBe('email');
+  });
+
+  it.each(['email', 'generated'] as const)(
+    'takes COGNITO_USERNAME_MODE=%s',
+    (mode) => {
+      vi.stubEnv('COGNITO_USERNAME_MODE', mode);
+      expect(cognitoAdminConfig().usernameMode).toBe(mode);
+    },
+  );
 });

@@ -21,6 +21,7 @@ import {
 } from '../../../core/api/assessment.models';
 import { AccessControl } from '../../../core/access/access-control';
 import { AuthSession } from '../../../core/auth/auth-session';
+import type { Assignment } from '../../../core/auth/auth.models';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
@@ -32,6 +33,8 @@ export interface ReviewError {
   readonly code: string;
   /** Catalog text, safe to show as is. */
   readonly message: string;
+  /** False when reading again cannot help (the result does not exist or is out of scope): the page offers no retry. */
+  readonly retryable?: boolean;
 }
 
 /**
@@ -61,6 +64,7 @@ export interface DecidingState {
 const NOT_FOUND: ReviewError = {
   code: ASSESSMENT_ERROR.NOT_FOUND,
   message: 'This result does not exist or is not in your scope.',
+  retryable: false,
 };
 const NO_TIMELINE: ReviewError = {
   code: ASSESSMENT_ERROR.TIMELINES_NOT_FOUND,
@@ -133,6 +137,8 @@ const DELETE_REFUSALS: Readonly<Record<string, string>> = {
   [ASSESSMENT_ERROR.READ_ONLY]: 'You can only read this review.',
   [ASSESSMENT_ERROR.NOT_FOUND]: 'This comment is no longer on this result. The page now shows it as it is.',
 };
+/** F-036: the Lead deletes in round 1 while the assessors step (step 1) is open. */
+const ROUND_ONE_DELETE_STEP_CLOSED = 'The assessors step is closed, so comments can no longer be deleted.';
 
 /** Why a green write on one field was refused in round 2, by code: shown next to the field, not in a toast. */
 const FIELD_REFUSALS: Readonly<Record<string, string>> = {
@@ -259,6 +265,11 @@ export class ReviewStore implements OnDestroy {
 
   /** Only the newest load writes its answer (a quick switch of result never shows an older one). */
   private seq = 0;
+  /**
+   * F-036: the round the URL asked for (`?round=1|2`, each worklist row passes its own), null = the latest. Every read
+   * of this result asks it again, so a write's re-read never jumps a Lead's round-1 page to round 2.
+   */
+  private askedRound: 1 | 2 | null = null;
   /** Two green/grey writes were on their way at once: their answers may land out of order. */
   private overlapped = false;
   /** Only the newest read of the program's responses is painted (two re-reads may be on their way at once). */
@@ -277,9 +288,10 @@ export class ReviewStore implements OnDestroy {
     );
   }
 
-  /** `code` and `timeline` as the URL carries them. */
-  async load(code: string | null, timeline: string | null): Promise<void> {
+  /** `code`, `timeline` and `round` as the URL carries them (`round` other than 1 or 2 = none: the latest round). */
+  async load(code: string | null, timeline: string | null, round: string | null = null): Promise<void> {
     const seq = ++this.seq;
+    this.askedRound = round === '1' ? 1 : round === '2' ? 2 : null;
     // The busy marks belong to the result left behind (its answers are dropped by `still`).
     this.validating.set(new Set());
     this.deciding.set(null);
@@ -310,8 +322,18 @@ export class ReviewStore implements OnDestroy {
       }
       // A role picked on another result never travels to this one.
       this.acting.keepOnly(timelineId, resultCode);
-      const view = await firstValueFrom(this.api.view(timelineId, resultCode));
+      const asked = this.askedRound;
+      const at = timelineId;
+      const read = () => firstValueFrom(asked === null ? this.api.view(at, resultCode) : this.api.view(at, resultCode, asked));
+      let view = await read();
       if (seq !== this.seq) return;
+      // F-035: an Admin who also holds a reviewer grant for this type opens it as that role (still "Read only" in Act as).
+      const own = this.acting.pick() ? null : ownActingRole(view, this.session.user()?.assignments ?? []);
+      if (own) {
+        this.acting.set(timelineId, resultCode, own);
+        view = await read();
+        if (seq !== this.seq) return;
+      }
       this.timelineId.set(timelineId);
       this.resultCode.set(resultCode);
       this.hasEarlier.set(!!view.previousMembershipId);
@@ -320,13 +342,16 @@ export class ReviewStore implements OnDestroy {
       void this.loadThreads({ timelineId, resultCode }, view);
     } catch (error) {
       const e = toApiError(error);
+      // 404 / 403: the result does not exist or is not in the caller's scope; reading it again gives the same answer.
+      // The server's catalog text says why (e.g. "not available to you in this timeline"); keep it.
+      if (e.status === 404 || e.status === 403) return this.fail(seq, { code: e.code, message: e.message || NOT_FOUND.message, retryable: false });
       this.fail(seq, { code: e.code, message: e.message });
     }
   }
 
   /** Retry after an error, with the same URL values. */
-  retry(code: string | null, timeline: string | null): Promise<void> {
-    return this.load(code, timeline);
+  retry(code: string | null, timeline: string | null, round: string | null = null): Promise<void> {
+    return this.load(code, timeline, round);
   }
 
   // ---------- Green / grey (FR-10) ----------
@@ -669,11 +694,11 @@ export class ReviewStore implements OnDestroy {
     );
   }
 
-  // ---------- Round 2: the Lead deletes another reviewer's comment (round-2 contract § 4.4) ----------
+  // ---------- The Lead deletes another reviewer's comment (round-2 contract § 4.4; round 1: step-1 contract 6.3b) ----------
 
   /**
    * The Lead deletes a round-1 comment of this result, or another Lead's round-2 comment (the page asked for a
-   * confirmation first). One write at a time. The answer does not say whether the review ended, so the view is
+   * confirmation first). F-036: in round 1 the Lead of the type deletes another assessor's comment (same route). One write at a time. The answer does not say whether the review ended, so the view is
    * always read again; an end it shows is said in a toast. A refusal is said next to the control, by code.
    */
   async deleteComment(commentId: number): Promise<DecisionOutcome> {
@@ -681,6 +706,7 @@ export class ReviewStore implements OnDestroy {
     if (!at || this.readOnly() || this.deleting() !== null || this.deciding() || this.finishing() || this.validating().size > 0) return { ok: false, message: '' };
     this.deleting.set(commentId);
     this.dropDeleteError(commentId);
+    const round = this.view()?.round;
     try {
       await firstValueFrom(this.api.deleteComment(commentId));
       if (!this.still(at)) return { ok: true };
@@ -692,7 +718,8 @@ export class ReviewStore implements OnDestroy {
     } catch (error) {
       const e = toApiError(error);
       if (!this.still(at)) return { ok: false, message: e.message };
-      const known = DELETE_REFUSALS[e.code];
+      // F-036: a round-1 delete answers to step 1 (the assessors step), not to the Lead's step 3.
+      const known = e.code === ASSESSMENT_ERROR.STEP_CLOSED && round !== 2 ? ROUND_ONE_DELETE_STEP_CLOSED : DELETE_REFUSALS[e.code];
       // Every refusal by code means the comment or the review moved; no answer at all may mean it was deleted.
       if (known || e.status === 0) await this.reload();
       const message = known ?? e.message;
@@ -824,6 +851,8 @@ export class ReviewStore implements OnDestroy {
       // The label and the content move together: `viewingEarlier` changes only once that round's view has landed.
       const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode, round === 1 ? 1 : undefined));
       if (!this.still(at)) return;
+      // The Admin's pick replaces the `?round` of the link: a later re-read must not bring the link's round back.
+      this.askedRound = null;
       this.viewingEarlier.set(round === 1);
       this.view.set(view);
       if (round === 2) this.hasEarlier.set(!!view.previousMembershipId);
@@ -935,7 +964,7 @@ export class ReviewStore implements OnDestroy {
     if (!at) return true;
     try {
       const earlier = this.viewingEarlier();
-      const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode, earlier ? 1 : undefined));
+      const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode, earlier ? 1 : (this.askedRound ?? undefined)));
       // The Admin switched round while this read was on its way: its answer belongs to the other round.
       if (!this.still(at) || earlier !== this.viewingEarlier()) return true;
       if (!fresh()) return false;
@@ -998,4 +1027,25 @@ function labelOf(view: AssessmentView, key: string): string | null {
 /** The Round 1 / Round 2 switch (LRL-R-4): an Admin only, and only on a result that has an earlier round. */
 export function canSwitchRound(isAdmin: boolean, hasEarlierRound: boolean): boolean {
   return isAdmin && hasEarlierRound;
+}
+
+/** The reviewer roles an Admin may also hold by grant (per result type), in the order a round prefers them. */
+const OWN_ROLES_BY_ROUND: Readonly<Record<1 | 2, readonly ActingRole[]>> = {
+  1: ['ASSESSOR', 'LEAD_ASSESSOR'],
+  2: ['LEAD_ASSESSOR', 'ASSESSOR'],
+};
+
+/**
+ * F-035 (QA lead, 2026-12-02): the role an Admin opens a result as by default, instead of reading only. Only when the
+ * server reads it as the Admin with no role (`admin_read_only`, no `actingRole`) and offers a role in "Act as" that
+ * the caller also holds by grant for the result's type (an Assessor or Lead Assessor assignment). Round 1 prefers
+ * Assessor, round 2 Lead Assessor. `null` for a pure Admin, or for anyone the server already reads as a reviewer.
+ */
+export function ownActingRole(view: AssessmentView, assignments: readonly Assignment[]): ActingRole | null {
+  if (view.readOnlyReason !== 'admin_read_only' || view.actingRole) return null;
+  const offered = view.actingRoles ?? [];
+  const type = view.header.resultType.key;
+  const holds = (role: ActingRole) =>
+    assignments.some((a) => a.role === role && (a.resultTypeKey === undefined || a.resultTypeKey === 'all' || a.resultTypeKey === type));
+  return OWN_ROLES_BY_ROUND[view.round === 2 ? 2 : 1].find((role) => offered.includes(role) && holds(role)) ?? null;
 }

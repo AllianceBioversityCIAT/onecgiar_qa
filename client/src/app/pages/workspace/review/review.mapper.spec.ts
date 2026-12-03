@@ -3,6 +3,7 @@ import { AssessmentField, AssessmentView } from '../../../core/api/assessment.mo
 import { FieldVm } from './review-model';
 import { clarificationThread, comment, field, programResponse, viewFixture } from './review.api-fixture';
 import { roundTwoViewFixture, threadItem as threadItemOf, withThread } from './review.round2-fixture';
+import { toHeaderVm } from './review.mapper';
 import { coreUncommentedMessage, coreUndecidedMessage, deleteOpen, findField, formatValue, pendingAnswers, pendingAnswersBanner, readOnlyBanner, returnsOnAnyComment, toCommentVm, toDrawerVm, toFieldVm, toReviewVm, withPendingAnswers, withdrawOpen } from './review.mapper';
 
 const byLabel = (fields: readonly FieldVm[], label: string): FieldVm =>
@@ -53,9 +54,25 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(chipLabels(title)).toEqual(['Validated']);
       expect(title.states[0].kind).toBe('ok');
       expect(title.isCore).toBe(true);
-      expect(chipLabels(description)).toEqual(['Not validated', 'Commented']);
-      expect(description.states[0].kind).toBe('not');
+      // F-029: a commented field shows the Comment mark only.
+      expect(chipLabels(description)).toEqual(['Commented']);
+      expect(description.states[0].kind).toBe('com');
       expect(description.isCore).toBe(false);
+    });
+
+    it('F-029: a commented field shows the Comment mark only, never Validated nor Not validated beside it', () => {
+      const grey = toFieldVm(field({ key: 'k', label: 'K', comments: [comment()] }), true);
+      const green = toFieldVm(field({ key: 'k', label: 'K', validated: true, comments: [comment()] }), true);
+      for (const f of [grey, green]) {
+        expect(chipLabels(f)).toEqual(['Commented']);
+        expect(f.states.some((s) => s.kind === 'ok' || s.kind === 'not')).toBe(false);
+      }
+      // A withdrawn comment no longer counts: the field shows its mark again.
+      const withdrawn = toFieldVm(field({ key: 'k', label: 'K', comments: [comment({ state: 'withdrawn' })] }), true);
+      expect(chipLabels(withdrawn)).toEqual(['Not validated']);
+      // The buttons stay: the assessor can still validate or undo a commented field.
+      expect(grey.actions).toMatchObject({ approve: true, secondaryLabel: 'View comments' });
+      expect(green.actions).toMatchObject({ undo: 'approval' });
     });
 
     it('a core flag on a View only field never shows the Core tag', () => {
@@ -65,7 +82,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     });
 
     it('withdrawn comments leave the count', () => {
-      expect(byLabel(general(), 'Description of Result').states[1].count).toBe(1);
+      expect(byLabel(general(), 'Description of Result').states[0].count).toBe(1);
       expect(byLabel(general(), 'Description of Result').actions?.count).toBe(1);
     });
 
@@ -269,6 +286,59 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     });
   });
 
+  describe('F-033: empty fields Reporting does not require are not shown', () => {
+    const withSection = (fields: readonly AssessmentField[]): AssessmentView => {
+      const v = viewFixture();
+      return { ...v, sections: [...v.sections, { key: 'policy_change_info', label: 'Policy change', fields }] };
+    };
+    const shown = (vm: ReturnType<typeof toReviewVm>, key: string) => vm.sections.find((s) => s.key === key)?.fields.map((f) => f.id) ?? [];
+
+    it('hides an empty optional field (null, empty list, absent key) and keeps any field with a value or that is required', () => {
+      const vm = toReviewVm(
+        withSection([
+          field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null }),
+          field({ key: 'opt.list', label: 'Opt list', mode: 'view', required: false, value: [] }),
+          field({ key: 'opt.absent', label: 'Opt absent', mode: 'view', required: false, value: null, notApplicable: true }),
+          field({ key: 'opt.blank', label: 'Opt blank entries', mode: 'view', required: false, value: [{ amount: null, unit: null }] }),
+          field({ key: 'opt.value', label: 'Opt value', mode: 'view', required: false, value: 'Reported' }),
+          field({ key: 'opt.no', label: 'Opt no', mode: 'view', required: false, value: false }),
+          field({ key: 'req.empty', label: 'Req empty', mode: 'view', required: true, value: null }),
+          field({ key: 'old.server', label: 'Old server', mode: 'view', value: null }),
+        ]),
+      );
+      expect(shown(vm, 'policy_change_info')).toEqual(['opt.value', 'opt.no', 'req.empty', 'old.server']);
+    });
+
+    it('keeps an empty optional field that is core or carries a comment, and leaves a hidden assessed field out of the counts', () => {
+      const base = toReviewVm(withSection([field({ key: 'keep', label: 'Keep', value: 'x' })]));
+      const vm = toReviewVm(
+        withSection([
+          field({ key: 'keep', label: 'Keep', value: 'x' }),
+          field({ key: 'core.empty', label: 'Core empty', core: true, required: false, value: null }),
+          field({ key: 'commented.empty', label: 'Commented empty', required: false, value: null, comments: [comment({ id: 8, fieldKey: 'commented.empty' })] }),
+          field({ key: 'assessed.empty', label: 'Assessed empty', required: false, value: null }),
+        ]),
+      );
+      expect(shown(vm, 'policy_change_info')).toEqual(['keep', 'core.empty', 'commented.empty']);
+      // Only the two kept assessed fields join the totals; the hidden one never asks for attention.
+      expect(vm.total).toBe(base.total + 2);
+      expect(vm.sections.find((s) => s.key === 'policy_change_info')!.open).toBe(2);
+    });
+
+    it('drops a section left with no field, and never hides a Theory of Change field (always complete, OQ-7)', () => {
+      const v = withSection([field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null })]);
+      const toc = v.sections.find((s) => s.key === 'theory_of_change')!;
+      const vm = toReviewVm({
+        ...v,
+        sections: v.sections.map((s) =>
+          s === toc ? { ...s, fields: [...s.fields, field({ key: 'toc.narrative', label: 'Narrative', mode: 'view', required: false, value: null })] } : s,
+        ),
+      });
+      expect(vm.sections.map((s) => s.key)).not.toContain('policy_change_info');
+      expect(vm.sections.find((s) => s.key === 'theory_of_change')!.toc!.groups.flatMap((g) => g.items).some((c) => c.eyebrow === 'Narrative')).toBe(true);
+    });
+  });
+
   describe('values and labels (FR-8, FR-20)', () => {
     it('labels when the snapshot has them, the id for a null label or no labels, "Not applicable" when absent', () => {
       const geo = toReviewVm(viewFixture()).sections[2].fields;
@@ -291,6 +361,25 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(formatValue({ value, labels, notApplicable: false })).toBe(
         'Actor type: 1 · How many: 1200',
       );
+    });
+
+    it('F-031: a select field sent as { value, subfields } labels its own id by its own list ("Length of training": 3 reads Short-term)', () => {
+      // As the QA feed carries it (server/src/ingestion/fixtures/results-details.json): the own id in `value`, the
+      // degree as a subfield; `labels` holds the field's own list and its subfield's.
+      const labels = { capdev_training_lengths: { '3': 'Short-term', '4': 'Long-term' }, capdev_degrees: { '1': 'PhD', '2': 'Master' } };
+      const lengthOf = (value: unknown) => formatValue({ value, labels, notApplicable: false, subfieldLists: { degree: 'capdev_degrees' } });
+      expect(lengthOf({ value: 3, degree: null })).toBe('Short-term');
+      expect(lengthOf({ value: 4, degree: 2 })).toBe('Value: Long-term · Degree: Master');
+      // The own list wins over a subfield list that holds the same id (never "Master" for a length 2).
+      expect(formatValue({ value: { value: 2, degree: null }, labels: { capdev_training_lengths: { '2': 'Two' }, capdev_degrees: { '2': 'Master' } }, notApplicable: false, subfieldLists: { degree: 'capdev_degrees' } })).toBe('Two');
+      // A field with one list and no subfield lists, and a plain id of a field whose labels also carry a subfield list.
+      expect(formatValue({ value: { value: 7 }, labels: { sizes: { '7': 'Large' } }, notApplicable: false })).toBe('Large');
+      expect(formatValue({ value: 2, labels: { capdev_training_lengths: { '2': 'Two' }, capdev_degrees: { '2': 'Master' } }, notApplicable: false, subfieldLists: { degree: 'capdev_degrees' } })).toBe('Two');
+      // Through the card: the id never shows raw when the label is there.
+      const card = toFieldVm(field({ key: 'capacity_sharing.length_of_training', label: 'Length of training', type: 'single_select', value: { value: 3, degree: null }, labels, subfieldLists: { degree: 'capdev_degrees' } }), true);
+      expect(card.value).toBe('Short-term');
+      // No label for the id: the id, as before (nothing invented).
+      expect(lengthOf({ value: 5, degree: null })).toBe('5');
     });
 
     it('booleans read Yes/No and empty values a dash', () => {
@@ -374,6 +463,19 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(vm.header.showAssessedBy).toBe(true);
       expect(vm.header.assessor).toBe('mchen');
       expect(vm.canFinish).toBe(false);
+    });
+
+    it('F-034: finished with comments before step 2: the header reads Assessed, with who assessed it', () => {
+      const view = viewFixture({
+        writable: false,
+        readOnlyReason: 'finished',
+        header: { ...viewFixture().header, status: 'assessed' },
+        assessment: { status: 'returned', assessedBy: { id: 1053, nickname: 'mchen' }, finishedAt: '2026-11-12T20:12:29.000Z' },
+      });
+      const vm = toReviewVm(view);
+      expect(vm.header.status).toBe('Assessed');
+      expect(vm.header.showAssessedBy).toBe(true);
+      expect(vm.header.assessor).toBe('mchen');
     });
 
     it('an assessor with no nickname reads "—", never a name', () => {
@@ -626,10 +728,33 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(toReviewVm(withdrawn).finishTo).toBe('');
     });
 
-    it('a grey core field WITH a comment that still stands is Returned to program, nothing blocks it', () => {
+    it('F-034: a grey core field WITH a comment that still stands is Assessed (step 2 not started), nothing blocks it', () => {
       const page = toReviewVm(tocCommented(viewFixture()));
       expect(page.finishBlockedBy).toEqual([]);
-      expect(page.finishTo).toBe('Returned to program');
+      expect(page.finishTo).toBe('Assessed');
+    });
+
+    it('F-009: a comment counts as the field handled everywhere the page counts progress (round 1)', () => {
+      const before = toReviewVm(viewFixture());
+      const after = toReviewVm(tocCommented(viewFixture()));
+      const toc = (vm: typeof before) => vm.sections.find((s) => s.isToc)!;
+      expect(after.resolved).toBe(before.resolved + 1);
+      expect(toc(after).open).toBe(toc(before).open - 1);
+      expect(toc(before).toc!.reviewed).toBe(0);
+      expect(toc(after).toc!.reviewed).toBe(1); // the ToC "N reviewed" count, not only the green ones
+      expect(after.finishBlockedBy).toEqual([]);
+    });
+
+    it('F-009: a withdrawn comment puts the field back to pending', () => {
+      const withdrawn = toReviewVm(
+        everyField(viewFixture(), (f) =>
+          f.key === 'toc.entries' ? { ...f, comments: [comment({ id: 9, state: 'withdrawn', withdrawnAt: '2026-11-12T11:00:00.000Z' })] } : f,
+        ),
+      );
+      const toc = withdrawn.sections.find((s) => s.isToc)!;
+      expect(toc.toc!.reviewed).toBe(0);
+      expect(toc.open).toBe(toReviewVm(viewFixture()).sections.find((s) => s.isToc)!.open);
+      expect(withdrawn.resolved).toBe(toReviewVm(viewFixture()).resolved);
     });
 
     it('names every blocking core field, in page order', () => {
@@ -645,13 +770,13 @@ describe('review.mapper (API assessment view → Review view models)', () => {
 
     it('step 1: a comment that still stands, on a field that is not core, returns it even with every core green', () => {
       // The fixture: step 1, one open comment on general.description (not core).
-      expect(toReviewVm(coreGreen(viewFixture())).finishTo).toBe('Returned to program');
+      expect(toReviewVm(coreGreen(viewFixture())).finishTo).toBe('Assessed');
     });
 
     it('step 1: a comment on a key outside the catalog ("Other fields") counts too', () => {
       const clean = everyField(coreGreen(viewFixture()), (f) => ({ ...f, comments: [] }));
       const view = { ...clean, other: [field({ key: 'legacy.note', label: 'legacy.note', mode: 'view', comments: [comment()] })] };
-      expect(toReviewVm(view).finishTo).toBe('Returned to program');
+      expect(toReviewVm(view).finishTo).toBe('Assessed');
     });
 
     it('step 1: with no comment left (none, or only withdrawn ones) every core green is Quality Assessed', () => {
@@ -663,7 +788,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
 
     it('a later step counts the core fields only: every core green is Quality Assessed, comments or not', () => {
       expect(toReviewVm(atStep(coreGreen(viewFixture()), 3)).finishTo).toBe('Quality Assessed');
-      expect(toReviewVm(atStep(tocCommented(viewFixture()), 3)).finishTo).toBe('Returned to program'); // toc.entries grey, commented
+      expect(toReviewVm(atStep(tocCommented(viewFixture()), 3)).finishTo).toBe('Assessed'); // toc.entries grey, commented
       expect(toReviewVm(atStep(viewFixture(), 3)).finishTo).toBe(''); // toc.entries grey with no comment: refused
     });
 
@@ -753,7 +878,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect([title.carried, title.updated]).toEqual([true, false]);
       expect([description.carried, description.updated]).toEqual([false, true]);
       expect(chipLabels(title)).toEqual(['Validated', 'Green in round 1, unchanged']);
-      expect(chipLabels(description)).toEqual(['Not validated', 'Updated', 'Commented']);
+      expect(chipLabels(description)).toEqual(['Updated', 'Commented']);
       expect(description.states.find((c) => c.label === 'Updated')?.kind).toBe('changes');
       expect(title.states.find((c) => c.label === 'Green in round 1, unchanged')?.kind).toBe('agreed');
     });
@@ -1179,5 +1304,75 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       open: true,
     });
     expect(toCommentVm(comment({ author: { id: 9, nickname: null } })).who).toBe('—');
+  });
+
+  describe('header reportingUrl (open-in-reporting, FR-1 / NFR-1)', () => {
+    const withHeader = (extra: object): AssessmentView => {
+      const base = viewFixture();
+      return { ...base, header: { ...base.header, ...extra } };
+    };
+
+    it('carries the URL when the server sends it', () => {
+      const vm = toHeaderVm(withHeader({ reportingUrl: 'https://reporting.example/result/9890' }));
+      expect(vm.reportingUrl).toBe('https://reporting.example/result/9890');
+    });
+
+    it('is null when the server sends null (not configured)', () => {
+      expect(toHeaderVm(withHeader({ reportingUrl: null })).reportingUrl).toBeNull();
+    });
+
+    it('is null when the field is absent (older server)', () => {
+      const view = viewFixture();
+      expect('reportingUrl' in view.header).toBe(false);
+      expect(toHeaderVm(view).reportingUrl).toBeNull();
+    });
+  });
+});
+
+describe('F-036: the Lead deletes another assessor\'s comment in round 1 (header.canDeleteComments)', () => {
+  const LEAD = 77;
+  const withFlag = (flag: boolean | undefined, over: Partial<AssessmentView> = {}): AssessmentView => {
+    const view = viewFixture(over);
+    const header = flag === undefined ? view.header : { ...view.header, canDeleteComments: flag };
+    // Another assessor's open comment (mchen, 1053) and the Lead's own (77).
+    const sections = view.sections.map((s) => ({
+      ...s,
+      fields: s.fields.map((f) =>
+        f.key === 'general.description' ? { ...f, comments: [comment(), comment({ id: 4, author: { id: LEAD, nickname: 'lea' }, body: 'Mine.' })] } : f,
+      ),
+    }));
+    return { ...view, header, sections };
+  };
+  const drawerOf = (view: AssessmentView) => {
+    const reader = { me: LEAD, canWithdraw: withdrawOpen(view), canDelete: deleteOpen(view, false) };
+    const drawer = toDrawerVm(findField(view, 'general.description')!, 'comment', reader);
+    return (id: number) => drawer.comments.find((c) => (c as { id?: number }).id === id) as { canDelete?: boolean; canWithdraw?: boolean };
+  };
+
+  it('true: the round-1 drawer offers Delete on another assessor\'s open comment; the own one keeps Withdraw, never Delete', () => {
+    const byId = drawerOf(withFlag(true));
+    expect(byId(1).canDelete).toBe(true);
+    expect(byId(1).canWithdraw).toBe(false);
+    expect(byId(4).canDelete).toBe(false);
+    expect(byId(4).canWithdraw).toBe(true);
+  });
+
+  it('false, or absent (an older server), offers no Delete in round 1', () => {
+    expect(drawerOf(withFlag(false))(1).canDelete).toBe(false);
+    expect(drawerOf(withFlag(undefined))(1).canDelete).toBe(false);
+    expect(deleteOpen(withFlag(undefined), true)).toBe(false);
+  });
+
+  it('true on a view the caller cannot write (finished, step closed) still offers nothing', () => {
+    expect(deleteOpen(withFlag(true, { writable: false, readOnlyReason: 'finished' }), false)).toBe(false);
+    expect(deleteOpen(withFlag(true, { writable: false, readOnlyReason: 'step_closed' }), false)).toBe(false);
+  });
+
+  it('round 2 keeps its own rule: the Lead reading as the Lead, flag or not', () => {
+    const r2 = roundTwoViewFixture();
+    expect(deleteOpen(r2, true)).toBe(true);
+    expect(deleteOpen(r2, false)).toBe(false);
+    expect(deleteOpen({ ...r2, header: { ...r2.header, canDeleteComments: true } }, false)).toBe(false);
+    expect(deleteOpen({ ...r2, header: { ...r2.header, canDeleteComments: false } }, true)).toBe(true);
   });
 });

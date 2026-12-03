@@ -1,4 +1,4 @@
-import type { RoleCode } from '../../users/permissions.js';
+import { roleCovers, type RoleCode } from '../../users/permissions.js';
 import { compareMinutes, type RomeMinute } from '../rome-date.js';
 import type { StepAudience } from './default-steps.js';
 
@@ -112,7 +112,9 @@ export function viewTimeline(input: TimelineViewInput): TimelineView {
   const readiness = ['NO_RESULTS_LOADED'];
   for (const step of steps) {
     const role = AUDIENCE_ROLE[step.audience];
-    if (role === null || assignedRoles.includes(role)) continue;
+    // F-036: a Lead assessor assigned also covers the assessors step.
+    if (role === null || assignedRoles.some((held) => roleCovers(held, role)))
+      continue;
     const item = MISSING_ROLE_ITEM[role];
     if (item !== undefined && !readiness.includes(item)) readiness.push(item);
   }

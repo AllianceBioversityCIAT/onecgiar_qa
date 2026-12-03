@@ -98,6 +98,7 @@ function world(options: WorldOptions = {}) {
       activatedBy: null,
       closedAt: null,
       closedBy: null,
+      reportingPhaseId: null,
     });
   }
   return {

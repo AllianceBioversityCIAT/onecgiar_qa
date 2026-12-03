@@ -24,7 +24,7 @@ import { matchesText } from '../../../core/list/text-match';
       <button
         brnPopoverTrigger
         type="button"
-        [attr.aria-label]="'Change result types of ' + member().nick + ': ' + (member().types.join(', ') || 'none')"
+        [attr.aria-label]="'Change result types of ' + (member().nick || member().name) + ': ' + (member().types.join(', ') || 'none')"
         class="box-border flex min-h-8 w-full min-w-0 cursor-pointer flex-wrap @max-[40rem]:min-h-10 items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2 py-1 text-left hover:border-(--border) hover:bg-(--surface) focus-visible:shadow-(--focus-ring) focus-visible:outline-none aria-expanded:border-(--border-accent) aria-expanded:bg-(--surface)"
       >
         @for (t of chips(); track t) {
@@ -41,7 +41,7 @@ import { matchesText } from '../../../core/list/text-match';
       <ng-template brnPopoverContent>
         <div
           role="dialog"
-          [attr.aria-label]="'Result types of ' + member().nick"
+          [attr.aria-label]="'Result types of ' + (member().nick || member().name)"
           class="qa-tokens box-border flex max-h-[min(340px,70vh)] w-[300px] max-w-[calc(100vw-32px)] flex-col rounded-xl border border-(--border-raised) bg-(--surface-raised) p-3 shadow-(--shadow-pop) animate-in fade-in-0 zoom-in-95 duration-100"
         >
           <input

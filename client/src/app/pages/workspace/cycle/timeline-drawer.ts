@@ -153,7 +153,7 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
               class="w-full"
               [value]="d.programs"
               (valueChange)="patch({ programs: $event })"
-              [options]="programOptions()"
+              [options]="programChoices()"
               label="Science programs"
               [placeholder]="isMain() ? 'All programs' : 'Select programs'"
               [mutedPlaceholder]="!isMain()"
@@ -373,6 +373,17 @@ export class TimelineDrawer {
   readonly defaults = input<readonly DefaultStep[]>([]);
   readonly programOptions = input<readonly QaSelectOption[]>(PROGRAM_OPTIONS);
   readonly typeOptions = input<readonly QaSelectOption[]>(TYPE_OPTIONS);
+  /**
+   * The catalog plus any selected program it no longer lists (shown as `#<id>`), so that
+   * program can still be unticked; otherwise "Clear all" and the list cannot reach it.
+   */
+  protected readonly programChoices = computed<readonly QaSelectOption[]>(() => {
+    const options = this.programOptions();
+    const missing = this.draft()
+      .programs.filter((c) => !options.some((o) => o.value === c))
+      .map((c) => ({ value: c, label: `${c} (not in catalog)` }));
+    return missing.length ? [...missing, ...options] : options;
+  });
 
   protected readonly maxSteps = computed(() => (this.live() ? MAX_STEPS : Infinity));
   /** An existing timeline keeps its steps (live data): no add, remove, reorder or load switch (spec S-4). */

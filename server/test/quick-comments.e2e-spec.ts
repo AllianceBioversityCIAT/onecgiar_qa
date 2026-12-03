@@ -60,7 +60,8 @@ describe('quick comments (e2e)', () => {
       token: assessorB(),
     });
     expect(list.status).toBe(200);
-    expect(list.body.data).toEqual([
+    // Saved texts first; the fixed list of the old platform (negative ids, F-006) follows.
+    expect(list.body.data.filter((q: { id: number }) => q.id > 0)).toEqual([
       {
         id: saved.body.data.id,
         body: 'Please add the evidence link',

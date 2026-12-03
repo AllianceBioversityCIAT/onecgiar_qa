@@ -112,6 +112,17 @@ describe('DrizzleWorklistStore SQL', () => {
     );
   });
 
+  it('binds the step-2 flag of the scope into the Assessed branch, and never matches it when left out (F-034)', () => {
+    const assessed = (flag?: boolean) =>
+      store
+        .buildCountQuery(scope({ programsStepStarted: flag }))
+        .toSQL()
+        .sql.match(/WHEN ((?:(?!WHEN ).)*?) THEN 'assessed'/)?.[1] ?? '';
+    expect(assessed(false)).toMatch(/ AND 0 = 0$/);
+    expect(assessed(true)).toMatch(/ AND 1 = 0$/);
+    expect(assessed(undefined)).toMatch(/ AND 1 = 0$/);
+  });
+
   it('scopes by timeline, reviewer round, result types and programs of the row', () => {
     const { sql: text, params } = pageSql(criteria());
     const where = whereOf(text);

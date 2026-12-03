@@ -5,19 +5,23 @@ import type { SortDir } from '../../../core/list/table-sort';
 import { QaLoadingImports, QaSelectImports, QaSelectOption } from '../../../ui';
 
 /** Sorted on the server (worklist `sort`); the API keys of the visible columns. */
-export type SortKey = 'code' | 'title' | 'resultType' | 'comments' | 'status';
+export type SortKey = 'code' | 'title' | 'resultType' | 'comments' | 'answered' | 'status';
 export type { SortDir };
 
 export interface ResultRowVm {
   /** The row's own id (the membership): one result can be listed more than once. */
   readonly id: number;
   readonly code: string;
+  /** F-036: the membership's round, carried by the row link (`?round=`); null on an older server (the latest opens). */
+  readonly round: 1 | 2 | null;
   readonly title: string;
   /** Second line under the title: "SP02 · mchen" (the nickname once someone assessed it). */
   readonly meta: string;
   readonly type: string;
   /** Open comments. */
   readonly comments: number;
+  /** Comments the Science Program answered (accepted, accepted with a comment, disagreed). */
+  readonly answeredBySp: number;
   /** A round-2 re-entry whose fields changed since the previous round. */
   readonly updated: boolean;
   readonly status: QaStatus;
@@ -28,6 +32,10 @@ export interface ResultRowVm {
 interface Column {
   readonly key: SortKey;
   readonly label: string;
+  /** Tooltip when the label is abbreviated. */
+  readonly description?: string;
+  /** Accessible name when the label is abbreviated: starts with the visible words (WCAG 2.5.3). */
+  readonly ariaLabel?: string;
   readonly right: boolean;
   /** Secondary columns are merged into other cells below the wide layout. */
   readonly secondary: boolean;
@@ -38,6 +46,14 @@ const COLUMNS: readonly Column[] = [
   { key: 'title', label: 'Title', right: false, secondary: false },
   { key: 'resultType', label: 'Result type', right: false, secondary: true },
   { key: 'comments', label: 'Comments', right: true, secondary: false },
+  {
+    key: 'answered',
+    label: 'Answered by SP',
+    description: 'Comments answered by the Science Program',
+    ariaLabel: 'Answered by SP: comments answered by the Science Program',
+    right: true,
+    secondary: true,
+  },
   { key: 'status', label: 'Status', right: true, secondary: false },
 ];
 
@@ -52,32 +68,35 @@ const SORT_OPTIONS: readonly QaSelectOption[] = [
   { value: 'resultType:desc', label: 'Result type (Z–A)' },
   { value: 'comments:desc', label: 'Comments (most open first)' },
   { value: 'comments:asc', label: 'Comments (fewest open first)' },
+  { value: 'answered:desc', label: 'Answered by SP (most first)' },
+  { value: 'answered:asc', label: 'Answered by SP (fewest first)' },
   { value: 'status:asc', label: 'Status (workflow order)' },
   { value: 'status:desc', label: 'Status (reverse order)' },
 ];
 
 /*
  * Layout by the table's own width (container queries on the host):
- * - < 640px   stacked card rows: code · QA stage · ⋯ / title + meta / comments. No header row. Under 17.5rem (large text
- *   on a phone) the QA stage drops to its own last line.
- * - 640–896   5 columns: Code | Title (meta · result type) | Comments | QA stage | ⋯
- * - 896–1000  all 6 columns, compact widths.
- * - ≥ 1000px  all 6 columns with the mockup widths.
+ * - < 640px   stacked card rows: code · QA stage · ⋯ / title + meta / comments · answered by SP. No header row. Under
+ *   17.5rem (large text on a phone) the QA stage drops to its own last line.
+ * - 640–896   5 columns: Code | Title (meta · result type) | Comments (· answered by SP below) | QA stage | ⋯
+ * - 896–1000  all 7 columns, compact widths.
+ * - ≥ 1000px  all 7 columns with the mockup widths.
  * The QA stage cell names the round above the pill ("Round 1" / Pending); Quality assessed has no round.
  */
 const GRID =
   'grid-cols-[minmax(0,1fr)_auto_40px] gap-x-3 gap-y-1.5 ' +
   '@min-[640px]:grid-cols-[96px_minmax(0,1fr)_72px_150px_32px] @min-[640px]:gap-y-1 ' +
-  '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_180px_84px_150px_32px] @min-[896px]:gap-y-0 ' +
-  '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_160px_32px]';
+  '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_150px_84px_104px_160px_32px] @min-[896px]:gap-y-0 ' +
+  '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_160px_32px]';
 
 const CELL = {
   code: 'col-start-1 row-start-1 @min-[640px]:row-span-2 @min-[896px]:row-span-1',
   title: 'col-span-3 row-start-2 @min-[640px]:col-span-1 @min-[640px]:col-start-2 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[896px]:row-span-1',
   type: 'hidden @min-[896px]:col-start-3 @min-[896px]:row-start-1 @min-[896px]:block',
-  comments: 'col-start-1 row-start-3 justify-start @max-[17.5rem]:col-span-3 @max-[17.5rem]:whitespace-normal @min-[640px]:col-start-3 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:justify-end @min-[896px]:col-start-4 @min-[896px]:row-span-1',
-  stage: 'col-start-2 row-start-1 justify-self-end @max-[17.5rem]:col-span-3 @max-[17.5rem]:col-start-1 @max-[17.5rem]:row-start-4 @max-[17.5rem]:items-start @max-[17.5rem]:justify-self-start @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-5 @min-[896px]:row-span-1',
-  menu: 'col-start-3 row-start-1 justify-self-end @min-[640px]:col-start-5 @min-[640px]:row-span-2 @min-[896px]:col-start-6 @min-[896px]:row-span-1',
+  comments: 'col-span-3 col-start-1 row-start-3 flex-wrap justify-start @max-[17.5rem]:whitespace-normal @min-[640px]:col-span-1 @min-[640px]:col-start-3 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:flex-col @min-[640px]:items-end @min-[640px]:justify-center @min-[640px]:gap-0.5 @min-[896px]:col-start-4 @min-[896px]:row-span-1 @min-[896px]:flex-row @min-[896px]:items-center @min-[896px]:justify-end',
+  answered: 'hidden justify-end @min-[896px]:col-start-5 @min-[896px]:row-start-1 @min-[896px]:flex',
+  stage: 'col-start-2 row-start-1 justify-self-end @max-[17.5rem]:col-span-3 @max-[17.5rem]:col-start-1 @max-[17.5rem]:row-start-4 @max-[17.5rem]:items-start @max-[17.5rem]:justify-self-start @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-6 @min-[896px]:row-span-1',
+  menu: 'col-start-3 row-start-1 justify-self-end @min-[640px]:col-start-5 @min-[640px]:row-span-2 @min-[896px]:col-start-7 @min-[896px]:row-span-1',
 } as const;
 
 /** Results table: sticky sortable headers, rows that open the review page, and a ⋯ menu per row. */
@@ -116,6 +135,8 @@ const CELL = {
             >
               <button
                 type="button"
+                [attr.aria-label]="col.ariaLabel ?? null"
+                [attr.title]="col.description ?? null"
                 (click)="sort.emit(col.key)"
                 class="flex h-10 w-full min-w-0 items-center gap-1 p-0 text-(length:--fs-12) font-medium whitespace-nowrap hover:text-(--text-2) outline-none focus-visible:shadow-(--focus-ring)"
                 [class]="(col.right ? 'justify-end' : 'justify-start') + (active ? ' text-(--text-2)' : ' text-(--text-muted)')"
@@ -143,7 +164,7 @@ const CELL = {
             <td class="flex items-center self-stretch" [class]="cell.code">
               <a
                 [routerLink]="['/results', r.code]"
-                [queryParams]="reviewParams()"
+                [queryParams]="reviewParams().get(r.id)"
                 class="font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) font-semibold whitespace-nowrap text-(--accent) outline-none after:absolute after:inset-0 focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-(--primary)"
                 [class]="last && !footer() ? 'after:rounded-b-[11px]' : ''"
               >{{ r.code }}</a>
@@ -156,9 +177,19 @@ const CELL = {
             <td class="flex items-center gap-[5px] font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) whitespace-nowrap" [class]="cell.comments">
               @if (r.comments) {
                 <span><span class="font-semibold text-(--text)">{{ r.comments }}</span><span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:sr-only"> open {{ r.comments === 1 ? 'comment' : 'comments' }}</span></span>
+                <!-- Below 896px the "Answered by SP" column is merged here: in words on cards, "N by SP" under the count. -->
+                <span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:hidden">· {{ r.answeredBySp }} answered by SP</span>
+                <span class="hidden font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:inline @min-[896px]:hidden">{{ r.answeredBySp }} <span class="sr-only">answered </span>by SP</span>
               } @else {
                 <span class="text-(--text-muted) @max-[640px]:hidden">–</span>
                 <span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:hidden">No open comments</span>
+              }
+            </td>
+            <td class="items-center font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) whitespace-nowrap" [class]="cell.answered">
+              @if (r.answeredBySp) {
+                <span><span class="font-semibold text-(--text)">{{ r.answeredBySp }}</span><span class="sr-only"> answered by SP</span></span>
+              } @else {
+                <span class="text-(--text-muted)" aria-hidden="true">–</span><span class="sr-only">None answered by SP</span>
               }
             </td>
             <td class="flex flex-col items-end gap-0.5" [class]="cell.stage">
@@ -203,9 +234,15 @@ export class ResultsTable {
   protected readonly grid = GRID;
   protected readonly cell = CELL;
   protected readonly sortOptions = SORT_OPTIONS;
+  /** The review link of each row (by row id): its timeline and, when the server named it, its own round (F-036). */
   protected readonly reviewParams = computed(() => {
     const timeline = this.timelineId();
-    return timeline === null ? null : { timeline };
+    return new Map(
+      this.rows().map((r) => {
+        const params = { ...(timeline === null ? {} : { timeline }), ...(r.round === null ? {} : { round: r.round }) };
+        return [r.id, Object.keys(params).length ? params : null] as const;
+      }),
+    );
   });
   protected readonly sortValue = computed(() => {
     const key = this.sortKey();

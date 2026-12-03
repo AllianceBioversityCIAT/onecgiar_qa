@@ -4,6 +4,7 @@ import {
   ElementRef,
   afterNextRender,
   computed,
+  effect,
   inject,
   input,
   output,
@@ -11,6 +12,7 @@ import {
 } from '@angular/core';
 import { QaBadge, QaBadgeStatus, QaButtonImports } from '../../../../ui';
 import { AiChipVm, formatNumber, scoredSignal } from './ai-chip.vm';
+import { AiSuggestionsStore } from './ai-suggestions-store';
 
 const DOT: Readonly<Record<'green' | 'amber' | 'red', string>> = { green: 'var(--success)', amber: 'var(--warning)', red: 'var(--danger)' };
 
@@ -235,6 +237,24 @@ const SIGNAL_BADGE: Readonly<Record<'green' | 'amber' | 'red', QaBadgeStatus>> =
         <p class="m-0 text-(length:--fs-13) text-(--text-3)" data-testid="ai-reason">
           {{ reason() }}
         </p>
+        @if (retry()) {
+          <!-- F-027: the server kept saying "in progress"; the reviewer can ask once more, the field stays assessable. -->
+          <div>
+            <button
+              hlmBtn
+              qaBtn
+              tone="ai"
+              size="sm"
+              type="button"
+              class="-ml-3"
+              [loading]="checking()"
+              data-testid="ai-check-again"
+              (click)="checkAgain()"
+            >
+              Check again
+            </button>
+          </div>
+        }
       }
     }
     </div>
@@ -288,22 +308,47 @@ export class AiChip {
     const vm = this.vm();
     return vm.kind === 'unavailable' ? vm.reason : '';
   });
+  /** F-027: a suggestion that never came, past the last re-read; the page's store reads it again. */
+  protected readonly retry = computed(() => {
+    const vm = this.vm();
+    return vm.kind === 'unavailable' && vm.retry === true && this.store !== null;
+  });
+  protected readonly checking = signal(false);
+  private readonly store = inject(AiSuggestionsStore, { optional: true });
+  /** The chip has been on screen: `shown` goes out as soon as it holds a suggestion (also after "in progress"). */
+  private readonly visible = signal(false);
+
+  protected async checkAgain(): Promise<void> {
+    if (this.checking() || this.store === null) return;
+    this.checking.set(true);
+    try {
+      await this.store.checkAgain();
+    } finally {
+      this.checking.set(false);
+    }
+  }
 
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef);
     const destroyRef = inject(DestroyRef);
+    // `shown` once per suggestion: when a visible chip holds one, including a chip that turned from "in progress"
+    // into a suggestion while on screen (F-027 re-reads). The store also sends it only once per suggestion.
+    let emittedFor: string | null = null;
+    effect(() => {
+      const vm = this.vm();
+      if (!this.visible() || vm.kind !== 'available' || emittedFor === vm.suggestionId) return;
+      emittedFor = vm.suggestionId;
+      this.shown.emit(vm.fieldKey);
+    });
     afterNextRender(() => {
-      const emit = () => {
-        if (this.vm().kind === 'available') this.shown.emit(this.vm().fieldKey);
-      };
       if (typeof IntersectionObserver === 'undefined') {
-        emit();
+        this.visible.set(true);
         return;
       }
       const observer = new IntersectionObserver((entries) => {
         if (entries.some((e) => e.isIntersecting)) {
           observer.disconnect();
-          emit();
+          this.visible.set(true);
         }
       });
       observer.observe(host.nativeElement);

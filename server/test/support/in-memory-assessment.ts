@@ -110,6 +110,8 @@ export interface FakeTimeline {
   cycleStatus?: CycleStatus;
   /** Year of the timeline's cycle, the catalog year of the view. Default 2026. */
   cycleYear?: number;
+  /** PRMS phase id of the timeline's cycle. Default none (`null`). */
+  reportingPhaseId?: number | null;
   name: string;
   kind: TimelineKind;
   steps: WorklistStep[];
@@ -634,6 +636,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         assessmentStatus: assessment?.status ?? null,
         currentStep: this.world.stepAudienceOf(m, assessment),
         ppuStepClosed: scope.ppuStepClosed === true,
+        programsStepStarted: scope.programsStepStarted,
         hasClarificationThread:
           assessment !== undefined &&
           this.world.comments.some(
@@ -738,7 +741,8 @@ export class InMemoryTimelineLoads implements TimelineLoads {
 /**
  * The assessment read port over the same world, with the semantics of the
  * Drizzle adapter: the scope is the T-3 predicate `inScope` (the SQL twin is
- * `scopeCondition`), the membership is the latest round inside it, and each
+ * `scopeCondition`), the membership is the latest round inside it (a
+ * reviewer's asked round first, F-036), and each
  * call is one counted statement.
  */
 export class InMemoryAssessmentStore implements AssessmentStore {
@@ -775,7 +779,16 @@ export class InMemoryAssessmentStore implements AssessmentStore {
             facts.round === criteria.round)
         );
       })
-      .sort((x, y) => (y.round ?? 1) - (x.round ?? 1))[0];
+      // F-036: a reviewer's asked round comes first inside its scope (never a filter), then the latest.
+      .sort((x, y) => {
+        const asked = (m: { round?: number }) =>
+          !criteria.access.admin &&
+          criteria.round !== null &&
+          (m.round ?? 1) === criteria.round
+            ? 1
+            : 0;
+        return asked(y) - asked(x) || (y.round ?? 1) - (x.round ?? 1);
+      })[0];
     if (found === undefined) return Promise.resolve(null);
     const assessment = this.world.currentAssessment(found, criteria);
     const finisher =
@@ -807,6 +820,7 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       reportingState: found.reportingState ?? null,
       snapshotSk: found.snapshotSk ?? `SNAP#${found.resultCode}`,
       cycleYear: timeline?.cycleYear ?? 2026,
+      reportingPhaseId: timeline?.reportingPhaseId ?? null,
       previousMembershipId: found.previousMembershipId ?? null,
       changedFields: found.changedFields ?? null,
       previousAssessmentId:

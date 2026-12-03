@@ -35,6 +35,8 @@ export interface CycleSummaryRow {
   timelineCount: number;
   startsOn: string | null;
   endsOn: string | null;
+  /** The PRMS phase this cycle belongs to; null until an admin sets it. */
+  reportingPhaseId: number | null;
 }
 
 export type InsertOutcome =
@@ -72,6 +74,9 @@ export interface CyclesStore {
   markActive(id: number, change: StatusChange): Promise<void>;
   /** `active` → `closed`; the cycle keeps its own activation data. */
   markClosed(id: number, change: StatusChange): Promise<void>;
+  // @akili-spec changes/cycle-reporting-phase
+  /** Sets or clears the PRMS phase id of one cycle: that column alone, whatever the status. */
+  setReportingPhase(id: number, reportingPhaseId: number | null): Promise<void>;
   /** Every cycle with its timeline count and date range, newest year first, in ONE statement (design 7.4). */
   listSummaries(): Promise<CycleSummaryRow[]>;
   findSummary(id: number): Promise<CycleSummaryRow | undefined>;
@@ -134,6 +139,14 @@ export class DrizzleCyclesStore implements CyclesStore {
       .where(eq(cycles.id, id));
   }
 
+  // @akili-spec changes/cycle-reporting-phase
+  async setReportingPhase(id: number, reportingPhaseId: number | null) {
+    await this.db
+      .update(cycles)
+      .set({ reportingPhaseId })
+      .where(eq(cycles.id, id));
+  }
+
   /** One grouped query over cycles left-joined with their timelines and steps (design 7.4, NFR-5). */
   private summaries() {
     return this.db
@@ -142,6 +155,7 @@ export class DrizzleCyclesStore implements CyclesStore {
         year: cycles.year,
         status: cycles.status,
         createdAt: cycles.createdAt,
+        reportingPhaseId: cycles.reportingPhaseId,
         timelineCount: countDistinct(timelines.id),
         startsOn: min(timelineSteps.opensAt),
         endsOn: max(timelineSteps.closesAt),

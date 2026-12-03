@@ -61,7 +61,8 @@ Returned as `status` on worklist rows and the view header; accepted by the `stat
 | Key | Label | Produced today |
 |---|---|---|
 | `pending` | Pending | yes |
-| `returned_to_program` | Returned to program | yes |
+| `assessed` | Assessed | yes (F-034, 2026-12-02: the assessment ended `returned` and the timeline's `programs` step has not started; the program does not see the comments yet) |
+| `returned_to_program` | Returned to program | yes (from the moment the `programs` step starts) |
 | `clarification_requested` | Clarification requested | yes |
 | `pending_tpb_review` | Pending for TPB review | yes (round 2: P2-3912, P2-3916) |
 | `pending_ppu` | Pending PPU | yes (round 2, steps 4-5: P2-3916, P2-3917) |
@@ -154,7 +155,7 @@ meta.page.nextCursor: string | null
 |---|---|
 | `updated` | A round-2 re-entry whose fields changed since the previous round. The changed keys never leave the server |
 | `counters.pending` | Rows with status `pending` |
-| `counters.finished` | `quality_assessed`, `returned_to_program` and `clarification_requested` |
+| `counters.finished` | `quality_assessed`, `assessed`, `returned_to_program` and `clarification_requested` |
 | `counters.total` | Every membership of the caller's scope under the Auto-validated hiding. **beyond § 6** |
 | counters | Ignore the filters and the page. They follow the Auto-validated hiding only |
 | `writable` | The caller can write now: an enabled reviewer role whose step is open. An admin with no reviewer row is never writable |
@@ -186,7 +187,7 @@ Permission: any user. A read never creates the assessment.
 
 | Query | Notes |
 |---|---|
-| `round` | Integer 1 or 2. ADMIN only; an admin reads the latest round by default. Ignored for a reviewer, whose own row decides |
+| `round` | Integer 1 or 2. Default: the latest round in the caller scope. An ADMIN reads that round only (404 when the result has none). A reviewer reads it when its scope holds that round (F-036, 2026-12-02: a Lead Assessor holds round 1 as Assessor and round 2 as Lead; each worklist row carries `round` and its link passes it); a round outside the reviewer scope reads as no `round` |
 
 ```
 data: {
@@ -195,7 +196,8 @@ data: {
     program: { id, code, name }, resultType: { key, label },
     timeline: { id, name },
     step: { position, name } | null,
-    status
+    status,
+    canDeleteComments: boolean            // 6.3b
   },
   sections: [{ key, label, fields: Field[] }],
   other: Field[],
@@ -308,6 +310,12 @@ Errors: 400 `VALIDATION_FAILED`, 401, 403, 404, 409, 503.
 
 The 404 answers are byte-equal. They are **not** time-equal: a request that resolves further before refusing takes measurably longer. This is the same accepted pattern as the read in 5.1.
 
+### 6.3b Round-1 delete and `header.canDeleteComments`
+
+The Lead Assessor of a result type also works step 1 as an Assessor on that type, and may delete another assessor's comment on the round-1 view: `POST /assessment-comments/:commentId/delete` (the route of `escalation/round-2` 4.4, same body and errors). A QA Admin acting as `ASSESSOR` (`X-Acting-Role`) may too. A plain Assessor, and any caller who does not lead the type, still gets the 404 `ASSESSMENT_NOT_FOUND` of 6.3, whatever the step state. A Lead's delete is recorded as `LEAD_ASSESSOR` (an acting Admin as `ASSESSOR`: the history names the acting role).
+
+`header.canDeleteComments` (boolean, always present) tells the front whether to show the delete control on another author's live comment. It is `true` only when the view is writable, the review has not ended, and the caller leads the result type (round 1) or is the Lead (round 2). It is `false` for a plain Assessor, TPB, PPU, a read-only Admin, a finished assessment, an ended review and a closed step: exactly the cases where the route refuses every comment. It never looks at a comment, so a comment the route refuses (own, deleted, withdrawn, answered) is still a 409 `ASSESSMENT_COMMENT_NOT_DELETABLE`; reload the view on any 409. Edge: in round 1 with no assessment created yet the flag may be `true`, but no other reviewer's comment exists.
+
 ### 6.4 `POST …/assessment/finish`
 
 Permission: writer. No body. Status 200, `data` is the `ValidationSummary` of 6.1 with the end.
@@ -339,8 +347,10 @@ Quick comments are open to any live grant of `ASSESSOR`, `LEAD_ASSESSOR`, `TPB` 
 
 | Route | Request | Response |
 |---|---|---|
-| `GET /quick-comments?role=` | `role`: one of the four roles. Anything else is a 400 | 200, `data: [{ id, body, createdAt }]`, newest first, the same list for everyone with a live grant of the role |
-| `POST /quick-comments` | `{ role, body }`; `body` trimmed, 1 to 2,000 characters | **201** with the new entry, or **200** with the existing entry when the same text (case-sensitive) is already saved for the role. Only the first writes an audit row |
+| `GET /quick-comments?role=` | `role`: one of the four roles. Anything else is a 400 | 200, `data: [{ id, body, createdAt }]`: the saved texts newest first, then the role's fixed texts of the old platform (F-006), the same list for everyone with a live grant of the role |
+| `POST /quick-comments` | `{ role, body }`; `body` trimmed, 1 to 2,000 characters | **201** with the new entry, or **200** with the existing entry when the same text (case-sensitive) is already saved for the role or is one of its fixed texts. Only the first writes an audit row |
+
+**Fixed texts (F-006).** The old QA platform's quick comments are served in every list, from code (`server/src/assessment/quick-comments.fixed.ts`), not from the database: `ASSESSOR` and `LEAD_ASSESSOR` get the 14 assessor texts, `TPB` its 2 texts, `PPU` none (the old platform had none). Their `id` is negative and stable, and `createdAt` is `2021-10-27T00:00:00.000Z`. They cannot be edited or removed yet (admin editing is a later story).
 
 Errors: 400 `VALIDATION_FAILED` (and `MALFORMED_JSON` on the POST), 401, 403 `AUTH_PERMISSION_DENIED`, 413 `PAYLOAD_TOO_LARGE` (POST), 503.
 

@@ -6,6 +6,7 @@ import { authConfig } from '../config/auth.config.js';
 import {
   COGNITO_TIMEOUT_MS,
   CognitoAuthClient,
+  type CognitoUsernames,
   InvalidCredentialsError,
   PasswordPolicyError,
   ResetCodeInvalidError,
@@ -52,6 +53,8 @@ const hash = (username: string) =>
     .update(username + CLIENT_ID)
     .digest('base64');
 
+// The username lookup of the challenge (P2-4258). Email mode: the email itself.
+let admin: { cognitoUsername: ReturnType<typeof vi.fn> };
 let fetchMock: ReturnType<typeof vi.fn>;
 let warn: ReturnType<typeof vi.spyOn>;
 let client: CognitoAuthClient;
@@ -59,7 +62,8 @@ let client: CognitoAuthClient;
 beforeEach(() => {
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
-  client = new CognitoAuthClient(config);
+  admin = { cognitoUsername: vi.fn(async (email: string) => email) };
+  client = new CognitoAuthClient(config, admin as unknown as CognitoUsernames);
   warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -156,6 +160,36 @@ describe('CognitoAuthClient — user-pool API', () => {
     });
   });
 
+  // P2-4258: with an email ALIAS (PROD's shared pool) Cognito wants the real
+  // username in the challenge answer and in its SECRET_HASH, not the email.
+  it('answers the challenge with the real username and its SECRET_HASH when the pool names accounts itself (generated mode)', async () => {
+    const REAL = '0f4e2a7c-1b3d-4c5e-8f9a-112233445566';
+    admin.cognitoUsername.mockResolvedValueOnce(REAL);
+    fetchMock.mockResolvedValue(json({ AuthenticationResult: RESULT }));
+
+    await client.completeNewPassword('ada@cgiar.org', 'NewPw1!', 'sess-1');
+
+    expect(admin.cognitoUsername).toHaveBeenCalledWith('ada@cgiar.org');
+    expect(lastIdpBody()).toEqual({
+      ChallengeName: 'NEW_PASSWORD_REQUIRED',
+      ClientId: CLIENT_ID,
+      Session: 'sess-1',
+      ChallengeResponses: {
+        USERNAME: REAL,
+        NEW_PASSWORD: 'NewPw1!',
+        SECRET_HASH: hash(REAL),
+      },
+    });
+  });
+
+  it('does not answer the challenge when the username lookup is unavailable (503)', async () => {
+    admin.cognitoUsername.mockRejectedValueOnce(new UpstreamUnavailableError());
+    await expect(
+      client.completeNewPassword('ada@cgiar.org', 'NewPw1!', 'sess-1'),
+    ).rejects.toBeInstanceOf(UpstreamUnavailableError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('refreshes with REFRESH_TOKEN_AUTH and the SECRET_HASH of cognito:username, no access token', async () => {
     const { RefreshToken: _dropped, ...noRotation } = RESULT;
     fetchMock.mockResolvedValue(json({ AuthenticationResult: noRotation }));
@@ -242,9 +276,10 @@ describe('CognitoAuthClient — Hosted UI', () => {
     });
     const providerOf = async () =>
       new URL(
-        await new CognitoAuthClient(authConfig()).providerUrl(
-          'http://localhost:4200/auth/callback',
-        ),
+        await new CognitoAuthClient(
+          authConfig(),
+          admin as unknown as CognitoUsernames,
+        ).providerUrl('http://localhost:4200/auth/callback'),
       ).searchParams.get('identity_provider');
 
     it('without the variable the authorize URL names CGIAR-AzureAD (DEV and TEST unchanged)', async () => {

@@ -2,6 +2,7 @@
 import {
   AssessmentComment,
   AssessmentField,
+  AssessmentSection,
   AssessmentView,
   CommentClarification,
   CommentThread,
@@ -98,7 +99,7 @@ export interface ThreadReader {
   readonly canWithdraw: boolean;
   /** False once the server said the programs step is closed: the clarification form is not offered (P2-3911). */
   readonly canClarify?: boolean;
-  /** Round 2 (Lead): another reviewer's open comment may be deleted (`deleteOpen`). */
+  /** Another reviewer's open comment may be deleted (`deleteOpen`): the Lead in round 2, the Lead of the type in round 1. */
   readonly canDelete?: boolean;
 }
 
@@ -117,9 +118,17 @@ export function withdrawOpen(view: Pick<AssessmentView, 'writable' | 'readOnlyRe
  * Round 2 (Lead): another reviewer's comment can be deleted while the Lead writes on the review (contract § 4.4).
  * `lead`: the caller reads as the Lead (a TPB also writes on a round-2 view, and the server refuses its delete). The
  * server also refuses the Lead's own comment and one the program answered; the comment-level rule is the mapper's.
+ *
+ * Round 1 (F-036, step-1 contract 6.3b): the Lead works step 1 as an Assessor (`reviewerRole` ASSESSOR), so `lead` is
+ * false there; only the server knows whether the caller leads the result type, and says it in
+ * `header.canDeleteComments`. Absent (an older server) = no delete. Round 2 keeps its own rule.
  */
-export function deleteOpen(view: Pick<AssessmentView, 'writable'> & Pick<Partial<AssessmentView>, 'round'>, lead: boolean): boolean {
-  return lead && view.round === 2 && view.writable;
+export function deleteOpen(
+  view: Pick<AssessmentView, 'writable'> & Pick<Partial<AssessmentView>, 'round'> & { readonly header?: Pick<AssessmentView['header'], 'canDeleteComments'> },
+  lead: boolean,
+): boolean {
+  if (!view.writable) return false;
+  return view.round === 2 ? lead : view.header?.canDeleteComments === true;
 }
 
 export interface TocVm {
@@ -127,7 +136,7 @@ export interface TocVm {
   /** Contribution cards. */
   readonly count: number;
   readonly programs: number;
-  /** Assessed ToC fields that are green. */
+  /** Assessed ToC fields handled: green, or (round 1, F-009) carrying a comment that still stands. */
   readonly reviewed: number;
   /** ToC fields the configuration marks as Assessed (0 = the whole section is shown for context only). */
   readonly assessed: number;
@@ -330,19 +339,32 @@ export function formatValue(
 ): string {
   if (field.notApplicable) return 'Not applicable';
   const { value, labels } = field;
-  const lists = field.subfieldLists
+  const named = field.subfieldLists
     ? { ...SUBFIELD_LISTS, ...field.subfieldLists }
     : SUBFIELD_LISTS;
+  // F-031: the field's own list, read as the one list of `labels` no subfield names (Reporting puts the own id of a
+  // select with subfields in `value`: "Length of training" `{ value: 3, degree: null }`). It labels `value` and a plain
+  // id, so the id never shows raw and a subfield list holding the same id never wins.
+  const own = ownList(labels, named);
+  const lists = own && !Object.hasOwn(named, 'value') ? { ...named, value: own } : named;
   if (isEmpty(value)) return '—';
   if (Array.isArray(value)) {
     const items = value.filter((v) => !isBlankEntry(v));
     if (!items.length) return '—';
     return items.every((v) => !isObject(v))
-      ? items.map((v) => scalarText(v, labels, undefined, !!labels)).join(', ')
+      ? items.map((v) => scalarText(v, labels, own, !!labels)).join(', ')
       : items.map((v) => entryText(v, labels, lists)).join('\n');
   }
   if (isObject(value)) return entryText(value, labels, lists);
-  return scalarText(value, labels, undefined, !!labels);
+  return scalarText(value, labels, own, !!labels);
+}
+
+/** The one list of `labels` that no subfield names (the field's own), or undefined when there is none or several. */
+function ownList(labels: FieldLabels | null, named: Readonly<Record<string, string>>): string | undefined {
+  if (!labels) return undefined;
+  const claimed = new Set(Object.values(named));
+  const own = Object.keys(labels).filter((list) => !claimed.has(list));
+  return own.length === 1 ? own[0] : undefined;
 }
 
 const isAutoValidated = (view: Pick<AssessmentView, 'header'>): boolean =>
@@ -364,6 +386,19 @@ const asContext = (f: AssessmentField): AssessmentField => ({ ...f, mode: 'view'
  */
 const leadContext = (f: AssessmentField): AssessmentField =>
   f.actionable === false ? { ...f, mode: 'view' } : f;
+
+/**
+ * F-033 (QA Lead, 2-dic: "as before"): an empty field Reporting does not require for this result (`required: false`
+ * from the server's catalog read, `required_when` included) is not shown. Never hidden: a field with a value, a
+ * required one, one the server does not say about (`required` absent: `other`, an older server), a core Assessed field
+ * (Finish needs it reachable), and one with any comment or round-1 thread. The ToC section is not filtered (OQ-7).
+ */
+const quietlyEmpty = (f: AssessmentField): boolean =>
+  f.required === false &&
+  !(f.mode === 'assessed' && f.core) &&
+  f.comments.length === 0 &&
+  !f.thread?.length &&
+  (f.notApplicable || formatValue(f) === '—');
 
 const openComments = (f: AssessmentField): readonly AssessmentComment[] =>
   f.comments.filter((c) => c.state !== 'withdrawn');
@@ -413,14 +448,16 @@ function chips(f: AssessmentField): StateChip[] {
   // P2-3917: the Reporting value moved after the Lead and the TPB judged it. TODO(design): Juanpa — borrows "changes".
   if (f.changedInReporting) updated.push({ kind: 'changes', label: `Changed in Reporting Tool on ${romeDay(f.changedInReporting.detectedAt)}`, count: 0 });
   if (!isAssessed(f)) return updated;
-  const states: StateChip[] = [
-    isGreen(f)
-      ? { kind: 'ok', label: 'Validated', count: 0 }
-      : { kind: 'not', label: 'Not validated', count: 0 },
-  ];
-  if (isCarried(f)) states.push({ kind: 'agreed', label: CARRIED_LABEL, count: 0 });
-  states.push(...updated);
   const open = openComments(f).length;
+  // F-029 (QA Lead, 2-dic; F-009: a comment counts as the field handled): a commented field carries the Comment
+  // mark only, never "Validated" / "Not validated" (nor the carried-green hint) beside it. The buttons stay.
+  const states: StateChip[] = open
+    ? []
+    : [
+        isGreen(f) ? { kind: 'ok', label: 'Validated', count: 0 } : { kind: 'not', label: 'Not validated', count: 0 },
+        ...(isCarried(f) ? [{ kind: 'agreed' as const, label: CARRIED_LABEL, count: 0 }] : []),
+      ];
+  states.push(...updated);
   if (open) states.push({ kind: 'com', label: 'Commented', count: open });
   return states;
 }
@@ -680,7 +717,12 @@ function answerCard(f: AssessmentField, status: CardStatusVm): TocCardVm {
  * contribution, `contributors.science_programs` one group per contributing program. A field's mark and buttons sit
  * on its first card (`id` = the field key); its other cards read `key#n`.
  */
-export function toTocVm(fields: readonly AssessmentField[], writable: boolean, lead?: (f: AssessmentField) => LeadContext): TocVm {
+export function toTocVm(
+  fields: readonly AssessmentField[],
+  writable: boolean,
+  lead?: (f: AssessmentField) => LeadContext,
+  handled: (f: AssessmentField) => boolean = isGreen,
+): TocVm {
   const main: TocCardVm[] = [];
   const programGroups: TocGroupVm[] = [];
   let count = 0;
@@ -744,7 +786,7 @@ export function toTocVm(fields: readonly AssessmentField[], writable: boolean, l
     groups,
     count,
     programs: Math.max(programGroups.length, count > 0 ? 1 : 0),
-    reviewed: fields.filter((f) => isAssessed(f) && isGreen(f)).length,
+    reviewed: fields.filter((f) => isAssessed(f) && handled(f)).length,
     assessed: fields.filter(isAssessed).length,
   };
 }
@@ -822,6 +864,7 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
           : READ_ONLY_INSTRUCTIONS,
     // Comments become visible to the program only when the assessment ends (FR-14, FR-15).
     locked: canAct && !ended && !isJudge(mode),
+    reportingUrl: h.reportingUrl ?? null,
     details: [
       { label: 'Science program', value: programName },
       { label: 'Timeline', value: h.timeline.name },
@@ -832,14 +875,16 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
 }
 
 /**
- * The status Finish would give now. Round 1: returned while a core field is grey or any comment stands. Round 2
+ * The status Finish would give now. Round 1: returned while a core field is grey or any comment stands, which the
+ * result shows as Assessed: a round-1 Finish happens in step 1, before the program sees the comments in step 2
+ * (F-034; the server reads Returned to program once step 2 starts). Round 2
  * (contract § 4.3): Quality Assessed when no core field is effectively grey, else escalated, which the result shows
  * as Pending for TPB review (a grey core field with no escalate is refused by the server, not announced here).
  */
 function finishOutcome(view: AssessmentView, assessed: readonly AssessmentField[]): string {
   const grey = assessed.some((f) => f.core && !isGreen(f));
   if (view.round === 2) return grey ? STATUS_LABELS.pending_tpb_review : STATUS_LABELS.quality_assessed;
-  return grey || returnsOnAnyComment(view) ? STATUS_LABELS.returned_to_program : STATUS_LABELS.quality_assessed;
+  return grey || returnsOnAnyComment(view) ? STATUS_LABELS.assessed : STATUS_LABELS.quality_assessed;
 }
 
 /** TPB (P2-3916 § 5): Pending PPU once any item sides with the assessor, Quality Assessed when all side with the program. */
@@ -881,7 +926,13 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const roundTwo = view.round === 2;
   const fieldsOf = (fields: readonly AssessmentField[]): readonly AssessmentField[] =>
     auto ? fields.map(asContext) : roundTwo ? fields.map(leadContext) : fields;
-  const assessed = view.sections.flatMap((s) => fieldsOf(s.fields)).filter(isAssessed);
+  // F-033: the fields the page shows, before anything is counted (a hidden field never asks for attention).
+  const shownOf = (s: AssessmentSection): readonly AssessmentField[] =>
+    s.key === TOC_SECTION_KEY ? fieldsOf(s.fields) : fieldsOf(s.fields).filter((f) => !quietlyEmpty(f));
+  const shownSections = view.sections
+    .map((s) => ({ section: s, fields: shownOf(s) }))
+    .filter(({ section, fields }) => fields.length > 0 || section.fields.length === 0);
+  const assessed = shownSections.flatMap((s) => s.fields).filter(isAssessed);
   const greyCores = assessed.filter((f) => f.core && !isGreen(f)).map((f) => f.key);
   const remove = canAct && deleteOpen(view, leadCaller);
   const judge = isJudge(mode);
@@ -899,15 +950,15 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     remove,
     me,
   });
-  const sections: ReviewSectionVm[] = view.sections.map((s) => {
+  const sections: ReviewSectionVm[] = shownSections.map(({ section: s, fields }) => {
     const isToc = s.key === TOC_SECTION_KEY;
-    const fields = fieldsOf(s.fields);
     return {
       key: s.key,
       name: s.label,
       isToc,
       fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f))),
-      toc: isToc ? toTocVm(fields, cardAct, lead) : null,
+      // F-009: in round 1 the ToC "N reviewed" counts a commented field too, like `open` and the footer.
+      toc: isToc ? toTocVm(fields, cardAct, lead, judge || roundTwo ? isGreen : isResolved) : null,
       open: fields.filter((f) => isAssessed(f) && !resolved(f)).length,
     };
   });
@@ -994,7 +1045,7 @@ export function toCommentVm(
     authorId: c.author.id,
     open: c.state === 'open',
     canWithdraw: reader.canWithdraw && c.state === 'open' && reader.me !== null && c.author.id === reader.me,
-    // Round 2 (Lead): another reviewer's open comment (contract § 4.4); the program never sees round-2 comments.
+    // Another reviewer's open comment: the Lead in round 2 (contract § 4.4), the Lead of the type in round 1 (F-036).
     canDelete: reader.canDelete === true && c.state === 'open' && reader.me !== null && c.author.id !== reader.me,
     who: reviewerLabel(c.author),
     role: 'Assessor',

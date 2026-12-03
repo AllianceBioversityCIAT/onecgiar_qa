@@ -57,6 +57,8 @@ export class CycleStore {
   readonly typeOptions = computed(() => this.catalogState().types.map((t) => ({ value: t.name, label: t.name })));
   /** A closed cycle takes no new timeline and no edit (409 CYCLES_CLOSED). */
   readonly canWrite = computed(() => this.cycle()?.status !== 'closed');
+  /** PRMS phase id of the active cycle; null when not set or the server does not send it. */
+  readonly reportingPhaseId = computed(() => this.cycle()?.reportingPhaseId ?? null);
   /** Newest draft cycle (no active one): the admin activates it instead of creating another. */
   readonly draft = signal<Cycle | null>(null);
   /** Year a new cycle gets when there is neither an active nor a draft one: this year in Rome. */
@@ -146,6 +148,19 @@ export class CycleStore {
       return false;
     } finally {
       this.starting.set(false);
+    }
+  }
+
+  /** Saves or clears the PRMS phase id of the active cycle; `cycle` changes only with the server's answer. */
+  // @akili-spec changes/cycle-reporting-phase
+  async setReportingPhase(value: number | null): Promise<TimelineSaveOutcome> {
+    const cycle = this.cycle();
+    if (!cycle) return { ok: false, message: 'There is no active cycle to set the PRMS phase on.', fields: [] };
+    try {
+      this.cycle.set(await firstValueFrom(this.api.setReportingPhase(cycle, value)));
+      return { ok: true };
+    } catch (error) {
+      return failure(error);
     }
   }
 

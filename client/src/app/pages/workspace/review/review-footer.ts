@@ -30,7 +30,7 @@ export class ReviewFooter {
   readonly resolvedCount = input(0);
   readonly commentedCount = input(0);
   readonly skipped = input(0);
-  /** Status the result takes when it is finished now: "Quality Assessed" or "Returned to program". */
+  /** Status the result takes when it is finished now: "Quality Assessed" or "Assessed" (round 1, F-034). */
   readonly finishTo = input('');
   /** The finish call is on its way. */
   readonly finishing = input(false);

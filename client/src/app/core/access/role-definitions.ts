@@ -50,6 +50,18 @@ export function findRoleDefinition(code: string): RoleDefinition | undefined {
   return ROLE_DEFINITIONS.find((role) => role.code === code);
 }
 
+/**
+ * F-036 (QA Lead, 2-dic-2026): the roles a role also stands for. Mirror of the server `roleCovers`
+ * (`server/src/users/permissions.ts`): a Lead assessor has every right of an Assessor on the result types they lead
+ * (step 1 included) plus the Lead's own (step 3). Never the other way.
+ */
+const IMPLIED_ROLES: Readonly<Partial<Record<string, readonly RoleName[]>>> = { LEAD_ASSESSOR: ['ASSESSOR'] };
+
+/** Does holding `held` (a grant or a timeline assignment) cover `wanted`? */
+export function roleCovers(held: string, wanted: string): boolean {
+  return held === wanted || (IMPLIED_ROLES[held]?.some((role) => role === wanted) ?? false);
+}
+
 /** Resource the permission is checked against (same names as the server `PermissionContext`). */
 export interface PermissionContext {
   readonly resultType?: string | null;

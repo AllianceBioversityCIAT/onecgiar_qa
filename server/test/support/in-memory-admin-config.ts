@@ -254,6 +254,7 @@ export class InMemoryCyclesStore implements CyclesStore {
       activatedBy: values.activatedBy ?? null,
       closedAt: values.closedAt ?? null,
       closedBy: values.closedBy ?? null,
+      reportingPhaseId: values.reportingPhaseId ?? null,
     };
     assertCycleChecks(row);
     if (this.rows.some((r) => r.year === row.year)) {
@@ -295,8 +296,17 @@ export class InMemoryCyclesStore implements CyclesStore {
     });
   }
 
+  // @akili-spec changes/cycle-reporting-phase
+  async setReportingPhase(id: number, reportingPhaseId: number | null) {
+    this.apply(id, 'reporting_phase', { reportingPhaseId });
+  }
+
   /** An UPDATE of one row: CHECKs on the new row, then the unique `active_key`. */
-  private apply(id: number, op: 'activate' | 'close', patch: Partial<Cycle>) {
+  private apply(
+    id: number,
+    op: 'activate' | 'close' | 'reporting_phase',
+    patch: Partial<Cycle>,
+  ) {
     const row = this.rows.find((r) => r.id === id);
     if (!row) throw new Error(`No cycle ${id}`);
     const next = { ...row, ...patch };
@@ -323,6 +333,7 @@ export class InMemoryCyclesStore implements CyclesStore {
       year: row.year,
       status: row.status,
       createdAt: row.createdAt,
+      reportingPhaseId: row.reportingPhaseId,
       timelineCount: own.length,
       // The span is in days: the date part of the earliest opening and the
       // latest closing moment (timeline-step-times FR-13).
@@ -427,6 +438,14 @@ export class TransactionalCyclesStore extends InMemoryCyclesStore {
     return this.statement(
       { current: true, locks: [[`cycles:${id}`, 'X']] },
       () => super.markClosed(id, change),
+    );
+  }
+
+  // @akili-spec changes/cycle-reporting-phase
+  override setReportingPhase(id: number, reportingPhaseId: number | null) {
+    return this.statement(
+      { current: true, locks: [[`cycles:${id}`, 'X']] },
+      () => super.setReportingPhase(id, reportingPhaseId),
     );
   }
 }

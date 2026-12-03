@@ -37,6 +37,8 @@ export interface OvTimeline {
 export interface OvRow {
   readonly timelineId: number;
   readonly code: number;
+  /** F-036: the membership's round (a Lead lists one result in both); absent on an older server. */
+  readonly round?: 1 | 2;
   readonly status: QaStatus;
   readonly program: ProgramRef;
   readonly type: KeyLabel;
@@ -102,6 +104,7 @@ function toRow(timelineId: number, r: WorklistRow): OvRow {
   return {
     timelineId,
     code: r.resultCode,
+    ...(r.round === undefined ? {} : { round: r.round }),
     status: r.status,
     program: r.program,
     type: r.resultType,
@@ -122,20 +125,28 @@ const fromTimeline = (t: Timeline): OvTimeline => ({
   steps: t.steps.map((s) => ({ name: s.name, audience: s.audience, round: s.round, opensAt: s.opensAt, closesAt: s.closesAt, state: s.state })),
 });
 
-/** A reviewer sees only their own step of each timeline (the timelines endpoint is admin-only). */
-const fromWorklistTimeline = (t: WorklistTimeline, audience: StepAudience): OvTimeline => ({
-  id: t.id,
-  name: t.name,
-  kind: t.kind,
-  status: 'live',
-  allPrograms: true,
-  programIds: [],
-  allResultTypes: true,
-  resultTypeKeys: [],
-  steps: t.step
-    ? [{ name: t.step.name, audience, round: audience === 'assessors' || audience === 'programs' ? 1 : 2, opensAt: t.step.opensAt, closesAt: t.step.closesAt, state: t.step.state }]
-    : [],
-});
+/**
+ * A reviewer sees only their own step of each timeline (the timelines endpoint is admin-only). F-036: a Lead holds two
+ * roles here (Assessor step 1, Lead step 3), so each role reads its own step from `roleSteps`; `step` (the one in force)
+ * only on an older server without it.
+ */
+const fromWorklistTimeline = (t: WorklistTimeline, role: ReviewRole): OvTimeline => {
+  const audience = ROLE_AUDIENCE[role];
+  const step = t.roleSteps ? (t.roleSteps.find((s) => s.role === role) ?? null) : t.step;
+  return {
+    id: t.id,
+    name: t.name,
+    kind: t.kind,
+    status: 'live',
+    allPrograms: true,
+    programIds: [],
+    allResultTypes: true,
+    resultTypeKeys: [],
+    steps: step
+      ? [{ name: step.name, audience, round: audience === 'assessors' || audience === 'programs' ? 1 : 2, opensAt: step.opensAt, closesAt: step.closesAt, state: step.state }]
+      : [],
+  };
+};
 
 /** Admin: the active cycle's timelines that are not finished, with the rows of the live ones. */
 export function loadAdmin(cycles: CyclesApi, api: AssessmentApi): Observable<OvData> {
@@ -157,7 +168,7 @@ export function loadAdmin(cycles: CyclesApi, api: AssessmentApi): Observable<OvD
 export function loadRole(api: AssessmentApi, role: ReviewRole): Observable<OvData> {
   return api.timelines().pipe(
     switchMap(({ timelines: list }) => {
-      const timelines = list.filter((t) => t.roles.includes(role)).map((t) => fromWorklistTimeline(t, ROLE_AUDIENCE[role]));
+      const timelines = list.filter((t) => t.roles.includes(role)).map((t) => fromWorklistTimeline(t, role));
       if (!timelines.length) return of({ timelines, rows: [] });
       return forkJoin(timelines.map((t) => allRows(api, t.id))).pipe(map((rows) => ({ timelines, rows: rows.flat() })));
     }),
@@ -231,6 +242,8 @@ export function heroCounts(rows: readonly OvRow[]) {
   const count = (s: QaStatus) => rows.filter((r) => r.status === s).length;
   return {
     pending: count('pending'),
+    // F-034: finished by the assessor, step 2 not started.
+    assessed: count('assessed'),
     withProgram: count('returned_to_program'),
     clarification: count('clarification_requested'),
     tpbPending: count('pending_tpb_review'),
@@ -247,7 +260,7 @@ export function typeRows(rows: readonly OvRow[]) {
   for (const r of inQa(rows)) {
     const row = by.get(r.type.key) ?? { key: r.type.key, type: r.type.label, r1: 0, r2: 0, qa: 0 };
     if (r.status === 'quality_assessed') row.qa++;
-    else if (r.status === 'pending' || r.status === 'returned_to_program' || r.status === 'clarification_requested') row.r1++;
+    else if (r.status === 'pending' || r.status === 'assessed' || r.status === 'returned_to_program' || r.status === 'clarification_requested') row.r1++;
     else row.r2++;
     by.set(r.type.key, row);
   }

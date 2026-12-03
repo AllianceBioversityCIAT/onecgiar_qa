@@ -306,8 +306,26 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly seventeen SQL files', () => {
-    expect(files).toHaveLength(17);
+  it('are exactly eighteen SQL files', () => {
+    expect(files).toHaveLength(18);
+  });
+
+  // changes/cycle-reporting-phase NFR-1, NFR-3: 0017 is one additive ALTER, and its down script drops the column.
+  it('0017 only adds reporting_phase_id to cycles, and its down script drops it', () => {
+    const up = readFileSync(
+      `${migrationsDir}0017_cycle_reporting_phase.sql`,
+      'utf8',
+    ).trim();
+    expect(up).toBe(
+      'ALTER TABLE `cycles` ADD `reporting_phase_id` int unsigned;',
+    );
+    const down = readFileSync(
+      `${migrationsDir}rollback/0017_cycle_reporting_phase.down.sql`,
+      'utf8',
+    );
+    expect(down).toContain(
+      'ALTER TABLE `cycles` DROP COLUMN `reporting_phase_id`',
+    );
   });
 
   // P2-3917 AC6 (DD-P6): 0015 adds one table, keyed once per (membership, field).
@@ -323,7 +341,9 @@ describe('committed migrations', () => {
     expect(last).toContain(
       'FOREIGN KEY (`timeline_result_id`) REFERENCES `timeline_results`(`id`)',
     );
-    expect(last).not.toMatch(/\b(ALTER TABLE `(?!reporting_field_changes)|DROP)\b/);
+    expect(last).not.toMatch(
+      /\b(ALTER TABLE `(?!reporting_field_changes)|DROP)\b/,
+    );
   });
 
   // round-2-live-result-list LRL-NFR-4: 0016 only adds the two Reporting-state columns.
@@ -627,6 +647,7 @@ describe('cycles schema (cycle-timelines design 5, FR-1, FR-3)', () => {
       activated_by: 'int unsigned',
       closed_at: 'datetime',
       closed_by: 'int unsigned',
+      reporting_phase_id: 'int unsigned',
     });
   });
 

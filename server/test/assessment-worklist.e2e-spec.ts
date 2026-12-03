@@ -119,6 +119,16 @@ describe('Worklist routes (e2e)', () => {
               closesAt: '2026-03-31T23:59',
               state: 'in_progress',
             },
+            roleSteps: [
+              {
+                role: 'ASSESSOR',
+                position: 1,
+                name: 'Step 1',
+                opensAt: '2026-03-01T00:00',
+                closesAt: '2026-03-31T23:59',
+                state: 'in_progress',
+              },
+            ],
           },
         ],
         defaultTimelineId: 1,
@@ -181,6 +191,7 @@ describe('Worklist routes (e2e)', () => {
         autoValidated: 0,
         byStatus: {
           pending: 3,
+          assessed: 0,
           returned_to_program: 0,
           clarification_requested: 0,
           pending_tpb_review: 0,
@@ -201,6 +212,7 @@ describe('Worklist routes (e2e)', () => {
         membershipId: expect.any(Number),
         resultCode: 101,
         title: 'Result 101',
+        round: 1,
         updated: false,
         program: { id: 1, code: 'SP01', name: 'Breeding' },
         resultType: { key: 'KP', label: 'Knowledge product' },

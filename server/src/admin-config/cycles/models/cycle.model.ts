@@ -44,4 +44,14 @@ export class CycleModel implements CycleView {
 
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: Date;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    minimum: 1,
+    example: 36,
+    description:
+      'The PRMS phase this cycle belongs to (the `phase=` number in the PRMS address of a result), null when none is set',
+  })
+  reportingPhaseId!: number | null;
 }

@@ -162,6 +162,26 @@ describe('viewTimeline readiness (FR-13)', () => {
     });
     expect(view.readiness).toEqual(['NO_RESULTS_LOADED']);
   });
+
+  it('F-036: a Lead assessor assigned covers the assessors step (no NO_ASSESSOR_ASSIGNED); an Assessor never covers the lead step', () => {
+    const leadOnly = viewTimeline({
+      steps: fullSteps,
+      assignedRoles: ['LEAD_ASSESSOR', 'TPB', 'PPU'],
+      now: dayStart('2026-10-20'),
+      hasLoad: true,
+    });
+    expect(leadOnly.readiness).toEqual(['NO_RESULTS_LOADED']);
+    const assessorOnly = viewTimeline({
+      steps: fullSteps,
+      assignedRoles: ['ASSESSOR', 'TPB', 'PPU'],
+      now: dayStart('2026-10-20'),
+      hasLoad: true,
+    });
+    expect(assessorOnly.readiness).toEqual([
+      'NO_RESULTS_LOADED',
+      'NO_LEAD_ASSESSOR_ASSIGNED',
+    ]);
+  });
 });
 
 // --- timeline-edit: the hold, the step state and the load seam -----------------

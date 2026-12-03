@@ -7,9 +7,10 @@ import {
 } from '../admin-config/admin-config.clock.js';
 import { isLiveAssignment } from '../users/current-user.cache.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
-import { RoleCode } from '../users/permissions.js';
+import { RoleCode, roleCovers } from '../users/permissions.js';
 import { AssessmentQuickCommentsForbiddenError } from './assessment.errors.js';
 import { loggedWrite } from './assessment-log.js';
+import { fixedQuickComments } from './quick-comments.fixed.js';
 import {
   ASSESSMENT_STORE,
   type AssessmentStore,
@@ -66,10 +67,19 @@ export class QuickCommentsService {
     @Inject(ADMIN_CONFIG_CLOCK) private readonly clock: AdminConfigClock,
   ) {}
 
-  /** The role's quick comments, newest first. One statement. */
+  /**
+   * The role's quick comments: the saved ones newest first, then the fixed
+   * list of the old platform in its order (F-006). A saved text equal to a
+   * fixed one is shown once, as the fixed entry. One statement.
+   */
   async list(user: AuthenticatedUser, role: string): Promise<QuickCommentView[]> {
     this.assertGrant(user, role);
-    return (await this.store.listQuickComments(role)).map(toView);
+    const fixed = fixedQuickComments(role);
+    const fixedBodies = new Set(fixed.map((text) => text.body));
+    const saved = (await this.store.listQuickComments(role))
+      .filter((row) => !fixedBodies.has(row.body))
+      .map(toView);
+    return [...saved, ...fixed];
   }
 
   /**
@@ -100,8 +110,11 @@ export class QuickCommentsService {
     requestId: string,
   ): Promise<QuickCommentSaved> {
     this.assertGrant(user, role);
-    const at = this.clock();
     const text = body.trim();
+    // A text of the fixed list is already there: answer it, write nothing.
+    const fixed = fixedQuickComments(role).find((entry) => entry.body === text);
+    if (fixed) return { comment: fixed, created: false };
+    const at = this.clock();
     const saved = await this.unitOfWork.run(async ({ assessments }) => {
       const row = await assessments.saveQuickComment({
         roleCode: role,
@@ -128,15 +141,17 @@ export class QuickCommentsService {
 
   /**
    * A role that writes comments, and a live grant of that role itself (not
-   * ADMIN's every permission, P-35) or a live ADMIN grant: a QA Admin acting as
-   * a reviewer role uses that role's shared list (admin/acts-as-reviewer).
+   * ADMIN's every permission, P-35), of a role that stands for it (F-036: a
+   * Lead assessor works step 1, so it uses the ASSESSOR list too) or a live
+   * ADMIN grant: a QA Admin acting as a reviewer role uses that role's shared
+   * list (admin/acts-as-reviewer).
    */
   private assertGrant(user: AuthenticatedUser, role: string): void {
     if (
       !QUICK_COMMENT_ROLES.includes(role) ||
       !user.assignments.some(
         (assignment) =>
-          (assignment.roleCode === role ||
+          (roleCovers(assignment.roleCode, role) ||
             assignment.roleCode === RoleCode.ADMIN) &&
           isLiveAssignment(assignment),
       )

@@ -1,4 +1,5 @@
 import { RoleName } from '../../../core/auth/auth.models';
+import { roleCovers } from '../../../core/access/role-definitions';
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -84,6 +85,7 @@ const ROLE_COPY: Readonly<
     one: 'result to assess', many: 'results to assess', done: 'assessed', action: 'Continue reviewing',
     rows: [
       { label: 'Pending', statuses: ['pending'] },
+      { label: 'Assessed', statuses: ['assessed'] },
       { label: 'With the program', statuses: ['returned_to_program', 'clarification_requested'] },
       { label: 'Quality assessed', statuses: ['quality_assessed'] },
     ],
@@ -234,10 +236,14 @@ export class OverviewView {
    */
   /**
    * The Overviews the signed-in user may see: one per role they hold (23-nov demo: an assessor must not see the
-   * admin's figures). Several roles → "Viewing as" picks among them; one role → no menu.
+   * admin's figures). Several roles → "Viewing as" picks among them; one role → no menu. F-036: a Lead assessor also
+   * works step 1, so the Lead grant gives the Assessor Overview too (first, while it is the step they work first).
    */
   protected readonly roleOptions = computed<readonly QaSelectOption[]>(() => {
-    const held = new Set((this.session.user()?.assignments ?? []).map((a) => ROLE_OF[a.role]));
+    const roles = Object.keys(ROLE_OF) as RoleName[];
+    const held = new Set(
+      (this.session.user()?.assignments ?? []).flatMap((a) => roles.filter((r) => roleCovers(a.role, r)).map((r) => ROLE_OF[r])),
+    );
     const own = OVERVIEW_ROLES.filter((r) => held.has(r.value));
     return own.length ? own : OVERVIEW_ROLES.filter((r) => r.value === 'assessor');
   });
@@ -492,7 +498,14 @@ export class OverviewView {
       total: fmt(c.total),
       rounds: [
         round('r1', 'Round 1', 'Assessors and science programs', [
-          { n: 1, name: AUDIENCE_SHORT.assessors, stages: [stage('pending', 'Pending', c.pending, 'bg-(--surface-6)', 'pending')] },
+          {
+            n: 1,
+            name: AUDIENCE_SHORT.assessors,
+            stages: [
+              stage('pending', 'Pending', c.pending, 'bg-(--surface-6)', 'pending'),
+              stage('assessed', 'Assessed', c.assessed, 'bg-(--chart-1)', 'assessed'),
+            ],
+          },
           {
             n: 2,
             name: AUDIENCE_SHORT.programs,
@@ -632,7 +645,7 @@ export class OverviewView {
       // The row counts every status it names, so its link filters by all of them (?status=a,b; UX-28).
       rows: copy.rows.map((r) => ({ label: r.label, count: fmt(count(r.statuses)), link: results(r.statuses.join(',')) })),
       action: next
-        ? { label: copy.action, link: { path: ['/results', String(next.code)], query: { timeline: String(next.timelineId) } } }
+        ? { label: copy.action, link: { path: ['/results', String(next.code)], query: { timeline: String(next.timelineId), round: next.round ? String(next.round) : null } } }
         : { label: 'Open your results', link: results(null) },
     };
   });

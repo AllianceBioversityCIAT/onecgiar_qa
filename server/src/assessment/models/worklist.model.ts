@@ -30,6 +30,11 @@ export class WorklistStepModel {
   state!: string;
 }
 
+export class WorklistRoleStepModel extends WorklistStepModel {
+  @ApiProperty({ type: String, example: 'ASSESSOR' })
+  role!: string;
+}
+
 export class WorklistTimelineModel {
   @ApiProperty({ type: Number, example: 4 })
   id!: number;
@@ -51,9 +56,17 @@ export class WorklistTimelineModel {
   @ApiProperty({
     type: WorklistStepModel,
     nullable: true,
-    description: 'The step of the caller role; null when the timeline has none',
+    description:
+      'The step of the caller role in force: among the caller reviewer roles, the one whose step is in progress, else the next to open, else the last that closed (F-036: a Lead assessor also works step 1). Null when the timeline has none',
   })
   step!: WorklistStepModel | null;
+
+  @ApiProperty({
+    type: [WorklistRoleStepModel],
+    description:
+      'The step of each reviewer role of the caller, in step order (F-036: a Lead assessor reads `ASSESSOR` step 1 and `LEAD_ASSESSOR` step 3). Empty for an Admin with no reviewer role',
+  })
+  roleSteps!: WorklistRoleStepModel[];
 }
 
 export class WorklistTimelinesModel {
@@ -121,6 +134,15 @@ export class WorklistRowModel {
 
   @ApiProperty({ type: String, nullable: true })
   title!: string | null;
+
+  @ApiProperty({
+    type: Number,
+    enum: [1, 2],
+    example: 1,
+    description:
+      'The round of the membership. A Lead Assessor can list one result twice (round 1 as Assessor, round 2 as Lead): pass it as `round` to the assessment view so the row opens its own round',
+  })
+  round!: number;
 
   @ApiProperty({
     type: Boolean,

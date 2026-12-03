@@ -43,7 +43,7 @@ const finishedView = (status: 'quality_assessed' | 'returned' = 'quality_assesse
 
 /** A fake transport: each test says what the next call answers; no call succeeds by default without being asked. */
 class FakeApi {
-  view = vi.fn<(timelineId: number, code: number) => Observable<AssessmentView>>(() => of(viewFixture()));
+  view = vi.fn<(timelineId: number, code: number, round?: 1 | 2) => Observable<AssessmentView>>(() => of(viewFixture()));
   timelines = vi.fn<() => Observable<WorklistTimelines>>(() => of({ timelines: [], defaultTimelineId: 29, timeZone: 'Europe/Rome' }));
   setValidations = vi.fn<(timelineId: number, code: number, body: ValidationsBody) => Observable<ValidationSummary>>(() => of(summary()));
   addComment = vi.fn<(timelineId: number, code: number, fieldKey: string, body: string) => Observable<AssessmentComment>>(
@@ -151,6 +151,19 @@ describe('ReviewStore actions (T-20)', () => {
       expect(toasts.error).toHaveBeenCalledWith('This assessment is already finished.');
       // The local state was not kept: the field is what the reload says.
       expect(field('general.description').validated).toBe(false);
+    });
+
+    it('F-036: a page opened on a round (`?round=1`) reads that same round again after a refused write, never the latest', async () => {
+      await store.load('9890', '29', '1');
+      expect(api.view).toHaveBeenLastCalledWith(29, 9890, 1);
+      api.setValidations.mockReturnValueOnce(refusal(409, 'ASSESSMENT_FINISHED', 'This assessment is already finished.'));
+      api.view.mockReturnValueOnce(of(finishedView('returned')));
+      await store.setValidated('general.description', true);
+      expect(api.view).toHaveBeenCalledTimes(3);
+      expect(api.view).toHaveBeenLastCalledWith(29, 9890, 1);
+      // Opening the result with no round drops it: the latest round, as an old link reads it.
+      await store.load('9890', '29');
+      expect(api.view).toHaveBeenLastCalledWith(29, 9890);
     });
 
     it('409 ASSESSMENT_STEP_CLOSED: the page reloads read only and says the server\'s reason', async () => {

@@ -6,6 +6,7 @@ import {
   Inject,
   Param,
   Post,
+  Put,
   Req,
 } from '@nestjs/common';
 import {
@@ -33,6 +34,7 @@ import type { CycleView } from './cycle-view.js';
 import { CyclesService } from './cycles.service.js';
 import { CycleIdParams } from './dto/cycle-params.js';
 import { CreateCycleDto } from './dto/create-cycle.dto.js';
+import { UpdateCycleReportingPhaseDto } from './dto/update-cycle-reporting-phase.dto.js';
 import { CycleModel } from './models/cycle.model.js';
 
 // Codes shared by every route: the guard answers before anything else, so a
@@ -139,6 +141,34 @@ export class CyclesController {
     const { cycleId } = await this.cycles.activate(
       this.context(actor, request),
       id,
+    );
+    return this.cycles.get(cycleId);
+  }
+
+  // @akili-spec changes/cycle-reporting-phase
+  @ApiOperation({
+    summary: "Set, change or clear a cycle's PRMS phase id",
+    description:
+      'Sends `reportingPhaseId` as a whole number (1 to 4294967295) or `null` to clear it. Works on a draft, active or closed cycle and changes nothing else on it. Sending the same value again succeeds; no `Idempotency-Key` is needed. Answers the cycle as read after the commit.',
+  })
+  @ApiOkEnvelope(CycleModel)
+  @ApiErrorResponses({
+    ...ACCESS,
+    400: ['VALIDATION_FAILED', 'MALFORMED_JSON'],
+    404: ['CYCLES_NOT_FOUND'],
+  })
+  @HttpCode(200)
+  @Put(':id/reporting-phase')
+  async setReportingPhase(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() request: RequestWithId,
+    @Param() { id }: CycleIdParams,
+    @Body() dto: UpdateCycleReportingPhaseDto,
+  ): Promise<CycleView> {
+    const { cycleId } = await this.cycles.setReportingPhase(
+      this.context(actor, request),
+      id,
+      dto.reportingPhaseId,
     );
     return this.cycles.get(cycleId);
   }

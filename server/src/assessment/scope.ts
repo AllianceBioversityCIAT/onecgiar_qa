@@ -9,7 +9,11 @@ import type {
 import { isLiveAssignment } from '../users/current-user.cache.js';
 import type { AuthorizationSubject } from '../users/authorization.service.js';
 import { ALL_RESULT_TYPES } from '../users/effective-scope.js';
-import { findRoleDefinition, RoleCode } from '../users/permissions.js';
+import {
+  findRoleDefinition,
+  RoleCode,
+  roleCovers,
+} from '../users/permissions.js';
 import {
   audienceStepState,
   enabledReviewerRows,
@@ -108,15 +112,26 @@ export function resolveAccess(
       };
     }
   }
+  // F-036: a timeline assignment and a live grant of a role that stands for
+  // this one count (`roleCovers`): a Lead assessor works step 1 as an
+  // Assessor on the types they lead, with no second grant or assignment. A
+  // grant counts only through an assignment it stands for: assigned here as
+  // Lead only, an Assessor grant on another type adds no step-1 type.
   const liveGrantsOf = (role: string) =>
     user.assignments.filter(
       (assignment) =>
-        isLiveAssignment(assignment) && assignment.roleCode === role,
+        isLiveAssignment(assignment) &&
+        timelineRoles.some(
+          (held) =>
+            roleCovers(held, role) && roleCovers(assignment.roleCode, held),
+        ),
     );
+  const assignedAs = (role: string) =>
+    timelineRoles.some((held) => roleCovers(held, role));
 
   const reviewerRows: ReviewerRow[] = [];
   for (const row of enabledReviewerRows()) {
-    if (!timelineRoles.includes(row.role) || row.audience === null) continue;
+    if (!assignedAs(row.role) || row.audience === null) continue;
     const grants = liveGrantsOf(row.role);
     if (grants.length === 0 || row.round === null) continue;
     reviewerRows.push({
@@ -138,7 +153,7 @@ export function resolveAccess(
   )
     .map((row) => row.role)
     .filter(
-      (role) => timelineRoles.includes(role) && liveGrantsOf(role).length > 0,
+      (role) => assignedAs(role) && liveGrantsOf(role).length > 0,
     );
 
   return {
@@ -217,6 +232,30 @@ export function rowCovers(row: ReviewerRow, facts: MembershipFacts): boolean {
   return row.programs.mode === 'all'
     ? !row.programs.excluded.includes(facts.programId)
     : row.programs.ids.includes(facts.programId);
+}
+
+// @akili-spec bugfix/lead-round-one-delete
+/**
+ * Does the caller lead the membership's result type (FR-1, FR-2)? True for a
+ * `LEAD_ASSESSOR` row that covers its type and program, round ignored (its
+ * types come from the Lead grants only, P-10; the round-1 `ASSESSOR` row merges
+ * Assessor and Lead grants, P-3), or for an Admin acting as `ASSESSOR`. Not
+ * `rowCovers`: that one rejects a row of another round.
+ */
+export function leadsType(
+  access: WorklistAccess,
+  facts: MembershipFacts,
+): boolean {
+  return access.reviewerRows.some((row) => {
+    if (row.byAdmin === true) return row.role === RoleCode.ASSESSOR;
+    if (row.role !== RoleCode.LEAD_ASSESSOR) return false;
+    const typeCovered =
+      row.resultTypes === 'all' || row.resultTypes.includes(facts.resultType);
+    if (!typeCovered) return false;
+    return row.programs.mode === 'all'
+      ? !row.programs.excluded.includes(facts.programId)
+      : row.programs.ids.includes(facts.programId);
+  });
 }
 
 const REVIEWED_STATUSES: readonly TimelineResultStatus[] = [

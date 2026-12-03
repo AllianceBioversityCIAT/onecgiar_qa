@@ -5,6 +5,51 @@
   <div class="flex min-w-0 flex-[1_1_16rem] flex-col gap-1">
     <h1 class="m-0 text-balance text-(length:--fs-26) leading-[1.2] font-bold tracking-[-0.02em] break-words hyphens-auto text-(--text)">{{ store.cycle()?.name ?? 'Assessment cycle' }}</h1>
     <p class="m-0 text-(length:--fs-14) font-normal text-(--text-3)">Only results submitted by a science program can enter QA.</p>
+    @if (store.cycle()) {
+      <div data-testid="cycle-reporting-phase" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+        @if (phaseEditing()) {
+          <form hlmField (submit)="$event.preventDefault(); savePhase()" class="min-w-0 gap-[6px] max-sm:w-full">
+            <label for="cycle-phase-input" class="text-(length:--fs-13) font-medium text-(--text-2)">PRMS phase</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                hlmInput
+                #phaseInput
+                id="cycle-phase-input"
+                data-testid="cycle-reporting-phase-input"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                maxlength="10"
+                [value]="phaseDraft()"
+                (input)="typePhase(phaseInput)"
+                [attr.data-error]="!!phaseError()"
+                [attr.aria-invalid]="phaseError() ? true : null"
+                class="h-9 w-32 rounded-lg border-(--border) bg-(--field-bg) px-3 py-0 font-(family-name:--qa-mono) text-(length:--fs-14) text-(--text) tabular-nums shadow-none focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) max-sm:w-full md:text-(length:--fs-14) dark:bg-(--field-bg)"
+              />
+              <button hlmBtn qaBtn tone="primary" size="sm" type="submit" data-testid="cycle-reporting-phase-save" [loading]="phaseSaving()">Save</button>
+              @if (store.reportingPhaseId() !== null) {
+                <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-reporting-phase-clear" [disabled]="phaseSaving()" (click)="savePhase(true)">Clear</button>
+              }
+              <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-reporting-phase-cancel" [disabled]="phaseSaving()" (click)="cancelPhase()">Cancel</button>
+            </div>
+            <span hlmFieldDescription id="cycle-phase-help" class="text-(length:--fs-13) text-(--text-3)">The number after <code class="font-(family-name:--qa-mono)">phase=</code> in the PRMS address of a result.</span>
+            @if (phaseError(); as err) {
+              <span hlmFieldDescription id="cycle-phase-err" role="alert" data-testid="cycle-reporting-phase-error" class="text-(length:--fs-13) text-(--danger)">{{ err }}</span>
+            }
+          </form>
+        } @else {
+          <span class="text-(length:--fs-14) font-medium text-(--text-2)">PRMS phase</span>
+          <span aria-live="polite" data-testid="cycle-reporting-phase-value" class="text-(length:--fs-14) text-(--text)">
+            @if (store.reportingPhaseId() !== null) {
+              <span class="font-(family-name:--qa-mono) tabular-nums">{{ store.reportingPhaseId() }}</span>
+            } @else {
+              <span class="text-(--text-3)">Not set</span>
+            }
+          </span>
+          <button hlmBtn qaBtn tone="secondary" size="sm" type="button" #phaseEditBtn data-testid="cycle-reporting-phase-edit" (click)="editPhase()">Edit</button>
+        }
+      </div>
+    }
   </div>
   <div class="flex flex-none items-center gap-2 max-sm:w-full">
     @if (loads.active(); as r) {

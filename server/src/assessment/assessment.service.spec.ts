@@ -33,7 +33,10 @@ import {
   AssessmentNoFieldConfigError,
   AssessmentNotFoundError,
 } from './assessment.errors.js';
+import type { ReviewerCaller } from './acting-role.js';
 import { AssessmentService } from './assessment.service.js';
+import type { RomeMinute } from '../admin-config/rome-date.js';
+import { RoleCode } from '../users/permissions.js';
 
 // The read use case over the in-memory world (T-9): the 404 that never tells
 // "outside your scope" from "does not exist", the 409 and 503 before any
@@ -117,6 +120,7 @@ let nextId = 1;
 function setup(
   now: Date = MARCH,
   snapshots: FakeSnapshotStore = new FakeSnapshotStore(),
+  reportingResultUrl?: string,
 ) {
   const world = new InMemoryAssessmentWorld();
   world.timelines.push({
@@ -148,6 +152,10 @@ function setup(
     () => now,
     new InMemoryAssessmentUnitOfWork(world),
     noReleaseDispatch,
+    undefined,
+    reportingResultUrl === undefined
+      ? undefined
+      : { apiKey: undefined, reportingResultUrl },
   );
   /**
    * A membership in timeline 1 whose snapshot was written by the REAL
@@ -233,6 +241,8 @@ describe('FR-8: the view of an assessment', () => {
       step: { position: 1, name: 'Step 1' },
       status: 'pending',
       reviewerRole: 'ASSESSOR',
+      reportingUrl: null,
+      canDeleteComments: false,
     });
     expect(view.sections.map((s) => s.key)).toEqual([
       'general_information',
@@ -249,6 +259,42 @@ describe('FR-8: the view of an assessment', () => {
     expect(view.writable).toBe(true);
     expect(view.readOnlyReason).toBeNull();
     expect(view.assessment).toBeNull();
+  });
+
+  // @akili-spec changes/review-open-in-reporting (FR-2)
+  it('fills header.reportingUrl from the configured template', async () => {
+    const { service, add } = setup(
+      MARCH,
+      new FakeSnapshotStore(),
+      'https://reporting.example.org/result/{resultCode}/general-information',
+    );
+    await add(5001);
+
+    const view = await service.open(assessorA(), 1, 5001);
+
+    expect(view.header.reportingUrl).toBe(
+      'https://reporting.example.org/result/5001/general-information',
+    );
+  });
+
+  // @akili-spec changes/cycle-reporting-phase (FR-3)
+  it('adds the phase of the membership cycle to header.reportingUrl, and nothing when the cycle has none', async () => {
+    const template =
+      'https://reporting.example.org/result/{resultCode}/general-information';
+    const withPhase = setup(MARCH, new FakeSnapshotStore(), template);
+    withPhase.world.timelines[0]!.reportingPhaseId = 36;
+    await withPhase.add(5001);
+    const without = setup(MARCH, new FakeSnapshotStore(), template);
+    await without.add(5001);
+
+    expect(
+      (await withPhase.service.open(assessorA(), 1, 5001)).header.reportingUrl,
+    ).toBe(
+      'https://reporting.example.org/result/5001/general-information?phase=36',
+    );
+    expect(
+      (await without.service.open(assessorA(), 1, 5001)).header.reportingUrl,
+    ).toBe('https://reporting.example.org/result/5001/general-information');
   });
 
   it('falls back to the snapshot title when the membership has none yet', async () => {
@@ -340,7 +386,8 @@ describe('FR-8: the view of an assessment', () => {
       assessedBy: { id: 10, nickname: 'Ana' },
       finishedAt: '2026-03-09T08:00:00.000Z',
     });
-    expect(view.header.status).toBe('returned_to_program');
+    // F-034: step 1 is open, the program does not see the comments yet.
+    expect(view.header.status).toBe('assessed');
     // FR-16: an ended assessment accepts no write.
     expect(view.writable).toBe(false);
     expect(view.readOnlyReason).toBe('finished');
@@ -374,6 +421,23 @@ describe('FR-8: the view of an assessment', () => {
       expect(view.header.status).toBe(expected);
     },
   );
+
+  it('F-034: a returned assessment reads Returned to program in its header once step 2 has started', async () => {
+    const { world, service, add } = setup(APRIL);
+    const membership = await add(5001, { 'general.title': 'Old title' });
+    world.assessments.push({
+      id: 72,
+      membershipId: membership.id,
+      stepPosition: 1,
+      status: 'returned',
+      finishedBy: 10,
+      finishedAt: new Date('2026-03-09T08:00:00.000Z'),
+    });
+
+    const view = await service.open(assessorA(), 1, 5001);
+
+    expect(view.header.status).toBe('returned_to_program');
+  });
 
   it('is read only outside the step window, with the reason, and still opens', async () => {
     const { service, add } = setup(APRIL);
@@ -812,5 +876,205 @@ describe('FR-1: a timeline that vanishes inside the configuration read', () => {
     const missing = await refusal(service.open(assessorA(), 1, 999999));
     world.effectiveTimelineGone = true;
     expect(await refusal(service.open(assessorA(), 1, 5001))).toBe(missing);
+  });
+});
+
+// @akili-spec bugfix/lead-round-one-delete (FR-3, DD-5): the flag against the route. Each row opens
+// the view and calls the delete on the SAME fixture, so a flag that says `true` where the route
+// refuses for a reason that does not depend on the comment (the "BUT" clause) turns a row red.
+describe('FR-3: header.canDeleteComments agrees with the delete route', () => {
+  const ASSESSED_KEY = applicable[1]!;
+  const MAY = new Date('2026-05-10T10:00:00Z'); // step 3 (lead assessors) open
+  const JUNE = new Date('2026-06-10T10:00:00Z'); // step 4 (tpb) open
+  const JULY = new Date('2026-07-10T10:00:00Z'); // step 5 (ppu) open
+  const lead = () =>
+    userOf(20, [assignment('LEAD_ASSESSOR', 'policy_change')], [1]);
+  const plain = () =>
+    userOf(11, [assignment('ASSESSOR', 'policy_change')], [1]);
+  const tpbUser = () => userOf(12, [assignment('TPB', 'policy_change')], [1]);
+  const ppuUser = () => userOf(13, [assignment('PPU', 'policy_change')], [1]);
+  const acting = (): ReviewerCaller => ({
+    ...admin(),
+    actingRole: RoleCode.ASSESSOR,
+  });
+
+  type Fixture = {
+    now?: Date;
+    /** Round 1 only: the held assessment (`none` = not created yet) and an ended membership. */
+    held?: 'pending' | 'quality_assessed' | 'none';
+    ended?: boolean;
+    /** Round 2: who reads (the Lead's review pending, the TPB's, the PPU's). */
+    roundTwo?: 'lead' | 'tpb' | 'ppu';
+  };
+  async function build(o: Fixture = {}) {
+    const s = setup(o.now ?? MARCH);
+    const { world } = s;
+    const config = items({
+      [applicable[0]!]: { core: true },
+      [ASSESSED_KEY]: 'assessed',
+    });
+    world.fieldConfigItems['policy_change'] = config;
+    world.versionItems[1] = { policy_change: config };
+    world.timelines[0]!.steps.push(
+      {
+        position: 4,
+        name: 'Step 4',
+        audience: 'tpb',
+        opensAt: '2026-06-01T00:00' as RomeMinute,
+        closesAt: '2026-06-30T23:59' as RomeMinute,
+      },
+      {
+        position: 5,
+        name: 'Step 5',
+        audience: 'ppu',
+        opensAt: '2026-07-01T00:00' as RomeMinute,
+        closesAt: '2026-07-31T23:59' as RomeMinute,
+      },
+    );
+    world.timelineUsers.push(
+      { timelineId: 1, userId: 11, roleCode: 'ASSESSOR' },
+      { timelineId: 1, userId: 20, roleCode: 'LEAD_ASSESSOR' },
+      { timelineId: 1, userId: 12, roleCode: 'TPB' },
+      { timelineId: 1, userId: 13, roleCode: 'PPU' },
+    );
+    world.users.push(
+      { id: 11, nickname: 'Eli' },
+      { id: 12, nickname: 'Tom' },
+      { id: 13, nickname: 'Pia' },
+      { id: 20, nickname: 'Lia' },
+    );
+    const roundTwo = o.roundTwo !== undefined;
+    const first = await s.add(5001, undefined, {
+      round: 1,
+      ...(roundTwo ? { ended: true, endReason: 'returned' as const } : {}),
+      ...(o.ended === true
+        ? { ended: true, endReason: 'returned' as const }
+        : {}),
+    });
+    const held = roundTwo ? 'returned' : (o.held ?? 'pending');
+    if (held !== 'none') {
+      world.assessments.push({
+        id: 1,
+        membershipId: first.id,
+        stepPosition: 1,
+        status: held === 'returned' ? 'returned' : held,
+      });
+      world.comments.push({
+        id: 100,
+        assessmentId: 1,
+        authorId: 10,
+        state: 'open',
+        fieldKey: ASSESSED_KEY,
+        body: 'Round-1 comment',
+      });
+    }
+    if (roundTwo) {
+      const second = await s.add(5001, undefined, {
+        round: 2,
+        previousMembershipId: first.id,
+      });
+      if (o.roundTwo !== 'lead') {
+        world.assessments.push({
+          id: 2,
+          membershipId: second.id,
+          stepPosition: 3,
+          status: 'escalated',
+        });
+      }
+      if (o.roundTwo === 'ppu') {
+        world.assessments.push({
+          id: 3,
+          membershipId: second.id,
+          stepPosition: 4,
+          status: 'escalated',
+        });
+      }
+    }
+    const view = async (user: ReviewerCaller) =>
+      (await s.service.open(user, 1, 5001)).header.canDeleteComments;
+    const remove = (user: ReviewerCaller) =>
+      s.service.deleteComment(user, 100, 'req-1');
+    return { ...s, view, remove };
+  }
+  /** What the route answered, as `status CODE`; `200` when it deleted. */
+  const answer = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+      return '200';
+    } catch (error) {
+      const http = error as {
+        getStatus?: () => number;
+        getResponse?: () => { code?: string };
+      };
+      return `${http.getStatus?.()} ${http.getResponse?.()?.code ?? ''}`.trim();
+    }
+  };
+
+  const rows: Array<[string, Fixture, () => ReviewerCaller, boolean, string]> =
+    [
+      ['1 Lead of the type, round 1, pending', {}, lead, true, '200'],
+      ['2 plain Assessor', {}, plain, false, '404 ASSESSMENT_NOT_FOUND'],
+      [
+        '3 Lead, round-1 assessment finished',
+        { held: 'quality_assessed' },
+        lead,
+        false,
+        '409 ASSESSMENT_FINISHED',
+      ],
+      [
+        '4 Lead, membership ended (returned), step 1 open',
+        { ended: true },
+        lead,
+        false,
+        '409 ASSESSMENT_FINISHED',
+      ],
+      [
+        '5 Lead, step 1 closed',
+        { now: APRIL },
+        lead,
+        false,
+        '409 ASSESSMENT_STEP_CLOSED',
+      ],
+      [
+        '6 Lead, round 2, Lead review pending',
+        { roundTwo: 'lead', now: MAY },
+        lead,
+        true,
+        '200',
+      ],
+      [
+        '7a TPB, round 2',
+        { roundTwo: 'tpb', now: JUNE },
+        tpbUser,
+        false,
+        '403 ASSESSMENT_READ_ONLY',
+      ],
+      [
+        '7b PPU, round 2',
+        { roundTwo: 'ppu', now: JULY },
+        ppuUser,
+        false,
+        '403 ASSESSMENT_READ_ONLY',
+      ],
+      [
+        '8a Admin without the header',
+        {},
+        admin,
+        false,
+        '403 ASSESSMENT_READ_ONLY',
+      ],
+      ['8b Admin acting ASSESSOR, round 1', {}, acting, true, '200'],
+      [
+        '9 Lead, round 1, no assessment yet (no comment to delete)',
+        { held: 'none' },
+        lead,
+        true,
+        '404 ASSESSMENT_NOT_FOUND',
+      ],
+    ];
+  it.each(rows)('%s', async (_name, fixture, caller, flag, route) => {
+    const f = await build(fixture);
+    expect(await f.view(caller())).toBe(flag);
+    expect(await answer(f.remove(caller()))).toBe(route);
   });
 });

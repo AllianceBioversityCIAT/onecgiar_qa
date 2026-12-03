@@ -23,6 +23,7 @@ import {
   audienceStepState,
   currentStepPositionsOf,
   enabledReviewerRows,
+  programsStepStarted,
   roleStepState,
   type StepTiming,
 } from './role-steps.js';
@@ -43,18 +44,40 @@ import {
 export const DEFAULT_WORKLIST_LIMIT = 25;
 export const MAX_WORKLIST_LIMIT = 100;
 
+export interface WorklistStepView {
+  position: number;
+  name: string;
+  opensAt: string;
+  closesAt: string;
+  state: string;
+}
+
 export interface WorklistTimelineOption {
   id: number;
   name: string;
   kind: TimelineKind;
   roles: string[];
-  step: {
-    position: number;
-    name: string;
-    opensAt: string;
-    closesAt: string;
-    state: string;
-  } | null;
+  /**
+   * The step of the caller's role in force (F-036): of the caller's reviewer
+   * roles, the one whose step is in progress, else the next to open, else the
+   * last that closed. One role = that role's step, as before.
+   */
+  step: WorklistStepView | null;
+  /** F-036: the step of each reviewer role of the caller, in step order (a Lead: ASSESSOR step 1 and LEAD_ASSESSOR step 3). */
+  roleSteps: (WorklistStepView & { role: string })[];
+}
+
+/**
+ * F-036: the step in force among the caller's role steps: one in progress,
+ * else the earliest upcoming, else the last closed.
+ */
+function stepInForce<T extends WorklistStepView>(steps: readonly T[]): T | null {
+  return (
+    steps.find((step) => step.state === 'in_progress') ??
+    steps.find((step) => step.state === 'upcoming') ??
+    steps.at(-1) ??
+    null
+  );
 }
 
 export interface WorklistTimelines {
@@ -78,6 +101,8 @@ export interface WorklistRow {
   membershipId: number;
   resultCode: number;
   title: string | null;
+  /** F-036: the membership's round; the view link passes it as `round`, so each row opens its own round. */
+  round: number;
   /** FR-6: a round-2 re-entry with changed fields; the keys never leave the store (DD-11). */
   updated: boolean;
   program: { id: number; code: string; name: string };
@@ -133,6 +158,8 @@ export interface WorklistOptions {
 
 const FINISHED_STATUSES: readonly QaStatus[] = [
   'quality_assessed',
+  // F-034: finished with comments, step 2 not started yet.
+  'assessed',
   'returned_to_program',
   'clarification_requested',
   // Round-2 FR-14: the Lead's review has ended.
@@ -201,18 +228,34 @@ export class WorklistService {
         now,
         hasLoad: withLoad.has(timeline.id),
       };
-      const audience =
-        access.reviewerRows[0]?.audience ??
-        enabledReviewerRows()[0]?.audience ??
-        null;
-      const step = timeline.steps.find((s) => s.audience === audience);
-      const roleRow = enabledReviewerRows().find(
-        (row) => row.audience === audience,
-      );
-      const state =
-        step === undefined || roleRow === undefined
+      const stepOf = (audience: string | null): WorklistStepView | null => {
+        const step = timeline.steps.find((s) => s.audience === audience);
+        const roleRow = enabledReviewerRows().find(
+          (row) => row.audience === audience,
+        );
+        const state =
+          step === undefined || roleRow === undefined
+            ? null
+            : roleStepState(roleRow, timing);
+        return step === undefined || state === null
           ? null
-          : roleStepState(roleRow, timing);
+          : {
+              position: step.position,
+              name: step.name,
+              opensAt: step.opensAt,
+              closesAt: step.closesAt,
+              state: state.state,
+            };
+      };
+      const roleSteps = access.reviewerRows.flatMap((row) => {
+        const step = stepOf(row.audience);
+        return step === null ? [] : [{ role: row.role as string, ...step }];
+      });
+      // No reviewer row (an Admin): the first reviewer step, as before.
+      const inForce =
+        access.reviewerRows.length === 0
+          ? stepOf(enabledReviewerRows()[0]?.audience ?? null)
+          : stepInForce(roleSteps);
       const option: WorklistTimelineOption = {
         id: timeline.id,
         name: timeline.name,
@@ -222,15 +265,16 @@ export class WorklistService {
           ...(admin ? ['ADMIN'] : []),
         ],
         step:
-          step === undefined || state === null
+          inForce === null
             ? null
             : {
-                position: step.position,
-                name: step.name,
-                opensAt: step.opensAt,
-                closesAt: step.closesAt,
-                state: state.state,
+                position: inForce.position,
+                name: inForce.name,
+                opensAt: inForce.opensAt,
+                closesAt: inForce.closesAt,
+                state: inForce.state,
               },
+        roleSteps,
       };
       return { option, opensAt: timeline.steps[0]?.opensAt ?? '' };
     });
@@ -322,6 +366,8 @@ export class WorklistService {
         audienceStepState('programs', timing) === 'in_progress',
       // P2-3917 (DD-P5): Pending PPU reads Unresolved once step 5 is closed.
       ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
+      // F-034: a returned assessment reads Assessed until the program sees its comments.
+      programsStepStarted: programsStepStarted(timing),
       // FR-4 as amended by F-010: listed with no status filter; a status filter
       // that does not name it leaves it out like any other status.
       hideAutoValidated:
@@ -504,6 +550,7 @@ export class WorklistService {
       membershipId: record.membershipId,
       resultCode: record.resultCode,
       title: record.title,
+      round: record.round,
       updated: record.updated,
       program: {
         id: record.programId,

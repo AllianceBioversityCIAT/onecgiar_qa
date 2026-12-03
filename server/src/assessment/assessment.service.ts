@@ -1,5 +1,7 @@
 // @akili-spec assessment/step-1-assessment
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
+import { spAccessConfig } from '../config/sp-access.config.js';
 import {
   ADMIN_CONFIG_CLOCK,
   type AdminConfigClock,
@@ -57,6 +59,7 @@ import {
 } from './assessment.errors.js';
 import type { CommentState } from '../database/drizzle/schema/assessment-comments.js';
 import { loggedWrite, type WriteLogTrace } from './assessment-log.js';
+import { reportingUrlFor } from './reporting-link.js';
 import {
   ASSESSMENT_UNIT_OF_WORK,
   type AssessmentUnitOfWork,
@@ -107,6 +110,7 @@ import {
   enabledReviewerRows,
   findRoleStep,
   isWithdrawWindowOpen,
+  programsStepStarted,
   stepOfRole,
   type StepTiming,
 } from './role-steps.js';
@@ -131,6 +135,7 @@ import {
   actingRoleOf,
   actsAsAdmin,
   effectiveRow,
+  leadsType,
   resolveAccess,
   writeDecision,
   type MembershipFacts,
@@ -177,6 +182,15 @@ export interface AssessmentHeader {
    * PPU / Unresolved → PPU). `null` for ADMIN without `X-Acting-Role`.
    */
   reviewerRole: RoleCode | null;
+  /** "Open in Reporting" (FR-2): the configured template filled with the result code; null when none is configured. */
+  reportingUrl: string | null;
+  /**
+   * FR-3 (bugfix/lead-round-one-delete): the caller may delete another
+   * reviewer's comment on this view: writable, the membership not ended, and
+   * the Lead of the type (round 1, or an Admin acting as ASSESSOR) or the Lead
+   * (round 2). Never inspects a comment; per-comment refusals stay the route's 409.
+   */
+  canDeleteComments: boolean;
 }
 
 export interface AssessmentSummary {
@@ -367,6 +381,10 @@ export class AssessmentService {
     @Optional()
     @Inject(RESULTS_FEED)
     private readonly feed?: ResultsFeed,
+    /** changes/review-open-in-reporting (DD-2): the "Open in Reporting" template; absent in unit specs that build the service by hand (header reads null). */
+    @Optional()
+    @Inject(spAccessConfig.KEY)
+    private readonly spAccess?: ConfigType<typeof spAccessConfig>,
   ) {}
 
   /**
@@ -2394,7 +2412,10 @@ export class AssessmentService {
    * result types, so another result, another type, a non-Lead and a comment that
    * is not there are one and the same 404; an ADMIN is 403; step 3 not open is
    * 409 `ASSESSMENT_STEP_CLOSED`; an ended review is 409 `ASSESSMENT_FINISHED`
-   * (every delete after the end, FR-11). In the transaction, in the lock order
+   * (every delete after the end, FR-11). Round 1 (bugfix/lead-round-one-delete):
+   * the Lead of the result's type (or an Admin acting as ASSESSOR) deletes a
+   * comment of the held step-1 assessment; no decision is dropped and nothing
+   * ends. In the transaction, in the lock order
    * of design 5: the timeline `FOR SHARE`, the round-2 assessment row `FOR
    * UPDATE`, the comment row `FOR UPDATE`, then ONE conditional UPDATE
    * (`deleted_at IS NULL` and no program response) so a second delete or a program
@@ -2430,8 +2451,22 @@ export class AssessmentService {
     const target = await this.store.findCommentContext(commentId);
     if (target === null) throw new AssessmentNotFoundError();
     // The Lead's membership of the comment's result: the scope, the step and the end are the decision's.
+    // @akili-spec bugfix/lead-round-one-delete (DD-2): a round-1 membership is refused here, before the
+    // step window, unless the caller is an Admin (it keeps its own answers: 403 read only, or its acting
+    // row's) or leads the result's type, so a non-Lead never learns the step state (NFR-1, 404).
     const { timeline, access, membership, facts, hasLoad, decision } =
-      await this.resolveWrite(user, target.timelineId, target.resultCode, now);
+      await this.resolveWrite(
+        user,
+        target.timelineId,
+        target.resultCode,
+        now,
+        (found, scoped) =>
+          found.round === 1 &&
+          !scoped.admin &&
+          !leadsType(scoped, membershipFacts(found))
+            ? new AssessmentNotFoundError()
+            : undefined,
+      );
     // P2-3916 (FR-11, DD-T6) / P2-3917 (DD-P8): a TPB only decides and finishes; a PPU only marks Done.
     if (
       decision.row.role === RoleCode.TPB ||
@@ -2439,9 +2474,15 @@ export class AssessmentService {
     ) {
       throw new AssessmentReadOnlyError();
     }
+    const roundOne = membership.round === 1;
+    // @akili-spec bugfix/lead-round-one-delete
+    // Round 1: the Lead works step 1 as an ASSESSOR, so the effective row is ASSESSOR and the caller
+    // must lead the type (second guard: an Admin without the header who holds grants, P-11).
+    // Round 2: the effective row is the Lead's.
     if (
-      membership.round === 1 ||
-      decision.row.role !== RoleCode.LEAD_ASSESSOR
+      roundOne
+        ? decision.row.role !== RoleCode.ASSESSOR || !leadsType(access, facts)
+        : decision.row.role !== RoleCode.LEAD_ASSESSOR
     ) {
       throw new AssessmentNotFoundError();
     }
@@ -2453,10 +2494,13 @@ export class AssessmentService {
     if (membership.ended || (held !== null && held.status !== 'pending')) {
       throw new AssessmentFinishedError();
     }
-    // Only a round-1 comment of THIS result's previous assessment, or one on the Lead's own round-2 assessment.
+    // Round 1: only a comment of the held (step-1) assessment. Round 2: a round-1 comment of THIS
+    // result's previous assessment, or one on the Lead's own round-2 assessment.
     if (
-      target.assessmentId !== membership.previousAssessmentId &&
-      target.assessmentId !== held?.id
+      roundOne
+        ? held === null || target.assessmentId !== held.id
+        : target.assessmentId !== membership.previousAssessmentId &&
+          target.assessmentId !== held?.id
     ) {
       throw new AssessmentNotFoundError();
     }
@@ -2494,7 +2538,10 @@ export class AssessmentService {
         throw new AssessmentCommentNotDeletableError();
       }
       // FR-8: a decision on a deleted comment no longer counts, so it goes with it.
-      const decisions = await assessments.findDecisions(locked.id);
+      // Round 1 has no decisions (DD-3), so it neither reads nor drops one.
+      const decisions = roundOne
+        ? []
+        : await assessments.findDecisions(locked.id);
       const dropped = decisions.find((d) => d.commentId === commentId);
       if (
         dropped !== undefined &&
@@ -2537,7 +2584,13 @@ export class AssessmentService {
       await assessments.insertCommentEvent({
         commentId,
         actorId: user.id,
-        actorRole: context.roleCode,
+        // @akili-spec bugfix/lead-round-one-delete (DD-4): in round 1 the history names the acting role
+        // of an Admin's row (FR-2), else the Lead (FR-1); keyed on the row, never on `access.admin` (P-11).
+        actorRole: roundOne
+          ? decision.row.byAdmin === true
+            ? decision.row.role
+            : RoleCode.LEAD_ASSESSOR
+          : context.roleCode,
         fromState: comment.state,
         toState: comment.state,
         at,
@@ -2551,6 +2604,8 @@ export class AssessmentService {
         requestId,
         at,
       });
+      // Round 1: a delete validates nothing and ends nothing (DD-3); no release is queued.
+      if (roundOne) return false;
       // FR-12: a delete is a write. Taking the only live round-1 comment off a
       // field the assessor greened (nothing stored for it) makes it a carried
       // green; when that leaves every core field effectively green, the review
@@ -2629,6 +2684,15 @@ export class AssessmentService {
     timelineId: number,
     resultCode: number,
     now: RomeMinute,
+    /**
+     * F-036: a refusal of the membership itself, judged before the step
+     * window (the Lead's delete exists on round 2 only, so a round-1
+     * membership is the 404, not a closed step).
+     */
+    refuse?: (
+      membership: MembershipRecord,
+      access: WorklistAccess,
+    ) => Error | undefined,
   ) {
     const [timeline] = await this.worklist.findTimelines(user.id, timelineId);
     if (timeline === undefined) throw new AssessmentNotFoundError();
@@ -2650,6 +2714,8 @@ export class AssessmentService {
       ...currentStepPositionsOf(timeline.steps),
     });
     if (membership === null) throw new AssessmentNotFoundError();
+    const refusal = refuse?.(membership, access);
+    if (refusal !== undefined) throw refusal;
     const hasLoad = (await this.loads.withLoad([timeline.id])).has(timeline.id);
     const facts = membershipFacts(membership);
     const decision = this.assertWritable(
@@ -2910,11 +2976,25 @@ export class AssessmentService {
           ),
           // DD-P5: Pending PPU reads Unresolved once step 5 is closed.
           ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
+          // F-034: a returned assessment reads Assessed until step 2 starts, as in the list.
+          programsStepStarted: programsStepStarted(timing),
           hasClarificationThread: comments.some(
             (c) => c.state === 'clarification_requested',
           ),
         }),
         reviewerRole: role,
+        reportingUrl: reportingUrlFor(
+          this.spAccess?.reportingResultUrl,
+          membership.resultCode,
+          membership.reportingPhaseId,
+        ),
+        // @akili-spec bugfix/lead-round-one-delete (FR-3, DD-5): the route's own gates, read from the view.
+        canDeleteComments:
+          readOnlyReason === null &&
+          !facts.ended &&
+          (membership.round === 1
+            ? role === RoleCode.ASSESSOR && leadsType(access, facts)
+            : role === RoleCode.LEAD_ASSESSOR),
       },
       round: membership.round,
       previousMembershipId: membership.previousMembershipId,
