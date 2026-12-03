@@ -53,12 +53,12 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 
 ## T-5: `changedInReporting` carries the current Reporting value
 
-- **Status:** [x]
+- **Status:** [x] — reopened 2026-12-03 for the `labels` of the same Reporting read (design § 9, DD-5 amended); PASS (see execution.md)
 - **Size:** S
 - **Depends on:** T-2 (same file, serial)
 - **Requirements:** FR-7 (Scenario: PPU corrected climate — back part; BUT value absent when not read; AND IT MUST NOT store the value or change snapshot, validation, case)
 - **Design refs:** design.md § 9 FR-7 back, DD-5, P-11, P-12
-- **Scope:** `assessment.service.ts` `checkReportingChanges` (`:3075-3113`) returns the picked current values; the view build passes them to `assessment-view.ts` (`:688-699`) to set `changedInReporting.value`; widen `assessment-view.ts:391` and `models/assessment.model.ts:296-304` (`value` optional, raw). Not touched: `recordReportingChanges`, schema, the field's `value`.
+- **Scope:** `assessment.service.ts` `checkReportingChanges` (`:3075-3113`) returns the picked current values and the read's `labels`; the view build passes them to `assessment-view.ts` (`:688-699`) to set `changedInReporting.value` and `changedInReporting.labels` (cut to the field's control lists with `labelsForField`); widen `assessment-view.ts:391` and `models/assessment.model.ts:296-304` (`value` optional, raw; `labels` optional, field-labels shape). Not touched: `recordReportingChanges`, schema, the field's `value`.
   Backend route: nestjs (service + view model) · test-first
 - **Tests:** service spec: PPU reader, case field changed in a stubbed feed (`Not Targeted` → `Significant`) → field's `changedInReporting` = `{ detectedAt, value: <raw Significant> }` and field `value` still the snapshot; feed throws → `changedInReporting` without `value`; TPB reader with a stored date → no `value`.
 - **Verification:** `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot`; `cd server && pnpm test:e2e --reporter=dot` (response shape).
@@ -115,7 +115,7 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 - **Depends on:** T-5 (widened `changedInReporting`)
 - **Requirements:** FR-7 (Scenario: PPU corrected climate — front part; BUT no empty/wrong line without `value`)
 - **Design refs:** design.md § 9 FR-7 front, DD-5, P-12
-- **Scope:** `client/src/app/core/api/assessment.models.ts` (mirror `value?`); the component that renders the "Changed in Reporting Tool on …" tag: add "Now in Reporting: <text>" formatted with the field's `labels` and the same formatter as the field's main value.
+- **Scope:** `client/src/app/core/api/assessment.models.ts` (mirror `value?: unknown` and `labels?`); the component that renders the "Changed in Reporting Tool on …" tag: add "Now in Reporting: <text>" formatted with the same formatter as the field's main value, over the field's `labels` merged with `changedInReporting.labels` (DD-5 amended 2026-12-03).
   Design route: none — one text line under an existing tag, existing tokens · platform: web
 - **Tests:** mapper/component spec: `value` = raw Significant with climate `labels` → "Now in Reporting: Significant"; no `value` → no line; field main value stays "Not Targeted".
 - **Verification:** `cd client && npx ng build && npx ng test --watch=false`; HITL on qatest: PPU on a case changed in Reporting.
