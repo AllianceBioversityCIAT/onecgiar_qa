@@ -31,3 +31,22 @@
 ## Status
 
 No severe finding confirmed by both judges → no auto-fix round. Awaiting the user's decision on applying the consensus items as an Adjust round.
+
+## Round 2 — scoped re-judgment (fix delta `7e697ae..ccb290e`)
+
+| Judge | JD-1…JD-16 | New findings |
+|---|---|---|
+| A | 14 resolved, 2 partial (JD-9 proposal prose, JD-16 counts) | 0 severe · 2 warning · 4 suggestion |
+| B | 16 resolved | 0 severe · 2 warning · 3 suggestion |
+
+Consensus follow-ups (warnings/suggestions, applied as housekeeping, no severe):
+
+| ID | Item | Applied |
+|---|---|---|
+| R2-1 | P-7 count "7" → 8 live texts in 5 files | design § 11 |
+| R2-2 | Proposal option rationale still said "files Yeck owns" | proposal § 10, § 11 |
+| R2-3 | P-9 verified at source (`sp-response.service.ts:156-179`); count line → 10 verified | design § 11 |
+| R2-4 | `programState` range aligned to `:271-289`; requirements `role-steps.ts:214-233` | design, requirements |
+| R2-5 | FR-2 says "behavior does not change" and names the two doc edits | requirements FR-2 |
+
+JUDGMENT: APPROVED ✅ — no severe finding confirmed by both judges in either round; all round-1 items resolved.

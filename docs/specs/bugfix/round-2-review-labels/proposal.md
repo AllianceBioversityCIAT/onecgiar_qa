@@ -147,13 +147,13 @@ D4 alone would fit `/akili-quick`. They ride in this spec because they are the s
 
 | Option | What | Trade-off |
 |---|---|---|
-| **A. One Lite bug spec (recommended)** | D1–D6 in one spec, one branch, one regression suite | Smallest overhead; one review. Mixes front and back, but each change is small and in files Yeck owns |
+| **A. One Lite bug spec (recommended)** | D1–D6 in one spec, one branch, one regression suite | Smallest overhead; one review. Mixes front and back, but each change is small; back owned by Santi, front by Yeck |
 | B. Two specs: front (D1, D4, D6) and back (D2, D5) | Split by layer | Cleaner ownership if a new back dev joins; twice the ceremony for ~6 small changes |
 | C. Quick fix only for D4; defer the rest | Ship copy now | Leaves the misleading counts (D1, D2) that confuse users during the real cycle |
 
 ## 11. Recommended Approach
 
-**Option A.** All six come from one UAT, are small, and touch screens one dev owns. One spec keeps the regression tests together. D2 changes the round-1 count rule in LRL-R-2, so `/akili-specify` must update that requirement in the same change.
+**Option A.** All six come from one UAT, are small, and split cleanly into back (Santi) and front (Yeck). One spec keeps the regression tests together. D2 changes the round-1 count rule in LRL-R-2, so `/akili-specify` must update that requirement in the same change.
 
 ## 12. Risks, Dependencies, And Open Questions
 

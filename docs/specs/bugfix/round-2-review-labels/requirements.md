@@ -31,10 +31,10 @@ The round-2 screens show five defects (six requirements: D2 splits into FR-2 and
 - **Out of scope:** nicknames (D3, anonymity is intended — `docs/qa-context.md`); D7 (PPU view shows the old value after a Reporting change — not diagnosed); review sections vs Reporting (AC 1, own proposal); Lead delete rule (unchanged, Q1); "value when commented" (unchanged, Q2); auto-finish dialog (FR-12, unchanged).
 - **Current behavior** (cited in `proposal.md` § 3, verified on `origin/staging` 2026-12-03):
   - finish text counts only the reviewer's own round-2 comments — `client/src/app/pages/workspace/review/review.mapper.ts:988`;
-  - "answered" in the QA worklist counts by the comment's current state — `server/src/assessment/worklist.store.ts:540-548`. The SP view does **not** have the defect: it maps every round-2 state back to the program's latest response before counting (`server/src/assessment/sp-view/sp-view.store.ts:271-288` in SQL, `sp-thread.ts:144` `programSideState` in memory);
+  - "answered" in the QA worklist counts by the comment's current state — `server/src/assessment/worklist.store.ts:540-548`. The SP view does **not** have the defect: it maps every round-2 state back to the program's latest response before counting (`server/src/assessment/sp-view/sp-view.store.ts:271-289` in SQL, `sp-thread.ts:144` `programSideState` in memory);
   - the list calls every counted comment "open" — `client/src/app/pages/workspace/results/results-table.ts:179`;
   - help texts — `client/src/app/pages/workspace/cycle/timeline-people.logic.ts:19-20`;
-  - header step = latest existing round-2 assessment — `server/src/assessment/assessment.service.ts:3171-3174`, `server/src/assessment/role-steps.ts:221-233`;
+  - header step = latest existing round-2 assessment — `server/src/assessment/assessment.service.ts:3171-3174`, `server/src/assessment/role-steps.ts:214-233`;
   - thread heading fixed per mode — `review.mapper.ts:206-211`, `:994`.
 
 ## 5. Stakeholders / Personas
@@ -65,7 +65,7 @@ In round 2, the Lead's finish confirmation SHALL state how many **core** fields 
 - BUT it must NOT say "0 escalated" or "with comments"
 
 ### FR-2: "Answered by SP" keeps the program's answer (D2)
-The QA results list SHALL count a comment as answered by SP when its latest program response is accept, accept with comment, or disagree — whatever state a later Lead, TPB or PPU decision moved it to. This is the rule the SP view already applies; the SP view does not change.
+The QA results list SHALL count a comment as answered by SP when its latest program response is accept, accept with comment, or disagree — whatever state a later Lead, TPB or PPU decision moved it to. This is the rule the SP view already applies; the SP view's behavior does not change (its rule moves to a shared builder). The docs that state the old rule (`docs/sp-view/README.md:60`, LRL-R-2 of `escalation/round-2-live-result-list`) are amended in the same change.
 
 #### Scenario: Count survives round 2
 - GIVEN a result with 3 comments the program answered (2 accept, 1 disagree)
