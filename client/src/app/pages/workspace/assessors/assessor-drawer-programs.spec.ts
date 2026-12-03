@@ -159,6 +159,44 @@ describe('AssessorDrawer science programs (F-037)', () => {
     expect(create.mock.calls[0][0].programs).toEqual([436, 437, 438, 439]);
   });
 
+  // Santi (prod 2-dic-2026, Lea Lamotte): saved ids from TEST CLARISA (449–453) were sent back on every
+  // save and the server refused them, but they were not options, so nobody could uncheck them.
+  it('a saved program CLARISA no longer lists is an option with a note and can be unchecked', async () => {
+    const fixture = await render({ ...ada, programs: [436, 449] });
+    trigger().click();
+    await settle(fixture);
+    const stale = option('#449');
+    expect(stale).toBeTruthy();
+    expect(stale.textContent).toContain('No longer in CLARISA');
+    stale.click();
+    await settle(fixture);
+    button('Save changes').click();
+    await settle(fixture);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace.mock.calls[0][1].programs).toEqual([436]);
+  });
+
+  it('"Clear all" also clears saved programs CLARISA no longer lists', async () => {
+    const fixture = await render({ ...ada, programs: [449, 450] });
+    trigger().click();
+    await settle(fixture);
+    button('Clear all').click();
+    await settle(fixture);
+    button('Save changes').click();
+    await settle(fixture);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace.mock.calls[0][1].programs).toBe('all');
+  });
+
+  it('a saved conflict block on a program CLARISA no longer lists says so', async () => {
+    await render({
+      ...ada,
+      exclusions: [{ id: 3, programId: 451, origin: 'manual', reason: 'Worked on it', since: '2026-11-01T00:00:00Z' }],
+    });
+    const row = [...document.querySelectorAll('span')].find((s) => s.textContent?.trim() === '#451')!.parentElement!;
+    expect(row.textContent).toContain('No longer in CLARISA');
+  });
+
   it('programs down (CLARISA 503): the picker is off and says why, instead of opening an empty list', async () => {
     await render(ada, 'edit', true);
     expect(trigger().disabled).toBe(true);
