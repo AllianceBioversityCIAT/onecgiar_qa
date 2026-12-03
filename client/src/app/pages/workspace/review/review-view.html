@@ -125,7 +125,6 @@
                       [requiredReview]="toc.assessed > 0"
                       [busyKeys]="validating()"
                       [errors]="store.fieldErrors()"
-                      [threadTitle]="page.threadTitle"
                       (act)="onTocCard($event)"
                     />
                   } @else {
