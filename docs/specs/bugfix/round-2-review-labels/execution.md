@@ -158,4 +158,19 @@ Run notes:
 - The e2e test file has CRLF line endings, and the Edit tool preserved them.
 
 - **Final verification:** server lint + build green; unit green except the 6 pre-existing failures; e2e 1471/1471.
+### HITL on qatest (Leader, Claude in Chrome as Admin, 2026-12-03)
+
+Build on qatest at check time carried T-1, T-2 and T-5 (value) via Yeck's cherry-pick to `dev` (9e43c82).
+
+| Task | Check | Observed | Result |
+|---|---|---|---|
+| T-1 | Timeline 52 results list, 10199 | "3 comments" · "3 answered by SP" (no "open") | ✅ QA list |
+| T-1 | SP list, 10199 | Not reachable: `/sp` only opens inside Reporting's iframe with an SP session traded from a one-time code | ⏳ pending — someone with Reporting access |
+| T-1 / NFR-1 | `GET /api/v1/timelines/52/worklist?limit=25` | 87 ms (2 results; no pre-change baseline on this timeline) | ⚠️ inconclusive, no regression seen |
+| T-2 | 10200 round 2, Act as TPB | "P2-3912 Lead UAT · Step 4 · Third-Party Broker review" | ✅ (DD-3 alone would give step 5 here, so the branch is what shows 4) |
+| T-2 | 10200, Act as PPU | "Step 5 · PPU review" | ✅ |
+| T-2 | 10200, Act as Lead Assessor / Read only | "Step 5 · PPU review" (DD-3, unchanged) | ✅ BUT clause |
+
+Limit: 10200 is already Quality Assessed, so this is not the "before first write" moment of FR-5; the TPB row still proves the role branch since it diverges from DD-3.
+
 - **Budget running totals:** tasks 3 / 6 (T-5 reopened once) · production LOC ≈ 175 / ~140 — **over budget** (cause: the labels addendum, ~90 LOC, a spec amendment after qatest) · test LOC ≈ 345 / ~250 — over · review rounds 5 / 8

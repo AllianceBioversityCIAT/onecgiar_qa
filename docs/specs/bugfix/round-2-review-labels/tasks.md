@@ -15,7 +15,7 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 
 ## T-1: Count "answered by SP" by the program-side state
 
-- **Status:** [~] — code PASS 2026-12-03; HITL on qatest pending (see execution.md)
+- **Status:** [~] — code PASS; qatest QA list shows 3 for 10199; SP list check pending (needs Reporting's iframe) (see execution.md)
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** FR-2 (Scenario: Count survives round 2; BUT clarification / withdrawn / deleted not counted; AND IT MUST equal the SP list), NFR-1
@@ -34,7 +34,7 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 
 ## T-2: Header shows the TPB/PPU reader's own step
 
-- **Status:** [~] — code PASS 2026-12-03; HITL on qatest pending (see execution.md)
+- **Status:** [x] — code PASS + qatest HITL 2026-12-03 (see execution.md)
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-5 (Scenario: TPB before first write; AND PPU step 5; AND Admin acting as TPB/PPU; BUT Lead/assessor/Admin-without-acting unchanged; AND IT MUST NOT change writes, status, worklist)
