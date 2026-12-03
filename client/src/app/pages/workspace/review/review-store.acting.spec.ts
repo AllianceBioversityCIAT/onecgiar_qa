@@ -129,9 +129,10 @@ describe("ReviewStore: the Admin opens as the round's offered reviewer role (adm
   });
 
   const open = async (offered: readonly ActingRole[], round: 1 | 2 = 1, readOnlyReason: 'admin_read_only' | null = 'admin_read_only') => {
-    let store: ReviewStore | undefined;
+    // The API fake reads the store lazily (it logs the page state on each view call), so it gets a holder.
+    const ref: { store?: ReviewStore } = {};
     const log: ReadLog = [];
-    const api = makeApi(offered, round, readOnlyReason, () => store, log);
+    const api = makeApi(offered, round, readOnlyReason, () => ref.store, log);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
@@ -142,7 +143,8 @@ describe("ReviewStore: the Admin opens as the round's offered reviewer role (adm
       ],
     });
     acting = TestBed.inject(ActingRoleState);
-    store = TestBed.inject(ReviewStore);
+    const store = TestBed.inject(ReviewStore);
+    ref.store = store;
     await store.load('9890', '29');
     return { api, store, log };
   };
