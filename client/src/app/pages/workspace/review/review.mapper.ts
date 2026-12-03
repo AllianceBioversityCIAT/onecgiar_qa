@@ -496,8 +496,9 @@ function cardStatus(f: AssessmentField, writable: boolean, id: string = f.key): 
     highlighted: false,
     instruction: '',
     ppuNote: '',
-    // FR-7 (DD-5): the raw current value goes through the same formatter and labels as the field's main value.
-    nowInReporting: f.changedInReporting && 'value' in f.changedInReporting ? formatValue({ ...f, value: f.changedInReporting.value }) : '',
+    // FR-7 (DD-5): the raw current value goes through the same formatter and labels as the field's main value;
+    // the snapshot's Not applicable flag is not the current value's.
+    nowInReporting: f.changedInReporting && 'value' in f.changedInReporting ? formatValue({ ...f, notApplicable: false, value: f.changedInReporting.value }) : '',
     // AI is not connected in step 1 (DD-13); P2-3918 sets this entry.
     ai: null,
     actions: actions(f, writable),
