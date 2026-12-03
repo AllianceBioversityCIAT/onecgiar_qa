@@ -34,7 +34,7 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 
 ## T-2: Header shows the TPB/PPU reader's own step
 
-- **Status:** [ ]
+- **Status:** [~] — code PASS 2026-12-03; HITL on qatest pending (see execution.md)
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-5 (Scenario: TPB before first write; AND PPU step 5; AND Admin acting as TPB/PPU; BUT Lead/assessor/Admin-without-acting unchanged; AND IT MUST NOT change writes, status, worklist)

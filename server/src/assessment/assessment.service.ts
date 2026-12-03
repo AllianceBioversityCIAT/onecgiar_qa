@@ -2938,10 +2938,19 @@ export class AssessmentService {
         : null;
 
     const program = programs.find((p) => p.id === membership.programId);
-    const step =
-      stepPosition === null
+    // @akili-spec bugfix/round-2-review-labels (FR-5, DD-2): a TPB/PPU reader (an
+    // Admin acting as one included) sees ITS OWN step in the header, before its
+    // first write too; everyone else keeps DD-3's `stepPosition`. Only the label
+    // changes: `stepPosition`, the status and the writes keep DD-3.
+    const ownRow = tpb && role !== null ? findRoleStep(role) : undefined;
+    const headerPosition =
+      (ownRow === undefined
         ? undefined
-        : timeline.steps.find((s) => s.position === stepPosition);
+        : stepOfRole(ownRow, timeline.steps)?.position) ?? stepPosition;
+    const step =
+      headerPosition === null
+        ? undefined
+        : timeline.steps.find((s) => s.position === headerPosition);
     return {
       header: {
         resultCode: membership.resultCode,
