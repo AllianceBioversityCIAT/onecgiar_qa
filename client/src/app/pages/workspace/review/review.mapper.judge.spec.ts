@@ -290,6 +290,16 @@ describe('FR-7: the PPU sees the current Reporting value under the changed tag',
     expect(f.nowInReporting).toBe('Significant');
   });
 
+  it('the current value reads with the labels sent with it, when the field\'s own only hold the snapshot\'s option', () => {
+    const own = { tag_levels: { '1': 'Not Targeted' } };
+    const sent = { tag_levels: { '2': 'Significant' } };
+    const f = (value: unknown) =>
+      description(withPpuField((x) => ({ ...x, value: '1', labels: own, changedInReporting: { detectedAt: at, value, labels: sent } })));
+    expect(f('2').nowInReporting).toBe('Significant');
+    expect(f(['1', '2']).nowInReporting).toBe('Not Targeted, Significant');
+    expect(f('2').value).toBe('Not Targeted');
+  });
+
   it('no value, no line', () => {
     expect(description(changed({ detectedAt: at })).nowInReporting).toBe('');
   });
