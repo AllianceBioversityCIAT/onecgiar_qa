@@ -1,5 +1,5 @@
 // @akili-spec escalation/round-2
-import { roundTwoViewFixture } from './review.round2-fixture';
+import { roundTwoViewFixture, withThread } from './review.round2-fixture';
 import { closedPpuView, ppuItem, ppuViewFixture, tpbItem, tpbLeadOwnItem, tpbViewFixture } from './review.round2-judge-fixture';
 import { escalatedUndecidedMessage, reviewerModeOf, toReviewVm } from './review.mapper';
 import { viewFixture } from './review.api-fixture';
@@ -200,5 +200,68 @@ describe('toReviewVm: the Lead and the assessor keep their page (regression)', (
     expect(page.canValidate).toBe(true);
     expect(page.canFinish).toBe(true);
     expect(page.tracksOpen).toBe(true);
+  });
+});
+
+describe('round 2 display labels (UAT 2026-12-03: D1 confirm counts, D6 thread heading)', () => {
+  const escalate = { decision: 'escalate' as const, body: 'TPB should check.', decidedAt: '2026-11-25T11:00:00.000Z' };
+  const agree = { decision: 'agree_program' as const, body: 'Fine.', decidedAt: '2026-11-25T11:00:00.000Z' };
+
+  it('D1: the Lead\'s confirm counts the escalated comment, not "0 with comments"', () => {
+    const page = toReviewVm(withThread({ decision: escalate }), true, ME, 'lead');
+    expect(page.commented).toBe(1);
+    expect(page.commentedLabel).toBe('escalated to the TPB');
+  });
+
+  it('D1: a Lead that only agreed escalated nothing: 0 escalated', () => {
+    const page = toReviewVm(withThread({ decision: agree }), true, ME, 'lead');
+    expect(page.commented).toBe(0);
+    expect(page.commentedLabel).toBe('escalated to the TPB');
+  });
+
+  it('D1: round 1 keeps "with comments"', () => {
+    const page = toReviewVm(viewFixture(), true, ME);
+    expect(page.commentedLabel).toBe('with comments');
+  });
+
+  it('D1: the TPB confirm names the escalated comments it decided', () => {
+    const page = toReviewVm(tpbViewFixture(), true, ME, 'tpb');
+    expect(page.commentedLabel).toBe('with escalated comments');
+  });
+
+  it('D6: the TPB sees "Escalated comments" only on a field with an escalated comment; the others say "Comments"', () => {
+    const noCase = tpbItem({ commentId: 9001, state: 'accepted', leadDecision: undefined, decision: agree, decidable: false, choices: [] });
+    const view = tpbViewFixture();
+    const withTitleThread = {
+      ...view,
+      sections: view.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'general.title' ? { ...f, thread: [noCase] } : f)) })),
+    };
+    const page = toReviewVm(withTitleThread, true, ME, 'tpb');
+    expect(fieldOf(page, 'Title of Result').threadTitle).toBe('Comments');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Escalated comments');
+  });
+
+  it('D6: the PPU sees "Cases" only on a field with a case', () => {
+    const noCase = ppuItem({ commentId: 9002, state: 'accepted', tpbDecision: undefined, leadDecision: undefined, decision: agree, decidable: false, choices: [] });
+    const view = ppuViewFixture();
+    const withTitleThread = {
+      ...view,
+      sections: view.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'general.title' ? { ...f, thread: [noCase] } : f)) })),
+    };
+    const page = toReviewVm(withTitleThread, true, ME, 'ppu');
+    expect(fieldOf(page, 'Title of Result').threadTitle).toBe('Comments');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Cases');
+  });
+
+  it('D6: a non-case item never counts as "to decide" for the TPB, even if the server marks it decidable', () => {
+    const noCase = tpbItem({ commentId: 9003, state: 'accepted', leadDecision: undefined, decidable: true });
+    const page = toReviewVm(tpbViewFixture([tpbItem(), noCase]), true, ME, 'tpb');
+    const [, other] = fieldOf(page, 'Description of Result').leadThread;
+    expect(other.pending).toBe(false);
+  });
+
+  it('D6: the Lead keeps "Round 1 comments" on every field', () => {
+    const page = toReviewVm(roundTwoViewFixture(), true, ME, 'lead');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Round 1 comments');
   });
 });

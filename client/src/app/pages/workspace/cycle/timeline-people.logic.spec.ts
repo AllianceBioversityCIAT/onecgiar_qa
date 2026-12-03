@@ -1,6 +1,8 @@
 import { TimelineUser } from '../../../core/api/cycles.models';
 import { UserSummary } from '../../../core/api/users.models';
-import { assignedByRole, candidatesFor, peopleSummary, personName, sectionsFor } from './timeline-people.logic';
+import { ROLE_OPTIONS } from '../assessors/assessors.models';
+import { AUDIENCE_CRITERIA } from '../overview/overview-live';
+import { ROLE_SECTIONS, assignedByRole, candidatesFor, peopleSummary, personName, sectionsFor } from './timeline-people.logic';
 
 const user = (id: number, first: string | null, roles: UserSummary['roles'], status: UserSummary['status'] = 'active'): UserSummary => ({
   id,
@@ -95,5 +97,21 @@ describe('peopleSummary — only the roles asked for', () => {
   it('names the shown roles in workflow order', () => {
     const u = (role: TimelineUser['role']) => ({ role }) as TimelineUser;
     expect(peopleSummary([u('ASSESSOR'), u('PPU')], ['PPU', 'ASSESSOR'])).toBe('1 assessor · 1 PPU');
+  });
+});
+
+describe('round 2 role help texts (UAT D4): no trace of the old "highlight" design', () => {
+  const hint = (role: string) => ROLE_SECTIONS.find((r) => r.role === role)!.hint;
+
+  it('the Lead agrees with the program or escalates to the TPB; the TPB sides with the program or the assessor', () => {
+    expect(hint('LEAD_ASSESSOR')).toBe(
+      'Assess the result types they lead in step 1, like an assessor. In step 3, agree with the program or escalate to the TPB on core fields.',
+    );
+    expect(hint('TPB')).toBe('On each escalated comment, side with the program or with the assessor (step 4).');
+  });
+
+  it('no role text, role option or step criterion says "highlight"', () => {
+    const texts = [...ROLE_SECTIONS.map((r) => r.hint), ...ROLE_OPTIONS.map((r) => r.description), ...Object.values(AUDIENCE_CRITERIA)];
+    expect(texts.filter((t) => /highlight/i.test(t))).toEqual([]);
   });
 });
