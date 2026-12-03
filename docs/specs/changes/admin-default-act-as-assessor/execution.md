@@ -49,3 +49,24 @@ Pre-run note: `akili doctor --agents` (v2.47.0) reported persona drift — leade
 - Issues: none open.
 - Final verification: `cd client && npx ng test --watch=false --include=…acting.spec.ts --include=…judge.spec.ts && npx ng build` → 31 passed, build OK.
 - Running totals vs budget (design.md § Budget: 2 tasks · ~60 LOC · 2 review rounds): tasks 1/2 · LOC 142 changed lines (79+/63−) vs ~60 · review rounds 2/2. **Budget tripwire: LOC exceeded (~2.4×).** Cause: the first describe's `beforeEach` opens as a pure Admin, so its existing tests had to be rewritten, and the no-flash gate needed a read log in the fake — all test-side; the production change is ~10 lines as estimated. Escalated to the user at the T-1 gate.
+- Gate decision: Santi accepted the LOC overrun and approved continuing to T-2 (2026-12-03, "si acepto dale").
+
+### T-2: Admin banner copy on the results list — PASS (attempt 1)
+
+#### Attempt 1 — PASS (2026-12-03)
+
+- Effort: low · skills: angular-developer (task default)
+- Files changed: `client/src/app/pages/workspace/results/results.mapper.ts` (1+/1−, `admin_read_only` string), `client/src/app/pages/workspace/results/results.mapper.spec.ts` (9+, exact `toBe` for all four banners)
+- Implementer verification: `cd client && npx ng test --watch=false --include=src/app/pages/workspace/results/results.mapper.spec.ts` → 1 file, 14 tests passed.
+- Falsifiers (post-change): old admin string → `Expected: "…results open as Assessor (Lead Assessor in round 2). Switch to Read only in Act as." Received: "…results open read only."` — 1 failed | 13 passed; `step_closed` + "!" → exact-text assertion red, 1 failed | 13 passed.
+- Evidence re-run (Leader inline): VERIFIED — 14 passed.
+- Review intensity: `skip-eligible` claim **not earned** — condition 3 fails (`Consumers` names `results-view.ts:306`, not `none`). Normal conformance review run; mismatch reported at the T-2 gate.
+- Reviewer verdict: **PASS** — new string matches FR-4 character by character; the other three banners untouched and pinned by `toBe`; no `toContain` for the new text; diff limited to the one string + spec; `results-view.ts:306` only renders it.
+- ADVISORY: none (diff < 50 LOC). Reviewer note: tasks.md red run ("27 tests") was recorded on `c91ae1e` with a different scope than the falsifier run ("14 tests") — not a conformance issue.
+- spawns: implementer 10 calls, 74225 tokens, ended complete; reviewer 3 calls, 31098 tokens, ended complete
+- Requirements covered: FR-4
+- Running totals vs budget (2 tasks · ~60 LOC · 2 review rounds): tasks 2/2 · LOC 153 (142 + 11) · review rounds 3. Review rounds exceed budget by 1 (cause: T-2's skip claim not earned → one review owed). LOC overrun already accepted by Santi at the T-1 gate.
+
+## Summary
+
+All tasks complete (T-1 PASS attempt 2, T-2 PASS attempt 1). Requirements FR-1…FR-4, NFR-1 covered. Open items for the HITL check on qatest: (1) no "Read only" flash when opening a result as Admin; (2) moving from one result to another while loading (T-1 attempt-2 reliability advisory); (3) the new Admin banner on the results list. Pending on `staging`: `akili doctor --agents --fix` (persona drift).

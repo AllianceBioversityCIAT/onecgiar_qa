@@ -31,7 +31,7 @@ T-1 (independent) · T-2 (independent) — different files, parallel-safe.
 
 ## T-2: Admin banner copy on the results list
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-4 (Scenario: Admin opens the results list — incl. BUT other banners unchanged)
