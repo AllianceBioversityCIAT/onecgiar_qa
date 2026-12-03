@@ -141,19 +141,6 @@ describe('StepDrawer', () => {
     expect(outlined).toEqual(['false', 'false', 'false', 'true']);
   });
 
-  it('a live step with no extended access shows and sends none, never the sample people', async () => {
-    const fixture = TestBed.createComponent(Host);
-    await settle(fixture);
-    expect(document.body.textContent).not.toContain('SP05');
-    expect(document.body.textContent).not.toContain('SP09');
-
-    await type(fixture, nameInput(), 'Renamed step');
-    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Save step')!.click();
-    await settle(fixture);
-
-    expect(fixture.componentInstance.sent.map((e) => e.step.access)).toEqual([[]]);
-  });
-
   describe('a closed step (P2-4080)', () => {
     // The API locks a closed step's dates only (LOCKED on opensAt / closesAt); its name can still change.
     const CLOSED = { ...SUB, steps: SUB.steps.map((p, i) => (i === 0 ? { ...p, state: 'closed' as const } : p)) };
@@ -192,6 +179,18 @@ describe('StepDrawer', () => {
       await settle(fixture);
 
       expect(fixture.componentInstance.sent.map((e) => e.step.name)).toEqual(['Renamed']);
+    });
+
+    it('with no extended access shows and sends none, never the sample people', async () => {
+      const fixture = await openClosed();
+      expect(document.body.textContent).not.toContain('SP05');
+      expect(document.body.textContent).not.toContain('SP09');
+
+      await type(fixture, nameInput(), 'Renamed step');
+      button('Save step')!.click();
+      await settle(fixture);
+
+      expect(fixture.componentInstance.sent.map((e) => e.step.access)).toEqual([[]]);
     });
 
     it('does not send an empty name', async () => {
