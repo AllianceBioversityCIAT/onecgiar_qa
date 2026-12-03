@@ -496,6 +496,7 @@ function cardStatus(f: AssessmentField, writable: boolean, id: string = f.key): 
     highlighted: false,
     instruction: '',
     ppuNote: '',
+    nowInReporting: '',
     // AI is not connected in step 1 (DD-13); P2-3918 sets this entry.
     ai: null,
     actions: actions(f, writable),

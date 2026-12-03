@@ -3,7 +3,7 @@ import { roundTwoViewFixture, threadItem, withField, withThread } from './review
 import { closedPpuView, ppuItem, ppuViewFixture, tpbItem, tpbLeadOwnItem, tpbViewFixture } from './review.round2-judge-fixture';
 import { escalatedUndecidedMessage, reviewerModeOf, toReviewVm } from './review.mapper';
 import { viewFixture } from './review.api-fixture';
-import type { AssessmentView } from '../../../core/api/assessment.models';
+import type { AssessmentField, AssessmentView } from '../../../core/api/assessment.models';
 
 const ME = 1053;
 const fieldOf = (vm: ReturnType<typeof toReviewVm>, label: string) => vm.sections[0].fields.find((f) => f.label === label)!;
@@ -260,5 +260,36 @@ describe('round 2 display labels (UAT 2026-12-03: D1 confirm counts, D6 thread h
   it('D6: the Lead keeps "Round 1 comments" on every field', () => {
     const page = toReviewVm(roundTwoViewFixture(), true, ME, 'lead');
     expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Round 1 comments');
+  });
+});
+
+describe('FR-7: the PPU sees the current Reporting value under the changed tag', () => {
+  const LABELS = { climate_tags: { '1': 'Not Targeted', '2': 'Significant' } };
+  const changed = (changedInReporting: { detectedAt: string; value?: unknown }, value: unknown = 1) =>
+    withPpuField((f) => ({ ...f, value, labels: LABELS, changedInReporting }));
+  const withPpuField = (change: (f: AssessmentField) => AssessmentField): AssessmentView => {
+    const view = ppuViewFixture();
+    return { ...view, sections: view.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'general.description' ? change(f) : f)) })) };
+  };
+  const at = '2026-12-03T09:00:00.000Z';
+  const description = (view: AssessmentView) => fieldOf(toReviewVm(view, true, ME, 'ppu'), 'Description of Result');
+
+  it('a control-list code reads as its label, the main value stays the judged one', () => {
+    const f = description(changed({ detectedAt: at, value: 2 }));
+    expect(f.nowInReporting).toBe('Significant');
+    expect(f.value).toBe('Not Targeted');
+    expect(f.states.map((s) => s.label)).toContain('Changed in Reporting Tool on 03 Dec 2026');
+  });
+
+  it('a list value formats the way the main value does', () => {
+    expect(description(changed({ detectedAt: at, value: [1, 2] })).nowInReporting).toBe('Not Targeted, Significant');
+  });
+
+  it('no value, no line', () => {
+    expect(description(changed({ detectedAt: at })).nowInReporting).toBe('');
+  });
+
+  it('a field never marked as changed has no line', () => {
+    expect(description(withPpuField((f) => ({ ...f, changedInReporting: undefined }))).nowInReporting).toBe('');
   });
 });

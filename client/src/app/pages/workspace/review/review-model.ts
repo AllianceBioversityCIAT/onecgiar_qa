@@ -73,6 +73,8 @@ export interface CardStatusVm {
   readonly instruction: string;
   /** Third-party broker's note for the PPU, shown on the card after "Required changes". */
   readonly ppuNote: string;
+  /** FR-7: the current Reporting value of a field marked "Changed in Reporting Tool", as text ('' = not read: no line). */
+  readonly nowInReporting?: string;
   readonly ai: AiVm | null;
   readonly actions: FieldActions | null;
 }
