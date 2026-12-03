@@ -4,6 +4,7 @@ import {
   OFFICIAL_ID,
   boundaryPart,
   nextAudience,
+  programIdsOf,
   roundsOf,
   stepDateIssues,
   toApiDay,
@@ -324,5 +325,16 @@ describe('timeline cards on the hold', () => {
       ['future', true],
       ['future', false],
     ]);
+  });
+});
+
+describe('programIdsOf (a program the catalog no longer lists)', () => {
+  it('maps catalog codes to their ids', () => {
+    expect(programIdsOf(['SP02', 'SP05'], cat)).toEqual([11, 15]);
+  });
+
+  it('keeps the id of a "#<id>" program and never sends -1', () => {
+    expect(programIdsOf(['SP02', '#449'], cat)).toEqual([11, 449]);
+    expect(programIdsOf(['SP99', '#x'], cat)).toEqual([]);
   });
 });

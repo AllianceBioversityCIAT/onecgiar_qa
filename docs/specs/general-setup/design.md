@@ -12,6 +12,7 @@
 | API | `/api/v1/...`, error envelope and cursor pagination (TRD § 6) |
 | Decisions | Each non-trivial decision: issue → decision → alternatives → consequence, tied to FR/NFR IDs |
 | Premise Ledger | Row shape, classes, triggers, citation rules and absent-values are defined **once** in `/akili-specify` Step 2.2 (*Premise Ledger* block). This template only reserves the section; it does not redefine them |
+| Budget | The `**Budget (tripwire):**` line that closes § 10 derives the test-LOC estimate from the requirements' defect-class gates (one suite per gate: role × route matrices, concurrency fakes, log spies, contract fixtures, router tests through the real `appConfig`), not from a production-to-test ratio |
 
 ## Skeleton
 
