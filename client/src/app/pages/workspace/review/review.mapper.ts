@@ -496,7 +496,8 @@ function cardStatus(f: AssessmentField, writable: boolean, id: string = f.key): 
     highlighted: false,
     instruction: '',
     ppuNote: '',
-    nowInReporting: '',
+    // FR-7 (DD-5): the raw current value goes through the same formatter and labels as the field's main value.
+    nowInReporting: f.changedInReporting && 'value' in f.changedInReporting ? formatValue({ ...f, value: f.changedInReporting.value }) : '',
     // AI is not connected in step 1 (DD-13); P2-3918 sets this entry.
     ai: null,
     actions: actions(f, writable),
@@ -743,7 +744,7 @@ export function toTocVm(
     const status = (i: number) =>
       i === 0
         ? { ...cardStatus(f, writable), ...thread }
-        : { ...cardStatus(f, false, `${f.key}#${i}`), states: [], actions: null };
+        : { ...cardStatus(f, false, `${f.key}#${i}`), states: [], nowInReporting: '', actions: null };
     const listed =
       !f.notApplicable && Array.isArray(f.value) && f.value.every(isObject)
         ? (f.value as readonly Readonly<Record<string, Json>>[])
