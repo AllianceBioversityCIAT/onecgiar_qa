@@ -164,6 +164,8 @@ export interface ReviewVm {
   readonly total: number;
   /** Assessed fields with at least one open comment. */
   readonly commented: number;
+  /** What `commented` counts, as the confirm text says it. */
+  readonly commentedLabel: string;
   /** Assessed fields that are green. */
   readonly validated: number;
   /** Who reads the page: the round-1 assessor, the Lead, the TPB or the PPU. */
@@ -427,6 +429,15 @@ const isResolved = (f: AssessmentField): boolean => isGreen(f) || openComments(f
 const isEscalated = (f: AssessmentField): boolean =>
   (f.thread ?? []).some((t) => t.decision?.decision === 'escalate') ||
   f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate');
+/** Round 2 (Lead): how many live comments the Lead escalated (round-1 thread items and its own comments). */
+const escalatedCount = (fields: readonly AssessmentField[]): number =>
+  fields.reduce(
+    (n, f) =>
+      n +
+      (f.thread ?? []).filter((t) => t.decision?.decision === 'escalate').length +
+      f.comments.filter((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate').length,
+    0,
+  );
 /**
  * Round 2 (Lead): green, or escalated. A grey core field with neither is what the server refuses Finish for
  * (`ASSESSMENT_CORE_UNDECIDED`), whatever comments it carries.
@@ -552,6 +563,12 @@ const RESPONSE_LABELS: Readonly<Record<ProgramResponseKind, string>> = {
   disagree: 'Disagreed',
   request_clarification: 'Requested clarification',
 };
+/** The thread heading of a field: the TPB / PPU headings only where the field has a case, else the neutral one. */
+function threadTitleOf(f: AssessmentField, mode: ReviewerMode): string {
+  if ((mode === 'tpb' || mode === 'ppu') && !(f.thread ?? []).some((t) => isCase(t, mode))) return 'Comments';
+  return THREAD_TITLES[mode];
+}
+
 /** Round-1 states a Lead decides (contract § 3.1). */
 const TO_DECIDE: ReadonlySet<CommentState> = new Set<CommentState>(['disagreed', 'open', 'clarification_requested']);
 /** A comment that keeps its field grey: escalated, or still waiting for a decision (contract § 4.1, § 4.2). */
@@ -586,7 +603,8 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
         ? { kind: t.decision.decision, label: DECISION_LABELS[t.decision.decision].taken, text: t.decision.body ?? '', date: romeDay(t.decision.decidedAt) }
         : null,
       choices,
-      pending: t.decidable && !t.decision,
+      // Counters (to decide / open) are the caller's cases only: a TPB / PPU item that is not a case never counts.
+      pending: t.decidable && !t.decision && ((mode !== 'tpb' && mode !== 'ppu') || isCase(t, mode)),
       // The TPB and the PPU read the Lead's own escalated comment as a round-2 item.
       own: mode !== 'lead' && t.round === 2,
       mode,
@@ -656,6 +674,7 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     leadThread,
     leadOwn: toOwnVm(f, lead),
     threadOpen: leadThread.some((t) => t.pending),
+    threadTitle: threadTitleOf(f, lead.mode ?? 'lead'),
   };
 }
 
@@ -730,7 +749,7 @@ export function toTocVm(
     // Round 2 (Lead): the field's round-1 thread and own comments go on its first card, as on a field card.
     const context = lead?.(f) ?? NO_LEAD;
     const leadThread = toThreadVm(f, context);
-    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending) };
+    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending), threadTitle: threadTitleOf(f, context.mode ?? 'lead') };
     const status = (i: number) =>
       i === 0
         ? { ...cardStatus(f, writable), ...thread }
@@ -985,12 +1004,13 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     banner: auto ? AUTO_VALIDATED_BANNER : readOnlyBanner(view.readOnlyReason, view, mode),
     resolved: counted.filter(resolved).length,
     total: counted.length,
-    commented: judge ? counted.length : assessed.filter((f) => openComments(f).length > 0).length,
+    commented: judge ? counted.length : roundTwo ? escalatedCount(assessed) : assessed.filter((f) => openComments(f).length > 0).length,
     validated: assessed.filter(isGreen).length,
     canFinish: canAct && pending && mode !== 'ppu',
     mode,
     canValidate: cardAct && pending,
     tracksOpen: canAct && pending,
+    commentedLabel: mode === 'tpb' ? 'with escalated comments' : mode === 'ppu' ? 'with cases' : roundTwo ? 'escalated to the TPB' : 'with comments',
     threadTitle: THREAD_TITLES[mode],
     finishTo: mode === 'ppu' || finishBlockedBy.length ? '' : judge ? tpbOutcome(counted) : finishOutcome(view, assessed),
     finishBlockedBy,
