@@ -45,7 +45,7 @@ export interface PersonDraft {
 const INFO = {
   nick: 'How this person appears in tables and in comment threads. Short is better.',
   types: 'Results of these types are shared among their assessors when results are loaded. You can move a single result later from the Results table.',
-  leadTypes: 'On these types they also highlight core fields for correction and can edit and delete other assessors\' comments. A type is either assessed or led by one person, never both.',
+  leadTypes: 'On these types they also escalate core fields to the TPB and can edit and delete other assessors\' comments. A type is either assessed or led by one person, never both.',
   programs: 'Leave this open unless this person should only assess certain programs.',
   blocked: 'Programs this person has worked with. They cannot be assigned to them, and the block stays until you remove it.',
 };
