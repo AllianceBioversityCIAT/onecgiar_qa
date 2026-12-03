@@ -53,7 +53,7 @@ Integration Branch: staging
 ```
 
 - `staging` is the team's single integration point: kaizen apply passes run there, serially, and its merges to `main` carry applied standardizations forward. `main` records pending items instead of applying them.
-- Team flow: work on a branch `type/module-topic` created from `staging`; never commit work directly on `main`, `staging`, `staging-center` or `dev` (they only receive merges). Commits: `<emoji> <type>(<module>) [TICKET]: <present-tense change>`.
+- Team flow: work on a branch `type/module-topic` created from `staging`; never commit work directly on `main`, `staging` or `dev` (they only receive merges). The same branch goes to `dev` (qatest) first, then to `staging` with Yeck's OK. `staging-center` was retired on 2026-12-03. Commits: `<emoji> <type>(<module>) [TICKET]: <present-tense change>`.
 - **Shared-file write discipline:** on a spec branch, lifecycle side-effect writes — kaizen standardizations, `/akili-archive` guide/TRD syncs, `/akili-audit` outputs — never edit shared guides (`AGENTS.md`, `CLAUDE.md`), `.agents/` personas, packaged templates, or `docs/trd/trd.md`. Record each as a pending item and apply it on `staging`. Exception: files an approved `tasks.md` names as the spec's own deliverable.
 - **Concurrency:** one AKILI session per checkout; extra sessions use `git worktree`. Do not run measurement commands (build, benchmark, Lighthouse, E2E) while a delegated agent is active.
 
