@@ -54,6 +54,10 @@
     <div class="box-border w-full rounded-lg bg-(--surface-5) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-pretty wrap-anywhere whitespace-pre-line text-(--text) group-data-[view=true]/field:bg-transparent group-data-[view=true]/field:px-0 group-data-[view=true]/field:py-0 group-data-[view=true]/field:text-(--text-3)">@for (part of valueParts(); track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</div>
   }
 
+  @if (f.nowInReporting) {
+    <p class="m-0 text-(length:--fs-13) leading-[1.5] text-pretty wrap-anywhere whitespace-pre-line text-(--text-3)">Now in Reporting: <span class="font-medium text-(--text-2)">{{ f.nowInReporting }}</span></p>
+  }
+
   @if (f.instruction) {
     <qa-review-instruction-note [text]="f.instruction" />
   }

@@ -70,8 +70,8 @@ export interface RoleOption {
 
 export const ROLE_OPTIONS: readonly RoleOption[] = [
   { role: 'Assessor', description: 'Approves and comments on fields' },
-  { role: 'Lead assessor', description: 'Highlights core fields for correction' },
-  { role: 'Third-party broker', description: 'Corrects highlighted fields' },
+  { role: 'Lead assessor', description: 'Agrees with the program or escalates core fields to the TPB' },
+  { role: 'Third-party broker', description: 'Decides escalated comments: program or assessor' },
   { role: 'PPU', description: 'Closes results at the end of the cycle' },
   { role: 'QA lead', description: 'Administers the platform' },
 ];

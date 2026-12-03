@@ -16,8 +16,8 @@ export interface RoleSection {
 export const ROLE_SECTIONS: readonly RoleSection[] = [
   { role: 'ASSESSOR', title: 'Assessors', hint: 'Approve or comment each field (step 1).' },
   // F-036: a Lead assessor also works step 1 on the result types they lead, so they are not added again as assessors.
-  { role: 'LEAD_ASSESSOR', title: 'Lead assessors', hint: 'Assess the result types they lead in step 1, like an assessor, and mark as highlight the comments that need the broker, with an instruction (step 3).' },
-  { role: 'TPB', title: 'Third-party brokers', hint: 'Decide each highlighted field: agree with the program or require changes (step 4).' },
+  { role: 'LEAD_ASSESSOR', title: 'Lead assessors', hint: 'Assess the result types they lead in step 1, like an assessor. In step 3, agree with the program or escalate to the TPB on core fields.' },
+  { role: 'TPB', title: 'Third-party brokers', hint: 'On each escalated comment, side with the program or with the assessor (step 4).' },
   { role: 'PPU', title: 'PPU', hint: 'Apply the required changes in the Reporting Tool and mark them done (step 5).' },
 ];
 
