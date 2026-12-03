@@ -86,7 +86,11 @@ UI states: no new loading, empty or error state; text only. No new tokens.
 
 ## 9. Shared Contracts or Package Extensions
 
-None. `answeredBySp` and `header.step` keep their types (`client/src/app/core/api/assessment.models.ts`).
+`answeredBySp` and `header.step` keep their types. **FR-7 widens one type:** `changedInReporting` goes from `{ detectedAt }` (`server/src/assessment/assessment-view.ts:391`, model `models/assessment.model.ts:296-304`) to `{ detectedAt; value? }`, `value` being the raw current Reporting value, present only when the view read it in this request. Mirrored in `client/src/app/core/api/assessment.models.ts`.
+
+**FR-7 back (Santi).** `checkReportingChanges` (`assessment.service.ts:3075-3113`) already reads `current.values` from Reporting for the case fields (`:3089-3097`) when a PPU opens a pending result (`:2850-2860`). It returns those picked values to the view build, which passes them with the stored dates into `assessment-view.ts` (`:688-699`) to fill `value` next to `detectedAt`. Nothing new is stored. When the read fails or does not run (other readers, ended result), `value` is absent.
+
+**FR-7 front (Yeck).** Under the existing tag, "Now in Reporting: <text>", the text formatted from `value` with the field's own `labels` and formatter — the same path as the field's main value. No `value` → only the tag.
 
 ## 10. Design Decisions
 
@@ -95,15 +99,16 @@ None. `answeredBySp` and `header.step` keep their types (`client/src/app/core/ap
 | DD-1 | "Answered" uses the SP view's program-side state, moved verbatim to one neutral builder both stores call | Count `EXISTS` any response (wrong: a program can change its response, P-8); keep two copies of the rule (they drift) | QA and SP lists cannot drift; `sp-view.store.ts` changes only its import, proven by its own specs | FR-2 |
 | DD-2 | The header step follows the reader's own step (`stepOfRole`) only for an effective TPB or PPU role; DD-3 stays the rule for `stepPosition`, status and writes | Change `currentStepPosition` (moves writes and the worklist status); show the timeline's open step (wrong for a Lead reading after step 3 closed) | Lead, assessor and Admin without an acting role unchanged; an Admin acting as TPB/PPU sees that role's step, like the role itself | FR-5 |
 | DD-3 | Finish text counts escalated **core** fields for the Lead in round 2 only | Count every decided thread item (agrees read like "comments"); count non-core escalations (`finishOutcome` ignores them) | Matches where Finish sends the result | FR-1 |
+| DD-5 | `changedInReporting.value` carries the raw value only; the front formats it with the field's `labels` | Back also sends a display `label` (Yeck's first ask): the back sends raw values plus `labels` for every field (`assessment-view.ts:236-239`) and has no display formatter, so a second formatter would drift | One formatter; to confirm with Yeck | FR-7 |
 | DD-4 | Non-case history is titled "Comments", not hidden; the title becomes per field | Hide non-case threads (Santi chose the neutral title, 2026-12-03) | TPB/PPU keep context; two templates read a field property | FR-6 |
 
 Reversion challenge (Step 2.3): no DD removes delivered behavior. DD-2 narrows what the header shows for two roles; "what does it break?" → the only client **branch** on `header.step` is `review.mapper.ts:411` (`position !== 1`), never true in round 2; the labels at `:802-803` and `:840` change on purpose.
 
-**Budget (tripwire):** 4 tasks · ~110 production LOC + ~200 test LOC (one suite per gate: worklist SQL text, SP store unchanged, header role matrix TPB/PPU/Lead/Admin/Admin-acting, mapper count and per-field title, list and help texts) · 6 review rounds.
+**Budget (tripwire):** 6 tasks (T-1 FR-2, T-2 FR-5, T-5 FR-7 back — Santi; T-3, T-4, T-6 FR-7 front — Yeck) · ~140 production LOC + ~250 test LOC (one suite per gate: worklist SQL text, SP store unchanged, header role matrix TPB/PPU/Lead/Admin/Admin-acting, view `changedInReporting.value` present/absent, mapper count and per-field title, list and help texts, changed-tag line) · 8 review rounds.
 
 ## 11. Premise Ledger
 
-Count: 10 rows · 10 verified · 0 UNVERIFIED.
+Count: 12 rows · 12 verified · 0 UNVERIFIED.
 Blast-radius triggers: `consumer` (`answeredBySp` and its sort, `header.step`, changed UI strings, `threadTitle`) and `shared-state` (program-side state rule shared by SP view and worklist; `header.step` read by client logic). `live-path`: the UAT screens render these functions (proposal § 9 Blast Radius).
 
 | # | Claim | Class | Citation (as run) | Verified at | If false | Settled by |
@@ -118,3 +123,5 @@ Blast-radius triggers: `consumer` (`answeredBySp` and its sort, `header.step`, c
 | P-8 | A program can change its response, so "latest response" ≠ "any response" | data-env | `sp-response.service.ts:94` ("…or changes its response"), `:180-186`; `comment-transitions.ts:27-33`; latest by `ORDER BY id DESC` `sp-response.unit-of-work.ts:126-137` | 7e697ae | DD-1's "EXISTS any response" alternative would be acceptable — Low | — |
 | P-9 | Only round-1 comments carry program responses, so chain count = round-1 count | data-env | `sp-response.service.ts:156-162` (comment must sit on the programs step of round 1), `:166-171` (the listed round-1 membership), `:173-179` (blocked once a round-2 membership exists); SP list counts the step-1 assessment `sp-view.store.ts:339-343` | ccb290e | FR-2's "AND IT MUST equal the SP list" could fail on a round-2 response — Low | — |
 | P-10 | `answeredCount` also drives the `answered` sort and the row select | consumer | `worklist.store.ts:565-568` (sort), `:640` (`answeredBySp`) | 7e697ae | The sort would drift from the shown count — Low | — |
+| P-11 | The PPU view already reads the current Reporting values of the case fields, only for a PPU reader of a pending result, and stores only the date | location | `assessment.service.ts:2850-2860` (guard), `:3089-3097` (`feed.details` → `current.values`), `:3104-3113` (`recordReportingChanges` stores fields + date) | ccb290e | FR-7 back needs a new Reporting read — High | — |
+| P-12 | The view sends raw values plus `labels`; display text is built in the client | location | `assessment-view.ts:236-239` (`value`, `labels`); `changedInReporting` filled at `:688-699` | ccb290e | DD-5 would have to send a display label — Low | — |

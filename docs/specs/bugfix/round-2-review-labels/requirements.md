@@ -8,9 +8,9 @@
 
 | Field | Value |
 |---|---|
-| Source | `proposal.md` (approved by Santi, 2026-12-03), defects D1, D2, D4, D5, D6. D3 withdrawn, D7 not diagnosed (out) |
+| Source | `proposal.md` (approved by Santi, 2026-12-03), defects D1, D2, D4, D5, D6. D3 withdrawn. D7 added 2026-12-03 as FR-7 (diagnosed by Yeck, agreed by Santi) |
 | Approval Mode | gated |
-| Owners | **Back (FR-2, FR-5): Santi.** **Front (FR-1, FR-3, FR-4, FR-6): Yeck** (Santi, 2026-12-03; overrides the proposal's first draft) |
+| Owners | **Back (FR-2, FR-5, FR-7 back): Santi.** **Front (FR-1, FR-3, FR-4, FR-6, FR-7 front): Yeck**, on `fix/review-round2-labels-front` from `staging` (Santi, 2026-12-03; overrides the proposal's first draft) |
 | Branch | `fix/review-round2-uat-findings` |
 
 ## 2. Executive Summary
@@ -28,7 +28,7 @@ The round-2 screens show five defects (six requirements: D2 splits into FR-2 and
 ## 4. System Context & Scope
 
 - **In scope:** Lead finish confirmation (round 2); QA results list counts; Cycle → People help texts; review header step for TPB and PPU; TPB and PPU thread headings.
-- **Out of scope:** nicknames (D3, anonymity is intended — `docs/qa-context.md`); D7 (PPU view shows the old value after a Reporting change — not diagnosed); review sections vs Reporting (AC 1, own proposal); Lead delete rule (unchanged, Q1); "value when commented" (unchanged, Q2); auto-finish dialog (FR-12, unchanged).
+- **Out of scope:** nicknames (D3, anonymity is intended — `docs/qa-context.md`); review sections vs Reporting (AC 1, own proposal); Lead delete rule (unchanged, Q1); "value when commented" (unchanged, Q2); auto-finish dialog (FR-12, unchanged).
 - **Current behavior** (cited in `proposal.md` § 3, verified on `origin/staging` 2026-12-03):
   - finish text counts only the reviewer's own round-2 comments — `client/src/app/pages/workspace/review/review.mapper.ts:988`;
   - "answered" in the QA worklist counts by the comment's current state — `server/src/assessment/worklist.store.ts:540-548`. The SP view does **not** have the defect: it maps every round-2 state back to the program's latest response before counting (`server/src/assessment/sp-view/sp-view.store.ts:271-289` in SQL, `sp-thread.ts:144` `programSideState` in memory);
@@ -114,6 +114,16 @@ In the TPB and PPU views, a field's thread SHALL be titled "Escalated comments" 
 - AND the PPU sees "Comments 1" on Title and "Cases 1" on Climate
 - BUT the "N to decide" / "N open" badges must NOT count non-case items
 
+### FR-7: Show the current Reporting value of a changed case field (D7)
+When the PPU view marks a case field "Changed in Reporting Tool on <date>", it SHALL also show the field's current Reporting value under the tag, formatted like the field's own value. The judged value (round-2 snapshot) stays the field's main value.
+
+#### Scenario: PPU corrected climate
+- GIVEN 10200's Climate case (TPB sided with the assessor) and Climate changed in Reporting from Not Targeted to Significant
+- WHEN the PPU opens 10200 in step 5
+- THEN Climate shows "Not Targeted", the tag "Changed in Reporting Tool on 03 Dec 2026", and under it "Now in Reporting: Significant"
+- BUT when the current value is not available (the Reporting read failed, or the reader is not the PPU checking it) the field must NOT show an empty or wrong "Now in Reporting" line — only the tag, as today
+- AND IT MUST NOT store the Reporting value or change the snapshot, the field's validation, or the case
+
 ## 7. Non-Functional Requirements
 
 | ID | Attribute | Scenario | Measure |
@@ -140,4 +150,5 @@ In the TPB and PPU views, a field's thread SHALL be titled "Escalated comments" 
 | FR-4 | Help texts describe round 2 | Help text | tasks.md |
 | FR-5 | Header shows the reader's step | TPB before first write | tasks.md |
 | FR-6 | Case headings only on cases | Accepted title comment | tasks.md |
+| FR-7 | Current Reporting value under the changed tag | PPU corrected climate | tasks.md |
 | NFR-1 | List query time | — | tasks.md |

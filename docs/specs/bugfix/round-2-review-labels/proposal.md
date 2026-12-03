@@ -39,7 +39,7 @@ Seen on qatest, timeline 52 "P2-3912 Lead UAT", 2026-12-03. Every row cites the 
 **Also seen in the PPU step (same UAT, later the same day):**
 
 - D5 repeats for the PPU: the header reads "Step 4 · Third-Party Broker review" while step 5 is open. Same cause as D5.
-- **D7 (not diagnosed):** the PPU changed climate to Significant in Reporting and re-submitted. The PPU view then showed the tag "Changed in Reporting Tool on 03 Dec 2026", but the field value still read "Not Targeted". Cause: UNVERIFIED — confirm at source before relying on it (snapshot not refreshed until a later sync, or the view reads the round-2 entry value). Owner: Yeck. Kept out of this spec until diagnosed.
+- **D7 (diagnosed by Yeck, 2026-12-03 — in scope as FR-7):** the PPU changed climate to Significant in Reporting and re-submitted. The PPU view showed the tag "Changed in Reporting Tool on 03 Dec 2026", but the value still read "Not Targeted". Not a bug of P2-3917 FR-9: the view shows the value the Lead and TPB judged (the round-2 snapshot); when a PPU opens the result the back compares with Reporting and stores only the date (`assessment.service.ts:3075-3113`, `checkReportingChanges`). Change agreed by Santi with Yeck (Slack, 2026-12-03): show the current Reporting value under the tag ("Now in Reporting: Significant").
 
 ## 4. Proposed Outcome
 
@@ -65,7 +65,7 @@ Seen on qatest, timeline 52 "P2-3912 Lead UAT", 2026-12-03. Every row cites the 
 | **AC 11: Lead deletes other reviewers' comments** | Built and working. Delete is offered only on comments the program has **not** answered, as the spec says (`docs/specs/escalation/round-2/requirements.md:258-267`, OQ-8; `review.mapper.ts:597`). In the UAT every comment was answered, so no Delete showed. Business confirmed this rule (Q1) |
 | "Value when commented" missing on the Title thread | By design: hidden when the value at comment time equals today's value (`review.mapper.ts:575`). Business confirmed it (Q2) |
 | Review shows every Reporting section (AC 1) | Business confirmed it is wanted (Q3). New behavior → its own proposal |
-| PPU view shows the old value after the PPU changed it in Reporting (see D7 below) | Needs a diagnosis first; listed here so it is not lost |
+| PPU view value after a Reporting change (D7) | Moved in scope as FR-7 (2026-12-03) |
 | Approving the last core field opens "Finish as Quality Assessed?" at once | By design: FR-12 auto-end (`round-2/requirements.md:293-301`; `review-view.ts:397-404`) |
 | First "Load results" failed with "We could not reach the QA service", then worked | Seen once, not reproduced. Track only if it repeats |
 | Step 2 window closed before the program answered | Admin set a one-minute window during the UAT. Not a defect |
