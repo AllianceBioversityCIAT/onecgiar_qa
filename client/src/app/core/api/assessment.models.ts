@@ -338,6 +338,8 @@ export interface AssessmentField {
      * a list or an object, never assumed to be text.
      */
     readonly value?: unknown;
+    /** The labels of `value`, from the same Reporting read, in the field's own lists and shape; only with `value`. */
+    readonly labels?: FieldLabels | null;
   };
 }
 

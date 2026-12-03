@@ -359,6 +359,17 @@ export function formatValue(
   return scalarText(value, labels, own, !!labels);
 }
 
+/**
+ * FR-7: the field's labels plus those sent with the current Reporting value, list by list. The field's own only hold the
+ * snapshot's options, so a value Reporting holds now may be named only in the ones sent with it.
+ */
+function withLabels(own: FieldLabels | null, sent: FieldLabels | null | undefined): FieldLabels | null {
+  if (!sent) return own;
+  const merged: Record<string, Readonly<Record<string, string | null>>> = { ...own };
+  for (const [list, names] of Object.entries(sent)) merged[list] = { ...own?.[list], ...names };
+  return merged;
+}
+
 /** The one list of `labels` that no subfield names (the field's own), or undefined when there is none or several. */
 function ownList(labels: FieldLabels | null, named: Readonly<Record<string, string>>): string | undefined {
   if (!labels) return undefined;
@@ -498,7 +509,15 @@ function cardStatus(f: AssessmentField, writable: boolean, id: string = f.key): 
     ppuNote: '',
     // FR-7 (DD-5): the raw current value goes through the same formatter and labels as the field's main value;
     // the snapshot's Not applicable flag is not the current value's.
-    nowInReporting: f.changedInReporting && 'value' in f.changedInReporting ? formatValue({ ...f, notApplicable: false, value: f.changedInReporting.value }) : '',
+    nowInReporting:
+      f.changedInReporting && 'value' in f.changedInReporting
+        ? formatValue({
+            ...f,
+            notApplicable: false,
+            value: f.changedInReporting.value,
+            labels: withLabels(f.labels, f.changedInReporting.labels),
+          })
+        : '',
     // AI is not connected in step 1 (DD-13); P2-3918 sets this entry.
     ai: null,
     actions: actions(f, writable),
