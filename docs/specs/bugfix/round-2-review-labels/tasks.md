@@ -15,7 +15,7 @@ T-4 (FR-3, FR-4 front)     ─┘ independent
 
 ## T-1: Count "answered by SP" by the program-side state
 
-- **Status:** [ ]
+- **Status:** [~] — code PASS 2026-12-03; HITL on qatest pending (see execution.md)
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** FR-2 (Scenario: Count survives round 2; BUT clarification / withdrawn / deleted not counted; AND IT MUST equal the SP list), NFR-1

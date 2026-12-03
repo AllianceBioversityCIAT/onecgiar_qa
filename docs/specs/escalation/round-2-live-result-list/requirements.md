@@ -86,7 +86,7 @@ The results list SHALL show, for each result code in a timeline, one row: the la
 
 ### LRL-R-2: Comment counts cover the chain
 
-The list's comment count and answered count SHALL count the non-withdrawn, non-deleted comments of every membership in the row's chain.
+The list's comment count SHALL count the non-withdrawn, non-deleted comments of every membership in the row's chain. Its answered count SHALL count the non-deleted comments of that chain whose program-side state (the state the program reads, as in the SP view) is accepted, accepted with a comment or disagreed.
 
 #### Scenario
 - GIVEN 10179's round-1 assessment holds 6 counted comments and its round-2 (Lead) assessment holds 2
