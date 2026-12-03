@@ -68,7 +68,7 @@
                 </div>
               }
               @if (c.canDelete && c.id !== undefined) {
-                <!-- Another reviewer's comment: the Lead in round 2 (tramo 4), the Lead of the type in round 1 (F-036). TODO(design): Juanpa -->
+                <!-- Another reviewer's comment: the Lead in round 2 (tramo 4), the Lead of the type in round 1 (F-036). -->
                 <qa-review-delete-comment [commentId]="c.id" [who]="c.who" />
               }
             </li>
@@ -111,7 +111,7 @@
         [placeholder]="f.mode === 'instruction' ? 'What should the third-party broker check?' : f.mode === 'note' ? 'What should the PPU change in the Reporting Tool?' : f.mode === 'clarify' ? 'Write your answer' : 'Write a comment'"
         [attr.aria-invalid]="showError() || !!serverError()"
         [attr.aria-describedby]="showError() ? 'review-comment-error' : serverError() ? 'review-comment-server-error' : null"
-        class="box-border min-h-24 w-full resize-y rounded-lg border bg-(--field-bg) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-(--text) outline-none placeholder:text-(--text-muted)"
+        class="box-border min-h-32 w-full shrink-0 scroll-mb-4 resize-y rounded-lg border bg-(--field-bg) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-(--text) outline-none placeholder:text-(--text-muted)"
         [class]="showError() || serverError() ? 'border-(--danger) focus:border-(--danger)' : 'border-(--border) focus:border-(--primary)'"
       ></textarea>
       @if (counter(); as c) {
