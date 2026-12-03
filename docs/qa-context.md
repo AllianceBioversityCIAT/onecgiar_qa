@@ -37,6 +37,7 @@ When a load brings results into step 1, each KP falls into one of three groups (
 ## Platform roles
 - Six roles: **Admin** (QA coordination: opens and closes phases, builds batches, assigns assessors) · **Assessor** · **Lead assessor** · **Third-party broker (TPB)** · **PPU** · **Program**. There is no PCU and no Guest role. *(Santi via Yeck, 2026-11-11)*
 - The server stores them as `ADMIN`, `ASSESSOR`, `LEAD_ASSESSOR`, `TPB`, `PPU`, `PROGRAM` (`client/src/app/core/auth/auth.models.ts`).
+- Reviewers stay **anonymous**: screens show their nickname, by default "Assessor" + initials, for every reviewer role (Lead and TPB included). *(Santi, 2026-12-03)*
 
 ## Fields and comments export (P2-3914)
 - Purpose: the QA coordinator downloads the fields and comments per step and per science program to analyse the process and keep a record. Works like the Excel export of the Reporting Tool's Result Center: the user picks the fields. *(Jira P2-3914, 2026-11-23)*
