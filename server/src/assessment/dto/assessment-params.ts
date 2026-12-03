@@ -52,7 +52,7 @@ export class AssessmentViewQuery {
     type: Number,
     enum: [1, 2],
     description:
-      'ADMIN only: the round of the membership to read. Default: the latest round. Ignored for a reviewer, whose own row decides',
+      'The round of the membership to read. Default: the latest round in the caller scope. An ADMIN reads that round only (404 when the result has none). A reviewer reads it when its scope holds that round (a Lead Assessor holds round 1 as Assessor and round 2 as Lead, so each worklist row passes its own `round`); a round outside the reviewer scope is read as no `round`, so it never shows another round and never widens the scope',
   })
   @IsOptional()
   @Type(() => Number)

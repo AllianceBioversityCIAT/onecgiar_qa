@@ -87,6 +87,17 @@ function readMoment(moment: string | undefined, day: string | undefined, default
   return splitMoment(moment) ?? { day: day ?? '', time: defaultTime };
 }
 
+/**
+ * Draft program codes back to CLARISA ids. A program the catalog no longer lists is shown as
+ * `#<id>` (see `toViewTimeline`) and keeps that id; anything else unknown is dropped, never sent as -1.
+ */
+export function programIdsOf(codes: readonly string[], cat: CycleCatalogs): number[] {
+  return codes.flatMap((c) => {
+    const id = cat.programs.find((p) => p.code === c)?.id ?? (/^#\d+$/.test(c) ? Number(c.slice(1)) : undefined);
+    return id === undefined ? [] : [id];
+  });
+}
+
 export function toViewTimeline(t: ApiTimeline, cat: CycleCatalogs): Timeline {
   const official = t.kind === 'official';
   const codes = t.programIds.map((id) => cat.programs.find((p) => p.id === id)?.code ?? `#${id}`);
@@ -166,7 +177,7 @@ export function toCreateBody(d: CreateDraft, cat: CycleCatalogs): TimelineCreate
   return {
     name: d.name.trim(),
     allPrograms: !d.programs.length,
-    ...(d.programs.length ? { programIds: d.programs.map((c) => cat.programs.find((p) => p.code === c)?.id ?? -1) } : {}),
+    ...(d.programs.length ? { programIds: programIdsOf(d.programs, cat) } : {}),
     allResultTypes: !d.types.length,
     ...(d.types.length ? { resultTypeKeys: d.types.map((n) => cat.types.find((t) => t.name === n)?.key ?? n) } : {}),
     steps,
@@ -189,7 +200,7 @@ export function toUpdateBody(before: Timeline, d: CreateDraft, cat: CycleCatalog
   if (before.id !== OFFICIAL_ID && d.name.trim() !== before.name) body.name = d.name.trim();
   if (!sameSet(d.programs, before.programs)) {
     body.allPrograms = !d.programs.length;
-    body.programIds = d.programs.map((c) => cat.programs.find((p) => p.code === c)?.id ?? -1);
+    body.programIds = programIdsOf(d.programs, cat);
   }
   if (!sameSet(d.types, before.types)) {
     body.allResultTypes = !d.types.length;

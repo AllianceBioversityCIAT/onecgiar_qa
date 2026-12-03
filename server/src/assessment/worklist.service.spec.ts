@@ -579,6 +579,7 @@ describe('FR-6: columns', () => {
         'readOnlyReason',
         'resultCode',
         'resultType',
+        'round',
         'status',
         'title',
         'updated',
@@ -586,6 +587,8 @@ describe('FR-6: columns', () => {
     );
     expect(row).toMatchObject({
       answeredBySp: 0,
+      // F-036: the row names its round, so its link opens that round.
+      round: 1,
       program: { id: 1, code: 'SP01', name: 'Mango' },
       resultType: { key: 'policy_change', label: 'Policy change' },
       status: 'pending',

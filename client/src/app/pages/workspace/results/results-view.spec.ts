@@ -128,6 +128,22 @@ describe('ResultsView on the worklist API', () => {
     expect(codes(harness)).toEqual(['9890', '9891']);
   });
 
+  it('F-036: a Lead lists both memberships of one result (round 1 as Assessor, round 2 as Lead), one row each, each opening its own round', async () => {
+    api.pageAnswer = () =>
+      of(page([row('9890', { membershipId: 501, round: 1 }), row('9890', { membershipId: 502, round: 2, status: 'pending', updated: true })]));
+    const harness = await open('/results');
+    const links = [...(harness.routeNativeElement?.querySelectorAll<HTMLAnchorElement>('tbody a') ?? [])];
+    expect(links.map((a) => a.textContent?.trim())).toEqual(['9890', '9890']);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/results/9890?timeline=29&round=1', '/results/9890?timeline=29&round=2']);
+  });
+
+  it('a row with no round (an older server) keeps the link without one: the review opens the latest round', async () => {
+    api.pageAnswer = () => of(page([row('9890')]));
+    const harness = await open('/results');
+    const links = [...(harness.routeNativeElement?.querySelectorAll<HTMLAnchorElement>('tbody a') ?? [])];
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/results/9890?timeline=29']);
+  });
+
   it('loading shows the skeleton with the shape of the table', async () => {
     const pending = new Subject<WorklistPage>();
     api.pageAnswer = () => pending;

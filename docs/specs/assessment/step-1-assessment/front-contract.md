@@ -187,7 +187,7 @@ Permission: any user. A read never creates the assessment.
 
 | Query | Notes |
 |---|---|
-| `round` | Integer 1 or 2. ADMIN only; an admin reads the latest round by default. Ignored for a reviewer, whose own row decides |
+| `round` | Integer 1 or 2. Default: the latest round in the caller scope. An ADMIN reads that round only (404 when the result has none). A reviewer reads it when its scope holds that round (F-036, 2026-12-02: a Lead Assessor holds round 1 as Assessor and round 2 as Lead; each worklist row carries `round` and its link passes it); a round outside the reviewer scope reads as no `round` |
 
 ```
 data: {

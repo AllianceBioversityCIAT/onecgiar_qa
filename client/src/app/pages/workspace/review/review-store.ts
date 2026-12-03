@@ -137,6 +137,8 @@ const DELETE_REFUSALS: Readonly<Record<string, string>> = {
   [ASSESSMENT_ERROR.READ_ONLY]: 'You can only read this review.',
   [ASSESSMENT_ERROR.NOT_FOUND]: 'This comment is no longer on this result. The page now shows it as it is.',
 };
+/** F-036: the Lead deletes in round 1 while the assessors step (step 1) is open. */
+const ROUND_ONE_DELETE_STEP_CLOSED = 'The assessors step is closed, so comments can no longer be deleted.';
 
 /** Why a green write on one field was refused in round 2, by code: shown next to the field, not in a toast. */
 const FIELD_REFUSALS: Readonly<Record<string, string>> = {
@@ -263,6 +265,11 @@ export class ReviewStore implements OnDestroy {
 
   /** Only the newest load writes its answer (a quick switch of result never shows an older one). */
   private seq = 0;
+  /**
+   * F-036: the round the URL asked for (`?round=1|2`, each worklist row passes its own), null = the latest. Every read
+   * of this result asks it again, so a write's re-read never jumps a Lead's round-1 page to round 2.
+   */
+  private askedRound: 1 | 2 | null = null;
   /** Two green/grey writes were on their way at once: their answers may land out of order. */
   private overlapped = false;
   /** Only the newest read of the program's responses is painted (two re-reads may be on their way at once). */
@@ -281,9 +288,10 @@ export class ReviewStore implements OnDestroy {
     );
   }
 
-  /** `code` and `timeline` as the URL carries them. */
-  async load(code: string | null, timeline: string | null): Promise<void> {
+  /** `code`, `timeline` and `round` as the URL carries them (`round` other than 1 or 2 = none: the latest round). */
+  async load(code: string | null, timeline: string | null, round: string | null = null): Promise<void> {
     const seq = ++this.seq;
+    this.askedRound = round === '1' ? 1 : round === '2' ? 2 : null;
     // The busy marks belong to the result left behind (its answers are dropped by `still`).
     this.validating.set(new Set());
     this.deciding.set(null);
@@ -314,13 +322,16 @@ export class ReviewStore implements OnDestroy {
       }
       // A role picked on another result never travels to this one.
       this.acting.keepOnly(timelineId, resultCode);
-      let view = await firstValueFrom(this.api.view(timelineId, resultCode));
+      const asked = this.askedRound;
+      const at = timelineId;
+      const read = () => firstValueFrom(asked === null ? this.api.view(at, resultCode) : this.api.view(at, resultCode, asked));
+      let view = await read();
       if (seq !== this.seq) return;
       // F-035: an Admin who also holds a reviewer grant for this type opens it as that role (still "Read only" in Act as).
       const own = this.acting.pick() ? null : ownActingRole(view, this.session.user()?.assignments ?? []);
       if (own) {
         this.acting.set(timelineId, resultCode, own);
-        view = await firstValueFrom(this.api.view(timelineId, resultCode));
+        view = await read();
         if (seq !== this.seq) return;
       }
       this.timelineId.set(timelineId);
@@ -339,8 +350,8 @@ export class ReviewStore implements OnDestroy {
   }
 
   /** Retry after an error, with the same URL values. */
-  retry(code: string | null, timeline: string | null): Promise<void> {
-    return this.load(code, timeline);
+  retry(code: string | null, timeline: string | null, round: string | null = null): Promise<void> {
+    return this.load(code, timeline, round);
   }
 
   // ---------- Green / grey (FR-10) ----------
@@ -683,11 +694,11 @@ export class ReviewStore implements OnDestroy {
     );
   }
 
-  // ---------- Round 2: the Lead deletes another reviewer's comment (round-2 contract § 4.4) ----------
+  // ---------- The Lead deletes another reviewer's comment (round-2 contract § 4.4; round 1: step-1 contract 6.3b) ----------
 
   /**
    * The Lead deletes a round-1 comment of this result, or another Lead's round-2 comment (the page asked for a
-   * confirmation first). One write at a time. The answer does not say whether the review ended, so the view is
+   * confirmation first). F-036: in round 1 the Lead of the type deletes another assessor's comment (same route). One write at a time. The answer does not say whether the review ended, so the view is
    * always read again; an end it shows is said in a toast. A refusal is said next to the control, by code.
    */
   async deleteComment(commentId: number): Promise<DecisionOutcome> {
@@ -695,6 +706,7 @@ export class ReviewStore implements OnDestroy {
     if (!at || this.readOnly() || this.deleting() !== null || this.deciding() || this.finishing() || this.validating().size > 0) return { ok: false, message: '' };
     this.deleting.set(commentId);
     this.dropDeleteError(commentId);
+    const round = this.view()?.round;
     try {
       await firstValueFrom(this.api.deleteComment(commentId));
       if (!this.still(at)) return { ok: true };
@@ -706,7 +718,8 @@ export class ReviewStore implements OnDestroy {
     } catch (error) {
       const e = toApiError(error);
       if (!this.still(at)) return { ok: false, message: e.message };
-      const known = DELETE_REFUSALS[e.code];
+      // F-036: a round-1 delete answers to step 1 (the assessors step), not to the Lead's step 3.
+      const known = e.code === ASSESSMENT_ERROR.STEP_CLOSED && round !== 2 ? ROUND_ONE_DELETE_STEP_CLOSED : DELETE_REFUSALS[e.code];
       // Every refusal by code means the comment or the review moved; no answer at all may mean it was deleted.
       if (known || e.status === 0) await this.reload();
       const message = known ?? e.message;
@@ -949,7 +962,7 @@ export class ReviewStore implements OnDestroy {
     if (!at) return true;
     try {
       const earlier = this.viewingEarlier();
-      const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode, earlier ? 1 : undefined));
+      const view = await firstValueFrom(this.api.view(at.timelineId, at.resultCode, earlier ? 1 : (this.askedRound ?? undefined)));
       // The Admin switched round while this read was on its way: its answer belongs to the other round.
       if (!this.still(at) || earlier !== this.viewingEarlier()) return true;
       if (!fresh()) return false;

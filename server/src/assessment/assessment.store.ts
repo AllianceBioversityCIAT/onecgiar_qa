@@ -74,7 +74,12 @@ export interface MembershipCriteria {
   resultCode: number;
   /** The same access the worklist is scoped by (FR-1): a membership outside it is not found. */
   access: WorklistAccess;
-  /** ADMIN only: the round asked for; `null` = the reviewer's own round, or the latest for an ADMIN. */
+  /**
+   * The round asked for; `null` = the latest round in scope. An ADMIN reads only
+   * that round (none: not found). A reviewer reads that round when its scope holds
+   * it, else the latest in scope as with `null` (F-036: a Lead holds round 1 as
+   * Assessor and round 2 as Lead of one result; a round never widens the scope).
+   */
   round: number | null;
   /** The `assessors` step, where a round-1 membership's assessment lives; `null` when the timeline has none. */
   assessmentStepPosition: number | null;
@@ -594,6 +599,11 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       criteria.access.admin && criteria.round !== null
         ? eq(t.entryRound, criteria.round)
         : undefined;
+    // F-036: a reviewer's asked round is an order inside the scope, never a filter.
+    const preferred: SQL | undefined =
+      !criteria.access.admin && criteria.round !== null
+        ? sql`(${t.entryRound} = ${criteria.round})`
+        : undefined;
     return (
       this.db
         .select({
@@ -704,8 +714,11 @@ export class DrizzleAssessmentStore implements AssessmentStore {
             round,
           ),
         )
-        // Two rounds of one result: the reviewer's scope holds one; an ADMIN reads the latest.
-        .orderBy(desc(t.entryRound))
+        // Two rounds of one result: the latest in scope, unless a reviewer asked for one its scope holds (F-036).
+        .orderBy(
+          ...(preferred === undefined ? [] : [desc(preferred)]),
+          desc(t.entryRound),
+        )
         .limit(1)
     );
   }
