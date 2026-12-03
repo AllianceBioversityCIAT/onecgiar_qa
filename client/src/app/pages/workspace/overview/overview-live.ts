@@ -66,7 +66,7 @@ export const AUDIENCE_CRITERIA: Readonly<Record<StepAudience, string>> = {
   assessors: 'Closes when every assigned assessor has reviewed all of their results.',
   programs: 'Closes when every returned result has been corrected in the reporting tool or the window ends.',
   lead_assessors: 'Closes when every escalated case has a decision from a lead assessor.',
-  tpb: 'Closes when every highlighted field has a final decision from a broker.',
+  tpb: 'Closes when every escalated comment has a final decision from a broker.',
   ppu: 'Closes when PPU has closed every result in the timeline.',
 };
 
