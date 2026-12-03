@@ -331,7 +331,14 @@ export interface AssessmentField {
    * P2-3917: the field's Reporting value differs from the one the Lead and the TPB judged ("Changed in Reporting Tool
    * on <detectedAt>"). Absent otherwise, and before step 5.
    */
-  readonly changedInReporting?: { readonly detectedAt: string };
+  readonly changedInReporting?: {
+    readonly detectedAt: string;
+    /**
+     * The raw current Reporting value, present only when this request read it (the PPU, step 5). Any JSON shape: an id,
+     * a list or an object, never assumed to be text.
+     */
+    readonly value?: unknown;
+  };
 }
 
 /** Key of the Theory of Change section: always sent complete, whatever the field configuration (FR-9). */
