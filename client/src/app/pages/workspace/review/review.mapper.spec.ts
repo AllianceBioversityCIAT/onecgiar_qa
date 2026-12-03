@@ -851,8 +851,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       const vm = toReviewVm(roundTwoViewFixture());
       // title: carried green (validated false); description: grey with the Lead's own open comment, not escalated, so
       // still to do (tramo 5: in round 2 only green or escalated is done, contract § 4.3).
-      // `commented` in round 2 = comments the Lead escalated (UAT D1): none here, the own comment is not escalated.
-      expect([vm.resolved, vm.total, vm.validated, vm.commented]).toEqual([1, 2, 1, 0]);
+      expect([vm.resolved, vm.total, vm.validated, vm.commented]).toEqual([1, 2, 1, 1]);
       const noComment = withField('general.description', (f) => ({ ...f, comments: [] }));
       const vm2 = toReviewVm(noComment);
       expect(vm2.sections[0].open).toBe(1); // description only: the carried title is green

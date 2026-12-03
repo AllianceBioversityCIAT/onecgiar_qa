@@ -164,8 +164,8 @@ export interface ReviewVm {
   readonly total: number;
   /** Assessed fields with at least one open comment. */
   readonly commented: number;
-  /** What `commented` counts, as the confirm text says it. */
-  readonly commentedLabel: string;
+  /** Round 2, Lead: core fields the Lead escalated (the confirm text says how many go to the TPB). Null anywhere else. */
+  readonly escalated: number | null;
   /** Assessed fields that are green. */
   readonly validated: number;
   /** Who reads the page: the round-1 assessor, the Lead, the TPB or the PPU. */
@@ -429,15 +429,6 @@ const isResolved = (f: AssessmentField): boolean => isGreen(f) || openComments(f
 const isEscalated = (f: AssessmentField): boolean =>
   (f.thread ?? []).some((t) => t.decision?.decision === 'escalate') ||
   f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate');
-/** Round 2 (Lead): how many live comments the Lead escalated (round-1 thread items and its own comments). */
-const escalatedCount = (fields: readonly AssessmentField[]): number =>
-  fields.reduce(
-    (n, f) =>
-      n +
-      (f.thread ?? []).filter((t) => t.decision?.decision === 'escalate').length +
-      f.comments.filter((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate').length,
-    0,
-  );
 /**
  * Round 2 (Lead): green, or escalated. A grey core field with neither is what the server refuses Finish for
  * (`ASSESSMENT_CORE_UNDECIDED`), whatever comments it carries.
@@ -1004,13 +995,13 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     banner: auto ? AUTO_VALIDATED_BANNER : readOnlyBanner(view.readOnlyReason, view, mode),
     resolved: counted.filter(resolved).length,
     total: counted.length,
-    commented: judge ? counted.length : roundTwo ? escalatedCount(assessed) : assessed.filter((f) => openComments(f).length > 0).length,
+    commented: judge ? counted.length : assessed.filter((f) => openComments(f).length > 0).length,
     validated: assessed.filter(isGreen).length,
     canFinish: canAct && pending && mode !== 'ppu',
     mode,
     canValidate: cardAct && pending,
     tracksOpen: canAct && pending,
-    commentedLabel: mode === 'tpb' ? 'with escalated comments' : mode === 'ppu' ? 'with cases' : roundTwo ? 'escalated to the TPB' : 'with comments',
+    escalated: null,
     threadTitle: THREAD_TITLES[mode],
     finishTo: mode === 'ppu' || finishBlockedBy.length ? '' : judge ? tpbOutcome(counted) : finishOutcome(view, assessed),
     finishBlockedBy,

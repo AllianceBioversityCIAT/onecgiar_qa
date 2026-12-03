@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { TimelineUser } from '../../../core/api/cycles.models';
 import { UserSummary } from '../../../core/api/users.models';
 import { ROLE_OPTIONS } from '../assessors/assessors.models';
@@ -113,5 +114,21 @@ describe('round 2 role help texts (UAT D4): no trace of the old "highlight" desi
   it('no role text, role option or step criterion says "highlight"', () => {
     const texts = [...ROLE_SECTIONS.map((r) => r.hint), ...ROLE_OPTIONS.map((r) => r.description), ...Object.values(AUDIENCE_CRITERIA)];
     expect(texts.filter((t) => /highlight/i.test(t))).toEqual([]);
+  });
+});
+
+describe('guard: the live user-visible texts of the old highlight design are gone (reads the real source files)', () => {
+  const read = (rel: string): string => readFileSync(`${process.cwd()}/src/app/pages/workspace/${rel}`, 'utf8');
+  const LIVE = ['cycle/timeline-people.logic.ts', 'overview/overview-live.ts', 'overview/overview-view.ts', 'assessors/assessors.models.ts', 'assessors/assessor-drawer.ts'];
+
+  it.each(LIVE)('%s has no "highlight"', (file) => {
+    expect(read(file).match(/highlight\w*/gi) ?? []).toEqual([]);
+  });
+
+  it('the results list sort labels and empty text do not say "open"', () => {
+    const src = read('results/results-table.ts');
+    expect(src).toContain("'Comments (most first)'");
+    expect(src).toContain("'Comments (fewest first)'");
+    expect(src.match(/Comments \((most|fewest) open first\)|No open comments|> open \{\{/g) ?? []).toEqual([]);
   });
 });
