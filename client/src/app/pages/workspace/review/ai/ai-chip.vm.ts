@@ -116,7 +116,7 @@ export const AI_UNAVAILABLE_REASONS: Readonly<Record<AiUnavailableReason, string
   no_criteria_for_field: 'There are no AI criteria for this field yet.',
   no_supporting_quote: 'No quote in the evidence supports a level.',
   out_of_scope_funding: 'AI suggestions cover pooled-funding results only.',
-  failed: 'The AI could not finish this field. It can be requested again.',
+  failed: 'The AI could not finish this field. Assess it without the suggestion.',
 };
 
 /** Shown when the suggestions could not be read at all (request failed): the page degrades, never blocks. */
