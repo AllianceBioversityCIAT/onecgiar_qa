@@ -47,3 +47,36 @@ Run notes:
 - **Issues encountered:** `pnpm` not on PATH in the agent shell (npx used).
 - **Final verification:** server lint + build green; tests green except the 6 pre-existing failures.
 - **Budget running totals:** tasks 1 / 6 · production LOC ≈ 46 (+29 new file, net −17 in sp-view.store, +17/−6 worklist.store) / ~140 · test LOC ≈ 27 / ~250 · review rounds 1 / 8
+
+### T-2: Header shows the TPB/PPU reader's own step
+
+- **Status:** PASS (code) · HITL on qatest pending → task held `[~]`
+- **Date:** 2026-12-03
+- **Requirements covered:** FR-5 (TPB before first write; AND PPU step 5; AND Admin acting as TPB/PPU; BUT Lead / Admin-without-acting unchanged; AND status unchanged)
+- **Attempts:** 1
+- **Skills:** nestjs, nestjs-testing, tdd (task list kept)
+- **Effort:** medium
+
+#### Attempt 1
+- **Files changed:** `server/src/assessment/assessment.service.ts`, `server/src/assessment/assessment.service.spec.ts`
+- **Red run (observed, tests first):** TPB `expected 3 to be 4`; PPU `expected 4 to be 5`; Admin acting as TPB `expected 3 to be 4`; Admin acting as PPU `expected 4 to be 5`; Lead, Admin-without-acting and the 2 status guards green. 4 failed | 4 passed.
+- **Fixture note:** TPB / Lead / Admin / Admin-acting-TPB rows use the round-2 fixture with only the step-3 assessment (no step-4 row, disqualifier cleared). PPU rows use step-3 + step-4 because a PPU without a step-4 row is out of scope (`AssessmentNotFoundError`); DD-3 gives 4 there and the PPU's own step is 5, so the rows still diverge. Accepted by the Reviewer.
+- **Falsifier executed:** `ownRow` replaced with `undefined` (role branch removed) → the same 4 rows red; restored.
+- **Implementer verification:** `npx nest build` clean · `npx oxlint --type-aware src/ test/` clean · `npx vitest run --reporter=dot` 6 failed | 4653 passed | 6 skipped (the 6 known pre-existing failures); consumer specs (assessment.service, worklist.service, assessment-view-tpb, assessment-view-ppu) 131/131.
+- **Evidence re-run (Leader inline):** VERIFIED — lint 0, build 0, `Tests 6 failed | 4653 passed | 6 skipped (4665)`, same pre-existing set.
+- **Reviewer (lens checklist):** PASS — only `header.step` changes, via `stepOfRole(findRoleStep(role), timeline.steps)` under the existing `tpb` flag (`round !== 1` and effective role TPB or PPU, Admin acting included, `:2795-2797`); `stepPosition`, `resolveMembership`, writes, worklist untouched; status reads `membership.assessment` / `audienceAt` (`:2974-2985`), unreachable by the change.
+- **runtime events:** none
+- **spawns:** implementer 30 calls, ~115k tokens, ended complete; reviewer ended complete (counts not reported by host)
+
+#### ADVISORY (4R, not gating)
+- Reliability: the "Lead stays on step 3" row runs where Lead's own step = DD-3's step, so it would not catch a guard widened to every role; a Lead row on the step-4 fixture (expect 4) and an assessor row would make FR-5's BUT discriminating. Not in the task's test list.
+- Reliability: no round-1 TPB/PPU row for the header path (guard comes from the existing `tpb` flag).
+- Readability: `tpb` flag means "TPB or PPU in round 2"; a note or later rename would prevent misreading.
+
+#### Not Done / Assumptions (verbatim from the Implementer)
+- The status assertions pass on today's code too. They are guards that the status does not move with the role, not red-to-green tests.
+- Nothing is committed and I did not use `git stash`. HITL on qatest and the client `review.mapper.ts` are left alone as instructed.
+
+- **Decisions made:** task held `[~]` after PASS — Done-when includes the qatest HITL check (TPB/PPU headers on 10200).
+- **Final verification:** server lint + build green; tests green except the 6 pre-existing failures.
+- **Budget running totals:** tasks 2 / 6 · production LOC ≈ 50 / ~140 · test LOC ≈ 90 / ~250 · review rounds 2 / 8
