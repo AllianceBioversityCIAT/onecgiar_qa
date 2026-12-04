@@ -223,6 +223,7 @@ const AUTO_VALIDATED_INSTRUCTIONS =
 const SUBFIELD_LABELS: Readonly<Record<string, string>> = {
   level: 'Level',
   toc_result: 'Output/Outcome',
+  aow: 'Area of Work',
   hlo_statement: 'High Level Output Statement',
   kpi: 'KPI statement',
   indicator_typology: 'Indicator typology',
@@ -246,6 +247,8 @@ const SUBFIELD_LISTS: Readonly<Record<string, string>> = {
   level: 'toc_levels',
   toc_result: 'toc_results',
   kpi: 'toc_results_indicators',
+  // Area of Work (P2-4253): the work package id; Reporting labels it "ACRONYM — Name" for the phase year.
+  aow: 'toc_work_packages',
   program: 'initiatives',
 };
 
