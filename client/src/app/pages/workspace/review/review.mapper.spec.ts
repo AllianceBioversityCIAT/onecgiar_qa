@@ -259,6 +259,34 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(text).not.toContain('Number of people');
     });
 
+    it('shows the Area of Work of a contribution by its name, never its work package id (P2-4253)', () => {
+      const entry = {
+        level: 2,
+        toc_result: 11,
+        aow: 307,
+        kpi: 'Farmers using the practice',
+        unit_of_measurement: 'People',
+        target: 100,
+        contribution_to_target: 20,
+      };
+      const labels = { toc_work_packages: { '307': 'AOW03 — Seed systems' } };
+      const view = viewFixture();
+      const withAow = {
+        ...view,
+        sections: view.sections.map((s) => ({
+          ...s,
+          fields: s.fields.map((f) => (f.key === 'toc.entries' ? { ...f, value: [entry], labels } : f)),
+        })),
+      };
+      const cards = toReviewVm(withAow).sections[1].toc!.groups.flatMap((g) => g.items);
+      const card = cards.find((c) => c.eyebrow === 'Contribution 1')!;
+      expect(card.links).toContainEqual({ label: 'Area of Work', code: '', value: 'AOW03 — Seed systems' });
+      expect(card.links.map((l) => l.label)).not.toContain('Aow');
+      const text = formatValue({ value: [entry], labels, notApplicable: false });
+      expect(text).toContain('Area of Work: AOW03 — Seed systems');
+      expect(text).not.toContain('307');
+    });
+
     it('the field mark and buttons sit on the first card of the field only', () => {
       const [answer, first, second] = toc().groups[0].items;
       expect(answer.id).toBe('toc.planned_result');
