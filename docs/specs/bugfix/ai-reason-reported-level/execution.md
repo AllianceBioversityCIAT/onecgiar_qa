@@ -57,3 +57,21 @@ Result 8565 "Test for Inno Dev in 2026" (Innovation development), field `innovat
 - **Issues encountered:** qatest was unreachable on the first tries (curl timeout), reachable on retry.
 - **Final verification:** 22 passed (22)
 - **Running totals vs budget:** tasks 1/2 · LOC ≈ 48 (code 13, tests 35) / ~60 · review rounds 1/2 — within budget
+
+### T-2: Use `reportedLevelOf` in the reason check — code PASS, waiting on G-2 (2026-12-04)
+
+- **Final status:** `[~]`. The Reviewer PASSed the code; Done-when still owes **G-2**, Santi's HITL check on qatest.
+- **Attempt 1**
+  - files changed: `client/src/app/pages/workspace/review/ai/review-ai-hook.ts` (+2/−2: line 129 `levelOf(field.value)` → `reportedLevelOf(field)`; import `{ needsReason, reportedLevelOf }`, unused `levelOf` dropped), `client/src/app/pages/workspace/review/ai/review-ai-hook.spec.ts` (+48: cases a, b, c, round 2), `docs/ideas.md` (+5: J-10 follow-up, 2026-12-04, Santi, 🟡)
+  - red run before the fix: 3 failed | 16 passed. (a) `AssertionError: expected { …(3) } to be null` · `+ Received: { "aiLevel": 2, "fieldKey": "innovation_dev.readiness_level", "reportedLevel": 16 }`. Difference from the walked prediction: (b) and round 2 also went red (13 and 16), which is expected now that values outside 0–9 are rejected; (c) green before and after.
+  - falsifier (line 129 reverted): 3 failed | 16 passed. (a) 16, (b) 13, round 2 16. Restored.
+  - Implementer verification: `npx ng test --watch=false` → 111 files, 1497 passed | 1 skipped; `npx ng build` → complete
+  - evidence re-run (Leader inline, non-author): same commands → 1497 passed | 1 skipped; build complete; budget warnings (`qa-tokens.css` +163 B, initial bundle) come from files outside the diff — **VERIFIED**
+  - Reviewer: **PASS** (full, checklist). The captured fixture is verbatim and the AI suggestion is loaded (case c proves it), so the red is on `toBeNull`; `'*'` and round 2 are covered; (c) kept; `docs/ideas.md` format and English OK; no `server/**`. Note: the line is 129, not 128 as tasks.md says (cosmetic).
+  - runtime events: none
+- **spawns:** implementer 14 calls, 96659 tokens, ended partial (Not Done / Assumptions: assumptions only, no owed item); reviewer — not reported by host, ended complete
+- **Not Done / Assumptions (verbatim from the Implementer):** "Round-2 case: I used a round-2 view with the captured field (value 16, labels, AI 2, core and not validated) and assert null for the field key and for `'*'`." · "Line endings: `git diff` warns that `docs/ideas.md` will go from LF to CRLF the next time Git touches it. I appended with LF."
+- **ADVISORY:** none
+- **Requirements covered:** FR-1 (captured case; no labels kept), FR-2 (13 without labels → no ask), NFR-1, NFR-2
+- **Owed:** G-2. Once the branch is on qatest, Santi opens a result whose IRL has labels and an available AI suggestion and clicks Approve on IRL. Pass = validated with no dialog. Fail = stop, no merge to `staging`.
+- **Running totals vs budget:** tasks 2/2 · LOC ≈ 103 in client code and tests (T-1 48 + T-2 50; +5 in docs) against ~60 · review rounds 2/2
