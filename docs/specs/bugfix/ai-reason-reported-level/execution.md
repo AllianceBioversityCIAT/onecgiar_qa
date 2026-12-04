@@ -69,7 +69,7 @@ Result 8565 "Test for Inno Dev in 2026" (Innovation development), field `innovat
   - evidence re-run (Leader inline, non-author): same commands → 1497 passed | 1 skipped; build complete; budget warnings (`qa-tokens.css` +163 B, initial bundle) come from files outside the diff — **VERIFIED**
   - Reviewer: **PASS** (full, checklist). The captured fixture is verbatim and the AI suggestion is loaded (case c proves it), so the red is on `toBeNull`; `'*'` and round 2 are covered; (c) kept; `docs/ideas.md` format and English OK; no `server/**`. Note: the line is 129, not 128 as tasks.md says (cosmetic).
   - runtime events: none
-- **spawns:** implementer 14 calls, 96659 tokens, ended partial (Not Done / Assumptions: assumptions only, no owed item); reviewer — not reported by host, ended complete
+- **spawns:** implementer 14 calls, 96659 tokens, ended partial (Not Done / Assumptions: assumptions only, no owed item); reviewer 8 calls, 47488 tokens, ended complete
 - **Not Done / Assumptions (verbatim from the Implementer):** "Round-2 case: I used a round-2 view with the captured field (value 16, labels, AI 2, core and not validated) and assert null for the field key and for `'*'`." · "Line endings: `git diff` warns that `docs/ideas.md` will go from LF to CRLF the next time Git touches it. I appended with LF."
 - **ADVISORY:** none
 - **Requirements covered:** FR-1 (captured case; no labels kept), FR-2 (13 without labels → no ask), NFR-1, NFR-2
