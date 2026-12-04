@@ -1,0 +1,150 @@
+// @akili-spec assessment/step-1-assessment
+// Test table (T1): field × reader × round × step state, with the state each one must have. Read by the domain spec
+// (`core/domain/field-state.spec.ts`, against `fieldState`) and by the Review parity spec (`review.field-state.spec.ts`, against
+// what `toReviewVm` draws and counts), so the function and the page cannot drift apart again.
+import type { AssessmentField } from '../../../core/api/assessment.models';
+import type { FieldMark, FieldReader } from '../../../core/domain/field-state';
+import { comment, field } from './review.api-fixture';
+import { threadItem } from './review.round2-fixture';
+
+export interface FieldStateCase {
+  readonly name: string;
+  readonly reader: FieldReader;
+  readonly field: AssessmentField;
+  readonly expect: {
+    readonly counted: boolean;
+    readonly handled: boolean;
+    readonly blocksFinish: boolean;
+    readonly mark: FieldMark | null;
+    readonly tocReviewed: boolean;
+    readonly hiddenWhenEmpty: boolean;
+  };
+}
+
+const at = '2026-11-30T10:00:00.000Z';
+const core = (over: Partial<AssessmentField> = {}): AssessmentField => field({ key: 'general.title', label: 'Title of Result', core: true, ...over });
+const open = comment({ fieldKey: 'general.title' });
+const withdrawn = comment({ id: 2, fieldKey: 'general.title', state: 'withdrawn', withdrawnAt: at });
+const escalate = { decision: 'escalate' as const, body: 'Goes to TPB.', decidedAt: at };
+
+const R1: FieldReader = { round: 1, mode: 'assessor' };
+const STEP1: FieldReader = { mode: 'assessor' };
+const LEAD: FieldReader = { round: 2, mode: 'lead' };
+const TPB: FieldReader = { round: 2, mode: 'tpb' };
+const PPU: FieldReader = { round: 2, mode: 'ppu' };
+
+const base = { counted: true, handled: false, blocksFinish: false, mark: 'not_validated' as FieldMark | null, tocReviewed: false, hiddenWhenEmpty: false };
+
+export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
+  // ---- Round 1, the assessor (step 1) ----
+  { name: 'R1 core grey, no comment: pending, blocks Finish', reader: R1, field: core(), expect: { ...base, blocksFinish: true } },
+  { name: 'R1 core green: handled', reader: R1, field: core({ validated: true }), expect: { ...base, handled: true, mark: 'validated', tocReviewed: true } },
+  {
+    name: 'R1 core grey with an open comment: handled (F-009), comment mark only (F-029)',
+    reader: R1,
+    field: core({ comments: [open] }),
+    expect: { ...base, handled: true, mark: 'commented', tocReviewed: true },
+  },
+  {
+    name: 'R1 core green with an open comment: comment mark only (F-029)',
+    reader: R1,
+    field: core({ validated: true, comments: [open] }),
+    expect: { ...base, handled: true, mark: 'commented', tocReviewed: true },
+  },
+  {
+    name: 'R1 core grey with a withdrawn comment: pending again, blocks Finish (P2-4138)',
+    reader: R1,
+    field: core({ comments: [withdrawn] }),
+    expect: { ...base, blocksFinish: true },
+  },
+  { name: 'R1 Assessed not core, grey: pending, never blocks Finish', reader: R1, field: core({ core: false }), expect: base },
+  {
+    name: 'R1 view field: not counted, no mark',
+    reader: R1,
+    field: core({ mode: 'view', core: false }),
+    expect: { ...base, counted: false, mark: null },
+  },
+  { name: 'step-1 server (no round): read as round 1', reader: STEP1, field: core({ comments: [open] }), expect: { ...base, handled: true, mark: 'commented', tocReviewed: true } },
+  // ---- F-033: hidden when empty ----
+  {
+    name: 'R1 empty field Reporting does not require: hidden when empty',
+    reader: R1,
+    field: core({ core: false, required: false, value: null }),
+    expect: { ...base, hiddenWhenEmpty: true },
+  },
+  {
+    name: 'R1 empty core field Reporting does not require: never hidden (Finish needs it)',
+    reader: R1,
+    field: core({ required: false, value: null }),
+    expect: { ...base, blocksFinish: true },
+  },
+  {
+    name: 'R1 empty optional field with a withdrawn comment: never hidden',
+    reader: R1,
+    field: core({ core: false, required: false, value: null, comments: [withdrawn] }),
+    expect: base,
+  },
+  // ---- Round 2, the Lead (step 3) ----
+  {
+    name: 'R2 Lead, green carried from round 1: handled',
+    reader: LEAD,
+    field: core({ validated: false, effectiveValidated: true, carried: true }),
+    expect: { ...base, handled: true, mark: 'validated', tocReviewed: true },
+  },
+  {
+    name: 'R2 Lead, core grey with an undecided round-1 item: pending, blocks Finish',
+    reader: LEAD,
+    field: core({ effectiveValidated: false, thread: [threadItem()] }),
+    expect: { ...base, blocksFinish: true },
+  },
+  {
+    name: 'R2 Lead, core grey escalated: handled, but not "reviewed" in the ToC (reported, T1)',
+    reader: LEAD,
+    field: core({ effectiveValidated: false, thread: [threadItem({ decision: escalate })] }),
+    expect: { ...base, handled: true, tocReviewed: false },
+  },
+  {
+    name: 'R2 Lead, core grey with its own open comment, no escalate: pending (a comment does not handle it in round 2)',
+    reader: LEAD,
+    field: core({ effectiveValidated: false, comments: [comment({ fieldKey: 'general.title', round: 2, decidable: true, choices: ['escalate'], decision: null })] }),
+    expect: { ...base, blocksFinish: true, mark: 'commented' },
+  },
+  {
+    name: 'R2 Lead, own escalated comment withdrawn: the escalate goes with it',
+    reader: LEAD,
+    field: core({ effectiveValidated: false, comments: [comment({ fieldKey: 'general.title', round: 2, state: 'withdrawn', withdrawnAt: at, decision: escalate })] }),
+    expect: { ...base, blocksFinish: true },
+  },
+  // ---- Round 2, the TPB (step 4) ----
+  {
+    name: 'R2 TPB, escalated item not decided: counted, pending, blocks Finish',
+    reader: TPB,
+    field: core({ effectiveValidated: false, thread: [threadItem({ state: 'escalated', decision: undefined, round: 1 })] }),
+    expect: { ...base, blocksFinish: true },
+  },
+  {
+    name: 'R2 TPB, escalated item decided: handled, still not green',
+    reader: TPB,
+    field: core({ effectiveValidated: false, thread: [threadItem({ state: 'escalated', round: 1, decision: { decision: 'tpb_agree_program', body: 'ok', decidedAt: at } })] }),
+    expect: { ...base, handled: true },
+  },
+  {
+    name: 'R2 TPB, field with no escalated item: not counted, nothing to decide',
+    reader: TPB,
+    field: core({ effectiveValidated: true }),
+    expect: { ...base, counted: false, handled: true, mark: 'validated', tocReviewed: true },
+  },
+  // ---- Round 2, the PPU (step 5) ----
+  {
+    name: 'R2 PPU, case not Done: counted, pending, never blocks (the PPU has no Finish)',
+    reader: PPU,
+    field: core({ effectiveValidated: false, thread: [threadItem({ state: 'tpb_sided_assessor', decision: undefined, round: 1 })] }),
+    expect: base,
+  },
+  {
+    name: 'R2 PPU, case Done: handled',
+    reader: PPU,
+    field: core({ effectiveValidated: false, thread: [threadItem({ state: 'tpb_sided_assessor', round: 1, decision: { decision: 'ppu_done', body: null, decidedAt: at } })] }),
+    expect: { ...base, handled: true },
+  },
+];
