@@ -75,3 +75,39 @@ Result 8565 "Test for Inno Dev in 2026" (Innovation development), field `innovat
 - **Requirements covered:** FR-1 (captured case; no labels kept), FR-2 (13 without labels → no ask), NFR-1, NFR-2
 - **Owed:** G-2. Once the branch is on qatest, Santi opens a result whose IRL has labels and an available AI suggestion and clicks Approve on IRL. Pass = validated with no dialog. Fail = stop, no merge to `staging`.
 - **Running totals vs budget:** tasks 2/2 · LOC ≈ 103 in client code and tests (T-1 48 + T-2 50; +5 in docs) against ~60 · review rounds 2/2
+
+### G-2 on qatest — PASS (2026-12-04)
+
+Run by the Leader in Santi's Chrome session, at Santi's request ("pruébalo tú mismo… crea resultados en prtest y otro batch"). The build is on qatest through `dev` @ `4c567a2`.
+
+- **Test data created on TEST (Santi asked for it):**
+  - Reporting TEST (prtest) SP02, submitted:
+    - **10206** "QA G-2 test - AI reason check on innovation readiness level". Evidence `https://www.cgiar.org/`; the AI marked IRL `unavailable: no_supporting_quote`, so it was not usable.
+    - **10207** "QA G-2 test 2 - Chilli accessions resistant to leaf curl disease". Evidence `https://hdl.handle.net/10568/186786`, the handle of KP 10196. No KP was deleted.
+  - QA TEST: complementary batch **"G-2 AI reason check test"** (timeline 53; SP02, Innovation development; step 1 opens 04 Dec 21:02 and closes 06 Dec). It holds 10206 and 10207.
+- **Field under test:** 10207 `innovation_dev.readiness_level`, `value: 17`, `labels: { readiness_levels: { "17": "Semi-Controlled Testing" } }` (level 6 in Reporting, readiness picker).
+- **AI suggestion:** `available`, `valueKind: level`, `suggestedValue: 5`, `signal: amber`, quote verified from the handle.
+- **Old code would have asked:** `levelOf(17) = 17`, and 17 − 5 ≥ 2, so the dialog opens and the event POST fails at `@Max(9)`.
+- **Action:** Act as Assessor → Approve on IRL.
+- **Observed:**
+  - No reason dialog.
+  - The field shows **Validated**, and the counter went from 0 to 1 of 18 resolved.
+  - Network: only `PUT /timelines/53/results/10207/assessment/validations` `{"validated":true,"fieldKeys":["innovation_dev.readiness_level"]}` → 200. No `ai-suggestions/…/events` POST.
+- **Result:** G-2 **PASS**. It also confirms that the deployed qatest build carries the fix: the old build would have opened the dialog.
+- **New fact (TEST):** the IRL option ids seen are 11 "Idea", 13 "Formulation", 16 "Model/Early Prototype" and 17 "Semi-Controlled Testing" (results 8605, 8568, 8565, 10207). The id is never the level.
+
+### T-2 — closed PASS (2026-12-04)
+
+- Reviewer PASS on the code (entry above), and G-2 PASS on qatest. T-2 is `[x]`.
+
+## Summary
+
+| Task | Result | Attempts | Review |
+|---|---|---|---|
+| T-1 `reportedLevelOf` | PASS | 1 | Reviewer PASS (checklist) |
+| T-2 reason check uses it | PASS | 1 | Reviewer PASS (full) + G-2 PASS on qatest |
+
+- Pivot at G-1 (labels carry no level), approved by Santi: "Solo hotfix".
+- Budget: 2/2 tasks, ~103 LOC in client code and tests against ~60 (overrun reported, accepted by Santi), 2/2 review rounds.
+- Follow-up: `docs/ideas.md`, 2026-12-04. The AI worker should expose `reportedLevel` so the reason can be asked again for IRL/IUL.
+- Next: Yeck OK → `git merge --no-ff fix/review-ai-reason-level` into `staging`.

@@ -43,7 +43,7 @@ T-1 → T-2
 
 ## T-2: Use `reportedLevelOf` in the reason check (regression test first)
 
-- **Status:** [~]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1
 - **Requirements:** FR-1 (captured case; no labels kept), FR-2 (out of range → no dialog), NFR-1, NFR-2
