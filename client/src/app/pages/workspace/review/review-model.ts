@@ -73,6 +73,8 @@ export interface CardStatusVm {
   readonly instruction: string;
   /** Third-party broker's note for the PPU, shown on the card after "Required changes". */
   readonly ppuNote: string;
+  /** FR-7: the current Reporting value of a field marked "Changed in Reporting Tool", as text ('' = not read: no line). */
+  readonly nowInReporting?: string;
   readonly ai: AiVm | null;
   readonly actions: FieldActions | null;
 }
@@ -113,6 +115,8 @@ export interface FieldVm extends CardStatusVm {
   readonly leadOwn: readonly ThreadItemVm[];
   /** Round 2 (Lead): the thread opens by default while one of its comments still waits for the Lead's decision. */
   readonly threadOpen: boolean;
+  /** Heading of the round-1 thread block on this field. */
+  readonly threadTitle: string;
 }
 
 /** A decision the Lead may take on a comment ("Agree with the program", "Escalate to TPB"). */
@@ -202,6 +206,7 @@ export interface TocCardVm extends CardStatusVm {
   readonly leadThread?: readonly ThreadItemVm[];
   readonly leadOwn?: readonly ThreadItemVm[];
   readonly threadOpen?: boolean;
+  readonly threadTitle?: string;
 }
 
 export interface TocGroupVm {
@@ -396,6 +401,7 @@ export function buildFieldVm(
     leadThread: [],
     leadOwn: [],
     threadOpen: false,
+    threadTitle: '',
   };
 }
 

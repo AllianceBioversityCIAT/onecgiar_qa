@@ -1077,4 +1077,49 @@ describe('FR-3: header.canDeleteComments agrees with the delete route', () => {
     expect(await f.view(caller())).toBe(flag);
     expect(await answer(f.remove(caller()))).toBe(route);
   });
+
+  // @akili-spec bugfix/round-2-review-labels (FR-5, DD-2): the header shows the TPB/PPU reader's own
+  // step. The TPB fixture holds ONLY the step-3 assessment (no step-4 row), so DD-3's current step is
+  // 3 and only the role branch can make the TPB read 4. The PPU fixture holds the step-3 and step-4
+  // rows (the PPU is in scope only then): DD-3 says 4, the PPU's own step is 5.
+  describe('FR-5: header.step follows the TPB/PPU reader before its first write', () => {
+    const actingAs = (role: RoleCode): ReviewerCaller => ({
+      ...admin(),
+      actingRole: role,
+    });
+    const asTpb = () => actingAs(RoleCode.TPB);
+    const asPpu = () => actingAs(RoleCode.PPU);
+    const stepRows: Array<
+      [string, 'tpb' | 'ppu', Date, () => ReviewerCaller, number]
+    > = [
+      ['TPB reads step 4', 'tpb', JUNE, tpbUser, 4],
+      ['PPU reads step 5', 'ppu', JULY, ppuUser, 5],
+      ['Lead stays on step 3', 'tpb', JUNE, lead, 3],
+      ['Admin without an acting role stays on step 3', 'tpb', JUNE, admin, 3],
+      ['Admin acting as TPB reads step 4', 'tpb', JUNE, asTpb, 4],
+      ['Admin acting as PPU reads step 5', 'ppu', JULY, asPpu, 5],
+    ];
+    it.each(stepRows)('%s', async (_name, roundTwo, now, caller, position) => {
+      const f = await build({ roundTwo, now });
+      const { header } = await f.service.open(caller(), 1, 5001);
+      expect(header.step?.position).toBe(position);
+    });
+    const statusRows: Array<
+      ['tpb' | 'ppu', Date, Array<() => ReviewerCaller>]
+    > = [
+      ['tpb', JUNE, [tpbUser, lead, asTpb]],
+      ['ppu', JULY, [ppuUser, asPpu]],
+    ];
+    it.each(statusRows)(
+      'does not change the status (%s fixture): equals the Admin read',
+      async (roundTwo, now, readers) => {
+        const f = await build({ roundTwo, now });
+        const baseline = (await f.service.open(admin(), 1, 5001)).header.status;
+        for (const reader of readers) {
+          const { header } = await f.service.open(reader(), 1, 5001);
+          expect(header.status).toEqual(baseline);
+        }
+      },
+    );
+  });
 });

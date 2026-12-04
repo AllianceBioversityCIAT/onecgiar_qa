@@ -1,9 +1,9 @@
 // @akili-spec escalation/round-2
-import { roundTwoViewFixture } from './review.round2-fixture';
+import { roundTwoViewFixture, threadItem, withField, withThread } from './review.round2-fixture';
 import { closedPpuView, ppuItem, ppuViewFixture, tpbItem, tpbLeadOwnItem, tpbViewFixture } from './review.round2-judge-fixture';
 import { escalatedUndecidedMessage, reviewerModeOf, toReviewVm } from './review.mapper';
 import { viewFixture } from './review.api-fixture';
-import type { AssessmentView } from '../../../core/api/assessment.models';
+import type { AssessmentField, AssessmentView } from '../../../core/api/assessment.models';
 
 const ME = 1053;
 const fieldOf = (vm: ReturnType<typeof toReviewVm>, label: string) => vm.sections[0].fields.find((f) => f.label === label)!;
@@ -71,7 +71,7 @@ describe('toReviewVm for the TPB (P2-3916, step 4)', () => {
       'Decide each comment the Lead escalated: side with the program or with the assessor, and say why. Finish when every one is decided.',
     );
     expect(page.header.locked).toBe(false);
-    expect(page.threadTitle).toBe('Escalated comments');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Escalated comments');
   });
 
   it('each escalated item shows the Lead\'s reason, offers exactly the two choices and asks for a reason', () => {
@@ -144,7 +144,7 @@ describe('toReviewVm for the PPU (P2-3917, step 5)', () => {
     expect(page.tracksOpen).toBe(true);
     expect(page.total).toBe(1);
     expect(page.resolved).toBe(0);
-    expect(page.threadTitle).toBe('Cases');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Cases');
     expect(page.header.instructions).toBe(
       'Close each case the TPB sided with the assessor: mark it as done once it is solved. The last one closes the result as Quality Assessed.',
     );
@@ -188,7 +188,7 @@ describe('toReviewVm: the Lead and the assessor keep their page (regression)', (
     const page = toReviewVm(roundTwoViewFixture(), true, ME, true);
     expect(page.canValidate).toBe(true);
     expect(page.canFinish).toBe(true);
-    expect(page.threadTitle).toBe('Round 1 comments');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Round 1 comments');
     const [item] = page.sections[0].fields.find((f) => f.label === 'Description of Result')!.leadThread;
     expect(item.mode).toBe('lead');
     expect(item.lead).toBeNull();
@@ -200,5 +200,111 @@ describe('toReviewVm: the Lead and the assessor keep their page (regression)', (
     expect(page.canValidate).toBe(true);
     expect(page.canFinish).toBe(true);
     expect(page.tracksOpen).toBe(true);
+  });
+});
+
+describe('round 2 display labels (UAT 2026-12-03: D1 confirm counts, D6 thread heading)', () => {
+  const escalate = { decision: 'escalate' as const, body: 'TPB should check.', decidedAt: '2026-11-25T11:00:00.000Z' };
+  const agree = { decision: 'agree_program' as const, body: 'Fine.', decidedAt: '2026-11-25T11:00:00.000Z' };
+
+  it('D1: the Lead in round 2 counts the escalated CORE fields', () => {
+    expect(toReviewVm(withThread({ decision: escalate }), true, ME, 'lead').escalated).toBe(1);
+  });
+
+  it('D1: a Lead that only agreed escalated 0 fields', () => {
+    expect(toReviewVm(withThread({ decision: agree }), true, ME, 'lead').escalated).toBe(0);
+  });
+
+  it('D1: an escalation on a non-core field is not counted (Finish ignores it)', () => {
+    const view = withField('general.description', (f) => ({ ...f, core: false, thread: [threadItem({ decision: escalate })] }));
+    expect(toReviewVm(view, true, ME, 'lead').escalated).toBe(0);
+  });
+
+  it('D1: round 1 and the TPB/PPU keep their own text: no escalated count', () => {
+    expect(toReviewVm(viewFixture(), true, ME).escalated).toBeNull();
+    expect(toReviewVm(tpbViewFixture(), true, ME, 'tpb').escalated).toBeNull();
+    expect(toReviewVm(ppuViewFixture(), true, ME, 'ppu').escalated).toBeNull();
+  });
+
+  it('D6: the TPB sees "Escalated comments" only on a field with an escalated comment; the others say "Comments"', () => {
+    const noCase = tpbItem({ commentId: 9001, state: 'accepted', leadDecision: undefined, decision: agree, decidable: false, choices: [] });
+    const view = tpbViewFixture();
+    const withTitleThread = {
+      ...view,
+      sections: view.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'general.title' ? { ...f, thread: [noCase] } : f)) })),
+    };
+    const page = toReviewVm(withTitleThread, true, ME, 'tpb');
+    expect(fieldOf(page, 'Title of Result').threadTitle).toBe('Comments');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Escalated comments');
+  });
+
+  it('D6: the PPU sees "Cases" only on a field with a case', () => {
+    const noCase = ppuItem({ commentId: 9002, state: 'accepted', tpbDecision: undefined, leadDecision: undefined, decision: agree, decidable: false, choices: [] });
+    const view = ppuViewFixture();
+    const withTitleThread = {
+      ...view,
+      sections: view.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'general.title' ? { ...f, thread: [noCase] } : f)) })),
+    };
+    const page = toReviewVm(withTitleThread, true, ME, 'ppu');
+    expect(fieldOf(page, 'Title of Result').threadTitle).toBe('Comments');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Cases');
+  });
+
+  it('D6: a non-case item never counts as "to decide" for the TPB, even if the server marks it decidable', () => {
+    const noCase = tpbItem({ commentId: 9003, state: 'accepted', leadDecision: undefined, decidable: true });
+    const page = toReviewVm(tpbViewFixture([tpbItem(), noCase]), true, ME, 'tpb');
+    const [, other] = fieldOf(page, 'Description of Result').leadThread;
+    expect(other.pending).toBe(false);
+  });
+
+  it('D6: the Lead keeps "Round 1 comments" on every field', () => {
+    const page = toReviewVm(roundTwoViewFixture(), true, ME, 'lead');
+    expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Round 1 comments');
+  });
+});
+
+describe('FR-7: the PPU sees the current Reporting value under the changed tag', () => {
+  const LABELS = { climate_tags: { '1': 'Not Targeted', '2': 'Significant' } };
+  const changed = (changedInReporting: { detectedAt: string; value?: unknown }, value: unknown = 1) =>
+    withPpuField((f) => ({ ...f, value, labels: LABELS, changedInReporting }));
+  const withPpuField = (change: (f: AssessmentField) => AssessmentField): AssessmentView => {
+    const view = ppuViewFixture();
+    return { ...view, sections: view.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'general.description' ? change(f) : f)) })) };
+  };
+  const at = '2026-12-03T09:00:00.000Z';
+  const description = (view: AssessmentView) => fieldOf(toReviewVm(view, true, ME, 'ppu'), 'Description of Result');
+
+  it('a control-list code reads as its label, the main value stays the judged one', () => {
+    const f = description(changed({ detectedAt: at, value: 2 }));
+    expect(f.nowInReporting).toBe('Significant');
+    expect(f.value).toBe('Not Targeted');
+    expect(f.states.map((s) => s.label)).toContain('Changed in Reporting Tool on 03 Dec 2026');
+  });
+
+  it('a list value formats the way the main value does', () => {
+    expect(description(changed({ detectedAt: at, value: [1, 2] })).nowInReporting).toBe('Not Targeted, Significant');
+  });
+
+  it('a field that was Not applicable in the snapshot shows the current value, not "Not applicable"', () => {
+    const f = description(withPpuField((x) => ({ ...x, value: null, notApplicable: true, labels: LABELS, changedInReporting: { detectedAt: at, value: 2 } })));
+    expect(f.nowInReporting).toBe('Significant');
+  });
+
+  it('the current value reads with the labels sent with it, when the field\'s own only hold the snapshot\'s option', () => {
+    const own = { tag_levels: { '1': 'Not Targeted' } };
+    const sent = { tag_levels: { '2': 'Significant' } };
+    const f = (value: unknown) =>
+      description(withPpuField((x) => ({ ...x, value: '1', labels: own, changedInReporting: { detectedAt: at, value, labels: sent } })));
+    expect(f('2').nowInReporting).toBe('Significant');
+    expect(f(['1', '2']).nowInReporting).toBe('Not Targeted, Significant');
+    expect(f('2').value).toBe('Not Targeted');
+  });
+
+  it('no value, no line', () => {
+    expect(description(changed({ detectedAt: at })).nowInReporting).toBe('');
+  });
+
+  it('a field never marked as changed has no line', () => {
+    expect(description(withPpuField((f) => ({ ...f, changedInReporting: undefined }))).nowInReporting).toBe('');
   });
 });

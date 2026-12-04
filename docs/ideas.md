@@ -81,3 +81,8 @@
   - The login and the program screens (`pages/sp/**`) were never checked in dark.
 - **Verdict:** 🟡 the front is small: a switch in the user menu, remembered per person; the colours are mostly done. It needs a team decision first.
 - **What is needed:** Yeck and Santi decide whether dark mode enters v1. Until then the main version is light and new work is not checked in dark.
+
+## 2026-12-04 · Santi · Ask the AI worker to expose the reported level for IRL / IUL
+
+- **Idea:** IRL/IUL reasons are off for fields with labels. Ask the AI worker to expose `reportedLevel` in the suggestion view so the reason can be asked again.
+- **Verdict:** 🟡 needs the AI worker (back end) to add the field; then a small front change to read it.

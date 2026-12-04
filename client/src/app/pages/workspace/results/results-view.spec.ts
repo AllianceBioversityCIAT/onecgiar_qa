@@ -209,6 +209,19 @@ describe('ResultsView on the worklist API', () => {
       expect(merged).toContain('· 2 answered by SP');
     });
 
+    it('the Comments cell counts every comment and never calls them "open" (UAT D2, Santi 2026-12-03)', async () => {
+      api.pageAnswer = () => of(page([row('9890', { comments: 3, answeredBySp: 2 }), row('9891', { comments: 0, answeredBySp: 0 })]));
+      const harness = await open('/results');
+      const at = headers(harness).findIndex((b) => b.textContent?.includes('Answered by SP'));
+      const rows = harness.routeNativeElement!.querySelectorAll('tbody tr');
+      const first = rows[0].querySelectorAll('td')[at - 1].textContent?.replace(/\s+/g, ' ') ?? '';
+      const second = rows[1].querySelectorAll('td')[at - 1].textContent?.replace(/\s+/g, ' ') ?? '';
+      expect(first).toContain('3 comments');
+      expect(first.toLowerCase()).not.toContain('open');
+      expect(second).toContain('No comments');
+      expect(second.toLowerCase()).not.toContain('open');
+    });
+
     it('none answered reads as a dash, like Comments', async () => {
       api.pageAnswer = () => of(page([row('9890', { comments: 1, answeredBySp: 0 })]));
       const harness = await open('/results');

@@ -17,6 +17,21 @@ import {
 } from '../../../core/api/assessment.models';
 import { ActingRole, reviewerLabel } from '../../../core/api/acting-role';
 import { evidenceEntry } from '../../../core/domain/evidence-entry';
+import {
+  ReviewerMode,
+  fieldMark,
+  fieldState,
+  hasOpenComment,
+  isAssessed,
+  isCarried,
+  isCase,
+  isEscalated,
+  isGreen,
+  isHiddenWhenEmpty,
+  isJudge,
+  isTpbKind,
+  openComments,
+} from '../../../core/domain/field-state';
 import { fieldLabel } from '../../../core/domain/field-label';
 import { formatDay, romeInstantLabel, todayInRome } from '../../../core/domain/rome-date';
 import { STATUS_LABELS, qaStatusPill } from '../results/qa-status';
@@ -44,11 +59,8 @@ import type { FieldComment } from './review.mock';
 /** "Other fields": snapshot keys the catalog does not have, read only (FR-8). */
 export const OTHER_SECTION_KEY = 'other';
 
-/**
- * Who reads the page, which decides what it offers: the round-1 assessor, the Lead (step 3), the TPB (step 4,
- * P2-3916) or the PPU (step 5, P2-3917).
- */
-export type ReviewerMode = 'assessor' | 'lead' | 'tpb' | 'ppu';
+/** Who reads the page (the field state's reader, `core/domain/field-state.ts`). */
+export type { ReviewerMode } from '../../../core/domain/field-state';
 
 const MODE_OF_ROLE: Readonly<Record<ActingRole, ReviewerMode>> = { ASSESSOR: 'assessor', LEAD_ASSESSOR: 'lead', TPB: 'tpb', PPU: 'ppu' };
 
@@ -79,10 +91,6 @@ function threadMode(view: AssessmentView, holdsLead: boolean): ReviewerMode {
     return 'tpb';
   return holdsLead ? 'lead' : 'assessor';
 }
-
-const isTpbKind = (kind: DecisionKind): boolean => kind === 'tpb_agree_program' || kind === 'tpb_agree_assessor';
-/** The TPB and the PPU judge the escalation: no check, no comment, no delete; decisions only (P2-3916 § 2, P2-3917 § 2). */
-const isJudge = (mode: ReviewerMode): mode is 'tpb' | 'ppu' => mode === 'tpb' || mode === 'ppu';
 
 /** One comment of a thread, by nickname only (FR-11). */
 export interface ReviewCommentVm extends FieldComment {
@@ -164,6 +172,8 @@ export interface ReviewVm {
   readonly total: number;
   /** Assessed fields with at least one open comment. */
   readonly commented: number;
+  /** Round 2, Lead: core fields the Lead escalated (the confirm text says how many go to the TPB). Null anywhere else. */
+  readonly escalated: number | null;
   /** Assessed fields that are green. */
   readonly validated: number;
   /** Who reads the page: the round-1 assessor, the Lead, the TPB or the PPU. */
@@ -174,8 +184,6 @@ export interface ReviewVm {
   readonly canValidate: boolean;
   /** The page counts what is still open for the caller (the footer's "N fields need your attention"). */
   readonly tracksOpen: boolean;
-  /** Heading of the thread block in a card. */
-  readonly threadTitle: string;
   /**
    * Status the result takes if it is finished now, mirroring the server's `endOnFinish`: empty while Finish would
    * be refused (`finishBlockedBy`); returned while a core field is grey (and commented), and in step 1 also while
@@ -223,6 +231,7 @@ const AUTO_VALIDATED_INSTRUCTIONS =
 const SUBFIELD_LABELS: Readonly<Record<string, string>> = {
   level: 'Level',
   toc_result: 'Output/Outcome',
+  aow: 'Area of Work',
   hlo_statement: 'High Level Output Statement',
   kpi: 'KPI statement',
   indicator_typology: 'Indicator typology',
@@ -246,6 +255,8 @@ const SUBFIELD_LISTS: Readonly<Record<string, string>> = {
   level: 'toc_levels',
   toc_result: 'toc_results',
   kpi: 'toc_results_indicators',
+  // Area of Work (P2-4253): the work package id; Reporting labels it "ACRONYM — Name" for the phase year.
+  aow: 'toc_work_packages',
   program: 'initiatives',
 };
 
@@ -359,6 +370,17 @@ export function formatValue(
   return scalarText(value, labels, own, !!labels);
 }
 
+/**
+ * FR-7: the field's labels plus those sent with the current Reporting value, list by list. The field's own only hold the
+ * snapshot's options, so a value Reporting holds now may be named only in the ones sent with it.
+ */
+function withLabels(own: FieldLabels | null, sent: FieldLabels | null | undefined): FieldLabels | null {
+  if (!sent) return own;
+  const merged: Record<string, Readonly<Record<string, string | null>>> = { ...own };
+  for (const [list, names] of Object.entries(sent)) merged[list] = { ...own?.[list], ...names };
+  return merged;
+}
+
 /** The one list of `labels` that no subfield names (the field's own), or undefined when there is none or several. */
 function ownList(labels: FieldLabels | null, named: Readonly<Record<string, string>>): string | undefined {
   if (!labels) return undefined;
@@ -394,14 +416,7 @@ const leadContext = (f: AssessmentField): AssessmentField =>
  * (Finish needs it reachable), and one with any comment or round-1 thread. The ToC section is not filtered (OQ-7).
  */
 const quietlyEmpty = (f: AssessmentField): boolean =>
-  f.required === false &&
-  !(f.mode === 'assessed' && f.core) &&
-  f.comments.length === 0 &&
-  !f.thread?.length &&
-  (f.notApplicable || formatValue(f) === '—');
-
-const openComments = (f: AssessmentField): readonly AssessmentComment[] =>
-  f.comments.filter((c) => c.state !== 'withdrawn');
+  isHiddenWhenEmpty(f) && (f.notApplicable || formatValue(f) === '—');
 /**
  * Step 1 with a comment that still stands, on any field (core or not, "Other fields" too): the result never
  * ends by itself and Finish returns it to the program (FR-14, FR-15; OQ-2, 2026-11-18). The server decides
@@ -409,31 +424,8 @@ const openComments = (f: AssessmentField): readonly AssessmentComment[] =>
  */
 export function returnsOnAnyComment(view: AssessmentView): boolean {
   if (view.header.step?.position !== 1) return false;
-  return [...view.sections.flatMap((s) => s.fields), ...view.other].some((f) => openComments(f).length > 0);
+  return [...view.sections.flatMap((s) => s.fields), ...view.other].some(hasOpenComment);
 }
-const isAssessed = (f: AssessmentField): boolean => f.mode === 'assessed';
-/**
- * The green mark of a field (round-2 contract § 3): the stored mark, else the green carried from round 1. A round-1
- * view sends `effectiveValidated` equal to `validated`, or not at all (step-1 server): then the stored mark.
- * `validated` itself stays the stored row; every check, count and finish outcome of the page reads this.
- */
-const isGreen = (f: AssessmentField): boolean => f.effectiveValidated ?? f.validated;
-/** Green, or carrying an open comment (the assessor has said something on it). */
-const isResolved = (f: AssessmentField): boolean => isGreen(f) || openComments(f).length > 0;
-/**
- * Round 2 (Lead): a live `escalate` on the field, on a round-1 comment of its thread or on the Lead's own comment
- * (a withdrawn comment carries none). It keeps the field grey and lets Finish end `escalated` (contract § 4.3).
- */
-const isEscalated = (f: AssessmentField): boolean =>
-  (f.thread ?? []).some((t) => t.decision?.decision === 'escalate') ||
-  f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate');
-/**
- * Round 2 (Lead): green, or escalated. A grey core field with neither is what the server refuses Finish for
- * (`ASSESSMENT_CORE_UNDECIDED`), whatever comments it carries.
- */
-const isDecided = (f: AssessmentField): boolean => isGreen(f) || isEscalated(f);
-/** Round 2 (Lead): the green is round 1's, unchanged, because the Lead stored nothing. */
-const isCarried = (f: AssessmentField): boolean => isAssessed(f) && isGreen(f) && f.carried === true;
 
 const CARRIED_LABEL = 'Green in round 1, unchanged';
 const UPDATED_LABEL = 'Updated';
@@ -447,18 +439,19 @@ function chips(f: AssessmentField): StateChip[] {
   const updated: StateChip[] = f.updated ? [{ kind: 'changes', label: UPDATED_LABEL, count: 0 }] : [];
   // P2-3917: the Reporting value moved after the Lead and the TPB judged it. TODO(design): Juanpa — borrows "changes".
   if (f.changedInReporting) updated.push({ kind: 'changes', label: `Changed in Reporting Tool on ${romeDay(f.changedInReporting.detectedAt)}`, count: 0 });
-  if (!isAssessed(f)) return updated;
-  const open = openComments(f).length;
+  const mark = fieldMark(f);
+  if (!mark) return updated;
   // F-029 (QA Lead, 2-dic; F-009: a comment counts as the field handled): a commented field carries the Comment
   // mark only, never "Validated" / "Not validated" (nor the carried-green hint) beside it. The buttons stay.
-  const states: StateChip[] = open
-    ? []
-    : [
-        isGreen(f) ? { kind: 'ok', label: 'Validated', count: 0 } : { kind: 'not', label: 'Not validated', count: 0 },
-        ...(isCarried(f) ? [{ kind: 'agreed' as const, label: CARRIED_LABEL, count: 0 }] : []),
-      ];
+  const states: StateChip[] =
+    mark === 'commented'
+      ? []
+      : [
+          mark === 'validated' ? { kind: 'ok', label: 'Validated', count: 0 } : { kind: 'not', label: 'Not validated', count: 0 },
+          ...(isCarried(f) ? [{ kind: 'agreed' as const, label: CARRIED_LABEL, count: 0 }] : []),
+        ];
   states.push(...updated);
-  if (open) states.push({ kind: 'com', label: 'Commented', count: open });
+  if (mark === 'commented') states.push({ kind: 'com', label: 'Commented', count: openComments(f).length });
   return states;
 }
 
@@ -496,6 +489,17 @@ function cardStatus(f: AssessmentField, writable: boolean, id: string = f.key): 
     highlighted: false,
     instruction: '',
     ppuNote: '',
+    // FR-7 (DD-5): the raw current value goes through the same formatter and labels as the field's main value;
+    // the snapshot's Not applicable flag is not the current value's.
+    nowInReporting:
+      f.changedInReporting && 'value' in f.changedInReporting
+        ? formatValue({
+            ...f,
+            notApplicable: false,
+            value: f.changedInReporting.value,
+            labels: withLabels(f.labels, f.changedInReporting.labels),
+          })
+        : '',
     // AI is not connected in step 1 (DD-13); P2-3918 sets this entry.
     ai: null,
     actions: actions(f, writable),
@@ -552,6 +556,12 @@ const RESPONSE_LABELS: Readonly<Record<ProgramResponseKind, string>> = {
   disagree: 'Disagreed',
   request_clarification: 'Requested clarification',
 };
+/** The thread heading of a field: the TPB / PPU headings only where the field has a case, else the neutral one. */
+function threadTitleOf(f: AssessmentField, mode: ReviewerMode): string {
+  if (isJudge(mode) && !(f.thread ?? []).some((t) => isCase(t, mode))) return 'Comments';
+  return THREAD_TITLES[mode];
+}
+
 /** Round-1 states a Lead decides (contract § 3.1). */
 const TO_DECIDE: ReadonlySet<CommentState> = new Set<CommentState>(['disagreed', 'open', 'clarification_requested']);
 /** A comment that keeps its field grey: escalated, or still waiting for a decision (contract § 4.1, § 4.2). */
@@ -586,7 +596,8 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
         ? { kind: t.decision.decision, label: DECISION_LABELS[t.decision.decision].taken, text: t.decision.body ?? '', date: romeDay(t.decision.decidedAt) }
         : null,
       choices,
-      pending: t.decidable && !t.decision,
+      // Counters (to decide / open) are the caller's cases only: a TPB / PPU item that is not a case never counts.
+      pending: t.decidable && !t.decision && (!isJudge(mode) || isCase(t, mode)),
       // The TPB and the PPU read the Lead's own escalated comment as a round-2 item.
       own: mode !== 'lead' && t.round === 2,
       mode,
@@ -656,6 +667,7 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     leadThread,
     leadOwn: toOwnVm(f, lead),
     threadOpen: leadThread.some((t) => t.pending),
+    threadTitle: threadTitleOf(f, lead.mode ?? 'lead'),
   };
 }
 
@@ -721,7 +733,7 @@ export function toTocVm(
   fields: readonly AssessmentField[],
   writable: boolean,
   lead?: (f: AssessmentField) => LeadContext,
-  handled: (f: AssessmentField) => boolean = isGreen,
+  reviewed: (f: AssessmentField) => boolean = isGreen,
 ): TocVm {
   const main: TocCardVm[] = [];
   const programGroups: TocGroupVm[] = [];
@@ -730,11 +742,11 @@ export function toTocVm(
     // Round 2 (Lead): the field's round-1 thread and own comments go on its first card, as on a field card.
     const context = lead?.(f) ?? NO_LEAD;
     const leadThread = toThreadVm(f, context);
-    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending) };
+    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending), threadTitle: threadTitleOf(f, context.mode ?? 'lead') };
     const status = (i: number) =>
       i === 0
         ? { ...cardStatus(f, writable), ...thread }
-        : { ...cardStatus(f, false, `${f.key}#${i}`), states: [], actions: null };
+        : { ...cardStatus(f, false, `${f.key}#${i}`), states: [], nowInReporting: '', actions: null };
     const listed =
       !f.notApplicable && Array.isArray(f.value) && f.value.every(isObject)
         ? (f.value as readonly Readonly<Record<string, Json>>[])
@@ -786,7 +798,7 @@ export function toTocVm(
     groups,
     count,
     programs: Math.max(programGroups.length, count > 0 ? 1 : 0),
-    reviewed: fields.filter((f) => isAssessed(f) && handled(f)).length,
+    reviewed: fields.filter((f) => isAssessed(f) && reviewed(f)).length,
     assessed: fields.filter(isAssessed).length,
   };
 }
@@ -894,21 +906,6 @@ function tpbOutcome(fields: readonly AssessmentField[]): string {
 }
 
 /**
- * The items a TPB or a PPU judges. TPB: the escalated comments (also once decided or finished). PPU: the cases, the
- * items the TPB sided with the assessor on (also once Done).
- */
-function isCase(t: ThreadItem, mode: 'tpb' | 'ppu' | ReviewerMode): boolean {
-  if (mode === 'ppu') return t.state === 'tpb_sided_assessor' || t.state === 'done' || t.decision?.decision === 'ppu_done';
-  return t.state === 'escalated' || t.state === 'tpb_sided_program' || t.state === 'tpb_sided_assessor' || (!!t.decision && isTpbKind(t.decision.decision));
-}
-
-/** Still waiting for the caller: an escalated item with no TPB decision; a case not Done. */
-function isOpenCase(t: ThreadItem, mode: ReviewerMode): boolean {
-  if (mode === 'ppu') return t.state === 'tpb_sided_assessor' && t.decision?.decision !== 'ppu_done';
-  return t.state === 'escalated' && !t.decision;
-}
-
-/**
  * `writes` off = the page shows what the API says but offers no write button (validate, comment, finish), even to
  * a caller who may write. The banner and `writable` still say what the API said.
  */
@@ -938,11 +935,11 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const judge = isJudge(mode);
   // The TPB and the PPU write no check and no comment: the cards offer nothing, the threads take the decisions.
   const cardAct = canAct && !judge;
-  // What counts as done on a field: green or commented in round 1; green or escalated in round 2 (the Lead); for the
-  // TPB / PPU, no escalated item or case left undecided on it.
-  const resolved = judge ? (f: AssessmentField) => !(f.thread ?? []).some((t) => isOpenCase(t, mode)) : roundTwo ? isDecided : isResolved;
-  // The TPB / PPU count only the fields that carry an escalated item / a case (the others are not theirs to judge).
-  const counted = judge ? assessed.filter((f) => (f.thread ?? []).some((t) => isCase(t, mode))) : assessed;
+  // The one field-state rule (T1, `core/domain/field-state.ts`): handled, counted, blocking Finish, ToC reviewed.
+  const fieldReader = { round: view.round, mode };
+  const stateOf = (f: AssessmentField) => fieldState(f, fieldReader);
+  const resolved = (f: AssessmentField) => stateOf(f).handled;
+  const counted = assessed.filter((f) => stateOf(f).counted);
   const lead = (f: AssessmentField): LeadContext => ({
     mode: judge ? mode : 'lead',
     decide: writes && !auto && !isRemoved(view),
@@ -958,7 +955,7 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
       isToc,
       fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f))),
       // F-009: in round 1 the ToC "N reviewed" counts a commented field too, like `open` and the footer.
-      toc: isToc ? toTocVm(fields, cardAct, lead, judge || roundTwo ? isGreen : isResolved) : null,
+      toc: isToc ? toTocVm(fields, cardAct, lead, (f) => stateOf(f).tocReviewed) : null,
       open: fields.filter((f) => isAssessed(f) && !resolved(f)).length,
     };
   });
@@ -975,7 +972,7 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   // The server's refusal (`endOnFinish`): a grey core field with no non-withdrawn comment.
   // Round 2 (contract § 4.3): `ASSESSMENT_CORE_UNDECIDED`, a grey core field with no escalate.
   // TPB (P2-3916 § 6): `ASSESSMENT_CORE_UNDECIDED`, an escalated item with no TPB decision. The PPU has no Finish.
-  const blocked = mode === 'ppu' ? [] : assessed.filter((f) => f.core && !resolved(f));
+  const blocked = assessed.filter((f) => stateOf(f).blocksFinish);
   const finishBlockedBy = blocked.map((f) => f.label);
   const pending = (view.assessment?.status ?? 'pending') === 'pending';
   return {
@@ -985,13 +982,13 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     banner: auto ? AUTO_VALIDATED_BANNER : readOnlyBanner(view.readOnlyReason, view, mode),
     resolved: counted.filter(resolved).length,
     total: counted.length,
-    commented: judge ? counted.length : assessed.filter((f) => openComments(f).length > 0).length,
+    commented: judge ? counted.length : assessed.filter((f) => stateOf(f).openComments > 0).length,
     validated: assessed.filter(isGreen).length,
     canFinish: canAct && pending && mode !== 'ppu',
     mode,
     canValidate: cardAct && pending,
     tracksOpen: canAct && pending,
-    threadTitle: THREAD_TITLES[mode],
+    escalated: roundTwo && mode === 'lead' ? assessed.filter((f) => f.core && isEscalated(f)).length : null,
     finishTo: mode === 'ppu' || finishBlockedBy.length ? '' : judge ? tpbOutcome(counted) : finishOutcome(view, assessed),
     finishBlockedBy,
     finishBlockedFields: blocked.map((f) => ({ key: f.key, label: f.label })),

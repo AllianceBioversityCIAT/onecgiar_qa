@@ -125,7 +125,6 @@
                       [requiredReview]="toc.assessed > 0"
                       [busyKeys]="validating()"
                       [errors]="store.fieldErrors()"
-                      [threadTitle]="page.threadTitle"
                       (act)="onTocCard($event)"
                     />
                   } @else {
@@ -147,7 +146,7 @@
                         [error]="store.fieldErrors().get(f.id) ?? ''"
                       >
                         @if (f.leadThread.length) {
-                          <qa-review-lead-thread [items]="f.leadThread" [fieldLabel]="f.label" [open]="f.threadOpen" [title]="page.threadTitle" />
+                          <qa-review-lead-thread [items]="f.leadThread" [fieldLabel]="f.label" [open]="f.threadOpen" [title]="f.threadTitle" />
                         }
                         @if (f.leadOwn.length) {
                           <!-- Round 2 (tramo 4): the Lead's own comments, to escalate. TODO(design): Juanpa -->
@@ -187,6 +186,7 @@
               [warnText]="warnText()"
               [resolvedCount]="resolvedCount()"
               [commentedCount]="page.commented"
+              [escalated]="page.escalated"
               [skipped]="skippedCount()"
               [finishTo]="page.finishTo"
               [finishing]="store.finishing()"
