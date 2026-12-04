@@ -186,6 +186,54 @@ describe('ReviewAiHook (P2-3918 plan A)', () => {
     expect(s.hook.reasonAsk(IRL)).not.toBeNull();
   });
 
+  describe('reason ask reads the reported level, never an option id (bugfix/ai-reason-reported-level)', () => {
+    const IRL = 'innovation_dev.readiness_level';
+    const irlView = (aiLevel: number): AiSuggestionView => ({
+      ...GENDER,
+      fieldKey: IRL,
+      suggestionId: 's-irl',
+      suggestedValue: aiLevel,
+    });
+    const run = async (aiLevel: number, irlField: ReturnType<typeof field>, round?: 2) => {
+      const s = setup([irlView(aiLevel)]);
+      s.review.timelineId.set(27);
+      s.review.view.set(
+        viewFixture({
+          ...(round ? { round } : {}),
+          sections: [{ key: 'general_information', label: 'General information', fields: [irlField] }],
+        }),
+      );
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+      return s.hook;
+    };
+    const base = { key: IRL, label: 'Readiness level', type: 'number' as const, core: true, validated: false, effectiveValidated: false };
+    const captured = { ...base, value: 16, labels: { readiness_levels: { '16': 'Model/Early Prototype' } } };
+
+    it('(a) a captured IRL (option id 16 with labels) is not read as level 16: no reason is asked', async () => {
+      const hook = await run(2, field(captured));
+      expect(hook.reasonAsk(IRL)).toBeNull();
+      expect(hook.reasonAsk('*')).toBeNull();
+    });
+
+    it('(b) no labels and a value outside 0-9 (13) reads as no level: no reason is asked', async () => {
+      const hook = await run(2, field({ ...base, value: 13 }));
+      expect(hook.reasonAsk(IRL)).toBeNull();
+    });
+
+    it('(c) no labels and a level 3+ above the AI (6 vs 3) still asks with 6', async () => {
+      const hook = await run(3, field({ ...base, value: 6 }));
+      expect(hook.reasonAsk(IRL)).toEqual({ fieldKey: IRL, aiLevel: 3, reportedLevel: 6 });
+    });
+
+    it('round 2: the captured field with labels asks nothing either (P-10)', async () => {
+      const hook = await run(2, field(captured), 2);
+      expect(hook.reasonAsk(IRL)).toBeNull();
+      expect(hook.reasonAsk('*')).toBeNull();
+    });
+  });
+
   describe('round 2: the Lead (P2-3912 tramo 6)', () => {
     const IRL = 'innovation_dev.readiness_level';
     const irl: AiSuggestionView = { ...GENDER, fieldKey: IRL, suggestionId: 's-irl', suggestedValue: 3 };

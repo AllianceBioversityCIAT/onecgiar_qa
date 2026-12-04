@@ -5,7 +5,7 @@ import { isAssessed, isGreen } from '../../../../core/domain/field-state';
 import { ReviewStore } from '../review-store';
 import type { AiChipVm, AiReported } from './ai-chip.vm';
 import { reportedUseRows } from './ai-chip.vm';
-import { levelOf, needsReason } from './ai-reason';
+import { needsReason, reportedLevelOf } from './ai-reason';
 import { AiSuggestionsStore } from './ai-suggestions-store';
 
 const RESULT_TYPE = 'general.result_type';
@@ -126,7 +126,7 @@ export class ReviewAiHook {
       if (key !== ALL && field.key !== key) continue;
       // Already green (round 2: a carried green counts, `effectiveValidated`): nothing to validate, nothing to ask.
       if (!isAssessed(field) || !this.actionable(field.key) || isGreen(field) || this.reasonGiven.has(field.key)) continue;
-      const reportedLevel = levelOf(field.value);
+      const reportedLevel = reportedLevelOf(field);
       const ai = this.ai.availableView(field.key);
       if (!needsReason(field.key, reportedLevel, ai) || ai?.valueKind !== 'level') continue;
       return { fieldKey: field.key, aiLevel: ai.suggestedValue, reportedLevel: reportedLevel! };
