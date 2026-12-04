@@ -20,6 +20,7 @@ import {
   ValidationsBody,
 } from '../../../core/api/assessment.models';
 import { AccessControl } from '../../../core/access/access-control';
+import { hasOpenComment, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
@@ -383,13 +384,10 @@ export class ReviewStore implements OnDestroy {
   private checkAllKeys(named: readonly string[] = []): readonly string[] | null {
     const view = this.view();
     if (view?.round !== 2) return null;
-    const cores = view.sections.flatMap((s) => s.fields).filter((f) => f.mode === 'assessed' && f.core && f.actionable !== false);
-    const escalated = (f: AssessmentField) =>
-      named.includes(f.key) ||
-      (f.thread ?? []).some((t) => t.decision?.decision === 'escalate') ||
-      f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate');
+    const cores = view.sections.flatMap((s) => s.fields).filter((f) => isAssessed(f) && f.core && f.actionable !== false);
+    const escalated = (f: AssessmentField) => named.includes(f.key) || isEscalated(f);
     if (!cores.some(escalated)) return null;
-    return cores.filter((f) => !(f.effectiveValidated ?? f.validated) && !escalated(f)).map((f) => f.key);
+    return cores.filter((f) => !isGreen(f) && !escalated(f)).map((f) => f.key);
   }
 
   /**
@@ -542,7 +540,7 @@ export class ReviewStore implements OnDestroy {
   /** Best effort: a failed read keeps the threads already on screen and raises `threadsFailed`. */
   private async loadThreads(at: Target, view: AssessmentView): Promise<void> {
     const seq = ++this.threadsSeq;
-    const commented = [...view.sections.flatMap((s) => s.fields), ...view.other].some((f) => f.comments.some((c) => c.state !== 'withdrawn'));
+    const commented = [...view.sections.flatMap((s) => s.fields), ...view.other].some(hasOpenComment);
     if (!commented) {
       this.threads.set(new Map());
       this.threadsFailed.set(false);
@@ -907,7 +905,7 @@ export class ReviewStore implements OnDestroy {
           ...view,
           sections: view.sections.map((s) => ({
             ...s,
-            fields: s.fields.map((f) => (f.mode === 'assessed' ? withMarks(f, stored, effective) : f)),
+            fields: s.fields.map((f) => (isAssessed(f) ? withMarks(f, stored, effective) : f)),
           })),
           assessment: { status: summary.status, assessedBy: summary.assessedBy, finishedAt: summary.finishedAt },
           // An ended assessment takes no more writes, whatever the read that follows manages to bring.
