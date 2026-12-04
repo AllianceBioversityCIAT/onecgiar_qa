@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AvailableSuggestionView } from '../../../../core/api/ai-suggestions.models';
-import { levelOf, needsReason, reasonError, validateWithReason } from './ai-reason';
+import { levelOf, needsReason, reasonError, reportedLevelOf, validateWithReason } from './ai-reason';
 import { AiReasonDialog } from './ai-reason-dialog';
 
 const ai = (suggestedValue: number): AvailableSuggestionView => ({
@@ -97,6 +97,40 @@ describe('levelOf', () => {
     expect(levelOf(4.5)).toBeNull();
     expect(levelOf('Level 4')).toBeNull();
     expect(levelOf(null)).toBeNull();
+  });
+});
+
+describe('reportedLevelOf', () => {
+  it('reads no level from a field with labels: the captured IRL (id 16, "Model/Early Prototype")', () => {
+    expect(
+      reportedLevelOf({
+        value: 16,
+        labels: { readiness_levels: { '16': 'Model/Early Prototype' } },
+      }),
+    ).toBeNull();
+  });
+
+  it('reads no level from a labelled field even when the id looks like a level', () => {
+    expect(reportedLevelOf({ value: 6, labels: { readiness_levels: { '6': 'Some option' } } })).toBeNull();
+  });
+
+  it('reads the raw value when labels are null or an object with no list', () => {
+    expect(reportedLevelOf({ value: 6, labels: null })).toBe(6);
+    expect(reportedLevelOf({ value: 6, labels: {} })).toBe(6);
+  });
+
+  it('reads a numeric string without labels', () => {
+    expect(reportedLevelOf({ value: '6', labels: null })).toBe(6);
+  });
+
+  it('reads no level outside 0-9 without labels', () => {
+    expect(reportedLevelOf({ value: 13, labels: null })).toBeNull();
+    expect(reportedLevelOf({ value: '-1', labels: null })).toBeNull();
+  });
+
+  it('reads no level from a null or non-scalar value', () => {
+    expect(reportedLevelOf({ value: null, labels: null })).toBeNull();
+    expect(reportedLevelOf({ value: [6], labels: null })).toBeNull();
   });
 });
 

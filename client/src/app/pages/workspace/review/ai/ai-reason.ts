@@ -1,4 +1,5 @@
 import { AvailableSuggestionView } from '../../../../core/api/ai-suggestions.models';
+import type { AssessmentField } from '../../../../core/api/assessment.models';
 import { isLevelField } from './ai-chip.vm';
 import type { AiSuggestionsStore } from './ai-suggestions-store';
 
@@ -34,6 +35,18 @@ export function levelOf(value: unknown): number | null {
   if (typeof value === 'number') return Number.isInteger(value) ? value : null;
   if (typeof value === 'string' && /^\s*\d+\s*$/.test(value)) return Number(value);
   return null;
+}
+
+// @akili-spec bugfix/ai-reason-reported-level
+/**
+ * The level the reviewer reported on an IRL / IUL field, or null when none can be read (DD-1, DD-2).
+ * A field with labels holds an option id, not a level, so it reads as null. Without labels the raw value counts
+ * only as one integer 0-9.
+ */
+export function reportedLevelOf(field: Pick<AssessmentField, 'value' | 'labels'>): number | null {
+  if (field.labels && Object.keys(field.labels).length > 0) return null;
+  const level = levelOf(field.value);
+  return level !== null && level >= 0 && level <= 9 ? level : null;
 }
 
 /**
