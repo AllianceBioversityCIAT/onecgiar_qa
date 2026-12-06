@@ -40,7 +40,7 @@ T-2 and T-3 touch different packages and may run in parallel after T-1.
 
 ## T-2: Check the reason and record `shown` against the snapshot level
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** FR-3 (both scenarios; BUT must NOT refuse with `reported_level_mismatch` whatever the worker stored; AND IT MUST read from the snapshot, never from the request); FR-4 (Scenario: Shown on 31823; BUT must NOT record the worker's `reportedValue`); FR-2 (server: no number → refuse / record null); NFR-2; NFR-4
@@ -59,7 +59,7 @@ T-2 and T-3 touch different packages and may run in parallel after T-1.
 
 ## T-3: The client reads the server's reported level
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1 (member name and type)
 - **Requirements:** FR-1 (Scenario: PROD case 31823 — BUT must NOT read `18`; Scenario: Real level 2+ above — the dialog shows 7 and 4; Scenario: IUL — BUT must NOT read `6`); FR-2 (Scenario: before 2026.40 — no dialog; BUT must NOT fall back to the raw value or its label); NFR-3

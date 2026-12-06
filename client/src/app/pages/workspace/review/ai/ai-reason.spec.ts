@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { AvailableSuggestionView } from '../../../../core/api/ai-suggestions.models';
 import { levelOf, needsReason, reasonError, reportedLevelOf, validateWithReason } from './ai-reason';
 import { AiReasonDialog } from './ai-reason-dialog';
+import { field } from '../review.api-fixture';
 
 const ai = (suggestedValue: number): AvailableSuggestionView => ({
   status: 'available',
@@ -101,36 +102,33 @@ describe('levelOf', () => {
 });
 
 describe('reportedLevelOf', () => {
-  it('reads no level from a field with labels: the captured IRL (id 16, "Model/Early Prototype")', () => {
-    expect(
-      reportedLevelOf({
-        value: 16,
-        labels: { readiness_levels: { '16': 'Model/Early Prototype' } },
-      }),
-    ).toBeNull();
+  const labels = { readiness_levels: { '18': 'Prototype' } };
+
+  it('reads the server level number, not the option id (PROD case 31823: value 18, level 7)', () => {
+    expect(reportedLevelOf(field({ key: 'k', label: 'L', value: 18, labels, reportedLevel: 7 }))).toBe(7);
   });
 
-  it('reads no level from a labelled field even when the id looks like a level', () => {
-    expect(reportedLevelOf({ value: 6, labels: { readiness_levels: { '6': 'Some option' } } })).toBeNull();
+  it('reads the server level number on a real level 2+ above', () => {
+    expect(reportedLevelOf(field({ key: 'k', label: 'L', value: 11, labels: { readiness_levels: { '11': 'Pilot' } }, reportedLevel: 4 }))).toBe(4);
   });
 
-  it('reads the raw value when labels are null or an object with no list', () => {
-    expect(reportedLevelOf({ value: 6, labels: null })).toBe(6);
-    expect(reportedLevelOf({ value: 6, labels: {} })).toBe(6);
+  it('reads no level from the raw value or its label when the member is absent (IUL value 6)', () => {
+    expect(reportedLevelOf(field({ key: 'k', label: 'L', value: 6, labels: { innovation_use_levels: { '6': 'Level 5' } } }))).toBeNull();
   });
 
-  it('reads a numeric string without labels', () => {
-    expect(reportedLevelOf({ value: '6', labels: null })).toBe(6);
+  it('reads no level when value 6 has no labels and no member', () => {
+    expect(reportedLevelOf(field({ key: 'k', label: 'L', value: 6, labels: null }))).toBeNull();
   });
 
-  it('reads no level outside 0-9 without labels', () => {
-    expect(reportedLevelOf({ value: 13, labels: null })).toBeNull();
-    expect(reportedLevelOf({ value: '-1', labels: null })).toBeNull();
+  it('reads no level from a member that is not an integer 0-9', () => {
+    for (const reportedLevel of [null, 10, -1, 7.5, '7'] as unknown[]) {
+      expect(reportedLevelOf(field({ key: 'k', label: 'L', value: 18, labels, reportedLevel: reportedLevel as number | null }))).toBeNull();
+    }
   });
 
-  it('reads no level from a null or non-scalar value', () => {
-    expect(reportedLevelOf({ value: null, labels: null })).toBeNull();
-    expect(reportedLevelOf({ value: [6], labels: null })).toBeNull();
+  it('reads the bounds 0 and 9', () => {
+    expect(reportedLevelOf(field({ key: 'k', label: 'L', value: 1, labels: null, reportedLevel: 0 }))).toBe(0);
+    expect(reportedLevelOf(field({ key: 'k', label: 'L', value: 1, labels: null, reportedLevel: 9 }))).toBe(9);
   });
 });
 

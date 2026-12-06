@@ -303,6 +303,8 @@ export interface AssessmentField {
   /** Any JSON value; `null` when `notApplicable`. */
   readonly value: unknown;
   readonly labels: FieldLabels | null;
+  /** IRL / IUL only: the PRMS level number (integer 0-9) the server read from the snapshot; `null` when it has none. Absent on other fields and on an older server. */
+  readonly reportedLevel?: number | null;
   /** Subfield key -> the list in `labels` its option ids belong to (e.g. `actor_type` -> `actor_types`). Absent when none. */
   readonly subfieldLists?: Readonly<Record<string, string>>;
   /** Always `false` on a `view` field. */
