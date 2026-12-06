@@ -435,6 +435,15 @@ export class AssessmentFieldModel {
   })
   notApplicable!: boolean;
 
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    example: 7,
+    description:
+      'Only on the AI level fields (IRL, IUL): the PRMS level number (0-9) of the snapshot, or null when it has none (loaded before the number was captured). `value` is an option id, never the level',
+  })
+  reportedLevel?: number | null;
+
   @ApiProperty({
     type: Boolean,
     required: false,

@@ -21,7 +21,7 @@ T-2 and T-3 touch different packages and may run in parallel after T-1.
 
 ## T-1: Map each AI level field to its PRMS number and expose it on the review field
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-1 (server side of every scenario: the level is the number, never `18` / `6`); FR-2 (Scenario: Snapshot loaded before 2026.40, server side; BUT must NOT fall back to the raw value or its label); NFR-1; NFR-3

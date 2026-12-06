@@ -12,6 +12,37 @@ export const AI_LEVEL_FIELDS: readonly string[] = [
   'innovation_use.use_level.innovation_use_level',
 ];
 
+/**
+ * The PRMS qa-catalog key that holds the level NUMBER of each level field:
+ * the field itself holds an option id (18, 6), never the level.
+ */
+export const AI_LEVEL_NUMBER_KEYS: Readonly<Record<string, string>> = {
+  'innovation_dev.readiness_level': 'innovation_dev.readiness_level_number',
+  'innovation_use.use_level.innovation_use_level':
+    'innovation_use.use_level.innovation_use_level_number',
+};
+
+// @akili-spec bugfix/ai-reason-level-number
+/**
+ * The level number (an integer 0-9) the snapshot reports for an AI level
+ * field, or null when the snapshot has none (loaded before the number was
+ * captured), it is not a level, or the field is not a level field. Never
+ * falls back to the raw option id.
+ */
+export function reportedLevelFrom(
+  fieldKey: string,
+  values: Readonly<Record<string, unknown>>,
+): number | null {
+  if (!Object.hasOwn(AI_LEVEL_NUMBER_KEYS, fieldKey)) return null;
+  const number = values[AI_LEVEL_NUMBER_KEYS[fieldKey]!];
+  return typeof number === 'number' &&
+    Number.isInteger(number) &&
+    number >= 0 &&
+    number <= 9
+    ? number
+    : null;
+}
+
 /** The membership statuses a reviewer assesses; `auto_validated` and `not_in_qa` get no job (FR-1). */
 export const AI_ELIGIBLE_STATUS = 'pending';
 

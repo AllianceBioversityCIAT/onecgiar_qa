@@ -1,6 +1,10 @@
 // @akili-spec assessment/step-1-assessment
 // @akili-spec admin/acts-as-reviewer
 import {
+  AI_LEVEL_FIELDS,
+  reportedLevelFrom,
+} from '../ai-suggestions/ai-config.js';
+import {
   applicableFields,
   type CatalogField,
   type FieldCatalog,
@@ -157,6 +161,11 @@ export interface ViewField {
    * Absent under `other` (no catalog row).
    */
   required?: boolean;
+  /**
+   * Only on the AI level fields (IRL, IUL): the PRMS level number (0-9) of the
+   * snapshot, or null when it has none. `value` is an option id, not the level.
+   */
+  reportedLevel?: number | null;
 }
 
 export interface ViewSection {
@@ -268,6 +277,9 @@ export function buildAssessmentView(
       comments: assessed ? [...(commentsOf.get(field.key) ?? [])] : [],
       notApplicable: !present,
       ...(required === undefined ? {} : { required }),
+      ...(AI_LEVEL_FIELDS.includes(field.key)
+        ? { reportedLevel: reportedLevelFrom(field.key, values) }
+        : {}),
     };
   };
 
