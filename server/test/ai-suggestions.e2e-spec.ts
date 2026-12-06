@@ -137,7 +137,16 @@ describe('AI suggestions (e2e)', () => {
     });
     a.world.users.push({ id: a.users.policy.id, nickname: 'Pia' });
     const real = await runRealLoad([
-      { resultId: 1001, values: { 'general.title': 'T' } },
+      {
+        resultId: 1001,
+        // @akili-spec bugfix/ai-reason-level-number
+        // The level NUMBER of IRL (the field itself holds an option id): 6.
+        // Items below store a `reportedValue` of 18, never equal to it.
+        values: {
+          'general.title': 'T',
+          'innovation_dev.readiness_level_number': 6,
+        },
+      },
     ]);
     const written = real.memberships[0]!;
     for (const snapshot of await real.snapshots.history(written.resultCode)) {
@@ -347,7 +356,7 @@ describe('AI suggestions (e2e)', () => {
       await available(IRL, 5, {
         signal: 'amber',
         suggestedValue: 3,
-        reportedValue: 6,
+        reportedValue: 18,
         explanation: 'Evidence explicitly supports level 3.',
       });
     });
@@ -491,11 +500,11 @@ describe('AI suggestions (e2e)', () => {
     });
 
     it('validated_above_ai with a difference of 1 is a 400', async () => {
-      await available(IRL, 5, { suggestedValue: 3, reportedValue: 4 });
+      await available(IRL, 5, { suggestedValue: 5, reportedValue: 18 });
       const res = await post(id(5), {
         action: 'validated_above_ai',
-        aiLevel: 3,
-        validatedLevel: 4,
+        aiLevel: 5,
+        validatedLevel: 6,
         reason: 'r',
       });
       expectError(res, 400, 'AI_EVENT_INVALID');
@@ -726,7 +735,7 @@ describe('AI suggestions (e2e)', () => {
 
   describe('FR-11 missing reasons (ADMIN)', () => {
     it('counts IRL/IUL validated 2+ above the AI, with and without a reason; counts only', async () => {
-      await available(IRL, 5, { suggestedValue: 3, reportedValue: 6 });
+      await available(IRL, 5, { suggestedValue: 3, reportedValue: 18 });
       await post(id(5), { action: 'shown' });
       // The assessor validates IRL: the assessment row is created by the write.
       await a.send(
