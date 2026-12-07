@@ -285,11 +285,14 @@ describe('isEdited (FR-8 comment_saved)', () => {
   });
 });
 
+// @akili-spec bugfix/ai-reason-level-number
 describe('checkAboveAi (FR-8 validated_above_ai)', () => {
+  // `reportedValue: 18` is what the worker stored (an option id, never the
+  // level): the rule must not read it. The level is the snapshot's number.
   const irl = {
     fieldKey: 'innovation_dev.readiness_level',
     suggestedValue: 3,
-    reportedValue: 6,
+    reportedValue: 18,
   };
   const ok = {
     aiLevel: 3,
@@ -298,44 +301,82 @@ describe('checkAboveAi (FR-8 validated_above_ai)', () => {
   };
 
   it('accepts IRL and IUL 2+ above the stored AI level with a one-line reason', () => {
-    expect(checkAboveAi(irl, ok)).toBeNull();
+    expect(checkAboveAi(irl, ok, 6)).toBeNull();
     expect(
       checkAboveAi(
         {
           ...irl,
           fieldKey: 'innovation_use.use_level.innovation_use_level',
-          reportedValue: 5,
         },
         { ...ok, validatedLevel: 5 },
+        5,
+      ),
+    ).toBeNull();
+  });
+
+  // FR-3 Scenario: Reason for a real gap is stored (result 31823: stored 18, level 7, AI 4).
+  it('accepts the snapshot level whatever the worker stored as reportedValue', () => {
+    expect(
+      checkAboveAi(
+        {
+          fieldKey: 'innovation_dev.readiness_level',
+          suggestedValue: 4,
+          reportedValue: 18,
+        },
+        { aiLevel: 4, validatedLevel: 7, reason: 'evidence holds' },
+        7,
       ),
     ).toBeNull();
   });
 
   it('refuses a difference of exactly 1', () => {
-    expect(
-      checkAboveAi({ ...irl, reportedValue: 4 }, { ...ok, validatedLevel: 4 }),
-    ).toBe('difference_below_2');
-  });
-
-  it('refuses an impact-area tag', () => {
-    expect(checkAboveAi({ ...irl, fieldKey: 'general.gender_tag' }, ok)).toBe(
-      'not_a_level_field',
+    expect(checkAboveAi(irl, { ...ok, validatedLevel: 4 }, 4)).toBe(
+      'difference_below_2',
     );
   });
 
-  it('refuses an AI level that is not the stored one', () => {
-    expect(checkAboveAi(irl, { ...ok, aiLevel: 2 })).toBe('ai_level_mismatch');
+  it('refuses an impact-area tag', () => {
+    expect(
+      checkAboveAi({ ...irl, fieldKey: 'general.gender_tag' }, ok, 6),
+    ).toBe('not_a_level_field');
   });
 
-  it('refuses a validated level that is not the reported one', () => {
-    expect(checkAboveAi(irl, { ...ok, validatedLevel: 7 })).toBe(
+  it('refuses an AI level that is not the stored one', () => {
+    expect(checkAboveAi(irl, { ...ok, aiLevel: 2 }, 6)).toBe(
+      'ai_level_mismatch',
+    );
+  });
+
+  // FR-3 Scenario: Client sends a level the snapshot does not hold.
+  it('refuses a validated level that is not the snapshot level', () => {
+    expect(checkAboveAi(irl, { ...ok, validatedLevel: 8 }, 7)).toBe(
       'reported_level_mismatch',
     );
   });
 
+  it('refuses when the snapshot has no level number', () => {
+    expect(checkAboveAi(irl, ok, null)).toBe('reported_level_mismatch');
+  });
+
+  it('keeps the order of refusals: field, AI level, reported level, difference, reason', () => {
+    const bad = { aiLevel: 2, validatedLevel: 99, reason: 'a\nb' };
+    expect(
+      checkAboveAi({ ...irl, fieldKey: 'general.gender_tag' }, bad, null),
+    ).toBe('not_a_level_field');
+    expect(checkAboveAi(irl, bad, null)).toBe('ai_level_mismatch');
+    expect(checkAboveAi(irl, { ...bad, aiLevel: 3 }, null)).toBe(
+      'reported_level_mismatch',
+    );
+    expect(
+      checkAboveAi(irl, { aiLevel: 3, validatedLevel: 4, reason: 'a\nb' }, 4),
+    ).toBe('difference_below_2');
+  });
+
   it('refuses a reason with a line break, blank, or over 200 characters', () => {
     for (const reason of ['two\nlines', '   ', 'x'.repeat(201)]) {
-      expect(checkAboveAi(irl, { ...ok, reason })).toBe('reason_not_one_line');
+      expect(checkAboveAi(irl, { ...ok, reason }, 6)).toBe(
+        'reason_not_one_line',
+      );
     }
   });
 });

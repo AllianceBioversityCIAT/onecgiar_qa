@@ -1159,3 +1159,66 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
     });
   });
 });
+
+describe('buildAssessmentView: the AI level fields carry the PRMS level number (ai-reason-level-number FR-1)', () => {
+  // The raw value of IRL / IUL is an option id (18, 6), never the level. The
+  // fixtures keep value != number so the two readings cannot be confused.
+  const levelView = (resultType: string, values: Record<string, unknown>) =>
+    buildAssessmentView({
+      catalog,
+      resultType,
+      config: applicableFields(catalog, resultType).map((f) => ({
+        resultTypeKey: resultType,
+        fieldKey: f.key,
+        visibility: 'assessed' as const,
+        isCore: false,
+        isAiInput: false,
+      })),
+      values,
+      labels: undefined,
+      validated: new Map(),
+      comments: [],
+    });
+  const fieldOf = (view: ReturnType<typeof levelView>, key: string) =>
+    view.sections.flatMap((s) => s.fields).find((f) => f.key === key)!;
+
+  it('gives IRL with value 18 and number 7 reportedLevel 7', () => {
+    const view = levelView('innovation_development', {
+      'innovation_dev.readiness_level': 18,
+      'innovation_dev.readiness_level_number': 7,
+    });
+    const field = fieldOf(view, 'innovation_dev.readiness_level');
+    expect(field.value).toBe(18);
+    expect(field.reportedLevel).toBe(7);
+  });
+
+  it('gives IUL with value 6 and number 5 reportedLevel 5', () => {
+    const view = levelView('innovation_use', {
+      'innovation_use.use_level.innovation_use_level': 6,
+      'innovation_use.use_level.innovation_use_level_number': 5,
+    });
+    expect(
+      fieldOf(view, 'innovation_use.use_level.innovation_use_level')
+        .reportedLevel,
+    ).toBe(5);
+  });
+
+  it('gives an IRL snapshot with no number reportedLevel null, never the raw value', () => {
+    const view = levelView('innovation_development', {
+      'innovation_dev.readiness_level': 18,
+    });
+    expect(
+      fieldOf(view, 'innovation_dev.readiness_level').reportedLevel,
+    ).toBeNull();
+  });
+
+  it('carries no reportedLevel key on a field that is not a level field', () => {
+    const view = levelView('innovation_development', {
+      'innovation_dev.readiness_level': 18,
+      'innovation_dev.readiness_level_number': 7,
+      'general.title': 'T',
+    });
+    const title = fieldOf(view, 'general.title');
+    expect(Object.hasOwn(title, 'reportedLevel')).toBe(false);
+  });
+});

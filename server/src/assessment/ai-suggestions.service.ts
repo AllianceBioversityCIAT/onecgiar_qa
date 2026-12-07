@@ -3,6 +3,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   eligibleFields,
   AI_ELIGIBLE_STATUS,
+  AI_LEVEL_FIELDS,
+  reportedLevelFrom,
 } from '../ai-suggestions/ai-config.js';
 import {
   AI_SUGGESTION_STORE,
@@ -164,13 +166,18 @@ export class AiSuggestionsService {
 
     switch (event.action) {
       case 'shown':
-        // The levels FR-11 compares are copied from the stored item, never from the client.
+        // The AI level is copied from the stored item, never from the client.
+        // @akili-spec bugfix/ai-reason-level-number
+        // On IRL / IUL the reported level is the snapshot's level NUMBER: the
+        // worker's `reportedValue` is an option id (FR-4).
         await this.usage.record({
           ...base,
           action: 'shown',
           // Levels only: a category or use numbers (contract 2.0.0) has none.
           aiLevel: levelOrNull(item.suggestedValue),
-          reportedLevel: levelOrNull(item.reportedValue),
+          reportedLevel: AI_LEVEL_FIELDS.includes(item.fieldKey)
+            ? await this.reportedLevelOf(context.membership, item.fieldKey)
+            : levelOrNull(item.reportedValue),
         });
         return;
       case 'copied':
@@ -201,11 +208,22 @@ export class AiSuggestionsService {
         return;
       }
       case 'validated_above_ai': {
-        const refusal = checkAboveAi(item, {
-          aiLevel: event.aiLevel!,
-          validatedLevel: event.validatedLevel!,
-          reason: event.reason!,
-        });
+        // @akili-spec bugfix/ai-reason-level-number
+        // The level to match is read from the snapshot (FR-3), after the
+        // field is known to be a level field; a non-level field is refused
+        // by the rule without a read (NFR-4).
+        const reportedLevel = AI_LEVEL_FIELDS.includes(item.fieldKey)
+          ? await this.reportedLevelOf(context.membership, item.fieldKey)
+          : null;
+        const refusal = checkAboveAi(
+          item,
+          {
+            aiLevel: event.aiLevel!,
+            validatedLevel: event.validatedLevel!,
+            reason: event.reason!,
+          },
+          reportedLevel,
+        );
         if (refusal !== null) throw new AiEventInvalidError(refusal);
         await this.usage.record({
           ...base,
@@ -216,6 +234,29 @@ export class AiSuggestionsService {
         });
         return;
       }
+    }
+  }
+
+  // @akili-spec bugfix/ai-reason-level-number
+  /**
+   * DD-3: the level number the snapshot holds for a level field, one read.
+   * A miss (a defect elsewhere: `snapshotOf` threw) is logged and gives null:
+   * a usage event must not turn it into a 500.
+   */
+  private async reportedLevelOf(
+    membership: Parameters<AssessmentService['snapshotValuesFor']>[0],
+    fieldKey: string,
+  ): Promise<number | null> {
+    try {
+      return reportedLevelFrom(
+        fieldKey,
+        await this.assessments.snapshotValuesFor(membership),
+      );
+    } catch {
+      this.logger.error(
+        `ai_level_snapshot_missing membership=${membership.membershipId}`,
+      );
+      return null;
     }
   }
 
