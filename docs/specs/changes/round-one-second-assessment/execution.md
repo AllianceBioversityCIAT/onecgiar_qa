@@ -204,3 +204,4 @@ Record the three outputs here.
 - Requirements covered: FR-1 (both scenarios, as amended), FR-4 (both), FR-5 "Second reviewer returns the result", FR-7 BUT (`FLAG_LOCKED`).
 
 **T-4 final status: PASS** (attempt 2) — closed `[x]`.
+**Running totals vs budget (measured, `git diff --numstat ad094ea HEAD`, generated drizzle meta excluded):** tasks 4/9 closed (T-2, T-3, T-4, T-8; T-1 and T-9 `[~]`) · LOC added 4,474 — production 1,420, tests 3,054 — against the re-baselined ~4,000 · review rounds 9/20. **BUDGET TRIPWIRE (second): LOC over the re-baselined budget with T-5, T-6, T-7 left** — stop and escalate to Santi. Cause: tests again (~68 % of added lines: exact-shape e2e tables, in-memory fakes, role matrices); production stays moderate (1,420).
