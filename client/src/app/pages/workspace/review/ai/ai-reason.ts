@@ -37,16 +37,15 @@ export function levelOf(value: unknown): number | null {
   return null;
 }
 
-// @akili-spec bugfix/ai-reason-reported-level
+// @akili-spec bugfix/ai-reason-level-number
 /**
- * The level the reviewer reported on an IRL / IUL field, or null when none can be read (DD-1, DD-2).
- * A field with labels holds an option id, not a level, so it reads as null. Without labels the raw value counts
- * only as one integer 0-9.
+ * The level the reviewer reported on an IRL / IUL field, or null when none can be read (DD-6).
+ * Only the server's `reportedLevel` counts, an integer 0-9: the field's own `value` is an option id, never a level.
+ * An absent member (an older server) reads as null, so no reason is asked.
  */
-export function reportedLevelOf(field: Pick<AssessmentField, 'value' | 'labels'>): number | null {
-  if (field.labels && Object.keys(field.labels).length > 0) return null;
-  const level = levelOf(field.value);
-  return level !== null && level >= 0 && level <= 9 ? level : null;
+export function reportedLevelOf(field: Pick<AssessmentField, 'reportedLevel'>): number | null {
+  const level = field.reportedLevel;
+  return typeof level === 'number' && Number.isInteger(level) && level >= 0 && level <= 9 ? level : null;
 }
 
 /**

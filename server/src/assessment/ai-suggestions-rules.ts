@@ -316,19 +316,23 @@ export type AboveAiRefusal =
   | 'difference_below_2'
   | 'reason_not_one_line';
 
+// @akili-spec bugfix/ai-reason-level-number
 /**
  * FR-8 `validated_above_ai`: only IRL / IUL; the AI level the client saw must
- * be the stored one, the validated level the reported one, at least 2 above,
- * and the reason one line of 1 to 200 characters. The levels are checked
- * against the stored item, never trusted from the client.
+ * be the stored one, the validated level the SNAPSHOT's level number
+ * (`reportedLevel`, read on the server: never the client's, never the
+ * worker's `reportedValue`), at least 2 above, and the reason one line of 1
+ * to 200 characters. A null `reportedLevel` (no number in the snapshot) is a
+ * `reported_level_mismatch`. The order of refusals is fixed.
  */
 export function checkAboveAi(
-  item: Pick<AiSuggestionItem, 'fieldKey' | 'suggestedValue' | 'reportedValue'>,
+  item: Pick<AiSuggestionItem, 'fieldKey' | 'suggestedValue'>,
   event: { aiLevel: number; validatedLevel: number; reason: string },
+  reportedLevel: number | null,
 ): AboveAiRefusal | null {
   if (!AI_LEVEL_FIELDS.includes(item.fieldKey)) return 'not_a_level_field';
   if (event.aiLevel !== item.suggestedValue) return 'ai_level_mismatch';
-  if (event.validatedLevel !== item.reportedValue) {
+  if (reportedLevel === null || event.validatedLevel !== reportedLevel) {
     return 'reported_level_mismatch';
   }
   if (event.validatedLevel - event.aiLevel < 2) return 'difference_below_2';

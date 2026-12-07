@@ -3333,6 +3333,18 @@ export class AssessmentService {
     }
   }
 
+  // @akili-spec bugfix/ai-reason-level-number
+  /**
+   * The snapshot's values of a membership (one GetItem), for the AI routes
+   * that need a level number the view does not carry. A miss throws, as
+   * `snapshotOf` does.
+   */
+  async snapshotValuesFor(
+    membership: MembershipRecord,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return (await this.snapshotOf(membership)).values;
+  }
+
   /** One GetItem through `snapshotKeyOf`, the strip the loader's key needs (DD-7, P-7). */
   private async snapshotOf(
     membership: MembershipRecord,

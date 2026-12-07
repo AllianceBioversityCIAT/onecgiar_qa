@@ -34,6 +34,11 @@ When a load brings results into step 1, each KP falls into one of three groups (
 - KPs to review do **not** wait for step 3. Ticket P2-3905 AC13 and P2-3906 AC6 said the opposite; both were corrected by comment. *(Juanda, back lead, 2026-11-04; Angel to confirm on Jira)*
 - Taking a result into QA ("intake") locks it In QA in Reporting: its program can no longer edit or unsubmit it until QA releases it. *(Reporting contract v1.29; step-1-loads spec, 2026-11-04)*
 
+## AI suggestions on IRL / IUL
+- Reporting sends the innovation readiness (IRL) value as an **option id, not the level**. The level lives only in the option name, and the name carries no number. Seen on TEST: 11 "Idea", 13 "Formulation", 16 "Model/Early Prototype", 17 "Semi-Controlled Testing" (level 6). *(captured on qatest, results 8605, 8568, 8565, 10207; Santi, 2026-12-04)*
+- So QA cannot tell the reported level of a labelled IRL/IUL: the reason check is off for those fields, and Approve validates them with no reason. To ask for the reason again, the AI worker has to expose the reported level (follow-up in `docs/ideas.md`). *(Santi, 2026-12-04; spec `bugfix/ai-reason-reported-level`)*
+- The AI only suggests a level when the result's evidence is a public link with a quote that supports it. Otherwise the suggestion is `unavailable` (`private_link`, `no_supporting_quote`). *(seen on qatest, 2026-12-04)*
+
 ## Platform roles
 - Six roles: **Admin** (QA coordination: opens and closes phases, builds batches, assigns assessors) · **Assessor** · **Lead assessor** · **Third-party broker (TPB)** · **PPU** · **Program**. There is no PCU and no Guest role. *(Santi via Yeck, 2026-11-11)*
 - The server stores them as `ADMIN`, `ASSESSOR`, `LEAD_ASSESSOR`, `TPB`, `PPU`, `PROGRAM` (`client/src/app/core/auth/auth.models.ts`).
