@@ -35,9 +35,9 @@ Inside `AssessmentModule` (`server/src/assessment/`), plus one guard in `Ingesti
 
 ```
 server/
-  drizzle/0018_round_one_second_assessment.sql            (new)
-  drizzle/rollback/0018_round_one_second_assessment.down.sql (new; drops CHECK, FK, then columns; enum values)
-  drizzle/meta/_journal.json, drizzle/meta/0018_snapshot.json (generated)
+  drizzle/0019_round_one_second_assessment.sql            (new)
+  drizzle/rollback/0019_round_one_second_assessment.down.sql (new; drops CHECK, FK, then columns; enum values)
+  drizzle/meta/_journal.json, drizzle/meta/0019_snapshot.json (generated)
   src/database/drizzle/schema/result-assessments.ts       (5 columns, 1 CHECK, 1 FK)
   src/database/drizzle/schema/assessment-audit-events.ts  (4 actions)
   src/assessment/
@@ -61,7 +61,7 @@ client/src/app/
 
 ## 5. Data Model
 
-Migration `0018_round_one_second_assessment` on `result_assessments`:
+Migration `0019_round_one_second_assessment` on `result_assessments` (renumbered from 0018 on 2026-12-07: staging took 0018 for `0018_ai_usage_role_key`):
 
 | Column | Type | Default | Meaning |
 |---|---|---|---|
@@ -75,7 +75,7 @@ Migration `0018_round_one_second_assessment` on `result_assessments`:
 - Existing `chk_result_assessments_finished` unchanged: a first-ended row is still `pending` with `finished_*` NULL; after the final end both sets are filled.
 - Existing rows: defaults = "unmarked, no first end" → behaviour identical (NFR-2).
 - `assessment_audit_events.action` enum gains `flag_set`, `flag_clear`, `first_end`, `validate_first`. The final end keeps `end_quality_assessed` / `end_returned` (one end row per end). `validate_first` is an extra row before it; the Admin release writes `flag_clear` + the end row, both with the Admin as actor.
-- Rollback (`rollback/0018_….down.sql`, repo naming): drop the CHECK, the FK, the five columns, then the four enum values; valid only while no row uses them (stated in the script).
+- Rollback (`rollback/0019_….down.sql`, repo naming): drop the CHECK, the FK, the five columns, then the four enum values; valid only while no row uses them (stated in the script).
 - Indexes: none (every read is by assessment id or membership).
 
 ## 6. API Design

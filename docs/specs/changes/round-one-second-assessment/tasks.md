@@ -22,16 +22,16 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 
 ---
 
-## T-1: Add the second-assessment columns and audit actions (migration 0018)
+## T-1: Add the second-assessment columns and audit actions (migration 0019, renumbered from 0018)
 - **Status:** [~]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** NFR-2 (unmarked rows behave as today); data for FR-1, FR-2, FR-4, FR-7
 - **Design refs:** design.md § 5, § 4; P-1, P-7, P-8
-- **Scope:** `server/src/database/drizzle/schema/result-assessments.ts` (5 columns, FK `first_ended_by → users.id`, CHECK `chk_result_assessments_first_end`), `schema/assessment-audit-events.ts` (`flag_set`, `flag_clear`, `first_end`, `validate_first`), `server/drizzle/0018_round_one_second_assessment.sql`, `drizzle/meta/_journal.json` + `0018_snapshot.json` (generated), `drizzle/rollback/0018_round_one_second_assessment.down.sql` (CHECK, FK, columns, enum values). No service code.
+- **Scope:** `server/src/database/drizzle/schema/result-assessments.ts` (5 columns, FK `first_ended_by → users.id`, CHECK `chk_result_assessments_first_end`), `schema/assessment-audit-events.ts` (`flag_set`, `flag_clear`, `first_end`, `validate_first`), `server/drizzle/0019_round_one_second_assessment.sql`, `drizzle/meta/_journal.json` + `0019_snapshot.json` (generated), `drizzle/rollback/0019_round_one_second_assessment.down.sql` (CHECK, FK, columns, enum values). No service code.
   - Backend route: lead `nestjs-data` · tests `nestjs-testing`.
 - **Tests:** schema spec beside the existing schema specs: the CHECK rejects a row with `first_ended_by` set and `first_end_outcome` NULL; defaults on an inserted row are `false / NULL`.
-- **Verification:** server command; apply 0018 then its `.down.sql` then 0018 again on a local DB holding existing ended and pending rows (record the three outputs in `execution.md`).
+- **Verification:** server command; apply 0019 then its `.down.sql` then 0019 again on a local DB holding existing ended and pending rows (record the three outputs in `execution.md`).
 - **Falsifier:** drop the CHECK from the migration → the "outcome NULL with first_ended_by set" insert succeeds and the spec goes red.
 - **Red run:** predicted — greenfield artifact (observed in T-1).
 - **Disqualifier:** a migration run on an empty DB (proves nothing about existing rows); a schema spec that builds its own table instead of the migrated one.
