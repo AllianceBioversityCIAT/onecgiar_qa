@@ -47,7 +47,7 @@ T-1 and T-2 touch different packages and run in parallel.
 
 ## T-2: The interceptor tags the picked result's AI routes (client)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** XS
 - **Depends on:** none
 - **Requirements:** FR-1 (sc. "reads the AI chips as the acted role" — AND IT MUST send the acting role only for the picked result; and the client half of sc. "saves the IRL reason"); NFR-3 (client build)
