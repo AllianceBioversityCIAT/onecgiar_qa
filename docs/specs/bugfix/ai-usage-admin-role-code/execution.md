@@ -124,6 +124,21 @@
 
 **Budget decision (2026-12-07):** Santi accepted the overrun and asked to push and merge to `dev` for G-1.
 
-## Next
+### G-1: HITL on qatest — PASS
 
-- **G-1** is a human check on qatest (Santi). It runs after T-1 reaches `dev`.
+- **Date:** 2026-12-07 · **Checked by:** Santi (DB and the Admin account), with the Leader driving the Assessor account through Claude in Chrome.
+- **Deploy:** the branch was merged to `dev` (`e6eab1d`). The conflict in `server/src/assessment/worklist.service.ts` was resolved to the `staging` version, because `dev` held v1 and `staging` held v2 of the worklist fix and only comments and a duplicate import differed. On the merged tree: build ok, lint exit 0, schema/store/worklist unit 339/339, and ai-suggestions/admin-acting/worklist e2e 96/96. The `qa-dev-cicd` pipeline applied `0018`; Santi did not apply it by hand. The tasks.md text "Santi applies 0018" was corrected to match.
+- **Step 1:** `SELECT VERSION()` returned `8.0.46-0ubuntu0.22.04.5`. `SHOW INDEX` shows that `uq_ai_usage_once` is unique (`Non_unique = 0`) and has 5 columns in order (`suggestion_id`, `timeline_result_id`, `step_position`, `dedupe_action`, `role_code`). This settles P-16.
+- **Steps 2-3** (timeline 54, result 10208, suggestion `bc8570e9…`, `general.result_type`, step 1): rows 69 `shown ASSESSOR` and 76 `shown ADMIN_AS_ASSESSOR`, so both are stored. Also observed on timeline 53 / 10206: row 73 `shown ADMIN_AS_ASSESSOR`. The Assessor's `shown` POST (`204`, from the Leader) stored no new row, because pre-fix row 69 (written by an Admin before the deploy, labelled `ASSESSOR`) already held that slot. This is expected and is FR-2's repeat no-op.
+- **Step 4** (10208, IRL `innovation_dev.readiness_level`, Prototype vs AI level 5): the Admin acting as Assessor undid and re-approved, then saved the reason. The field is Validated and rows 79 `shown ADMIN_AS_ASSESSOR` and 80 `validated_above_ai ADMIN_AS_ASSESSOR` sit next to pre-fix rows 67/68 `ASSESSOR`. 10209 (IUL) could not be used for the reason, because its AI says "Suggestion not available" and the field was already Validated; it has row 77 `shown ADMIN_AS_ASSESSOR` only.
+- **Pre-fix rows:** rows 67, 68, 69 and 75 are labelled `ASSESSOR`. Rows 67-69 come from the Admin before the deploy, and the `ADMIN_AS_*` label does not apply to rows stored before the fix (non-goal).
+- **Not checked:** `GET /ai-suggestions/analysis/missing-reasons` on qatest (a Reviewer advisory, not a G-1 step).
+- **Result:** PASS. All four steps hold.
+
+## Summary
+
+All tasks are complete: T-1 PASS on attempt 1 and G-1 PASS on qatest. FR-1..3 and NFR-1..4 are covered. **Pending:**
+- merge to `staging` with Yeck's OK;
+- whichever of this branch and `feat/round-one-second-assessment` reaches `staging` second renumbers its `0018` to `0019`;
+- `akili doctor --agents --fix` on `staging`;
+- `/akili-archive`.

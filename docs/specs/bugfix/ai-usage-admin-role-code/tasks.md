@@ -60,9 +60,10 @@ T-1 (server) ──> G-1 (HITL on qatest, Santi applies 0018)
 
 ## G-1: HITL on qatest (after T-1 reaches `dev`)
 
-- **Owner:** Santi (applies the migration; agents never run `db:migrate` on shared DBs — `server/src/database/AGENTS.md:50`).
+- **Owner:** Santi. The `dev` pipeline (`qa-dev-cicd.yml`, Jenkins deploy step) applies `0018` on qatest; Santi confirms it (agents never run `db:migrate` on shared DBs — `server/src/database/AGENTS.md:50`).
+- **Status:** PASS (2026-12-07, see `execution.md` → G-1)
 - **Check:**
-  1. Apply `0018` on the qatest DB; record `SELECT VERSION()` and `SHOW INDEX FROM ai_suggestion_usage` (`uq_ai_usage_once` lists `role_code`) — settles P-16.
+  1. Confirm `0018` is applied on the qatest DB (the pipeline applies it); record `SELECT VERSION()` and `SHOW INDEX FROM ai_suggestion_usage` (`uq_ai_usage_once` lists `role_code`) — settles P-16.
   2. As Admin, open a round-1 result with an AI chip (acts as Assessor by default) → one `shown` row `ADMIN_AS_ASSESSOR`.
   3. As the assigned assessor, open the same result → a second `shown` row `ASSESSOR`.
   4. As Admin acting as Assessor, save an IRL / IUL reason → 204, field Validated, row `ADMIN_AS_ASSESSOR`.
