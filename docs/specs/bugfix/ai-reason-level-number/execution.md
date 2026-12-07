@@ -148,3 +148,18 @@ Created by the Leader in Santi's Chrome session, at Santi's request ("crealos pa
 - Levels chosen so the row id differs from the level (IRL 7 ↔ id 18 on PROD; IUL 5 ↔ id 6), so a G-1 reading of the id would show.
 - Lead contact typed as free text (the directory search did not find the name). Other fields: impact areas 0, Global, CIAT (Alliance) lead center, external partners not applicable, investment "yet to be determined".
 - Next: a QA TEST batch (SP02, Innovation development + Innovation use) that holds 10208 and 10209, then the G-1 check (`reportedLevel` in `GET …/assessment`).
+
+## G-1 on qatest — PARTIAL PASS (2026-12-07)
+
+Run by the Leader in Santi's Chrome session, at Santi's request ("crea tu el batch y todo y revisa"). Build on qatest through `dev` @ `543ee63`.
+
+- **Batch:** QA TEST complementary batch **"G-1 AI level number test"** (timeline **54**; SP02; Innovation development + Innovation use; step 1 opened 07 Dec 12:17 Rome after Santi moved it, closes 10 Dec; steps 2–5 on 11–14 Dec). "Load results into QA round 1": **2 loaded** (10208, 10209), 39 skipped.
+- **`reportedLevel` in `GET /timelines/54/results/{code}/assessment?round=1`** (read from the app's own response):
+  - 10208 `innovation_dev.readiness_level`: `value: 18`, **`reportedLevel: 7`** ✅
+  - 10209 `innovation_use.use_level.innovation_use_level`: `value: "6"` (a string), **`reportedLevel: 5`** ✅; the view also lists `innovation_use.use_level.innovation_use_level_number: 5` as its own read-only field.
+  - **P-11 settled:** TEST snapshots already carry both `_number` keys, IRL included (the catalog is ≥ 2026.40 on TEST).
+- **FR-1, 2+ above (10208):** AI suggestion available, level **5**. Approve on IRL opened the reason dialog: "The reported level 7 is 2 or more above the level the AI found in the evidence (5)." ✅ (Before this fix, IRL would never ask.)
+- **FR-3, the reason saves — NOT verified.** `POST /timelines/54/results/10208/ai-suggestions/12f64b89…/events` with `{"action":"validated_above_ai","aiLevel":5,"validatedLevel":7,…}` → **403 `ASSESSMENT_READ_ONLY`**. Cause: the session is an Admin "acting as Assessor"; the AI events route does not honour the acting role and accepts only a real reviewer (`ai-suggestions.service.ts:142`, "only a reviewer's use measures the AI"). Not the level check — the body carried the right levels. The dialog was cancelled; IRL stays Not validated.
+- **IUL (10209):** AI suggestion **not available** ("No quote in the evidence supports a level"), so the FR-1 IUL scenario (AI 4) could not run. Approve validated IUL with no dialog ✅ (FR-2-like path).
+- **Still owed:** FR-3 save and FR-4 `shown` row, by a **real assessor account** on 10208 (timeline 54). Santi to run, or ask an assessor.
+- **Finding (pre-existing, outside ITSM-1833):** an Admin acting as Assessor cannot validate an IRL / IUL whose reported level is 2+ above the AI level: the dialog opens, the save gets 403, and the field stays unvalidated ("The reason could not be saved, so nothing was validated"). Before this fix the dialog never opened for these fields, so the gap was hidden. Decision for Yeck/Santi: let the acting Admin skip the event (validate without recording usage), or keep it reviewer-only.
