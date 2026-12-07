@@ -24,7 +24,7 @@ When the QA Admin acts as Assessor on a result, the IRL / IUL reason dialog must
 
 - An Admin who picks "Assessor" on a result sends `X-Acting-Role` only on the `/assessment` routes. The client interceptor matches `/timelines/:t/results/:r/assessment` and never `/ai-suggestions` (`client/src/app/core/api/acting-role.ts:58, 67-76`).
 - The AI suggestions controller does not read the acting role. `list` and `record` pass the raw user to the service (`server/src/assessment/ai-suggestions.controller.ts:66-72, 90-103`), while the assessment controller uses `@ActingRole()` + `asCaller` (`server/src/assessment/assessment.controller.ts:30, 88-93`).
-- Without an acting role, `aiAudienceOf` returns `admin` (`server/src/assessment/ai-suggestions-rules.ts:59`), and `record` rejects every non-reviewer with `AssessmentReadOnlyError` (`server/src/assessment/ai-suggestions.service.ts:142`).
+- Without an acting role, `aiAudienceOf` returns `admin` (`server/src/assessment/ai-suggestions-rules.ts:59`), and `record` rejects every non-reviewer with `AssessmentReadOnlyError` (`server/src/assessment/ai-suggestions.service.ts:140`).
 - Result seen on qatest (timeline 54, result 10208): the dialog opens, `POST …/ai-suggestions/12f64b89…/events` → **403 `ASSESSMENT_READ_ONLY`**, and the client shows "The reason could not be saved, so nothing was validated". The same click by a real assessor returned 204 and validated the field.
 
 ## 4. Proposed Outcome
@@ -75,15 +75,15 @@ An Admin acting as Assessor clicks Approve on an IRL that is 2+ above the AI lev
 3. Expected: 204 and Validated. Actual: `POST …/events` → 403 `{"code":"ASSESSMENT_READ_ONLY"}` (requestId `415f31f0-a9e5-402a-8a01-94977e0f8fca`, 2026-12-07T11:20:57Z).
 
 ### Root Cause (confirmed)
-The acting role never reaches the AI route: the client interceptor does not tag `/ai-suggestions` (`acting-role.ts:58`), and the server controller does not read it (`ai-suggestions.controller.ts:66-103`). With no acting row, the Admin's audience is `admin` (`ai-suggestions-rules.ts:59`) and `record` refuses it (`ai-suggestions.service.ts:142`). Confirmed by contrast: the same request from a real assessor in the same tab returned 204 (`execution.md` of `bugfix/ai-reason-level-number`, G-1 follow-up).
+The acting role never reaches the AI route: the client interceptor does not tag `/ai-suggestions` (`acting-role.ts:58`), and the server controller does not read it (`ai-suggestions.controller.ts:66-103`). With no acting row, the Admin's audience is `admin` (`ai-suggestions-rules.ts:59`) and `record` refuses it (`ai-suggestions.service.ts:140`). Confirmed by contrast: the same request from a real assessor in the same tab returned 204 (`execution.md` of `bugfix/ai-reason-level-number`, G-1 follow-up).
 
 ### Blast Radius
 
 | Check | Recorded as | Result |
 |---|---|---|
 | **Already fixed?** | `git log --all --oneline -- server/src/assessment/ai-suggestions.controller.ts server/src/assessment/ai-suggestions-rules.ts client/src/app/core/api/acting-role.ts` (latest: `d9530c3`, `cea9a53`, `2f7ca1e`, `26f96c2` — none adds the acting role to the AI route); `git grep -l "ActingRole\|asCaller" <every branch> -- server/src/assessment/ai-suggestions.controller.ts` → no hit | Not fixed on any branch |
-| **Live path?** | Approve → `ReviewAiHook.reasonAsk` → dialog → `recordReason` → `POST /timelines/:t/results/:r/ai-suggestions/:id/events` (interceptor `actingRoleFor` → `null`, `acting-role.ts:67-76`) → `AiSuggestionsController.record` (`:90-103`, raw user) → `AiSuggestionsService.record` → `resolveForAi` → `aiAudienceOf` → `admin` → `:142` throw | On the path — confirmed by the 403 code |
-| **Siblings on the same state** | `AiSuggestionsController.list` (`:66-72`) — same missing acting role: an acting Admin reads the AI chips with the Admin audience, not the reviewer one. Events `shown`, `copied`, `comment_saved` go through the same `record` (`:142`) and are lost today. `AiAnalysisController.missingReasons` — Admin-only, no acting role meant: not a sibling | `list` and all four event actions are in scope |
+| **Live path?** | Approve → `ReviewAiHook.reasonAsk` → dialog → `recordReason` → `POST /timelines/:t/results/:r/ai-suggestions/:id/events` (interceptor `actingRoleFor` → `null`, `acting-role.ts:67-76`) → `AiSuggestionsController.record` (`:90-103`, raw user) → `AiSuggestionsService.record` → `resolveForAi` → `aiAudienceOf` → `admin` → `:140` throw | On the path — confirmed by the 403 code |
+| **Siblings on the same state** | `AiSuggestionsController.list` (`:66-72`) — same missing acting role: an acting Admin reads the AI chips with the Admin audience, not the reviewer one. Events `shown`, `copied`, `comment_saved` go through the same `record` (`:140`) and are lost today. `AiAnalysisController.missingReasons` — Admin-only, no acting role meant: not a sibling | `list` and all four event actions are in scope |
 | **Downstream consumers** | Client `acting-role.spec.ts`; server `test/ai-suggestions.e2e-spec.ts`; FR-11 counts (`ai-usage.store.ts:155-160`); Swagger text of `record` | Tests updated; counts change by design |
 
 Security: the acting role is honoured only for an Admin (`resolveAccess`, `scope.ts:80-112`: "A non-admin's `actingRole` is ignored"), so a reviewer cannot raise its own access through the header.

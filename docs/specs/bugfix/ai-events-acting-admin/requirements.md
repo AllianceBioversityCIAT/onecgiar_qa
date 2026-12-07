@@ -33,7 +33,7 @@ Current behavior:
 
 - The client sends `X-Acting-Role` only on the result's `/assessment` routes, comment withdraw/delete and quick comments, never on `/ai-suggestions` (`client/src/app/core/api/acting-role.ts:58-76`).
 - The AI controller passes the raw user to the service on `list` and `record` (`server/src/assessment/ai-suggestions.controller.ts:66-72, 90-103`); the assessment controller uses `@ActingRole()` + `asCaller` (`server/src/assessment/assessment.controller.ts:30, 88-93`).
-- With no acting role an Admin's AI audience is `admin` (`server/src/assessment/ai-suggestions-rules.ts:59`), and `record` refuses it with `ASSESSMENT_READ_ONLY` (`server/src/assessment/ai-suggestions.service.ts:142`).
+- With no acting role an Admin's AI audience is `admin` (`server/src/assessment/ai-suggestions-rules.ts:59`), and `record` refuses it with `ASSESSMENT_READ_ONLY` (`server/src/assessment/ai-suggestions.service.ts:140`).
 - Seen on qatest 2026-12-07 (timeline 54, result 10208): acting Admin → 403; real assessor, same click → 204 (`docs/specs/bugfix/ai-reason-level-number/execution.md`, G-1).
 
 In scope: the two AI routes, server and client. Out of scope: `aiAudienceOf`, the usage schema, `missing-reasons`, the dialog, usage lost before the fix.
@@ -69,7 +69,7 @@ The system SHALL treat an Admin who acts as a reviewer role on a result as that 
 
 - GIVEN the same acting Admin
 - WHEN the review page lists the result's AI suggestions
-- THEN it gets the reviewer view of the acted role
+- THEN it gets the AI list the acted role gets (TPB: with the copied marks; PPU: refused; Assessor / Lead: the same list as today)
 - AND IT MUST send the acting role only for the picked result (another result's AI routes carry no header)
 
 ### FR-2: No acting role, or a non-reviewer role, stays read-only
@@ -82,16 +82,22 @@ The system SHALL treat an Admin who acts as a reviewer role on a result as that 
 
 #### Scenario: Admin acting as TPB or PPU
 
-- GIVEN an Admin acting as TPB (or PPU) on the result
+- GIVEN an Admin acting as TPB (or PPU) on a result of that role's round
 - WHEN a usage event is posted
 - THEN the system refuses it as it refuses a real TPB (or PPU) today
 - BUT a non-Admin's `X-Acting-Role` must NOT change its access
+
+#### Scenario: Acting role off its round
+
+- GIVEN an Admin acting as a role whose round is not the result's round (e.g. Assessor on a round-2 result)
+- WHEN a usage event is posted
+- THEN the system refuses it with 403 `ASSESSMENT_READ_ONLY`, as the assessment routes treat the same Admin today
 
 ## 7. Non-Functional Requirements
 
 | ID | Attribute | Requirement |
 |---|---|---|
-| NFR-1 | Contract | No change to the request or response bodies of the AI routes; the header is the only addition |
+| NFR-1 | Contract | No change to the request or response bodies of the AI routes; the header is the only addition. An unknown header value is refused with 400 `VALIDATION_FAILED`, as on the assessment routes (already a documented 400 of both AI routes) |
 | NFR-2 | Data | No schema change; no rewrite of past usage rows |
 | NFR-3 | Build | Server `npm run build` and client `npx ng build` are green |
 
