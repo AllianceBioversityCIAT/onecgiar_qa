@@ -209,9 +209,10 @@ const CELL = {
               @if (r.awaitingSecond) {
                 <qa-badge size="sm" status="awaiting" class="min-w-0 max-w-full" data-testid="tag-awaiting-second"><span class="min-w-0 whitespace-normal wrap-anywhere">Awaiting 2nd assessment</span></qa-badge>
                 @if (canRelease()) {
-                  <!-- ADMIN only (FR-7). Above the row link's overlay so it takes the click. Aligned like the tags, never centred: the link's
-                       10 px side padding is pulled out (same as qaBtn flush) so its text ends on the tags' edge. -->
-                  <button hlmBtn qaBtn tone="link" size="sm" type="button" class="relative z-10 -mr-2.5 text-right @max-[17.5rem]:mr-0 @max-[17.5rem]:-ml-2.5 @max-[17.5rem]:text-left" data-testid="release-single" [loading]="releasingId() === r.id" [disabled]="releasingId() !== null" [attr.aria-label]="'Release result ' + r.code + ' with one assessment'" aria-haspopup="dialog" (click)="release.emit(r)">Release with one assessment</button>
+                  <!-- ADMIN only (FR-7). Above the row link's overlay so it takes the click. Aligned like the tags, never centred. When the
+                       cell stacks (narrow card) its left padding is pulled out so the text starts on the tags' edge; on the
+                       right it keeps its padding, so it stays on one line wherever it fits (at 1440 px it fits exactly). -->
+                  <button hlmBtn qaBtn tone="link" size="sm" type="button" class="relative z-10 text-right @max-[17.5rem]:-ml-2.5 @max-[17.5rem]:text-left" data-testid="release-single" [loading]="releasingId() === r.id" [disabled]="releasingId() !== null" [attr.aria-label]="'Release result ' + r.code + ' with one assessment'" aria-haspopup="dialog" (click)="release.emit(r)">Release with one assessment</button>
                 }
               } @else if (r.further) {
                 <qa-badge size="sm" status="indigo" class="min-w-0 max-w-full" data-testid="tag-further"><span class="min-w-0 whitespace-normal wrap-anywhere">Further assessment</span></qa-badge>
