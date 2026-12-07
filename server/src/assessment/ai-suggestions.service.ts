@@ -21,7 +21,6 @@ import {
   type AdminConfigClock,
 } from '../admin-config/admin-config.clock.js';
 import { snapshotKeyOf } from '../ingestion/load-rules.js';
-import type { AuthenticatedUser } from '../users/current-user.cache.js';
 import {
   aiAudienceOf,
   aiRunIdOfSnapKey,
@@ -33,6 +32,7 @@ import {
   type AiSignalValue,
   type AiSuggestionView,
 } from './ai-suggestions-rules.js';
+import type { ReviewerCaller } from './acting-role.js';
 import {
   AiEventInvalidError,
   AiSuggestionNotFoundError,
@@ -77,7 +77,7 @@ export class AiSuggestionsService {
 
   /** FR-4, FR-5, FR-9. */
   async list(
-    user: AuthenticatedUser,
+    user: ReviewerCaller,
     timelineId: number,
     resultCode: number,
   ): Promise<AiSuggestionView[]> {
@@ -121,7 +121,7 @@ export class AiSuggestionsService {
 
   /** FR-8: one usage event. Nothing is returned (204); a repeat is a no-op. */
   async record(
-    user: AuthenticatedUser,
+    user: ReviewerCaller,
     timelineId: number,
     resultCode: number,
     suggestionId: string,

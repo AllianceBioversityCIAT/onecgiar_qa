@@ -8,6 +8,13 @@ import {
   aiRunIdOfSnapKey,
 } from '../src/assessment/ai-suggestions-rules.js';
 import { assertAiSchema, toAttributeMap } from './support/ai-contract.js';
+import { ASSESSED } from './support/assessment-seed.js';
+import {
+  IN_PPU_STEP,
+  IN_TPB_STEP,
+  seedPpuWorld,
+  seedTpbWorld,
+} from './support/round-two-fixture.js';
 import {
   bearer,
   buildAssessmentApp,
@@ -631,6 +638,86 @@ describe('AI suggestions (e2e)', () => {
       expectError(res, 403, 'ASSESSMENT_READ_ONLY');
       expect(a.aiUsage.rows).toEqual([]);
     });
+
+    // bugfix/ai-events-acting-admin FR-1, FR-2: the AI routes take X-Acting-Role.
+    describe('an Admin acting as ASSESSOR (bugfix/ai-events-acting-admin)', () => {
+      const asAssessor = { 'X-Acting-Role': 'ASSESSOR' };
+      const actPost = (suggestionId: string, body: object) =>
+        a.send('post', events(code, suggestionId), {
+          token: bearer('sub-admin'),
+          body,
+          headers: asAssessor,
+        });
+
+      it('validated_above_ai is a 204 and counts as the ASSESSOR role', async () => {
+        const res = await actPost(id(5), {
+          action: 'validated_above_ai',
+          aiLevel: 3,
+          validatedLevel: 6,
+          reason: 'The pilot report shows use in the field.',
+        });
+        expect(res.status).toBe(204);
+        expect(a.aiUsage.rows).toEqual([
+          expect.objectContaining({
+            suggestionId: id(5),
+            roleCode: 'ASSESSOR',
+            action: 'validated_above_ai',
+            aiLevel: 3,
+            validatedLevel: 6,
+            reason: 'The pilot report shows use in the field.',
+          }),
+        ]);
+      });
+
+      it('shown, copied and comment_saved are recorded as ASSESSOR', async () => {
+        await a.send(
+          'post',
+          `/timelines/1/results/${code}/assessment/comments`,
+          {
+            token: bearer('sub-admin'),
+            key: 'k-admin',
+            headers: asAssessor,
+            body: { fieldKey: GENDER, body: 'Gender is not in the evidence.' },
+          },
+        );
+        const commentId = String(a.world.comments[0]!.id);
+        expect((await actPost(id(1), { action: 'shown' })).status).toBe(204);
+        expect((await actPost(id(1), { action: 'copied' })).status).toBe(204);
+        expect(
+          (await actPost(id(1), { action: 'comment_saved', commentId })).status,
+        ).toBe(204);
+        expect(a.aiUsage.rows.map((r) => [r.action, r.roleCode])).toEqual([
+          ['shown', 'ASSESSOR'],
+          ['copied', 'ASSESSOR'],
+          ['comment_saved', 'ASSESSOR'],
+        ]);
+      });
+
+      it('a non-Admin assessor with X-Acting-Role keeps its own role code', async () => {
+        const res = await a.send('post', events(code, id(1)), {
+          token: policy(),
+          body: { action: 'copied' },
+          headers: { 'X-Acting-Role': 'LEAD_ASSESSOR' },
+        });
+        expect(res.status).toBe(204);
+        expect(a.aiUsage.rows.map((r) => r.roleCode)).toEqual(['ASSESSOR']);
+      });
+
+      it('an unknown role in the header is 400 VALIDATION_FAILED on both routes, nothing recorded', async () => {
+        const res = await a.send('post', events(code, id(1)), {
+          token: bearer('sub-admin'),
+          body: { action: 'copied' },
+          headers: { 'X-Acting-Role': 'NOPE' },
+        });
+        expectError(res, 400, 'VALIDATION_FAILED');
+        expect(a.aiUsage.rows).toEqual([]);
+        const list = await a.send('get', base(code), {
+          token: bearer('sub-admin'),
+          headers: { 'X-Acting-Role': 'NOPE' },
+        });
+        expectError(list, 400, 'VALIDATION_FAILED');
+      });
+    });
   });
 
   describe('indicative fields (contract 2.0.0)', () => {
@@ -801,5 +888,142 @@ describe('AI suggestions (e2e)', () => {
       );
       expectError(res, 403, 'AUTH_PERMISSION_DENIED');
     });
+  });
+});
+
+// bugfix/ai-events-acting-admin FR-1, FR-2 on round-2 results: the acted role
+// must be on the result's round, so these worlds are the shared round-2 ones
+// (a fixture on another round would test the off-round path, not the fix).
+describe('AI routes, an Admin acting as a round-2 role (e2e, bugfix/ai-events-acting-admin)', () => {
+  const R2_FIELD = 'general.gender_tag';
+  const R2_ID = id(1);
+  const admin = () => bearer('sub-admin');
+  const acting = (role: string) => ({ 'X-Acting-Role': role });
+  let app: AssessmentApp;
+  let resultCode: number;
+
+  const world = async (kind: 'tpb' | 'ppu') => {
+    app = await buildAssessmentApp(kind === 'tpb' ? IN_TPB_STEP : IN_PPU_STEP);
+    const options = {
+      core: [ASSESSED[3]!, R2_FIELD],
+    };
+    const built =
+      kind === 'tpb'
+        ? await seedTpbWorld(app, {
+            ...options,
+            escalated: [{ id: 7001, fieldKey: ASSESSED[3]! }],
+          })
+        : await seedPpuWorld(app, {
+            ...options,
+            decided: [{ id: 7001, fieldKey: ASSESSED[3]! }],
+          });
+    resultCode = built.code;
+    const item = {
+      __edb_e__: 'aiSuggestion',
+      __edb_v__: '1',
+      pk: `RESULT#${built.code}`,
+      sk: `AI#${built.snapKey}#${R2_FIELD}#v2-1.0.0`,
+      resultCode: built.code,
+      snapKey: built.snapKey,
+      promptVersion: 'v2-1.0.0',
+      runId: 'load-1',
+      createdAt: '2026-11-20T12:00:00Z',
+      fieldKey: R2_FIELD,
+      suggestionId: R2_ID,
+      status: 'available',
+      signal: 'red',
+      suggestedValue: 0,
+      reportedValue: 2,
+      explanation: 'The evidence does not mention it.',
+      evidenceQuote: 'trained farmers',
+      evidenceSource: 'https://example.org/e.pdf',
+      evidenceSourceIndex: 0,
+      evidenceHash: 'h',
+      quoteVerified: true,
+      partialEvidence: false,
+      modelId: 'anthropic.claude-haiku-5-5',
+      unavailableReason: null,
+    };
+    assertAiSchema('ai-suggestion-item', item);
+    await app.aiDynamo.client.send(
+      new PutItemCommand({
+        TableName: 'cgiar-qa-test',
+        Item: toAttributeMap(item) as never,
+      }),
+    );
+  };
+  const aiList = (role: string) =>
+    app.send('get', `/timelines/1/results/${resultCode}/ai-suggestions`, {
+      token: admin(),
+      headers: acting(role),
+    });
+  const aiEvent = (role: string, action = 'copied') =>
+    app.send(
+      'post',
+      `/timelines/1/results/${resultCode}/ai-suggestions/${R2_ID}/events`,
+      { token: admin(), headers: acting(role), body: { action } },
+    );
+
+  afterEach(async () => {
+    await app.app.close();
+  });
+
+  it('acting LEAD_ASSESSOR on a round-2 result records the event as LEAD_ASSESSOR', async () => {
+    await world('tpb');
+    const res = await aiEvent('LEAD_ASSESSOR');
+    expect(res.status).toBe(204);
+    expect(app.aiUsage.rows).toEqual([
+      expect.objectContaining({
+        suggestionId: R2_ID,
+        action: 'copied',
+        roleCode: 'LEAD_ASSESSOR',
+      }),
+    ]);
+  });
+
+  it('acting TPB reads the list with the copied / edited marks (a plain Admin gets none)', async () => {
+    await world('tpb');
+    const plain = await app.send(
+      'get',
+      `/timelines/1/results/${resultCode}/ai-suggestions`,
+      { token: admin() },
+    );
+    expect(plain.status).toBe(200);
+    expect(plain.body.data[0]).not.toHaveProperty('copiedByReviewer');
+
+    const res = await aiList('TPB');
+    expect(res.status).toBe(200);
+    for (const view of res.body.data)
+      assertAiSchema('ai-suggestion-view', view);
+    expect(
+      (res.body.data as Array<Record<string, unknown>>).find(
+        (v) => v.fieldKey === R2_FIELD,
+      ),
+    ).toMatchObject({
+      status: 'available',
+      copiedByReviewer: false,
+      editedByReviewer: null,
+    });
+  });
+
+  it('acting TPB is read-only on events, as a real TPB: 403 ASSESSMENT_READ_ONLY, nothing recorded', async () => {
+    await world('tpb');
+    const res = await aiEvent('TPB');
+    expectError(res, 403, 'ASSESSMENT_READ_ONLY');
+    expect(app.aiUsage.rows).toEqual([]);
+  });
+
+  it('off its round, an acting ASSESSOR on a round-2 result stays read-only: 403 ASSESSMENT_READ_ONLY', async () => {
+    await world('tpb');
+    const res = await aiEvent('ASSESSOR');
+    expectError(res, 403, 'ASSESSMENT_READ_ONLY');
+    expect(app.aiUsage.rows).toEqual([]);
+  });
+
+  it('acting PPU never sees the suggestions nor records: 403 AI_SUGGESTIONS_FORBIDDEN on both routes', async () => {
+    await world('ppu');
+    expectError(await aiList('PPU'), 403, 'AI_SUGGESTIONS_FORBIDDEN');
+    expectError(await aiEvent('PPU'), 403, 'AI_SUGGESTIONS_FORBIDDEN');
+    expect(app.aiUsage.rows).toEqual([]);
   });
 });
