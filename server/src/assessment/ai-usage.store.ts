@@ -120,12 +120,19 @@ export class DrizzleAiUsageStore implements AiUsageStore {
   /** The FR-11 statement; public so a spec can read its SQL. */
   buildMissingReasons() {
     const above = alias(u, 'above');
-    return this.db
+    // @akili-spec bugfix/ai-usage-admin-role-code DD-3
+    // One row per (suggestion, result, step, field, prompt version): an Admin
+    // row and a reviewer row of one key must not count twice. A key qualifies
+    // when any of its `shown` rows passes the 2+ filter, and has a reason when
+    // any `validated_above_ai` row exists for it, whoever wrote it.
+    const keys = this.db
       .select({
         fieldKey: u.fieldKey,
         promptVersion: u.promptVersion,
-        withReason: sql<string>`sum(case when ${above.id} is null then 0 else 1 end)`,
-        withoutReason: sql<string>`sum(case when ${above.id} is null then 1 else 0 end)`,
+        hasReason:
+          sql<number>`max(case when ${above.id} is null then 0 else 1 end)`.as(
+            'has_reason',
+          ),
       })
       .from(u)
       .innerJoin(
@@ -159,8 +166,25 @@ export class DrizzleAiUsageStore implements AiUsageStore {
           sql`${u.reportedLevel} >= ${u.aiLevel} + 2`,
         ),
       )
-      .groupBy(u.fieldKey, u.promptVersion)
-      .orderBy(u.fieldKey, u.promptVersion);
+      .groupBy(
+        u.suggestionId,
+        u.timelineResultId,
+        u.stepPosition,
+        u.fieldKey,
+        u.promptVersion,
+      )
+      .as('keys');
+    // Counts only: the outer SELECT carries no membership, assessment or user column.
+    return this.db
+      .select({
+        fieldKey: keys.fieldKey,
+        promptVersion: keys.promptVersion,
+        withReason: sql<string>`sum(${keys.hasReason})`,
+        withoutReason: sql<string>`sum(1 - ${keys.hasReason})`,
+      })
+      .from(keys)
+      .groupBy(keys.fieldKey, keys.promptVersion)
+      .orderBy(keys.fieldKey, keys.promptVersion);
   }
 
   async missingReasons(): Promise<MissingReasonsRow[]> {

@@ -4,6 +4,8 @@ import { AssessorsStore } from '../pages/workspace/assessors/assessors-store';
 import { CELL } from '../pages/workspace/assessors/assessors-table';
 import { TeamMember } from '../pages/workspace/assessors/assessors.models';
 import { AssessorRoleCell } from '../pages/workspace/assessors/role-cell';
+import { StateChip } from '../pages/workspace/review/review-model';
+import { ReviewStateChips } from '../pages/workspace/review/review-state-chips';
 import { qaButtonClasses } from './button/qa-button';
 import { QaMultiSelect } from './multi-select/qa-multi-select';
 import { QaSegmented, QaSegmentedLayout, QaSegmentedOption } from './segmented/qa-segmented';
@@ -111,5 +113,23 @@ describe('Kit under large text', () => {
     expect(button.querySelector('span')!.className).toContain('@max-[40rem]:whitespace-normal');
     expect(CELL.role).toContain('max-w-[calc(100%-30px)]');
     expect(CELL.role).toContain('@min-[59.375rem]:max-w-none');
+  });
+
+  it('every Review state tag wraps its label and can shrink to its row instead of running off a 390 px phone at 200%', async () => {
+    // P2-3917 "Changed in Reporting Tool on 03 Dec 2026" ran ~29 px off the screen (3-dic): .qa-tag is nowrap.
+    const long = 'Changed in Reporting Tool on 03 Dec 2026';
+    const states: StateChip[] = (['not', 'ok', 'com', 'ans', 'hl', 'agreed', 'changes', 'done'] as const).map((kind) => ({ kind, label: long, count: 1 }));
+    const fixture = TestBed.createComponent(ReviewStateChips);
+    fixture.componentRef.setInput('states', states);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const tags = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.qa-tag')];
+    expect(tags).toHaveLength(states.length);
+    for (const tag of tags) {
+      expect(tag.classList).toContain('whitespace-normal');
+      expect(tag.classList).toContain('wrap-anywhere');
+      for (const c of ['whitespace-nowrap', 'truncate', 'text-ellipsis']) expect(tag.classList).not.toContain(c);
+      expect([...tag.classList].filter((c) => /^h-(\d|\[)/.test(c))).toEqual([]);
+    }
   });
 });

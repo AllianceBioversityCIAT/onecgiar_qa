@@ -20,8 +20,21 @@ describe('DrizzleAiUsageStore', () => {
     expect(text).toMatch(
       /`reported_level` >= `ai_suggestion_usage`.`ai_level` \+ 2|>= .*`ai_level` \+ 2/,
     );
+    // @akili-spec bugfix/ai-usage-admin-role-code DD-3: each key counts once.
+    // The inner query groups by (suggestion, result, step, field, version) and
+    // flags whether any validated_above_ai row exists for the key ...
     expect(text).toMatch(
-      /group by `ai_suggestion_usage`.`field_key`, `ai_suggestion_usage`.`prompt_version`/,
+      /group by `ai_suggestion_usage`.`suggestion_id`, `ai_suggestion_usage`.`timeline_result_id`, `ai_suggestion_usage`.`step_position`, `ai_suggestion_usage`.`field_key`, `ai_suggestion_usage`.`prompt_version`\)/,
+    );
+    expect(text).toMatch(
+      /max\(case when `above`.`id` is null then 0 else 1 end\)/,
+    );
+    // ... and the outer query counts those keys per field and prompt version.
+    expect(text).toMatch(
+      /\) `keys` group by `keys`.`field_key`, `keys`.`prompt_version` order by/,
+    );
+    expect(text).toMatch(
+      /^select `field_key`, `prompt_version`, sum\(`has_reason`\), sum\(1 - `has_reason`\) from \(select /,
     );
     expect(params).toEqual(
       expect.arrayContaining([

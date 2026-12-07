@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "eb869812-635f-4c66-8ed3-d9241fd6c195",
+  "id": "e285aa40-4344-4060-bbcb-2be43d53b691",
   "prevId": "a3fcf7d2-a33a-4434-ab70-374b8a4b3a30",
   "tables": {
     "users": {
@@ -2773,43 +2773,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
-        },
-        "further_assessment": {
-          "name": "further_assessment",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "first_ended_by": {
-          "name": "first_ended_by",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "first_ended_at": {
-          "name": "first_ended_at",
-          "type": "datetime",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "first_ended_as_admin": {
-          "name": "first_ended_as_admin",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "first_end_outcome": {
-          "name": "first_end_outcome",
-          "type": "enum('quality_assessed','returned')",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {},
@@ -2852,19 +2815,6 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "result_assessments_first_ended_by_users_id_fk": {
-          "name": "result_assessments_first_ended_by_users_id_fk",
-          "tableFrom": "result_assessments",
-          "tableTo": "users",
-          "columnsFrom": [
-            "first_ended_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -2888,10 +2838,6 @@
         "chk_result_assessments_finished": {
           "name": "chk_result_assessments_finished",
           "value": "(`status` = 'pending' AND `finished_at` IS NULL AND `finished_by` IS NULL) OR (`status` <> 'pending' AND `finished_at` IS NOT NULL AND `finished_by` IS NOT NULL)"
-        },
-        "chk_result_assessments_first_end": {
-          "name": "chk_result_assessments_first_end",
-          "value": "(`first_ended_by` IS NULL AND `first_ended_at` IS NULL AND `first_end_outcome` IS NULL) OR (`first_ended_by` IS NOT NULL AND `first_ended_at` IS NOT NULL AND `first_end_outcome` IS NOT NULL)"
         }
       }
     },
@@ -3541,7 +3487,7 @@
         },
         "action": {
           "name": "action",
-          "type": "enum('validate','unvalidate','check_all','uncheck_all','comment_add','comment_withdraw','quick_comment_save','end_quality_assessed','end_returned','release_sent','release_refused','decision_set','decision_clear','comment_delete','end_escalated','flag_set','flag_clear','first_end','validate_first')",
+          "type": "enum('validate','unvalidate','check_all','uncheck_all','comment_add','comment_withdraw','quick_comment_save','end_quality_assessed','end_returned','release_sent','release_refused','decision_set','decision_clear','comment_delete','end_escalated')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -3931,7 +3877,8 @@
             "suggestion_id",
             "timeline_result_id",
             "step_position",
-            "dedupe_action"
+            "dedupe_action",
+            "role_code"
           ]
         },
         "uq_ai_usage_comment": {
