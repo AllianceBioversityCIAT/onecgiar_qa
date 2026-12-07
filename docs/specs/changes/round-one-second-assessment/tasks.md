@@ -41,7 +41,7 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-2: Read the new state and add the rules and error types
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** FR-2 (first outcome returned on every later read), FR-8 (`firstAssessedBy` exposed), FR-9 (view read-only reason `awaiting_second_reviewer`, `canValidateFirst`, `canSetFlag`, worklist `awaitingSecond`)

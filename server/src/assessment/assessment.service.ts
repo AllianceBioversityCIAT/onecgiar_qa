@@ -78,6 +78,7 @@ import {
   endAfterValidation,
   endOnFinish,
   type CoreFieldState,
+  secondAssessmentAccess,
 } from './assessment-rules.js';
 import type { ReviewerCaller } from './acting-role.js';
 import {
@@ -152,7 +153,9 @@ import {
 } from './worklist.store.js';
 
 /** Why the caller cannot write: the T-3 reasons, plus the end of the assessment (FR-16). */
-export type AssessmentReadOnlyReason = ReadOnlyReason | 'finished';
+// changes/round-one-second-assessment (FR-9, F-8): the first-end reviewer waits for a second reviewer.
+export type AssessmentReadOnlyReason =
+  ReadOnlyReason | 'finished' | 'awaiting_second_reviewer';
 
 /** The scope facts of a membership (scope rules, DD-T11 `effectiveRow`): one builder for the view, the writes and the AI route. */
 export function membershipFacts(membership: MembershipRecord): MembershipFacts {
@@ -193,6 +196,17 @@ export interface AssessmentHeader {
    * (round 2). Never inspects a comment; per-comment refusals stay the route's 409.
    */
   canDeleteComments: boolean;
+  // @akili-spec changes/round-one-second-assessment (FR-2, FR-8, FR-9, DD-5)
+  /** FR-1: the round-1 assessment is marked for a second assessment. Always false in round 2. */
+  furtherAssessment: boolean;
+  /** FR-8: the first-end reviewer (nickname only); `null` = no first end. `assessedBy` stays the final finisher. */
+  firstAssessedBy: ReviewerAuthor | null;
+  /** FR-2, DD-10: the outcome recorded at the first end; `null` = no first end. */
+  firstEndOutcome: 'quality_assessed' | 'returned' | null;
+  /** FR-9: writable, a first end exists and the caller is not its reviewer. */
+  canValidateFirst: boolean;
+  /** FR-9: writable, round 1, no first end yet. */
+  canSetFlag: boolean;
 }
 
 export interface AssessmentSummary {
@@ -200,6 +214,10 @@ export interface AssessmentSummary {
   /** Who ended it; `admin: true` when a QA Admin ended it acting as the role (admin/acts-as-reviewer R4). */
   assessedBy: ReviewerAuthor | null;
   finishedAt: string | null;
+  // @akili-spec changes/round-one-second-assessment (FR-2, FR-8, DD-5): additive, optional so the write paths stay as they are until their own task.
+  furtherAssessment?: boolean;
+  firstAssessedBy?: ReviewerAuthor | null;
+  firstEndOutcome?: 'quality_assessed' | 'returned' | null;
 }
 
 /** The request of `POST …/assessment/comments`: a field and a body already trimmed and length-checked by the DTO. */
@@ -2938,13 +2956,25 @@ export class AssessmentService {
       ),
     });
 
+    // @akili-spec changes/round-one-second-assessment (FR-9, F-8): the first-end reviewer reads the result as waiting, after every other reason.
+    const firstEndedById = assessment?.firstEndedById ?? null;
+    const second = secondAssessmentAccess({
+      round: membership.round,
+      furtherAssessment: assessment?.furtherAssessment ?? false,
+      firstEndedById,
+      userId: user.id,
+      pending: assessment !== null && assessment.status === 'pending',
+      writable: decision.writable && !finished,
+    });
     const readOnlyReason: AssessmentReadOnlyReason | null = !decision.writable
       ? decision.reason === 'not_in_scope'
         ? 'admin_read_only'
         : decision.reason
       : finished
         ? 'finished'
-        : null;
+        : second.isFirstEndReviewer
+          ? 'awaiting_second_reviewer'
+          : null;
 
     const program = programs.find((p) => p.id === membership.programId);
     // @akili-spec bugfix/round-2-review-labels (FR-5, DD-2): a TPB/PPU reader (an
@@ -3013,6 +3043,19 @@ export class AssessmentService {
           (membership.round === 1
             ? role === RoleCode.ASSESSOR && leadsType(access, facts)
             : role === RoleCode.LEAD_ASSESSOR),
+        furtherAssessment: assessment?.furtherAssessment ?? false,
+        firstAssessedBy:
+          firstEndedById === null
+            ? null
+            : reviewerAuthor(
+                firstEndedById,
+                assessment?.firstEndedByNickname ?? null,
+                assessment?.firstEndedAsAdmin ?? false,
+              ),
+        firstEndOutcome: assessment?.firstEndOutcome ?? null,
+        // The flag toggle and Validate first need a writable view; the first-end reviewer's own view is read only.
+        canValidateFirst: second.canValidateFirst && readOnlyReason === null,
+        canSetFlag: second.canSetFlag && readOnlyReason === null,
       },
       round: membership.round,
       previousMembershipId: membership.previousMembershipId,
@@ -3037,6 +3080,22 @@ export class AssessmentService {
                 assessment.finishedAt === null
                   ? null
                   : assessment.finishedAt.toISOString(),
+              // Only on a marked or first-ended assessment: an unmarked one answers exactly as before (NFR-2).
+              ...(assessment.furtherAssessment === true ||
+              firstEndedById !== null
+                ? {
+                    furtherAssessment: assessment.furtherAssessment ?? false,
+                    firstAssessedBy:
+                      firstEndedById === null
+                        ? null
+                        : reviewerAuthor(
+                            firstEndedById,
+                            assessment.firstEndedByNickname ?? null,
+                            assessment.firstEndedAsAdmin ?? false,
+                          ),
+                    firstEndOutcome: assessment.firstEndOutcome ?? null,
+                  }
+                : {}),
             },
       ...(access.admin
         ? {

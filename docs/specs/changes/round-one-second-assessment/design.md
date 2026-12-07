@@ -115,7 +115,7 @@ Under `/api/v1`, same guards, acting-role header, error envelope and `@Idempoten
 
 **Errors.** Five new classes in `assessment.errors.ts`, all 409: `ASSESSMENT_FLAG_ROUND_ONE_ONLY`, `ASSESSMENT_FLAG_LOCKED`, `ASSESSMENT_SECOND_REVIEWER_REQUIRED`, `ASSESSMENT_NO_FIRST_END`, `ASSESSMENT_FIRST_END_TAKEN`; mirrored in the client `ASSESSMENT_ERROR`.
 
-**Read side.** View and worklist select the new columns and join `users` a second time (alias) for the first-end nickname. `canValidateFirst` = writable ∧ first end ∧ caller ≠ first-end reviewer; `canSetFlag` = writable ∧ round 1 ∧ no first end. The round-2 view's embedded round-1 assessment gains `firstAssessedBy` (FR-8); round-1 thread comments already carry their own author (P-6).
+**Read side.** View and worklist select the new columns and join `users` a second time (alias) for the first-end nickname. `canValidateFirst` = writable ∧ first end ∧ caller ≠ first-end reviewer; `canSetFlag` = writable ∧ round 1 ∧ no first end. The round-2 view embeds no round-1 assessment, only the link `previousMembershipId`; the FR-8 hand-off read follows it to the round-1 view, which carries `firstAssessedBy` from T-2 (amended Santi 2026-12-07 at T-2: no new server read); round-1 thread comments already carry their own author (P-6).
 
 **AI usage.** The AI `record` route never goes through `lockForWrite` (P-11): a first-end reviewer can still log AI usage — accepted, out of scope (requirements § 4).
 

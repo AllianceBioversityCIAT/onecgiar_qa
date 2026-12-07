@@ -292,7 +292,7 @@ describe('assessment errors (step-1-assessment FR-25, design 6)', () => {
     expect(ERROR_CATALOG.ASSESSMENT_CORE_UNCOMMENTED.status).toBe(409);
   });
 
-  it('lists exactly the fourteen assessment codes in the catalog', () => {
+  it('lists exactly the nineteen assessment codes in the catalog (fourteen + the five of the second assessment)', () => {
     expect(
       ERROR_CODES.filter((code) => code.startsWith('ASSESSMENT_')).sort(),
     ).toEqual([
@@ -305,10 +305,15 @@ describe('assessment errors (step-1-assessment FR-25, design 6)', () => {
       'ASSESSMENT_FIELD_ESCALATED',
       'ASSESSMENT_FIELD_NOT_CORE',
       'ASSESSMENT_FINISHED',
+      'ASSESSMENT_FIRST_END_TAKEN',
+      'ASSESSMENT_FLAG_LOCKED',
+      'ASSESSMENT_FLAG_ROUND_ONE_ONLY',
       'ASSESSMENT_NOT_COMMENT_AUTHOR',
       'ASSESSMENT_NOT_FOUND',
       'ASSESSMENT_NO_FIELD_CONFIG',
+      'ASSESSMENT_NO_FIRST_END',
       'ASSESSMENT_READ_ONLY',
+      'ASSESSMENT_SECOND_REVIEWER_REQUIRED',
       'ASSESSMENT_STEP_CLOSED',
     ]);
   });

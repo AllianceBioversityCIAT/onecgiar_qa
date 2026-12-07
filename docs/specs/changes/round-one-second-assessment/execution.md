@@ -33,6 +33,21 @@ Gate for every task: no new failing test beyond these 6.
 
 **Persona drift (`akili doctor --agents`, akili-specs v2.47.0):** leader `primary-instructions`, `test-harness`; reviewer `audit-checklist`; tester `context-alignment`, `prove-behavior` — OUTDATED. Implementer current. Also `nestjs-expert` retired in `AGENTS.md:171`. Santi's choice: continue and record. **Pending item for `staging`:** run `akili doctor --agents --fix` and replace `nestjs-expert` in the Skill Map (shared-file discipline forbids it on this spec branch).
 
+## Production Release Checklist (Santi, 2026-12-07)
+
+Must be ticked before the PR `staging → main`. Owner in brackets.
+
+- [ ] **Migration 0018 on a real DB copy** with production-like rows: apply → `.down.sql` → re-apply; the CHECK rejects a half-filled first end (T-1 deferred step) [Santi]
+- [ ] **MySQL version** of TEST and PROD ≥ 8.0.19 (`SELECT VERSION()`), needed by the rollback's `DROP CONSTRAINT` [Santi / Cris]
+- [ ] **`ALTER` duration and locking** on `result_assessments` at production volume, measured on the copy (the CHECK scans every row; the FK may rebuild the table); if not near-instant, run it in a window with no assessors working [Santi]
+- [ ] **Server suites green on Linux** (VPS): `pnpm lint && pnpm build && pnpm test && pnpm test:e2e` — the 6 Windows-only CRLF failures must not appear there [Santi / Yeck]
+- [ ] **Unmarked flow unchanged**: existing step-1 and round-2 suites green with no behaviour assertion changed (NFR-2), confirmed per task in this log [Leader]
+- [ ] **G-1 on qatest** passed and recorded here (mark → A finishes → B validates first → one release to Reporting; Admin release with one assessment) [Santi]
+- [ ] **Deploy order**: server first, then client (design § 9) [Yeck / Cris]
+- [ ] **No new env vars**: none added so far; recheck at the end of T-9 [Leader]
+- [ ] **Rollback plan understood**: once any result is marked, the down script loses that data; in an incident prefer hiding the toggle (client) over running the rollback [Santi / Yeck]
+- [ ] **Yeck's OK** for `dev → staging` and `staging → main` (CLAUDE.md § 2) [Yeck]
+
 ## Task Execution History
 
 ### T-1: Add the second-assessment columns and audit actions (migration 0018)
@@ -74,3 +89,36 @@ Record the three outputs here.
 **Decisions:** none beyond the run setup. **Issues:** Implementer's `sed` briefly mangled `result-assessments.ts`; restored from backup, byte-identical to the intended edit.
 **Running totals vs budget:** tasks 1/9 · LOC ≈ 290 (incl. generated journal; snapshot excluded) / ~1,200 · review rounds 1/14 — within budget.
 **Gate decision (Santi, 2026-12-07, "1"):** commit T-1 as is, leave it `[~]`, and start T-2 while T-1's real-DB step is open (dependency override by the user). The deferred DB step runs before the branch goes to `dev`.
+
+### T-2: Read the new state and add the rules and error types — in progress
+
+- Attempt 1, spawn 1 (Implementer T2 `sonnet`, effort `high`, skills `nestjs`, `nestjs-data`, `nestjs-testing`, `tdd` as listed): **runtime event — provider-limit death** ("You've hit your 5-hour limit · resets 10:40am (America/Bogota)", HTTP 429, req_011ChnTNzXr4WDgcAmXg5D7H) at ~08:37.
+- Rung 1 tree probe: partial, uncommitted edits in `server/src/assessment/assessment-rules.ts` (+58) and `server/src/assessment/assessment-rules.spec.ts` (+89) — the TDD rules step. Nothing else touched.
+- Worker context survives → rung 3 (resume by message) after the reset; rung 2's 3-minute retry cannot clear a 5-hour quota, so it is skipped as not applicable. Attempt counter unchanged.
+- Rung 3 applied early at ~08:45: Santi switched to another subscription ("Ya tenemos otra suscripcion puedes continuar ya mismo"), so the worker was resumed by message without waiting for the reset.
+- Resumed spawn completed (attempt 1). Files changed (server): `src/assessment/assessment-rules.ts` (`firstEndApplies`, `autoEndAllowed`, helper `secondAssessmentAccess`), `src/assessment/assessment.errors.ts` + `src/common/error-codes.ts` (5 × 409 with catalog messages), `src/assessment/assessment.store.ts` (membership statement + second `users` alias; `buildAssessmentLock` / `LockedAssessment` with the 5 columns), `src/assessment/assessment.service.ts` (view header 5 fields, read-only reason `awaiting_second_reviewer` lowest priority, summary fields only on marked / first-ended), `src/assessment/worklist.store.ts` + `worklist.service.ts` (`furtherAssessment`, `firstAssessedBy`, `awaitingSecond`; `assessedBy` sort unchanged), `models/assessment.model.ts`, `models/worklist.model.ts`, `test/support/in-memory-assessment.ts`; new `src/assessment/assessment-second-assessment-read.spec.ts` (11 tests); updated `assessment-rules.spec.ts`, `assessment.errors.spec.ts`, and additive edits to `assessment.service.spec.ts`, `test/assessment-view.e2e-spec.ts`, `worklist.service.spec.ts`, `test/assessment-worklist.e2e-spec.ts`, `assessment.write-store.spec.ts`, `src/common/error-codes.spec.ts` (14 → 19).
+- Red runs (observed): (1) `firstEndApplies` ignoring round → `round 2, marked, no first end: the flag never reaches round 2 — AssertionError: expected true to be false`; (2) `firstEndUser` leftJoin removed → red on `the membership statement selects the five columns and joins users a second time for the first-end nickname` (SQL level via `toSQL()`; the in-memory fake runs no join).
+- Evidence re-run (Leader inline): lint clean · build OK · unit 6 failed / 4740 passed / 6 skipped (the 6 baseline) · e2e 49 files, 1480/1480 — **VERIFIED**.
+- Reviewer: **PASS**, no issues — "T-2 does what the task asks … No write path changes and nothing new is logged (NFR-3) … The truth table covers all 4 round-2 rows." Declared deviations 1, 2, 4, 6, 7 judged acceptable. Diff 1,509 lines delivered by scratchpad path.
+- runtime events: provider-limit death ×1 → rung 3 (resume by message)
+- spawns: implementer 82 calls, 270,720 tokens (both legs), ended complete after one death; reviewer not reported by host, ended complete
+
+**ADVISORY (recorded only)**
+- RISK (spec tension, NFR-2): exact-shape assertions had to gain the design § 6–7 fields / codes; every edit additive. → amendment proposal at the gate.
+- RISK (spec tension, design § 7 "Read side"): no embedded round-1 assessment exists in the round-2 view (only `previousMembershipId`, `assessment.service.ts:3061`, `assessment.store.ts:120`). → amendment proposal at the gate.
+- RELIABILITY: the row → record mapping in `DrizzleAssessmentStore.findMembership` / `DrizzleWorklistStore` runs in no test (SQL pinned by `toSQL()`, in-memory world has its own copy). Added to the deferred MySQL step: seed a first-ended row and read back `firstAssessedBy.nickname` and `awaitingSecond: true` through the real adapters.
+- READABILITY: header always carries the 3 new fields, summary only when marked — a comment at `AssessmentSummary` pointing to § 9 would help T-3.
+- READABILITY: ~40 lines of Prettier reflow on unrelated lines (formatter churn).
+
+**Not Done / Assumptions (Implementer, verbatim excerpts)**
+- "FR-8's 'round-2 view's embedded round-1 assessment gains `firstAssessedBy`' is not done. No such embedded object exists in the view today (only `previousAssessmentId`), so I need your ruling or a later task."
+- "A first end by an Admin acting as Assessor reads `awaiting_second_reviewer` like any other reviewer, matched on user id."
+
+**Running totals vs budget:** tasks 2/9 (T-1 `[~]`) · LOC ≈ 290 + 634 ≈ 925 (incl. test edits and ~40 reflow lines) / ~1,200 · review rounds 2/14.
+
+**Gate decisions (Santi, 2026-12-07) — execute-time spec edits (carry to the next Reviewer brief as named conformance checks):**
+- `requirements.md` § 7 NFR-2 amended: additive fields / error codes from design § 6–7 in exact-shape assertions are allowed; no existing value changes. Reason: spec tension found by the T-2 Reviewer.
+- `design.md` § 7 "Read side" amended: the round-2 view embeds no round-1 assessment; the FR-8 hand-off read follows `previousMembershipId` to the round-1 view (already carries `firstAssessedBy`). No new server read. The Implementer's Not Done item on the embedded object is closed by this amendment. Sweep: `judgment.md` W-3 (historical record, left as is); `requirements.md` FR-8 "round-2 hand-off reads" still holds.
+- Deferred MySQL step gains: seed a first-ended row and read `firstAssessedBy.nickname` and `awaitingSecond: true` back through `DrizzleAssessmentStore` / `DrizzleWorklistStore`.
+
+**T-2 final status: PASS** (attempt 1) — closed `[x]`.

@@ -160,6 +160,13 @@ export interface WorklistRecord {
   assessedByNickname: string | null;
   /** admin/acts-as-reviewer R4: a QA Admin acting as the role ended it. */
   assessedByAdmin: boolean;
+  // @akili-spec changes/round-one-second-assessment (FR-8, FR-9): `assessedBy` and its sort stay the final finisher.
+  furtherAssessment: boolean;
+  firstEndedById: number | null;
+  firstEndedByNickname: string | null;
+  firstEndedAsAdmin: boolean;
+  /** A first end exists and the assessment is still pending. */
+  awaitingSecond: boolean;
   status: QaStatus | null;
   /** The value the sort ordered by; the cursor carries the last one. */
   sortValue: string | number;
@@ -197,6 +204,8 @@ const later = alias(timelineResults, 'later');
 type MembershipTable = typeof t | typeof later;
 /** @akili-spec escalation/round-2-live-result-list (LRL-R-2): the assessments of a row's chain, inside the count sub-selects. */
 const chainAssessments = alias(resultAssessments, 'chain_a');
+/** changes/round-one-second-assessment (FR-8): the first-end reviewer, a second `users` join for the nickname. */
+const firstEndUser = alias(users, 'first_end_user');
 
 /** `%`, `_` and `\` are LIKE metacharacters (MySQL's default escape is `\`). */
 function escapeLike(text: string): string {
@@ -646,6 +655,11 @@ export class DrizzleWorklistStore implements WorklistStore {
         assessedById: users.id,
         assessedByNickname: users.nickname,
         assessedByAdmin: a.finishedAsAdmin,
+        furtherAssessment: a.furtherAssessment,
+        firstEndedById: a.firstEndedBy,
+        firstEndedByNickname: firstEndUser.nickname,
+        firstEndedAsAdmin: a.firstEndedAsAdmin,
+        assessmentStatus: a.status,
         status: sql<QaStatus | null>`${this.statusCase(criteria)}`,
         sortValue: sql<string | number>`${expression}`,
       })
@@ -658,6 +672,7 @@ export class DrizzleWorklistStore implements WorklistStore {
         ),
       )
       .leftJoin(users, eq(users.id, a.finishedBy))
+      .leftJoin(firstEndUser, eq(firstEndUser.id, a.firstEndedBy))
       .where(
         and(
           this.scopeWhere(criteria),
@@ -711,6 +726,15 @@ export class DrizzleWorklistStore implements WorklistStore {
       assessedById: row.assessedById,
       assessedByNickname: row.assessedByNickname,
       assessedByAdmin: row.assessedByAdmin ?? false,
+      furtherAssessment: row.furtherAssessment ?? false,
+      firstEndedById: row.firstEndedById,
+      firstEndedByNickname: row.firstEndedByNickname,
+      firstEndedAsAdmin: row.firstEndedAsAdmin ?? false,
+      // Round 1 only (the flag never reaches round 2): a first end and no final end.
+      awaitingSecond:
+        row.round === 1 &&
+        row.firstEndedById !== null &&
+        row.assessmentStatus === 'pending',
       status: row.status,
       sortValue: numeric ? Number(row.sortValue) : String(row.sortValue ?? ''),
     }));

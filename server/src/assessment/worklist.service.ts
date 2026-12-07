@@ -72,7 +72,9 @@ export interface WorklistTimelineOption {
  * F-036: the step in force among the caller's role steps: one in progress,
  * else the earliest upcoming, else the last closed.
  */
-function stepInForce<T extends WorklistStepView>(steps: readonly T[]): T | null {
+function stepInForce<T extends WorklistStepView>(
+  steps: readonly T[],
+): T | null {
   return (
     steps.find((step) => step.state === 'in_progress') ??
     steps.find((step) => step.state === 'upcoming') ??
@@ -113,6 +115,12 @@ export interface WorklistRow {
   answeredBySp: number;
   /** `admin: true` when a QA Admin ended it acting as the role (admin/acts-as-reviewer R4). */
   assessedBy: ReviewerAuthor | null;
+  // @akili-spec changes/round-one-second-assessment (FR-8, FR-9, DD-5): `assessedBy` stays the final finisher.
+  furtherAssessment: boolean;
+  /** The first-end reviewer (nickname only); `null` = no first end. */
+  firstAssessedBy: ReviewerAuthor | null;
+  /** A first end exists and no final end: waiting for a second assessment. */
+  awaitingSecond: boolean;
   status: QaStatus | null;
   canOpen: boolean;
   readOnlyReason: string | null;
@@ -574,6 +582,16 @@ export class WorklistService {
               record.assessedByNickname,
               record.assessedByAdmin,
             ),
+      furtherAssessment: record.furtherAssessment,
+      firstAssessedBy:
+        record.firstEndedById === null
+          ? null
+          : reviewerAuthor(
+              record.firstEndedById,
+              record.firstEndedByNickname,
+              record.firstEndedAsAdmin,
+            ),
+      awaitingSecond: record.awaitingSecond,
       status: record.status,
       canOpen: true,
       readOnlyReason: decision.writable ? null : decision.reason,

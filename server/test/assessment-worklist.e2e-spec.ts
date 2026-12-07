@@ -219,6 +219,10 @@ describe('Worklist routes (e2e)', () => {
         comments: 0,
         answeredBySp: 0,
         assessedBy: null,
+        // changes/round-one-second-assessment (FR-9): additive row fields.
+        furtherAssessment: false,
+        firstAssessedBy: null,
+        awaitingSecond: false,
         status: 'pending',
         canOpen: true,
         readOnlyReason: null,
