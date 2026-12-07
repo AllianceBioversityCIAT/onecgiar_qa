@@ -153,6 +153,10 @@ describe('ResultsView second assessment (FR-9, FR-7)', () => {
       expect(button).toBeTruthy();
       expect(button.classList).toContain('text-right');
       expect(button.classList).toContain('@max-[17.5rem]:text-left');
+      // Its text ends on the same edge as the tags: the link's side padding is pulled out on that side.
+      expect(button.classList).toContain('-mr-2.5');
+      expect(button.classList).toContain('@max-[17.5rem]:-ml-2.5');
+      expect(button.classList).toContain('@max-[17.5rem]:mr-0');
       expect(button.classList).not.toContain('text-center');
       expect(button.classList).toContain('max-w-full');
       expect(button.classList).not.toContain('whitespace-nowrap');
