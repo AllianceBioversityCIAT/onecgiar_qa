@@ -17,7 +17,7 @@ T-1 (server) ──> G-1 (HITL on qatest, Santi applies 0018)
 
 ## T-1: Label the acting Admin's usage, widen the once-key, count keys once (server)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-1 (all three scenarios, incl. BUT "must NOT be stored as `ASSESSOR`" and BUT "a non-Admin's header must NOT produce `ADMIN_AS_*`"); FR-2 (all three scenarios, incl. AND IT MUST "`comment_saved` once per comment"); FR-3 (both scenarios, incl. BUT "a plain Admin must NOT be able to post" and AND IT MUST "count a suggestion once"); NFR-1..4

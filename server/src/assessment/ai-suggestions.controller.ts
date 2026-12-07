@@ -82,7 +82,7 @@ export class AiSuggestionsController {
   @ApiOperation({
     summary: 'Record how a reviewer used an AI suggestion',
     description:
-      '`shown`, `copied`, `comment_saved` (with the comment id; the API works out whether the text was edited and never keeps it) and `validated_above_ai` (IRL/IUL validated 2 or more levels above the AI, with a one-line reason; the levels must match the stored suggestion and the reported value). Assessors and Lead Assessors only, and an Admin acting as one of them with `X-Acting-Role` (recorded as that role; without the header an Admin is read-only). `shown`, `copied` and `validated_above_ai` are recorded once per result and step, `comment_saved` once per comment: a repeat succeeds and changes nothing. These records measure the AI, never the reviewers.',
+      '`shown`, `copied`, `comment_saved` (with the comment id; the API works out whether the text was edited and never keeps it) and `validated_above_ai` (IRL/IUL validated 2 or more levels above the AI, with a one-line reason; the levels must match the stored suggestion and the reported value). Assessors and Lead Assessors only, and an Admin acting as one of them with `X-Acting-Role` (recorded as `ADMIN_AS_<role>`; without the header an Admin is read-only). `shown`, `copied` and `validated_above_ai` are recorded once per result, step and role code, `comment_saved` once per comment: a repeat succeeds and changes nothing. These records measure the AI, never the reviewers.',
   })
   @ApiNoContentResponse({ description: 'Recorded, or already recorded' })
   @ApiErrorResponses({

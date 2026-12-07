@@ -42,6 +42,9 @@ const validatedLevel = sql.identifier('validated_level');
 // `validated_above_ai` are once per (suggestion, membership, step); the
 // generated `dedupe_action` is NULL for `comment_saved`, which is once per
 // comment instead.
+// @akili-spec bugfix/ai-usage-admin-role-code: from migration 0018 the once key
+// also holds `role_code`, so an acting Admin (`ADMIN_AS_<role>`) and a real
+// reviewer each keep one row.
 export const aiSuggestionUsage = mysqlTable(
   'ai_suggestion_usage',
   {
@@ -79,6 +82,7 @@ export const aiSuggestionUsage = mysqlTable(
       t.timelineResultId,
       t.stepPosition,
       t.dedupeAction,
+      t.roleCode,
     ),
     unique('uq_ai_usage_comment').on(t.commentId),
     index('idx_ai_usage_suggestion').on(t.suggestionId, t.action),

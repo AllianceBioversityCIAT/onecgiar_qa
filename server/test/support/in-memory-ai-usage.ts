@@ -10,9 +10,10 @@ import type { InMemoryAssessmentWorld } from './in-memory-assessment.js';
 
 /**
  * `ai_suggestion_usage` over an array, with the two unique keys of migration
- * 0010: (suggestion, membership, step, action) for every action but
- * `comment_saved`, and the comment id. The FR-11 count joins the world's
- * assessments and validations the way the Drizzle statement does.
+ * 0010 and 0018: (suggestion, membership, step, action, role code) for every
+ * action but `comment_saved`, and the comment id. The FR-11 count joins the
+ * world's assessments and validations the way the Drizzle statement does, and
+ * counts each (suggestion, membership, step, field, prompt version) once.
  */
 export class InMemoryAiUsageStore implements AiUsageStore {
   readonly rows: Array<AiUsageRow & { id: number }> = [];
@@ -27,7 +28,9 @@ export class InMemoryAiUsageStore implements AiUsageStore {
         : r.action === row.action &&
           r.suggestionId === row.suggestionId &&
           r.timelineResultId === row.timelineResultId &&
-          r.stepPosition === row.stepPosition,
+          r.stepPosition === row.stepPosition &&
+          // @akili-spec bugfix/ai-usage-admin-role-code: the key of migration 0018 holds the role code.
+          r.roleCode === row.roleCode,
     );
     if (duplicate) return Promise.resolve('duplicate');
     this.rows.push({ ...row, id: this.nextId++ });
@@ -51,6 +54,10 @@ export class InMemoryAiUsageStore implements AiUsageStore {
 
   missingReasons(): Promise<MissingReasonsRow[]> {
     const out = new Map<string, MissingReasonsRow>();
+    // @akili-spec bugfix/ai-usage-admin-role-code DD-3: each (suggestion,
+    // result, step, field, prompt version) counts once, however many rows
+    // (an Admin's and a reviewer's) it has.
+    const seenKeys = new Set<string>();
     for (const s of this.rows) {
       if (s.action !== 'shown' || !AI_LEVEL_FIELDS.includes(s.fieldKey))
         continue;
@@ -69,6 +76,15 @@ export class InMemoryAiUsageStore implements AiUsageStore {
           v.validated,
       );
       if (!validated) continue;
+      const keyOf = [
+        s.suggestionId,
+        s.timelineResultId,
+        s.stepPosition,
+        s.fieldKey,
+        s.promptVersion,
+      ].join('|');
+      if (seenKeys.has(keyOf)) continue;
+      seenKeys.add(keyOf);
       const withReason = this.rows.some(
         (a) =>
           a.action === 'validated_above_ai' &&
