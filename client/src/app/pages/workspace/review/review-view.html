@@ -93,13 +93,16 @@
                   <p class="m-0 mt-1 text-(length:--fs-12) leading-[1.45] font-normal text-pretty wrap-anywhere text-(--text-4)" [title]="h.timeline + ' · ' + h.step" data-testid="review-header-context">{{ h.timeline }} · {{ h.step }}</p>
                 </div>
                 @if (second().canSetFlag) {
-                  <div class="flex flex-none flex-col items-start gap-1">
-                    <label for="review-further-assessment" class="flex cursor-pointer items-center gap-2 text-(length:--fs-13) font-medium text-(--text-2)">
-                      <qa-switch id="review-further-assessment" aria-labelledby="review-further-label" [checked]="flagShown()" [disabled]="store.settingFlag()" (checkedChange)="toggleFlag($event)" />
-                      <span id="review-further-label">Further assessment</span>
+                  <!-- Phones: a row of its own. The error takes the width of this block (w-0 min-w-full) instead of widening
+                       it, so on desktop nothing in the title row moves; min-h-8 centres the switch on the 32 px buttons. -->
+                  <div class="flex min-w-0 flex-none flex-col items-start gap-1 max-sm:basis-full">
+                    <!-- Named once: the label is the switch's only name (aria-labelledby points at it), and it still toggles it. -->
+                    <label id="review-further-label" for="review-further-assessment" class="flex min-h-8 cursor-pointer items-center gap-2 text-(length:--fs-13) font-medium text-(--text-2)">
+                      <qa-switch id="review-further-assessment" aria-labelledby="review-further-label" [aria-describedby]="secondError() ? 'review-further-error' : null" [checked]="flagShown()" [disabled]="store.settingFlag()" (checkedChange)="toggleFlag($event)" />
+                      <span>Further assessment</span>
                     </label>
                     @if (secondError()) {
-                      <span class="text-(length:--fs-12) font-medium text-(--danger)" role="alert">{{ secondError() }}</span>
+                      <span id="review-further-error" class="w-0 min-w-full text-(length:--fs-12) leading-[1.45] font-medium text-pretty wrap-anywhere text-(--danger)" role="alert">{{ secondError() }}</span>
                     }
                   </div>
                 } @else if (second().flag) {

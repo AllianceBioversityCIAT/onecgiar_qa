@@ -144,6 +144,6 @@
   }
   <div qaDialogFooter class="contents">
     <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="store.releasing() !== null" (click)="releaseOpen.set(false)">Cancel</button>
-    <button hlmBtn qaBtn tone="primary" type="button" data-testid="release-confirm" [loading]="store.releasing() !== null" (click)="confirmRelease()">Release with one assessment</button>
+    <button hlmBtn qaBtn tone="danger" type="button" data-testid="release-confirm" [loading]="store.releasing() !== null" (click)="confirmRelease()">Release with one assessment</button>
   </div>
 </qa-dialog>

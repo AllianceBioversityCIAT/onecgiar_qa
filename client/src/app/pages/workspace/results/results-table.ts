@@ -85,13 +85,16 @@ const SORT_OPTIONS: readonly QaSelectOption[] = [
  * - 640–896   5 columns: Code | Title (meta · result type) | Comments (· answered by SP below) | QA stage | ⋯
  * - 896–1000  all 7 columns, compact widths.
  * - ≥ 1000px  all 7 columns with the mockup widths.
+ * - ≥ 1100px  the QA stage column grows to 208px: "Awaiting 2nd assessment" and "Release with one assessment" fit on one
+ *   line each. Narrower, they wrap inside the column (never over "Answered by SP").
  * The QA stage cell names the round above the pill ("Round 1" / Pending); Quality assessed has no round.
  */
 const GRID =
   'grid-cols-[minmax(0,1fr)_auto_40px] gap-x-3 gap-y-1.5 ' +
   '@min-[640px]:grid-cols-[96px_minmax(0,1fr)_72px_150px_32px] @min-[640px]:gap-y-1 ' +
   '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_150px_84px_104px_160px_32px] @min-[896px]:gap-y-0 ' +
-  '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_160px_32px]';
+  '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_160px_32px] ' +
+  '@min-[1100px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_208px_32px]';
 
 const CELL = {
   code: 'col-start-1 row-start-1 @min-[640px]:row-span-2 @min-[896px]:row-span-1',
@@ -99,7 +102,7 @@ const CELL = {
   type: 'hidden @min-[896px]:col-start-3 @min-[896px]:row-start-1 @min-[896px]:block',
   comments: 'col-span-3 col-start-1 row-start-3 flex-wrap justify-start @max-[17.5rem]:whitespace-normal @min-[640px]:col-span-1 @min-[640px]:col-start-3 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:flex-col @min-[640px]:items-end @min-[640px]:justify-center @min-[640px]:gap-0.5 @min-[896px]:col-start-4 @min-[896px]:row-span-1 @min-[896px]:flex-row @min-[896px]:items-center @min-[896px]:justify-end',
   answered: 'hidden justify-end @min-[896px]:col-start-5 @min-[896px]:row-start-1 @min-[896px]:flex',
-  stage: 'col-start-2 row-start-1 justify-self-end @max-[17.5rem]:col-span-3 @max-[17.5rem]:col-start-1 @max-[17.5rem]:row-start-4 @max-[17.5rem]:items-start @max-[17.5rem]:justify-self-start @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-6 @min-[896px]:row-span-1',
+  stage: 'min-w-0 max-w-full col-start-2 row-start-1 justify-self-end @max-[17.5rem]:col-span-3 @max-[17.5rem]:col-start-1 @max-[17.5rem]:row-start-4 @max-[17.5rem]:items-start @max-[17.5rem]:justify-self-start @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-6 @min-[896px]:row-span-1',
   menu: 'col-start-3 row-start-1 justify-self-end @min-[640px]:col-start-5 @min-[640px]:row-span-2 @min-[896px]:col-start-7 @min-[896px]:row-span-1',
 } as const;
 
@@ -201,15 +204,16 @@ const CELL = {
                 <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Updated</span>
               }
               <span class="inline-flex items-center rounded-md px-[10px] py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap @max-[17.5rem]:whitespace-normal" [class]="r.statusClass">{{ r.statusLabel }}</span>
-              @if (r.further) {
-                <qa-badge size="sm" status="indigo" data-testid="tag-further">Further assessment</qa-badge>
-              }
+              <!-- Second assessment tags: they wrap inside the column instead of painting over "Answered by SP" or running off a
+                   phone at 200 % text. "Awaiting 2nd assessment" already says the result was marked, so it shows alone. -->
               @if (r.awaitingSecond) {
-                <qa-badge size="sm" status="awaiting" data-testid="tag-awaiting-second">Awaiting 2nd assessment</qa-badge>
+                <qa-badge size="sm" status="awaiting" class="min-w-0 max-w-full" data-testid="tag-awaiting-second"><span class="min-w-0 whitespace-normal wrap-anywhere">Awaiting 2nd assessment</span></qa-badge>
                 @if (canRelease()) {
-                  <!-- ADMIN only (FR-7). Above the row link's overlay so it takes the click. -->
-                  <button hlmBtn qaBtn tone="link" size="sm" type="button" class="relative z-10" data-testid="release-single" [loading]="releasingId() === r.id" [disabled]="releasingId() !== null" [attr.aria-label]="'Release result ' + r.code + ' with one assessment'" aria-haspopup="dialog" (click)="release.emit(r)">Release with one assessment</button>
+                  <!-- ADMIN only (FR-7). Above the row link's overlay so it takes the click. Aligned like the tags, never centred. -->
+                  <button hlmBtn qaBtn tone="link" size="sm" type="button" class="relative z-10 text-right @max-[17.5rem]:text-left" data-testid="release-single" [loading]="releasingId() === r.id" [disabled]="releasingId() !== null" [attr.aria-label]="'Release result ' + r.code + ' with one assessment'" aria-haspopup="dialog" (click)="release.emit(r)">Release with one assessment</button>
                 }
+              } @else if (r.further) {
+                <qa-badge size="sm" status="indigo" class="min-w-0 max-w-full" data-testid="tag-further"><span class="min-w-0 whitespace-normal wrap-anywhere">Further assessment</span></qa-badge>
               }
             </td>
             <!-- The row menu (export, reassign) is hidden in step 1: no action of the API needs it yet. -->

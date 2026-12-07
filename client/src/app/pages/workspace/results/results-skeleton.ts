@@ -61,5 +61,6 @@ export class ResultsSkeleton {
     'grid-cols-[minmax(0,1fr)_auto_40px] ' +
     '@min-[640px]:grid-cols-[96px_minmax(0,1fr)_72px_150px_32px] ' +
     '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_150px_84px_104px_160px_32px] ' +
-    '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_160px_32px]';
+    '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_160px_32px] ' +
+    '@min-[1100px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_208px_32px]';
 }

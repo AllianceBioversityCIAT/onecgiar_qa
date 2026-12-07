@@ -121,16 +121,19 @@ export class ReviewView {
   });
   /**
    * Second assessment (round 1): the further-assessment mark and, after a first end, who did it. Everything is read from the
-   * view header, absent on an older server (then nothing shows).
+   * view header, absent on an older server (then nothing shows). The reviewer who did the first assessment gets no banner:
+   * the read-only banner (`awaiting_second_reviewer`) already tells them, and this one would name them in the third person.
    */
   protected readonly second = computed(() => {
-    const h = this.store.view()?.header;
+    const view = this.store.view();
+    const h = view?.header;
     const first = h?.firstAssessedBy ?? null;
-    const pending = (this.store.view()?.assessment?.status ?? 'pending') === 'pending';
+    const pending = (view?.assessment?.status ?? 'pending') === 'pending';
+    const ownFirst = view?.readOnlyReason === 'awaiting_second_reviewer';
     return {
       canSetFlag: !!h?.canSetFlag && !this.store.readOnly(),
       flag: !!h?.furtherAssessment,
-      banner: first && pending ? { by: reviewerLabel(first), outcome: h?.firstEndOutcome ?? null } : null,
+      banner: first && pending && !ownFirst ? { by: reviewerLabel(first), outcome: h?.firstEndOutcome ?? null } : null,
       canValidate: !!h?.canValidateFirst && !this.store.readOnly(),
     };
   });

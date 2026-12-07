@@ -10,6 +10,7 @@ import {
   DecisionResult,
   LeadDecisionKind,
   QuickComment,
+  SECOND_ASSESSMENT_REFUSALS,
   ValidationSummary,
   ValidationsBody,
   WorklistTimelines,
@@ -18,7 +19,7 @@ import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { clarificationThread, comment, viewFixture } from './review.api-fixture';
-import { ReviewStore, SECOND_ASSESSMENT_REFUSALS } from './review-store';
+import { ReviewStore } from './review-store';
 import { decisionResultFixture, endedRoundTwo, roundTwoViewFixture, withField, withThread } from './review.round2-fixture';
 
 const ME = 1053;

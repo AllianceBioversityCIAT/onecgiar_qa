@@ -320,7 +320,11 @@ export class ResultsView {
   protected async confirmRelease(): Promise<void> {
     const row = this.releaseRow();
     const source = row ? this.store.rows().find((r) => r.membershipId === row.id) : undefined;
-    if (!row || !source) return;
+    // The list was read again (after a refusal) and the row left it: nothing to release, so the dialog closes.
+    if (!row || !source) {
+      this.releaseOpen.set(false);
+      return;
+    }
     const outcome = await this.store.releaseSingle(source);
     if (outcome.ok) {
       this.releaseOpen.set(false);

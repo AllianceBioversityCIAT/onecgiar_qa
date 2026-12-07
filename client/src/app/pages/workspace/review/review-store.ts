@@ -16,6 +16,7 @@ import {
   LeadDecision,
   QuickComment,
   QuickCommentRole,
+  SECOND_ASSESSMENT_REFUSALS,
   ValidationSummary,
   ValidationsBody,
 } from '../../../core/api/assessment.models';
@@ -24,6 +25,7 @@ import { hasOpenComment, isAssessed, isEscalated, isGreen } from '../../../core/
 import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
+import { isRetryLater } from '../../../core/http/unsent-queue';
 import { reloadAfterReplay } from '../../../core/http/write-events';
 import { ReviewerMode, isRemoved, reviewerModeOf, toReviewVm } from './review.mapper';
 
@@ -100,16 +102,6 @@ const OUT_OF_DATE: ReadonlySet<string> = new Set([
   ASSESSMENT_ERROR.NO_FIRST_END,
   ASSESSMENT_ERROR.FIRST_END_TAKEN,
 ]);
-
-/** What a refused second-assessment write says, by `error.code` (the page is read again before it is said). */
-export const SECOND_ASSESSMENT_REFUSALS: Readonly<Record<string, string>> = {
-  [ASSESSMENT_ERROR.FLAG_ROUND_ONE_ONLY]: 'A further assessment can only be requested in round 1. This result is in a later round.',
-  [ASSESSMENT_ERROR.FLAG_LOCKED]: 'The first assessment is already done, so the further-assessment mark can no longer change.',
-  [ASSESSMENT_ERROR.SECOND_REVIEWER_REQUIRED]: 'You did the first assessment of this result. A different assessor must do the second one.',
-  [ASSESSMENT_ERROR.NO_FIRST_END]: 'This result has no first assessment to validate yet. Reload the page and try again.',
-  [ASSESSMENT_ERROR.FIRST_END_TAKEN]:
-    'Another assessor just completed the first assessment of this result. The page now shows it so you can continue as the second assessor.',
-};
 
 /** Longest decision comment the API takes, counted by character (round-2 contract § 4). */
 const MAX_DECISION = 2000;
@@ -624,7 +616,15 @@ export class ReviewStore implements OnDestroy {
       }
       return { ok: true };
     } catch (error) {
-      return this.secondRefused(at, toApiError(error));
+      const e = toApiError(error);
+      // Queued (`assessment-api.ts`): a write that could not get through sits in the Unsent list, which already says so
+      // and sends it later. No second message here (same as `timeline-people.ts`, `fields-store.ts`); the page reads
+      // what the server holds, and the switch goes back until the replay lands.
+      if (isRetryLater(e.status, e.code)) {
+        if (this.still(at)) await this.resync(e);
+        return { ok: false, message: '' };
+      }
+      return this.secondRefused(at, e);
     } finally {
       this.settingFlag.set(false);
     }

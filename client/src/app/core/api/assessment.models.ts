@@ -574,3 +574,13 @@ export const ASSESSMENT_ERROR = {
   /** Another assessor ended the first assessment while this reviewer was finishing it. */
   FIRST_END_TAKEN: 'ASSESSMENT_FIRST_END_TAKEN',
 } as const;
+
+/** What a refused second-assessment write says, by `error.code` (the page is read again before it is said). */
+export const SECOND_ASSESSMENT_REFUSALS: Readonly<Record<string, string>> = {
+  [ASSESSMENT_ERROR.FLAG_ROUND_ONE_ONLY]: 'A further assessment can only be requested in round 1. This result is in a later round.',
+  [ASSESSMENT_ERROR.FLAG_LOCKED]: 'The first assessment is already done, so the further-assessment mark can no longer change.',
+  [ASSESSMENT_ERROR.SECOND_REVIEWER_REQUIRED]: 'You did the first assessment of this result. A different assessor must do the second one.',
+  [ASSESSMENT_ERROR.NO_FIRST_END]: 'This result has no first assessment to validate yet. Reload the page and try again.',
+  [ASSESSMENT_ERROR.FIRST_END_TAKEN]:
+    'Another assessor just completed the first assessment of this result. The page now shows it so you can continue as the second assessor.',
+};

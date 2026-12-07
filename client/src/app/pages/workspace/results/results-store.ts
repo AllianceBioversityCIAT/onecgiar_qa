@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import {
   QaStatus,
+  SECOND_ASSESSMENT_REFUSALS,
   WorklistCounters,
   WorklistOptions,
   WorklistQuery,
@@ -11,7 +12,6 @@ import {
   WorklistTimeline,
 } from '../../../core/api/assessment.models';
 import { toApiError } from '../../../core/http/api-envelope';
-import { SECOND_ASSESSMENT_REFUSALS } from '../review/review-store';
 import { readOnlyReasonOf } from './results.mapper';
 
 export type ResultsState = 'loading' | 'ready' | 'error';
