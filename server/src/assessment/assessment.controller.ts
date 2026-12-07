@@ -16,6 +16,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { ReadAccess } from '../auth/decorators/read-access.decorator.js';
+import { RequirePermission } from '../auth/decorators/require-permission.decorator.js';
 import { ApiErrorResponses, ApiOkEnvelope } from '../common/api-response.js';
 import { idempotencyHandleOf } from '../common/idempotency/idempotency.context.js';
 import {
@@ -26,7 +27,7 @@ import { Idempotent } from '../common/idempotency/idempotent.decorator.js';
 import { ACCESS_TOKEN_SCHEME } from '../common/openapi.js';
 import { requestIdOf, type RequestWithId } from '../common/request-id.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
-import type { RoleCode } from '../users/permissions.js';
+import { Permission, type RoleCode } from '../users/permissions.js';
 import { ActingRole, ApiActingRole, asCaller } from './acting-role.js';
 import {
   AssessmentService,
@@ -389,6 +390,49 @@ export class AssessmentController {
   ): Promise<AssessmentSummary> {
     return this.assessments.validateFirst(
       asCaller(user, actingRole),
+      params.timelineId,
+      params.resultCode,
+      requestIdOf(request),
+    );
+  }
+
+  // @akili-spec changes/round-one-second-assessment (FR-7; design 6 row 3, DD-6)
+  @RequirePermission(Permission.ADMIN_ACCESS)
+  @ApiOperation({
+    summary: 'Release a first-ended result with one assessment (Admin)',
+    description:
+      'An Admin releases a round-1 result that has a first end and no final end, with one assessment: nobody did the second check. It needs the ADMIN role and no acting role, and works when step 1 is closed. The flag is cleared and the first end becomes the final end with the outcome the end rules give on the current state, as for Validate first assessment: the assessment locks, its comments become visible to the program and one release is queued. The answer and the assessment name the first-end reviewer in `assessedBy`; the audit rows (`flag_clear` and the end row) name the Admin. A membership that left QA is refused, except one ended by the timeline closing while the assessment waited for the second check, which is released. Refused: 403 `AUTH_PERMISSION_DENIED` for a caller who is not an Admin; 404 `ASSESSMENT_NOT_FOUND`; 409 `ASSESSMENT_FINISHED` when the assessment or the membership ended; 409 `ASSESSMENT_FLAG_ROUND_ONE_ONLY` on a round-2 membership; 409 `ASSESSMENT_NO_FIRST_END` before a first end; 409 `ASSESSMENT_CORE_UNCOMMENTED` whose `error.fields` are the core field keys still to validate or comment on (the Admin cannot edit, so the result stays as it is). Safe to retry with the same `Idempotency-Key`.',
+  })
+  @ApiOkEnvelope(AssessmentSummaryModel, {
+    headers: IDEMPOTENCY_REPLAYED_HEADERS,
+  })
+  @ApiErrorResponses(
+    withIdempotencyErrors({
+      400: ['VALIDATION_FAILED'],
+      401: ['AUTH_TOKEN_INVALID', 'AUTH_USER_NOT_ADMITTED'],
+      403: ['AUTH_PERMISSION_DENIED'],
+      404: ['ASSESSMENT_NOT_FOUND'],
+      409: [
+        'ASSESSMENT_FINISHED',
+        'ASSESSMENT_NO_FIELD_CONFIG',
+        'ASSESSMENT_FLAG_ROUND_ONE_ONLY',
+        'ASSESSMENT_NO_FIRST_END',
+        'ASSESSMENT_CORE_UNCOMMENTED',
+      ],
+      503: ['SERVICE_UNAVAILABLE'],
+    }),
+  )
+  @Idempotent()
+  @HttpCode(200)
+  @Post('timelines/:timelineId/results/:resultCode/assessment/release-single')
+  releaseSingle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() request: RequestWithId,
+    @Param() params: AssessmentParams,
+  ): Promise<AssessmentSummary> {
+    // The Admin acts as no role here: an `X-Acting-Role` header is ignored.
+    return this.assessments.releaseSingle(
+      asCaller(user, undefined),
       params.timelineId,
       params.resultCode,
       requestIdOf(request),

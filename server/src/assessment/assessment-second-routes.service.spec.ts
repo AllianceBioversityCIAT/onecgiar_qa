@@ -540,3 +540,24 @@ describe('FR-4, FR-5: validate the first assessment', () => {
     expect(bComment.visibleToProgramAt).toEqual(OPEN);
   });
 });
+
+describe('FR-7: release with one assessment, called without the route guard', () => {
+  it('an ASSESSOR with reviewer rows on the timeline is 403 AUTH_PERMISSION_DENIED, and nothing is written', async () => {
+    const { world, service, add, seed } = setup(undefined, CLOSED);
+    seed(add(5001), {
+      firstEnd: { by: 10, outcome: 'quality_assessed' },
+      green: [...CORE],
+    });
+    const before = written(world);
+
+    expect(
+      await refusal(service.releaseSingle(assessorB(), 1, 5001, RID)),
+    ).toMatchObject({
+      status: 403,
+      body: { code: 'AUTH_PERMISSION_DENIED' },
+    });
+    expect(written(world)).toBe(before);
+    expect(world.audits).toEqual([]);
+    expect(world.releases).toEqual([]);
+  });
+});

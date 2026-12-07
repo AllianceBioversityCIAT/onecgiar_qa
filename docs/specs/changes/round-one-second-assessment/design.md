@@ -161,7 +161,7 @@ Accessibility: switch with accessible name, banner `role="status"`, keyboard rea
 - DD-3/W-1 narrows OQ-8 (round-1 withdraw after the end) for the first-end reviewer between first and final end only → breaks nothing for unmarked results; after the final end OQ-8 applies; existing withdraw tests stay green (NFR-2). Addressed.
 - DD-8 removes the auto-end after a first end → for unmarked results the auto-end path is unchanged (`autoEndAllowed` true when no first end); breaks nothing. Addressed.
 
-**Budget (tripwire):** re-baselined by Santi 2026-12-07 at the T-8 tripwire to 9 tasks · ~4,000 LOC added · 20 review rounds (tests ran ~2.5× plan: exact-shape suites, in-memory fakes, SQL-level specs standing in for MySQL). Original plan: 9 tasks · ~1,200 LOC (server ~520 prod + ~400 tests: rules unit, service per write path, concurrency, e2e outbox count, expiry guard, log spy; client ~170 prod + ~110 tests) · 14 review rounds (≈1.5 per task). Task IDs are assigned in `tasks.md`; the owners named "T-n" below refer to those tasks.
+**Budget (tripwire):** re-baselined by Santi 2026-12-07: at the T-8 tripwire to ~4,000 LOC / 20 rounds, then at the T-4 tripwire to 9 tasks · ~6,500 LOC added · 26 review rounds (tests ran ~2.5× plan: exact-shape suites, in-memory fakes, SQL-level specs standing in for MySQL). Original plan: 9 tasks · ~1,200 LOC (server ~520 prod + ~400 tests: rules unit, service per write path, concurrency, e2e outbox count, expiry guard, log spy; client ~170 prod + ~110 tests) · 14 review rounds (≈1.5 per task). Task IDs are assigned in `tasks.md`; the owners named "T-n" below refer to those tasks.
 
 ## 11. Premise Ledger
 

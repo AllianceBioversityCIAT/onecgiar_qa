@@ -5,7 +5,7 @@
 | Spec path | docs/specs/changes/round-one-second-assessment |
 | Status | Approved — Santi, 2026-12-07 (Phase 3 "1") |
 | Requirements / Design | `requirements.md` (FR-1..FR-11, NFR-1..5) · `design.md` (JUDGMENT: APPROVED, round 1) |
-| Budget (design § 10) | 9 tasks · ~4,000 LOC · 20 review rounds (re-baselined Santi 2026-12-07; was ~1,200 / 14) — tripwire for `/akili-execute` |
+| Budget (design § 10) | 9 tasks · ~6,500 LOC · 26 review rounds (re-baselined twice by Santi 2026-12-07; was ~1,200 / 14, then ~4,000 / 20) — tripwire for `/akili-execute` |
 | Branch | Own branch from `origin/staging`, e.g. `feat/round-one-second-assessment` (CLAUDE.md § 2); not `fix/ai-events-acting-admin` |
 | Verification | server `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` · HTTP `cd server && pnpm test:e2e --reporter=dot` · client `cd client && npx ng build && npx ng test --watch=false` (`AGENTS.md` § Verification commands) |
 
@@ -95,7 +95,7 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 - **Skills:** nestjs, nestjs-testing, tdd
 
 ## T-5: Admin release with one assessment
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-3
 - **Requirements:** FR-7 (Scenario "Nobody did the second check" incl. AND "end audit row names the Admin", AND IT MUST refusals and the `timeline_closed` exception)

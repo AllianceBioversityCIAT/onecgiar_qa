@@ -26,6 +26,8 @@ const CORE = ASSESSED.slice(0, 3);
 const NON_CORE = ASSESSED[3]!;
 const flagPath = (code = 5001) => resultPath('/further-assessment', code);
 const firstPath = (code = 5001) => resultPath('/validate-first', code);
+const releasePath = (code = 5001) => resultPath('/release-single', code);
+const STEP_1_CLOSED = new Date('2026-11-21T10:00:00Z');
 const A = () => bearer('sub-policy');
 const B = () => bearer('sub-policy2');
 
@@ -292,6 +294,114 @@ describe('Further assessment routes (e2e)', () => {
         firstAssessedBy: { id: a.users.policy.id },
       });
       expect(a.world.releases.map((r) => r.outcome)).toEqual(['not_qaed']);
+    });
+  });
+
+  // The only admin write with no acting role: every request below sends no X-Acting-Role header.
+  describe('POST release-single (FR-7)', () => {
+    const ADMIN = () => bearer('sub-admin');
+
+    beforeEach(async () => {
+      await start(STEP_1_CLOSED);
+      firstEnd();
+    });
+
+    it('step 1 closed: the final end keeps A as Assessed by, the end audit row names the Admin, one release', async () => {
+      const res = await a.send('post', releasePath(), { token: ADMIN() });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({
+        status: 'quality_assessed',
+        assessedBy: { id: a.users.policy.id },
+        firstAssessedBy: { id: a.users.policy.id },
+        furtherAssessment: false,
+      });
+      expect(a.world.assessments[0]).toMatchObject({
+        status: 'quality_assessed',
+        finishedBy: a.users.policy.id,
+        furtherAssessment: false,
+      });
+      expect(a.world.audits.map((x) => [x.action, x.actorId])).toEqual([
+        ['flag_clear', a.users.admin.id],
+        ['end_quality_assessed', a.users.admin.id],
+      ]);
+      expect(a.world.releases.map((r) => r.outcome)).toEqual(['qaed']);
+      // Lock order: the timeline FOR SHARE, then the assessment FOR UPDATE; no row is created.
+      const log = a.world.writeLog;
+      expect(log.indexOf('lockTimelineShared')).toBeLessThan(
+        log.indexOf('lockAssessment'),
+      );
+      expect(log).not.toContain('ensureAssessment');
+    });
+
+    it('repair path: a membership ended timeline_closed while first-ended and pending is released', async () => {
+      Object.assign(a.world.memberships[0]!, {
+        ended: true,
+        endReason: 'timeline_closed',
+      });
+      const res = await a.send('post', releasePath(), { token: ADMIN() });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({
+        status: 'quality_assessed',
+        assessedBy: { id: a.users.policy.id },
+      });
+      expect(a.world.releases).toHaveLength(1);
+    });
+
+    it('a non-admin is 403', async () => {
+      const res = await a.send('post', releasePath(), { token: B() });
+      expectError(res, 403, 'AUTH_PERMISSION_DENIED');
+      expect(a.world.releases).toEqual([]);
+    });
+
+    it('a result with no first end is 409 NO_FIRST_END', async () => {
+      Object.assign(a.world.assessments[0]!, {
+        firstEndedBy: null,
+        firstEndedAt: null,
+        firstEndOutcome: null,
+      });
+      const res = await a.send('post', releasePath(), { token: ADMIN() });
+      expectError(res, 409, 'ASSESSMENT_NO_FIRST_END');
+    });
+
+    it('an ended assessment is 409 FINISHED', async () => {
+      a.world.assessments[0]!.status = 'returned';
+      const res = await a.send('post', releasePath(), { token: ADMIN() });
+      expectError(res, 409, 'ASSESSMENT_FINISHED');
+      expect(a.world.releases).toEqual([]);
+    });
+
+    it('a membership ended for another reason is 409 FINISHED', async () => {
+      Object.assign(a.world.memberships[0]!, {
+        ended: true,
+        endReason: 'released_qaed',
+      });
+      const res = await a.send('post', releasePath(), { token: ADMIN() });
+      expectError(res, 409, 'ASSESSMENT_FINISHED');
+      expect(a.world.releases).toEqual([]);
+    });
+
+    it('an uncommented grey core field is 409 CORE_UNCOMMENTED and nothing is written', async () => {
+      a.world.validations.length = 0;
+      const res = await a.send('post', releasePath(), { token: ADMIN() });
+      expectError(res, 409, 'ASSESSMENT_CORE_UNCOMMENTED');
+      expect(a.world.audits).toEqual([]);
+      expect(a.world.assessments[0]!.furtherAssessment).toBe(true);
+    });
+
+    it('a round-2 membership is 409 FLAG_ROUND_ONE_ONLY', async () => {
+      await a.app.close();
+      a = await buildAssessmentApp(IN_LEAD_STEP);
+      const built = await seedRoundTwoWorld(a, {
+        core: CORE,
+        changedFields: null,
+        roundOneGreens: [],
+      });
+      const res = await a.send('post', releasePath(built.code), {
+        token: ADMIN(),
+      });
+      expectError(res, 409, 'ASSESSMENT_FLAG_ROUND_ONE_ONLY');
     });
   });
 });

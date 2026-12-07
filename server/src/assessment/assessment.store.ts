@@ -363,6 +363,8 @@ export interface AssessmentEndWrite {
   /** admin/acts-as-reviewer R4: the actor is a QA Admin acting as the role. */
   asAdmin?: boolean;
   at: Date;
+  // @akili-spec changes/round-one-second-assessment (FR-7): the Admin release also clears the flag, in the same UPDATE.
+  clearFlag?: boolean;
 }
 
 /** The release row an end queues (FR-18, NFR-3): `pending`, one per assessment. */
@@ -1463,6 +1465,7 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
         finishedAt: end.at,
         finishedBy: end.actorId,
         finishedAsAdmin: end.asAdmin ?? false,
+        ...(end.clearFlag === true ? { furtherAssessment: false } : {}),
       })
       .where(
         and(

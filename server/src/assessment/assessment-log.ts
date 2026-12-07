@@ -15,6 +15,7 @@ export type AssessmentWriteAction =
   | 'finish'
   | 'further_assessment'
   | 'validate_first'
+  | 'release_single'
   | 'decide'
   | 'decision_clear'
   | 'delete'

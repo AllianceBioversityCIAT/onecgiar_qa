@@ -1480,11 +1480,14 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     held.finishedBy = end.actorId;
     held.finishedAt = end.at;
     held.finishedAsAdmin = end.asAdmin === true ? true : undefined;
+    const flagBefore = held.furtherAssessment;
+    if (end.clearFlag === true) held.furtherAssessment = false;
     this.undo.push(() => {
       held.status = 'pending';
       held.finishedBy = null;
       held.finishedAt = null;
       held.finishedAsAdmin = undefined;
+      held.furtherAssessment = flagBefore;
     });
     return Promise.resolve(true);
   }
