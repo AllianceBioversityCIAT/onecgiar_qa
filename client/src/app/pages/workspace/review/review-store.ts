@@ -92,7 +92,22 @@ const OUT_OF_DATE: ReadonlySet<string> = new Set([
   ASSESSMENT_ERROR.COMMENT_NOT_OPEN,
   ASSESSMENT_ERROR.NOT_COMMENT_AUTHOR,
   ASSESSMENT_ERROR.CLARIFICATION_NOT_PENDING,
+  ASSESSMENT_ERROR.FLAG_ROUND_ONE_ONLY,
+  ASSESSMENT_ERROR.FLAG_LOCKED,
+  ASSESSMENT_ERROR.SECOND_REVIEWER_REQUIRED,
+  ASSESSMENT_ERROR.NO_FIRST_END,
+  ASSESSMENT_ERROR.FIRST_END_TAKEN,
 ]);
+
+/** What a refused second-assessment write says, by `error.code` (the page is read again before it is said). */
+export const SECOND_ASSESSMENT_REFUSALS: Readonly<Record<string, string>> = {
+  [ASSESSMENT_ERROR.FLAG_ROUND_ONE_ONLY]: 'A further assessment can only be requested in round 1. This result is in a later round.',
+  [ASSESSMENT_ERROR.FLAG_LOCKED]: 'The first assessment is already done, so the further-assessment mark can no longer change.',
+  [ASSESSMENT_ERROR.SECOND_REVIEWER_REQUIRED]: 'You did the first assessment of this result. A different assessor must do the second one.',
+  [ASSESSMENT_ERROR.NO_FIRST_END]: 'This result has no first assessment to validate yet. Reload the page and try again.',
+  [ASSESSMENT_ERROR.FIRST_END_TAKEN]:
+    'Another assessor just completed the first assessment of this result. The page now shows it so you can continue as the second assessor.',
+};
 
 /** Longest decision comment the API takes, counted by character (round-2 contract § 4). */
 const MAX_DECISION = 2000;
@@ -576,11 +591,12 @@ export class ReviewStore implements OnDestroy {
         await this.reload();
         return { ok: false, message: e.message, code: e.code, coreKeys: e.fieldKeys };
       }
+      const said = SECOND_ASSESSMENT_REFUSALS[e.code] ?? e.message;
       if (await this.resync(e)) {
-        this.toasts.error(e.message);
+        this.toasts.error(said);
         return { ok: false, message: '' };
       }
-      return { ok: false, message: e.message };
+      return { ok: false, message: said };
     } finally {
       this.finishing.set(false);
     }
@@ -897,6 +913,14 @@ export class ReviewStore implements OnDestroy {
    * `reread`: read the view again even when the assessment goes on (a decision's answer has no effective marks).
    */
   private async applySummary(summary: ValidationSummary, reread = false): Promise<void> {
+    // Second assessment (FR-3): a first end just happened when the answer names a first assessor the page did not know,
+    // whichever write produced it (Finish, or a validation that turned the last core field green). The page reads the
+    // view again; the reviewer who did it (the caller) is locked at once, since they cannot do the second assessment.
+    // A reviewer B's pending answers carry the already-known first assessor: no transition, B stays writable.
+    const known = this.view();
+    const knownFirst = known?.header.firstAssessedBy ?? known?.assessment?.firstAssessedBy ?? null;
+    const firstEndNow = summary.status === 'pending' && !!summary.firstAssessedBy && !knownFirst;
+    const firstEnd = firstEndNow && summary.firstAssessedBy!.id === this.me();
     const stored = new Map(summary.validations.map((v) => [v.fieldKey, v.validated] as const));
     const effective = summary.effectiveValidated ? new Map(summary.effectiveValidated.map((v) => [v.fieldKey, v.validated] as const)) : null;
     this.view.update(
@@ -907,11 +931,31 @@ export class ReviewStore implements OnDestroy {
             ...s,
             fields: s.fields.map((f) => (isAssessed(f) ? withMarks(f, stored, effective) : f)),
           })),
-          assessment: { status: summary.status, assessedBy: summary.assessedBy, finishedAt: summary.finishedAt },
+          assessment: {
+            status: summary.status,
+            assessedBy: summary.assessedBy,
+            finishedAt: summary.finishedAt,
+            ...(summary.furtherAssessment === undefined ? {} : { furtherAssessment: summary.furtherAssessment }),
+            ...(summary.firstAssessedBy === undefined ? {} : { firstAssessedBy: summary.firstAssessedBy }),
+            ...(summary.firstEndOutcome === undefined ? {} : { firstEndOutcome: summary.firstEndOutcome }),
+          },
           // An ended assessment takes no more writes, whatever the read that follows manages to bring.
-          ...(summary.status === 'pending' ? {} : { writable: false, readOnlyReason: 'finished' as const }),
+          ...(summary.status === 'pending'
+            ? firstEnd
+              ? {
+                  writable: false,
+                  readOnlyReason: 'awaiting_second_reviewer' as const,
+                  header: { ...view.header, firstAssessedBy: summary.firstAssessedBy, firstEndOutcome: summary.firstEndOutcome, canSetFlag: false, canValidateFirst: false },
+                }
+              : {}
+            : { writable: false, readOnlyReason: 'finished' as const }),
         },
     );
+    if (firstEndNow) {
+      await this.reload();
+      if (firstEnd && this.state() === 'ready') this.toasts.success('First assessment saved. A different assessor must do the second one.');
+      return;
+    }
     if (summary.status === 'pending') {
       if (reread) await this.reload();
       return;

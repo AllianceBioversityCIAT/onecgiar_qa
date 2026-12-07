@@ -149,7 +149,7 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 - **Skills:** nestjs-testing
 
 ## T-8: Client contract, mappers and the Assessed-by list
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-2
 - **Requirements:** FR-8 (Scenario incl. BUT no names/emails), FR-9 (data for tags), NFR-2 (old/new compatibility, design § 9)
