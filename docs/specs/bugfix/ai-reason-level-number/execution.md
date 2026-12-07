@@ -121,3 +121,17 @@ Cause: the test budget was sized by ratio; T-1 alone used 256 test lines (reader
 Status: T-2 and T-3 passed review; their evidence is recorded above. `tasks.md` is **not** flipped and nothing is committed until the user decides (tripwire stop, never auto-approved).
 
 **Tripwire decision:** Santi accepted the overrun on 2026-12-06 ("acepto el sobrepaso, marca y haz los commits"). T-2 and T-3 flipped to `[x]` after this record.
+
+## 3. Summary
+
+| Task | Result | Attempts | Commit |
+|---|---|---|---|
+| T-1 | PASS (+1 continuation) | 1 | `a6d0bf4` |
+| T-2 | PASS | 1 | `d9530c3` |
+| T-3 | PASS | 1 | `09f0c7b` |
+| G-1 | Pending — HITL on qatest after the branch reaches `dev` (owner: Santi; settles P-11) | — | — |
+
+- No HALT, no Pivot, no `REVIEW_WAIVED`, no `REVIEW_SKIPPED`. Budget tripwire fired after T-2/T-3 (test LOC ×2.5); accepted by Santi 2026-12-06.
+- Known Windows-only failures (6 tests, `ai-contract.spec.ts`, `no-qa-tokens.spec.ts`) to be confirmed on Linux CI.
+- Advisories recorded per task; none became a task.
+- Next: push `fix/ai-reason-level-number`, merge to `dev`, run G-1; then `--no-ff` to `staging` with Yeck's OK.
