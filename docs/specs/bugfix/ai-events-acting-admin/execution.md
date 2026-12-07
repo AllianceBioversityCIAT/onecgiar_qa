@@ -72,3 +72,8 @@
 - **Issues encountered:** full-e2e flakiness in two unrelated OpenAPI checks (see the re-run line).
 - **Running totals vs budget (design § 12):** tasks 2/2 · production ~20 lines (controller +16/-5, service +3/-3) + ~2 doc lines — on budget · **test ~285 lines (60 unit + 224 e2e) vs ~150 — over by ~135 (×1.9)**, mostly the inline round-2 item and world setup, not extra cases · review rounds: 2 Reviewer verdicts on T-1 (parallel lenses) + 1 on T-2 = 3, vs budget 2 + 1 margin = 3 — at the limit. **Budget tripwire: fired on test LOC** — escalated to Santi at this gate (not auto-approved).
 - **Final verification:** green.
+
+## Gate after T-1 — budget tripwire
+
+- **Decision:** Santi accepted the test-LOC overrun (~285 vs ~150) as is and asked to proceed to `dev` for G-1 (2026-12-07, "si acepto haz lo que tengas que hacer"). Not auto-approved.
+- **Next:** G-1 (HITL on qatest, Santi) after `fix/ai-events-acting-admin` reaches `dev`.
