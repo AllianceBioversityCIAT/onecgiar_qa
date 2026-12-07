@@ -128,10 +128,10 @@ Existing **Review**, **Results** and **Overview** screens; no new tokens.
 | Piece | Where | Behaviour |
 |---|---|---|
 | Further assessment toggle | Review header (`review-view.html`), QA kit `qa-switch` + label (no spartan switch exists; amended Santi 2026-12-07) | Shown when `canSetFlag`; after a first end shown as a read-only tag |
-| Second-assessment banner | new `review-second-assessment.ts` above the fields | "First assessment by {A} ({outcome label}) — waiting for a second assessment". Second reviewer: **Validate first assessment** + hint "or change fields / comment and Finish". First-end reviewer: read-only reason `awaiting_second_reviewer`, no actions |
+| Second-assessment banner | new `review-second-assessment.ts` above the fields | "First assessment by {A} ({outcome label}). This result is waiting for a second assessment." Second reviewer: **Validate first assessment** + hint "Validate it as it stands, or change fields, add comments and use Finish assessment." First-end reviewer: no second-assessment banner, only the read-only reason `awaiting_second_reviewer`, no actions (amended Santi 2026-12-07 at the T-9 UI check) |
 | Footer | `review-footer.*` | Finish follows the view's write rights |
 | Finish / auto-end answer | `review-store.ts` (today Finish is treated as locking, `review-store.ts:910`) | Read `status`: `pending` with `firstAssessedBy` = first end, not locked; refresh the view |
-| Results | `results-table.ts`, `results.mapper.ts` | Tags "Further assessment" / "Awaiting 2nd assessment"; Assessed by = `[firstAssessedBy, assessedBy]` de-duplicated; first only → "{A} (first assessment)" |
+| Results | `results-table.ts`, `results.mapper.ts` | Tags "Further assessment" / "Awaiting 2nd assessment" (Awaiting shows alone, in place of Further; amended Santi 2026-12-07); Assessed by = `[firstAssessedBy, assessedBy]` de-duplicated; first only → "{A} (first assessment)" |
 | Overview | `overview-live.ts` | Same Assessed-by rule where it shows it |
 | Admin action | Results row (admin only, `awaitingSecond`) | "Release with one assessment", QA kit `qa-dialog` confirm (no spartan alert-dialog exists; amended Santi 2026-12-07) |
 | Errors | `ASSESSMENT_ERROR` + existing message catalog | One message per new 409 code |

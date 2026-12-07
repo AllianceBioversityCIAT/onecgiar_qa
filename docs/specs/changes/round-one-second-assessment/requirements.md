@@ -187,14 +187,14 @@ Every surface that shows Assessed by (Results list, Review header, Overview, rou
 
 ### FR-9: Results list and Review UI
 
-- The Results list SHALL show a "Further assessment" tag on marked results and SHALL let the reviewer tell "waiting for second assessment" (first end, no final end) from plain Pending.
-- The Review screen SHALL offer the flag toggle (FR-1), and after a first end a banner "First assessment by A — waiting for a second assessment" with the **Validate first assessment** action for a second reviewer, and a read-only banner for the first-end reviewer.
+- The Results list SHALL show a "Further assessment" tag on marked results and SHALL let the reviewer tell "waiting for second assessment" (first end, no final end) from plain Pending. While a result waits for its second assessment, the "Awaiting 2nd assessment" tag replaces the "Further assessment" tag, because it already says the result was marked (amended Santi 2026-12-07 at the T-9 UI check).
+- The Review screen SHALL offer the flag toggle (FR-1), and after a first end a banner "First assessment by A (outcome). This result is waiting for a second assessment." with the **Validate first assessment** action for a second reviewer. The first-end reviewer SHALL see only the read-only banner (`awaiting_second_reviewer`) and not the second-assessment banner, which would name them in the third person (amended Santi 2026-12-07 at the T-9 UI check).
 - States: loading, error with retry, and read-only banners as step-1 FR-23; 360 px to desktop; WCAG AA (toggle and action reachable by keyboard, with accessible names).
 
 #### Scenario: First-end reviewer reopens the result
 - GIVEN A's first end on R
 - WHEN A opens R
-- THEN A sees "Waiting for a second assessment" and no write actions
+- THEN A sees one read-only banner, "You did the first assessment of this result. A different assessor must do the second one.", and no write actions
 - BUT B, opening R, sees the write actions and Validate first assessment
 
 ### FR-10: Round 2 hand-off is unchanged
