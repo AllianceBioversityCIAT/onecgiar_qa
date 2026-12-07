@@ -1516,6 +1516,26 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     return Promise.resolve(true);
   }
 
+  setFurtherAssessment(assessmentId: number, value: boolean): Promise<boolean> {
+    this.world.statements += 1;
+    this.world.writeLog.push('setFurtherAssessment');
+    const held = this.world.assessments.find((a) => a.id === assessmentId);
+    // The conditional UPDATE: pending and no first end yet.
+    if (
+      held === undefined ||
+      held.status !== 'pending' ||
+      (held.firstEndedBy ?? null) !== null
+    ) {
+      return Promise.resolve(false);
+    }
+    const before = held.furtherAssessment;
+    held.furtherAssessment = value;
+    this.undo.push(() => {
+      held.furtherAssessment = before;
+    });
+    return Promise.resolve(true);
+  }
+
   findCommentedFieldKeys(assessmentId: number): Promise<string[]> {
     this.world.statements += 1;
     this.world.writeLog.push('findCommentedFieldKeys');

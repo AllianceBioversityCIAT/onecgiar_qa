@@ -75,7 +75,7 @@ While a round-1 assessment is `pending` and has no first end, a reviewer with wr
 
 #### Scenario: Not a reviewer
 - WHEN a PROGRAM, TPB, PPU user or an ADMIN with no acting role sets the flag
-- THEN 403, and nothing changes
+- THEN a PROGRAM, TPB or PPU user (no reviewer row on a round-1 result) gets 404 `ASSESSMENT_NOT_FOUND`, an ADMIN with no acting role gets 403 `ASSESSMENT_READ_ONLY`, and nothing changes (amended Santi 2026-12-07 at T-4: the existing access model, `docs/specs/archive/2026-12-02-bugfix--lead-round-one-delete/judgment.md` S-4)
 
 ### FR-2: First end of a marked assessment
 

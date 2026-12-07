@@ -13,6 +13,8 @@ export type AssessmentWriteAction =
   | 'comment'
   | 'withdraw'
   | 'finish'
+  | 'further_assessment'
+  | 'validate_first'
   | 'decide'
   | 'decision_clear'
   | 'delete'

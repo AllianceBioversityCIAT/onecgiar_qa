@@ -552,6 +552,13 @@ export interface AssessmentWriteStore {
    * `pending`; nothing is released.
    */
   recordFirstEnd(write: FirstEndWrite): Promise<boolean>;
+  /**
+   * One conditional statement (FR-1, design 7 *Flag*): `UPDATE … SET
+   * further_assessment WHERE id = ? AND status = 'pending' AND first_ended_by IS
+   * NULL`. `false` when it matched nothing: a first end (or the final end) got
+   * there, so the flag no longer changes.
+   */
+  setFurtherAssessment(assessmentId: number, value: boolean): Promise<boolean>;
   /** One statement: the distinct field keys that carry a non-withdrawn comment. */
   findCommentedFieldKeys(assessmentId: number): Promise<string[]>;
   /**
@@ -1494,6 +1501,28 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
 
   async recordFirstEnd(write: FirstEndWrite): Promise<boolean> {
     const [header] = await this.buildRecordFirstEnd(write);
+    return header.affectedRows > 0;
+  }
+
+  buildSetFurtherAssessment(assessmentId: number, value: boolean) {
+    return this.db
+      .update(a)
+      .set({ furtherAssessment: value })
+      .where(
+        and(
+          eq(a.id, assessmentId),
+          // The guards: still pending and no first end yet (FR-1, J-4).
+          eq(a.status, 'pending'),
+          isNull(a.firstEndedBy),
+        ),
+      );
+  }
+
+  async setFurtherAssessment(
+    assessmentId: number,
+    value: boolean,
+  ): Promise<boolean> {
+    const [header] = await this.buildSetFurtherAssessment(assessmentId, value);
     return header.affectedRows > 0;
   }
 

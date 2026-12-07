@@ -77,10 +77,10 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 - **Skills:** nestjs, nestjs-data, nestjs-testing, tdd
 
 ## T-4: Add the Further assessment and Validate first assessment routes
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-3
-- **Requirements:** FR-1 (both scenarios incl. BUT round 2 → 409 `ASSESSMENT_FLAG_ROUND_ONE_ONLY`, AND IT MUST closed step / ended → 409, "Not a reviewer" → 403), FR-4 (both scenarios incl. BUT "not offered to A" / "before a first end" → 409), FR-5 ("Second reviewer returns the result"), FR-7 BUT (ASSESSOR clearing after a first end → `ASSESSMENT_FLAG_LOCKED`)
+- **Requirements:** FR-1 (both scenarios incl. BUT round 2 → 409 `ASSESSMENT_FLAG_ROUND_ONE_ONLY`, AND IT MUST closed step / ended → 409, "Not a reviewer" → 404 for PROGRAM / TPB / PPU, 403 for an ADMIN with no acting role (amended 2026-12-07)), FR-4 (both scenarios incl. BUT "not offered to A" / "before a first end" → 409), FR-5 ("Second reviewer returns the result"), FR-7 BUT (ASSESSOR clearing after a first end → `ASSESSMENT_FLAG_LOCKED`)
 - **Design refs:** design.md § 6 rows 1–2, § 7 Flag, Validate first; DD-7
 - **Scope:** `assessment.service.ts` (`setFlagAt`, `validateFirstAt`), `assessment.controller.ts` (PUT `…/further-assessment`, POST `…/validate-first`, `@Idempotent` as `finish`, Swagger text), audit `flag_set` / `flag_clear` / `validate_first`.
   - Backend route: lead `nestjs` · tests `nestjs-testing` · test-first (`tdd`).
@@ -172,9 +172,9 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 - **Depends on:** T-8
 - **Requirements:** FR-9 (bullets + Scenario "First-end reviewer reopens the result"), FR-1 (toggle), FR-4 (Validate first action), FR-7 (admin "Release with one assessment" with confirm), NFR-5
 - **Design refs:** design.md § 8
-- **Scope:** `review/review-view.html` (spartan switch), new `review/review-second-assessment.ts` (banner + action), `review/review-footer.*`, `results/results-table.ts` (tags, admin row action with spartan alert-dialog). Reuse spartan/ui; no new tokens.
+- **Scope:** `review/review-view.html` (QA kit `qa-switch`), new `review/review-second-assessment.ts` (banner + action), `review/review-footer.*`, `results/results-table.ts` (tags, admin row action with QA kit `qa-dialog`). Reuse spartan/ui and the QA kit; no new tokens (amended Santi 2026-12-07).
   - Design route: lead `impeccable-bridge` · stack `angular-developer` · platform web · page mode: existing screen.
-- **Tests:** component specs: toggle visible only with `canSetFlag` and has an accessible name; banner `role="status"` shows A and the first outcome; Validate first visible for B, absent for A; footer Finish disabled for A; results tags; admin action only for ADMIN on `awaitingSecond` rows and asks for confirmation.
+- **Tests:** component specs: toggle visible only with `canSetFlag` and has an accessible name; banner `role="status"` shows A and the first outcome; Validate first visible for B, absent for A; footer Finish absent for A (amended Santi 2026-12-07: Finish follows the view's write rights, design § 8); results tags; admin action only for ADMIN on `awaitingSecond` rows and asks for confirmation.
 - **Verification:** client command + **UI HITL pause**: Santi checks on desktop and 360 px (`npm start -- --port 4300`) contrast, focus order and wording.
 - **Falsifier:** render the banner action for every reviewer → "absent for A" goes red.
 - **Red run:** predicted — greenfield artifact (observed in T-9).
@@ -195,7 +195,7 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 | Requirement | Scenario / clause | Task |
 |---|---|---|
 | FR-1 | Assessor marks; BUT round 2; AND IT MUST closed/ended | T-4 (T-9 UI) |
-| FR-1 | Not a reviewer → 403 | T-4 |
+| FR-1 | Not a reviewer → 404 (PROGRAM / TPB / PPU) · 403 (ADMIN, no acting role) | T-4 |
 | FR-2 | Automatic first end; BUT not final | T-3 |
 | FR-2 | Finish as first end; AND IT MUST CORE_UNCOMMENTED | T-3 |
 | FR-2 | Unmarked unchanged | T-3 (NFR-2 suites) |
