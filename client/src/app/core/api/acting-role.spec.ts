@@ -24,6 +24,18 @@ describe('actingRoleFor', () => {
     expect(actingRoleFor(`${API}/timelines/4/results/9890/assessment`, pick)).toBeNull();
   });
 
+  it('covers the AI routes of the picked result and only that result', () => {
+    const ai = 'ai-suggestions';
+    for (const path of [ai, `${ai}/abc/events`, `${ai}/abc/accept`]) {
+      expect(actingRoleFor(`${API}/timelines/3/results/9890/${path}`, pick)).toBe('ASSESSOR');
+    }
+    expect(actingRoleFor(`${API}/timelines/3/results/9890/${ai}?x=1`, pick)).toBe('ASSESSOR');
+    expect(actingRoleFor(`${API}/timelines/3/results/9891/${ai}`, pick)).toBeNull();
+    expect(actingRoleFor(`${API}/timelines/4/results/9890/${ai}/abc/events`, pick)).toBeNull();
+    expect(actingRoleFor(`${API}/timelines/3/results/9890/${ai}`, null)).toBeNull();
+    expect(actingRoleFor(`${API}/timelines/3/results/9890/${ai}x`, pick)).toBeNull();
+  });
+
   it('TPB and PPU are roles the Admin can act as, with their names (P2-3916, P2-3917)', () => {
     expect(ACTING_ROLE_LABELS).toEqual({ ASSESSOR: 'Assessor', LEAD_ASSESSOR: 'Lead Assessor', TPB: 'TPB', PPU: 'PPU' });
     expect(actingRoleFor(`${API}/timelines/3/results/9890/assessment/decisions/7`, { ...pick, role: 'TPB' })).toBe('TPB');

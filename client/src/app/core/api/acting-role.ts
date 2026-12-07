@@ -10,7 +10,7 @@ import type { Person } from './assessment.models';
  * accepts the writes as that role. With no pick there is no header and the Admin reads only, as before.
  *
  * Why an interceptor and not a parameter on each call: the header belongs to every assessment route of the
- * result (view, validations, comments, withdraw, decisions, delete, finish, quick comments), and a parameter would
+ * result (view, validations, comments, withdraw, decisions, delete, finish, quick comments, and the AI suggestions with their events), and a parameter would
  * change the signature of every `AssessmentApi` method and every caller. The pick lives in one root state and the
  * interceptor adds the header only to those routes, only for the result the pick was made on.
  */
@@ -55,13 +55,13 @@ export class ActingRoleState {
   }
 }
 
-const RESULT_ROUTE = /\/timelines\/(\d+)\/results\/(\d+)\/assessment(?:\/|$)/;
+const RESULT_ROUTE = /\/timelines\/(\d+)\/results\/(\d+)\/(?:assessment|ai-suggestions)(?:\/|$)/;
 const COMMENT_ROUTE = /\/assessment-comments\/\d+\/(?:withdraw|delete)$/;
 const QUICK_ROUTE = /\/quick-comments$/;
 
 /**
  * The role to send with a request to `url`, or `null`. Only the assessment routes the server reads the header on:
- * the result's own routes (for the picked result only), withdraw and delete of a comment, and quick comments. Never
+ * the result's own routes (`assessment/**` and `ai-suggestions/**`, for the picked result only), withdraw and delete of a comment, and quick comments. Never
  * the program's responses, the clarification answer, the worklist or any other API.
  */
 export function actingRoleFor(url: string, pick: ActingPick | null): ActingRole | null {

@@ -21,7 +21,8 @@ import { RequirePermission } from '../auth/decorators/require-permission.decorat
 import { ApiErrorResponses, ApiOkEnvelope } from '../common/api-response.js';
 import { ACCESS_TOKEN_SCHEME } from '../common/openapi.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
-import { Permission } from '../users/permissions.js';
+import { Permission, type RoleCode } from '../users/permissions.js';
+import { ActingRole, ApiActingRole, asCaller } from './acting-role.js';
 import type { AiSuggestionView } from './ai-suggestions-rules.js';
 import { AiSuggestionsService } from './ai-suggestions.service.js';
 import type { MissingReasonsRow } from './ai-usage.store.js';
@@ -49,7 +50,7 @@ export class AiSuggestionsController {
   @ApiOperation({
     summary: 'Read the AI suggestions of a result',
     description:
-      'One entry per AI-input field of the result: `available` (signal, suggested value, explanation, quote), `unavailable` (with the reason) or `pending` (not produced yet). Assessors and Lead Assessors see every suggestion; a Third-Party Broker sees them read-only with whether a reviewer copied each one; an Admin sees them read-only without that mark; a PPU never sees them. The same 404 as the assessment view for a result outside the caller scope. A 503 means the suggestions could not be read: assess the field as usual.',
+      'One entry per AI-input field of the result: `available` (signal, suggested value, explanation, quote), `unavailable` (with the reason) or `pending` (not produced yet). Assessors and Lead Assessors see every suggestion; a Third-Party Broker sees them read-only with whether a reviewer copied each one; an Admin sees them read-only without that mark, and an Admin acting as a role with `X-Acting-Role` sees what that role sees; a PPU never sees them. The same 404 as the assessment view for a result outside the caller scope. A 503 means the suggestions could not be read: assess the field as usual.',
   })
   @ApiOkEnvelope(
     { type: 'array', items: { $ref: getSchemaPath(AiSuggestionViewModel) } },
@@ -63,18 +64,25 @@ export class AiSuggestionsController {
     409: ['ASSESSMENT_NO_FIELD_CONFIG'],
     503: ['SERVICE_UNAVAILABLE'],
   })
+  @ApiActingRole()
   @Get()
   list(
     @CurrentUser() user: AuthenticatedUser,
+    // @akili-spec bugfix/ai-events-acting-admin
+    @ActingRole() actingRole: RoleCode | undefined,
     @Param() params: AssessmentParams,
   ): Promise<AiSuggestionView[]> {
-    return this.service.list(user, params.timelineId, params.resultCode);
+    return this.service.list(
+      asCaller(user, actingRole),
+      params.timelineId,
+      params.resultCode,
+    );
   }
 
   @ApiOperation({
     summary: 'Record how a reviewer used an AI suggestion',
     description:
-      '`shown`, `copied`, `comment_saved` (with the comment id; the API works out whether the text was edited and never keeps it) and `validated_above_ai` (IRL/IUL validated 2 or more levels above the AI, with a one-line reason; the levels must match the stored suggestion and the reported value). Assessors and Lead Assessors only. `shown`, `copied` and `validated_above_ai` are recorded once per result and step, `comment_saved` once per comment: a repeat succeeds and changes nothing. These records measure the AI, never the reviewers.',
+      '`shown`, `copied`, `comment_saved` (with the comment id; the API works out whether the text was edited and never keeps it) and `validated_above_ai` (IRL/IUL validated 2 or more levels above the AI, with a one-line reason; the levels must match the stored suggestion and the reported value). Assessors and Lead Assessors only, and an Admin acting as one of them with `X-Acting-Role` (recorded as that role; without the header an Admin is read-only). `shown`, `copied` and `validated_above_ai` are recorded once per result and step, `comment_saved` once per comment: a repeat succeeds and changes nothing. These records measure the AI, never the reviewers.',
   })
   @ApiNoContentResponse({ description: 'Recorded, or already recorded' })
   @ApiErrorResponses({
@@ -86,15 +94,18 @@ export class AiSuggestionsController {
     413: ['PAYLOAD_TOO_LARGE'],
     503: ['SERVICE_UNAVAILABLE'],
   })
+  @ApiActingRole()
   @HttpCode(204)
   @Post(':suggestionId/events')
   async record(
     @CurrentUser() user: AuthenticatedUser,
+    // @akili-spec bugfix/ai-events-acting-admin
+    @ActingRole() actingRole: RoleCode | undefined,
     @Param() params: AiSuggestionParams,
     @Body() body: AiSuggestionEventBody,
   ): Promise<void> {
     await this.service.record(
-      user,
+      asCaller(user, actingRole),
       params.timelineId,
       params.resultCode,
       params.suggestionId,
