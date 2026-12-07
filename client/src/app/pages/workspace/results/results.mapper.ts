@@ -32,6 +32,8 @@ export function toRowVm(row: WorklistRow): ResultRowVm {
     status: row.status,
     statusLabel: STATUS_LABELS[row.status] ?? row.status,
     statusClass: STATUS_CLASSES[row.status] ?? STATUS_CLASSES.pending,
+    further: !!row.furtherAssessment,
+    awaitingSecond: !!row.awaitingSecond,
   };
 }
 

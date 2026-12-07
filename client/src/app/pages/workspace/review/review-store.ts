@@ -53,6 +53,8 @@ export type AnswerOutcome = { readonly ok: true } | { readonly ok: false; readon
 export type FinishOutcome =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string; readonly code?: string; readonly coreKeys?: readonly string[] };
+/** Second assessment (round 1): the flag toggle or Validate first assessment. `message` is '' when the page was out of date (read again, reason in a toast). */
+export type SecondOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
 /** Round 2 (Lead): a decision or its clear. A refusal's `message` is also in `decisionErrors`, next to the control. */
 export type DecisionOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
 /** The Lead's decision write on its way: which comment, and whether it decides or clears. */
@@ -225,6 +227,9 @@ export class ReviewStore implements OnDestroy {
   /** Id of the comment being withdrawn. */
   readonly withdrawing = signal<number | null>(null);
   readonly finishing = signal(false);
+  /** Second assessment: the flag write or Validate first assessment on its way. */
+  readonly settingFlag = signal(false);
+  readonly validatingFirst = signal(false);
   /** Round 2 (Lead): the decision write on its way (one at a time), or null. */
   readonly deciding = signal<DecidingState | null>(null);
   /** Round 2 (Lead): why the last decision on a comment was refused, by comment id (shown next to its control). */
@@ -600,6 +605,58 @@ export class ReviewStore implements OnDestroy {
     } finally {
       this.finishing.set(false);
     }
+  }
+
+  // ---------- Second assessment (FR-1, FR-4) ----------
+
+  /** Marks or unmarks the result for a further assessment (round 1, before the first end). The header follows the answer. */
+  async setFurtherAssessment(value: boolean): Promise<SecondOutcome> {
+    const at = this.target();
+    if (!at || this.readOnly() || this.settingFlag() || this.finishing() || this.validatingFirst()) return { ok: false, message: '' };
+    this.settingFlag.set(true);
+    try {
+      const summary = await firstValueFrom(this.api.setFurtherAssessment(at.timelineId, at.resultCode, value));
+      if (this.still(at)) {
+        const on = summary.furtherAssessment ?? value;
+        this.view.update(
+          (view) => view && { ...view, header: { ...view.header, furtherAssessment: on }, assessment: view.assessment && { ...view.assessment, furtherAssessment: on } },
+        );
+      }
+      return { ok: true };
+    } catch (error) {
+      return this.secondRefused(at, toApiError(error));
+    } finally {
+      this.settingFlag.set(false);
+    }
+  }
+
+  /** The second reviewer validates the first assessment as it stands: a final end. The page is read again after. */
+  async validateFirst(): Promise<SecondOutcome> {
+    const at = this.target();
+    if (!at || this.readOnly() || this.validatingFirst() || this.finishing() || this.settingFlag()) return { ok: false, message: '' };
+    this.validatingFirst.set(true);
+    try {
+      const summary = await firstValueFrom(this.api.validateFirst(at.timelineId, at.resultCode));
+      if (this.still(at)) {
+        await this.reload();
+        if (this.state() === 'ready' && summary.status !== 'pending') this.toasts.success(ENDED_MESSAGES[summary.status]);
+      }
+      return { ok: true };
+    } catch (error) {
+      return this.secondRefused(at, toApiError(error));
+    } finally {
+      this.validatingFirst.set(false);
+    }
+  }
+
+  private async secondRefused(at: Target, e: ApiError): Promise<SecondOutcome> {
+    if (!this.still(at)) return { ok: false, message: e.message };
+    const said = SECOND_ASSESSMENT_REFUSALS[e.code] ?? e.message;
+    if (await this.resync(e)) {
+      this.toasts.error(said);
+      return { ok: false, message: '' };
+    }
+    return { ok: false, message: said };
   }
 
   // ---------- Round 2: the Lead's decisions (round-2 contract § 4.1) ----------
