@@ -2912,7 +2912,7 @@ describe('round two schema (escalation/round-2 design 5)', () => {
       'comment_delete',
       'end_escalated',
     ]);
-    expect(schema.assessmentAuditActions).toHaveLength(20);
+    expect(schema.assessmentAuditActions).toHaveLength(19);
   });
 
   it('adds the soft-delete columns with a both-or-neither CHECK', () => {
