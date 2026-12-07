@@ -163,3 +163,13 @@ Run by the Leader in Santi's Chrome session, at Santi's request ("crea tu el bat
 - **IUL (10209):** AI suggestion **not available** ("No quote in the evidence supports a level"), so the FR-1 IUL scenario (AI 4) could not run. Approve validated IUL with no dialog ✅ (FR-2-like path).
 - **Still owed:** FR-3 save and FR-4 `shown` row, by a **real assessor account** on 10208 (timeline 54). Santi to run, or ask an assessor.
 - **Finding (pre-existing, outside ITSM-1833):** an Admin acting as Assessor cannot validate an IRL / IUL whose reported level is 2+ above the AI level: the dialog opens, the save gets 403, and the field stays unvalidated ("The reason could not be saved, so nothing was validated"). Before this fix the dialog never opened for these fields, so the gap was hidden. Decision for Yeck/Santi: let the acting Admin skip the event (validate without recording usage), or keep it reviewer-only.
+
+### G-1 follow-up — FR-3 PASS with a real assessor (2026-12-07)
+
+- The assessor account was assigned to the G-1 batch (Cycle → "Assign people" → Assessors: Cami Asesora). The type grant alone is not enough: access also needs a `timeline_users` row for the timeline (`server/src/assessment/scope.ts:72-125`). Before that the result answered "This result is not available to you in this timeline" (404).
+- Santi signed in as that assessor; the Leader ran the check in that tab.
+- 10208, IRL → Approve → dialog "The reported level 7 is 2 or more above the level the AI found in the evidence (5)" → one-line reason → Save and validate:
+  - `POST /timelines/54/results/10208/ai-suggestions/12f64b89…/events` `{"action":"validated_above_ai","aiLevel":5,"validatedLevel":7,"reason":"…"}` → **204** ✅ (the server checked 7 against the snapshot level number and accepted it — FR-3).
+  - `PUT /timelines/54/results/10208/assessment/validations` `{"validated":true,"fieldKeys":["innovation_dev.readiness_level"]}` → **200**; the field shows **Validated** ✅.
+- **FR-4 (`shown` row with `reportedLevel` 7):** not read — it needs a DB query on TEST (`ai_suggestion_usage`, action `shown`, suggestion `12f64b896abc5bbfa9fc980a542f5e42`). Owner: Santi.
+- **G-1 status:** PASS for FR-1, FR-2 (reader), FR-3; FR-4 pending the DB read. Ready for Yeck's OK to merge to `staging`.
