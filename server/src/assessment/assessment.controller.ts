@@ -16,6 +16,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { ReadAccess } from '../auth/decorators/read-access.decorator.js';
+import { RequirePermission } from '../auth/decorators/require-permission.decorator.js';
 import { ApiErrorResponses, ApiOkEnvelope } from '../common/api-response.js';
 import { idempotencyHandleOf } from '../common/idempotency/idempotency.context.js';
 import {
@@ -26,10 +27,11 @@ import { Idempotent } from '../common/idempotency/idempotent.decorator.js';
 import { ACCESS_TOKEN_SCHEME } from '../common/openapi.js';
 import { requestIdOf, type RequestWithId } from '../common/request-id.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
-import type { RoleCode } from '../users/permissions.js';
+import { Permission, type RoleCode } from '../users/permissions.js';
 import { ActingRole, ApiActingRole, asCaller } from './acting-role.js';
 import {
   AssessmentService,
+  type AssessmentSummary,
   type AssessmentViewResponse,
   type DecisionResult,
   type DeletedViewComment,
@@ -44,10 +46,12 @@ import {
 } from './dto/assessment-params.js';
 import { CreateCommentBody } from './dto/create-comment.body.js';
 import { DecideCommentBody } from './dto/decide-comment.body.js';
+import { SetFurtherAssessmentBody } from './dto/set-further-assessment.body.js';
 import { ValidateAssessmentBody } from './dto/validate-assessment.body.js';
 import {
   AssessmentCommentModel,
   AssessmentDeletedCommentModel,
+  AssessmentSummaryModel,
   AssessmentViewModel,
   DecisionResultModel,
   ValidationSummaryModel,
@@ -295,6 +299,140 @@ export class AssessmentController {
   ): Promise<ValidationSummary> {
     return this.assessments.finish(
       asCaller(user, actingRole),
+      params.timelineId,
+      params.resultCode,
+      requestIdOf(request),
+    );
+  }
+
+  // @akili-spec changes/round-one-second-assessment (FR-1; design 6 row 1)
+  @ApiActingRole()
+  @ApiOperation({
+    summary: 'Mark or unmark the result for a further assessment',
+    description:
+      'Sets `value` as the "Further assessment" flag of a round-1 assessment that is pending and has no first end, for a reviewer with write rights (an ADMIN needs an acting role). The flag decides what the first end does: on a marked result it records the first reviewer and the outcome and leaves the result Pending for a second reviewer. Sending the value the flag already has succeeds and changes nothing (no audit row). Every applied change writes one audit row (`flag_set` or `flag_clear`). Refused: 403 `ASSESSMENT_READ_ONLY` for an ADMIN with no acting role (and a TPB or PPU on a round-2 membership); 404 `ASSESSMENT_NOT_FOUND` for a caller with no reviewer row on a round-1 result (a PROGRAM, TPB or PPU user), the same answer as a result that does not exist; 409 `ASSESSMENT_FLAG_ROUND_ONE_ONLY` on a round-2 membership; 409 `ASSESSMENT_STEP_CLOSED` when step 1 is not open; 409 `ASSESSMENT_FINISHED` once the assessment or the membership ended; 409 `ASSESSMENT_FLAG_LOCKED` once a first end is recorded (checked before the first-end reviewer check, so every non-admin caller gets it). Safe to retry with the same `Idempotency-Key`.',
+  })
+  @ApiOkEnvelope(AssessmentSummaryModel, {
+    headers: IDEMPOTENCY_REPLAYED_HEADERS,
+  })
+  @ApiErrorResponses(
+    withIdempotencyErrors({
+      400: ['VALIDATION_FAILED', 'MALFORMED_JSON'],
+      401: ['AUTH_TOKEN_INVALID', 'AUTH_USER_NOT_ADMITTED'],
+      403: ['ASSESSMENT_READ_ONLY'],
+      404: ['ASSESSMENT_NOT_FOUND'],
+      409: [
+        'ASSESSMENT_STEP_CLOSED',
+        'ASSESSMENT_FINISHED',
+        'ASSESSMENT_NO_FIELD_CONFIG',
+        'ASSESSMENT_FLAG_ROUND_ONE_ONLY',
+        'ASSESSMENT_FLAG_LOCKED',
+      ],
+      413: ['PAYLOAD_TOO_LARGE'],
+      503: ['SERVICE_UNAVAILABLE'],
+    }),
+  )
+  @Idempotent()
+  @Put(
+    'timelines/:timelineId/results/:resultCode/assessment/further-assessment',
+  )
+  setFurtherAssessment(
+    @CurrentUser() user: AuthenticatedUser,
+    @ActingRole() actingRole: RoleCode | undefined,
+    @Req() request: RequestWithId,
+    @Param() params: AssessmentParams,
+    @Body() body: SetFurtherAssessmentBody,
+  ): Promise<AssessmentSummary> {
+    return this.assessments.setFlag(
+      asCaller(user, actingRole),
+      params.timelineId,
+      params.resultCode,
+      body.value,
+      requestIdOf(request),
+    );
+  }
+
+  // @akili-spec changes/round-one-second-assessment (FR-4, FR-5; design 6 row 2, DD-7)
+  @ApiActingRole()
+  @ApiOperation({
+    summary: 'Validate the first assessment (second reviewer)',
+    description:
+      'The second reviewer ends a first-ended round-1 assessment as it stands, as the final end, with no edit and no comment needed. The outcome follows the current state by the Finish rules: no comment and no grey core field is `quality_assessed` (one `qaed` release); any comment, with every grey core field commented, is `returned` (one `not_qaed` release); an uncommented grey core field is 409 `ASSESSMENT_CORE_UNCOMMENTED` whose `error.fields` are the core field keys still to validate or comment on. The answer names the final reviewer in `assessedBy` and the first reviewer in `firstAssessedBy`. Comments of both reviewers become visible to the program. Refused: 403 `ASSESSMENT_READ_ONLY` for an ADMIN with no acting role (and a TPB or PPU on a round-2 membership); 404 `ASSESSMENT_NOT_FOUND` for a caller with no reviewer row on the result (a PROGRAM, TPB or PPU user on round 1); 409 `ASSESSMENT_SECOND_REVIEWER_REQUIRED` for the first-end reviewer; 409 `ASSESSMENT_NO_FIRST_END` before a first end (and on a round-2 membership); 409 `ASSESSMENT_STEP_CLOSED`; 409 `ASSESSMENT_FINISHED`. One `validate_first` audit row and the end audit row. Safe to retry with the same `Idempotency-Key`.',
+  })
+  @ApiOkEnvelope(AssessmentSummaryModel, {
+    headers: IDEMPOTENCY_REPLAYED_HEADERS,
+  })
+  @ApiErrorResponses(
+    withIdempotencyErrors({
+      400: ['VALIDATION_FAILED'],
+      401: ['AUTH_TOKEN_INVALID', 'AUTH_USER_NOT_ADMITTED'],
+      403: ['ASSESSMENT_READ_ONLY'],
+      404: ['ASSESSMENT_NOT_FOUND'],
+      409: [
+        'ASSESSMENT_STEP_CLOSED',
+        'ASSESSMENT_FINISHED',
+        'ASSESSMENT_NO_FIELD_CONFIG',
+        'ASSESSMENT_NO_FIRST_END',
+        'ASSESSMENT_SECOND_REVIEWER_REQUIRED',
+        'ASSESSMENT_CORE_UNCOMMENTED',
+      ],
+      503: ['SERVICE_UNAVAILABLE'],
+    }),
+  )
+  @Idempotent()
+  @HttpCode(200)
+  @Post('timelines/:timelineId/results/:resultCode/assessment/validate-first')
+  validateFirst(
+    @CurrentUser() user: AuthenticatedUser,
+    @ActingRole() actingRole: RoleCode | undefined,
+    @Req() request: RequestWithId,
+    @Param() params: AssessmentParams,
+  ): Promise<AssessmentSummary> {
+    return this.assessments.validateFirst(
+      asCaller(user, actingRole),
+      params.timelineId,
+      params.resultCode,
+      requestIdOf(request),
+    );
+  }
+
+  // @akili-spec changes/round-one-second-assessment (FR-7; design 6 row 3, DD-6)
+  @RequirePermission(Permission.ADMIN_ACCESS)
+  @ApiOperation({
+    summary: 'Release a first-ended result with one assessment (Admin)',
+    description:
+      'An Admin releases a round-1 result that has a first end and no final end, with one assessment: nobody did the second check. It needs the ADMIN role and no acting role, and works when step 1 is closed. The flag is cleared and the first end becomes the final end with the outcome the end rules give on the current state, as for Validate first assessment: the assessment locks, its comments become visible to the program and one release is queued. The answer and the assessment name the first-end reviewer in `assessedBy`; the audit rows (`flag_clear` and the end row) name the Admin. A membership that left QA is refused, except one ended by the timeline closing while the assessment waited for the second check, which is released. Refused: 403 `AUTH_PERMISSION_DENIED` for a caller who is not an Admin; 404 `ASSESSMENT_NOT_FOUND`; 409 `ASSESSMENT_FINISHED` when the assessment or the membership ended; 409 `ASSESSMENT_FLAG_ROUND_ONE_ONLY` on a round-2 membership; 409 `ASSESSMENT_NO_FIRST_END` before a first end; 409 `ASSESSMENT_CORE_UNCOMMENTED` whose `error.fields` are the core field keys still to validate or comment on (the Admin cannot edit, so the result stays as it is). Safe to retry with the same `Idempotency-Key`.',
+  })
+  @ApiOkEnvelope(AssessmentSummaryModel, {
+    headers: IDEMPOTENCY_REPLAYED_HEADERS,
+  })
+  @ApiErrorResponses(
+    withIdempotencyErrors({
+      400: ['VALIDATION_FAILED'],
+      401: ['AUTH_TOKEN_INVALID', 'AUTH_USER_NOT_ADMITTED'],
+      403: ['AUTH_PERMISSION_DENIED'],
+      404: ['ASSESSMENT_NOT_FOUND'],
+      409: [
+        'ASSESSMENT_FINISHED',
+        'ASSESSMENT_NO_FIELD_CONFIG',
+        'ASSESSMENT_FLAG_ROUND_ONE_ONLY',
+        'ASSESSMENT_NO_FIRST_END',
+        'ASSESSMENT_CORE_UNCOMMENTED',
+      ],
+      503: ['SERVICE_UNAVAILABLE'],
+    }),
+  )
+  @Idempotent()
+  @HttpCode(200)
+  @Post('timelines/:timelineId/results/:resultCode/assessment/release-single')
+  releaseSingle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() request: RequestWithId,
+    @Param() params: AssessmentParams,
+  ): Promise<AssessmentSummary> {
+    // The Admin acts as no role here: an `X-Acting-Role` header is ignored.
+    return this.assessments.releaseSingle(
+      asCaller(user, undefined),
       params.timelineId,
       params.resultCode,
       requestIdOf(request),

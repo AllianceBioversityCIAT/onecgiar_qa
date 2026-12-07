@@ -831,6 +831,45 @@ export class DrizzleLoadsStore implements LoadsStore {
     return header.affectedRows > 0;
   }
 
+  // @akili-spec changes/round-one-second-assessment (FR-11, DD-9)
+  /**
+   * One chunk of the membership end. Only the expiry (`timeline_closed`) skips a
+   * membership whose round-1 assessment has a first end and still waits for the
+   * second check; `released_qaed` and `returned` keep their plain statement.
+   */
+  buildEndMemberships(
+    ids: readonly number[],
+    endedAt: Date,
+    reason: TimelineResultEndReason,
+  ) {
+    // Relies on "no first end on a round-2 membership": the guard needs no entry_round condition.
+    const guard =
+      reason === 'timeline_closed'
+        ? notExists(
+            this.db
+              .select({ one: sql`1` })
+              .from(resultAssessments)
+              .where(
+                and(
+                  eq(resultAssessments.timelineResultId, timelineResults.id),
+                  isNotNull(resultAssessments.firstEndedBy),
+                  eq(resultAssessments.status, 'pending'),
+                ),
+              ),
+          )
+        : undefined;
+    return this.db
+      .update(timelineResults)
+      .set({ endedAt, endReason: reason })
+      .where(
+        and(
+          inArray(timelineResults.id, ids),
+          isNull(timelineResults.endedAt),
+          guard,
+        ),
+      );
+  }
+
   async endMemberships(
     ids: readonly number[],
     endedAt: Date,
@@ -838,15 +877,11 @@ export class DrizzleLoadsStore implements LoadsStore {
   ): Promise<number> {
     let ended = 0;
     for (let at = 0; at < ids.length; at += RESULT_CODE_CHUNK) {
-      const [header] = await this.db
-        .update(timelineResults)
-        .set({ endedAt, endReason: reason })
-        .where(
-          and(
-            inArray(timelineResults.id, ids.slice(at, at + RESULT_CODE_CHUNK)),
-            isNull(timelineResults.endedAt),
-          ),
-        );
+      const [header] = await this.buildEndMemberships(
+        ids.slice(at, at + RESULT_CODE_CHUNK),
+        endedAt,
+        reason,
+      );
       ended += header.affectedRows;
     }
     return ended;

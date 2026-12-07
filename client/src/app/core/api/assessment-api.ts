@@ -7,6 +7,7 @@ import { NO_QUEUE, SILENT_ERRORS, UNSENT_LABEL } from '../http/request-context';
 import {
   AssessmentComment,
   AssessmentRelease,
+  AssessmentSummary,
   AssessmentView,
   CommentThread,
   DecisionBody,
@@ -148,6 +149,35 @@ export class AssessmentApi {
         context: this.silent(`Finish ${resultCode}`).set(NO_QUEUE, true),
       })
       .pipe(unwrap<ValidationSummary>());
+  }
+
+  // ── Round 1: the optional second assessment ──
+
+  /** Marks (`true`) or unmarks the result for a second assessment; round 1, before the first end. 409 `ASSESSMENT_FLAG_*`. */
+  setFurtherAssessment(timelineId: number, resultCode: number, value: boolean): Observable<AssessmentSummary> {
+    return this.http
+      .put<ApiEnvelope<AssessmentSummary>>(`${this.assessmentUrl(timelineId, resultCode)}/further-assessment`, { value }, {
+        context: this.silent(`Mark ${resultCode} for a second assessment`),
+      })
+      .pipe(unwrap<AssessmentSummary>());
+  }
+
+  /** The second reviewer validates the first assessment as it stands and ends it. 409 `ASSESSMENT_NO_FIRST_END`. */
+  validateFirst(timelineId: number, resultCode: number): Observable<AssessmentSummary> {
+    return this.http
+      .post<ApiEnvelope<AssessmentSummary>>(`${this.assessmentUrl(timelineId, resultCode)}/validate-first`, {}, {
+        context: this.silent(`Validate the first assessment of ${resultCode}`).set(NO_QUEUE, true),
+      })
+      .pipe(unwrap<AssessmentSummary>());
+  }
+
+  /** An admin ends a marked result on its first assessment alone. 409 `ASSESSMENT_NO_FIRST_END`. */
+  releaseSingle(timelineId: number, resultCode: number): Observable<AssessmentSummary> {
+    return this.http
+      .post<ApiEnvelope<AssessmentSummary>>(`${this.assessmentUrl(timelineId, resultCode)}/release-single`, {}, {
+        context: this.silent(`Release ${resultCode} on its first assessment`).set(NO_QUEUE, true),
+      })
+      .pipe(unwrap<AssessmentSummary>());
   }
 
   // ── Round 2: the decisions (Lead, TPB, PPU) and the Lead's deletes (round-2 contract § 4) ──

@@ -2,7 +2,7 @@ import { Component, DestroyRef, computed, ElementRef, afterNextRender, inject, i
 import { RouterLink } from '@angular/router';
 import type { QaStatus } from '../../../core/api/assessment.models';
 import type { SortDir } from '../../../core/list/table-sort';
-import { QaLoadingImports, QaSelectImports, QaSelectOption } from '../../../ui';
+import { QaBadge, QaButtonImports, QaLoadingImports, QaSelectImports, QaSelectOption } from '../../../ui';
 
 /** Sorted on the server (worklist `sort`); the API keys of the visible columns. */
 export type SortKey = 'code' | 'title' | 'resultType' | 'comments' | 'answered' | 'status';
@@ -27,6 +27,10 @@ export interface ResultRowVm {
   readonly status: QaStatus;
   readonly statusLabel: string;
   readonly statusClass: string;
+  /** Marked for a second assessment (round 1). */
+  readonly further: boolean;
+  /** First assessment done, final end still to come. */
+  readonly awaitingSecond: boolean;
 }
 
 interface Column {
@@ -102,7 +106,7 @@ const CELL = {
 /** Results table: sticky sortable headers, rows that open the review page, and a ⋯ menu per row. */
 @Component({
   selector: 'qa-results-table',
-  imports: [RouterLink, QaLoadingImports, QaSelectImports],
+  imports: [RouterLink, QaBadge, QaButtonImports, QaLoadingImports, QaSelectImports],
   // No own overflow: the sticky header row sticks to the scrolling <main> of the shell.
   host: { class: '@container relative block rounded-xl border border-(--border) bg-(--surface)' },
   template: `
@@ -197,6 +201,16 @@ const CELL = {
                 <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Updated</span>
               }
               <span class="inline-flex items-center rounded-md px-[10px] py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap @max-[17.5rem]:whitespace-normal" [class]="r.statusClass">{{ r.statusLabel }}</span>
+              @if (r.further) {
+                <qa-badge size="sm" status="indigo" data-testid="tag-further">Further assessment</qa-badge>
+              }
+              @if (r.awaitingSecond) {
+                <qa-badge size="sm" status="awaiting" data-testid="tag-awaiting-second">Awaiting 2nd assessment</qa-badge>
+                @if (canRelease()) {
+                  <!-- ADMIN only (FR-7). Above the row link's overlay so it takes the click. -->
+                  <button hlmBtn qaBtn tone="link" size="sm" type="button" class="relative z-10" data-testid="release-single" [loading]="releasingId() === r.id" [disabled]="releasingId() !== null" [attr.aria-label]="'Release result ' + r.code + ' with one assessment'" aria-haspopup="dialog" (click)="release.emit(r)">Release with one assessment</button>
+                }
+              }
             </td>
             <!-- The row menu (export, reassign) is hidden in step 1: no action of the API needs it yet. -->
             <td aria-hidden="true" [class]="cell.menu"></td>
@@ -224,6 +238,13 @@ export class ResultsTable {
 
   /** The timeline the rows belong to: the review page reads the assessment of a result ON a timeline. */
   readonly timelineId = input<number | null>(null);
+
+  /** The caller is an ADMIN: rows awaiting a second assessment offer "Release with one assessment" (FR-7). */
+  readonly canRelease = input(false);
+  /** Row id of the release on its way. */
+  readonly releasingId = input<number | null>(null);
+  /** The admin asked to release this row (the page confirms first). */
+  readonly release = output<ResultRowVm>();
 
   /** Something is projected with `qaTableFooter` (squares the last row, it is no longer the card's bottom). */
   readonly footer = input(false);

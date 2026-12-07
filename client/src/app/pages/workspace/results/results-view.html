@@ -106,6 +106,9 @@
             [sortDir]="sortDir()"
             [timelineId]="store.timelineId()"
             [footer]="!!store.nextCursor() || !!store.moreError()"
+            [canRelease]="isAdmin()"
+            [releasingId]="store.releasing()"
+            (release)="askRelease($event)"
             [attr.aria-busy]="store.refreshing() || null"
             [class.opacity-60]="store.refreshing()"
             (sort)="sortBy($event)"
@@ -130,3 +133,17 @@
     }
   }
 </div>
+
+<!-- ===== FR-7: an admin releases a result waiting for a second assessment on its first one. Confirmed first: it cannot be undone ===== -->
+<qa-dialog [open]="releaseOpen()" (openChange)="releaseOpen.set($event)" title="Release with one assessment?" width="440px">
+  <p class="m-0 text-(length:--fs-14) leading-[1.55] text-pretty text-(--text-2)">
+    Result <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ releaseRow()?.code }}</span> will end on its first assessment alone. It becomes read only, the comments become visible to the program and the result is released. This cannot be undone.
+  </p>
+  @if (releaseError()) {
+    <p class="m-0 text-(length:--fs-13) font-medium text-(--danger)" role="alert">{{ releaseError() }}</p>
+  }
+  <div qaDialogFooter class="contents">
+    <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="store.releasing() !== null" (click)="releaseOpen.set(false)">Cancel</button>
+    <button hlmBtn qaBtn tone="primary" type="button" data-testid="release-confirm" [loading]="store.releasing() !== null" (click)="confirmRelease()">Release with one assessment</button>
+  </div>
+</qa-dialog>

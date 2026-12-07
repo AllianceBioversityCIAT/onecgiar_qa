@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import {
+  ASSESSMENT_ERROR,
   AssessmentComment,
   AssessmentView,
   CommentThread,
@@ -17,7 +18,7 @@ import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { clarificationThread, comment, viewFixture } from './review.api-fixture';
-import { ReviewStore } from './review-store';
+import { ReviewStore, SECOND_ASSESSMENT_REFUSALS } from './review-store';
 import { decisionResultFixture, endedRoundTwo, roundTwoViewFixture, withField, withThread } from './review.round2-fixture';
 
 const ME = 1053;
@@ -255,6 +256,80 @@ describe('ReviewStore actions (T-20)', () => {
       slow.complete();
       await first;
       expect(api.finish).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('second assessment (FR-3, FR-8)', () => {
+    const ANA = { id: ME, nickname: 'me' };
+    const firstEndAnswer = (): ValidationSummary =>
+      summary({ status: 'pending', furtherAssessment: true, firstAssessedBy: ANA, firstEndOutcome: 'quality_assessed' });
+
+    it('Finish answering a first end is not locked as finished: read only for its author, with its own reason', async () => {
+      api.finish.mockReturnValueOnce(of(firstEndAnswer()));
+      api.view.mockReturnValueOnce(
+        of(
+          viewFixture({
+            writable: false,
+            readOnlyReason: 'awaiting_second_reviewer',
+            header: { ...viewFixture().header, furtherAssessment: true, firstAssessedBy: ANA, firstEndOutcome: 'quality_assessed' },
+            assessment: { status: 'pending', assessedBy: null, finishedAt: null, firstAssessedBy: ANA },
+          }),
+        ),
+      );
+      expect(await store.finish()).toEqual({ ok: true });
+      expect(store.view()!.readOnlyReason).toBe('awaiting_second_reviewer');
+      expect(store.view()!.writable).toBe(false);
+      expect(store.view()!.assessment!.status).toBe('pending');
+      expect(store.view()!.header.firstAssessedBy).toEqual(ANA);
+      expect(toasts.success).toHaveBeenCalledWith('First assessment saved. A different assessor must do the second one.');
+    });
+
+    it('a validation that turns the last core field green is the first end too: re-read, and read only for its author', async () => {
+      api.setValidations.mockReturnValueOnce(of(firstEndAnswer()));
+      api.view.mockReturnValueOnce(
+        of(
+          viewFixture({
+            writable: false,
+            readOnlyReason: 'awaiting_second_reviewer',
+            header: { ...viewFixture().header, furtherAssessment: true, firstAssessedBy: ANA, firstEndOutcome: 'quality_assessed', canValidateFirst: false },
+          }),
+        ),
+      );
+      expect(await store.setValidated('general.description', true)).toBe(true);
+      expect(api.view).toHaveBeenCalledTimes(2);
+      expect(store.view()!.writable).toBe(false);
+      expect(store.view()!.readOnlyReason).toBe('awaiting_second_reviewer');
+      expect(store.view()!.header.canSetFlag).not.toBe(true);
+      expect(toasts.success).toHaveBeenCalledWith('First assessment saved. A different assessor must do the second one.');
+    });
+
+    it('not locked after a first end for another reviewer: their writes answered with a pending summary stay writable', async () => {
+      api.view.mockReturnValueOnce(
+        of(viewFixture({ header: { ...viewFixture().header, furtherAssessment: true, firstAssessedBy: { id: 5, nickname: 'ana' }, firstEndOutcome: 'returned' } })),
+      );
+      await store.load('9890', '29');
+      api.setValidations.mockReturnValueOnce(
+        of(summary({ status: 'pending', furtherAssessment: true, firstAssessedBy: { id: 5, nickname: 'ana' }, firstEndOutcome: 'returned' })),
+      );
+      expect(await store.setValidated('general.description', true)).toBe(true);
+      expect(store.view()!.writable).toBe(true);
+      expect(store.view()!.readOnlyReason).toBeNull();
+      expect(store.view()!.assessment!.firstAssessedBy).toEqual({ id: 5, nickname: 'ana' });
+    });
+
+    it.each([
+      ['ASSESSMENT_FLAG_ROUND_ONE_ONLY', ASSESSMENT_ERROR.FLAG_ROUND_ONE_ONLY],
+      ['ASSESSMENT_FLAG_LOCKED', ASSESSMENT_ERROR.FLAG_LOCKED],
+      ['ASSESSMENT_SECOND_REVIEWER_REQUIRED', ASSESSMENT_ERROR.SECOND_REVIEWER_REQUIRED],
+      ['ASSESSMENT_NO_FIRST_END', ASSESSMENT_ERROR.NO_FIRST_END],
+      ['ASSESSMENT_FIRST_END_TAKEN', ASSESSMENT_ERROR.FIRST_END_TAKEN],
+    ])('%s maps to a message and the page is read again', async (wire, code) => {
+      expect(code).toBe(wire);
+      expect(SECOND_ASSESSMENT_REFUSALS[code]).toBeTruthy();
+      api.finish.mockReturnValueOnce(refusal(409, code, 'server text'));
+      expect(await store.finish()).toEqual({ ok: false, message: '' });
+      expect(toasts.error).toHaveBeenCalledWith(SECOND_ASSESSMENT_REFUSALS[code]);
+      expect(api.view).toHaveBeenCalledTimes(2);
     });
   });
 

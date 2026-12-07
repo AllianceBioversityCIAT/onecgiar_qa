@@ -204,6 +204,12 @@ describe('GET assessment view (e2e)', () => {
         reportingUrl:
           'https://reporting.test.invalid/result/5001/general-information',
         canDeleteComments: false,
+        // changes/round-one-second-assessment (FR-9): additive header fields.
+        furtherAssessment: false,
+        firstAssessedBy: null,
+        firstEndOutcome: null,
+        canValidateFirst: false,
+        canSetFlag: true,
       });
       expect(res.body.data.sections.map((s: { key: string }) => s.key)).toEqual(
         [

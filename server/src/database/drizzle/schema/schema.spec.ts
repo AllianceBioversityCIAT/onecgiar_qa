@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly nineteen SQL files', () => {
-    expect(files).toHaveLength(19);
+  it('are exactly twenty SQL files', () => {
+    expect(files).toHaveLength(20);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -2905,13 +2905,14 @@ describe('round two schema (escalation/round-2 design 5)', () => {
   });
 
   it('appends the four audit actions', () => {
-    expect(schema.assessmentAuditActions.slice(-4)).toEqual([
+    // Round 2 appended these four after the first eleven; 0019 appends four more.
+    expect(schema.assessmentAuditActions.slice(11, 15)).toEqual([
       'decision_set',
       'decision_clear',
       'comment_delete',
       'end_escalated',
     ]);
-    expect(schema.assessmentAuditActions).toHaveLength(15);
+    expect(schema.assessmentAuditActions).toHaveLength(19);
   });
 
   it('adds the soft-delete columns with a both-or-neither CHECK', () => {
@@ -3135,5 +3136,140 @@ describe('committed migration 0014 (admin_acts_as_reviewer)', () => {
       'ALTER TABLE `assessment_comments` DROP COLUMN `acted_as_admin`;',
       'ALTER TABLE `result_assessments` DROP COLUMN `finished_as_admin`;',
     ]);
+  });
+});
+
+describe('committed migration 0019 (round_one_second_assessment)', () => {
+  const read = (path: string) => readFileSync(path, 'utf8');
+  const up = read(`${migrationsDir}0019_round_one_second_assessment.sql`);
+  const down = read(
+    `${migrationsDir}rollback/0019_round_one_second_assessment.down.sql`,
+  );
+  const statementsOf = (text: string) =>
+    text
+      .replace(/^--(?!>).*$/gm, '')
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+  const raTable = getTableConfig(schema.resultAssessments);
+  const colOf = (n: string) => raTable.columns.find((c) => c.name === n);
+
+  it('is the twentieth journal entry', () => {
+    const journal = JSON.parse(read(`${migrationsDir}meta/_journal.json`)) as {
+      entries: { idx: number; tag: string }[];
+    };
+    expect(journal.entries[19]).toMatchObject({
+      idx: 19,
+      tag: '0019_round_one_second_assessment',
+    });
+  });
+
+  it('declares the five columns with defaults false / NULL (NFR-2)', () => {
+    expect(colOf('further_assessment')).toMatchObject({
+      notNull: true,
+      default: false,
+    });
+    expect(colOf('first_ended_as_admin')).toMatchObject({
+      notNull: true,
+      default: false,
+    });
+    for (const n of ['first_ended_by', 'first_ended_at', 'first_end_outcome']) {
+      expect(colOf(n)?.notNull, n).toBe(false);
+      expect(colOf(n)?.hasDefault, n).toBe(false);
+    }
+    expect(colOf('first_end_outcome')?.enumValues).toEqual([
+      'quality_assessed',
+      'returned',
+    ]);
+  });
+
+  it('declares chk_result_assessments_first_end: all three NULL or all three set', () => {
+    const chk = raTable.checks.find(
+      (c) => c.name === 'chk_result_assessments_first_end',
+    );
+    expect(chk).toBeDefined();
+    expect(render(chk!.value)).toBe(
+      '(`first_ended_by` IS NULL AND `first_ended_at` IS NULL AND `first_end_outcome` IS NULL) OR (`first_ended_by` IS NOT NULL AND `first_ended_at` IS NOT NULL AND `first_end_outcome` IS NOT NULL)',
+    );
+  });
+
+  it('adds a foreign key from first_ended_by to users', () => {
+    const fk = raTable.foreignKeys.find(
+      (f) => f.reference().columns[0].name === 'first_ended_by',
+    );
+    expect(fk?.reference().foreignTable).toBe(schema.users);
+  });
+
+  it('adds the four audit actions to the schema', () => {
+    expect(schema.assessmentAuditActions).toEqual(
+      expect.arrayContaining([
+        'flag_set',
+        'flag_clear',
+        'first_end',
+        'validate_first',
+      ]),
+    );
+  });
+
+  it('the migration only adds: five columns, the CHECK, the FK and four enum values', () => {
+    expect(up).not.toMatch(/\bDROP\b|CREATE TABLE|\bUPDATE `|DELETE FROM/);
+    expect(statementsOf(up)).toHaveLength(8);
+    for (const col of [
+      'further_assessment',
+      'first_ended_by',
+      'first_ended_at',
+      'first_ended_as_admin',
+      'first_end_outcome',
+    ]) {
+      expect(up).toContain(`ALTER TABLE \`result_assessments\` ADD \`${col}\``);
+    }
+    expect(up).toContain(
+      'ADD `further_assessment` boolean DEFAULT false NOT NULL',
+    );
+    expect(up).toContain(
+      'ADD `first_ended_as_admin` boolean DEFAULT false NOT NULL',
+    );
+    expect(up).toContain(
+      "ADD `first_end_outcome` enum('quality_assessed','returned');",
+    );
+    expect(up).toContain(
+      'ADD CONSTRAINT `chk_result_assessments_first_end` CHECK ((`first_ended_by` IS NULL AND `first_ended_at` IS NULL AND `first_end_outcome` IS NULL) OR (`first_ended_by` IS NOT NULL AND `first_ended_at` IS NOT NULL AND `first_end_outcome` IS NOT NULL))',
+    );
+    expect(up).toMatch(
+      /ADD CONSTRAINT `result_assessments_first_ended_by_users_id_fk` FOREIGN KEY \(`first_ended_by`\) REFERENCES `users`\(`id`\) ON DELETE no action ON UPDATE no action/,
+    );
+    expect(up).toContain(
+      "'end_escalated','flag_set','flag_clear','first_end','validate_first') NOT NULL",
+    );
+    for (const m of up.matchAll(/CONSTRAINT `(\w+)`/g)) {
+      expect(m[1].length, m[1]).toBeLessThanOrEqual(64);
+    }
+  });
+
+  it('has a manual down script: CHECK, FK, columns, then enum values, valid only while no row uses them', () => {
+    expect(down).toMatch(/VALID ONLY WHILE NO ROW USES THE NEW VALUES/);
+    expect(down).toMatch(/__drizzle_migrations/);
+    const s = statementsOf(down);
+    expect(s).toHaveLength(8);
+    expect(s[0]).toBe(
+      'ALTER TABLE `result_assessments` DROP CONSTRAINT `chk_result_assessments_first_end`;',
+    );
+    expect(s[1]).toBe(
+      'ALTER TABLE `result_assessments` DROP FOREIGN KEY `result_assessments_first_ended_by_users_id_fk`;',
+    );
+    expect(s.slice(2, 7).sort()).toEqual(
+      [
+        'further_assessment',
+        'first_ended_by',
+        'first_ended_at',
+        'first_ended_as_admin',
+        'first_end_outcome',
+      ]
+        .map((c) => `ALTER TABLE \`result_assessments\` DROP COLUMN \`${c}\`;`)
+        .sort(),
+    );
+    expect(s[7]).toContain(
+      "MODIFY COLUMN `action` enum('validate','unvalidate','check_all','uncheck_all','comment_add','comment_withdraw','quick_comment_save','end_quality_assessed','end_returned','release_sent','release_refused','decision_set','decision_clear','comment_delete','end_escalated') NOT NULL;",
+    );
   });
 });

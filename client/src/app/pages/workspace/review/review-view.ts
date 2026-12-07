@@ -8,7 +8,8 @@ import { filter, map } from 'rxjs';
 import { isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
-import { QaButtonImports, QaDialogImports, QaDrawerImports, QaReveal, QaStateCard } from '../../../ui';
+import { reviewerLabel } from '../../../core/api/acting-role';
+import { QaBadge, QaButtonImports, QaDialogImports, QaDrawerImports, QaReveal, QaStateCard, QaSwitch } from '../../../ui';
 import { AdminRolePicker } from './admin-role-picker';
 import { ReviewRoundSwitch } from './review-round-switch';
 import { ReviewAside } from './review-aside';
@@ -18,6 +19,7 @@ import { ReviewFieldCard } from './review-field-card';
 import { ReviewLeadThread } from './review-lead-thread';
 import { FooterMode, ReviewFooter } from './review-footer';
 import { CardAction, SectionNavVm } from './review-model';
+import { ReviewSecondAssessment } from './review-second-assessment';
 import { ReviewSkeleton } from './review-skeleton';
 import { ALL_FIELDS, ReviewStore } from './review-store';
 import { AiReasonDialog } from './ai/ai-reason-dialog';
@@ -71,6 +73,9 @@ function sectionFromUrl(raw: string | null): number {
     AiReasonDialog,
     AdminRolePicker,
     ReviewRoundSwitch,
+    ReviewSecondAssessment,
+    QaSwitch,
+    QaBadge,
   ],
   providers: [ReviewStore, ...REVIEW_AI_PROVIDERS],
   // A block, so the host has the width of the area (it is what the layout measures).
@@ -114,6 +119,41 @@ export class ReviewView {
     const page = this.store.vm();
     return page && withPendingAnswers(page, this.pendingAnswers());
   });
+  /**
+   * Second assessment (round 1): the further-assessment mark and, after a first end, who did it. Everything is read from the
+   * view header, absent on an older server (then nothing shows).
+   */
+  protected readonly second = computed(() => {
+    const h = this.store.view()?.header;
+    const first = h?.firstAssessedBy ?? null;
+    const pending = (this.store.view()?.assessment?.status ?? 'pending') === 'pending';
+    return {
+      canSetFlag: !!h?.canSetFlag && !this.store.readOnly(),
+      flag: !!h?.furtherAssessment,
+      banner: first && pending ? { by: reviewerLabel(first), outcome: h?.firstEndOutcome ?? null } : null,
+      canValidate: !!h?.canValidateFirst && !this.store.readOnly(),
+    };
+  });
+  /** The switch as the reader sees it: follows the header, and goes back when the server refuses. */
+  protected readonly flagShown = linkedSignal(() => this.second().flag);
+  protected readonly secondError = signal('');
+
+  protected async toggleFlag(value: boolean): Promise<void> {
+    this.secondError.set('');
+    this.flagShown.set(value);
+    const outcome = await this.store.setFurtherAssessment(value);
+    if (!outcome.ok) {
+      this.flagShown.set(!value);
+      if (outcome.message) this.secondError.set(outcome.message);
+    }
+  }
+
+  protected async validateFirst(): Promise<void> {
+    this.secondError.set('');
+    const outcome = await this.store.validateFirst();
+    if (!outcome.ok && outcome.message) this.secondError.set(outcome.message);
+  }
+
   /** Not connected in step 1: no field is flagged by AI (DD-13). */
   protected readonly aiCount = 0;
   /** Longest comment, for the drawer's counter (UX-19). */
