@@ -2905,7 +2905,7 @@ describe('round two schema (escalation/round-2 design 5)', () => {
   });
 
   it('appends the four audit actions', () => {
-    // Round 2 appended these four after the first eleven; 0018 appends four more.
+    // Round 2 appended these four after the first eleven; 0019 appends four more.
     expect(schema.assessmentAuditActions.slice(11, 15)).toEqual([
       'decision_set',
       'decision_clear',
@@ -3139,11 +3139,11 @@ describe('committed migration 0014 (admin_acts_as_reviewer)', () => {
   });
 });
 
-describe('committed migration 0018 (round_one_second_assessment)', () => {
+describe('committed migration 0019 (round_one_second_assessment)', () => {
   const read = (path: string) => readFileSync(path, 'utf8');
-  const up = read(`${migrationsDir}0018_round_one_second_assessment.sql`);
+  const up = read(`${migrationsDir}0019_round_one_second_assessment.sql`);
   const down = read(
-    `${migrationsDir}rollback/0018_round_one_second_assessment.down.sql`,
+    `${migrationsDir}rollback/0019_round_one_second_assessment.down.sql`,
   );
   const statementsOf = (text: string) =>
     text
@@ -3154,13 +3154,13 @@ describe('committed migration 0018 (round_one_second_assessment)', () => {
   const raTable = getTableConfig(schema.resultAssessments);
   const colOf = (n: string) => raTable.columns.find((c) => c.name === n);
 
-  it('is the nineteenth journal entry', () => {
+  it('is the twentieth journal entry', () => {
     const journal = JSON.parse(read(`${migrationsDir}meta/_journal.json`)) as {
       entries: { idx: number; tag: string }[];
     };
-    expect(journal.entries[18]).toMatchObject({
-      idx: 18,
-      tag: '0018_round_one_second_assessment',
+    expect(journal.entries[19]).toMatchObject({
+      idx: 19,
+      tag: '0019_round_one_second_assessment',
     });
   });
 
