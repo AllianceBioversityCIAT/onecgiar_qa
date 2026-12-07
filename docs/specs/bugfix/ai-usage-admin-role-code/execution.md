@@ -122,6 +122,8 @@
 
 **LOC exceeds the budget by about 1.6×.** The causes are a down-script header in the style of `0008` (29 lines against ~15 for the SQL) and test fixtures. The `0018` describe is 78 lines against the ~15 planned, and the e2e is 169 lines against ~105. This is escalated to Santi at the gate, not auto-approved.
 
+**Budget decision (2026-12-07):** Santi accepted the overrun and asked to push and merge to `dev` for G-1.
+
 ## Next
 
 - **G-1** is a human check on qatest (Santi). It runs after T-1 reaches `dev`.
