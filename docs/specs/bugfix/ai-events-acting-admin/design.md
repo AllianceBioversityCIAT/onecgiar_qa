@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Spec Path | `bugfix/ai-events-acting-admin` |
-| Status | Draft — awaiting Santi's approval |
+| Status | Approved — Santi, 2026-12-07 |
 | Depth | Lite · Bug Mode |
 | Requirements | `requirements.md` (FR-1, FR-2, NFR-1..3) |
 | Base commit | `09ec19b` on `fix/ai-events-acting-admin` (from `origin/staging`) |

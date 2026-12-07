@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Spec Path | `bugfix/ai-events-acting-admin` |
-| Status | Draft — awaiting Santi's approval |
+| Status | Approved — Santi, 2026-12-07 |
 | Type | Bug |
 | Deliverable | software |
 | Stack (detected) | NestJS (`server/package.json`) → nestjs, nestjs-testing · Angular (`client/package.json`) → angular-developer |

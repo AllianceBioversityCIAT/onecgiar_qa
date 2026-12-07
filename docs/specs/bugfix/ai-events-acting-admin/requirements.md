@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Spec Path | `bugfix/ai-events-acting-admin` |
-| Status | Draft — awaiting Santi's approval |
+| Status | Approved — Santi, 2026-12-07 |
 | Type | Bug |
 | Deliverable | software |
 | AI Agent | no — the AI worker is untouched; this changes who may record usage of its output |
