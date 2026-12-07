@@ -649,7 +649,8 @@ describe('AI suggestions (e2e)', () => {
           headers: asAssessor,
         });
 
-      it('validated_above_ai is a 204 and counts as the ASSESSOR role', async () => {
+      // @akili-spec bugfix/ai-usage-admin-role-code FR-1
+      it('validated_above_ai is a 204 and is stored as ADMIN_AS_ASSESSOR, never as ASSESSOR', async () => {
         const res = await actPost(id(5), {
           action: 'validated_above_ai',
           aiLevel: 3,
@@ -660,7 +661,7 @@ describe('AI suggestions (e2e)', () => {
         expect(a.aiUsage.rows).toEqual([
           expect.objectContaining({
             suggestionId: id(5),
-            roleCode: 'ASSESSOR',
+            roleCode: 'ADMIN_AS_ASSESSOR',
             action: 'validated_above_ai',
             aiLevel: 3,
             validatedLevel: 6,
@@ -669,7 +670,7 @@ describe('AI suggestions (e2e)', () => {
         ]);
       });
 
-      it('shown, copied and comment_saved are recorded as ASSESSOR', async () => {
+      it('shown, copied and comment_saved are recorded as ADMIN_AS_ASSESSOR', async () => {
         await a.send(
           'post',
           `/timelines/1/results/${code}/assessment/comments`,
@@ -687,10 +688,68 @@ describe('AI suggestions (e2e)', () => {
           (await actPost(id(1), { action: 'comment_saved', commentId })).status,
         ).toBe(204);
         expect(a.aiUsage.rows.map((r) => [r.action, r.roleCode])).toEqual([
-          ['shown', 'ASSESSOR'],
-          ['copied', 'ASSESSOR'],
-          ['comment_saved', 'ASSESSOR'],
+          ['shown', 'ADMIN_AS_ASSESSOR'],
+          ['copied', 'ADMIN_AS_ASSESSOR'],
+          ['comment_saved', 'ADMIN_AS_ASSESSOR'],
         ]);
+      });
+
+      // @akili-spec bugfix/ai-usage-admin-role-code FR-2
+      it('an acting Admin shown, then the real assessor shown on the same suggestion and step: both rows are stored', async () => {
+        expect((await actPost(id(1), { action: 'shown' })).status).toBe(204);
+        expect((await post(id(1), { action: 'shown' })).status).toBe(204);
+        expect(a.aiUsage.rows.map((r) => [r.action, r.roleCode])).toEqual([
+          ['shown', 'ADMIN_AS_ASSESSOR'],
+          ['shown', 'ASSESSOR'],
+        ]);
+      });
+
+      it('the real assessor validated_above_ai, then the acting Admin: the Admin row is stored too', async () => {
+        const body = {
+          action: 'validated_above_ai',
+          aiLevel: 3,
+          validatedLevel: 6,
+          reason: 'The pilot report shows use in the field.',
+        };
+        expect((await post(id(5), body)).status).toBe(204);
+        expect((await actPost(id(5), body)).status).toBe(204);
+        expect(a.aiUsage.rows.map((r) => [r.action, r.roleCode])).toEqual([
+          ['validated_above_ai', 'ASSESSOR'],
+          ['validated_above_ai', 'ADMIN_AS_ASSESSOR'],
+        ]);
+      });
+
+      it('the same role repeating an action is a 204 no-op, one row; comment_saved stays once per comment', async () => {
+        expect((await actPost(id(1), { action: 'shown' })).status).toBe(204);
+        expect((await actPost(id(1), { action: 'shown' })).status).toBe(204);
+        expect((await actPost(id(1), { action: 'copied' })).status).toBe(204);
+        expect((await actPost(id(1), { action: 'copied' })).status).toBe(204);
+        await a.send(
+          'post',
+          `/timelines/1/results/${code}/assessment/comments`,
+          {
+            token: bearer('sub-admin'),
+            key: 'k-admin-once',
+            headers: asAssessor,
+            body: { fieldKey: GENDER, body: 'Gender is not in the evidence.' },
+          },
+        );
+        const commentId = String(a.world.comments[0]!.id);
+        const saved = { action: 'comment_saved', commentId };
+        expect((await actPost(id(1), saved)).status).toBe(204);
+        expect((await actPost(id(1), saved)).status).toBe(204);
+        expect(a.aiUsage.rows.map((r) => [r.action, r.roleCode])).toEqual([
+          ['shown', 'ADMIN_AS_ASSESSOR'],
+          ['copied', 'ADMIN_AS_ASSESSOR'],
+          ['comment_saved', 'ADMIN_AS_ASSESSOR'],
+        ]);
+      });
+
+      // @akili-spec bugfix/ai-usage-admin-role-code FR-3
+      it('a plain Admin (no acting role) still records nothing: 403 ASSESSMENT_READ_ONLY', async () => {
+        const res = await post(id(1), { action: 'shown' }, bearer('sub-admin'));
+        expectError(res, 403, 'ASSESSMENT_READ_ONLY');
+        expect(a.aiUsage.rows).toEqual([]);
       });
 
       it('a non-Admin assessor with X-Acting-Role keeps its own role code', async () => {
@@ -700,6 +759,7 @@ describe('AI suggestions (e2e)', () => {
           headers: { 'X-Acting-Role': 'LEAD_ASSESSOR' },
         });
         expect(res.status).toBe(204);
+        // @akili-spec bugfix/ai-usage-admin-role-code FR-1: a non-Admin's header never yields ADMIN_AS_*.
         expect(a.aiUsage.rows.map((r) => r.roleCode)).toEqual(['ASSESSOR']);
       });
 
@@ -878,6 +938,94 @@ describe('AI suggestions (e2e)', () => {
       expect(after.text).not.toMatch(/sub-|policy|Pia|@/);
     });
 
+    // @akili-spec bugfix/ai-usage-admin-role-code FR-3, DD-3
+    describe('an acting Admin and the real assessor on one key', () => {
+      const missing = async () =>
+        (
+          await a.send('get', '/ai-suggestions/analysis/missing-reasons', {
+            token: bearer('sub-admin'),
+          })
+        ).body.data.fields;
+      const actPost = (suggestionId: string, body: object) =>
+        a.send('post', events(code, suggestionId), {
+          token: bearer('sub-admin'),
+          body,
+          headers: { 'X-Acting-Role': 'ASSESSOR' },
+        });
+      const validateIrl = () =>
+        a.send('put', `/timelines/1/results/${code}/assessment/validations`, {
+          token: policy(),
+          body: { validated: true, fieldKeys: [IRL] },
+        });
+      const above = {
+        action: 'validated_above_ai',
+        aiLevel: 3,
+        validatedLevel: 6,
+        reason: 'Field use shown in the report.',
+      };
+      const row = (withReason: number, withoutReason: number) => [
+        {
+          fieldKey: IRL,
+          promptVersion: PROMPT,
+          withReason,
+          withoutReason,
+        },
+      ];
+
+      beforeEach(async () => {
+        await available(IRL, 5, { suggestedValue: 3, reportedValue: 18 });
+      });
+
+      it('two shown rows (Admin and assessor) count the suggestion once, without a reason and then with one', async () => {
+        await actPost(id(5), { action: 'shown' });
+        await post(id(5), { action: 'shown' });
+        expect(a.aiUsage.rows).toHaveLength(2);
+        await validateIrl();
+        expect(await missing()).toEqual(row(0, 1));
+
+        // The Admin's reason alone clears it, whoever wrote it.
+        await actPost(id(5), above);
+        expect(await missing()).toEqual(row(1, 0));
+      });
+
+      it('both validated_above_ai rows still count one suggestion with a reason', async () => {
+        await actPost(id(5), { action: 'shown' });
+        await post(id(5), { action: 'shown' });
+        await validateIrl();
+        await post(id(5), above);
+        await actPost(id(5), above);
+        expect(
+          a.aiUsage.rows.filter((r) => r.action === 'validated_above_ai'),
+        ).toHaveLength(2);
+        expect(await missing()).toEqual(row(1, 0));
+      });
+
+      it('two shown rows whose reported levels differ (one passes the 2+ filter, one not) count the key once', async () => {
+        // The Admin's row was written when the snapshot read level 3: not 2+ above the AI's 3.
+        await a.aiUsage.record({
+          suggestionId: id(5),
+          timelineResultId: 1,
+          stepPosition: 1,
+          roleCode: 'ADMIN_AS_ASSESSOR',
+          fieldKey: IRL,
+          promptVersion: PROMPT,
+          signal: 'amber',
+          action: 'shown',
+          aiLevel: 3,
+          reportedLevel: 3,
+        });
+        await post(id(5), { action: 'shown' });
+        expect(
+          a.aiUsage.rows.map((r) => [r.roleCode, r.reportedLevel]),
+        ).toEqual([
+          ['ADMIN_AS_ASSESSOR', 3],
+          ['ASSESSOR', 6],
+        ]);
+        await validateIrl();
+        expect(await missing()).toEqual(row(0, 1));
+      });
+    });
+
     it('is admin only', async () => {
       const res = await a.send(
         'get',
@@ -968,7 +1116,8 @@ describe('AI routes, an Admin acting as a round-2 role (e2e, bugfix/ai-events-ac
     await app.app.close();
   });
 
-  it('acting LEAD_ASSESSOR on a round-2 result records the event as LEAD_ASSESSOR', async () => {
+  // @akili-spec bugfix/ai-usage-admin-role-code FR-1
+  it('acting LEAD_ASSESSOR on a round-2 result records the event as ADMIN_AS_LEAD_ASSESSOR', async () => {
     await world('tpb');
     const res = await aiEvent('LEAD_ASSESSOR');
     expect(res.status).toBe(204);
@@ -976,9 +1125,22 @@ describe('AI routes, an Admin acting as a round-2 role (e2e, bugfix/ai-events-ac
       expect.objectContaining({
         suggestionId: R2_ID,
         action: 'copied',
-        roleCode: 'LEAD_ASSESSOR',
+        roleCode: 'ADMIN_AS_LEAD_ASSESSOR',
       }),
     ]);
+  });
+
+  // @akili-spec bugfix/ai-usage-admin-role-code DD-4, OQ-1
+  it('an acting Admin copied still lights "copied by reviewer" for an acting TPB', async () => {
+    await world('tpb');
+    expect((await aiEvent('LEAD_ASSESSOR')).status).toBe(204);
+    const res = await aiList('TPB');
+    expect(res.status).toBe(200);
+    expect(
+      (res.body.data as Array<Record<string, unknown>>).find(
+        (v) => v.fieldKey === R2_FIELD,
+      ),
+    ).toMatchObject({ status: 'available', copiedByReviewer: true });
   });
 
   it('acting TPB reads the list with the copied / edited marks (a plain Admin gets none)', async () => {
