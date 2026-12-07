@@ -287,3 +287,10 @@ Record the three outputs here.
 - **Reviewer: PASS** — "The renumber is correct and safe for the data … journal idx 18 `0018_ai_usage_role_key`, idx 19 `0019_round_one_second_assessment` … snapshot chain unbroken … the two down scripts are independent … No code under `server/` still says `0018_round_one_second_assessment`."
 - **Note for anyone who ran the old `0018_round_one_second_assessment` on a local DB:** before `pnpm db:migrate`, run `rollback/0019_round_one_second_assessment.down.sql` and delete the old 0018 row from `__drizzle_migrations`; otherwise staging's 0018 applies and 0019 fails on duplicate columns. (No shared DB ran it — `qadb` was never migrated by this spec.)
 - ADVISORY (recorded): `server/src/database/AGENTS.md` documents staging's 0018 but has no 0019 entry (lossy down script) — candidate for `/akili-archive` guide sync.
+
+## Merge to `dev` (2026-12-07, Santi: "lleva a la rama dev")
+
+- `599d94a` 🔀 merge(dev) of `feat/round-one-second-assessment` at `e8593a1`, no conflicts, pushed to `origin/dev` (`1dc1aad..599d94a`).
+- Merged tree verified before the push (Leader): server lint clean · build OK · unit 6 failed (Windows baseline) / 4786 passed · e2e 1522/1522 · client build OK · 1531 passed / 1 skipped.
+- The dev pipeline (`.github/workflows/qa-dev-cicd.yml`) builds a `migrate` image, so the qatest deploy is expected to apply **0019** to the TEST database. Check the pipeline / Jenkins run (owner of TEST env: Cris). The rollback-and-re-apply part of the deferred MySQL step is still owed on a disposable copy, never on TEST.
+- Next: UI HITL for T-9 and G-1 on qatest (Santi).
