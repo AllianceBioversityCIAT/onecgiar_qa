@@ -167,7 +167,7 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 - **Skills:** angular-developer
 
 ## T-9: Review and Results UI for the second assessment
-- **Status:** [ ]
+- **Status:** [~]
 - **Size:** M
 - **Depends on:** T-8
 - **Requirements:** FR-9 (bullets + Scenario "First-end reviewer reopens the result"), FR-1 (toggle), FR-4 (Validate first action), FR-7 (admin "Release with one assessment" with confirm), NFR-5

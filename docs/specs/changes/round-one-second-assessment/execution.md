@@ -254,3 +254,25 @@ Record the three outputs here.
 - Requirements covered: FR-10, NFR-1, NFR-3, NFR-4 (as amended), FR-2..FR-7 happy paths over HTTP.
 
 **T-7 final status: PASS** (attempt 2) — closed `[x]`.
+
+## Summary (code complete — human checks open), 2026-12-07
+
+| Task | Status | Closing record |
+|---|---|---|
+| T-1 migration 0018 | `[~]` | Reviewer PASS; real-DB apply → down → re-apply + CHECK rejection owed (Santi) |
+| T-2 read side, rules, errors | `[x]` | PASS (attempt 1) |
+| T-3 first end + second-review gate | `[x]` | PASS (attempt 1) |
+| T-4 flag + validate-first routes | `[x]` | PASS (attempt 2) |
+| T-5 admin release with one assessment | `[x]` | PASS ×2 lenses (attempt 2) |
+| T-6 expiry guard | `[x]` | PASS (attempt 2) |
+| T-7 e2e suite | `[x]` | PASS (attempt 2) |
+| T-8 client contract + Assessed-by list | `[x]` | PASS (attempt 2) |
+| T-9 Review / Results UI | `[~]` | Reviewer PASS (attempt 2); UI HITL owed at qatest with G-1 |
+| G-1 qatest check | `[ ]` | Human, after merge to `dev` |
+
+- **Totals:** LOC added 5,371 (production 1,688, tests 3,683; generated drizzle meta excluded) against the twice re-baselined ~6,500 (original ~1,200) · review verdicts 18 against 26 (original 14) · no HALT, no Pivot, no FATAL_FAIL · runtime events: provider-limit death ×4, all recovered at rung 3.
+- **Final verification at `3df4447`:** server lint clean · build OK · unit 6 failed (pre-existing Windows CRLF baseline) / 4783 passed · e2e 51 files, 1514/1514 · client build OK, 113 files, 1530 passed / 1 skipped.
+- **Execute-time spec edits (all approved by Santi, 2026-12-07):** NFR-2 (additive fields/codes), design § 7 Read side (no embedded round-1 assessment), design § 11 P-18 → Verified, design § 8 + T-9 (QA kit `qa-switch` / `qa-dialog`, Finish absent for A), FR-1 "Not a reviewer" (404 / 403), NFR-4 (outside module clock providers), budget re-baselined twice.
+- **Deferred MySQL step (Santi, on a schema whose name contains "test", never `qadb`):** T-1 migration steps above; `ASSESSMENT_IT_DATABASE_URL=… pnpm exec vitest run src/assessment/assessment.first-end.mysql.spec.ts`; `… src/ingestion/loads.store.expiry-guard.mysql.spec.ts`; read back `firstAssessedBy.nickname` / `awaitingSecond` through the Drizzle adapters.
+- **Pending for `staging` (not this branch):** `akili doctor --agents --fix`; replace retired `nestjs-expert` in the `AGENTS.md` Skill Map.
+- **Open advisories worth a follow-up proposal (not scope here):** real-DB test driving `AssessmentService.finish` / `releaseSingle`; shared helper for the repair predicate; e2e for the round-2 TPB/PPU 403; move `SECOND_ASSESSMENT_REFUSALS` to `core/api`.
