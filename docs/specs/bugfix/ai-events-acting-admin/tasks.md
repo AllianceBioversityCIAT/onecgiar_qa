@@ -20,7 +20,7 @@ T-1 and T-2 touch different packages and run in parallel.
 
 ## T-1: The AI routes take the acting role (server)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-1 (sc. "Acting Admin saves the IRL reason" — BUT must NOT 403; sc. "other usage events are recorded"; sc. "reads the AI chips as the acted role", server side); FR-2 (all three scenarios, incl. BUT "a non-Admin's `X-Acting-Role` must NOT change its access"); NFR-1 (400 on an unknown header); NFR-2; NFR-3 (server build)

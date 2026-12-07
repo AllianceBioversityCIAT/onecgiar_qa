@@ -37,3 +37,38 @@
 - **Issues encountered:** the Implementer's first falsifier-2 attempt used a `sed` that mangled the regex; redone with an Edit (the quoted run). The `HttpClient`-level interceptor path for an `ai-suggestions` request is not separately covered; the spec exercises `actingRoleFor`, as the task lists.
 - **Running totals vs budget (design § 12):** tasks 1/2 · LOC: 1 production + 2 comment lines + 12 test · review rounds 1 (budget 1 per task + 1 margin) — within budget
 - **Final verification:** green.
+
+### T-1: The AI routes take the acting role (server) — PASS
+
+- **Date:** 2026-12-07
+- **Final status:** PASS (attempt 1 of 1)
+- **Requirements covered:** FR-1 (all three scenarios, server side), FR-2 (all three scenarios), NFR-1, NFR-2, NFR-3 (server build)
+- **Skills / effort:** nestjs, nestjs-testing, tdd (as listed) · effort high (access-checked write route, override f) · T2 default model
+
+#### Attempt 1
+
+- **Files changed:** `server/src/assessment/ai-suggestions.controller.ts` (`@ActingRole()` + `asCaller(user, actingRole)` on `list` and `record`, `@ApiActingRole()` on both, both descriptions name the acting Admin, `// @akili-spec` comment); `server/src/assessment/ai-suggestions.service.ts` (`list` / `record` take a `ReviewerCaller`; bodies unchanged); `server/src/assessment/AGENTS.md` (acting-role header row names the two AI routes); `server/src/assessment/ai-suggestions.controller.spec.ts` (new, 3 unit tests); `server/test/ai-suggestions.e2e-spec.ts` (9 new e2e cases, a round-2 describe on `seedTpbWorld` / `seedPpuWorld`)
+- **Red run (before the fix, production code unchanged):** 6 of 46 failed, all behavioural — acting ASSESSOR `validated_above_ai`: `AssertionError: expected 403 to be 204 // Object.is equality` (`shown` / `copied` / `comment_saved` and acting LEAD_ASSESSOR the same); unknown header: `AssertionError: expected 403 to be 400`; acting TPB `list`: `AssertionError: expected { status: 'available', …(11) } to match object { status: 'available', …(2) }`; acting PPU: `AssertionError: expected 200 to be 403`
+- **Falsifiers (post-change code, each reverted; `npx vitest run --config ./vitest.config.e2e.ts test/ai-suggestions.e2e-spec.ts`):**
+  1. `record` passes the raw user → 4 red, incl. acting ASSESSOR `validated_above_ai` `expected 403 to be 204`
+  2. `list` passes the raw user → 2 red: acting TPB marks lost (`expected { status: 'available', …(11) } to match object …(2)`), acting PPU `expected 200 to be 403`
+  3. `aiAudienceOf` widened (`if (access.admin) return { kind: 'reviewer', … }`) → 2 red: plain-Admin events `expected 204 to be 403`, off-round acting ASSESSOR `expected 204 to be 403`. `ai-suggestions-rules.ts` restored (not in the diff)
+- **Implementer verification (Node 20):** `npm run build` OK, `npm run lint` clean; targeted e2e (`ai-suggestions`, `openapi`, `assessment-admin-acting`) 3 files / 73 passed; controller spec 3/3; `npm test` 4656 passed / 6 failed / 6 skipped — the 6 are the known Windows-only files (`ai-contract.spec.ts` 1, `no-qa-tokens.spec.ts` 5); full `npm run test:e2e` 49 files / 1480 passed (all consumer suites included)
+- **Evidence re-run (Leader inline, non-author):** build OK; controller spec 3/3; targeted e2e 73/73; full e2e run 1: 2 failed / 1478 passed — `ingestion-loads.e2e-spec.ts` "documents round, stepPosition and the new counts…" and `users-admin-idempotency.e2e-spec.ts` "documents the header on no read route and on no error answer"; both files alone 176/176; full e2e run 2: 49 files / 1480 passed. Recorded `VERIFIED` — the two failures are full-run flakiness in suites the diff cannot reach (the security Reviewer confirmed `users-admin-idempotency.e2e-spec.ts:1050` inspects only `/users` routes)
+- **Review intensity:** not met — `Review: full`; overrides (a), (b), (f) apply. Parallel lens Reviewers (security surface): RISK/SECURITY + RELIABILITY/TESTS, each with baseline conformance.
+- **Reviewer verdicts:**
+  - RISK/SECURITY: `PASS` — traced plain Admin (unchanged, 403), non-Admin with header (`resolveAccess` honours the header only when `isAdmin`, from `authorization.can`, never from the header), acting TPB/PPU (read-only / forbidden), off-round (403, falsifier 3 red), cross-result (same transversal reach the acting Admin already has on assessment writes; `comment_saved` still ties the comment to membership/step/field), stored `roleCode` from the server access row, 400 on an unknown header after the guards; the pattern matches `assessment.controller.ts`. Issues: none.
+  - RELIABILITY/TESTS: `PASS` — every required case present; each 204 case reads `aiUsage.rows` and `roleCode`; each refusal checks rows `[]`; round-2 cases sit on the acted role's round (P-7); the unit test calls the real `asCaller` (not tautological); each falsifier traced to red. Issues: none.
+- **ADVISORY (4R, never gating — recorded only):**
+  - RELIABILITY: the acting-TPB `list` case asserts the default marks (`copiedByReviewer: false, editedByReviewer: null`); seeding a reviewer `copied` row first and asserting `true` would show the list reads stored usage.
+  - RELIABILITY: the `shown/copied/comment_saved` case does not assert the status of the comment POST it depends on (`expect(created.status).toBe(201)` would give a clearer failure).
+  - READABILITY: the round-2 `world()` helper repeats the AI item shape from the top-level describe; a shared module-level builder would remove it.
+  - RISK: no e2e sends a non-Admin's `X-Acting-Role` on the GET route (POST only); enforcement is shared in `resolveAccess`, so the risk is low.
+  - RISK: the shared `ApiActingRole` text says "Ignored for any other caller", yet any caller sending an invalid value gets 400 (matches NFR-1 and the assessment routes; doc wording only).
+- **runtime events:** none
+- **spawns:** implementer 38 calls, 147,704 tokens, ended complete; reviewer (risk) 13 calls, 53,461 tokens, ended complete; reviewer (reliability) 6 calls, 42,902 tokens, ended complete
+- **Not Done / Assumptions (verbatim from the Implementer):** "the git CRLF warnings on the touched files are only line-ending noise. I nothing committed, switched branches or stashed." — no owed item, no blocker; no continuation.
+- **Decisions made:** two parallel lens Reviewers (security surface rule); evidence re-run run twice on the full e2e to separate flakiness from a regression.
+- **Issues encountered:** full-e2e flakiness in two unrelated OpenAPI checks (see the re-run line).
+- **Running totals vs budget (design § 12):** tasks 2/2 · production ~20 lines (controller +16/-5, service +3/-3) + ~2 doc lines — on budget · **test ~285 lines (60 unit + 224 e2e) vs ~150 — over by ~135 (×1.9)**, mostly the inline round-2 item and world setup, not extra cases · review rounds: 2 Reviewer verdicts on T-1 (parallel lenses) + 1 on T-2 = 3, vs budget 2 + 1 margin = 3 — at the limit. **Budget tripwire: fired on test LOC** — escalated to Santi at this gate (not auto-approved).
+- **Final verification:** green.
