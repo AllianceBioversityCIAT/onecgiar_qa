@@ -13,7 +13,7 @@
 | Source | Yeck's review of `fix/ai-events-acting-admin` (Slack, 2026-12-07, point 1) · Santi's decision 2026-12-07: "Separate role code" · `docs/specs/archive/2026-12-07-bugfix--ai-events-acting-admin/validation-report.md` W-1 |
 | Depends on | `bugfix/ai-events-acting-admin` (archived; on `staging`) |
 | Parallel-safe | yes — touches only the AI usage write path |
-| Status | Draft — awaiting Santi's approval |
+| Status | Approved — Santi, 2026-12-07 (Option B; no Jira ticket) |
 | Last updated | 2026-12-07 |
 
 ## 2. Intent
