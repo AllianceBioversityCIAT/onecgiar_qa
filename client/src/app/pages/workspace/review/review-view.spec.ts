@@ -875,7 +875,7 @@ describe('ReviewView on the assessment API', () => {
               label: 'General information',
               fields: [
                 field({ key: 'general.title', label: 'Title of Result', core: true, validated: true }),
-                field({ key: IRL, label: 'Readiness level', type: 'number', core, value: 6 }),
+                field({ key: IRL, label: 'Readiness level', type: 'number', core, value: 6, reportedLevel: 6 }),
                 // Another grey core field: the IRL write alone does not end the assessment.
                 ...(core ? [] : [field({ key: 'general.description', label: 'Description of Result', core: true })]),
               ],

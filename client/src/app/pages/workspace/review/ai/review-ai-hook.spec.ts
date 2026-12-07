@@ -171,7 +171,7 @@ describe('ReviewAiHook (P2-3918 plan A)', () => {
     const view = (effective: boolean) =>
       viewFixture({
         round: 2,
-        sections: [{ key: 'general_information', label: 'General information', fields: [field({ key: IRL, label: 'Readiness level', type: 'number', core: true, value: 6, validated: false, effectiveValidated: effective, carried: effective })] }],
+        sections: [{ key: 'general_information', label: 'General information', fields: [field({ key: IRL, label: 'Readiness level', type: 'number', core: true, value: 6, reportedLevel: 6, validated: false, effectiveValidated: effective, carried: effective })] }],
       });
     s.review.timelineId.set(27);
     s.review.view.set(view(true));
@@ -184,6 +184,79 @@ describe('ReviewAiHook (P2-3918 plan A)', () => {
     s.review.view.set(view(false));
     TestBed.tick();
     expect(s.hook.reasonAsk(IRL)).not.toBeNull();
+  });
+
+  describe('reason ask reads the reported level, never an option id (bugfix/ai-reason-reported-level)', () => {
+    const IRL = 'innovation_dev.readiness_level';
+    const irlView = (aiLevel: number): AiSuggestionView => ({
+      ...GENDER,
+      fieldKey: IRL,
+      suggestionId: 's-irl',
+      suggestedValue: aiLevel,
+    });
+    const run = async (aiLevel: number, irlField: ReturnType<typeof field>, round?: 2) => {
+      const s = setup([irlView(aiLevel)]);
+      s.review.timelineId.set(27);
+      s.review.view.set(
+        viewFixture({
+          ...(round ? { round } : {}),
+          sections: [{ key: 'general_information', label: 'General information', fields: [irlField] }],
+        }),
+      );
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+      return s.hook;
+    };
+    const base = { key: IRL, label: 'Readiness level', type: 'number' as const, core: true, validated: false, effectiveValidated: false };
+    const captured = { ...base, value: 16, labels: { readiness_levels: { '16': 'Model/Early Prototype' } } };
+
+    it('(a) a captured IRL (option id 16 with labels) is not read as level 16: no reason is asked', async () => {
+      const hook = await run(2, field(captured));
+      expect(hook.reasonAsk(IRL)).toBeNull();
+      expect(hook.reasonAsk('*')).toBeNull();
+    });
+
+    it('(b) no member: the raw value 13 is never read as a level', async () => {
+      const hook = await run(2, field({ ...base, value: 13 }));
+      expect(hook.reasonAsk(IRL)).toBeNull();
+    });
+
+    it('(b2) no member: the raw value 6 against AI 3 is never read as a level', async () => {
+      const hook = await run(3, field({ ...base, value: 6 }));
+      expect(hook.reasonAsk(IRL)).toBeNull();
+    });
+
+    it('(c) PROD 31823: value 18 with labels, level 7 against AI 7 asks nothing', async () => {
+      const hook = await run(7, field({ ...base, value: 18, labels: { readiness_levels: { '18': 'Prototype' } }, reportedLevel: 7 }));
+      expect(hook.reasonAsk(IRL)).toBeNull();
+    });
+
+    it('(d) value 18 with labels, level 7 against AI 4 asks with 7', async () => {
+      const hook = await run(4, field({ ...base, value: 18, labels: { readiness_levels: { '18': 'Prototype' } }, reportedLevel: 7 }));
+      expect(hook.reasonAsk(IRL)).toEqual({ fieldKey: IRL, aiLevel: 4, reportedLevel: 7 });
+    });
+
+    it('(e) IUL value 6, level 5 against AI 4 asks nothing', async () => {
+      const IUL = 'innovation_use.use_level.innovation_use_level';
+      const s = setup([{ ...GENDER, fieldKey: IUL, suggestionId: 's-iul', suggestedValue: 4 }]);
+      s.review.timelineId.set(27);
+      s.review.view.set(
+        viewFixture({
+          sections: [{ key: 'general_information', label: 'General information', fields: [field({ ...base, key: IUL, value: 6, reportedLevel: 5 })] }],
+        }),
+      );
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(s.hook.reasonAsk(IUL)).toBeNull();
+    });
+
+    it('round 2: the captured field with labels asks nothing either (P-10)', async () => {
+      const hook = await run(2, field(captured), 2);
+      expect(hook.reasonAsk(IRL)).toBeNull();
+      expect(hook.reasonAsk('*')).toBeNull();
+    });
   });
 
   describe('round 2: the Lead (P2-3912 tramo 6)', () => {

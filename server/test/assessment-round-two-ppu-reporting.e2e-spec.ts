@@ -22,6 +22,8 @@ const SECOND = ASSESSED[2]!;
 const FIRST = ASSESSED[3]!;
 const ppu = () => bearer('sub-ppu');
 const tpb = () => bearer('sub-tpb');
+/** What the round-2 snapshot holds for the first case field (the loaded fixture carries only a title). */
+const SNAPSHOT_VALUE = 'Original in snapshot';
 
 describe('Changed in Reporting Tool (e2e, P2-3917 AC6)', () => {
   let a: AssessmentApp;
@@ -39,9 +41,20 @@ describe('Changed in Reporting Tool (e2e, P2-3917 AC6)', () => {
     });
     code = built.code;
     roundTwoId = built.roundTwoId;
+    // The loaded snapshot holds no value for the case field: give it one, so "back to the snapshot" is a real state.
+    const readSnapshot = a.snapshots.get.bind(a.snapshots);
+    vi.spyOn(a.snapshots, 'get').mockImplementation(async (resultCode, sk) => {
+      const found = await readSnapshot(resultCode, sk);
+      return found === null
+        ? null
+        : { ...found, values: { ...found.values, [FIRST]: SNAPSHOT_VALUE } };
+    });
   };
   /** Reporting answers the case fields with `values` (the snapshot holds neither key). */
-  const reportingHas = (values: Record<string, unknown>) =>
+  const reportingHas = (
+    values: Record<string, unknown>,
+    labels?: Record<string, Record<string, string | null>>,
+  ) =>
     a.feed.script('details', (q: FeedDetailsQuery): FeedDetails => ({
       phase: q.phaseYear,
       catalogVersion: '1',
@@ -50,6 +63,7 @@ describe('Changed in Reporting Tool (e2e, P2-3917 AC6)', () => {
         resultCode: code,
         resultTypeKey: 'policy_change',
         values,
+        ...(labels === undefined ? {} : { labels }),
       })),
       notEligible: [],
     }));
@@ -69,9 +83,12 @@ describe('Changed in Reporting Tool (e2e, P2-3917 AC6)', () => {
     reportingHas({ [FIRST]: 'Corrected in Reporting' });
 
     const first = await open();
+    // @akili-spec bugfix/round-2-review-labels (FR-7): the PPU read carries the raw current value; the field's own value stays the snapshot.
     expect(fieldOf(first, FIRST).changedInReporting).toEqual({
       detectedAt: '2026-12-04T10:00:00.000Z',
+      value: 'Corrected in Reporting',
     });
+    expect(fieldOf(first, FIRST).value).toBe(SNAPSHOT_VALUE);
     expect(fieldOf(first, SECOND).changedInReporting).toBeUndefined();
     // One details call, for this result and the open cases' fields only.
     expect(a.feed.callsOf('details')).toEqual([
@@ -93,13 +110,92 @@ describe('Changed in Reporting Tool (e2e, P2-3917 AC6)', () => {
     const later = await open();
     expect(fieldOf(later, FIRST).changedInReporting).toEqual({
       detectedAt: '2026-12-04T10:00:00.000Z',
+      value: 'Corrected in Reporting',
     });
     // Other readers of a result in step 5 see the mark too, without asking Reporting.
     const calls = a.feed.callsOf('details').length;
-    expect(fieldOf(await open(tpb()), FIRST).changedInReporting).toEqual({
-      detectedAt: '2026-12-04T10:00:00.000Z',
-    });
+    // The TPB reader does not read Reporting: the date, no value (FR-7 BUT).
+    const tpbMark = fieldOf(await open(tpb()), FIRST).changedInReporting;
+    expect(tpbMark).toEqual({ detectedAt: '2026-12-04T10:00:00.000Z' });
+    expect(tpbMark).not.toHaveProperty('value');
     expect(a.feed.callsOf('details')).toHaveLength(calls);
+  });
+
+  it('shows the current value when Reporting went back to the snapshot after the date was stored (FR-7)', async () => {
+    await seed();
+    // One scripted answer (the fake feed keeps its last one), read live: the test edits what Reporting holds.
+    const held: Record<string, unknown> = { [FIRST]: 'Corrected in Reporting' };
+    reportingHas(held);
+    await open();
+    // Reporting now holds the snapshot value again: nothing differs, the read still succeeds.
+    held[FIRST] = SNAPSHOT_VALUE;
+    const calls = a.feed.callsOf('details').length;
+    const mark = fieldOf(await open(), FIRST).changedInReporting;
+    expect(a.feed.callsOf('details')).toHaveLength(calls + 1);
+    expect(mark).toEqual({
+      detectedAt: '2026-12-04T10:00:00.000Z',
+      value: SNAPSHOT_VALUE,
+    });
+  });
+
+  it('keeps the stored date without a value when the later Reporting read fails (FR-7)', async () => {
+    await seed();
+    // The fake feed answers its queue in order: the first open reads the value, the next fails.
+    reportingHas({ [FIRST]: 'Corrected in Reporting' });
+    a.feed.script('details', new Error('reporting down'));
+    await open();
+    const calls = a.feed.callsOf('details').length;
+    const mark = fieldOf(await open(), FIRST).changedInReporting;
+    // The failing read ran (one more details call) and left no value.
+    expect(a.feed.callsOf('details')).toHaveLength(calls + 1);
+    expect(mark).toEqual({ detectedAt: '2026-12-04T10:00:00.000Z' });
+    expect(mark).not.toHaveProperty('value');
+  });
+
+  // @akili-spec bugfix/round-2-review-labels (FR-7, DD-5): the labels of the same read, cut to the field's lists.
+  it('carries the Reporting labels of the field lists next to the value, and only those (FR-7)', async () => {
+    await seed();
+    // SECOND names the `initiatives` list; FIRST (the title) names none.
+    reportingHas(
+      { [SECOND]: 22 },
+      {
+        initiatives: { '21': 'Not Targeted', '22': 'Significant' },
+        unrelated_list: { '1': 'Never shown' },
+      },
+    );
+    const mark = fieldOf(await open(), SECOND).changedInReporting;
+    expect(mark).toEqual({
+      detectedAt: '2026-12-04T10:00:00.000Z',
+      value: 22,
+      labels: { initiatives: { '21': 'Not Targeted', '22': 'Significant' } },
+    });
+    expect(mark.labels).not.toHaveProperty('unrelated_list');
+  });
+
+  it('leaves labels out when Reporting sent none for the field lists (FR-7)', async () => {
+    await seed();
+    reportingHas(
+      { [FIRST]: 'Corrected in Reporting', [SECOND]: 22 },
+      { unrelated_list: { '1': 'Never shown' } },
+    );
+    const opened = await open();
+    for (const key of [FIRST, SECOND]) {
+      const mark = fieldOf(opened, key).changedInReporting;
+      expect(mark.value).toBeDefined();
+      expect(mark).not.toHaveProperty('labels');
+    }
+  });
+
+  it('leaves labels out with the value when the later read fails, and for the TPB (FR-7)', async () => {
+    await seed();
+    reportingHas({ [SECOND]: 22 }, { initiatives: { '22': 'Significant' } });
+    a.feed.script('details', new Error('reporting down'));
+    await open();
+    const mark = fieldOf(await open(), SECOND).changedInReporting;
+    expect(mark).toEqual({ detectedAt: '2026-12-04T10:00:00.000Z' });
+    expect(mark).not.toHaveProperty('labels');
+    const tpbMark = fieldOf(await open(tpb()), SECOND).changedInReporting;
+    expect(tpbMark).not.toHaveProperty('labels');
   });
 
   it('marks nothing when Reporting holds the snapshot values', async () => {
@@ -148,8 +244,8 @@ describe('Changed in Reporting Tool (e2e, P2-3917 AC6)', () => {
     const after = await open();
     expect(after.header.status).toBe('quality_assessed');
     expect(a.feed.callsOf('details')).toHaveLength(calls);
-    expect(fieldOf(after, FIRST).changedInReporting).toEqual({
-      detectedAt: '2026-12-04T10:00:00.000Z',
-    });
+    const kept = fieldOf(after, FIRST).changedInReporting;
+    expect(kept).toEqual({ detectedAt: '2026-12-04T10:00:00.000Z' });
+    expect(kept).not.toHaveProperty('value');
   });
 });

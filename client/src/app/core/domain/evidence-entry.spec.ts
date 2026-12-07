@@ -56,3 +56,38 @@ describe('evidence on both screens (F-022)', () => {
     ]);
   });
 });
+
+describe('evidence link repeated in file_url (Santi, qatest 4622)', () => {
+  const URL = 'https://hdl.handle.net/10568/168079';
+  const same = (over: Record<string, unknown> = {}) => evidence({ link: URL, file_url: URL, is_public_file: true, ...over });
+  const asReview = (e: Record<string, unknown>) => formatValue({ value: [e], labels, notApplicable: false, subfieldLists: { source: 'evidence_sources' } });
+
+  it('drops file_url when it equals link (trimmed)', () => {
+    expect(evidenceEntry(same())['file_url']).toBeUndefined();
+    expect(evidenceEntry(same({ file_url: `  ${URL} ` }))['file_url']).toBeUndefined();
+    expect(evidenceEntry(same())['link']).toBe(URL);
+  });
+
+  it('keeps both when they differ, and file_url alone', () => {
+    expect(evidenceEntry(same({ file_url: 'https://files/x.pdf' }))['file_url']).toBe('https://files/x.pdf');
+    expect(evidenceEntry(same({ link: null }))['file_url']).toBe(URL);
+  });
+
+  it('private with equal link and file_url shows one URL with (Private)', () => {
+    const out = evidenceEntry(same({ is_public_file: false }));
+    expect(out['link']).toBe(`${URL}\u00a0(Private)`);
+    expect(out['file_url']).toBeUndefined();
+  });
+
+  it('Review and the Science Program view read the URL once', () => {
+    const expected = `Source: Link · Link: ${URL} · Where to find it: Table 3, page 12`;
+    expect(asReview(same())).toBe(expected);
+    expect(valueLines([same()], labels)).toEqual([{ label: null, text: expected }]);
+  });
+
+  it('Review and the Science Program view keep both URLs when they differ', () => {
+    const text = `Source: Link · Link: ${URL} · Where to find it: Table 3, page 12 · File url: https://files/x.pdf`;
+    expect(asReview(same({ file_url: 'https://files/x.pdf' }))).toBe(text);
+    expect(valueLines([same({ file_url: 'https://files/x.pdf' })], labels)).toEqual([{ label: null, text }]);
+  });
+});

@@ -24,6 +24,7 @@ import {
   currentStepPositionsOf,
   enabledReviewerRows,
   programsStepStarted,
+  liveReviewerRow,
   roleStepState,
   type StepTiming,
 } from './role-steps.js';
@@ -204,7 +205,8 @@ export class WorklistService {
   /**
    * FR-3: the timelines of the active cycle the caller may read a worklist
    * from (ADMIN: all; otherwise those with an enabled reviewer row), and the
-   * default (the official one, else the earliest step-1 opening). Two
+   * default (the official one, else the earliest step-1 opening). A caller with
+   * no reviewer row on a timeline reads its live step (`liveReviewerRow`). Two
    * statements: the timelines, then which of them hold a load.
    */
   async timelines(user: AuthenticatedUser): Promise<WorklistTimelines> {
@@ -251,10 +253,11 @@ export class WorklistService {
         const step = stepOf(row.audience);
         return step === null ? [] : [{ role: row.role as string, ...step }];
       });
-      // No reviewer row (an Admin): the first reviewer step, as before.
+      // No reviewer row (an Admin that only reads): the step that is live on
+      // this timeline now, so a batch past step 1 does not read as Closed.
       const inForce =
         access.reviewerRows.length === 0
-          ? stepOf(enabledReviewerRows()[0]?.audience ?? null)
+          ? stepOf(liveReviewerRow(timing)?.audience ?? null)
           : stepInForce(roleSteps);
       const option: WorklistTimelineOption = {
         id: timeline.id,

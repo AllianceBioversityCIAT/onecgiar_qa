@@ -34,7 +34,10 @@ export function isPageLoadError(error: unknown): boolean {
 /** The full page load itself (test seam). A no-op on the server render. */
 export const FULL_PAGE_LOAD = new InjectionToken<(url: string) => void>('FULL_PAGE_LOAD', {
   factory: () => {
-    if (!isPlatformBrowser(inject(PLATFORM_ID))) return () => {};
+    if (!isPlatformBrowser(inject(PLATFORM_ID)))
+      return () => {
+        // The server render has no page to reload.
+      };
     const location = inject(DOCUMENT).location;
     return (url) => location.assign(url);
   },

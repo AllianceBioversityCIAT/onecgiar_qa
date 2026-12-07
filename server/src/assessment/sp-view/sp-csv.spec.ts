@@ -86,6 +86,51 @@ describe('SP comments CSV (P2-3911)', () => {
     expect(csv).not.toContain('Responder Name');
   });
 
+  it('leaves the CSV unchanged for an IRL field that carries reportedLevel (ai-reason-level-number)', () => {
+    const view = {
+      sections: [
+        {
+          key: 'general',
+          label: 'General information',
+          fields: [
+            {
+              key: 'irl',
+              label: 'IRL',
+              type: 'select',
+              mode: 'assessed',
+              core: false,
+              value: 18,
+              reportedLevel: 7,
+              labels: null,
+              validated: false,
+              notApplicable: false,
+              comments: [
+                {
+                  id: 1,
+                  fieldKey: 'irl',
+                  body: 'Level looks too high',
+                  state: 'open',
+                  createdAt: '2026-11-05T09:00:00.000Z',
+                  valueCopy: { value: 18 },
+                  valueTruncated: false,
+                  response: null,
+                  history: [],
+                  clarifications: [],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      other: [],
+    } as unknown as SpResultResponse;
+    expect(buildCommentsCsv(view).slice(1).split('\r\n')).toEqual([
+      '"Section","Field","Comment","Comment date","Response","Response comment","Responded at"',
+      '"General information","IRL","Level looks too high","2026-11-05T09:00:00.000Z","","",""',
+      '',
+    ]);
+  });
+
   it('names the file after the result code', () => {
     expect(csvFileName(5001)).toBe('result-5001-qa-comments.csv');
   });

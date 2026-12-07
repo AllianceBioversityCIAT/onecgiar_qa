@@ -13,10 +13,14 @@
 1. **Assessor** reviews each field: approves it or comments what to change. They can withdraw a comment while the program has not answered it. Any answer from the program, a rejection included, opens the field again for the assessor. *(Santi via Yeck, 2026-11-12)*
 2. **Program member (SP)** accepts or rejects each comment; when accepting, corrects it in the Reporting Tool. The program answers inside the Reporting Tool embed: there is no program screen in the new QA.
 3. **Lead assessor** (step 3, round 2) works on core fields only. They validate what the program corrected, and on each core comment the program disagreed with they choose *Agree with the program* (the field turns green; the comment closes when the review ends) or *Escalate to TPB*, with a comment. When every core field is green the result becomes Quality Assessed by itself; otherwise the Lead finishes the review explicitly and the result is Pending for TPB review. *(P2-3912; back lead, 2026-11-19, spec `escalation/round-2`; replaces the earlier "highlight, no final step" reading of 2026-11-12)*
-4. **Third-party broker (TPB)** decides each escalated core comment: *Agreed with program* or *Required changes*. With *Required changes* they leave a note for the PPU. (P2-3916 names the two choices *Agree with the program* and *Agree with the assessor*; designed in spec `escalation/round-2`, not built yet.)
-5. **PPU** applies the required change in the Reporting Tool and marks it as done in QA (*Mark when done*). The program corrects the data in the Reporting Tool; QA shows whether the field was already changed there, but only the PPU closes the case. The PPU does not see AI suggestions. *(Ángel, meeting with Juanpa, 2026-11-17)*
+   - The Lead may delete another reviewer's comment **only while the program has not answered it**; an answered comment cannot be deleted. *(Santi, 2026-12-03, after the P2-3912 UAT)*
+   - In the Lead's view, a comment shows "Value when commented" **only when that value differs from today's value**. *(Santi, 2026-12-03)*
+4. **Third-party broker (TPB)** decides each escalated core comment: *Agree with the program* or *Agree with the assessor*, with a comment. *Agree with the assessor* opens a case for the PPU (result: Pending PPU). *(P2-3916; checked end to end in the P2-3912 UAT on qatest, Santi, 2026-12-03)*
+5. **PPU** applies the required change in the Reporting Tool and marks it as done in QA (*Mark as done*). While the result is In QA the program cannot edit it, so a QA Admin un-submits it in Reporting, applies the change and re-submits it. When the last case is done the result becomes Quality Assessed in QA and in Reporting. The PPU does not see AI suggestions. *(Ángel, meeting with Juanpa, 2026-11-17; admin un-submit decided by Santi with Ángel, 2026-11-30; checked in the UAT, 2026-12-03)*
 
 *(Santi, 2026-09-30; steps 1, 2, 4 and 5 detailed by Santi via Yeck, 2026-11-11 and 2026-11-12; step 3 sourced inline)*
+
+- Every reviewer sees the result with **the same sections as the Reporting Tool form, in the same order** (P2-3912 AC 1). Today the review shows Theory of Change and leaves out Geographic location and Evidence; to be built. *(Santi, 2026-12-03)*
 
 ## Knowledge Products (KPs)
 When a load brings results into step 1, each KP falls into one of three groups (the 2025 rule):
@@ -30,9 +34,16 @@ When a load brings results into step 1, each KP falls into one of three groups (
 - KPs to review do **not** wait for step 3. Ticket P2-3905 AC13 and P2-3906 AC6 said the opposite; both were corrected by comment. *(Juanda, back lead, 2026-11-04; Angel to confirm on Jira)*
 - Taking a result into QA ("intake") locks it In QA in Reporting: its program can no longer edit or unsubmit it until QA releases it. *(Reporting contract v1.29; step-1-loads spec, 2026-11-04)*
 
+## AI suggestions on IRL / IUL
+- Reporting sends the innovation readiness (IRL) value as an **option id, not the level**. The level lives only in the option name, and the name carries no number. Seen on TEST: 11 "Idea", 13 "Formulation", 16 "Model/Early Prototype", 17 "Semi-Controlled Testing" (level 6). *(captured on qatest, results 8605, 8568, 8565, 10207; Santi, 2026-12-04)*
+- So QA cannot tell the reported level of a labelled IRL/IUL: the reason check is off for those fields, and Approve validates them with no reason. To ask for the reason again, the AI worker has to expose the reported level (follow-up in `docs/ideas.md`). *(Santi, 2026-12-04; spec `bugfix/ai-reason-reported-level`)*
+- The AI only suggests a level when the result's evidence is a public link with a quote that supports it. Otherwise the suggestion is `unavailable` (`private_link`, `no_supporting_quote`). *(seen on qatest, 2026-12-04)*
+- An Admin acting as Assessor is an assessor: the Admin account belongs to the person who coordinates and runs the QA process. So an acting Admin can validate an IRL / IUL that needs a reason (reported level 2+ above the AI level), and that reason and the AI usage **count in the AI metrics** (FR-11) like any assessor's. *(Santi, 2026-12-07)* Today the AI events route answers 403 `ASSESSMENT_READ_ONLY` to an acting Admin (seen on qatest, timeline 54, result 10208); the fix is on branch `fix/ai-events-acting-admin`.
+
 ## Platform roles
 - Six roles: **Admin** (QA coordination: opens and closes phases, builds batches, assigns assessors) · **Assessor** · **Lead assessor** · **Third-party broker (TPB)** · **PPU** · **Program**. There is no PCU and no Guest role. *(Santi via Yeck, 2026-11-11)*
 - The server stores them as `ADMIN`, `ASSESSOR`, `LEAD_ASSESSOR`, `TPB`, `PPU`, `PROGRAM` (`client/src/app/core/auth/auth.models.ts`).
+- Reviewers stay **anonymous**: screens show their nickname, by default "Assessor" + initials, for every reviewer role (Lead and TPB included). *(Santi, 2026-12-03)*
 
 ## Fields and comments export (P2-3914)
 - Purpose: the QA coordinator downloads the fields and comments per step and per science program to analyse the process and keep a record. Works like the Excel export of the Reporting Tool's Result Center: the user picks the fields. *(Jira P2-3914, 2026-11-23)*
@@ -67,9 +78,8 @@ Overview · Results (+ per-field detail with "AI match") · Cycle (phases + batc
 ## Open questions (do not assume an answer)
 - Can Program and PPU download the comments export? Not in P2-3914; Juanda to confirm with Ángel (2026-11-11).
 - Export: does a field with no comments still get its own row (value and validation status)? The drawer says so (P2-3914 asks for the value and status of each field); Juanda to confirm the file's shape (2026-11-23).
-- Only the Reporting → QA sync is modeled; the way back (PPU corrects) is missing.
 - Can a user have several roles? The mockup assumes one. Ángel (2026-11-17): a person can be lead assessor in one result type and assessor in another, never both in the same type. To confirm with Santi.
-- **Lead assessor, two versions.** Santi via Yeck (2026-11-12): looks at every commented field, marks *highlight* with an instruction, closes nothing. Ángel (2026-11-17): reviews only the **core fields**; closes the comment when they agree with the program, or escalates it as *Pending for TPB review* when they agree with the assessor; the result becomes Quality assessed by itself once all its core fields are validated; can edit or delete other assessors' comments. Which one holds? (For Yeck and Santi, 2026-11-17.)
+- Can P2-3912 close with the AI suggestion showing only "not available" (AC 6), leaving it to the AI story? Santi has no answer; for Ángel (2026-12-03).
 - **KPs to review:** step 1 (Juanda, 2026-11-04) or straight into round 2 for the lead assessor (Ángel, 2026-11-17)?
 - A module inside the Reporting Tool, or a standalone platform?
 - The mockup's "AI match" is not the same as the AI input that exists today.

@@ -1,6 +1,10 @@
 // @akili-spec assessment/step-1-assessment
 // @akili-spec admin/acts-as-reviewer
 import {
+  AI_LEVEL_FIELDS,
+  reportedLevelFrom,
+} from '../ai-suggestions/ai-config.js';
+import {
   applicableFields,
   type CatalogField,
   type FieldCatalog,
@@ -104,6 +108,30 @@ export function labelsForField(
   return Object.keys(own).length === 0 ? null : own;
 }
 
+/**
+ * FR-7 (DD-5): what one read of Reporting gave for a field: its raw current
+ * value and, when Reporting sent labels for the field's lists, those labels
+ * cut with the same rule as the field's own (`labelsForField`).
+ */
+export interface ReportingNow {
+  value: unknown;
+  labels?: ViewLabels;
+}
+
+/** Joins the values and labels of one Reporting read per field, cutting the labels to each field's control lists. */
+export function reportingNowOf(
+  values: ReadonlyMap<string, unknown>,
+  held: Readonly<ViewLabels> | undefined,
+  listsOf: (fieldKey: string) => readonly string[],
+): ReadonlyMap<string, ReportingNow> {
+  return new Map(
+    [...values].map(([key, value]) => {
+      const labels = labelsForField(held, listsOf(key));
+      return [key, labels === null ? { value } : { value, labels }];
+    }),
+  );
+}
+
 export interface ViewField {
   key: string;
   label: string;
@@ -133,6 +161,11 @@ export interface ViewField {
    * Absent under `other` (no catalog row).
    */
   required?: boolean;
+  /**
+   * Only on the AI level fields (IRL, IUL): the PRMS level number (0-9) of the
+   * snapshot, or null when it has none. `value` is an option id, not the level.
+   */
+  reportedLevel?: number | null;
 }
 
 export interface ViewSection {
@@ -244,6 +277,9 @@ export function buildAssessmentView(
       comments: assessed ? [...(commentsOf.get(field.key) ?? [])] : [],
       notApplicable: !present,
       ...(required === undefined ? {} : { required }),
+      ...(AI_LEVEL_FIELDS.includes(field.key)
+        ? { reportedLevel: reportedLevelFrom(field.key, values) }
+        : {}),
     };
   };
 
@@ -388,7 +424,11 @@ export interface RoundViewField extends Omit<ViewField, 'comments'> {
   /** FR-4: the round-1 thread of an actionable field; empty in round 1. */
   thread: ThreadItem[];
   /** P2-3917 AC6: present only when the field's Reporting value was seen changed after the round-2 load ("Changed in Reporting Tool on <detectedAt>"). */
-  changedInReporting?: { detectedAt: string };
+  changedInReporting?: {
+    detectedAt: string;
+    value?: unknown;
+    labels?: ViewLabels;
+  };
 }
 
 export interface RoundViewSection extends Omit<ViewSection, 'fields'> {
@@ -423,6 +463,8 @@ export interface RoundViewInput {
   tpbStored?: ReadonlyMap<string, boolean>;
   /** P2-3917 AC6: field key -> ISO date its Reporting value was first seen changed (round 2, step 5 reached). */
   reportingChanges?: ReadonlyMap<string, string>;
+  /** FR-7 (DD-5): field key -> the raw current Reporting value, present only where this request read it (PPU, step 5 pending). */
+  reportingNow?: ReadonlyMap<string, ReportingNow>;
   /** The caller's user id: a comment is the Lead's own when it wrote it (T-16). */
   userId: number;
   /** The live decisions of the round-2 assessment by comment id, as `thread[]` shows them (T-16). */
@@ -696,7 +738,13 @@ export function annotateForRound(
       thread: threads.get(field.key) ?? [],
       ...(changedAt === undefined
         ? {}
-        : { changedInReporting: { detectedAt: changedAt } }),
+        : {
+            changedInReporting: {
+              detectedAt: changedAt,
+              // @akili-spec bugfix/round-2-review-labels (FR-7): absent unless this request read it.
+              ...input.reportingNow?.get(field.key),
+            },
+          }),
     };
   };
 

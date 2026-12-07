@@ -5,6 +5,7 @@ import { form, requiredError, validate } from '@angular/forms/signals';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
+import { isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { QaButtonImports, QaDialogImports, QaDrawerImports, QaReveal, QaStateCard } from '../../../ui';
@@ -219,7 +220,7 @@ export class ReviewView {
     const key = this.drawerKey();
     const found = view && key ? findField(view, key) : null;
     if (!view || !found) return null;
-    const mode = found.field.mode === 'assessed' ? this.drawerMode() : 'read';
+    const mode = isAssessed(found.field) ? this.drawerMode() : 'read';
     return toDrawerVm(
       found,
       mode,
@@ -422,18 +423,15 @@ export class ReviewView {
   private wouldEnd(key: string): boolean {
     const view = this.store.view();
     if (view && returnsOnAnyComment(view)) return false;
-    const cores = (view?.sections ?? []).flatMap((s) => s.fields).filter((f) => f.mode === 'assessed' && f.core);
+    const cores = (view?.sections ?? []).flatMap((s) => s.fields).filter((f) => isAssessed(f) && f.core);
     // Round 2: a field with a round-1 comment still waiting for the Lead's decision cannot turn green (409
     // ASSESSMENT_CORE_COMMENT_UNDECIDED): the write is sent as is and the refusal shows on the card, no confirmation.
     const undecided = (key: string) => cores.some((f) => f.key === key && f.thread?.some((t) => t.decidable && !t.decision));
     if (key !== ALL_FIELDS && undecided(key)) return false;
     // Round 2: an escalated core field stays grey whatever is validated, so no green write can end the review.
-    const escalated = (f: (typeof cores)[number]) =>
-      (f.thread ?? []).some((t) => t.decision?.decision === 'escalate') ||
-      f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate');
-    if (cores.some(escalated)) return false;
+    if (cores.some(isEscalated)) return false;
     // The effective green (round 2: a green carried from round 1 counts; round 1: equals `validated`).
-    return cores.length > 0 && cores.every((f) => (f.effectiveValidated ?? f.validated) || key === ALL_FIELDS || f.key === key);
+    return cores.length > 0 && cores.every((f) => isGreen(f) || key === ALL_FIELDS || f.key === key);
   }
 
   protected onTocCard(e: TocCardAction): void {

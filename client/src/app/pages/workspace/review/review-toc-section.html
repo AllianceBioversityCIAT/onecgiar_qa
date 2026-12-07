@@ -63,6 +63,10 @@
               <div class="flex flex-col gap-0.5"><span class="text-(length:--fs-12) font-medium text-(--text-muted)">Indicator target</span><span class="font-(family-name:--qa-mono) text-(length:--fs-16) font-bold text-(--text) tabular-nums">{{ card.target ?? '—' }}</span></div>
             </div>
           }
+          @if (card.nowInReporting) {
+            <p class="m-0 text-(length:--fs-13) leading-[1.5] text-pretty wrap-anywhere whitespace-pre-line text-(--text-3)">Now in Reporting: <span class="font-medium text-(--text-2)">{{ card.nowInReporting }}</span></p>
+          }
+
           @if (card.instruction) {
             <qa-review-instruction-note [text]="card.instruction" />
           }
@@ -80,7 +84,7 @@
           }
           <!-- Round 2 (Lead): the round-1 thread and own comments of a ToC core field, on its first card. TODO(design): Juanpa -->
           @if (card.leadThread?.length) {
-            <qa-review-lead-thread [items]="card.leadThread!" [fieldLabel]="card.eyebrow" [open]="!!card.threadOpen" [title]="threadTitle()" />
+            <qa-review-lead-thread [items]="card.leadThread!" [fieldLabel]="card.eyebrow" [open]="!!card.threadOpen" [title]="card.threadTitle ?? 'Round 1 comments'" />
           }
           @if (card.leadOwn?.length) {
             <qa-review-lead-thread [items]="card.leadOwn!" [fieldLabel]="card.eyebrow" [open]="true" title="Your comments in this round" testId="lead-own" />

@@ -1,4 +1,5 @@
 import { AvailableSuggestionView } from '../../../../core/api/ai-suggestions.models';
+import type { AssessmentField } from '../../../../core/api/assessment.models';
 import { isLevelField } from './ai-chip.vm';
 import type { AiSuggestionsStore } from './ai-suggestions-store';
 
@@ -34,6 +35,17 @@ export function levelOf(value: unknown): number | null {
   if (typeof value === 'number') return Number.isInteger(value) ? value : null;
   if (typeof value === 'string' && /^\s*\d+\s*$/.test(value)) return Number(value);
   return null;
+}
+
+// @akili-spec bugfix/ai-reason-level-number
+/**
+ * The level the reviewer reported on an IRL / IUL field, or null when none can be read (DD-6).
+ * Only the server's `reportedLevel` counts, an integer 0-9: the field's own `value` is an option id, never a level.
+ * An absent member (an older server) reads as null, so no reason is asked.
+ */
+export function reportedLevelOf(field: Pick<AssessmentField, 'reportedLevel'>): number | null {
+  const level = field.reportedLevel;
+  return typeof level === 'number' && Number.isInteger(level) && level >= 0 && level <= 9 ? level : null;
 }
 
 /**

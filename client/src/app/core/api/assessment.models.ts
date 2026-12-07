@@ -132,7 +132,7 @@ export interface WorklistRow {
   readonly updated: boolean;
   readonly program: ProgramRef;
   readonly resultType: KeyLabel;
-  /** Open comments. */
+  /** Every comment on the result, in any state. */
   readonly comments: number;
   /**
    * Comments the Science Program answered (accepted, accepted with a comment, disagreed; deleted ones left out),
@@ -303,6 +303,8 @@ export interface AssessmentField {
   /** Any JSON value; `null` when `notApplicable`. */
   readonly value: unknown;
   readonly labels: FieldLabels | null;
+  /** IRL / IUL only: the PRMS level number (integer 0-9) the server read from the snapshot; `null` when it has none. Absent on other fields and on an older server. */
+  readonly reportedLevel?: number | null;
   /** Subfield key -> the list in `labels` its option ids belong to (e.g. `actor_type` -> `actor_types`). Absent when none. */
   readonly subfieldLists?: Readonly<Record<string, string>>;
   /** Always `false` on a `view` field. */
@@ -331,7 +333,16 @@ export interface AssessmentField {
    * P2-3917: the field's Reporting value differs from the one the Lead and the TPB judged ("Changed in Reporting Tool
    * on <detectedAt>"). Absent otherwise, and before step 5.
    */
-  readonly changedInReporting?: { readonly detectedAt: string };
+  readonly changedInReporting?: {
+    readonly detectedAt: string;
+    /**
+     * The raw current Reporting value, present only when this request read it (the PPU, step 5). Any JSON shape: an id,
+     * a list or an object, never assumed to be text.
+     */
+    readonly value?: unknown;
+    /** The labels of `value`, from the same Reporting read, in the field's own lists and shape; only with `value`. */
+    readonly labels?: FieldLabels | null;
+  };
 }
 
 /** Key of the Theory of Change section: always sent complete, whatever the field configuration (FR-9). */

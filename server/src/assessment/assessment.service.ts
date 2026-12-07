@@ -83,6 +83,7 @@ import type { ReviewerCaller } from './acting-role.js';
 import {
   annotateForRound,
   buildAssessmentView,
+  reportingNowOf,
   reviewerAuthor,
   type ReviewerAuthor,
   type RoundViewField,
@@ -100,6 +101,7 @@ import { buildValueCopy } from './comment-value-copy.js';
 import { changedFields } from '../ingestion/load-rules.js';
 import {
   RESULTS_FEED,
+  type FeedLabels,
   type ResultsFeed,
 } from '../ingestion/results-feed.port.js';
 import { DECISION_VALUES } from './dto/decide-comment.body.js';
@@ -2847,17 +2849,17 @@ export class AssessmentService {
     // P2-3917 AC6 (FR-9, DD-P6): a PPU reader compares the open cases' fields
     // with Reporting and stores the first sighting of a change; every reader
     // of a result that reached step 5 reads the stored dates (one statement).
-    if (
+    // @akili-spec bugfix/round-2-review-labels (FR-7): the values read here ride on the view only; nothing stores them.
+    const reportingRead =
       ppu &&
       !membership.ended &&
       (assessment === null || assessment.status === 'pending')
-    ) {
-      await this.checkReportingChanges(
-        membership,
-        snapshot.values,
-        roundOneThread,
-      );
-    }
+        ? await this.checkReportingChanges(
+            membership,
+            snapshot.values,
+            roundOneThread,
+          )
+        : { values: new Map<string, unknown>() };
     const reportingChanges =
       membership.round !== 1 && membership.tpbAssessment !== null
         ? await this.store.findReportingChanges(membership.membershipId)
@@ -2906,6 +2908,13 @@ export class AssessmentService {
                 r.detectedAt.toISOString(),
               ]),
             ),
+            reportingNow: reportingNowOf(
+              reportingRead.values,
+              reportingRead.labels,
+              (key) =>
+                catalog.fields.find((field) => field.key === key)
+                  ?.controlLists ?? [],
+            ),
           }),
       ...(tpbValidations === null
         ? {}
@@ -2938,10 +2947,19 @@ export class AssessmentService {
         : null;
 
     const program = programs.find((p) => p.id === membership.programId);
-    const step =
-      stepPosition === null
+    // @akili-spec bugfix/round-2-review-labels (FR-5, DD-2): a TPB/PPU reader (an
+    // Admin acting as one included) sees ITS OWN step in the header, before its
+    // first write too; everyone else keeps DD-3's `stepPosition`. Only the label
+    // changes: `stepPosition`, the status and the writes keep DD-3.
+    const ownRow = tpb && role !== null ? findRoleStep(role) : undefined;
+    const headerPosition =
+      (ownRow === undefined
         ? undefined
-        : timeline.steps.find((s) => s.position === stepPosition);
+        : stepOfRole(ownRow, timeline.steps)?.position) ?? stepPosition;
+    const step =
+      headerPosition === null
+        ? undefined
+        : timeline.steps.find((s) => s.position === headerPosition);
     return {
       header: {
         resultCode: membership.resultCode,
@@ -3076,7 +3094,11 @@ export class AssessmentService {
     membership: MembershipRecord,
     snapshotValues: Readonly<Record<string, unknown>>,
     thread: readonly { fieldKey: string; state: CommentState }[],
-  ): Promise<void> {
+  ): Promise<{
+    values: ReadonlyMap<string, unknown>;
+    labels?: FeedLabels;
+  }> {
+    const none = { values: new Map<string, unknown>() };
     const fields = [
       ...new Set(
         thread
@@ -3084,7 +3106,7 @@ export class AssessmentService {
           .map((row) => row.fieldKey),
       ),
     ].sort();
-    if (fields.length === 0 || this.feed === undefined) return;
+    if (fields.length === 0 || this.feed === undefined) return none;
     try {
       const details = await this.feed.details({
         phaseYear: membership.phaseYear,
@@ -3094,27 +3116,37 @@ export class AssessmentService {
       const current = details.results.find(
         (r) => r.resultId === membership.resultId,
       );
-      if (current === undefined) return;
+      if (current === undefined) return none;
       const pick = (values: Readonly<Record<string, unknown>>) =>
         Object.fromEntries(
           fields
             .filter((key) => key in values)
             .map((key) => [key, values[key]]),
         );
-      const changed = changedFields(pick(snapshotValues), pick(current.values));
-      if (changed.length === 0) return;
-      const at = wholeSecond(this.clock());
-      await this.unitOfWork.run(({ assessments }) =>
-        assessments.recordReportingChanges(
-          membership.membershipId,
-          changed,
-          at,
-        ),
-      );
+      const now = pick(current.values);
+      const changed = changedFields(pick(snapshotValues), now);
+      if (changed.length > 0) {
+        const at = wholeSecond(this.clock());
+        await this.unitOfWork.run(({ assessments }) =>
+          assessments.recordReportingChanges(
+            membership.membershipId,
+            changed,
+            at,
+          ),
+        );
+      }
+      // A successful read returns the picked values even when nothing differs now.
+      // @akili-spec bugfix/round-2-review-labels (FR-7, DD-5): the raw current values, for the view only.
+      // @akili-spec bugfix/round-2-review-labels (FR-7, DD-5): plus the labels of that same read.
+      return {
+        values: new Map(Object.entries(now)),
+        ...(current.labels === undefined ? {} : { labels: current.labels }),
+      };
     } catch (error) {
       this.logger.warn(
         `reporting_change_check_failed membership=${membership.membershipId} ${error instanceof Error ? error.name : 'error'}`,
       );
+      return none;
     }
   }
 
@@ -3299,6 +3331,18 @@ export class AssessmentService {
       }
       throw error;
     }
+  }
+
+  // @akili-spec bugfix/ai-reason-level-number
+  /**
+   * The snapshot's values of a membership (one GetItem), for the AI routes
+   * that need a level number the view does not carry. A miss throws, as
+   * `snapshotOf` does.
+   */
+  async snapshotValuesFor(
+    membership: MembershipRecord,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return (await this.snapshotOf(membership)).values;
   }
 
   /** One GetItem through `snapshotKeyOf`, the strip the loader's key needs (DD-7, P-7). */
