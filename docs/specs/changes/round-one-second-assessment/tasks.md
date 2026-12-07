@@ -131,21 +131,21 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-7: End-to-end suite for the second assessment
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-4, T-6
-- **Requirements:** FR-10 (two authors in the round-1 thread), NFR-1 (one release per assessment), NFR-3 (log spy), NFR-4 (no `new Date()`), FR-2..FR-7 happy paths over HTTP
+- **Requirements:** FR-10 (two authors in the round-1 thread), NFR-1 (one release per assessment), NFR-3 (log spy), NFR-4 (no `new Date()` outside the module clock providers), FR-2..FR-7 happy paths over HTTP
 - **Design refs:** design.md § 6, § 7
 - **Scope:** `server/test/second-assessment.e2e-spec.ts` (new). No production code.
   - Backend route: tests `nestjs-testing`.
-- **Tests:** mark → A finishes → B validates first → outbox has exactly one row; mark → A finishes → admin release-single; A and B comment, result returned and re-submitted → Lead round-2 thread lists both authors; log spy over every new route: 0 lines with title/value/body/nickname/email; `grep -rn "new Date()" server/src/assessment` → 0 non-spec hits.
+- **Tests:** mark → A finishes → B validates first → outbox has exactly one row; mark → A finishes → admin release-single; A and B comment, result returned and re-submitted → Lead round-2 thread lists both authors; log spy over every new route: 0 lines with title/value/body/nickname/email; `grep -rn "new Date()" server/src/assessment` → 0 non-spec hits outside the clock providers in `assessment.module.ts` (amended 2026-12-07).
 - **Verification:** `cd server && pnpm test:e2e --reporter=dot` + the grep.
 - **Falsifier:** temporarily disable the first-end branch → the "exactly one row" assertion sees two flows each releasing and goes red.
 - **Red run:** predicted — greenfield artifact (observed in T-7).
 - **Disqualifier:** e2e that seeds the end state directly instead of driving the routes.
 - **Consumers:** none (new suite).
 - **Review:** checklist — tests only.
-- **Done when:** suite green on a cold run; grep 0.
+- **Done when:** suite green on a cold run; grep 0 outside the module clock providers.
 - **Skills:** nestjs-testing
 
 ## T-8: Client contract, mappers and the Assessed-by list

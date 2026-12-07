@@ -240,3 +240,17 @@ Record the three outputs here.
 - Requirements covered: FR-11 (scenario + BUT), NFR-1 (race via the T-5 repair path).
 
 **T-6 final status: PASS** (attempt 2) — closed `[x]`.
+
+### T-7: End-to-end suite for the second assessment — in progress
+
+- Attempt 1 (Implementer T2, effort `medium`, skill `nestjs-testing`): new `server/test/second-assessment.e2e-spec.ts` (4 tests: validate-first journey with one `not_qaed` release; admin release-single journey + repeat 409; FR-10 two authors in the round-2 thread; NFR-3 log spy). Falsifier (`firstEndApplies` → false): red at helper `firstEndByA` — `AssertionError: expected { status: 'returned', …(6) } to match object { status: 'pending', …(1) }`. Evidence re-run (Leader): lint clean · e2e 51 files, 1514/1514 — **VERIFIED**. Grep `new Date()` in `server/src/assessment` (non-spec): 2 hits, `assessment.module.ts:130, :133` (DI clock providers, blame `4333111` 2026-11-11, present at base `ad094ea`).
+- Reviewer attempt 1: **FAIL** — (1) FR-10 test asserts author ids only, not nicknames (FR-10: "each by its author's nickname"); (2) NFR-3 log spy plants no user name (first name defaults to the sub) — NFR-3 lists "name". Both fixable in the test file. Spec tension (not counted against the Implementer): NFR-4 / T-7 Done-when "grep → 0" vs. the pre-existing DI clock providers, which are how NFR-4's "clock read once per request" is implemented → amendment at the gate. ADVISORY: the outbox assertion is not independently falsified (helper catches the mutation first); FR-10 fixture uses array order (`pop`/`push`); NFR-3 test does not assert route statuses before reading logs.
+- Attempt 2: rework to the same worker, effort `medium → high`.
+- **Gate decision (Santi, 2026-12-07, "Ajustar"):** execute-time spec edit — `requirements.md` NFR-4 and `tasks.md` T-7 (Requirements, Tests, Done when): "no `new Date()` in `server/src/assessment` outside the module clock providers (`assessment.module.ts`)". Code unchanged. Carry to the T-7 re-review as a named check.
+- Attempt 2 (same worker, effort `high`): FR-10 thread authors asserted as `{ id, nickname }` pairs (+ `toHaveLength(2)`); NFR-3 plants unique first/last names for A, B and the admin (all in `secrets`); route statuses asserted (200 / 200 / 201) before reading logs — this exposed that attempt 1's planted-body comment was a vacuous 409 (A after A's own first end); the comment now comes from B (201). Reds: `AssertionError: expected [ { id: 6, nickname: 'Pia' }, …(1) ] to deeply equal ArrayContaining{…}` and `AssertionError: expected '{"event":"assessment","action":"furth…' not to contain 'ibex-first-7743'`; restored. Evidence re-run (Leader): lint clean · e2e 51 files, 1514/1514 · amended grep → 0 hits outside `assessment.module.ts` — **VERIFIED**.
+- Reviewer attempt 2: **PASS** — "Attempt 2 fixes both issues from attempt 1, and I found no new ones … NFR-4 (amended) … Done-when is met." ADVISORY: NFR-3 test title lacks "name"; FR-10 fixture restore uses array order; comment which body carries the marker.
+- runtime events: none
+- spawns: implementer 43 calls, 274,738 tokens (both attempts), ended complete; reviewer not reported by host (two legs), ended complete
+- Requirements covered: FR-10, NFR-1, NFR-3, NFR-4 (as amended), FR-2..FR-7 happy paths over HTTP.
+
+**T-7 final status: PASS** (attempt 2) — closed `[x]`.

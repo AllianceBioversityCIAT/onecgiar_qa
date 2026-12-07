@@ -223,7 +223,7 @@ A membership whose round-1 assessment has a first end and no final end SHALL NOT
 | NFR-1 | Integrity | Concurrent first ends, final ends, flag changes | One winner each; losers get a typed 409; never two releases for one assessment | step-1 NFR-3 |
 | NFR-2 | Compatibility | Every unmarked assessment | Existing step-1 and round-2 suites stay green with no assertion changed except "Assessed by" now being a list and the additive fields and error codes design § 6–7 adds to exact-shape assertions (no existing value changes; an unmarked summary stays identical) — amended Santi 2026-12-07 at T-2 | — |
 | NFR-3 | Privacy | New routes under a log spy | 0 log lines with a title, value, body, nickname, name or email | step-1 NFR-5 |
-| NFR-4 | Time | Every new write | Clock read once per request (Rome minute), no `new Date()` in `server/src/assessment` | step-1 NFR-4 |
+| NFR-4 | Time | Every new write | Clock read once per request (Rome minute), no `new Date()` in `server/src/assessment` outside the module clock providers (`assessment.module.ts`, which are the single time source; amended Santi 2026-12-07 at T-7) | step-1 NFR-4 |
 | NFR-5 | Accessibility | Flag toggle, banner, Validate first assessment | Component tests assert role and accessible name; contrast and focus checked by hand at the UI HITL pause | step-1 NFR-8 |
 
 ### Defect classes and their gates
