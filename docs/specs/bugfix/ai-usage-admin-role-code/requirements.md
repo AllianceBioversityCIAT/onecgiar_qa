@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Spec Path | `bugfix/ai-usage-admin-role-code` |
-| Status | Draft — awaiting Santi's approval |
+| Status | Approved — Santi, 2026-12-07 |
 | Type | Bug |
 | Deliverable | software |
 | AI Agent | no — the AI worker is untouched; this changes how usage of its output is labelled |

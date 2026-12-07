@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Spec Path | `bugfix/ai-usage-admin-role-code` |
-| Status | Draft — judgment APPROVED 2026-12-07 (2 rounds, `judgment.md`); awaiting Santi's approval |
+| Status | Approved — Santi, 2026-12-07 (judgment APPROVED, 2 rounds) |
 | Depth | Lite · Bug Mode |
 | Requirements | `requirements.md` (FR-1..3, NFR-1..4) |
 | Base commit | `e83642b` on `fix/ai-usage-admin-role-code` (from `origin/staging`) |
