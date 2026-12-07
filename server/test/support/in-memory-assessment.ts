@@ -42,6 +42,7 @@ import type {
 } from '../../src/admin-config/field-config/field-config.module.js';
 import type {
   AssessmentEndWrite,
+  FirstEndWrite,
   AssessmentStore,
   AssessmentWriteStore,
   AuditEventWrite,
@@ -1484,6 +1485,33 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
       held.finishedBy = null;
       held.finishedAt = null;
       held.finishedAsAdmin = undefined;
+    });
+    return Promise.resolve(true);
+  }
+
+  recordFirstEnd(write: FirstEndWrite): Promise<boolean> {
+    this.world.statements += 1;
+    this.world.writeLog.push('recordFirstEnd');
+    const held = this.world.assessments.find(
+      (a) => a.id === write.assessmentId,
+    );
+    // The conditional UPDATE: pending and no first end yet.
+    if (
+      held === undefined ||
+      held.status !== 'pending' ||
+      (held.firstEndedBy ?? null) !== null
+    ) {
+      return Promise.resolve(false);
+    }
+    held.firstEndedBy = write.actorId;
+    held.firstEndedAt = write.at;
+    held.firstEndedAsAdmin = write.asAdmin;
+    held.firstEndOutcome = write.outcome;
+    this.undo.push(() => {
+      held.firstEndedBy = null;
+      held.firstEndedAt = null;
+      held.firstEndedAsAdmin = false;
+      held.firstEndOutcome = null;
     });
     return Promise.resolve(true);
   }

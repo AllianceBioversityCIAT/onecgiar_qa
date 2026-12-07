@@ -136,3 +136,48 @@ describe('the quick-comment statements (FR-12)', () => {
     expect(params).toEqual(['ASSESSOR']);
   });
 });
+
+// @akili-spec changes/round-one-second-assessment (FR-2, FR-6, DD-4, DD-10)
+describe('the first end write (FR-6, DD-4): one conditional UPDATE', () => {
+  it('records the four first-end values only while the assessment is pending and has no first end, so the database decides which first end wins', () => {
+    const { sql: text, params } = store
+      .buildRecordFirstEnd({
+        assessmentId: 70,
+        actorId: 10,
+        asAdmin: false,
+        outcome: 'returned',
+        at: AT,
+      })
+      .toSQL();
+    expect(text).toMatch(/^update `result_assessments` set /);
+    expect(text).toContain(
+      '`first_ended_by` = ?, `first_ended_at` = ?, `first_ended_as_admin` = ?, `first_end_outcome` = ?',
+    );
+    expect(text).toContain(
+      'where (`result_assessments`.`id` = ? and `result_assessments`.`status` = ? and `result_assessments`.`first_ended_by` is null)',
+    );
+    expect(params).toEqual([
+      10,
+      '2026-11-13 10:00:00.000',
+      false,
+      'returned',
+      70,
+      'pending',
+    ]);
+  });
+
+  it('touches neither the status nor the finished columns: the assessment stays pending', () => {
+    const { sql: text } = store
+      .buildRecordFirstEnd({
+        assessmentId: 70,
+        actorId: 10,
+        asAdmin: true,
+        outcome: 'quality_assessed',
+        at: AT,
+      })
+      .toSQL();
+    expect(text).not.toContain('`finished_by` =');
+    expect(text).not.toContain('`finished_at` =');
+    expect(text).not.toMatch(/set .*`status` =.* where/);
+  });
+});

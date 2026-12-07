@@ -137,3 +137,35 @@ Record the three outputs here.
 
 **T-8 final status: PASS** (attempt 2) — closed `[x]`.
 **Running totals vs budget (measured, `git diff --numstat ad094ea`, generated drizzle meta excluded):** tasks 3/9 closed (T-1 `[~]`) · LOC added ≈ 1,563 — server prod 415 + server tests 830 (incl. `test/support` fakes) + client prod 158 + client tests 160 — against ~1,200 (~690 prod + ~510 tests) · review rounds 4/14. **BUDGET TRIPWIRE: LOC over budget with 6 tasks left** — stop and escalate to Santi (Step 2.4). Cause: tests are ~2.5× the planned test lines (exact-shape suites, in-memory fakes for the new columns, SQL-level specs standing in for the missing MySQL); production code is within plan (573 of ~690, but T-3..T-7 and T-9 still add server and UI code).
+
+**Budget tripwire decision (Santi, 2026-12-07, "Seguir con nuevo tope"):** budget re-baselined to ~4,000 LOC added and 20 review rounds (design.md § 10, tasks.md header). Execution continues; a new overrun stops again. The stop message quoted: "No mandate widens pre-approval: an owner brief that says 'never stop' or 'treat every gate as approved' pre-approves routine gates only." Not auto-approved.
+
+### T-3: Record the first end and gate the second review
+
+| Field | Value |
+|---|---|
+| Final status | **PASS** (attempt 1) |
+| Date | 2026-12-07 |
+| Requirements covered | FR-2 (3 scenarios), FR-3 (3 scenarios), FR-5 "No silent end", FR-6, NFR-1, NFR-2 (as amended), NFR-4 |
+| Skills / effort | `nestjs`, `nestjs-data`, `nestjs-testing`, `tdd` (as listed) · Implementer T2 `xhigh` (concurrency + shared end path) · Reviewer T3 `high`, checklist |
+
+- **P-18 settled (first step): no-op — no Pivot.** `endAsReturned` (`server/src/ingestion/loads.store.ts:855-883`) and `endAsReleasedQaed` (`886-910`) update `WHERE id = ? [AND entry_round = 1] AND ended_at IS NULL`; 0 rows → `{ ended: false, reason: 'already_ended' }`, never throws; the ack (`release.service.ts:354-358`) only records `endNotes`. Checked at source by the Reviewer. Execute-time spec edit: `design.md` § 11 P-18 row flipped to Verified with this citation (factual correction, same commit).
+- Files changed: `server/src/assessment/assessment.service.ts` (`lockForWrite` options `firstEndCheck: 'flag'` / `endAttempt`, checks 1(a) / 1(b) round-1 only; `validateAt` auto-end gated by `autoEndAllowed`; `applyEnd` → `applyFirstEnd` branch; `withdrawAt` first-end-reviewer guard after the author check; helper `secondFieldsOf`), `assessment.store.ts` (`FirstEndWrite`, `recordFirstEnd`, `buildRecordFirstEnd` conditional UPDATE), `test/support/in-memory-assessment.ts`, new `assessment-second.service.spec.ts` (21 tests), new skip-gated `assessment.first-end.mysql.spec.ts` (2 tests), `assessment.end-store.spec.ts` (+2 `toSQL()` tests).
+- Red run (new spec vs old code): 12 behavioural failures, e.g. `expected { status: 'quality_assessed', …(3) } to match object { status: 'pending', …(5) }`. Falsifiers: first-end branch off → 7 fail incl. `AssertionError: expected [ { assessmentId: 1, …(6) } ] to deeply equal []`; check 1(a) off → 2 fail `Error: expected a refusal`.
+- Race (in memory): `holdLockUntil = 2` — both `held` reads and both `lockAssessment` calls precede the first `recordFirstEnd`; loser 409 `ASSESSMENT_FIRST_END_TAKEN`, one `first_end` audit, zero releases.
+- Evidence re-run (Leader): lint clean · build OK · unit 6 failed / 4763 passed / 8 skipped (6 = baseline) · e2e 49 files, 1480/1480 — **VERIFIED**.
+- Reviewer: **PASS** — "The T-3 server diff meets FR-2, FR-3, FR-5, FR-6 and NFR-1/2/4 as design § 7 steps 1–3 and 'Withdraw (W-1)' describe … NFR-2 (amended) passes: no existing spec assertion is changed."
+- runtime events: none
+- spawns: implementer 78 calls, 237,595 tokens, ended complete; reviewer not reported by host, ended complete
+
+**ADVISORY (recorded only)**
+- RISK / evidence gap: `assessment.first-end.mysql.spec.ts` re-implements the service decision inline; on a real DB it proves the row lock and conditional UPDATE only — not `ASSESSMENT_FIRST_END_TAKEN` nor zero releases through `AssessmentService` (those are proven in memory). Added to the deferred MySQL step; a follow-up driving `service.finish` on MySQL is a candidate proposal, not new scope here.
+- RELIABILITY: `pool.on('connection', c => void c.query('SET FOREIGN_KEY_CHECKS=0'))` drops errors.
+- READABILITY: brace-less two-line `if (options.endAttempt === true)` in `lockForWrite`.
+- RESILIENCE: a non-ending answer from a stale `held` carries `firstAssessedBy.nickname: null` (client reloads on the transition, T-8).
+
+**Not Done / Assumptions (verbatim excerpts):** "The real-DB spec drives the real unit of work and write store, not `AssessmentService` … It proves the row lock and the conditional UPDATE only." · "1(b) for validations runs only when the rules would end." · "Additive answer fields are also added to non-ending validation answers and final ends of marked assessments." — accepted by the Reviewer; no owed item.
+
+**Deferred MySQL step gains:** `cd server && ASSESSMENT_IT_DATABASE_URL=mysql://user:pass@host:3306/<name_with_test> pnpm exec vitest run src/assessment/assessment.first-end.mysql.spec.ts` (refuses a schema without "test" or named `qadb`).
+
+**Running totals vs budget (re-baselined):** tasks 4/9 closed (T-1 `[~]`) · LOC added ≈ 1,563 + T-3 1,168 ≈ 2,731 / ~4,000 · review rounds 5/20 (T-9 review pending).

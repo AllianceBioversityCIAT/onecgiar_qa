@@ -344,6 +344,17 @@ export interface LockedAssessment {
   firstEndOutcome: FirstEndOutcome | null;
 }
 
+// @akili-spec changes/round-one-second-assessment (FR-2, FR-6, DD-4, DD-10)
+/** The first end of a marked assessment: who, when, as what, and the outcome the end rules gave. */
+export interface FirstEndWrite {
+  assessmentId: number;
+  actorId: number;
+  /** The first-end reviewer is a QA Admin acting as Assessor. */
+  asAdmin: boolean;
+  outcome: FirstEndOutcome;
+  at: Date;
+}
+
 /** The end of an assessment (FR-14, FR-15): the status to set and who ends it. */
 export interface AssessmentEndWrite {
   assessmentId: number;
@@ -533,6 +544,14 @@ export interface AssessmentWriteStore {
    * another end got there, and the database decides the race (FR-17).
    */
   endAssessment(end: AssessmentEndWrite): Promise<boolean>;
+  /**
+   * One conditional statement (FR-6, DD-4): `UPDATE … SET first_ended_by,
+   * first_ended_at, first_ended_as_admin, first_end_outcome WHERE id = ? AND
+   * status = 'pending' AND first_ended_by IS NULL`. `false` when it matched
+   * nothing: another first end (or the final end) got there. The status stays
+   * `pending`; nothing is released.
+   */
+  recordFirstEnd(write: FirstEndWrite): Promise<boolean>;
   /** One statement: the distinct field keys that carry a non-withdrawn comment. */
   findCommentedFieldKeys(assessmentId: number): Promise<string[]>;
   /**
@@ -1450,6 +1469,31 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
 
   async endAssessment(end: AssessmentEndWrite): Promise<boolean> {
     const [header] = await this.buildEndAssessment(end);
+    return header.affectedRows > 0;
+  }
+
+  buildRecordFirstEnd(write: FirstEndWrite) {
+    return this.db
+      .update(a)
+      .set({
+        firstEndedBy: write.actorId,
+        firstEndedAt: write.at,
+        firstEndedAsAdmin: write.asAdmin,
+        firstEndOutcome: write.outcome,
+      })
+      .where(
+        and(
+          eq(a.id, write.assessmentId),
+          // The guards: still pending and no first end yet, so the second of
+          // two concurrent first ends matches nothing (FR-6).
+          eq(a.status, 'pending'),
+          isNull(a.firstEndedBy),
+        ),
+      );
+  }
+
+  async recordFirstEnd(write: FirstEndWrite): Promise<boolean> {
+    const [header] = await this.buildRecordFirstEnd(write);
     return header.affectedRows > 0;
   }
 

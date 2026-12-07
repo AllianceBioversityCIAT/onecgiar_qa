@@ -5,7 +5,7 @@
 | Spec path | docs/specs/changes/round-one-second-assessment |
 | Status | Approved — Santi, 2026-12-07 (Phase 3 "1") |
 | Requirements / Design | `requirements.md` (FR-1..FR-11, NFR-1..5) · `design.md` (JUDGMENT: APPROVED, round 1) |
-| Budget (design § 10) | 9 tasks · ~1,200 LOC · 14 review rounds — tripwire for `/akili-execute` |
+| Budget (design § 10) | 9 tasks · ~4,000 LOC · 20 review rounds (re-baselined Santi 2026-12-07; was ~1,200 / 14) — tripwire for `/akili-execute` |
 | Branch | Own branch from `origin/staging`, e.g. `feat/round-one-second-assessment` (CLAUDE.md § 2); not `fix/ai-events-acting-admin` |
 | Verification | server `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` · HTTP `cd server && pnpm test:e2e --reporter=dot` · client `cd client && npx ng build && npx ng test --watch=false` (`AGENTS.md` § Verification commands) |
 
@@ -59,7 +59,7 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 - **Skills:** nestjs, nestjs-data, nestjs-testing, tdd
 
 ## T-3: Record the first end and gate the second review
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M (service write paths only; split T-3a lock checks / T-3b first-end branch if it runs past half a day)
 - **Depends on:** T-2
 - **Requirements:** FR-2 (all 3 scenarios incl. BUT "must NOT answer `quality_assessed` as a final end", AND IT MUST "still refuse … `ASSESSMENT_CORE_UNCOMMENTED`"), FR-3 (all 3 scenarios incl. BUT "validation, comment, Finish, withdraw or delete by A → 409", AND IT MUST NOT "let B edit or withdraw A's comments"), FR-5 ("No silent end in the second review"), FR-6 (Two first ends at once), NFR-1, NFR-2, NFR-4

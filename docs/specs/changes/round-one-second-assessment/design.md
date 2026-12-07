@@ -161,11 +161,11 @@ Accessibility: switch with accessible name, banner `role="status"`, keyboard rea
 - DD-3/W-1 narrows OQ-8 (round-1 withdraw after the end) for the first-end reviewer between first and final end only → breaks nothing for unmarked results; after the final end OQ-8 applies; existing withdraw tests stay green (NFR-2). Addressed.
 - DD-8 removes the auto-end after a first end → for unmarked results the auto-end path is unchanged (`autoEndAllowed` true when no first end); breaks nothing. Addressed.
 
-**Budget (tripwire):** 9 tasks · ~1,200 LOC (server ~520 prod + ~400 tests: rules unit, service per write path, concurrency, e2e outbox count, expiry guard, log spy; client ~170 prod + ~110 tests) · 14 review rounds (≈1.5 per task). Task IDs are assigned in `tasks.md`; the owners named "T-n" below refer to those tasks.
+**Budget (tripwire):** re-baselined by Santi 2026-12-07 at the T-8 tripwire to 9 tasks · ~4,000 LOC added · 20 review rounds (tests ran ~2.5× plan: exact-shape suites, in-memory fakes, SQL-level specs standing in for MySQL). Original plan: 9 tasks · ~1,200 LOC (server ~520 prod + ~400 tests: rules unit, service per write path, concurrency, e2e outbox count, expiry guard, log spy; client ~170 prod + ~110 tests) · 14 review rounds (≈1.5 per task). Task IDs are assigned in `tasks.md`; the owners named "T-n" below refer to those tasks.
 
 ## 11. Premise Ledger
 
-Verified 17 · UNVERIFIED 1 (High 0, Low 1).
+Verified 18 · UNVERIFIED 0 (P-18 settled in T-3, 2026-12-07).
 Blast-radius triggers: `live-path` (user actions Finish, validate, withdraw, Admin release) · `shared-state` (`applyEnd`, `lockForWrite`, `held`, the expiry UPDATE are shared) · `consumer` (response shapes, the stored table).
 
 | # | Claim | Class | Citation (as run) | Verified at | If false | Settled by |
@@ -187,4 +187,4 @@ Blast-radius triggers: `live-path` (user actions Finish, validate, withdraw, Adm
 | P-15 | A later load ends expired memberships of other timelines as `timeline_closed` through `endMemberships`, without a parent lock | shared-state | `server/src/ingestion/loads.unit-of-work.ts:305-306, 469-482`; caller `load-runner.ts:343` | 026d883 | FR-11 needs another guard site (High) | — |
 | P-16 | The release ack audits `release_sent` with `actorId = finishedBy` and locks timeline `FOR SHARE` then assessment | data-env | `server/src/assessment/release.service.ts:332-342, 364-374` | 026d883 | W-5 wording / lock order (Low) | — |
 | P-17 | The worklist sorts by `assessedBy` (final finisher) | consumer | `server/src/assessment/worklist.store.ts:574` | 026d883 | Sort semantics change (Low) | — |
-| P-18 | The release ack's membership end (`released_qaed` / `returned`) is a no-op on a membership already ended `timeline_closed`, so the repair path releases without an error | other | UNVERIFIED — confirm at source before relying on it | — | The repair path needs its own ack handling (Low) | T-3, first step: read `ingestion/loads.store.ts` `endAsReleasedQaed` / `endAsReturned` WHERE clause |
+| P-18 | The release ack's membership end (`released_qaed` / `returned`) is a no-op on a membership already ended `timeline_closed`, so the repair path releases without an error | other | `server/src/ingestion/loads.store.ts:855-910` (`endAsReturned` / `endAsReleasedQaed`: `WHERE id = ? [AND entry_round = 1] AND ended_at IS NULL`, 0 rows → `already_ended`, never throws); `release.service.ts:354-358` (records `endNotes` only) | T-3 (2026-12-07) | The repair path needs its own ack handling (Low) | settled in T-3 |
