@@ -135,3 +135,16 @@ Status: T-2 and T-3 passed review; their evidence is recorded above. `tasks.md` 
 - Known Windows-only failures (6 tests, `ai-contract.spec.ts`, `no-qa-tokens.spec.ts`) to be confirmed on Linux CI.
 - Advisories recorded per task; none became a task.
 - Next: push `fix/ai-reason-level-number`, merge to `dev`, run G-1; then `--no-ff` to `staging` with Yeck's OK.
+
+## G-1 preparation — test data on Reporting TEST (2026-12-07)
+
+Created by the Leader in Santi's Chrome session, at Santi's request ("crealos para que cuando reinicie creemos otro batch y pasemos estos resultados"). Both reported as emerging results of SP02 – Sustainable Farming, W1/W2, cycle Reporting 2026, and **submitted**:
+
+| Result | Type | Level set in Reporting | Evidence |
+|---|---|---|---|
+| **10208** "QA G-1 test - IRL level number - Chilli accessions resistant to leaf curl disease" | Innovation development (Output) | Readiness **7** | `https://hdl.handle.net/10568/186786` (same handle that gave 10207 an available AI suggestion) |
+| **10209** "QA G-1 test - IUL level number - Use of leaf curl resistant chilli accessions by farmers" | Innovation use (Outcome) | Use level **5** | same handle |
+
+- Levels chosen so the row id differs from the level (IRL 7 ↔ id 18 on PROD; IUL 5 ↔ id 6), so a G-1 reading of the id would show.
+- Lead contact typed as free text (the directory search did not find the name). Other fields: impact areas 0, Global, CIAT (Alliance) lead center, external partners not applicable, investment "yet to be determined".
+- Next: a QA TEST batch (SP02, Innovation development + Innovation use) that holds 10208 and 10209, then the G-1 check (`reportedLevel` in `GET …/assessment`).
