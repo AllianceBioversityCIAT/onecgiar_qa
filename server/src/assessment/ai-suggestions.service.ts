@@ -50,6 +50,7 @@ import {
 } from './assessment.errors.js';
 import { AssessmentService, membershipFacts } from './assessment.service.js';
 import { ASSESSMENT_STORE, type AssessmentStore } from './assessment.store.js';
+import { actsAsAdmin } from './scope.js';
 import type { AiSuggestionEventBody } from './dto/ai-suggestion-event.body.js';
 
 /**
@@ -154,11 +155,17 @@ export class AiSuggestionsService {
       throw new AiSuggestionNotFoundError();
     }
 
+    // @akili-spec bugfix/ai-usage-admin-role-code
+    // An acting Admin is stored as `ADMIN_AS_<role>`, so its use stays counted
+    // but never takes a real reviewer's slot (the once-key holds the role code).
+    const roleCode = actsAsAdmin(context.access)
+      ? `ADMIN_AS_${audience.roleCode}`
+      : audience.roleCode;
     const base = {
       suggestionId,
       timelineResultId: context.membership.membershipId,
       stepPosition,
-      roleCode: audience.roleCode,
+      roleCode,
       fieldKey: item.fieldKey,
       promptVersion: item.promptVersion,
       signal: item.signal as AiSignalValue,

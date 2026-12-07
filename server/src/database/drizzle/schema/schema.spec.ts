@@ -306,8 +306,84 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly eighteen SQL files', () => {
-    expect(files).toHaveLength(18);
+  it('are exactly nineteen SQL files', () => {
+    expect(files).toHaveLength(19);
+  });
+
+  // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
+  describe('0018 ai_usage_role_key', () => {
+    const wideKey =
+      'ALTER TABLE `ai_suggestion_usage` DROP INDEX `uq_ai_usage_once`, ADD CONSTRAINT `uq_ai_usage_once` UNIQUE(`suggestion_id`,`timeline_result_id`,`step_position`,`dedupe_action`,`role_code`);';
+    const narrowKey =
+      'ALTER TABLE `ai_suggestion_usage` DROP INDEX `uq_ai_usage_once`, ADD CONSTRAINT `uq_ai_usage_once` UNIQUE(`suggestion_id`,`timeline_result_id`,`step_position`,`dedupe_action`);';
+    const statements = (sqlText: string) =>
+      sqlText
+        .split('\n')
+        .filter((line) => !line.trimStart().startsWith('--'))
+        .join('\n')
+        .split(';')
+        .map((s) => s.trim())
+        .filter((s) => s !== '');
+
+    it('the up file is exactly one ALTER that drops the old once-key and adds the one with role_code', () => {
+      const up = readFileSync(
+        `${migrationsDir}0018_ai_usage_role_key.sql`,
+        'utf8',
+      );
+      expect(up.trim()).toBe(wideKey);
+      // A second statement (drop, then add) would leave a moment without a once-key.
+      expect(statements(up)).toHaveLength(1);
+      expect(up.match(/ALTER TABLE/g)).toHaveLength(1);
+      expect(up).not.toContain('statement-breakpoint');
+    });
+
+    it('the down file pre-checks the Admin + reviewer pairs (not comment_saved) and is one mirror ALTER', () => {
+      const down = readFileSync(
+        `${migrationsDir}rollback/0018_ai_usage_role_key.down.sql`,
+        'utf8',
+      );
+      const header = down
+        .split('\n')
+        .filter((line) => line.trimStart().startsWith('--'))
+        .join('\n');
+      expect(header).toContain('`dedupe_action` IS NOT NULL');
+      expect(header).toContain('HAVING COUNT(DISTINCT `role_code`) > 1');
+      expect(statements(down)).toEqual([narrowKey.replace(/;$/, '')]);
+      expect(statements(down)[0]!.match(/ALTER TABLE/g)).toHaveLength(1);
+    });
+
+    it('the schema and the 0018 snapshot hold role_code as the last column of uq_ai_usage_once', () => {
+      const config = getTableConfig(schema.aiSuggestionUsage);
+      const unique = config.uniqueConstraints.find(
+        (u) => u.name === 'uq_ai_usage_once',
+      );
+      expect(unique?.columns.map((c) => c.name)).toEqual([
+        'suggestion_id',
+        'timeline_result_id',
+        'step_position',
+        'dedupe_action',
+        'role_code',
+      ]);
+      const snapshot = JSON.parse(
+        readFileSync(`${migrationsDir}meta/0018_snapshot.json`, 'utf8'),
+      ) as {
+        tables: Record<
+          string,
+          { uniqueConstraints: Record<string, { columns: string[] }> }
+        >;
+      };
+      expect(
+        snapshot.tables['ai_suggestion_usage']!.uniqueConstraints[
+          'uq_ai_usage_once'
+        ]!.columns,
+      ).toEqual([
+        'suggestion_id',
+        'timeline_result_id',
+        'step_position',
+        'dedupe_action',
+        'role_code',
+      ]);
+    });
   });
 
   // changes/cycle-reporting-phase NFR-1, NFR-3: 0017 is one additive ALTER, and its down script drops the column.
