@@ -77,3 +77,12 @@
 
 - **Decision:** Santi accepted the test-LOC overrun (~285 vs ~150) as is and asked to proceed to `dev` for G-1 (2026-12-07, "si acepto haz lo que tengas que hacer"). Not auto-approved.
 - **Next:** G-1 (HITL on qatest, Santi) after `fix/ai-events-acting-admin` reaches `dev`.
+
+### G-1: HITL on qatest — PASS
+
+- **Date:** 2026-12-07 · run by the Leader in Santi's browser at his request ("prueba tu"); Santi signed in as Admin himself
+- **Build:** `dev` at `1f46642` (merge of `fix/ai-events-acting-admin`), deploy `qa-dev-cicd` run 47822111385 — success
+- **Steps:** result 10208, timeline 54 (round 1, step 1), "Act as" = Assessor → Innovation development → readiness (IRL) was Validated → Undo → Approve → the reason dialog opened ("Why does the reported level hold?") → reason `G-1 test: acting Admin as Assessor saves the reason` → Save and validate
+- **Observed (page Resource Timing, `responseStatus`):** `POST …/results/10208/ai-suggestions/12f64b896abc5bbfa9fc980a542f5e42/events` → **204**; then the validation save → 200; then `GET …/ai-suggestions` → 200. No "could not be saved" error; the field shows **Validated**. Earlier `shown` events on the same page also 204.
+- **Verdict:** PASS — the 403 `ASSESSMENT_READ_ONLY` seen before the fix (requestId `415f31f0…`) no longer happens. Ready for `staging` with Yeck's OK.
+- **qatest data left:** 10208 IRL validated again with the test reason above.
