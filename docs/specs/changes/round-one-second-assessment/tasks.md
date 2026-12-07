@@ -113,7 +113,7 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 - **Skills:** nestjs, nestjs-auth, nestjs-testing, tdd
 
 ## T-6: Keep waiting results out of the expiry (FR-11)
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-5
 - **Requirements:** FR-11 (Scenario incl. BUT "plain pending still ended"), NFR-1 (race covered by the T-5 repair path)
