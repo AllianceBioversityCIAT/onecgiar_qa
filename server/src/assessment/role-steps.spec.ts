@@ -10,6 +10,7 @@ import {
   findRoleStep,
   isRoleStepOpen,
   isWithdrawWindowOpen,
+  liveReviewerRow,
   ROLE_STEPS,
   roleStepState,
 } from './role-steps.js';
@@ -302,5 +303,63 @@ describe('current step (DD-3)', () => {
     expect(
       currentStepPosition(currentStepPositionsOf(steps), 2, []),
     ).toBeNull();
+  });
+});
+
+describe('live reviewer step (admin with no reviewer row)', () => {
+  const fiveSteps: TimelineViewStep[] = [
+    ...steps,
+    {
+      position: 3,
+      audience: 'lead_assessors',
+      opensAt: minute('2026-11-30T09:00'),
+      closesAt: minute('2026-12-04T17:30'),
+    },
+    {
+      position: 4,
+      audience: 'tpb',
+      opensAt: minute('2026-12-07T09:00'),
+      closesAt: minute('2026-12-11T17:30'),
+    },
+  ];
+  const at = (utc: string, hasLoad = true) => ({
+    steps: fiveSteps,
+    now: nowInRome(new Date(utc)),
+    hasLoad,
+  });
+
+  it('is the row whose step is in progress', () => {
+    expect(liveReviewerRow(at('2026-12-01T10:00:00Z'))?.role).toBe(
+      'LEAD_ASSESSOR',
+    );
+  });
+
+  it('with none in progress, is the upcoming one that opens soonest', () => {
+    // Step 2 (programs) open: no reviewer row; the Lead's step opens next.
+    expect(liveReviewerRow(at('2026-11-24T10:00:00Z'))?.role).toBe(
+      'LEAD_ASSESSOR',
+    );
+    // Before the timeline starts: step 1.
+    expect(liveReviewerRow(at('2026-11-01T10:00:00Z'))?.role).toBe('ASSESSOR');
+  });
+
+  it('on hold (no load), every step is upcoming: step 1, as before', () => {
+    expect(liveReviewerRow(at('2026-12-01T10:00:00Z', false))?.role).toBe(
+      'ASSESSOR',
+    );
+  });
+
+  it('once every step has closed, is the last reviewer row of the timeline', () => {
+    expect(liveReviewerRow(at('2026-12-20T10:00:00Z'))?.role).toBe('TPB');
+  });
+
+  it('is undefined for a timeline with no reviewer step', () => {
+    expect(
+      liveReviewerRow({
+        steps: [steps[1]],
+        now: nowInRome(new Date('2026-11-24T10:00:00Z')),
+        hasLoad: true,
+      }),
+    ).toBeUndefined();
   });
 });
