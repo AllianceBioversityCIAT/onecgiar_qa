@@ -3486,8 +3486,18 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     // The committed INSERT ... SELECT, run on seeded source rows. node:sqlite
     // takes the MySQL backticks and the CASE / MIN / MAX / GROUP BY unchanged;
     // only the source tables are stubbed, with the columns the statement reads.
-    const backfill =
-      upStatements[indexOfStatement('INSERT INTO `assessment_reviewers`')]!;
+    // Both committed statements run, in the committed order: the write-derived
+    // rows first, then the finisher statement (design 7.10).
+    const inserts = upStatements.filter((s) =>
+      s.startsWith('INSERT INTO `assessment_reviewers`'),
+    );
+
+    it('has the finisher statement second, after the seven-action statement', () => {
+      expect(inserts).toHaveLength(2);
+      expect(inserts[0]).toContain('`e`.`action` IN');
+      expect(inserts[1]).not.toContain('assessment_audit_events');
+      expect(inserts[1]).toContain('NOT EXISTS');
+    });
 
     async function run() {
       const { DatabaseSync } = await import('node:sqlite');
@@ -3500,13 +3510,17 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
       `);
       // Memberships 1, 3 and 4 are round 1, membership 2 is a round-2 re-entry.
       db.exec(`
-        INSERT INTO timeline_results VALUES (1, 1), (2, 2), (3, 1), (4, 1);
+        INSERT INTO timeline_results VALUES (1, 1), (2, 2), (3, 1), (4, 1), (5, 1), (6, 1);
         INSERT INTO result_assessments VALUES
           (1, 1, 1, 10, '${when}', 0),
           (2, 3, 1, 20, '${when}', 1),
           (3, 2, 1, 30, '${when}', 0),
           (4, 1, 2, 10, '${when}', 0),
-          (5, 4, 1, NULL, NULL, 0);
+          (5, 4, 1, NULL, NULL, 0),
+          (6, 5, 1, 50, '${when}', 1),
+          (7, 5, 2, 51, '${when}', 0),
+          (8, 2, 1, 52, '${when}', 0),
+          (9, 6, 1, NULL, '${when}', 0);
       `);
       const event = db.prepare(
         'INSERT INTO assessment_audit_events (assessment_id, actor_id, action, created_at) VALUES (?, ?, ?, ?)',
@@ -3528,7 +3542,10 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
       event.run(4, 10, 'validate', '2026-07-10 09:00:00');
       // Assessment 5 is still pending, with one write.
       event.run(5, 40, 'quick_comment_save', '2026-07-11 07:00:00');
-      db.exec(backfill);
+      // Assessment 6 was ended by Admin 50 who wrote nothing, assessment 7 is
+      // an ended step 2 and assessment 8 an ended round-2 one (finishers 51
+      // and 52 wrote nothing), assessment 9 was ended by the system.
+      for (const statement of inserts) db.exec(statement);
       const rows = db
         .prepare(
           'SELECT assessment_id, user_id, as_admin, first_at, last_at, signed_at FROM assessment_reviewers ORDER BY assessment_id, user_id',
@@ -3571,6 +3588,18 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
           first_at: '2026-07-11 07:00:00',
           last_at: '2026-07-11 07:00:00',
           signed_at: null,
+        },
+        // The finisher statement: Admin 50 wrote nothing, so the row is built
+        // from the assessment itself. Finishers 10 (assessment 1) and 20
+        // (assessment 2) wrote, keep one row each, and assessments 3, 4, 7, 8
+        // (out of scope), 5 (pending) and 9 (system end) add none.
+        {
+          assessment_id: 6,
+          user_id: 50,
+          as_admin: 1,
+          first_at: when,
+          last_at: when,
+          signed_at: when,
         },
       ]);
     });

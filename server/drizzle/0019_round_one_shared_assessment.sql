@@ -47,3 +47,21 @@ WHERE `ra`.`step_position` = 1
 	AND `e`.`actor_id` IS NOT NULL
 	AND `e`.`action` IN ('validate','unvalidate','check_all','uncheck_all','comment_add','comment_withdraw','quick_comment_save')
 GROUP BY `ra`.`id`, `e`.`actor_id`;
+--> statement-breakpoint
+-- Backfill, finisher with no write row (design 7.10). One row for each round-1 step-1 ended assessment whose finished_by wrote nothing and so has no row from the statement above: first_at, last_at and signed_at are finished_at, as_admin is finished_as_admin. NOT EXISTS keeps it off the primary key (assessment_id, user_id) for a finisher who also wrote.
+INSERT INTO `assessment_reviewers` (`assessment_id`, `user_id`, `as_admin`, `first_at`, `last_at`, `signed_at`)
+SELECT `ra`.`id`,
+	`ra`.`finished_by`,
+	`ra`.`finished_as_admin`,
+	`ra`.`finished_at`,
+	`ra`.`finished_at`,
+	`ra`.`finished_at`
+FROM `result_assessments` `ra`
+JOIN `timeline_results` `tr` ON `tr`.`id` = `ra`.`timeline_result_id`
+WHERE `ra`.`step_position` = 1
+	AND `tr`.`entry_round` = 1
+	AND `ra`.`finished_by` IS NOT NULL
+	AND NOT EXISTS (
+		SELECT 1 FROM `assessment_reviewers` `r`
+		WHERE `r`.`assessment_id` = `ra`.`id` AND `r`.`user_id` = `ra`.`finished_by`
+	);

@@ -58,7 +58,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Review:** full — DDL plus a backfill on shared tables.
 - **Done when:**
   - the server command is green;
-  - the backfill SQL uses exactly the seven round-1 write actions of § 7.10;
+  - the backfill SQL uses exactly the seven round-1 write actions of § 7.10, plus the finisher statement of § 7.10 for a `finished_by` with no write row (amended 2026-12-09, Santi);
   - the quoted red is recorded.
 - **Skills:** nestjs-data, nestjs-testing
 

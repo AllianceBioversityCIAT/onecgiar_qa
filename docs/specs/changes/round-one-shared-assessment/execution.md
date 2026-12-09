@@ -59,3 +59,24 @@
 - **Decisions made:** no execute-time spec edits.
 - **Running totals vs budget:** tasks 1/12 · LOC ≈ 706 (+4,571 generated snapshot, excluded) / ≈ 5,500 · review rounds 2 / ≈ 24 (2 parallel lens verdicts). Within budget.
 - **Final verification:** server command green apart from the 6 baseline failures. MySQL apply → down → re-apply owned by G-1.
+
+### T-1 amendment (reopened at the T-1 gate)
+
+- **Decision (Santi, 2026-12-09, T-1 gate):** resolve the spec tension raised by both T-1 reviewers by adding a finisher row. Execute-time spec edits: `design.md` § 5 (`assessment_reviewers` row), § 7.10 Backfill (new bullet "Finisher with no write row") and § 7.10 Readers ("Results ended before the deploy"); `tasks.md` T-1 Done-when. Two-direction sweep: `grep "seven\|finisher"` over the spec folder — no other site states the old rule. T-1 set back to `[~]` for an amendment attempt; the earlier PASS (commit `fac1c37`) stands for the rest of the task.
+
+**Attempt 2 (amendment; rework override (e) → Reviewer owed)**
+- Files changed: `server/drizzle/0019_round_one_shared_assessment.sql` (second backfill statement: finisher with no write row, `NOT EXISTS` on the PK, same round-1 step-1 scope), `server/src/database/drizzle/schema/schema.spec.ts` (both committed INSERTs run in order on node:sqlite; order test; seeds 6–9 for cases a/c/d; case b on existing seeds 1–2). Down script unchanged (drops the table).
+- Implementer verification: `pnpm lint && pnpm build && pnpm test --reporter=dot` → clean, clean, 6 failed | 4714 passed | 6 skipped (baseline); `pnpm db:generate` → no schema changes.
+- Red run (observed): finisher statement removed → `vitest run schema.spec.ts -t "0019"` 2 failed: `has the finisher statement second, after the seven-action statement` — `AssertionError: expected [ Array(1) ] to have a length of 2 but got 1`; `writes one row per assessment and actor with min, max and the finisher sign-off` — `expected [ …(3) ] to deeply equal [ …(4) ]`. Restored.
+- Evidence re-run (Leader inline): same command → lint + build exit 0, `Tests 6 failed | 4714 passed | 6 skipped (4726)`, same 6 baseline — **VERIFIED**.
+- Reviewer: **PASS** — "The amendment matches design.md § 7.10, the bullet 'Finisher with no write row' … the § 5 `assessment_reviewers` row … and the § 7.10 Readers row … It also meets the amended T-1 Done-when." Named conformance checks (execute-time edits) covered.
+- runtime events: none
+- spawns: implementer 18 calls, 97,644 tokens, ended complete; reviewer not reported by host at write time, ended complete
+
+**ADVISORY (attempt 2, recorded only)**
+- RISK: MySQL acceptance of `INSERT … SELECT` with a `NOT EXISTS` on the target table is reasoned, not executed (MySQL materializes the target read into a temporary table for this form) — G-1's MySQL apply is the proof; fallback `LEFT JOIN … IS NULL` or `INSERT IGNORE`.
+- RISK: the committed 0019 file was edited after `fac1c37`. Safe because this branch's 0019 has never been applied anywhere (qatest holds the *superseded* 0019, a different tag/hash); confirm at G-1 before the merge to `dev`.
+- READABILITY: the new SQL comment is one ~300-char line.
+
+- **Final status:** PASS (attempt 2) · 2026-12-09
+- **Running totals vs budget:** tasks 1/12 · LOC ≈ 790 / ≈ 5,500 · review rounds 3 / ≈ 24. Within budget.
