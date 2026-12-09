@@ -86,3 +86,24 @@ Fix round 2 (this commit), applied by the architect:
 | N-2 | No cross-module call. The round-2 load refuses with 409 `LOAD_ROUND_ONE_OPEN` (count shown in the preview) while open round-1 memberships remain in a closed step 1; the timer clears them within a minute. Requirements FR-11 gained a scenario |
 | N-3 / N-4 | `assessment_reviewers` is round-1 only. One explicit action list is shared by the live path and the backfill. The migration order is enum and nullable actor, then backfill. `as_admin` backfills only from `finished_as_admin` |
 | N-5 | The summary line points to the end core |
+
+## Round 2 — final scoped re-judgment
+
+- **Judge A:** PASS. N-1..N-6 resolved, no new severe defect.
+- **Judge B:** PASS. N-1..N-6 resolved, no new severe defect.
+- **Warnings, recorded as info:**
+  - DD-6 and § 10.1 row 7 still named the whole-call mutex. The wording is aligned in the closing commit; it is wording only, and no mechanism changes.
+  - The round-2 load stays refused while a close row keeps failing, or where the timer is off outside e2e. The preview count makes this visible.
+  - The Admin retry may wait behind sweeper sends, within its stated bound.
+
+## Receipt
+
+| Item | Value |
+|---|---|
+| Target | design at `24d29ed`, fixed in `4b18b67` and `cc5aafa` |
+| Rounds | 2 fix rounds, 2 scoped re-judgments (the ceiling) |
+| Confirmed severe | 4 (C-1..C-4) plus 2 introduced by fix round 1 (N-1, N-2), all resolved |
+| Suspect | 11 (S-1..S-11), all fixed |
+| Info | W-1..W-7, N-3..N-6 resolved; 3 round-2 warnings recorded above |
+
+JUDGMENT: APPROVED ✅
