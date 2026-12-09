@@ -16,7 +16,7 @@
 T-1 → T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8 → T-9 → T-10
                    T-4 → T-11
               T-7, T-9 → T-12
-T-10, T-11, T-12 → G-1 (human: MySQL on a local `_it` schema + qatest walk)
+T-10, T-11, T-12, T-13 → G-1 (human: MySQL on a local `_it` schema + qatest walk)
 ```
 
 T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/database`, which form a shared boundary, so they run serially. T-11 (client models, Results, Overview) may run beside T-5..T-10 once T-4 has fixed the contract. T-12 (client Review) waits for the Admin and Lead contracts.
@@ -468,9 +468,36 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
   - the evidence sentence is recorded.
 - **Skills:** angular-developer, tailwind-design-system, impeccable-bridge
 
+## T-13: Client Results: the Admin's "Release as is" row action
+- **Status:** [ ]
+- **Size:** S
+- **Depends on:** T-7, T-11, T-12
+- **Added:** 2026-12-09 by Santi, after the T-12 review found that design § 8's Results row ("The Admin row action 'Release as is' uses `qa-dialog`") was owned by no task.
+- **Requirements:** FR-10, "Admin releases as is" (BUT not without the confirmation step); FR-9, "offer the actions to ADMIN only"
+- **Design refs:** design.md § 6 (release-as-is row), § 8 (Results row)
+- **Scope:**
+  - `pages/workspace/results/`: a "Release as is" row action on a `not_finished` row, shown to ADMIN only; it opens `qa-dialog` and calls `releaseAsIs` (added to `core/api/assessment-api.ts` by T-12) only on confirm; the row refreshes after success; a 409 `ASSESSMENT_NOT_UNFINISHED` refreshes the row and shows a toast.
+  - Reuse T-12's dialog wording and the existing row-action pattern.
+  - Design route: lead `impeccable-bridge` · page mode product UI · `ENV-1` · platform web · no new token.
+- **Tests:**
+  - the action shows only for ADMIN and only on a `not_finished` row;
+  - it opens `qa-dialog` before any API call, and Cancel makes no call;
+  - on confirm it calls `releaseAsIs` once and the row reads Quality Assessed;
+  - a 409 `ASSESSMENT_NOT_UNFINISHED` refreshes the row.
+- **Verification:** the client command.
+- **Falsifier:** call `releaseAsIs` on click with no dialog → the "dialog before API" test is red.
+- **Red run:** predicted — greenfield artifact (observed in T-13).
+- **Disqualifier:** jsdom judging layout or contrast (G-1 owns it).
+- **Consumers:** the results view, table and store specs.
+- **Review:** full — an Admin action that releases to Reporting.
+- **Done when:**
+  - the client command is green;
+  - the evidence sentence is recorded.
+- **Skills:** angular-developer, tailwind-design-system, impeccable-bridge
+
 ## G-1: Human checks: MySQL on a local `_it` schema, then qatest
 - **Status:** [ ]
-- **Depends on:** T-10, T-11, T-12; the merge to `dev` after the superseded branch leaves `dev` (proposal R-3, Yeck)
+- **Depends on:** T-10, T-11, T-12, T-13; the merge to `dev` after the superseded branch leaves `dev` (proposal R-3, Yeck)
 - **Requirements:** NFR-6; the MySQL concurrency gate of NFR-2; the UI defect class of requirements § 7; FR-1..FR-13 end to end
 - **Check:**
   1. **MySQL:** on a local scratch MySQL schema whose name ends in `_it` (loopback host only, never through a tunnel to a remote database), never `qadb` and never TEST (the guard of `step-close.it-guard.ts` enforces it; amended 2026-12-09):
@@ -514,7 +541,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 | FR-9 | Admin sees the list (status, filter, count) | T-4 (server), T-11 (client) |
 | FR-9 | AND IT MUST actions ADMIN only (403) | T-7 |
 | FR-10 | Admin reviews and finishes | T-7, T-12 |
-| FR-10 | Admin releases as is; BUT not without confirmation | T-7 (server), T-12 (dialog) |
+| FR-10 | Admin releases as is; BUT not without confirmation | T-7 (server), T-12 (Review dialog), T-13 (Results row action) |
 | FR-10 | AND IT MUST 403 non-Admin; 409 `ASSESSMENT_NOT_UNFINISHED` incl. ended membership | T-7 |
 | FR-10 | Admin finishes with fields still unreviewed → 409 `ASSESSMENT_FIELDS_UNREVIEWED` | T-7, T-12 |
 | FR-11 | Untouched result goes to the Lead; BUT no other entry change | T-8 |

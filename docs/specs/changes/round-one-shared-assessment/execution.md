@@ -593,7 +593,7 @@
 - Evidence re-run (Leader inline): build exit 0; `Tests 1543 passed | 1 skipped (1544)` — **VERIFIED**.
 - Reviewer: **PASS** — "Every Review row in § 8 is implemented and has a test … 'Release as is': the button opens `qa-dialog` first. `releaseAsIs` is called only from `confirmRelease()`, and Cancel makes no call … Escalate: dropped on non-core fields in both `toThreadVm` and `toOwnVm` … The new colours use existing tokens … no token was added."
 - runtime events: none
-- spawns: implementer 119 calls, 350,377 tokens, ended partial (assumptions only); reviewer not reported by host at write time, ended complete
+- spawns: implementer 119 calls, 350,377 tokens, ended partial (assumptions only); reviewer 20 calls, 102,090 tokens, ended complete
 
 **Not Done / Assumptions (Implementer, verbatim)**
 - The review view carries no step dates. The confirm text "until step 1 closes on {date}" therefore comes from a best-effort `api.timelines(true)` call when Finish is clicked. If the read fails or the step is unknown, it says "until step 1 closes." with no date. For an Admin with no step-1 info, the old "The result becomes X … cannot be undone" copy is kept.
@@ -613,3 +613,5 @@
 - No "Released as is" chip (no server flag) — possible later product item.
 
 - **Running totals vs budget (≈ 18,000 LOC · ≈ 55 rounds):** tasks closed 12/12 · LOC ≈ 15,780 (T-12 ≈ 840) · review rounds 27. Within budget.
+
+**Decision after T-12 (Santi, 2026-12-09):** the Results-list "Release as is" row action (design § 8 Results row, owned by no task) is built now as **T-13** (size S, client, full review). Edits: `tasks.md` new T-13 before G-1; G-1 depends on T-13; dependency graph and FR-10 coverage row updated. Budget: within ≈ 18,000.
