@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Spec path | docs/specs/changes/round-one-shared-assessment |
-| Status | Draft |
+| Status | Approved — Santi, 2026-12-10 (Phase 3 "1") · PR strategy: 3 PRs (T-1..T-4 · T-5..T-10 · T-11..T-12) |
 | Requirements / Design | `requirements.md` (FR-1..FR-13, NFR-1..7) · `design.md` (JUDGMENT: APPROVED ✅, `judgment.md`) |
 | Budget (design § 10) | 12 tasks · ≈ 5,500 LOC · ≈ 24 review rounds. This is the tripwire for `/akili-execute` |
 | Branch | `feat/round-one-shared-assessment` (from `origin/staging` `dba9f8b`) |

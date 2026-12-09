@@ -4,7 +4,7 @@
 
 | Spec path | Status | PRD stories | Last updated |
 |---|---|---|---|
-| docs/specs/changes/round-one-shared-assessment | Draft | US-5, US-7, US-8, US-10 | 2026-12-10 |
+| docs/specs/changes/round-one-shared-assessment | Approved — Santi, 2026-12-10 | US-5, US-7, US-8, US-10 | 2026-12-10 |
 
 | Field | Value |
 |---|---|

@@ -4,7 +4,7 @@
 
 | Spec path | Requirements | Status | Last updated |
 |---|---|---|---|
-| docs/specs/changes/round-one-shared-assessment | requirements.md (FR-1..13, NFR-1..7) | Draft | 2026-12-10 |
+| docs/specs/changes/round-one-shared-assessment | requirements.md (FR-1..13, NFR-1..7) | Approved — Santi, 2026-12-10 (JUDGMENT: APPROVED) | 2026-12-10 |
 
 | Field | Value |
 |---|---|
