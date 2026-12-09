@@ -30,6 +30,19 @@ export const assessmentAuditActions = [
   'decision_clear',
   'comment_delete',
   'end_escalated',
+  // round-one-shared-assessment (migration 0019): a round-1 sign-off, the
+  // system's step-1 close (no actor), and an Admin's release as is.
+  'signoff',
+  'close_quality_assessed',
+  'close_returned',
+  'release_as_is',
+  // LEGACY, never written: the superseded 0019 (round-one-second-assessment)
+  // is applied on qatest and its audit rows hold these values, so the enum
+  // keeps them or the MODIFY fails there (DD-9, P-9).
+  'flag_set',
+  'flag_clear',
+  'first_end',
+  'validate_first',
 ] as const;
 export type AssessmentAuditAction = (typeof assessmentAuditActions)[number];
 
@@ -44,9 +57,8 @@ export const assessmentAuditEvents = mysqlTable('assessment_audit_events', {
     mode: 'number',
     unsigned: true,
   }).references(() => resultAssessments.id),
-  actorId: int('actor_id', { unsigned: true })
-    .notNull()
-    .references(() => users.id),
+  // NULL for a system action (the step-1 close, DD-2, P-2).
+  actorId: int('actor_id', { unsigned: true }).references(() => users.id),
   action: mysqlEnum('action', assessmentAuditActions).notNull(),
   fieldKeys: json('field_keys').$type<string[]>(),
   commentId: bigint('comment_id', { mode: 'number', unsigned: true }),

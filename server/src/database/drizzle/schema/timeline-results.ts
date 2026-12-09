@@ -66,6 +66,8 @@ export const timelineResultEndReasons = [
   'released_not_qaed',
   // A round-1 membership the program took back (timeline-sync FR-6).
   'returned',
+  // The round-1 close found the result never finished (round-one-shared-assessment FR-6).
+  'not_finished',
 ] as const;
 export type TimelineResultEndReason = (typeof timelineResultEndReasons)[number];
 
@@ -144,6 +146,11 @@ export const timelineResults = mysqlTable(
     // last answer of the Reporting-state check and when it was last obtained.
     reportingState: mysqlEnum('reporting_state', timelineResultReportingStates),
     reportingCheckedAt: datetime('reporting_checked_at'),
+    // Added by migration 0019 (round-one-shared-assessment FR-6, FR-9, FR-12):
+    // when the round-1 close found the result not finished, and the Assessed
+    // fields nobody reviewed, kept at the round-1 end and never recomputed.
+    roundOneUnfinishedAt: datetime('round_one_unfinished_at'),
+    roundOneUnreviewedKeys: json('round_one_unreviewed_keys').$type<string[]>(),
   },
   (t) => [
     uniqueIndex('uq_timeline_results_active_key').on(t.activeKey),

@@ -24,7 +24,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 ---
 
 ## T-1: Add the schema for reviewers, the system end, not-finished results and step jobs (migration 0019)
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** NFR-6; the data for FR-2, FR-4, FR-5 (backfill), FR-6, FR-7, FR-9, FR-12, FR-13

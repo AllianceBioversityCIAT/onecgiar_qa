@@ -1,0 +1,61 @@
+# Shared round-1 assessment — Execution Log
+
+## Document Control
+
+| Field | Value |
+|---|---|
+| Spec path | docs/specs/changes/round-one-shared-assessment |
+| Branch | `feat/round-one-shared-assessment` (from `origin/staging` `dba9f8b`) |
+| Approval mode | gated (proposal Document Control) |
+| Leader | Claude Code, `claude-opus-5-5` (T1) |
+| Implementer / Reviewer | `.claude/agents/akili-implementer.md` (T2) / `akili-reviewer.md` (T3) wrappers |
+| Budget tripwire (design § 10) | 12 tasks · ≈ 5,500 LOC · ≈ 24 review rounds |
+| Started | 2026-12-09 |
+
+**Baseline failures (carried from the superseded spec's log, `4c1b972`):** `pnpm test --reporter=dot` has 6 pre-existing, Windows-only failures (`core.autocrlf=true`, CRLF files) in two static-scan suites: `src/ai-suggestions/ai-contract.spec.ts` (1 case) and `src/auth/no-qa-tokens.spec.ts` (5 cases under "the tree"). Gate for every task: no new failing test beyond these 6.
+
+**Environment note:** in the Bash tool, `node` is not on `PATH`; commands prepend `export PATH="/c/Program Files/nodejs:$APPDATA/npm:$PATH"`.
+
+**Persona drift (`akili doctor --agents`, akili-specs v2.47.0, 2026-12-09):** leader `primary-instructions`, `test-harness`; reviewer `audit-checklist`; tester `context-alignment`, `prove-behavior` — OUTDATED. Implementer current. Santi's choice (2026-12-09): proceed and record. **Pending item for `staging`:** run `akili doctor --agents --fix` (shared-file discipline forbids it on this spec branch).
+
+## Task Execution History
+
+### T-1: Add the schema for reviewers, the system end, not-finished results and step jobs (migration 0019)
+
+- **Final status:** PASS (attempt 1) · 2026-12-09
+- **Requirements covered:** NFR-6; the data for FR-2, FR-4, FR-5 (backfill), FR-6, FR-7, FR-9, FR-12, FR-13
+- **Skills / effort:** nestjs-data, nestjs-testing (task list, no deviation) · Implementer T2 at effort `high` (Leader: DDL + backfill on shared tables; data-loss surface)
+- **Review mode:** parallel lens reviewers (migration / data-loss surface) — lens 1 risk + reliability, lens 2 readability + resilience, both with baseline spec conformance
+
+**Attempt 1**
+- Files changed (server/): new `drizzle/0019_round_one_shared_assessment.sql`, `drizzle/meta/0019_snapshot.json`, `drizzle/rollback/0019_round_one_shared_assessment.down.sql`, `src/database/drizzle/schema/assessment-reviewers.ts`, `src/database/drizzle/schema/timeline-step-jobs.ts`; edited `drizzle/meta/_journal.json` (idx 19, `when` 1796836157029 > 1796667429621), `schema/result-assessments.ts`, `schema/assessment-audit-events.ts`, `schema/timeline-results.ts`, `schema/index.ts`, `schema/schema.spec.ts` (new `committed migration 0019` block; SQL files 19→20, audit actions 15→23, end reasons, `timeline_results` columns), `src/ingestion/loads.unit-of-work.spec.ts` (two INSERT regexes extended with the two new trailing nullable columns — a Consumers fix; both reviewers judged it legitimate, no assertion weakened).
+- Implementer verification: `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` → lint clean, build clean, 6 failed | 4713 passed | 6 skipped (the 6 = baseline). Consumers grep: 73 files, all build.
+- Red run (falsifier, observed): CHECK clause `OR (finished_by IS NULL AND ended_by_system = 1)` removed and journal `when` set to 1796667429621 → `vitest run schema.spec.ts -t "0019"` → 3 failed | 14 passed: `accepts a system end, an Admin end and an untouched pending row` — `AssertionError: expected false to be true // Object.is equality`; `declares the same CHECK on the schema as the committed SQL` — string equality; `puts the last journal entry at the greatest when, strictly above the superseded 0019` — `AssertionError: expected 1796667429621 to be greater than 1796667429621`. Both restored.
+- Evidence re-run (Leader inline, non-author): same command → lint clean, build clean, `Tests 6 failed | 4713 passed | 6 skipped (4725)`, same 6 baseline cases — **VERIFIED**. Extra: `pnpm db:generate` → "No schema changes, nothing to migrate".
+- Reviewer lens 1 (risk + reliability): **PASS** — "Up SQL order … the new predicate matches design § 5 word for word … Backfill uses exactly the seven actions of § 7.10 and is limited to `step_position = 1` with `entry_round = 1` … safe under ONLY_FULL_GROUP_BY … Down script … ends by putting the original CHECK back … Disqualifier: not triggered."
+- Reviewer lens 2 (readability + resilience): **PASS** — "Every table in design.md § 5 matches column for column … The evaluator is not tautological … The backfill runs the committed INSERT … SELECT word for word on seeded rows, not an empty table."
+- runtime events: none
+- spawns: implementer 56 calls, 177,369 tokens, ended partial (assumptions only, no owed item); reviewer-lens1 14 calls, 62,010 tokens, ended complete; reviewer-lens2 11 calls, 55,418 tokens, ended complete
+
+**Not Done / Assumptions (Implementer, verbatim)**
+- `timeline_step_jobs` has a surrogate `id` PK plus the UNIQUE. `counts` and `done_at` are NOT NULL, because the design table marks only `signed_at` as NULL.
+- The backfill follows design 7.10 literally. A `finished_by` with zero round-1 write audit rows gets no reviewer row, so its `signed_at` is not backfilled.
+- The down script starts with a guard CHECK (`ended_by_system = 0`) that refuses before anything changes, and it is not re-runnable after a partial failure. The header carries pre-check queries. It will fail on qatest while the superseded rows (`flag_set`, `first_end`, `validate_first`) exist.
+- `design.md` § 5 and `server/src/database/AGENTS.md` do not mention the new tables or 0019. The AGENTS.md update is a shared-file side effect, so I left it for you.
+
+(No owed item, no blocker → no continuation. Both reviewers judged the first three as conforming to § 5.)
+
+**ADVISORY (4R, recorded only)**
+- RISK / spec tension (both lenses): a `finished_by` with no write-action audit row gets no reviewer row, so design § 5 "Results ended before the deploy keep showing their finisher" and § 7.10 Readers "their finisher still shows" do not fully hold, while T-1 Done-when requires "exactly the seven round-1 write actions". Cases: an Admin acting as reviewer ends a result someone else filled in; a reviewer ends after another person validated every field. **Raised to Santi at the T-1 gate as an amendment proposal** (Pivot Detection: spec tension).
+- RELIABILITY: MySQL DDL auto-commits — a failure mid-up leaves objects without a `__drizzle_migrations` row; re-apply fails at `CREATE TABLE`. Recovery note for G-1's runbook.
+- RISK: the down script relies on strict `sql_mode` (non-strict coerces bad values instead of failing); run it under STRICT_TRANS_TABLES.
+- RELIABILITY: the backfill was proven on node:sqlite; MySQL-only behavior (ONLY_FULL_GROUP_BY, boolean coercion, datetime) and applying next to the superseded `chk_result_assessments_first_end` are G-1's proof.
+- RESILIENCE: the hand-written CHECK evaluator is two-valued (MySQL CHECK passes UNKNOWN); harmless while compared columns are NOT NULL — worth a comment.
+- RESILIENCE: first `node:sqlite` use in the repo (Node ≥ 22.5; CI pins Node 24).
+- READABILITY: the 0019 audit-action assertions sit inside the existing `round two schema` describe block.
+
+**Pending items for `staging` (shared-file discipline):** `server/src/database/AGENTS.md` does not mention `assessment_reviewers`, `timeline_step_jobs` or migration 0019 — update at archive/staging.
+
+- **Decisions made:** no execute-time spec edits.
+- **Running totals vs budget:** tasks 1/12 · LOC ≈ 706 (+4,571 generated snapshot, excluded) / ≈ 5,500 · review rounds 2 / ≈ 24 (2 parallel lens verdicts). Within budget.
+- **Final verification:** server command green apart from the 6 baseline failures. MySQL apply → down → re-apply owned by G-1.
