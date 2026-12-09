@@ -321,14 +321,14 @@ Three days before step 1 of a timeline closes, the system SHALL email each asses
 | Defect class this spec can produce | Gate (command or check) | Substitute / accepted risk |
 |---|---|---|
 | Wrong close outcome for a combination of comments and unreviewed fields | Server unit tests over the full FR-6 table (`cd server && pnpm test`) | — |
-| Double end or double release on retry or concurrency | MySQL integration test of the close (skip-gated on `ASSESSMENT_IT_DATABASE_URL`) plus unit tests of the claim and marker | Human run on a "test" schema before PROD |
+| Double end or double release on retry or concurrency | MySQL integration test of the close (skip-gated on `ASSESSMENT_IT_DATABASE_URL`) plus unit tests of the claim and marker | Human run on a local `_it` schema before PROD |
 | Release burst exceeding the pace | Simulation test: 2,000 queued releases against a fake feed, asserting call count, batch size and pauses | WAF behavior is not testable in code: accepted risk, owned by Infra / Cris |
 | Regression in rounds 2–5 or the old Finish flows | Existing server unit and e2e suites (`pnpm test`, `pnpm test:e2e`) | — |
 | Wrong role access to the Admin actions | e2e per route (`pnpm test:e2e`) | — |
 | Type or contract drift between server and client | `pnpm build` and `npx ng build` | — |
 | UI wording, layout, 360 px, dark mode of the new notices and tags | jsdom specs for presence and states | Human check on qatest at the HITL pause (jsdom cannot judge layout) |
 | Reminder sent wrongly (twice, to the wrong person, or while disabled) | Unit tests with a fake clock and a fake email client | — |
-| Migration fails on qatest (0019 present) | Migration spec plus a human apply → down → re-apply on a "test" schema | Human step, like the superseded spec's T-1 |
+| Migration fails on qatest (0019 present) | Migration spec plus a human apply → down → re-apply on a local `_it` schema | Human step, like the superseded spec's T-1 |
 
 ## 8. Requirement ID Index
 
