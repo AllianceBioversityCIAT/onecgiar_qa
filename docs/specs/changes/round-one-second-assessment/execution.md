@@ -42,7 +42,7 @@ Must be ticked before the PR `staging → main`. Owner in brackets.
 - [ ] **`ALTER` duration and locking** on `result_assessments` at production volume, measured on the copy (the CHECK scans every row; the FK may rebuild the table); if not near-instant, run it in a window with no assessors working [Santi]
 - [ ] **Server suites green on Linux** (VPS): `pnpm lint && pnpm build && pnpm test && pnpm test:e2e` — the 6 Windows-only CRLF failures must not appear there [Santi / Yeck]
 - [ ] **Unmarked flow unchanged**: existing step-1 and round-2 suites green with no behaviour assertion changed (NFR-2), confirmed per task in this log [Leader]
-- [ ] **G-1 on qatest** passed and recorded here (mark → A finishes → B validates first → one release to Reporting; Admin release with one assessment) [Santi]
+- [~] **G-1 on qatest** passed and recorded here (mark → A finishes → B validates first → one release to Reporting; Admin release with one assessment) [Santi] — 2026-12-09, both walks PASS (QA side); Reporting receipt not checked
 - [ ] **Deploy order**: server first, then client (design § 9) [Yeck / Cris]
 - [ ] **No new env vars**: none added so far; recheck at the end of T-9 [Leader]
 - [ ] **Rollback plan understood**: once any result is marked, the down script loses that data; in an incident prefer hiding the toggle (client) over running the rollback [Santi / Yeck]
@@ -303,3 +303,24 @@ Santi has no rights to create a disposable schema, so only read-only checks ran 
 - `SELECT COUNT(*), SUM(further_assessment), SUM(first_ended_by IS NOT NULL) FROM result_assessments` → `26 · 0 · 0`: the new columns exist on QATEST and the 26 pre-existing rows took the neutral defaults ✓ (apply on real data, no row lost).
 - **Not run:** apply → `.down.sql` → re-apply, the CHECK rejection insert, and the two skip-gated MySQL specs — all write to the DB, and TEST is shared. Owed on a disposable schema (ask Cris for one) or accepted as a risk by Santi; T-1 stays `[~]` until one of the two.
 - **Decision (Santi, 2026-12-09): accept the risk.** The rollback round-trip is not run; the down script stays Reviewer-approved only, and a production incident is handled by restoring the backup taken before the release (not by the down script). T-1 → `[x]`.
+
+## G-1 and T-9 UI check on qatest (Claude in Chrome, 2026-12-09)
+
+**Authority:** Santi relayed Yeck's OK for an agent to run the functional check on qatest (2026-12-09, overriding the "agents never touch TEST" rule for this check only) and authorized creating what the check needs there. Test accounts were supplied by Santi in chat; no credential was stored in the repo.
+
+**Setup created on qatest:** complementary batch **"Round-1 second assessment test"** (timeline 55), SP01, Innovation development + Innovation use, step 1 open 09 Dec 15:10 – 14 Dec 23:59 CET, later steps 15–22 Dec. 4 results loaded (9130, 9604, 9637, 9787; the load cannot be undone — these 4 results stay in this batch). Assessor assigned: Cami Asesora (`mariaca.26+assesor`). The G-1 / G-2 AI timelines were not touched.
+
+**Walk 1 — second assessment (result 9637): PASS**
+- Admin acting as Assessor (A): `Further assessment` switch → on; Check all; Finish → toast "First assessment saved. A different assessor must do the second one." Status stays **Pending**.
+- A's view after the first end: read-only notice "You did the first assessment of this result. A different assessor must do the second one."; amber banner "First assessment by Admin (validated) — waiting for a second assessment"; `Further assessment` tag; no Finish, no Approve / Add comment. Sidebar: "Assessed by Admin (first assessment)".
+- Results list: row shows `Pending` · `Further assessment` · `Awaiting 2nd assessment` · "Release with one assessment" (Admin); subtitle "SP01 · Admin (first assessment)".
+- Cami Asesora (B): banner with **Validate first assessment** and "or change fields / comment and Finish"; fields still writable; Finish present. Validate first → toast "Assessment finished: Quality Assessed."; status **Quality Assessed**; notice "Finished by Admin, Assessor CA on 09 Dec 2026"; sidebar "Assessed by Admin, Assessor CA".
+
+**Walk 2 — Admin release with one assessment (result 9787): PASS**
+- Admin: flag on → Check all → Finish (first end). Results row action "Release with one assessment" opens a confirmation: "Result 9787 will end on its first assessment alone. It becomes read only, the comments become visible to the program and the result is released. This cannot be undone." → confirm → toast "Result released with one assessment."; row **Quality Assessed**, counter "3 pending · 1 finished".
+
+**Observations (not failures):**
+- O-1 (copy): with the flag on, the Finish confirmation still reads "The result becomes Quality Assessed. This cannot be undone." — on a marked result it actually becomes a first assessment waiting for a second one. Candidate wording fix.
+- O-2: Validate first assessment ends the result with no confirmation step (Finish and Release both confirm). Decide whether it should confirm too.
+- O-3 (pre-existing, not this spec): result 9637 had an earlier round elsewhere, so the Admin saw the "Round 2 / Round 1" switch with "Round 2" selected while this batch is in round 1 (LRL-R-4 labels).
+- Not verified: the release actually received by Reporting TEST (only the QA side: status, toast); 360 px and dark mode (the browser window could not be resized). T-9 stays `[~]` for those two checks.

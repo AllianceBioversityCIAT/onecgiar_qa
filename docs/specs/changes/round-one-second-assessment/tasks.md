@@ -185,7 +185,7 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 - **Skills:** impeccable-bridge, angular-developer
 
 ## G-1: qatest check (human)
-- **Status:** [ ]
+- **Status:** [~]
 - **Depends on:** T-7, T-9, merged to `dev`
 - **Requirements:** FR-1..FR-9 end to end
 - **Check:** on qatest, Santi marks an innovation result, assessor A finishes, A sees "waiting", B validates first → Reporting receives one release; a second marked result is released by the Admin with one assessment. Recorded in `execution.md`.
