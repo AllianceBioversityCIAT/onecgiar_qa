@@ -360,8 +360,8 @@ export class ReleaseService implements ReleaseDispatcher {
           } else {
             refused += 1;
           }
-          // The release is an effect of the end, so its actor is whoever ended the assessment (the audit actor is never null).
-          if (locked.finishedBy === null) {
+          // The release is an effect of the end, so its actor is whoever ended the assessment. The step-1 close ends it as the system: no actor, and the audit row says so with a NULL (DD-2, P-2).
+          if (locked.finishedBy === null && !locked.endedBySystem) {
             endNotes.set(
               row.id,
               [endNotes.get(row.id), 'no_actor'].filter(Boolean).join(' '),

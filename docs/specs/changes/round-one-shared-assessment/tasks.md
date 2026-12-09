@@ -63,7 +63,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-2: Split a context-free end core out of `applyEnd` and accept a system actor
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** FR-6 ("recorded as done by the system"), NFR-2 (UNIQUE release per assessment)

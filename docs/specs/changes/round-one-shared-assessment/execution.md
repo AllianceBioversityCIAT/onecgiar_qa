@@ -80,3 +80,37 @@
 
 - **Final status:** PASS (attempt 2) · 2026-12-09
 - **Running totals vs budget:** tasks 1/12 · LOC ≈ 790 / ≈ 5,500 · review rounds 3 / ≈ 24. Within budget.
+
+### T-2: Split a context-free end core out of `applyEnd` and accept a system actor
+
+- **Final status:** PASS (attempt 1) · 2026-12-09
+- **Requirements covered:** FR-6 ("recorded as done by the system"), NFR-2 (UNIQUE release per assessment)
+- **Skills / effort:** nestjs-data, nestjs-testing (task list, no deviation) · Implementer T2 at effort `high` (Leader: the shared end path for every round)
+- **Review mode:** lens checklist, single Reviewer (task `Review: full`)
+
+**Attempt 1**
+- Files changed (server/): `src/assessment/assessment.service.ts` (exported `applyEndCore(assessments, input)` + `EndCoreInput`, actor `{kind:'user'}` | `{kind:'system'}`; `applyEnd` a thin wrapper), `src/assessment/assessment.store.ts` (`AssessmentEndWrite.actorId` / `AuditEventWrite.actorId` → `number | null`; `ended_by_system = true` on a NULL-actor end), `src/assessment/release.store.ts` + `release.service.ts` (`LockedReleaseAssessment.endedBySystem` via a second PK read under the held lock; `acknowledge` writes `release_sent`/`release_refused` with NULL actor for a system end, `no_actor` only when neither), `test/support/in-memory-assessment.ts` (fake extended: `endedBySystem`), new `src/assessment/assessment-end-core.service.spec.ts` (7 tests), `src/assessment/assessment.system-end-store.spec.ts` (1 test).
+- E2E baseline (before the change, first on this branch): 49 files, 1488 tests, all pass.
+- Implementer verification: lint/build exit 0 · unit `6 failed | 4722 passed | 6 skipped` (baseline) · e2e 1488/1488.
+- Red run (observed): release insert skipped in the core → 6 fail, e.g. `AssertionError: expected [] to deeply equal [ { assessmentId: 107, …(6) } ]`; audit actor `0` instead of NULL → 4 fail, e.g. `AssertionError: expected [ [ 'close_returned', +0 ] ] to deeply equal [ [ 'close_returned', null ] ]`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4722 passed | 6 skipped (4734)`, same 6 baseline; e2e exit 0, `Tests 1488 passed (1488)` — **VERIFIED**.
+- Reviewer: **PASS** — "T-2 meets its task text and design § 7.3 'End core', § 5, DD-2 and DD-5 … no spec file appears in the diff as modified, so there are zero assertion changes … `test/support/in-memory-assessment.ts`: a legitimate fake extension … Second PK read in `lockAssessment`: acceptable."
+- runtime events: none
+- spawns: implementer 70 calls, 165,808 tokens, ended partial (assumptions only); reviewer not reported by host at write time, ended complete
+
+**Not Done / Assumptions (Implementer, verbatim)**
+- `release.store.spec.ts:201` pins the exact lock SQL `select \`id\`, \`finished_by\` from ...`, so adding `ended_by_system` to that select would have forced editing an existing assertion. I left the lock select alone. `lockAssessment` now runs a second plain read, `buildEndedBySystem`, under the lock already held. This costs one extra primary-key read per ack row. If you prefer a single select, edit that one regex in `release.store.spec.ts` and fold the column into `buildAssessmentLock`.
+- For the same reason, a person's end does not write `ended_by_system`. The column default is 0 and the row is still pending, and `assessment.end-store.spec.ts` pins the person SQL.
+- I did not run MySQL, so the real `ended_by_system` write is pinned only by `toSQL()` in the new store spec.
+- The core is an exported function in `assessment.service.ts`, so the later close service can call it inside its own transaction.
+
+**ADVISORY (4R, recorded only)**
+- RELIABILITY: the system arm of `EndCoreInput` accepts `round: 2` without `applyRoundTwo` (silent no-op on comments); typing it `round: 1` would prevent misuse.
+- READABILITY: `CLOSE_AUDIT_ACTION[input.status as keyof …]` cast could be replaced by narrowing on `actor.kind`.
+- RISK: `AssessmentEndWrite.actorId: null` implicitly means "system end"; an explicit discriminant would surface accidental NULLs.
+- RESILIENCE: one extra PK read per release ack; fold into `buildAssessmentLock` when the pinned lock-SQL spec may change.
+- Gap recorded: the system-end UPDATE against the real 0019 CHECK is verified only at G-1 (MySQL), not here.
+
+- **Decisions made:** no execute-time spec edits.
+- **Running totals vs budget:** tasks 2/12 · LOC ≈ 1,270 / ≈ 5,500 · review rounds 4 / ≈ 24. Within budget.
+- **Final verification:** unit green apart from the 6 baseline; e2e 1488/1488.

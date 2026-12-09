@@ -328,7 +328,12 @@ export interface LockedAssessment {
 export interface AssessmentEndWrite {
   assessmentId: number;
   status: Exclude<ResultAssessmentStatus, 'pending'>;
-  actorId: number;
+  /**
+   * Who ends it. `null` is the system (the step-1 close, DD-2): the row gets
+   * `finished_by` NULL and `ended_by_system = 1`, which is the only pair the
+   * end CHECK allows for an end with no person.
+   */
+  actorId: number | null;
   /** admin/acts-as-reviewer R4: the actor is a QA Admin acting as the role. */
   asAdmin?: boolean;
   at: Date;
@@ -367,7 +372,8 @@ export interface ValidationWrite {
 export interface AuditEventWrite {
   /** `null` for an event that belongs to no assessment (a quick-comment save). */
   assessmentId: number | null;
-  actorId: number;
+  /** `null` for a system action (the step-1 close, DD-2, P-2). */
+  actorId: number | null;
   action: AssessmentAuditAction;
   fieldKeys: readonly string[] | null;
   commentId: number | null;
@@ -1395,6 +1401,8 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
         finishedAt: end.at,
         finishedBy: end.actorId,
         finishedAsAdmin: end.asAdmin ?? false,
+        // A person's end leaves the column at its default (0, the row is still pending); only the system end sets it.
+        ...(end.actorId === null ? { endedBySystem: true } : {}),
       })
       .where(
         and(

@@ -159,6 +159,8 @@ export interface FakeAssessment {
   finishedAt?: Date | null;
   /** admin/acts-as-reviewer: a QA Admin acting as the role ended it. */
   finishedAsAdmin?: boolean;
+  /** `result_assessments.ended_by_system`: the step-1 close ended it, `finishedBy` is NULL. Absent = false. */
+  endedBySystem?: boolean;
   /** The version NUMBER the assessment pinned (`result_assessments.field_config_version`). Default 1. */
   fieldConfigVersion?: number;
   /** The id of that version row, which the membership statement joins in. Default: the number; `null` = no such row. */
@@ -1445,11 +1447,14 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     held.finishedBy = end.actorId;
     held.finishedAt = end.at;
     held.finishedAsAdmin = end.asAdmin === true ? true : undefined;
+    // The system end: `finished_by` NULL with `ended_by_system = 1`, as the real UPDATE writes them.
+    held.endedBySystem = end.actorId === null ? true : undefined;
     this.undo.push(() => {
       held.status = 'pending';
       held.finishedBy = null;
       held.finishedAt = null;
       held.finishedAsAdmin = undefined;
+      held.endedBySystem = undefined;
     });
     return Promise.resolve(true);
   }
@@ -1849,7 +1854,11 @@ export class InMemoryReleaseWriteStore implements ReleaseWriteStore {
     return Promise.resolve(
       row === undefined
         ? undefined
-        : { id: row.id, finishedBy: row.finishedBy ?? null },
+        : {
+            id: row.id,
+            finishedBy: row.finishedBy ?? null,
+            endedBySystem: row.endedBySystem ?? false,
+          },
     );
   }
 

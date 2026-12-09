@@ -361,6 +361,90 @@ function escalatedFieldKeys(
 /** The end an in-transaction write applied. */
 type EndStatus = 'quality_assessed' | 'returned' | 'escalated';
 
+/** The audit action of an end the system made at the step-1 close (it has no actor, DD-2). */
+const CLOSE_AUDIT_ACTION = {
+  quality_assessed: 'close_quality_assessed',
+  returned: 'close_returned',
+} as const satisfies Record<Exclude<EndStatus, 'escalated'>, string>;
+
+/** What the end core needs; nothing of a request (`WriteContext`, a user, a role). */
+export type EndCoreInput = {
+  assessmentId: number;
+  timelineResultId: number;
+  resultId: number;
+  phaseYear: number;
+  /** 1 makes the comments visible to the program; 2 runs `applyRoundTwo` instead (DD-8). */
+  round: number;
+  /** The end instant as the caller read it; `finished_at`, the release and the visibility use it to the whole second. */
+  at: Date;
+  requestId: string;
+  /** Round 2: the deciding role's decisions become comment states, in the place round 1 makes comments visible. */
+  applyRoundTwo?: () => Promise<void>;
+} & (
+  | {
+      /** A person ends it (Finish, or an Admin acting as the role). */
+      actor: { kind: 'user'; id: number; asAdmin: boolean };
+      status: EndStatus;
+    }
+  | {
+      /** The system ends it at the step-1 close: `finished_by` NULL, `ended_by_system = 1`, a NULL audit actor. */
+      actor: { kind: 'system' };
+      status: Exclude<EndStatus, 'escalated'>;
+    }
+);
+
+/**
+ * The end of an assessment under its lock, with no request context (design
+ * 7.3, judgment S-1). In order: the conditional UPDATE (0 rows is
+ * `AssessmentFinishedError`, nothing else written), the one release row
+ * (`escalated` queues none), the comments becoming visible to the program in
+ * round 1 or the round-2 decisions, and the audit row. `applyEnd` (a person)
+ * and the step-1 close (the system) both call it.
+ */
+export async function applyEndCore(
+  assessments: AssessmentWriteStore,
+  input: EndCoreInput,
+): Promise<{ finishedAt: Date }> {
+  const finishedAt = wholeSecond(input.at);
+  const person = input.actor.kind === 'user' ? input.actor : null;
+  const ended = await assessments.endAssessment({
+    assessmentId: input.assessmentId,
+    status: input.status,
+    actorId: person === null ? null : person.id,
+    asAdmin: person?.asAdmin,
+    at: finishedAt,
+  });
+  if (!ended) throw new AssessmentFinishedError();
+  if (input.status !== 'escalated') {
+    await assessments.insertRelease({
+      assessmentId: input.assessmentId,
+      timelineResultId: input.timelineResultId,
+      resultId: input.resultId,
+      phaseYear: input.phaseYear,
+      outcome: input.status === 'quality_assessed' ? 'qaed' : 'not_qaed',
+      at: finishedAt,
+    });
+  }
+  if (input.round === 1) {
+    await assessments.markCommentsVisible(input.assessmentId, finishedAt);
+  } else {
+    await input.applyRoundTwo?.();
+  }
+  await assessments.insertAudit({
+    assessmentId: input.assessmentId,
+    actorId: person === null ? null : person.id,
+    action:
+      input.actor.kind === 'system'
+        ? CLOSE_AUDIT_ACTION[input.status as keyof typeof CLOSE_AUDIT_ACTION]
+        : END_AUDIT_ACTION[input.status],
+    fieldKeys: null,
+    commentId: null,
+    requestId: input.requestId,
+    at: input.at,
+  });
+  return { finishedAt };
+}
+
 @Injectable()
 export class AssessmentService {
   private readonly logger = new Logger(AssessmentService.name);
@@ -1031,47 +1115,28 @@ export class AssessmentService {
     decisions?: readonly DecisionRecord[],
   ): Promise<AssessmentSummary> {
     const { membership, user, at } = context;
-    const finishedAt = wholeSecond(at);
     const asAdmin = actsAsAdmin(context.access);
-    const ended = await assessments.endAssessment({
+    const { finishedAt } = await applyEndCore(assessments, {
       assessmentId: locked.id,
+      timelineResultId: membership.membershipId,
+      resultId: membership.resultId,
+      phaseYear: membership.phaseYear,
+      round: membership.round,
       status,
-      actorId: user.id,
-      asAdmin,
-      at: finishedAt,
-    });
-    if (!ended) throw new AssessmentFinishedError();
-    if (status !== 'escalated') {
-      await assessments.insertRelease({
-        assessmentId: locked.id,
-        timelineResultId: membership.membershipId,
-        resultId: membership.resultId,
-        phaseYear: membership.phaseYear,
-        outcome: status === 'quality_assessed' ? 'qaed' : 'not_qaed',
-        at: finishedAt,
-      });
-    }
-    if (membership.round === 1) {
-      await assessments.markCommentsVisible(locked.id, finishedAt);
-    } else {
-      // DD-7: the deciding role's decisions become comment states now; DD-8: round 2 never makes a comment visible to the program.
-      const own = decisions ?? (await assessments.findDecisions(locked.id));
-      if (context.roleCode === RoleCode.PPU) {
-        await this.applyPpuDecisions(assessments, context, own);
-      } else if (context.roleCode === RoleCode.TPB) {
-        await this.applyTpbDecisions(assessments, context, own);
-      } else {
-        await this.applyLeadDecisions(assessments, context, own);
-      }
-    }
-    await assessments.insertAudit({
-      assessmentId: locked.id,
-      actorId: user.id,
-      action: END_AUDIT_ACTION[status],
-      fieldKeys: null,
-      commentId: null,
-      requestId,
+      actor: { kind: 'user', id: user.id, asAdmin },
       at,
+      requestId,
+      applyRoundTwo: async () => {
+        // DD-7: the deciding role's decisions become comment states now; DD-8: round 2 never makes a comment visible to the program.
+        const own = decisions ?? (await assessments.findDecisions(locked.id));
+        if (context.roleCode === RoleCode.PPU) {
+          await this.applyPpuDecisions(assessments, context, own);
+        } else if (context.roleCode === RoleCode.TPB) {
+          await this.applyTpbDecisions(assessments, context, own);
+        } else {
+          await this.applyLeadDecisions(assessments, context, own);
+        }
+      },
     });
     return {
       status,
