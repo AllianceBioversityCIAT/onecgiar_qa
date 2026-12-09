@@ -37,7 +37,7 @@ Gate for every task: no new failing test beyond these 6.
 
 Must be ticked before the PR `staging → main`. Owner in brackets.
 
-- [ ] **Migration 0018 on a real DB copy** with production-like rows: apply → `.down.sql` → re-apply; the CHECK rejects a half-filled first end (T-1 deferred step) [Santi]
+- [x] **Migration 0018 on a real DB copy** with production-like rows: apply → `.down.sql` → re-apply; the CHECK rejects a half-filled first end (T-1 deferred step) [Santi] — apply verified on QATEST (26 rows, neutral defaults); rollback round-trip not run, risk accepted by Santi 2026-12-09 (prod fallback: restore the pre-release backup)
 - [~] **MySQL version** of TEST and PROD ≥ 8.0.19 (`SELECT VERSION()`), needed by the rollback's `DROP CONSTRAINT` [Santi / Cris] — TEST: `8.0.46` (2026-12-09) ✓; PROD still to check
 - [ ] **`ALTER` duration and locking** on `result_assessments` at production volume, measured on the copy (the CHECK scans every row; the FK may rebuild the table); if not near-instant, run it in a window with no assessors working [Santi]
 - [ ] **Server suites green on Linux** (VPS): `pnpm lint && pnpm build && pnpm test && pnpm test:e2e` — the 6 Windows-only CRLF failures must not appear there [Santi / Yeck]
@@ -302,3 +302,4 @@ Santi has no rights to create a disposable schema, so only read-only checks ran 
 - `SELECT VERSION()` → `8.0.46-0ubuntu0.22.04.5` (≥ 8.0.19 ✓).
 - `SELECT COUNT(*), SUM(further_assessment), SUM(first_ended_by IS NOT NULL) FROM result_assessments` → `26 · 0 · 0`: the new columns exist on QATEST and the 26 pre-existing rows took the neutral defaults ✓ (apply on real data, no row lost).
 - **Not run:** apply → `.down.sql` → re-apply, the CHECK rejection insert, and the two skip-gated MySQL specs — all write to the DB, and TEST is shared. Owed on a disposable schema (ask Cris for one) or accepted as a risk by Santi; T-1 stays `[~]` until one of the two.
+- **Decision (Santi, 2026-12-09): accept the risk.** The rollback round-trip is not run; the down script stays Reviewer-approved only, and a production incident is handled by restoring the backup taken before the release (not by the down script). T-1 → `[x]`.

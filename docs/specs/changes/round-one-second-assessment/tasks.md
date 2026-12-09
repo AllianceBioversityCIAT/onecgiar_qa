@@ -23,7 +23,7 @@ T-1..T-7 touch `server/src/assessment` and `server/src/database` (shared boundar
 ---
 
 ## T-1: Add the second-assessment columns and audit actions (migration 0019, renumbered from 0018)
-- **Status:** [~]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** NFR-2 (unmarked rows behave as today); data for FR-1, FR-2, FR-4, FR-7
