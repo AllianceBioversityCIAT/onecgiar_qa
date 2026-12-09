@@ -508,7 +508,7 @@
 - Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 5010 passed | 9 skipped (5025)`; e2e `Tests 1522 passed (1522)` — **VERIFIED**.
 - Reviewer: **PASS** — "T-9 matches design § 7.7, DD-8, P-16 (server), FR-11 and FR-12. Every server site in P-16 now takes the Lead's scope, and the TPB and PPU stay core-only … `leadScopeOf` … returns `all` only after `not_finished`, which is exactly the § 7.7 wording … the only code that writes `end_reason = 'not_finished'` is … `endCarried` … `prev_membership` is a LEFT JOIN on the primary key … no duplicates."
 - runtime events: none
-- spawns: implementer 68 calls, 250,307 tokens, ended complete; reviewer not reported by host at write time, ended complete
+- spawns: implementer 68 calls, 250,307 tokens, ended complete; reviewer 20 calls, 71,418 tokens, ended complete
 
 **ADVISORY (4R, recorded only)**
 - **RISK (spec gap — raised to Santi):** an `all`-scope Lead can escalate on a grey non-core field; the TPB is core-only (409 `ASSESSMENT_DECISION_INVALID` on it, and the TPB Finish ignores it), so a result escalated only on non-core fields reaches the TPB with nothing it can decide — the escalation is silently dropped. § 7.7 does not say what happens to a non-core escalation.
@@ -517,3 +517,5 @@
 - Pending item for `staging`: `server/src/assessment/AGENTS.md:66` ("Core only") stale — name the `all` scope and the TPB/PPU exception.
 
 - **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 10/12 · LOC ≈ 12,890 (T-9 ≈ 901) · review rounds 21. Within budget.
+
+**Decision after T-9 (Santi, 2026-12-09):** escalation stays core-only — an `all`-scope Lead can validate and comment on a non-core field but cannot escalate it (server 409 `ASSESSMENT_FIELD_NOT_CORE`; the Review page does not offer it). Execute-time spec edits: `design.md` § 7.7 (Lead scope paragraph); `tasks.md` T-9 Tests (+ the refusal) and T-12 Tests (+ escalate not offered on a non-core field). T-9 reopened `[~]` for an amendment attempt after T-10 lands (same server tree); the T-9 PASS (`5ee2a95`) stands for the rest.

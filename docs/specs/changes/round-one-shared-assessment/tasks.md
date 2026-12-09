@@ -340,7 +340,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-9: Give the Lead full scope on carried results and mark round-1 fields nobody reviewed
-- **Status:** [x]
+- **Status:** [~]
 - **Size:** M
 - **Depends on:** T-8
 - **Requirements:** FR-11, "the Lead can validate and comment on every Assessed field" (AND IT MUST core-only elsewhere); FR-12, "Returned with gaps" (AND no other field carries the mark)
@@ -357,6 +357,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
   - TPB and PPU stay core-only;
   - with `core` scope, only listed core fields are tagged;
   - a never-opened carried result tags all fields;
+  - an `all`-scope Lead's escalate decision on a non-core field is refused with 409 `ASSESSMENT_FIELD_NOT_CORE` (amended 2026-12-09, Santi: escalation stays core-only, design § 7.7);
   - the round-2 suites are unchanged.
 - **Verification:** the server command and the e2e command.
 - **Falsifier:** pass `scope = all` everywhere → the core-scope test accepts a non-core write, red. Recompute the keys at read time → after a later comment change the tag set differs, red.
@@ -453,7 +454,8 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
   - the "Finish anyway" copy mentions Not finished in round 1;
   - the Admin banner appears on a `not_finished` result, and "Release as is" opens `qa-dialog` before the API call;
   - the 409 `ASSESSMENT_FIELDS_UNREVIEWED` shows the field list;
-  - an `all`-scope Lead can act on a non-core field, and the tag appears only on listed fields.
+  - an `all`-scope Lead can act on a non-core field, and the tag appears only on listed fields;
+  - the escalate option is not offered on a non-core field (amended 2026-12-09, Santi: escalation stays core-only, design § 7.7);
 - **Verification:** the client command, plus the UI HITL pause at G-1 (wording, 360 px, dark mode).
 - **Falsifier:** call `releaseAsIs` on click with no dialog → the "dialog before API" test is red.
 - **Red run:** predicted — greenfield artifact (observed in T-12).

@@ -298,7 +298,7 @@ The order matters because `uq_timeline_results_active_key` forbids two active me
 
 The existing branches are unchanged (NFR-4).
 
-**Lead scope.** `leadScope` is `all` when the round-2 membership's previous membership ended `not_finished`, and `core` otherwise. It is resolved once per request in the view and write paths. `isActionable(field, scope)` replaces the core-only test at every site in P-16:
+**Lead scope.** `leadScope` is `all` when the round-2 membership's previous membership ended `not_finished`, and `core` otherwise. It is resolved once per request in the view and write paths. **Escalation stays core-only (amended 2026-12-09, Santi, after the T-9 review):** an `all`-scope Lead can validate and comment on a non-core field but cannot escalate it — the server refuses the escalate decision on a non-core field with 409 `ASSESSMENT_FIELD_NOT_CORE`, and the Review page does not offer it — because the TPB and PPU are core-only and would receive nothing they can decide. `isActionable(field, scope)` replaces the core-only test at every site in P-16:
 
 - validate target and key check;
 - comment check;
