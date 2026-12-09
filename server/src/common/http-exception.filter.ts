@@ -204,6 +204,14 @@ export function toErrorBody(
   ) {
     error.fields = body.fields as string[];
   }
+  // LOAD_ROUND_ONE_OPEN gives the number of round-1 results the step-1 close has not reached (round-one-shared-assessment FR-11).
+  if (
+    code === 'LOAD_ROUND_ONE_OPEN' &&
+    typeof body === 'object' &&
+    typeof (body as { count?: unknown }).count === 'number'
+  ) {
+    error.count = (body as { count: number }).count;
+  }
   if (status === 429) {
     const retryAfter = retryAfterOf(response);
     if (retryAfter !== undefined) error.retryAfter = retryAfter;

@@ -639,6 +639,12 @@ interface StubOptions {
   membershipError?: (attempt: number) => Error | undefined;
   /** What the select of `timeline_results` finds, one `memberValues` row each, in column order. */
   memberships?: unknown[][];
+  /**
+   * What the read of `result_assessments` finds, column timeline_result_id (the
+   * step-1 assessments that are no longer `pending`; default none). Like the `IN`
+   * of the statement, only the ids it asks for are handed over.
+   */
+  assessments?: unknown[][];
   /** Rows the UPDATE of `timeline_results` matches (default: one per id of an `IN` list). */
   resultUpdateRows?: number;
   /** What the read after a zero-row `endAsReturned` finds, columns entry_round, ended_at (default none). */
@@ -682,6 +688,8 @@ function memberValues(o: {
   endedAt?: string | null;
   entryRound?: number;
   endReason?: string | null;
+  /** The round-1 "not finished" mark (`round_one_unfinished_at`); default none. */
+  unfinishedAt?: string | null;
 }) {
   return [
     o.id,
@@ -697,6 +705,8 @@ function memberValues(o: {
     null,
     'SNAP#',
     'b'.repeat(64),
+    // The column the carry reads (design 7.7): the round-1 "not finished" mark.
+    o.unfinishedAt ?? null,
   ];
 }
 
@@ -741,7 +751,12 @@ function stub(options: StubOptions = {}) {
       } else if (sql.includes('from `timeline_programs`')) rows = [[2]];
       else if (sql.includes('from `timeline_result_types`')) rows = [['KP']];
       else if (sql.includes('count(*)')) rows = options.countRows ?? [];
-      else if (sql.startsWith('select `entry_round`, `ended_at` from')) {
+      else if (sql.includes('from `result_assessments`')) {
+        // As the IN of the statement would: only the memberships it asks for.
+        rows = (options.assessments ?? []).filter((row) =>
+          (values ?? []).includes(row[0]),
+        );
+      } else if (sql.startsWith('select `entry_round`, `ended_at` from')) {
         rows = options.returnedRead ?? [];
       } else if (sql.startsWith('select `id` from `timeline_results`')) {
         rows = options.releasedRead ?? [];
@@ -1683,6 +1698,71 @@ describe('LoadsStore reads over a stub MySQL driver (design 7.1 step 3, FR-10)',
         lastStepClosesAt: '2026-12-18T17:30',
       },
     ]);
+  });
+
+  // @akili-spec changes/round-one-shared-assessment (FR-11, design 7.7, 7.5 S-6, T-8)
+  it('the round-1 mark counts only while the step-1 assessment is open: one more read, of the marked memberships only, drops the mark of one whose assessment is no longer pending and keeps the other', async () => {
+    const marked = '2026-11-10 23:00:00';
+    const { store, log } = stub({
+      memberships: [
+        // The Admin finished or released this one as is: its assessment ended.
+        memberValues({
+          id: 7,
+          resultCode: 5120,
+          timelineId: 12,
+          unfinishedAt: marked,
+        }),
+        // Still pending: the mark stays.
+        memberValues({
+          id: 8,
+          resultCode: 5121,
+          timelineId: 12,
+          unfinishedAt: marked,
+        }),
+        // Never marked: not asked about.
+        memberValues({ id: 9, resultCode: 5122, timelineId: 12 }),
+      ],
+      assessments: [[7]],
+      lastSteps: [[12, 'August 2026', '2026-12-18 17:30:00']],
+    });
+
+    const rows = await store.findMemberships(1, [5120, 5121, 5122]);
+
+    const reads = log.filter((s) =>
+      s.sql.includes('from `result_assessments`'),
+    );
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.via).toBe('pool');
+    // Step 1 only, and any status but `pending`; the ids are the marked ones, not 9.
+    expect(reads[0]!.sql).toBe(
+      'select `timeline_result_id` from `result_assessments` where (`result_assessments`.`timeline_result_id` in (?, ?) and `result_assessments`.`step_position` = ? and `result_assessments`.`status` <> ?)',
+    );
+    expect(reads[0]!.params).toEqual([7, 8, 1, 'pending']);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get(7)).not.toHaveProperty('roundOneUnfinishedAt');
+    expect(byId.get(8)!.roundOneUnfinishedAt).toEqual(
+      new Date('2026-11-10T23:00:00.000Z'),
+    );
+    expect(byId.get(9)).not.toHaveProperty('roundOneUnfinishedAt');
+  });
+
+  it('no row carries a mark: no read of the assessments runs, and the rows come back without one', async () => {
+    const { store, log } = stub({
+      memberships: [
+        memberValues({ id: 7, resultCode: 5120, timelineId: 12 }),
+        memberValues({ id: 8, resultCode: 5121, timelineId: 12 }),
+      ],
+      // Would be found if it were asked for.
+      assessments: [[7]],
+      lastSteps: [[12, 'August 2026', '2026-12-18 17:30:00']],
+    });
+
+    const rows = await store.findMemberships(1, [5120, 5121]);
+
+    expect(log.filter((s) => s.sql.includes('result_assessments'))).toEqual([]);
+    expect(rows.map((row) => row.id)).toEqual([7, 8]);
+    for (const row of rows)
+      expect(row).not.toHaveProperty('roundOneUnfinishedAt');
   });
 
   it('no membership found: only the chunks run, no read of the steps', async () => {
@@ -4601,4 +4681,353 @@ describe('endAsReleasedQaed (FR-18, design 7.6, 7.8)', () => {
       expect(log[1]!.params).toEqual([7, 1]);
     },
   );
+});
+
+// @akili-spec changes/round-one-shared-assessment (FR-11, design 7.7, P-20, T-8)
+describe('the carry: a not-finished round-1 result enters round 2, and the round-2 load waits for the step-1 close (FR-11)', () => {
+  const MARKED_AT = new Date('2026-11-10T23:00:00.000Z');
+  const indexOf = (world: InMemoryLoadsDatabase, entry: string) =>
+    world.history.findIndex((line) => line === entry);
+
+  /** Load 1 of timeline 11 in round 2, and an ACTIVE round-1 membership 1 of result 5121, marked not finished by the close. */
+  function carryWorld() {
+    const world = seedWorld();
+    world.loads.push(
+      loadRow({
+        id: 1,
+        timelineId: 11,
+        round: 2,
+        stepPosition: 3,
+        summary: emptySummary(2),
+      }),
+    );
+    world.results.push(
+      memberRow({
+        id: 1,
+        timelineId: 11,
+        resultCode: 5121,
+        roundOneUnfinishedAt: MARKED_AT,
+      }),
+    );
+    return world;
+  }
+
+  it('ends the round-1 membership not_finished BEFORE it inserts the round-2 one, in the same transaction: the active key allows one active membership per code', async () => {
+    const world = carryWorld();
+    const { uow } = inMemory(world);
+
+    const result = await uow.recordLot(
+      lotCommand(1, [], {
+        memberships: [
+          lotMember(5121, {
+            kind: 'carried',
+            previousMembershipId: 1,
+            changedFields: [],
+          }),
+        ],
+        processed: 1,
+      }),
+    );
+
+    expect(result).toEqual({
+      kind: 'recorded',
+      insertedCodes: [5121],
+      raceSkips: [],
+      processed: 1,
+    });
+    // Insert first would be refused by `uq_timeline_results_active_key`.
+    expect(world.violations.activeKey).toBe(0);
+    expect(indexOf(world, 'result:end:1')).toBeGreaterThanOrEqual(0);
+    expect(indexOf(world, 'result:end:1')).toBeLessThan(
+      indexOf(world, 'result:insert:5121@11'),
+    );
+    expect(
+      world.results.map((r) => [
+        r.id,
+        r.entryRound,
+        r.endReason,
+        r.endedAt,
+        r.previousMembershipId,
+        r.activeKey,
+      ]),
+    ).toEqual([
+      [1, 1, 'not_finished', NOW, null, null],
+      [2, 2, null, null, 1, '1#5121'],
+    ]);
+    // loaded = loadedNew + loadedResubmitted: a carried result counts as new.
+    expect(world.loads[0]!.summary).toMatchObject({
+      loaded: 1,
+      loadedNew: 1,
+      loadedResubmitted: 0,
+    });
+  });
+
+  it('over a stub MySQL driver the UPDATE of the round-1 row precedes the INSERT of the round-2 row on the transaction connection', async () => {
+    const { uow, log } = stub({
+      locked: [
+        loadValues({
+          id: 41,
+          timelineId: 11,
+          heartbeatAt: stamp,
+          round: 2,
+          stepPosition: 3,
+          summary: emptySummary(2),
+        }),
+      ],
+    });
+
+    await uow.recordLot(
+      lotCommand(41, [], {
+        memberships: [
+          lotMember(5121, {
+            kind: 'carried',
+            previousMembershipId: 7,
+            changedFields: [],
+          }),
+        ],
+        processed: 1,
+      }),
+    );
+
+    const results = writes(inTransaction(log)).filter((s) =>
+      /^(insert into|update) `timeline_results`/.test(s.sql),
+    );
+    expect(results.map((s) => s.sql.split(' ')[0])).toEqual([
+      'update',
+      'insert',
+    ]);
+    // The end: ended_at, end_reason, then the id and the fence on the step-1
+    // assessment; no release is written.
+    expect(results[0]!.params.slice(1)).toEqual([
+      'not_finished',
+      7,
+      1,
+      'pending',
+    ]);
+  });
+
+  it('the carry end is one conditional UPDATE: the id, not ended, and no step-1 assessment of the membership that is no longer pending', async () => {
+    const { store, log } = stub();
+
+    expect(await store.endCarried(7, NOW)).toBe(true);
+
+    expect(log).toHaveLength(1);
+    expect(log[0]!.sql).toBe(
+      'update `timeline_results` set `ended_at` = ?, `end_reason` = ? where (`timeline_results`.`id` = ? and `timeline_results`.`ended_at` is null and not exists (select 1 from `result_assessments` where (`result_assessments`.`timeline_result_id` = `timeline_results`.`id` and `result_assessments`.`step_position` = ? and `result_assessments`.`status` <> ?)))',
+    );
+    expect(log[0]!.params).toEqual([
+      '2026-11-10 08:00:00.000',
+      'not_finished',
+      7,
+      1,
+      'pending',
+    ]);
+  });
+
+  it('a zero-row end is false: the row ended, or its step-1 assessment ended (a finish or a release as is landed after the read)', async () => {
+    const { store } = stub({ resultUpdateRows: 0 });
+
+    expect(await store.endCarried(7, NOW)).toBe(false);
+  });
+
+  it('over a stub MySQL driver a zero-row end is a race skip: no round-2 INSERT, the code is skipped ALREADY_IN_THIS_TIMELINE, and the lot goes on', async () => {
+    const { uow, log } = stub({
+      resultUpdateRows: 0,
+      locked: [
+        loadValues({
+          id: 41,
+          timelineId: 11,
+          heartbeatAt: stamp,
+          round: 2,
+          stepPosition: 3,
+          summary: emptySummary(2),
+        }),
+      ],
+    });
+
+    const result = await uow.recordLot(
+      lotCommand(41, [], {
+        memberships: [
+          lotMember(5121, {
+            kind: 'carried',
+            previousMembershipId: 7,
+            changedFields: [],
+          }),
+        ],
+        processed: 1,
+      }),
+    );
+
+    expect(result).toMatchObject({
+      kind: 'recorded',
+      insertedCodes: [],
+      raceSkips: [{ resultCode: 5121, reason: 'ALREADY_IN_THIS_TIMELINE' }],
+    });
+    const results = writes(inTransaction(log)).filter((s) =>
+      /^(insert into|update) `timeline_results`/.test(s.sql),
+    );
+    expect(results.map((s) => s.sql.split(' ')[0])).toEqual(['update']);
+  });
+
+  it('a round-1 membership whose step-1 assessment was ended since the read (an Admin finish or a release as is) is not carried: it stays active, and no round-2 row is written', async () => {
+    const world = carryWorld();
+    // The release as is lands between the membership read and the lot: the
+    // assessment is no longer pending, the membership stays active until the ack.
+    (
+      world.results[0] as TimelineResult & { assessmentEnded?: boolean }
+    ).assessmentEnded = true;
+    const { uow } = inMemory(world);
+
+    const result = await uow.recordLot(
+      lotCommand(1, [], {
+        memberships: [
+          lotMember(5121, {
+            kind: 'carried',
+            previousMembershipId: 1,
+            changedFields: [],
+          }),
+        ],
+        processed: 1,
+      }),
+    );
+
+    expect(result).toMatchObject({
+      kind: 'recorded',
+      insertedCodes: [],
+      raceSkips: [{ resultCode: 5121, reason: 'ALREADY_IN_THIS_TIMELINE' }],
+    });
+    expect(world.results).toHaveLength(1);
+    expect(world.results[0]).toMatchObject({
+      endedAt: null,
+      endReason: null,
+      activeKey: '1#5121',
+    });
+    expect(world.loads[0]!.summary).toMatchObject({
+      loaded: 0,
+      skipped: { ALREADY_IN_THIS_TIMELINE: 1 },
+    });
+  });
+
+  it('a round-1 membership that is no longer active (ended since the read) is not carried: ALREADY_IN_THIS_TIMELINE, and no round-2 row', async () => {
+    const world = carryWorld();
+    const row = world.results[0]!;
+    row.endedAt = ago(MINUTE);
+    row.endReason = 'released_qaed';
+    row.activeKey = null;
+    const { uow } = inMemory(world);
+
+    const result = await uow.recordLot(
+      lotCommand(1, [], {
+        memberships: [
+          lotMember(5121, {
+            kind: 'carried',
+            previousMembershipId: 1,
+            changedFields: [],
+          }),
+        ],
+        processed: 1,
+      }),
+    );
+
+    expect(result).toMatchObject({
+      kind: 'recorded',
+      insertedCodes: [],
+      raceSkips: [{ resultCode: 5121, reason: 'ALREADY_IN_THIS_TIMELINE' }],
+    });
+    expect(world.results).toHaveLength(1);
+    expect(world.results[0]!.endReason).toBe('released_qaed');
+  });
+
+  describe('the guard: 409 LOAD_ROUND_ONE_OPEN while step 1 is not fully closed', () => {
+    // Timeline 14 is five steps: 24 Nov is inside step 3, a round-2 step.
+    const ROUND_2_NOW = romeAt('2026-11-24T10:00');
+    const roundOne = (
+      id: number,
+      resultCode: number,
+      overrides: Partial<TimelineResult> = {},
+    ) => memberRow({ id, timelineId: 14, resultCode, ...overrides });
+
+    it('refuses a round-2 start with the count of open round-1 memberships and writes nothing; a result the close handled, or that is not pending, is not counted', async () => {
+      const world = fiveStepWorld();
+      world.results.push(
+        roundOne(1, 6001), // open
+        roundOne(2, 6002), // open
+        roundOne(3, 6003, { roundOneUnfinishedAt: MARKED_AT }), // marked by the close
+        roundOne(4, 6004, { status: 'auto_validated' }), // not a pending result
+        roundOne(5, 6005, { endedAt: ago(MINUTE), endReason: 'returned' }), // ended
+        roundOne(6, 6006, { entryRound: 2 }), // round 2
+        memberRow({ id: 7, timelineId: 13, resultCode: 6007 }), // another timeline
+      );
+      const { uow } = inMemory(world);
+
+      const result = await uow.start(
+        startCommand({ timelineId: 14, now: ROUND_2_NOW }),
+      );
+
+      expect(result).toEqual({ kind: 'round_one_open', count: 2 });
+      expect(world.loads).toEqual([]);
+      expect(auditOf(world, 'load_start')).toEqual([]);
+      expect(version(world, 14)).toBe(1);
+    });
+
+    it('accepts the load once the close has ended or marked every open one: a mark, or an ended step-1 assessment (a finish, or release as is)', async () => {
+      const world = fiveStepWorld();
+      world.results.push(
+        roundOne(1, 6001),
+        roundOne(2, 6002),
+        roundOne(3, 6003),
+      );
+      const { uow } = inMemory(world);
+      expect(
+        await uow.start(startCommand({ timelineId: 14, now: ROUND_2_NOW })),
+      ).toEqual({ kind: 'round_one_open', count: 3 });
+
+      world.results[0]!.roundOneUnfinishedAt = MARKED_AT;
+      world.closeStepOne(14); // the assessments of the others are ended
+      const result = await uow.start(
+        startCommand({ timelineId: 14, now: ROUND_2_NOW }),
+      );
+
+      expect(result).toMatchObject({ kind: 'started' });
+    });
+
+    it('is a round-2 rule: a round-1 start is never refused for open round-1 memberships', async () => {
+      const world = fiveStepWorld();
+      world.results.push(roundOne(1, 6001));
+      const { uow } = inMemory(world);
+
+      const result = await uow.start(
+        startCommand({ timelineId: 14, now: romeAt('2026-11-03T10:00') }),
+      );
+
+      expect(result).toMatchObject({ kind: 'started' });
+    });
+
+    it('over a stub MySQL driver the count is one statement on the timeline: pending, not ended, round 1, no mark, and an assessment that is pending or absent; the refusal rolls back', async () => {
+      const { uow, log } = stub({
+        steps: stubSteps([1, 1, 2]),
+        countRows: [[2]],
+      });
+
+      const result = await uow.start(
+        startCommand({ now: romeAt('2026-12-08T10:00') }),
+      );
+
+      expect(result).toEqual({ kind: 'round_one_open', count: 2 });
+      const inTx = inTransaction(log);
+      const count = inTx.find((s) => s.sql.includes('count(*)'))!;
+      expect(count.sql).toContain('left join `result_assessments`');
+      expect(count.sql).toContain('`timeline_results`.`timeline_id` = ?');
+      expect(count.sql).toContain('`timeline_results`.`status` = ?');
+      expect(count.sql).toContain('`timeline_results`.`ended_at` is null');
+      expect(count.sql).toContain(
+        '`timeline_results`.`round_one_unfinished_at` is null',
+      );
+      expect(count.params).toEqual(
+        expect.arrayContaining([11, 'pending', 1, 1, 'pending']),
+      );
+      expect(writes(inTx)).toEqual([]);
+      expect(inTx.at(-1)!.sql).toBe('rollback');
+    });
+  });
 });

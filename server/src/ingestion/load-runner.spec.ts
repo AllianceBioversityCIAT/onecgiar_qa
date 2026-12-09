@@ -1666,3 +1666,107 @@ describe('the end counts the returned results itself (FR-24, design 7.8, P-2)', 
     },
   );
 });
+
+// @akili-spec changes/round-one-shared-assessment (FR-11, design 7.7, T-8)
+describe('a round-2 sync that carries a not-finished round-1 result (FR-11)', () => {
+  const MARKED_AT = new Date('2026-11-10T23:00:00.000Z');
+
+  /** An ACTIVE round-1 membership of timeline 11 that the step-1 close marked not finished (it is not ended: that is the carry's job). */
+  function markedRow(
+    id: number,
+    code: number,
+    overrides: Partial<TimelineResult> = {},
+  ): TimelineResult {
+    return {
+      ...returnedRow(id, code),
+      endedAt: null,
+      endReason: null,
+      activeKey: `1#${code}`,
+      roundOneUnfinishedAt: MARKED_AT,
+      ...overrides,
+    };
+  }
+
+  it('a carried KP of review stays pending/review: never re-classified, never released, and its round-1 membership ends not_finished', async () => {
+    const row = markedRow(1, 5001, {
+      resultTypeKey: 'knowledge_product',
+      kpGroup: 'review',
+      snapshotHash: 'a'.repeat(64),
+    });
+    const ctx = build({ members: [row], load: ROUND_2_LOAD });
+    await seedSnapshot(ctx, row, { title: 'A KP' });
+    // The details would classify it auto_validated: only a re-classification shows it.
+    script(ctx.feed, [item(1, 'knowledge_product', null)], {
+      values: { 1001: KP_AUTO },
+    });
+    ctx.feed.script('release', (q) => ({
+      phaseYear: q.phaseYear,
+      released: [],
+      notReleased: [],
+    }));
+    const classify = vi.spyOn(DEFAULT_KP_RULES, 'classify');
+
+    const load = await runToEnd(ctx);
+
+    expect(load.status).toBe('completed');
+    const [membership] = roundTwo(ctx.world);
+    expect([membership!.status, membership!.kpGroup]).toEqual([
+      'pending',
+      'review',
+    ]);
+    expect(classify).not.toHaveBeenCalled();
+    expect(ctx.feed.callsOf('release')).toHaveLength(0);
+    // The round-1 row ended without a release, and the round-2 row points to it.
+    const roundOne = ctx.world.results.find((r) => r.id === 1)!;
+    expect([roundOne.endReason, roundOne.endedAt === null]).toEqual([
+      'not_finished',
+      false,
+    ]);
+    expect(membership).toMatchObject({
+      previousMembershipId: 1,
+      endedAt: null,
+      endReason: null,
+    });
+    // A carried result is neither a re-submission nor a skip.
+    expect(summaryOf(load)).toMatchObject({
+      loaded: 1,
+      loadedNew: 1,
+      loadedResubmitted: 0,
+      kpGroups: { review: 1 },
+    });
+    expect(summaryOf(load).skipped).toEqual({});
+  });
+
+  it('a carried result is compared with its round-1 snapshot: the changed fields are stored', async () => {
+    const row = markedRow(1, 5001, { snapshotHash: 'a'.repeat(64) });
+    const ctx = build({ members: [row], load: ROUND_2_LOAD });
+    await seedSnapshot(ctx, row, { title: 'Old title' });
+    script(ctx.feed, [item(1)], { values: { 1001: { title: 'New title' } } });
+
+    await runToEnd(ctx);
+
+    expect(roundTwo(ctx.world)[0]).toMatchObject({
+      resultCode: 5001,
+      previousMembershipId: 1,
+      changedFields: ['title'],
+    });
+  });
+
+  it('the other round-2 rules are unchanged beside a carry: an active unmarked round-1 membership is still ALREADY_IN_THIS_TIMELINE', async () => {
+    const carried = markedRow(1, 5001);
+    const untouched = markedRow(2, 5002, { roundOneUnfinishedAt: null });
+    const ctx = build({ members: [carried, untouched], load: ROUND_2_LOAD });
+    await seedSnapshot(ctx, carried, { title: 'result 1001' });
+    script(ctx.feed, [item(1), item(2)]);
+
+    const load = await runToEnd(ctx);
+
+    expect(roundTwo(ctx.world).map((r) => r.resultCode)).toEqual([5001]);
+    expect(
+      ctx.world.results.find((r) => r.id === 2)!.endedAt,
+    ).toBeNull();
+    expect(summaryOf(load).skipped).toEqual({
+      ALREADY_IN_THIS_TIMELINE: 1,
+    });
+  });
+});

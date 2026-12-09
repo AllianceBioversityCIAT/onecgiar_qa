@@ -731,6 +731,8 @@ describe('Step-1 loads routes (e2e)', () => {
           ),
         ).toEqual({ ended: true });
       }
+      // Step 1 has closed: the round-2 load waits for the close (FR-11), so what it leaves is set.
+      w.loadsWorld.closeStepOne(11);
       w.world.steps.find((s) => s.id === 113)!.round = 2;
       w.clock.advance(ROUND_2_CLOCK - NOW.getTime());
       const listed = w.feed.list.bind(w.feed);
@@ -920,6 +922,155 @@ describe('Step-1 loads routes (e2e)', () => {
       expect(
         JSON.stringify([list.body, detail.body]).toLowerCase(),
       ).not.toContain('changedfields');
+    });
+  });
+
+  // @akili-spec changes/round-one-shared-assessment (FR-11, design 7.7, T-8)
+  describe('FR-11: a round-2 sync waits for the step-1 close and carries the results it left not finished', () => {
+    // Round 1 (step 1) loads 1001-1005: 1001 and 1002 are KPs (released as
+    // QAed, so their memberships end), 1003-1005 are policy changes of SP02 that
+    // stay pending. Step 3, a round-2 step, opens on 8 Dec. The step-1 close is
+    // simulated on the rows, as `StepCloseService` leaves them: it MARKS 1003 and
+    // 1004 not finished and ends the assessment of 1005.
+    const ROUND_2_CLOCK = Date.parse('2026-12-08T09:00:00.000Z');
+    const MARKED_AT = new Date('2026-11-21T00:00:00.000Z');
+
+    const prepareRoundTwo = async () => {
+      scriptFeed(w.feed, { total: 5, kps: 2 });
+      expect((await w.send('post', '/timelines/11/loads')).status).toBe(202);
+      await w.settled(11);
+      const roundOne = new Map(
+        w.loadsWorld.results.map((r) => [r.resultCode, r]),
+      );
+      w.world.steps.find((s) => s.id === 113)!.round = 2;
+      w.clock.advance(ROUND_2_CLOCK - NOW.getTime());
+      return roundOne;
+    };
+    const runTheClose = (roundOne: Map<number, { roundOneUnfinishedAt?: Date | null }>) => {
+      for (const code of [1003, 1004]) {
+        roundOne.get(code)!.roundOneUnfinishedAt = MARKED_AT;
+      }
+      w.loadsWorld.closeStepOne(11);
+    };
+
+    it('while the close has not reached 3 results: the preview shows the count, the start is 409 LOAD_ROUND_ONE_OPEN with it, and nothing is written', async () => {
+      await prepareRoundTwo();
+      const loadsBefore = w.loadsWorld.loads.length;
+      const rowsBefore = structuredClone(w.loadsWorld.results);
+
+      const preview = await w.send('get', '/timelines/11/loads/preview');
+      const start = await w.send('post', '/timelines/11/loads');
+
+      expect(preview.status).toBe(200);
+      expect(preview.body.data).toMatchObject({ round: 2, roundOneOpen: 3 });
+      expectError(start, 409, 'LOAD_ROUND_ONE_OPEN');
+      expect(start.body.error.count).toBe(3);
+      expect(start.body.error.count).toBe(preview.body.data.roundOneOpen);
+      expect(w.loadsWorld.loads).toHaveLength(loadsBefore);
+      expect(w.loadsWorld.results).toEqual(rowsBefore);
+    });
+
+    it('once the close has run the preview counts the 2 carried results and the start is accepted: none was dropped', async () => {
+      const roundOne = await prepareRoundTwo();
+      runTheClose(roundOne);
+
+      const preview = await w.send('get', '/timelines/11/loads/preview');
+
+      expect(preview.status).toBe(200);
+      expect(preview.body.data).not.toHaveProperty('roundOneOpen');
+      expect(preview.body.data.toLoad).toMatchObject({
+        total: 2,
+        new: 2,
+        resubmitted: 0,
+        carried: 2,
+      });
+      // 1005 (assessment ended, release pending) and the two ended KPs stay skipped as before.
+      expect(preview.body.data.skipped).toEqual([
+        { reason: 'ALREADY_IN_THIS_TIMELINE', count: 3 },
+      ]);
+      expect((await w.send('post', '/timelines/11/loads')).status).toBe(202);
+    });
+
+    it('the sync carries 1003 and 1004: Reporting is asked for them only, each gets a round-2 pending membership and its round-1 membership ends not_finished, 1005 is untouched', async () => {
+      const roundOne = await prepareRoundTwo();
+      runTheClose(roundOne);
+      const callsBefore = w.feed.calls.length;
+
+      const started = await w.send('post', '/timelines/11/loads');
+      await w.settled(11);
+
+      expect(started.status).toBe(202);
+      const calls = w.feed.calls.slice(callsBefore);
+      expect(
+        calls.filter((c) => c.op === 'intake').map((c) => c.query),
+      ).toEqual([{ phaseYear: 2026, resultIds: [5003, 5004] }]);
+      const entered = w.loadsWorld.results.filter((r) => r.entryRound === 2);
+      expect(
+        entered.map((r) => [
+          r.resultCode,
+          r.status,
+          r.previousMembershipId,
+          r.endedAt,
+          r.endReason,
+        ]),
+      ).toEqual([
+        [1003, 'pending', roundOne.get(1003)!.id, null, null],
+        [1004, 'pending', roundOne.get(1004)!.id, null, null],
+      ]);
+      for (const code of [1003, 1004]) {
+        const row = w.loadsWorld.results.find(
+          (r) => r.resultCode === code && r.entryRound === 1,
+        )!;
+        expect(row.endReason).toBe('not_finished');
+        expect(row.endedAt).not.toBeNull();
+        expect(row.activeKey).toBeNull();
+      }
+      // 1005 is not one of the carried: still the active round-1 membership.
+      expect(
+        w.loadsWorld.results.find(
+          (r) => r.resultCode === 1005 && r.entryRound === 1,
+        ),
+      ).toMatchObject({ endedAt: null, endReason: null });
+      // No release is sent for a carried result: the round-1 end is not a release.
+      const released = calls
+        .filter((c) => c.op === 'release')
+        .flatMap((c) =>
+          (c.query as { items: Array<{ resultId: number }> }).items.map(
+            (item) => item.resultId,
+          ),
+        );
+      expect(released).not.toContain(5003);
+      expect(released).not.toContain(5004);
+      const detail = await w.send('get', '/timelines/11/loads/2');
+      expect(detail.body.data.summary).toMatchObject({
+        loaded: 2,
+        loadedNew: 2,
+        loadedResubmitted: 0,
+        skipped: [{ reason: 'ALREADY_IN_THIS_TIMELINE', count: 3 }],
+      });
+    });
+
+    it('a re-run of the same load is idempotent: nothing more is carried, ended or inserted', async () => {
+      const roundOne = await prepareRoundTwo();
+      runTheClose(roundOne);
+      await w.send('post', '/timelines/11/loads');
+      await w.settled(11);
+      const rowsAfterFirst = structuredClone(w.loadsWorld.results);
+
+      const again = await w.send('post', '/timelines/11/loads');
+      await w.settled(11);
+
+      expect(again.status).toBe(202);
+      expect(w.loadsWorld.results).toEqual(rowsAfterFirst);
+      const detail = await w.send('get', '/timelines/11/loads/3');
+      expect(detail.body.data.summary).toMatchObject({
+        loaded: 0,
+        skipped: [{ reason: 'ALREADY_IN_THIS_TIMELINE', count: 5 }],
+      });
+      // Still one round-2 membership per carried result.
+      expect(
+        w.loadsWorld.results.filter((r) => r.entryRound === 2),
+      ).toHaveLength(2);
     });
   });
 

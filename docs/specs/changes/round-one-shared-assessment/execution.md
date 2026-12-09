@@ -412,7 +412,7 @@
 - Reviewer lens security: **PASS** — "`releaseAsIs` runs `this.authorization.can(user, Permission.ADMIN_ACCESS)` as its first statement … before `loggedWrite`, `findTimelines`, `findMembership` or the unit of work. The controller also has `@RequirePermission(Permission.ADMIN_ACCESS)` … Role matrix e2e … No double release … The keys are field-configuration keys, with no values or personal data."
 - Reviewer lens correctness: **PASS** — "Both the Admin finish after the close and 'Release as is' follow the spec … every test in the T-7 list exists … and asserts the outcome … `assessment-admin-acting` early finish, now 200 `returned`: this is correct, not a lost guard."
 - runtime events: provider-limit death ×2 (both reviewers) → rung 3, resume-by-message after the limit reset
-- spawns: implementer 120 calls, 292,673 tokens, ended partial (assumptions only); reviewer-security 6 calls, 69,760 tokens (resumed), ended complete; reviewer-correctness not reported by host at write time (resumed), ended complete
+- spawns: implementer 120 calls, 292,673 tokens, ended partial (assumptions only); reviewer-security 6 calls, 69,760 tokens (resumed), ended complete; reviewer-correctness 9 calls, 77,404 tokens (resumed), ended complete
 
 **Not Done / Assumptions (Implementer, verbatim)**
 - The Admin end does not set `signed_at`, because the amendment only says `last_change_at` is unchanged.
@@ -433,3 +433,61 @@
 - **Final status (T-7):** PASS (attempt 1) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
 - **Requirements covered:** FR-10 (Admin reviews and finishes; Admin releases as is — server side; 403 / 409 `ASSESSMENT_NOT_UNFINISHED` incl. ended membership; 409 `ASSESSMENT_FIELDS_UNREVIEWED`), FR-9 (actions ADMIN only), NFR-7 (403 per route); T-4 amendment (the Admin end records a reviewer; answer carries `signoffs[]`)
 - **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 8/12 · LOC ≈ 10,630 (T-7 ≈ 1,117) · review rounds 18. Within budget.
+
+
+### T-8: Guard the round-2 load and carry not-finished results
+
+- **Status:** in progress · Skills: nestjs-data, nestjs-testing · Implementer T2 at effort `high`
+
+**Attempt 1**
+- Files changed (`server/`, 19 files, +1,091/−17): `src/ingestion/load-rules.ts` (`carried` after rule 1, before rule 2; `CycleMembership.roundOneUnfinishedAt`; `TakeVerdict.kind` `carried`), `load-runner.ts` (`classify` treats `carried` like a same-type `resubmitted`), `loads.service.ts` (preview `roundOneOpen`, `toLoad.carried`, omitted when 0; `LoadRoundOneOpenError`), `loads.store.ts` (`countOpenRoundOne`; `findMemberships` reads the mark and, only when a row carries one, a second query drops it for step-1 assessments no longer `pending`), `loads.unit-of-work.ts` (409 guard under the timeline lock, round 2 only; `recordLot` ends the round-1 membership `not_finished` before `insertMembership`, one transaction), `loads.errors.ts`, `loads.controller.ts`, `models/load.model.ts`, `src/common/error-codes.ts` (`LOAD_ROUND_ONE_OPEN`), `src/common/http-exception.filter.ts` + `api-response.ts` (optional `error.count`, only for `LOAD_ROUND_ONE_OPEN` — outside the listed files; FR-11 needs the count in the body), tests in `load-rules`, `load-runner`, `loads.service`, `loads.unit-of-work`, `http-exception.filter` specs and `test/ingestion-loads.e2e-spec.ts`; fixtures `test/support/in-memory-loads.ts`, `test/ingestion-loads-privacy.e2e-spec.ts`.
+- Existing assertions changed: none. Fixture-only: `memberValues` one extra `null` (new column); `prepareRoundTwo` (load e2e + privacy) call `closeStepOne(11)` — Reviewer: the precondition § 7.7 requires, no membership row changes.
+- Implementer verification: lint/build clean; unit `6 failed | 4975 passed | 9 skipped` (baseline); e2e 51 files, 1522 passed.
+- Reds (observed): `carried` after rule 2 → `load-rules.spec.ts > … an active round-1 membership with the mark is carried in round 2 … AssertionError: expected { reason: 'ALREADY_IN_THIS_TIMELINE' } to deeply equal { kind: 'carried', …(1) }` (6 unit, 3 e2e); insert before the end → `"insertedCodes": []` with a `raceSkips` `ACTIVE_IN_OTHER_TIMELINE` instead of `[5121]`, and `AssertionError: expected [ 'insert', 'update' ] to deeply equal [ 'update', 'insert' ]`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4975 passed | 9 skipped (4990)`; e2e `Tests 1522 passed (1522)` — **VERIFIED**.
+- Reviewer: **FAIL** — verbatim:
+
+> 1. **Discovered Issue:** The real database code for judgment 1 has no test. In `DrizzleLoadsStore.findMemberships` (`server/src/ingestion/loads.store.ts`), a second query looks up step-1 assessments that are no longer `pending` and removes the mark from those memberships. Every test of this behaviour runs on the in-memory `assessmentEnded` flag (`server/test/support/in-memory-loads.ts`). The stub-driver tests of `findMemberships` (`loads.unit-of-work.spec.ts:1641`) feed only rows whose mark is null (the extra `null` in `memberValues`), so that query never runs. Delete `!ended.has(row.id)` and every suite stays green. In production, a result the Admin released as is would then also be carried, which is the double release § 7.5 S-6 forbids.
+>    * **Violated Rule:** `requirements.md` FR-11 Scenario "Untouched result goes to the Lead" (GIVEN "no Admin acted on it"); `design.md` § 7.5 Release as is (S-6); reviewer contract, "a claim resting on [a harness that cannot evaluate it] is a FAIL issue".
+>    * **Remediation Suggestion:** Add a stub-driver test for `findMemberships`. Feed it two rows with a mark (one whose assessment has ended, one still pending), have the `result_assessments` read return the ended one, and assert three things: the query filters on `step_position = 1` and status not `pending`; the ended row has no `roundOneUnfinishedAt`; the pending row keeps it. Also assert that no second query runs when no row has a mark.
+
+- Reviewer judgments: the Implementer's carry condition (mark counts only while the step-1 assessment is `pending` or absent) is the correct reading — a **spec tension** in § 7.7's carry sentence, resolved below; the guard counts open memberships, not the `close` marker (confirmed); optional `error.count` stays within the spec (FR-11 "the count 2").
+- Leader adjudication: in scope; consumes attempt 1; effort high → xhigh.
+- **Decision (Leader, execute-time spec edit, 2026-12-09):** `design.md` § 7.7 `skipVerdict` sentence clarified — "…active, has `round_one_unfinished_at` set, **and whose step-1 assessment is `pending` or absent** becomes `carried`…". This aligns § 7.7 with FR-11's GIVEN "no Admin acted on it" and § 7.5 S-6; it does not change an approved requirement's meaning. Reported to Santi at the next update.
+- spawns: implementer 118 calls, 302,938 tokens, ended partial (assumptions only); reviewer 16 calls, 86,850 tokens, ended complete (FAIL)
+
+**Not Done / Assumptions (attempt 1, verbatim)**
+- **`error.count`:** the envelope had no place for the count, so I added an optional `error.count`. That touches `src/common`, which the brief did not name.
+- **Preview fields:** `roundOneOpen` and `toLoad.carried` are left out when 0, so the existing preview `toEqual` assertions hold. `carried` is a subset of `new`, and the summary counts a carried result under `loadedNew`, so `loaded = loadedNew + loadedResubmitted` still holds.
+- **Carry condition:** a membership counts as marked only while its step-1 assessment is `pending` or absent. T-7's Admin finish and Release as is end the assessment but never clear `round_one_unfinished_at`, so without this a released-as-is result would be carried. This differs from the design's literal wording.
+- **Race:** a carry whose round-1 membership is no longer active at the lot becomes an `ALREADY_IN_THIS_TIMELINE` race skip. A release as is landing between the read and the lot is not detected.
+- **No real MySQL run:** the SQL is covered by the stub-driver specs only. I did not run it against a local `_it` schema.
+- **Guides:** `server/src/ingestion/AGENTS.md` and its front-contract section 8 are not updated (shared-file discipline), so the new code and fields still need adding there.
+
+**ADVISORY (attempt 1, recorded only)**
+- RESILIENCE: a release as is between the membership read and `recordLot` → the carry still ends the membership `not_finished` while a QAed release is queued (released and carried). Fix: make the carry's end conditional (`NOT EXISTS` a non-`pending` step-1 assessment); release as is could also lock the `timeline_results` row.
+- RELIABILITY: `countOpenRoundOne` and the new `findMemberships` query are checked only by SQL text — a local `_it` MySQL case would cover the join.
+- RISK: `LOAD_ROUND_ONE_OPEN` is covered by the generic catalog-409 check in `openapi.e2e-spec.ts:262`; no test pins it on the loads start route.
+- READABILITY: § 7.7 says tests run `StepCloseService` before the load; the load e2e suites simulate the close with the test-only `closeStepOne` flag.
+
+**Attempt 2 (rework after the FAIL; effort high → xhigh)**
+- Files changed: `server/src/ingestion/loads.store.ts` (new `endCarried(id, endedAt)`: `UPDATE … WHERE id = ? AND ended_at IS NULL AND NOT EXISTS (step-1 assessment, status <> 'pending')`), `loads.unit-of-work.ts` (carry end via `endCarried`; `false` → race skip `ALREADY_IN_THIS_TIMELINE`, no round-2 insert), `server/test/support/in-memory-loads.ts` (`endCarried` on both in-memory stores), `src/ingestion/loads.unit-of-work.spec.ts` (+6 tests: `findMemberships` with marked/unmarked rows — exact SQL, params `[7, 8, 1, 'pending']`, ended row drops the mark, pending keeps it; no mark → no `result_assessments` statement; `endCarried` exact SQL and zero-row → `false`; `recordLot` zero-row end → no insert, race skip, in stub and in memory). One attempt-1 test of the Implementer's own now also asserts the fence params. CRLF kept.
+- Red (observed): `!ended.has(row.id)` deleted at `loads.store.ts:577` → `AssertionError: expected { id: 7, resultCode: 5120, …(14) } to not have property "roundOneUnfinishedAt"` (`loads.unit-of-work.spec.ts:1742`). Restored (`cmp`).
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4981 passed | 9 skipped (4996)` (baseline); e2e `Tests 1522 passed (1522)` — **VERIFIED**.
+- Reviewer: **PASS** — "T-8 attempt 2 fixes the attempt-1 issue and conforms to design § 7.7 as clarified on 2026-12-09 … Two layers enforce this … Section 7.5 / S-6 holds from both sides … I found no regressions." Reuse of `ALREADY_IN_THIS_TIMELINE` for the fence race skip accepted (it is what `skipVerdict` returns for the same state read after the race).
+- runtime events: none
+- spawns: implementer 51 calls, 152,514 tokens, ended partial (assumption only); reviewer not reported by host at write time, ended complete
+
+**Not Done / Assumptions (attempt 2, verbatim)**
+- A race skip from a finished assessment reuses the reason code `ALREADY_IN_THIS_TIMELINE`. I did not add a new skip reason.
+
+**ADVISORY (attempt 2, recorded only)**
+- RESILIENCE: the `NOT EXISTS` fence cannot see an uncommitted concurrent step-1 assessment write; closing it needs Release as is / Admin finish to lock the same `timeline_results` row.
+- RELIABILITY: a marked membership ended `returned` between the read and the lot reads `ALREADY_IN_THIS_TIMELINE` instead of `RETURNED_NOT_RESUBMITTED` (very unlikely; the next load corrects it).
+- READABILITY: in `in-memory-loads.ts` the new `assessmentEnded` JSDoc sits between the class doc and `class InMemoryLoadsStore`.
+- Pending item for `staging`: `server/src/ingestion/AGENTS.md` (+ its front-contract section 8) — `LOAD_ROUND_ONE_OPEN`, `error.count`, preview `roundOneOpen` / `toLoad.carried`, `carried` verdict.
+
+- **Final status (T-8):** PASS (attempt 2) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Requirements covered:** FR-11 ("Untouched result goes to the Lead", BUT no other entry change; "Round 1 not fully closed yet", BUT no drop, AND IT MUST accept the load after the close), NFR-4 (load branches; no existing load assertion changed)
+- **Decisions made:** `design.md` § 7.7 carry sentence clarified (logged under attempt 1).
+- **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 9/12 · LOC ≈ 11,990 (T-8 ≈ 1,361) · review rounds 20. Within budget.

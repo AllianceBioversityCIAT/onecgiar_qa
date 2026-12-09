@@ -288,6 +288,12 @@ export const ERROR_CATALOG = {
     message:
       'Another load in this cycle is still running. Wait for it to finish, then try again.',
   },
+  // @akili-spec changes/round-one-shared-assessment (FR-11, design 6, 7.7, judgment W-4)
+  LOAD_ROUND_ONE_OPEN: {
+    status: 409,
+    message:
+      'Step 1 is still closing some results of this timeline. Wait a minute, then try again.',
+  },
   LOADS_NOT_FOUND: { status: 404, message: 'This load does not exist.' },
   LOADS_CATALOG_MISSING: {
     status: 409,

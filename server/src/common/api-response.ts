@@ -66,6 +66,8 @@ export interface ApiErrorBody {
    * For `ASSESSMENT_FIELD_ESCALATED`: the keys of the escalated fields the request named, sorted.
    */
   fields?: ApiFieldError[] | string[];
+  /** Only for `LOAD_ROUND_ONE_OPEN`: how many round-1 results the step-1 close has not reached yet. */
+  count?: number;
   /** Only for 429: seconds to wait before retrying. */
   retryAfter?: number;
 }
@@ -161,6 +163,14 @@ export class ApiErrorBodyModel implements ApiErrorBody {
     ],
   })
   fields?: ApiFieldError[] | string[];
+
+  @ApiPropertyOptional({
+    type: Number,
+    description:
+      'Only for LOAD_ROUND_ONE_OPEN: how many round-1 results the step-1 close has not reached yet',
+    example: 2,
+  })
+  count?: number;
 
   @ApiPropertyOptional({
     type: Number,

@@ -279,7 +279,7 @@ The guard is one query on shared tables in `loads.store` (the ingestion side alr
 
 With `STEP_CLOSE_SWEEP_INTERVAL_MS=0` (e2e), tests run `StepCloseService` directly before the load.
 
-**`skipVerdict`, round > 1.** One new branch, placed **before** rule 2 (`ALREADY_IN_THIS_TIMELINE` for any active membership, `load-rules.ts:168-172`), with the order pinned by a test. A round-1 membership in this timeline that is active and has `round_one_unfinished_at` set becomes **`carried`**.
+**`skipVerdict`, round > 1.** One new branch, placed **before** rule 2 (`ALREADY_IN_THIS_TIMELINE` for any active membership, `load-rules.ts:168-172`), with the order pinned by a test. A round-1 membership in this timeline that is active, has `round_one_unfinished_at` set, **and whose step-1 assessment is `pending` or absent** becomes **`carried`** — a result the Admin finished or released as is (§ 7.5, S-6) keeps the mark until Reporting acknowledges and is never carried (FR-11 "no Admin acted on it"; clarified 2026-12-09 at the T-8 review).
 
 - `CycleMembership` (`load-rules.ts`) gains `roundOneUnfinishedAt`, read by `loads.store`.
 - `TakeVerdict.kind` gains `carried`. Its readers: `load-rules.ts:142`, `load-runner.ts:483`, `load-runner.ts:554-571`, `loads.service.ts:405-413`, `:425`, `:459`, `loads.unit-of-work.ts:135` (judgment S-11).

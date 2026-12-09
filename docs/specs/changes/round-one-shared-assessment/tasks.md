@@ -307,7 +307,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs-feature, nestjs-auth, nestjs-testing
 
 ## T-8: Guard the round-2 load and carry not-finished results
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-7
 - **Requirements:** FR-11: "Untouched result goes to the Lead" (BUT no other entry change), "Round 1 not fully closed yet" (BUT no drop; AND IT MUST accept the load after the close); NFR-4 (load branches)

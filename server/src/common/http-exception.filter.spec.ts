@@ -11,6 +11,8 @@ import {
 } from '@nestjs/common';
 import { DrizzleQueryError } from 'drizzle-orm';
 import { UserNotRegisteredError } from '../auth/auth.errors.js';
+import { LoadRoundOneOpenError } from '../ingestion/loads.errors.js';
+import { ERROR_CATALOG } from './error-codes.js';
 import {
   HttpExceptionFilter,
   errorFacts,
@@ -446,5 +448,39 @@ describe('toErrorBody: only catalog text reaches the client', () => {
       message: 'Too many attempts. Wait a moment and try again.',
       retryAfter: 42,
     });
+  });
+});
+
+// @akili-spec changes/round-one-shared-assessment (FR-11, design 6, T-8)
+describe('LOAD_ROUND_ONE_OPEN (round-one-shared-assessment FR-11)', () => {
+  it('is a 409 with its catalog text and the count the filter forwards', () => {
+    const error = new LoadRoundOneOpenError(2);
+
+    expect(error.getStatus()).toBe(409);
+    expect(error.getResponse()).toEqual({
+      code: 'LOAD_ROUND_ONE_OPEN',
+      message: ERROR_CATALOG.LOAD_ROUND_ONE_OPEN.message,
+      count: 2,
+    });
+    expect(ERROR_CATALOG.LOAD_ROUND_ONE_OPEN.status).toBe(409);
+    expect(toErrorBody(error)).toEqual({
+      status: 409,
+      code: 'LOAD_ROUND_ONE_OPEN',
+      message: ERROR_CATALOG.LOAD_ROUND_ONE_OPEN.message,
+      count: 2,
+    });
+  });
+
+  it('forwards a count for this code only, and only as a number', () => {
+    expect(
+      toErrorBody(
+        new ConflictException({ code: 'LOAD_ROUND_ONE_OPEN', count: '2' }),
+      ),
+    ).not.toHaveProperty('count');
+    expect(
+      toErrorBody(
+        new ConflictException({ code: 'LOADS_ALREADY_RUNNING', count: 2 }),
+      ),
+    ).not.toHaveProperty('count');
   });
 });
