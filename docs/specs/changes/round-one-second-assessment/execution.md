@@ -38,7 +38,7 @@ Gate for every task: no new failing test beyond these 6.
 Must be ticked before the PR `staging → main`. Owner in brackets.
 
 - [ ] **Migration 0018 on a real DB copy** with production-like rows: apply → `.down.sql` → re-apply; the CHECK rejects a half-filled first end (T-1 deferred step) [Santi]
-- [ ] **MySQL version** of TEST and PROD ≥ 8.0.19 (`SELECT VERSION()`), needed by the rollback's `DROP CONSTRAINT` [Santi / Cris]
+- [~] **MySQL version** of TEST and PROD ≥ 8.0.19 (`SELECT VERSION()`), needed by the rollback's `DROP CONSTRAINT` [Santi / Cris] — TEST: `8.0.46` (2026-12-09) ✓; PROD still to check
 - [ ] **`ALTER` duration and locking** on `result_assessments` at production volume, measured on the copy (the CHECK scans every row; the FK may rebuild the table); if not near-instant, run it in a window with no assessors working [Santi]
 - [ ] **Server suites green on Linux** (VPS): `pnpm lint && pnpm build && pnpm test && pnpm test:e2e` — the 6 Windows-only CRLF failures must not appear there [Santi / Yeck]
 - [ ] **Unmarked flow unchanged**: existing step-1 and round-2 suites green with no behaviour assertion changed (NFR-2), confirmed per task in this log [Leader]
@@ -294,3 +294,11 @@ Record the three outputs here.
 - Merged tree verified before the push (Leader): server lint clean · build OK · unit 6 failed (Windows baseline) / 4786 passed · e2e 1522/1522 · client build OK · 1531 passed / 1 skipped.
 - The dev pipeline (`.github/workflows/qa-dev-cicd.yml`) builds a `migrate` image, so the qatest deploy is expected to apply **0019** to the TEST database. Check the pipeline / Jenkins run (owner of TEST env: Cris). The rollback-and-re-apply part of the deferred MySQL step is still owed on a disposable copy, never on TEST.
 - Next: UI HITL for T-9 and G-1 on qatest (Santi).
+
+## T-1 deferred step — evidence on QATEST (Santi, 2026-12-09)
+
+Santi has no rights to create a disposable schema, so only read-only checks ran on the QATEST database (the dev deploy of `599d94a` applied 0019 through the `migrate` image).
+
+- `SELECT VERSION()` → `8.0.46-0ubuntu0.22.04.5` (≥ 8.0.19 ✓).
+- `SELECT COUNT(*), SUM(further_assessment), SUM(first_ended_by IS NOT NULL) FROM result_assessments` → `26 · 0 · 0`: the new columns exist on QATEST and the 26 pre-existing rows took the neutral defaults ✓ (apply on real data, no row lost).
+- **Not run:** apply → `.down.sql` → re-apply, the CHECK rejection insert, and the two skip-gated MySQL specs — all write to the DB, and TEST is shared. Owed on a disposable schema (ask Cris for one) or accepted as a risk by Santi; T-1 stays `[~]` until one of the two.
