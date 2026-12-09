@@ -1,0 +1,67 @@
+# Judgment Day — design of changes/round-one-shared-assessment
+
+## Transaction
+
+| Field | Value |
+|---|---|
+| Target | `proposal.md`, `requirements.md`, `design.md` at `24d29ed` (immutable) |
+| Mode | judgment_day: two blind, read-only judges (Explore, `sonnet`; the author ran on `opus`) |
+| Requested by | Santi, 2026-12-10 (`/akili-specify` Step 2.5, Review Design) |
+| Round | 1 |
+| State | open: round-one correction awaits the user's decision |
+
+## Frozen ledger (round 1)
+
+### Confirmed by both judges
+
+| ID | Severity | Finding | Judge A | Judge B |
+|---|---|---|---|---|
+| C-1 | severe | The release pause covers only rounds inside one `dispatch`. The sweeper calls `dispatch({maxRounds:1})` up to 50 times in a row, unpaced (`release-sweeper.ts:96-103`), so restart, outage and backoff drains still burst | J1-2 | J1-1 |
+| C-2 | severe | Single-flight "join" ignores the caller's options. The Admin retry's `ignoreBackoff` is lost. The sweeper's `maxRounds:1` gets the long run, and shutdown no longer waits for at most one send (`release-sweeper.ts:58-60`; `releases.controller.ts:85-88`) | J1-3 | J1-2 |
+| C-3 | severe | FR-5 "Assessed by" list has no source. Today it comes from `finished_by` only (`worklist.store.ts:646-648`; `assessment.service.ts:3022-3035`). Validations keep only the last writer, and `assessedBy` is also a worklist sort key (`worklist.store.ts:59`, `:574`; client `WorklistSortKey`) | J1-1 | J1-4 |
+| C-4 | severe | P-14 (and P-16) consumer lists cite a "scout report" that is not in the repo, and its grep returns a different file set. Missing: `assessment.service.ts:2983` (`statusOf` for the view), `results-store.ts`, `sp.models.ts`, `sp-view.model.ts`, `sp-view.query.ts`, the stores feeding `statusOf`, and `review-store.ts:910` (`assessedBy`) | J1-12 (P-14 refuted as complete) | J1-3 |
+
+### Reported by one judge (suspect, not auto-fixed)
+
+| ID | Severity | Finding | Judge |
+|---|---|---|---|
+| S-1 | severe (A) / suggestion (B J1-18) | `applyEnd` needs a user `WriteContext`. A system end needs a context-free end core (end + release + comments visible + audit with nullable actor) and request ids | A J1-4 |
+| S-2 | severe | Close paging "until empty" never ends while a row keeps being skipped or failing. Fix: keyset by id, and count per-row failures | A J1-5 |
+| S-3 | severe | A round-1 membership still pending and unmarked at the step-3 load (sweeper off or late) is dropped as `ALREADY_IN_THIS_TIMELINE`. Fix: the load runs the close for its timeline first | A J1-6 |
+| S-4 | warning | The close awaits a paced drain per timeline, so several timelines at one minute could breach NFR-3 | B J1-7 |
+| S-5 | warning | FR-12 "kept": compute at read time vs persist at close | B J1-8 |
+| S-6 | warning | `release-as-is` must also require the membership not ended, or it double-releases after the step-3 carry | A J1-8 |
+| S-7 | warning | `FINISHED_STATUSES` contains `assessed`, so a sign-off counts as finished. Decide now | B J1-11 |
+| S-8 | warning | The never-opened `release-as-is` pin (version, step, `created_by`) is unspecified | B J1-12 |
+| S-9 | warning | The carry needs the round-2 feed to still list never-released results (no premise row), and the round-1 end in the same `recordLot` transaction before the insert (`uq_timeline_results_active_key`) | B J1-13 |
+| S-10 | warning | Round-2 `notReviewedInRoundOne` on core-scope Leads (non-core tags); a never-opened previous assessment means all fields | A J1-13 |
+| S-11 | warning | `TakeVerdict.kind` readers and the `CycleMembership` field; e2e on load re-run | A J1-14 |
+
+### Warnings both judges raised (info)
+
+| ID | Finding | Judges |
+|---|---|---|
+| W-1 | The relaxed CHECK drops today's `finished_at` invariants. Write the full predicate | A J1-7, B J1-10 |
+| W-2 | Reminder: marker vs send order unstated. FR-13 "3 days" vs "72 h" across DST | A J1-10, B J1-9 / J1-16 |
+| W-3 | P-12 recipients: reuse the access logic (`timeline_users`, grants, `programScope`, exclusions, `is_active`) | A J1-11, B J1-5 |
+| W-4 | New 409 codes (`ASSESSMENT_FIELDS_UNREVIEWED`, `ASSESSMENT_NOT_UNFINISHED`) absent from requirements FR-10; OpenAPI registration | A J1-9, B J1-14 |
+| W-5 | Migration `when` must be > 1796667429621 (strictly); idx 19 tag collision with the other branch | A J1-15, B (P-9) |
+| W-6 | qatest keeps the superseded columns and walk rows | B J1-15 |
+| W-7 | Ledger nits: the P-1 line is off by one; sp-view sits at `server/src/assessment/sp-view/` | A, B |
+
+Consistency check (both judges): no contradiction in counts, defaults, durations or budget across the three documents.
+
+## Premise Ledger verdicts
+
+| Row | Judge A | Judge B |
+|---|---|---|
+| P-1..P-4, P-7, P-8, P-10, P-13, P-15, P-17 | confirmed | confirmed or not re-run |
+| P-5 | confirmed (path `server/src/assessment/sp-view/`) | confirmed |
+| P-6 | confirmed, incomplete (`review-store.ts:910`) | confirmed, incomplete (sort key) |
+| P-9 | confirmed | confirmed (an equal `when` is skipped too) |
+| P-12 | partly settled (W-3) | partly refuted (W-3) |
+| P-14 | refuted as complete | not reproducible |
+| P-16 | confirmed (client not re-run) | partly confirmed; source not in repo |
+| P-18 | UNVERIFIED, Cris | UNVERIFIED, Cris |
+
+Unledgered premises named: active-cycle filter, Rome compare, `markCommentsVisible`, ack ends membership, `assessedBy` derivation and sort, `applyEnd` signature, sweep paging, round-2 feed listing never-released results, `ensureAssessment` pin, sweeper `maxRounds:1`, `FINISHED_STATUSES`.
