@@ -71,6 +71,8 @@ import { spAccessConfig } from '../config/sp-access.config.js';
 import { releaseConfig } from '../config/release.config.js';
 import { ReleaseSweeper } from './release-sweeper.js';
 import { stepCloseConfig } from '../config/step-close.config.js';
+import { notificationsConfig } from '../config/notifications.config.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { StepCloseService } from './step-close.service.js';
 import { StepCloseSweeper } from './step-close-sweeper.js';
 import {
@@ -127,6 +129,9 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
     ConfigModule.forFeature(spAccessConfig),
     ConfigModule.forFeature(releaseConfig),
     ConfigModule.forFeature(stepCloseConfig),
+    // The step-1 reminder (T-10): `EmailClient` and the app origin of the links.
+    ConfigModule.forFeature(notificationsConfig),
+    NotificationsModule,
     // The per-IP limit of the SP code exchange (P2-3911): the same global throttler AuthModule uses.
     AuthThrottlerModule,
     UsersModule,

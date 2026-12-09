@@ -18,19 +18,23 @@ const NOW = new Date('2026-03-31T22:00:00Z');
 function setup(
   options: {
     run?: (now: Date, options: StepCloseRunOptions) => Promise<unknown>;
+    remind?: (now: Date, options: StepCloseRunOptions) => Promise<unknown>;
     intervalMs?: number;
   } = {},
 ) {
   const run = vi.fn(
     options.run ?? (() => Promise.resolve({ timelines: [] as unknown[] })),
   );
+  const remind = vi.fn(
+    options.remind ?? (() => Promise.resolve({ timelines: [] as unknown[] })),
+  );
   const clock = vi.fn(() => NOW);
   const sweeper = new StepCloseSweeper(
-    { run } as unknown as StepCloseService,
+    { run, remind } as unknown as StepCloseService,
     clock,
     { sweepIntervalMs: options.intervalMs ?? INTERVAL },
   );
-  return { sweeper, run, clock };
+  return { sweeper, run, remind, clock };
 }
 
 describe('StepCloseSweeper', () => {
@@ -135,6 +139,49 @@ describe('StepCloseSweeper', () => {
     ]);
     expect(lines.join('')).not.toContain('secret detail');
     await sweeper.beforeApplicationShutdown();
+  });
+
+  it('runs the reminder in the same sweep, with the same instant as the close (T-10, design 7.4)', async () => {
+    const order: string[] = [];
+    const { sweeper, run, remind, clock } = setup({
+      run: () => {
+        order.push('run');
+        return Promise.resolve({ timelines: [] });
+      },
+      remind: () => {
+        order.push('remind');
+        return Promise.resolve({ timelines: [] });
+      },
+    });
+
+    await sweeper.sweepOnce();
+
+    expect(order).toEqual(['run', 'remind']);
+    expect(remind.mock.calls[0]![0]).toBe(run.mock.calls[0]![0]);
+    expect(clock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failing close does not skip the reminder, and a failing reminder is logged with a fixed word', async () => {
+    const lines: string[] = [];
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    const closeFails = setup({
+      run: () => Promise.reject(new Error('secret detail')),
+    });
+    await closeFails.sweeper.sweepOnce();
+    expect(closeFails.remind).toHaveBeenCalledTimes(1);
+
+    const remindFails = setup({
+      remind: () => Promise.reject(new Error('secret detail')),
+    });
+    await remindFails.sweeper.sweepOnce();
+
+    expect(lines.map((l) => JSON.parse(l))).toEqual([
+      { event: 'step_close', outcome: 'sweep_failed', kind: 'Error' },
+      { event: 'step_close_reminder', outcome: 'sweep_failed', kind: 'Error' },
+    ]);
+    expect(lines.join('')).not.toContain('secret detail');
   });
 
   it('never overlaps: the next pause starts after a slow sweep ends, and a manual sweep joins the one in flight', async () => {

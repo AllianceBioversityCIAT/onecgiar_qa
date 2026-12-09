@@ -91,13 +91,29 @@ export class StepCloseSweeper
   }
 
   private async sweep(): Promise<void> {
+    // One reading of the clock for the whole sweep: the close and the reminder judge the same Rome minute.
+    let now: Date | undefined;
     try {
-      await this.close.run(this.clock(), { stop: () => this.stopped });
+      now = this.clock();
+      await this.close.run(now, { stop: () => this.stopped });
     } catch (error) {
       // `run` logs a failing timeline itself; this is the last line: a fixed word, never the message (NFR-5).
       this.logger.warn(
         JSON.stringify({
           event: 'step_close',
+          outcome: 'sweep_failed',
+          kind: error instanceof Error ? error.name : 'error',
+        }),
+      );
+    }
+    // The reminder rides on the same sweep (design 7.4), after the close and apart from it: a failure of one never skips the other.
+    if (now === undefined) return;
+    try {
+      await this.close.remind(now, { stop: () => this.stopped });
+    } catch (error) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'step_close_reminder',
           outcome: 'sweep_failed',
           kind: error instanceof Error ? error.name : 'error',
         }),

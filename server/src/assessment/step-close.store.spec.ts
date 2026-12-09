@@ -149,3 +149,81 @@ describe('the membership writes of one close transaction', () => {
     ]);
   });
 });
+
+describe('the reminder timelines statement (design 7.4)', () => {
+  const { sql: text, params } = store.buildReminderTimelines(NOW).toSQL();
+
+  it('reads the active cycle and step 1 as the assessors step at position 1', () => {
+    expect(text).toContain('`cycles`.`status` = ?');
+    expect(text).toContain(
+      '`timeline_steps`.`position` = ? and `timeline_steps`.`audience` = ?',
+    );
+    expect(params.slice(0, 3)).toEqual([1, 'assessors', 'active']);
+  });
+
+  it('asks for a step that is open now: opened, and not past the :59 of its closing minute', () => {
+    expect(text).toContain('`timeline_steps`.`opens_at` <= ?');
+    expect(text).toContain('`timeline_steps`.`closes_at` >= ?');
+    expect(params.slice(3, 5)).toEqual(['2026-04-01 00:00:00', '2026-04-01 00:00:00']);
+  });
+
+  it('leaves out a timeline that has a reminder marker for step 1', () => {
+    expect(text).toContain('not exists (select 1 from `timeline_step_jobs`');
+    expect(text).toContain('`timeline_step_jobs`.`job` = ?');
+    expect(params.slice(5)).toEqual([1, 'reminder']);
+  });
+
+  it('does not read the close marker or any membership: the reminder does not depend on the close', () => {
+    expect(text).not.toContain('timeline_results');
+    expect(text).not.toContain("'close'");
+  });
+});
+
+describe('the reminder claim (design 7.4, judgment W-2)', () => {
+  it('is an INSERT IGNORE of the reminder job with no counts, so the UNIQUE key makes a second claim a no-op', () => {
+    const { sql: text, params } = store
+      .buildClaimReminder({ timelineId: 7, stepPosition: 1, at: AT })
+      .toSQL();
+    expect(text.startsWith('insert ignore into `timeline_step_jobs`')).toBe(
+      true,
+    );
+    expect(params).toEqual([7, 1, 'reminder', '2026-04-01 00:00:07.000', '{}']);
+  });
+});
+
+describe('the reminder audience (design 7.4, judgment W-3)', () => {
+  it('lists open round-1 results with no signed reviewer on the step-1 assessment: the open condition of the close plus a NOT EXISTS', () => {
+    const { sql: text, params } = store.buildReminderResults(7).toSQL();
+    for (const condition of [
+      '`timeline_results`.`status` = ?',
+      '`timeline_results`.`ended_at` is null',
+      '`timeline_results`.`entry_round` = ?',
+      '`timeline_results`.`round_one_unfinished_at` is null',
+      '(`result_assessments`.`id` is null or `result_assessments`.`status` = ?)',
+      'not exists (select 1 from `assessment_reviewers` where (`assessment_reviewers`.`assessment_id` = `result_assessments`.`id` and `assessment_reviewers`.`signed_at` is not null))',
+    ]) {
+      expect(text).toContain(condition);
+    }
+    expect(params).toEqual([1, 7, 'pending', 1, 'pending']);
+    expect(text).toContain('order by `timeline_results`.`result_code` asc');
+  });
+
+  it('reads the active timeline assignments with the user and the role, never a removed one', () => {
+    const { sql: text, params } = store.buildReminderPeople(7).toSQL();
+    expect(text).toContain('`timeline_users`.`removed_at` is null');
+    expect(text).toContain('from `timeline_users` inner join `users`');
+    expect(params).toEqual([7]);
+  });
+
+  it('reads the grants, the program scope and the ACTIVE exclusions of all those users in one statement each, never per user', () => {
+    const grants = store.buildReminderAssignments([3, 4]).toSQL();
+    expect(grants.sql).toContain('`role_assignments`.`user_id` in (?, ?)');
+    expect(grants.sql).toContain('`role_assignments`.`is_active` = ?');
+    expect(grants.params).toEqual([3, 4, true]);
+    const programs = store.buildReminderPrograms([3, 4]).toSQL();
+    expect(programs.sql).toContain('`user_programs`.`user_id` in (?, ?)');
+    const exclusions = store.buildReminderExclusions([3, 4]).toSQL();
+    expect(exclusions.sql).toContain('`user_program_exclusions`.`status` = ?');
+    expect(exclusions.params).toEqual([3, 4, 'active']);
+  });
+});

@@ -17,6 +17,7 @@ import {
   InMemoryStepCloseStore,
   InMemoryStepCloseUnitOfWork,
 } from '../../test/support/in-memory-step-close.js';
+import type { EmailClient } from '../notifications/email.client.js';
 import type { ReleaseDispatcher } from './release.service.js';
 import { StepCloseService } from './step-close.service.js';
 import {
@@ -89,6 +90,9 @@ function setup(
     fieldConfig,
     options.loads ?? new InMemoryTimelineLoads(world),
     { dispatch },
+    // The reminder (T-10) has its own spec; the close never sends.
+    { send: vi.fn(() => Promise.resolve('disabled')) } as unknown as EmailClient,
+    { appUrl: null },
   );
 
   const membership = (

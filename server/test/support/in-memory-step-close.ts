@@ -5,11 +5,15 @@ import type {
   DueTimeline,
   LockedMembership,
   OpenMembership,
+  ReminderAudience,
+  ReminderClaim,
+  ReminderTimeline,
   StepCloseRepositories,
   StepCloseStore,
   StepCloseUnitOfWork,
   StepCloseWriteStore,
 } from '../../src/assessment/step-close.store.js';
+import type { AuthorizationSubject } from '../../src/users/authorization.service.js';
 import {
   InMemoryAssessmentWorld,
   InMemoryAssessmentWriteStore,
@@ -48,6 +52,24 @@ export class InMemoryStepCloseStore implements StepCloseStore {
   maxPageCalls: number | null = null;
   /** Makes `recordClose` throw. */
   failMarker = false;
+  /** The `reminder` markers written, in order. */
+  reminderClaims: ReminderClaim[] = [];
+  /** Makes `claimReminder` throw. */
+  failClaim = false;
+  /** How many times the audience was read: a claim that lost reads nothing. */
+  audienceReads = 0;
+  /**
+   * The users of the world with what the reminder reads about them (`users`
+   * row and the access subject `CurrentUserCache` builds). A user with a
+   * `timeline_users` row and no entry here is not joined (an inner join).
+   */
+  people: Array<{
+    userId: number;
+    email: string;
+    firstName?: string | null;
+    isActive?: boolean;
+    subject: AuthorizationSubject;
+  }> = [];
 
   constructor(private readonly world: InMemoryAssessmentWorld) {}
 
@@ -140,6 +162,104 @@ export class InMemoryStepCloseStore implements StepCloseStore {
     }
     this.markers.push({ ...marker, counts: { ...marker.counts } });
     return Promise.resolve(true);
+  }
+
+  findReminderTimelines(now: RomeMinute): Promise<ReminderTimeline[]> {
+    this.world.statements += 1;
+    return Promise.resolve(
+      this.world.timelines
+        .filter((timeline) => (timeline.cycleStatus ?? 'active') === 'active')
+        .flatMap((timeline) => {
+          const step = timeline.steps.find(
+            (s) => s.position === STEP_ONE && s.audience === 'assessors',
+          );
+          // Open: from the :00 of the opening minute through the :59 of the closing one.
+          if (step === undefined || step.opensAt > now || step.closesAt < now) {
+            return [];
+          }
+          if (
+            this.reminderClaims.some(
+              (claim) =>
+                claim.timelineId === timeline.id &&
+                claim.stepPosition === STEP_ONE,
+            )
+          ) {
+            return [];
+          }
+          return [
+            {
+              timelineId: timeline.id,
+              closesAt: step.closesAt,
+            },
+          ];
+        })
+        .sort((x, y) => x.timelineId - y.timelineId),
+    );
+  }
+
+  claimReminder(claim: ReminderClaim): Promise<boolean> {
+    this.world.statements += 1;
+    if (this.failClaim) return Promise.reject(new Error('marker store down'));
+    // INSERT IGNORE on the UNIQUE (timeline, step, job).
+    if (
+      this.reminderClaims.some(
+        (c) =>
+          c.timelineId === claim.timelineId &&
+          c.stepPosition === claim.stepPosition,
+      )
+    ) {
+      return Promise.resolve(false);
+    }
+    this.reminderClaims.push({ ...claim });
+    return Promise.resolve(true);
+  }
+
+  findReminderAudience(timelineId: number): Promise<ReminderAudience> {
+    this.world.statements += 1;
+    this.audienceReads += 1;
+    // The open-membership condition of the close, and no sign-off by anyone on the step-1 assessment.
+    const results = this.world.memberships
+      .filter(
+        (m) =>
+          m.timelineId === timelineId &&
+          isOpenRoundOne(this.world, m) &&
+          !this.world.signedOff(
+            this.world.assessments.find(
+              (a) => a.membershipId === m.id && a.stepPosition === STEP_ONE,
+            )?.id,
+          ),
+      )
+      .sort((x, y) => x.resultCode - y.resultCode || x.id - y.id)
+      .map((m) => ({
+        membershipId: m.id,
+        resultCode: m.resultCode,
+        title: m.title,
+        resultTypeKey: m.resultTypeKey,
+        programId: m.programId,
+      }));
+    const rows = this.world.timelineUsers.filter(
+      (row) => row.timelineId === timelineId && row.removed !== true,
+    );
+    const people = [...new Set(rows.map((row) => row.userId))]
+      .sort((x, y) => x - y)
+      .flatMap((userId) => {
+        const person = this.people.find((p) => p.userId === userId);
+        if (person === undefined) return [];
+        return [
+          {
+            userId,
+            email: person.email,
+            firstName: person.firstName ?? null,
+            isActive: person.isActive ?? true,
+            timelineRoles: rows
+              .filter((row) => row.userId === userId)
+              .map((row) => row.roleCode)
+              .sort(),
+            subject: person.subject,
+          },
+        ];
+      });
+    return Promise.resolve({ results, people });
   }
 }
 

@@ -181,3 +181,6 @@ This is an automatic message from the QA Platform; please do not reply.
 
   return { to: input.email, subject, text, html };
 }
+
+/** Shared by the other QA emails (the step-1 reminder) so every email keeps one look. */
+export { C as EMAIL_COLORS, FONT as EMAIL_FONT, escape as escapeHtml };

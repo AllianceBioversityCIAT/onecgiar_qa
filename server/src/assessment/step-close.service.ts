@@ -1,5 +1,6 @@
 // @akili-spec changes/round-one-shared-assessment
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
 import {
   FieldConfigNoVersionError,
   FieldConfigTypeNotInTimelineError,
@@ -9,11 +10,13 @@ import {
   FIELD_CONFIG_EFFECTIVE,
   type FieldConfigEffective,
 } from '../admin-config/field-config/field-config.module.js';
-import { nowInRome } from '../admin-config/rome-date.js';
+import { compareMinutes, nowInRome } from '../admin-config/rome-date.js';
 import {
   TIMELINE_LOADS,
   type TimelineLoads,
 } from '../admin-config/timelines/timeline-loads.js';
+import { notificationsConfig } from '../config/notifications.config.js';
+import { EmailClient } from '../notifications/email.client.js';
 import { closeOutcome, unreviewedKeys } from './assessment-rules.js';
 import { AssessmentFinishedError } from './assessment.errors.js';
 import { applyEndCore } from './assessment.service.js';
@@ -22,12 +25,18 @@ import {
   type ReleaseDispatcher,
 } from './release.service.js';
 import {
+  buildReminderEmail,
+  reminderMoment,
+  reminderRecipients,
+} from './step-close-reminder.js';
+import {
   CLOSE_PAGE_SIZE,
   CLOSE_STEP_POSITION,
   STEP_CLOSE_STORE,
   STEP_CLOSE_UNIT_OF_WORK,
   type DueTimeline,
   type OpenMembership,
+  type ReminderTimeline,
   type StepCloseStore,
   type StepCloseUnitOfWork,
 } from './step-close.store.js';
@@ -66,6 +75,25 @@ export interface StepCloseRunResult {
   timelines: TimelineCloseResult[];
 }
 
+/** What one timeline's reminder did (the `step_close_reminder` line, NFR-5): counts of people and of email outcomes only. */
+export interface ReminderCounts {
+  recipients: number;
+  queued: number;
+  disabled: number;
+  failed: number;
+}
+
+export interface TimelineReminderResult {
+  timelineId: number;
+  /** `false`: another instance, or an earlier sweep, holds the marker and this call sent nothing. */
+  claimed: boolean;
+  counts: ReminderCounts;
+}
+
+export interface StepReminderRunResult {
+  timelines: TimelineReminderResult[];
+}
+
 export interface StepCloseRunOptions {
   /** Polled between memberships: a sweeper that is shutting down stops the walk at the row in hand. The rest is the next sweep's. */
   stop?: () => boolean;
@@ -96,6 +124,12 @@ export class StepCloseService {
     private readonly fieldConfig: FieldConfigEffective,
     @Inject(TIMELINE_LOADS) private readonly loads: TimelineLoads,
     @Inject(RELEASE_DISPATCHER) private readonly releases: ReleaseDispatcher,
+    @Inject(EmailClient) private readonly email: EmailClient,
+    @Inject(notificationsConfig.KEY)
+    private readonly notifications: Pick<
+      ConfigType<typeof notificationsConfig>,
+      'appUrl'
+    >,
   ) {}
 
   /**
@@ -136,6 +170,106 @@ export class StepCloseService {
       this.dispatchRelease();
     }
     return { timelines };
+  }
+
+  /**
+   * The reminder (design 7.4, FR-13), in the same sweep as the close: for each
+   * timeline of the active cycle whose step 1 is still open, that has a load, no
+   * `reminder` marker, and whose Rome now has reached the reminder moment, claim
+   * the marker with an `INSERT IGNORE` and ONLY THEN send (judgment W-2). The
+   * claim is written even when nobody is due, and a send that fails is counted
+   * and logged, never retried: a reminder goes out at most once per timeline
+   * step. The close does not feed it (T-5 forward pointer: the `close` marker
+   * can be missing) and the reminder does not wait for it.
+   */
+  async remind(
+    now: Date,
+    options: StepCloseRunOptions = {},
+  ): Promise<StepReminderRunResult> {
+    const stop = options.stop ?? (() => false);
+    const rome = nowInRome(now);
+    const open = await this.store.findReminderTimelines(rome);
+    // The moment is a Rome date string (never closes_at - 72 h), compared with the Rome minute.
+    const due = open.filter(
+      (timeline) =>
+        compareMinutes(rome, reminderMoment(timeline.closesAt)) >= 0,
+    );
+    // A timeline on hold has no load, so no results (design 7.3).
+    const withLoad =
+      due.length === 0
+        ? new Set<number>()
+        : await this.loads.withLoad(due.map((timeline) => timeline.timelineId));
+    const timelines: TimelineReminderResult[] = [];
+    for (const timeline of due) {
+      // A stop is read between timelines only: a timeline already claimed finishes its sends.
+      if (stop()) break;
+      if (!withLoad.has(timeline.timelineId)) continue;
+      try {
+        timelines.push(await this.remindTimeline(timeline, now));
+      } catch (error) {
+        this.logFailure('reminder_failed', error, timeline.timelineId);
+      }
+    }
+    return { timelines };
+  }
+
+  private async remindTimeline(
+    timeline: ReminderTimeline,
+    now: Date,
+  ): Promise<TimelineReminderResult> {
+    const started = performance.now();
+    const counts: ReminderCounts = {
+      recipients: 0,
+      queued: 0,
+      disabled: 0,
+      failed: 0,
+    };
+    // 1. Claim. A second instance, or a second sweep, inserts nothing and stops here.
+    const claimed = await this.store.claimReminder({
+      timelineId: timeline.timelineId,
+      stepPosition: CLOSE_STEP_POSITION,
+      at: wholeSecond(now),
+    });
+    if (!claimed) return { timelineId: timeline.timelineId, claimed, counts };
+    // 2. Then send. From here the marker is written: whatever fails is counted, never retried.
+    try {
+      const audience = await this.store.findReminderAudience(
+        timeline.timelineId,
+      );
+      const recipients = reminderRecipients(audience.people, audience.results);
+      counts.recipients = recipients.length;
+      for (const { person, results } of recipients) {
+        try {
+          const outcome = await this.email.send(
+            buildReminderEmail({
+              email: person.email,
+              firstName: person.firstName,
+              timelineId: timeline.timelineId,
+              closesAt: timeline.closesAt,
+              results,
+              appUrl: this.notifications.appUrl,
+            }),
+          );
+          counts[outcome] += 1;
+        } catch (error) {
+          // `EmailClient.send` never throws (P-13); a defect must not drop the other recipients.
+          counts.failed += 1;
+          this.logFailure('reminder_send_failed', error, timeline.timelineId);
+        }
+      }
+    } catch (error) {
+      this.logFailure('reminder_failed', error, timeline.timelineId);
+    }
+    // NFR-5: ids and counts only, never an email, a name or a title.
+    this.logger.log(
+      JSON.stringify({
+        event: 'step_close_reminder',
+        timeline: timeline.timelineId,
+        ...counts,
+        duration_ms: Math.round(performance.now() - started),
+      }),
+    );
+    return { timelineId: timeline.timelineId, claimed, counts };
   }
 
   /** Design 7.3 steps 2 and 3: the keyset walk of one timeline, then its marker and its log line. */

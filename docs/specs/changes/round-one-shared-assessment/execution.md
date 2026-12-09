@@ -519,3 +519,44 @@
 - **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 10/12 · LOC ≈ 12,890 (T-9 ≈ 901) · review rounds 21. Within budget.
 
 **Decision after T-9 (Santi, 2026-12-09):** escalation stays core-only — an `all`-scope Lead can validate and comment on a non-core field but cannot escalate it (server 409 `ASSESSMENT_FIELD_NOT_CORE`; the Review page does not offer it). Execute-time spec edits: `design.md` § 7.7 (Lead scope paragraph); `tasks.md` T-9 Tests (+ the refusal) and T-12 Tests (+ escalate not offered on a non-core field). T-9 reopened `[~]` for an amendment attempt after T-10 lands (same server tree); the T-9 PASS (`5ee2a95`) stands for the rest.
+
+### T-10: Email assessors three days before step 1 closes
+
+- **Status:** in progress · Skills: nestjs, nestjs-testing · Implementer T2 at effort `high`
+
+**Attempt 1**
+- Files changed (`server/`, 13 files, +1,930/−6): new `src/assessment/step-close-reminder.ts` (`reminderMoment`, `reminderRecipients`, `buildReminderEmail`) + spec; `step-close.service.ts` (`remind(now, {stop})`; constructor takes `EmailClient`, `{appUrl}`); `step-close.store.ts` (`findReminderTimelines`, `claimReminder`, `findReminderAudience`); `step-close-sweeper.ts` (calls `remind` after `run`, same clock reading, own try/catch); `assessment.module.ts` (imports `NotificationsModule`); `src/notifications/notifications.module.ts` (exports `EmailClient`); `access-email.ts` (one alias export); test support `in-memory-step-close.ts`; specs `step-close.service`, `step-close.mysql` (constructor args only), `step-close-sweeper` (+2), `step-close.store` (+SQL).
+- Lookup note: design names `buildWorklistAccess`, which does not exist; the worklist logic is `resolveAccess` + `inScope` in `scope.ts`, reused.
+- **P-12 settled (differential test):** 12 users across 11 access shapes; the emails sent equal the real `WorklistService.list` over `InMemoryWorklistStore` (round 1, `pending`) user by user and code by code — emails to users 1, 2, 3, 4, 10. Limit: the worklist SQL twin is not exercised. Reviewer: `findReminderAudience` mirrors `findActiveViewsByUserId` / `findScope` / `findActiveExclusions` batched; ADMIN excluded per § 7.4.
+- Implementer verification: lint/build clean; unit `6 failed | 5061 passed | 9 skipped` (baseline); e2e 1522/1522 unchanged.
+- Reds (observed): `closes_at - 72h` → `AssertionError: expected '2027-03-27T22:59' to be '2027-03-27T23:59'`; marker after send → `expected "vi.fn()" to not be called at all, but actually been called 1 times`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 5061 passed | 9 skipped (5076)`; e2e `Tests 1522 passed (1522)` — **VERIFIED**.
+- Reviewer: **FAIL** — verbatim:
+
+> 1. **Discovered Issue:** `REMINDER_LIST_LIMIT = 200` (`server/src/assessment/step-close-reminder.ts`, `buildReminderEmail`) stops the list at 200 rows and adds "…and N more. Open the QA Platform to see them all." So an assessor who covers more than 200 unsigned results gets an email that leaves results out, and those results have no link. The Implementer added this; no spec text allows it.
+>    * **Violated Rule:** `requirements.md` FR-13: "the system SHALL email each assessor **the list of results in their scope** that nobody has signed off" and "THEN A receives one email listing the five results, **with a link to each**". `design.md` § 7.4 Email: "It lists result code and title, **each with an `APP_URL` link**." A cap is not a design decision the Implementer can make on its own (`docs/prd.md` business rule: FR-13 owns what the reminder contains).
+>    * **Remediation Suggestion:** Either (a) remove the cap and its "…and N more" text, and turn the cap test into "lists every result" (for example 250), or (b) keep the cap only after a recorded human decision (Santi): add a sentence to design § 7.4 Email and a DD in § 10, or amend FR-13, before re-review. …
+
+- Leader adjudication: in scope; consumes attempt 1; effort high → xhigh. Leader choice: remediation (a) — follow FR-13 as approved (narrow-never-widen; no spec change).
+- spawns: implementer 80 calls, 287,410 tokens, ended partial (assumptions only); reviewer 26 calls, 99,673 tokens, ended complete (FAIL)
+- ADVISORY: the reminder SQL is not exercised on MySQL (add to the MySQL spec or name it in G-1); `stop()` checked only between timelines (comment it); `ReminderTimeline.cycleId` unused; a step 1 shorter than three days sends on the first sweep after it opens (undocumented in § 7.4).
+
+**Decision (Santi, 2026-12-09, during the T-10 rework):** budget re-baselined to ≈ 18,000 LOC · ≈ 55 review rounds (was ≈ 15,000 / ≈ 45; ≈ 14,850 LOC and 23 rounds projected at 10/12; remaining: the T-9 escalation fix and T-12). Edits: `design.md` § 10; `tasks.md` Document Control. Not `auto-approved` — an explicit decision.
+
+**Attempt 2 (rework after the FAIL; effort high → xhigh)**
+- Files changed: `server/src/assessment/step-close-reminder.ts` (the 200-row cap, its `slice`, the `more` count and both "…and N more" branches removed — the email lists every result with its `APP_URL` link) + spec (the cap test replaced by "lists every result, each with its APP_URL link" on 250 results); `step-close.service.ts` (comment: `stop()` is read between timelines only); `step-close.store.ts` + `server/test/support/in-memory-step-close.ts` (unused `ReminderTimeline.cycleId` dropped). CRLF kept.
+- Red (observed): `.slice(0, 200)` back → `AssertionError: expected [ Array(200) ] to have a length of 250 but got 200`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 5061 passed | 9 skipped (5076)`; e2e `Tests 1522 passed (1522)`; `grep REMINDER_LIST_LIMIT server/src` → nothing — **VERIFIED**.
+- Reviewer: **PASS** — "The attempt-1 finding is fixed … The diff no longer has a cap, a `slice` on the list, a 'more' count or any '…and N more' text. This matches FR-13 … and design § 7.4 … No regressions in the parts attempt 1 already passed."
+- runtime events: none
+- spawns: implementer 47 calls, 133,330 tokens, ended complete; reviewer not reported by host at write time, ended complete
+
+**ADVISORY (attempt 2, recorded only)**
+- RELIABILITY: the reminder SQL runs only in the in-memory twin and `toSQL()` shape tests — **named as a G-1 check** (claim UNIQUE no-op, the `NOT EXISTS` on signed reviewers, the people join).
+- RESILIENCE: with no cap, a very large scope makes a large email (Gmail clips ≈ 102 KB); FR-13 requires the full list — a product decision if it matters.
+- RISK: a step 1 shorter than three days sends on the first sweep after it opens (undocumented in § 7.4).
+- Pending items for `staging`: `server/src/assessment/AGENTS.md` (step-close reminder files), notifications export of `EmailClient`.
+
+- **Final status (T-10):** PASS (attempt 2) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Requirements covered:** FR-13 ("Reminder": the list with links; BUT not to fully signed-off assessors; AND IT MUST nothing when email is off, never twice); P-12 settled by the differential test (recorded under attempt 1).
+- **Running totals vs budget (≈ 18,000 LOC · ≈ 55 rounds):** tasks closed 11/12 (T-9 reopened for the escalation amendment) · LOC ≈ 14,820 (T-10 ≈ 1,927) · review rounds 23. Within budget.

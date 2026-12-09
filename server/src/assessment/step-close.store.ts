@@ -1,22 +1,49 @@
 // @akili-spec changes/round-one-shared-assessment
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, exists, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { RomeMinute } from '../admin-config/rome-date.js';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
+import { assessmentReviewers } from '../database/drizzle/schema/assessment-reviewers.js';
 import { cycles } from '../database/drizzle/schema/cycles.js';
 import { fieldConfigVersions } from '../database/drizzle/schema/field-config-versions.js';
 import { resultAssessments } from '../database/drizzle/schema/result-assessments.js';
+import { roleAssignments } from '../database/drizzle/schema/role-assignments.js';
+import { roles } from '../database/drizzle/schema/roles.js';
 import { timelineResults } from '../database/drizzle/schema/timeline-results.js';
 import type { TimelineResultStatus } from '../database/drizzle/schema/timeline-results.js';
 import { timelineStepJobs } from '../database/drizzle/schema/timeline-step-jobs.js';
 import { timelineSteps } from '../database/drizzle/schema/timeline-steps.js';
+import { timelineUsers } from '../database/drizzle/schema/timeline-users.js';
 import { timelines } from '../database/drizzle/schema/timelines.js';
+import { userProgramExclusions } from '../database/drizzle/schema/user-program-exclusions.js';
+import { userPrograms } from '../database/drizzle/schema/user-programs.js';
+import { users } from '../database/drizzle/schema/users.js';
+import type {
+  AssignmentView,
+  AuthorizationSubject,
+} from '../users/authorization.service.js';
 import {
   DrizzleAssessmentWriteStore,
   type AssessmentWriteStore,
 } from './assessment.store.js';
 import { DEADLOCK_ATTEMPTS, isDeadlock } from './assessment.unit-of-work.js';
+import type { ReminderPerson, ReminderResult } from './step-close-reminder.js';
 
 export const STEP_CLOSE_STORE = Symbol('STEP_CLOSE_STORE');
 export const STEP_CLOSE_UNIT_OF_WORK = Symbol('STEP_CLOSE_UNIT_OF_WORK');
@@ -65,6 +92,30 @@ export interface LockedMembership {
   unfinished: boolean;
 }
 
+/** A timeline whose step 1 is open and has no `reminder` marker yet (design 7.4). */
+export interface ReminderTimeline {
+  timelineId: number;
+  /** Step 1's closing minute: the reminder moment is read from it. */
+  closesAt: RomeMinute;
+}
+
+/** The `reminder` marker of one timeline step (design 5, 7.4). */
+export interface ReminderClaim {
+  timelineId: number;
+  stepPosition: number;
+  at: Date;
+}
+
+/**
+ * What the reminder needs about one timeline: its open round-1 results nobody
+ * signed off, and the users assigned to it with the access facts the worklist
+ * reads (design 7.4, judgment W-3).
+ */
+export interface ReminderAudience {
+  results: ReminderResult[];
+  people: ReminderPerson[];
+}
+
 /** What the first full close of a timeline's step 1 did (design 5, `timeline_step_jobs.counts`). */
 export interface CloseMarker {
   timelineId: number;
@@ -101,6 +152,20 @@ export interface StepCloseStore {
    * instance): the first full close keeps its counts.
    */
   recordClose(marker: CloseMarker): Promise<boolean>;
+  /**
+   * The timelines of the ACTIVE cycle whose step 1 is open at `now` (opened,
+   * and not past the :59 of its closing minute) and that have no `reminder`
+   * marker. The reminder moment is judged by the caller on the Rome date strings.
+   */
+  findReminderTimelines(now: RomeMinute): Promise<ReminderTimeline[]>;
+  /**
+   * `INSERT IGNORE` of the `reminder` marker, with no counts. `true` when this
+   * call wrote it; `false` when another instance, or an earlier sweep, already
+   * holds it (judgment W-2: the claim comes before any send).
+   */
+  claimReminder(claim: ReminderClaim): Promise<boolean>;
+  /** Open round-1 results with no sign-off, and the people assigned to the timeline (a fixed number of statements, none per row). */
+  findReminderAudience(timelineId: number): Promise<ReminderAudience>;
 }
 
 /**
@@ -285,6 +350,229 @@ export class DrizzleStepCloseStore implements StepCloseStore {
   async recordClose(marker: CloseMarker): Promise<boolean> {
     const [header] = await this.buildRecordClose(marker);
     return header.affectedRows > 0;
+  }
+
+  buildReminderTimelines(now: RomeMinute) {
+    return this.db
+      .select({
+        timelineId: timelines.id,
+        closesAt: timelineSteps.closesAt,
+      })
+      .from(timelines)
+      .innerJoin(cycles, eq(cycles.id, timelines.cycleId))
+      .innerJoin(
+        timelineSteps,
+        and(
+          eq(timelineSteps.timelineId, timelines.id),
+          eq(timelineSteps.position, CLOSE_STEP_POSITION),
+          eq(timelineSteps.audience, 'assessors'),
+        ),
+      )
+      .where(
+        and(
+          eq(cycles.status, 'active'),
+          // Open: from the :00 of the opening minute through the :59 of the closing one.
+          lte(timelineSteps.opensAt, now),
+          gte(timelineSteps.closesAt, now),
+          notExists(
+            this.db
+              .select({ one: sql`1` })
+              .from(timelineStepJobs)
+              .where(
+                and(
+                  eq(timelineStepJobs.timelineId, timelines.id),
+                  eq(timelineStepJobs.stepPosition, CLOSE_STEP_POSITION),
+                  eq(timelineStepJobs.job, 'reminder'),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(asc(timelines.id));
+  }
+
+  async findReminderTimelines(now: RomeMinute): Promise<ReminderTimeline[]> {
+    return await this.buildReminderTimelines(now);
+  }
+
+  buildClaimReminder(claim: ReminderClaim) {
+    return (
+      this.db
+        .insert(timelineStepJobs)
+        // On the UNIQUE (timeline, step, job): a second claim writes nothing.
+        .ignore()
+        .values({
+          timelineId: claim.timelineId,
+          stepPosition: claim.stepPosition,
+          job: 'reminder',
+          doneAt: claim.at,
+          counts: {},
+        })
+    );
+  }
+
+  async claimReminder(claim: ReminderClaim): Promise<boolean> {
+    const [header] = await this.buildClaimReminder(claim);
+    return header.affectedRows > 0;
+  }
+
+  /** Open round-1 results with no sign-off by anyone (design 7.4): the open condition of the close, and no signed reviewer row on the step-1 assessment. */
+  buildReminderResults(timelineId: number) {
+    return this.db
+      .select({
+        membershipId: t.id,
+        resultCode: t.resultCode,
+        title: t.title,
+        resultTypeKey: t.resultTypeKey,
+        programId: t.programClarisaId,
+      })
+      .from(t)
+      .leftJoin(
+        a,
+        and(
+          eq(a.timelineResultId, t.id),
+          eq(a.stepPosition, CLOSE_STEP_POSITION),
+        ),
+      )
+      .where(
+        and(
+          eq(t.timelineId, timelineId),
+          openRoundOne(),
+          notExists(
+            this.db
+              .select({ one: sql`1` })
+              .from(assessmentReviewers)
+              .where(
+                and(
+                  eq(assessmentReviewers.assessmentId, a.id),
+                  isNotNull(assessmentReviewers.signedAt),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(asc(t.resultCode), asc(t.id));
+  }
+
+  /** The active `timeline_users` rows of the timeline, with the user and the role. */
+  buildReminderPeople(timelineId: number) {
+    return this.db
+      .select({
+        userId: users.id,
+        email: users.email,
+        firstName: users.firstName,
+        isActive: users.isActive,
+        roleCode: roles.code,
+      })
+      .from(timelineUsers)
+      .innerJoin(users, eq(users.id, timelineUsers.userId))
+      .innerJoin(roles, eq(roles.id, timelineUsers.roleId))
+      .where(
+        and(
+          eq(timelineUsers.timelineId, timelineId),
+          isNull(timelineUsers.removedAt),
+        ),
+      )
+      .orderBy(asc(users.id), asc(roles.code));
+  }
+
+  /** The views `CurrentUserCache` loads (`findActiveViewsByUserId`), for several users at once. */
+  buildReminderAssignments(userIds: readonly number[]) {
+    return this.db
+      .select({
+        userId: roleAssignments.userId,
+        roleCode: roles.code,
+        roleIsActive: roles.isActive,
+        isActive: roleAssignments.isActive,
+        revokedAt: roleAssignments.revokedAt,
+        resultTypeKey: roleAssignments.resultTypeKey,
+        programId: roleAssignments.programId,
+      })
+      .from(roleAssignments)
+      .innerJoin(roles, eq(roleAssignments.roleId, roles.id))
+      .where(
+        and(
+          inArray(roleAssignments.userId, [...userIds]),
+          eq(roleAssignments.isActive, true),
+        ),
+      );
+  }
+
+  buildReminderPrograms(userIds: readonly number[]) {
+    return this.db
+      .select({
+        userId: userPrograms.userId,
+        programId: userPrograms.programId,
+      })
+      .from(userPrograms)
+      .where(inArray(userPrograms.userId, [...userIds]));
+  }
+
+  buildReminderExclusions(userIds: readonly number[]) {
+    return this.db
+      .select({
+        userId: userProgramExclusions.userId,
+        programId: userProgramExclusions.programId,
+        status: userProgramExclusions.status,
+      })
+      .from(userProgramExclusions)
+      .where(
+        and(
+          inArray(userProgramExclusions.userId, [...userIds]),
+          eq(userProgramExclusions.status, 'active'),
+        ),
+      );
+  }
+
+  async findReminderAudience(timelineId: number): Promise<ReminderAudience> {
+    const results = await this.buildReminderResults(timelineId);
+    // Nobody to remind about: the people are not read.
+    if (results.length === 0) return { results: [], people: [] };
+    const rows = await this.buildReminderPeople(timelineId);
+    const userIds = [...new Set(rows.map((row) => row.userId))];
+    if (userIds.length === 0) return { results, people: [] };
+    const [assignments, programs, exclusions] = await Promise.all([
+      this.buildReminderAssignments(userIds),
+      this.buildReminderPrograms(userIds),
+      this.buildReminderExclusions(userIds),
+    ]);
+    const people = new Map<number, ReminderPerson>();
+    for (const row of rows) {
+      const held = people.get(row.userId);
+      if (held !== undefined) {
+        // A user holds one entry however many roles they are assigned.
+        (held.timelineRoles as string[]).push(row.roleCode);
+        continue;
+      }
+      const views: AssignmentView[] = assignments
+        .filter((assignment) => assignment.userId === row.userId)
+        .map((assignment) => ({
+          roleCode: assignment.roleCode,
+          roleIsActive: assignment.roleIsActive,
+          isActive: assignment.isActive,
+          revokedAt: assignment.revokedAt,
+          resultTypeKey: assignment.resultTypeKey,
+          programId: assignment.programId,
+        }));
+      const subject: AuthorizationSubject = {
+        assignments: views,
+        programScope: programs
+          .filter((program) => program.userId === row.userId)
+          .map((program) => program.programId),
+        exclusions: exclusions
+          .filter((exclusion) => exclusion.userId === row.userId)
+          .map(({ programId, status }) => ({ programId, status })),
+      };
+      people.set(row.userId, {
+        userId: row.userId,
+        email: row.email,
+        firstName: row.firstName,
+        isActive: row.isActive,
+        timelineRoles: [row.roleCode],
+        subject,
+      });
+    }
+    return { results, people: [...people.values()] };
   }
 }
 

@@ -43,6 +43,7 @@ import {
 } from '../database/drizzle/schema/index.js';
 import { refuseScratchDatabase } from './step-close.it-guard.js';
 import type { ReleaseDispatcher } from './release.service.js';
+import type { EmailClient } from '../notifications/email.client.js';
 import { StepCloseService } from './step-close.service.js';
 import {
   DrizzleStepCloseStore,
@@ -111,6 +112,9 @@ describe.skipIf(!url)('the step-1 close against a real MySQL schema', () => {
       fieldConfig,
       new DrizzleTimelineLoads(db, () => NOW),
       dispatcher,
+      // The close never sends; the reminder has its own spec.
+      { send: () => Promise.resolve('disabled') } as unknown as EmailClient,
+      { appUrl: null },
     );
 
   /** Removes everything this spec wrote, children first. Safe to run twice. */

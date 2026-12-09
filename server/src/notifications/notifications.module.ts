@@ -13,6 +13,6 @@ import { EmailClient } from './email.client.js';
     ConfigModule.forFeature(catalogsConfig),
   ],
   providers: [EmailClient, AccessNotifier],
-  exports: [AccessNotifier],
+  exports: [AccessNotifier, EmailClient],
 })
 export class NotificationsModule {}
