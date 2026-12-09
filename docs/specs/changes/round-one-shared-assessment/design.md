@@ -23,7 +23,7 @@ Three changes do the work:
    - In round 1, step 1, Finish writes that row. It no longer runs the conditional end, the release insert or the comment-visibility update.
    - The automatic end on validation is switched off for round 1.
 2. **A new timer ends step 1.**
-   - `StepCloseSweeper` is a twin of `ReleaseSweeper`. It finds timelines whose step 1 has closed and ends every open round-1 assessment through the same end code as today (`applyEnd`), with a system actor.
+   - `StepCloseSweeper` is a twin of `ReleaseSweeper`. It finds timelines whose step 1 has closed and ends every open round-1 assessment through the **end core** split out of `applyEnd` (§ 7.3), with a system actor.
    - Results with no live comment and unreviewed fields are not ended. Their membership gets a "not finished" mark.
    - A marker row per timeline step makes the close run once. The same marker carries the 3-day reminder.
 3. **The not-finished result has a path out.**
@@ -123,7 +123,7 @@ What the existing columns and tables mean is unchanged:
 | POST | `/api/v1/timelines/:timelineId/results/:resultCode/assessment/release-as-is` (new) | ADMIN only, checked in the controller and in the service (QAS-SEC-2) | — | `ValidationSummary` (`quality_assessed`) | 403 non-Admin; 409 `ASSESSMENT_NOT_UNFINISHED` when the result is not "not finished in round 1" or its round-1 membership has ended; 404 out of scope |
 | GET | worklist and assessment view (changed) | as today | — | + `assessedBy: Person[]` (ordered by first action), `signoffs[]` (nickname, `signedAt`, `changedLaterBy[]`), status `not_finished`, Lead `leadScope: 'core' \| 'all'`, field `notReviewedInRoundOne` | — |
 
-Both new 409 codes are added to `src/common/error-codes.ts`, to the controller's `@ApiErrorResponses`, to the OpenAPI e2e and to requirements FR-10 (judgment W-4). The worklist sort key `assessedBy` keeps its name and sorts by the **first** reviewer's nickname (§ 7.10).
+The three new 409 codes (`ASSESSMENT_FIELDS_UNREVIEWED`, `ASSESSMENT_NOT_UNFINISHED`, and `LOAD_ROUND_ONE_OPEN` on `POST /api/v1/timelines/:id/loads`) are added to `src/common/error-codes.ts`, to the controller's `@ApiErrorResponses`, to the OpenAPI e2e and to requirements FR-10 (judgment W-4). The worklist sort key `assessedBy` keeps its name and sorts by the **first** reviewer's nickname (§ 7.10).
 
 `assessedBy` changes from `Person | null` to a list. This is a contract change, and the client is its only consumer (P-6, `consumer` row). The program view never receives assessor identity (P-5), so it is untouched.
 
@@ -270,7 +270,14 @@ The comment-state hits (`comment-transitions.ts`, `assessment-comments.ts`, `rou
 
 ### 7.7 Round-2 carry and Lead scope (FR-11, FR-12)
 
-**Close before carry (judgment S-3).** A round-2 load first runs `StepCloseService` for **its own timeline**, synchronously, before it classifies anything. A round-1 membership the timer has not reached yet (timer off, late, or a membership loaded late in step 2) is therefore ended or marked before `skipVerdict` reads it. Nothing is dropped as `ALREADY_IN_THIS_TIMELINE`.
+**No round-2 load while round 1 is still open (judgment S-3, re-judgment N-2).** The load must not call the assessment module, because `ingestion` imports no assessment code and the assessment module binds its own copies of the loads store (`assessment.module.ts:76`). So the round-2 load instead **refuses to start** while the timeline still has an **open** round-1 membership in a closed step 1:
+- an open membership is status `pending`, not ended, no `round_one_unfinished_at`, and its round-1 assessment `pending` or absent;
+- the refusal is 409 `LOAD_ROUND_ONE_OPEN`, with the count;
+- the load preview shows the same count, so the Admin sees it before starting.
+
+The guard is one query on shared tables in `loads.store` (the ingestion side already reads `timeline_results`). The step-close timer clears them within a minute (NFR-3), and the Admin then starts the load. A membership is never dropped as `ALREADY_IN_THIS_TIMELINE`. No cross-module call or unbounded synchronous work enters the load request.
+
+With `STEP_CLOSE_SWEEP_INTERVAL_MS=0` (e2e), tests run `StepCloseService` directly before the load.
 
 **`skipVerdict`, round > 1.** One new branch, placed **before** rule 2 (`ALREADY_IN_THIS_TIMELINE` for any active membership, `load-rules.ts:168-172`), with the order pinned by a test. A round-1 membership in this timeline that is active and has `round_one_unfinished_at` set becomes **`carried`**.
 
@@ -318,23 +325,33 @@ TPB and PPU keep core-only.
 - **Lease:** the wait happens **before** the claim, so a claimed row never sits in a pause. `WORST_CASE_SEND_MS` and the 60 s lease are unaffected (P-10).
 - **Short batches:** a claim that returns fewer than 50 rows ends the drain, so no pause follows the last batch.
 
-**Serialize, never join (judgment C-2).** Sends are serialized by an in-process **mutex (a FIFO queue)**: a `dispatch` call waits its turn and then runs **its own** options.
-- `maxRounds: 1` stays one batch, so the sweeper's shutdown still waits for at most one send.
-- `ignoreBackoff` (the Admin retry) is applied by its own run.
-- A caller never receives another call's result.
+**Serialize each send, never whole calls, never join (judgment C-2, re-judgment N-1).**
+- **The send gate:** the pacing gate is a process-level **send gate**. Each round of each `dispatch` call acquires it, then runs claim → send → ack, records `lastSendEndedAt` and releases it. Calls interleave round by round, each with **its own** options: `maxRounds: 1` stays one batch, `ignoreBackoff` applies to its own claim, and no caller receives another call's result.
+- **Bounded waits:**
+  - a sweeper call waits at most for one in-flight send plus one gap;
+  - the Admin retry's 3 rounds wait at most 3 × (one send + 3 s), and the controller documents this bound;
+  - an idle call pays no gap, because the gap counts from the previous send's end.
+- **Stop signal:** `ReleaseService` gets a `stop()` that the sweeper's `beforeApplicationShutdown` calls first. A gate wait or a queued round then resolves as **stopped**, with no claim and no send. Only a send already in flight finishes, and the lease protects it. Shutdown therefore waits for at most one send, as today. The un-awaited close dispatch stops the same way.
 
 Across two API instances the existing lease keeps rows apart, and the pace there is per instance (accepted, P-18).
-
-**Admin retry.** With `ignoreBackoff` the pacing gate still applies between its own sends, but the retry no longer waits behind backoff. Its at most 3 rounds add at most about 6 s, and the controller documents this.
 
 For 2,000 rows: 40 rounds × (send + 3 s) ≈ 2–3 min, within NFR-1's 5 min. The sweeper's 50-round guard and the per-end dispatch keep working.
 
 ### 7.10 "Assessed by", sign-offs and "changed later by" (FR-2, FR-4, FR-5; judgment C-3)
 
-**Source:** `assessment_reviewers` (§ 5). Every round-1 write path upserts the writer's row **in the same transaction as the write**:
+**Source:** `assessment_reviewers` (§ 5). It holds **round-1 (step 1) assessments only**. Every round-1 write path upserts the writer's row **in the same transaction as the write**:
 - validate, unvalidate, check-all and uncheck-all;
 - comment add, withdraw and quick-comment save;
 - sign-off.
+
+The round-2 actions (`decision_set`, `decision_clear`, `comment_delete`, `end_escalated`) and the end actions never write it. The live path and the backfill use this same action list (re-judgment N-3, N-4).
+
+**Backfill (migration):**
+- **Scope:** round-1 step-1 assessments only (`result_assessments.step_position = 1` with a round-1 membership).
+- **Rows:** one row per assessment and audit actor over exactly the round-1 write actions above, available before the migration: `validate`, `unvalidate`, `check_all`, `uncheck_all`, `comment_add`, `comment_withdraw`, `quick_comment_save`.
+- **Times:** `first_at` / `last_at` are min/max `created_at`. `signed_at` is `finished_at` for the assessment's `finished_by`.
+- **`as_admin`:** 1 only for a `finished_by` with `finished_as_admin = 1`. The audit rows carry no admin flag, so other past reviewers backfill as `as_admin = 0` (accepted: the name shows instead of "Admin" on old results).
+- **Order inside the migration:** the new audit enum values (`signoff`, `close_*`, `release_as_is` and the legacy four) and `actor_id` nullable come **before** the backfill statement.
 
 The upsert sets `first_at` on insert and `last_at` on every write. A sign-off also sets `signed_at` (and moves it on a later sign-off, FR-2 "Signing off again"). An Admin acting as a reviewer is stored with `as_admin = 1` and shown as "Admin".
 
@@ -387,7 +404,7 @@ The upsert sets `first_at` on insert and `last_at` on every write. A sign-off al
 | DD-4 | The close is a timer (Option A of the proposal) with a per-timeline marker | End at first read (results nobody opens never end) or at the next load (the code says "no job ever runs it") | One more timer, which logs and can be turned off | FR-6, FR-7, NFR-3 |
 | DD-5 | The close reuses the end logic and the outbox through an **end core** split out of `applyEnd` (§ 7.3, judgment S-1) | A separate bulk end: duplicates the release, comment-visibility and audit logic. Calling `applyEnd` with a fake user: it needs a `WriteContext` | Same invariants as a Finish today (UNIQUE release per assessment) | FR-6, NFR-2 |
 | DD-6 | Pace releases with one gate before every send, and serialize dispatches with a FIFO mutex | One release per call: 2,000 calls instead of 40, the burst Cris feared. A pause only between rounds of one call: misses the sweeper path (judgment C-1). Join a running call: loses options (judgment C-2) | A 3 s gap between any two sends in one process by default, tunable without a deploy | FR-8, NFR-1 |
-| DD-7 | The step-3 load carries not-finished results and ends their round-1 membership `not_finished` | End them at the close: the round-1 membership would then be ended, and the Admin's review path (needs `pending`) closes | The load gains one branch, with tests that the other branches are unchanged | FR-11 |
+| DD-7 | The step-3 load carries not-finished results and ends their round-1 membership `not_finished`. It refuses to start while round-1 memberships of a closed step 1 are still open (409 `LOAD_ROUND_ONE_OPEN`) | End them at the close: the round-1 membership would then be ended, and the Admin's review path (needs `pending`) closes. Call the close from the load: needs an ingestion → assessment dependency the code avoids (re-judgment N-2) | The load gains one branch and one guard, with tests that the other branches are unchanged | FR-11 |
 | DD-8 | Lead scope is a per-membership value threaded through `isActionable` | A second set of round-2 code paths | Every core-only site takes the scope. The list is in P-16 | FR-11 |
 | DD-9 | The migration keeps the four values of the superseded 0019 in the audit enum, as legacy values that are never written | Omit them: the `MODIFY` fails on qatest, where rows hold them (P-9) | A few dead enum values in PROD. Documented in the schema comment | NFR-6 |
 | DD-10 | Correct FR-6 and FR-7 against the code (§ 11 P-5, P-7) | — | Requirements edited at this gate (Correction Closure) | FR-6, FR-7 |

@@ -276,6 +276,13 @@ A result still not finished in round 1 when the step-3 load runs SHALL enter rou
 - BUT it must NOT change which other results enter round 2 (returned and resubmitted, as today)
 - AND IT MUST keep core-only review for every other round-2 result
 
+#### Scenario: Round 1 not fully closed yet
+- GIVEN step 1 of T has closed and the close has not yet reached two of T's round-1 results
+- WHEN an Admin starts the step-3 load of T
+- THEN the load is refused with 409 `LOAD_ROUND_ONE_OPEN`, giving the count 2, and the load preview shows the same count
+- BUT it must NOT drop or skip those two results
+- AND IT MUST accept the load once the close has ended or marked them
+
 ### FR-12: The Lead sees unreviewed round-1 fields
 
 For a round-2 result that ended round 1 with unreviewed fields (FR-6 row 2, or FR-11), the Lead's review SHALL mark each field nobody reviewed in round 1 as "Not reviewed in round 1".

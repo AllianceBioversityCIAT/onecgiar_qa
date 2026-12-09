@@ -65,3 +65,24 @@ Consistency check (both judges): no contradiction in counts, defaults, durations
 | P-18 | UNVERIFIED, Cris | UNVERIFIED, Cris |
 
 Unledgered premises named: active-cycle filter, Rome compare, `markCommentsVisible`, ack ends membership, `assessedBy` derivation and sort, `applyEnd` signature, sweep paging, round-2 feed listing never-released results, `ensureAssessment` pin, sweeper `maxRounds:1`, `FINISHED_STATUSES`.
+
+## Round 1 — fix and scoped re-judgment
+
+- **Fix round 1:** `4b18b67`, applied by the architect after Santi chose "Fix and Re-judge" (2026-12-10). It covers C-1..C-4, S-1..S-11 and W-1..W-5.
+- **Scoped re-judgment 1** (two judges, delta `f09607d..4b18b67`):
+  - Judge A: **FAIL**, with N-1 severe. The whole-call mutex breaks the sweeper shutdown bound and the Admin retry bound.
+  - Judge B: **FAIL**, with N-2 severe. The close-before-carry call needs an ingestion → assessment dependency the code avoids (`assessment.module.ts:76`).
+  - Each judge rated the other's item a warning, so both items are confirmed as defects.
+  - Both judges marked every original C, S and W item resolved or partly resolved. The partly resolved ones are only those that depend on N-1 or N-2.
+  - New warnings: N-3 (backfill action list and order, round-1 scope), N-4 (round-2 actions excluded), N-5 (stale summary line), N-6 (idle gap).
+
+## Round 2 — final bounded fix
+
+Fix round 2 (this commit), applied by the architect:
+
+| Finding | Fix |
+|---|---|
+| N-1 | The whole-call mutex is replaced by a per-send gate: claim → send → ack, rounds interleave, each call keeps its own options. A `stop()` signal resolves queued waits without sending. Bounds: the sweeper at most one send plus one gap; the Admin retry at most 3 × (one send + 3 s); the gap counts from the previous send's end, so idle calls do not pay it (N-6) |
+| N-2 | No cross-module call. The round-2 load refuses with 409 `LOAD_ROUND_ONE_OPEN` (count shown in the preview) while open round-1 memberships remain in a closed step 1; the timer clears them within a minute. Requirements FR-11 gained a scenario |
+| N-3 / N-4 | `assessment_reviewers` is round-1 only. One explicit action list is shared by the live path and the backfill. The migration order is enum and nullable actor, then backfill. `as_admin` backfills only from `finished_as_admin` |
+| N-5 | The summary line points to the end core |
