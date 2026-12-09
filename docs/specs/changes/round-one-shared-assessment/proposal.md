@@ -143,7 +143,7 @@ Order of work, decided in `/akili-specify`:
 
 | # | Item | Owner |
 |---|---|---|
-| R-1 | **Release in bulk.** At step-1 close, every result of the timeline releases at once. Batch size and the Reporting rate limit must be checked | Spec / Cris |
+| R-1 | **Release in bulk.** At step-1 close, every result of the timeline is queued at once. Cris (2026-12-10): Reporting has a rate limit, so sending them all together is not good, and one by one keeps the flow healthy. Mitigation: the outbox sends **one release at a time with a pause between sends** (start conservative, e.g. one every 2 s, to be tuned), and backs off and retries on a rate-limit refusal. The exact limit is asked from Cris; until then the conservative pace applies | Spec / Cris |
 | R-2 | **Migration 0019 on qatest.** The superseded spec's columns are already in the TEST database. This spec either reuses or drops them, with a migration numbered after 0019 | Spec |
 | R-3 | **`dev` already carries the superseded code.** Merging this branch to `dev` will conflict with it. Plan the dev merge (revert there first, or resolve) with Yeck | Yeck |
 | R-4 | **Round-2 entry changes `load-rules.ts`,** which every round-2 load uses. A no-comment result entering round 2 is new, and the Lead today sees only core fields | Spec / Mariagiulia |
