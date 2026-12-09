@@ -71,7 +71,7 @@
 - Evidence re-run (Leader inline): same command → lint + build exit 0, `Tests 6 failed | 4714 passed | 6 skipped (4726)`, same 6 baseline — **VERIFIED**.
 - Reviewer: **PASS** — "The amendment matches design.md § 7.10, the bullet 'Finisher with no write row' … the § 5 `assessment_reviewers` row … and the § 7.10 Readers row … It also meets the amended T-1 Done-when." Named conformance checks (execute-time edits) covered.
 - runtime events: none
-- spawns: implementer 18 calls, 97,644 tokens, ended complete; reviewer not reported by host at write time, ended complete
+- spawns: implementer 18 calls, 97,644 tokens, ended complete; reviewer 9 calls, 36,318 tokens, ended complete
 
 **ADVISORY (attempt 2, recorded only)**
 - RISK: MySQL acceptance of `INSERT … SELECT` with a `NOT EXISTS` on the target table is reasoned, not executed (MySQL materializes the target read into a temporary table for this form) — G-1's MySQL apply is the proof; fallback `LEFT JOIN … IS NULL` or `INSERT IGNORE`.
