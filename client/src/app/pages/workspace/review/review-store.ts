@@ -151,8 +151,8 @@ const FIELD_REFUSALS: Readonly<Record<string, string>> = {
 /** FR-2: the toast of a round-1 sign-off. */
 const SIGNED_OFF = 'Your assessment is finished.';
 /** FR-10: the toast after "Release as is". */
-const RELEASED_AS_IS = 'Released as is: the result is now Quality Assessed.';
-const NOT_UNFINISHED_ANYMORE = 'This result is no longer "Not finished in round 1". The page now shows it as it is.';
+export const RELEASED_AS_IS = 'Released as is: the result is now Quality Assessed.';
+export const NOT_UNFINISHED_ANYMORE = 'This result is no longer "Not finished in round 1". The page now shows it as it is.';
 
 /** Where step 1 stands for a round-1 page (`ReviewStore.stepOne`): its state, and the day it closes ('' = unknown). */
 export interface StepOneInfo {

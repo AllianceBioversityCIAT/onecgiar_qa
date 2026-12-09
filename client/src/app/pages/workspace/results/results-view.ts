@@ -1,16 +1,17 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, afterRenderEffect, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, PRIMARY_OUTLET, ParamMap, Router, convertToParamMap, RouterLink } from '@angular/router';
 import { filter } from 'rxjs';
 import { HlmInput } from '@spartan/input';
+import { AccessControl } from '../../../core/access/access-control';
 import { QA_STATUSES, QaStatus } from '../../../core/api/assessment.models';
 import { SortState, TableSort } from '../../../core/list/table-sort';
-import { QaButtonImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard } from '../../../ui';
+import { QaButtonImports, QaDialogImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard } from '../../../ui';
 import { ResultsSkeleton } from './results-skeleton';
 import { ResultsFiltersMemory, ResultsListPlace } from './results-filters-memory';
 import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
-import { ResultsTable, SortDir, SortKey } from './results-table';
+import { ResultRowVm, ResultsTable, SortDir, SortKey } from './results-table';
 import { STATUS_LABELS, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
 
 /** The round-2 statuses the counter line names, in workflow order. */
@@ -96,14 +97,17 @@ function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): 
 @Component({
   selector: 'qa-results-view',
   templateUrl: './results-view.html',
-  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, ResultsTable, ResultsSkeleton],
+  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaDialogImports, ResultsTable, ResultsSkeleton],
   providers: [ResultsStore],
 })
 export class ResultsView {
   private readonly router = inject(Router);
   private readonly memory = inject(ResultsFiltersMemory);
+  /** FR-9: "Release as is" is the Admin's only. */
+  protected readonly canRelease = inject(AccessControl).isAdmin;
   protected readonly store = inject(ResultsStore);
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+  private readonly injector = inject(Injector);
 
   // Deep links (the Overview, a notification): ?timeline=29&status=pending&program=…&type=…&q=…
   // The filters are read from the URL on load and again on every navigation to /results (a notification
@@ -308,6 +312,30 @@ export class ResultsView {
   protected readonly hasFilters = computed(
     () => !!(this.statuses().length || this.programs().length || this.types().length || this.search().trim()),
   );
+
+  // ---------- Release as is (FR-10) ----------
+  /** The row asked to be released: the dialog names it, and the call waits for its confirmation. */
+  protected readonly releaseRow = signal<ResultRowVm | null>(null);
+  protected readonly releaseOpen = signal(false);
+
+  protected askRelease(row: ResultRowVm): void {
+    this.releaseRow.set(row);
+    this.releaseOpen.set(true);
+  }
+
+  /** The dialog stays open (its button spinning) until the call ends; after a release the focus goes to the row's link, not the page's top. */
+  protected async confirmRelease(): Promise<void> {
+    const row = this.releaseRow();
+    if (!row || this.store.releasingId() !== null) return;
+    const done = await this.store.releaseAsIs(row);
+    this.releaseOpen.set(false);
+    if (done) afterNextRender(() => this.focusRowLink(row.code), { injector: this.injector });
+  }
+
+  private focusRowLink(code: string): void {
+    const links = this.host.querySelectorAll<HTMLAnchorElement>('tbody a');
+    [...links].find((a) => a.textContent?.trim() === code)?.focus();
+  }
 
   protected sortBy(key: SortKey): void {
     this.sort.toggle(key);

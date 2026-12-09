@@ -615,3 +615,58 @@
 - **Running totals vs budget (≈ 18,000 LOC · ≈ 55 rounds):** tasks closed 12/12 · LOC ≈ 15,780 (T-12 ≈ 840) · review rounds 27. Within budget.
 
 **Decision after T-12 (Santi, 2026-12-09):** the Results-list "Release as is" row action (design § 8 Results row, owned by no task) is built now as **T-13** (size S, client, full review). Edits: `tasks.md` new T-13 before G-1; G-1 depends on T-13; dependency graph and FR-10 coverage row updated. Budget: within ≈ 18,000.
+
+### T-13: Client Results: the Admin's "Release as is" row action
+
+- **Status:** in progress · Skills: angular-developer, tailwind-design-system, impeccable-bridge · Implementer T2 at effort `medium`
+
+**Attempt 1**
+- Files changed (`client/src/app/pages/workspace/`, 6 files, +198/−14): `results/results-table.ts` (⋯ `qa-menu` on `not_finished`, non-round-2 rows; `canRelease`, `releasingId`, `release`), `results/results-view.ts/.html` (dialog with T-12's wording naming the result; `AccessControl.isAdmin` gate), `results/results-store.ts` (`releaseAsIs(row)`, `releasingId`; list re-read after success or 409; 409 `ASSESSMENT_NOT_UNFINISHED` → toast), `results/results-view.spec.ts` (+5), `review/review-store.ts` (two `export`s to reuse toast wording).
+- Implementer verification: build exit 0; 112 files, 1548 passed | 1 skipped.
+- Red (observed): `releaseAsIs` before the dialog → 3 failed, e.g. `AssertionError: expected [ { id: 29, code: 9890 } ] to deeply equal []`. Restored.
+- continuations: 1 (design-route owed items: craft floor, `polish` light). Completion line: "lead impeccable-bridge · page mode product UI (Operate) · ENV-1 · platform web · no new token (Setup, craft floor and polish read; engine/launcher not called …). Polish limit: light, result: 3 local fixes applied, 2 items reported. finish review: not run (AKILI execute)." Fixes: icon `currentColor` + hover; `aria-busy` while releasing; dialog names the result. Reported: bordered 32px ⋯ vs the borderless Assessors ⋯; no `[loading]` on the confirm button.
+- Evidence re-run (Leader inline): build exit 0; `Tests 1548 passed | 1 skipped (1549)` — **VERIFIED**.
+- Reviewer: **FAIL** — verbatim:
+
+> 1. **Discovered Issue:** The re-read after a release drops every row past 100. `refresh(true)` at `results-store.ts:211` asks for `min(max(25, rows().length), 100)` rows in one `fetchFirst`, and `fetchFirst` replaces `rows`. An Admin who has loaded 101 or more rows with "Load more" (the list stays loaded for UX-02) and releases row 101 or later sees that row and everything after it disappear. The re-read returns only the first 100, and the cursor goes back to row 100. So "the row refreshes after success" does not hold for that row, and the user loses their place in the list. `load()` already solves this: its loop at lines 126-129 keeps calling `loadMore()` until `wanted` rows are back.
+>    * **Violated Rule:** `tasks.md` § T-13 Scope: "the row refreshes after success; a 409 `ASSESSMENT_NOT_UNFINISHED` refreshes the row". `design.md` § 8, Results row: "Same patterns as the existing row actions".
+>    * **Remediation Suggestion:** Have `refresh(keepRows)` read back as many rows as were on screen. Remember `wanted = rows().length` before the fetch, call `fetchFirst(gen, min(wanted, MAX_PAGE_LIMIT))`, then run the same `loadMore` loop as `load()` with the same generation guard. Pull that loop into one private helper so `load()` and `refresh()` share it. Add a spec test: load 130 rows, release the one at index 110, and assert it is still in the list as Quality Assessed and `rows().length` ≥ 130.
+
+- Leader adjudication: in scope; consumes attempt 1; effort medium → high.
+- spawns: implementer 37 calls, 191,631 tokens, ended partial; continuation 12 calls, 135,223 tokens, ended complete; reviewer 8 calls, 50,647 tokens, ended complete (FAIL)
+- ADVISORY: no `[loading]` on the confirm button (`client/CLAUDE.md` § Loading states); focus falls to `<body>` after the row's menu disappears; `AccessControl.isAdmin` gate acceptable (server enforces ADMIN); toast strings imported from `review/review-store.ts` (move to a shared file); no test for a non-409 error or a round-2 `not_finished` row.
+
+**Attempt 2 (rework after the FAIL; effort medium → high)**
+- Files changed: `client/src/app/pages/workspace/results/results-store.ts` (`refresh(true)` remembers `wanted = max(25, rows().length)`, fetches `min(wanted, 100)`, then a new shared private `fillRows(gen, wanted)` — also used by `load()` — reads back every row that was on screen; generation guard kept), `results-view.ts/.html` (`[advisory-grade]`: the dialog stays open until the call ends, `[loading]` on "Release as is", Cancel disabled, a second click ignored; focus returns to the row's code link via `afterNextRender`), `results-view.spec.ts` (130-row spec; loading and focus specs).
+- Red (observed): single capped fetch restored → `AssertionError: expected [ '9000', '9001', '9002', …(97) ] to have a length of 130 but got 100` ("keeps every loaded row when the one released sits past the first 100"). Restored.
+- Evidence re-run (Leader inline): `npx ng build` exit 0; `Tests 1550 passed | 1 skipped (1551)` — **VERIFIED**.
+- Reviewer: **PASS** — "The attempt 1 issue is fixed. After a release, `refresh(true)` reads back as many rows as were on screen, not just the first 100 … This meets `tasks.md` § T-13 … It also matches `design.md` § 8 … No regressions."
+- runtime events: none
+- spawns: implementer 32 calls, 118,183 tokens, ended complete; reviewer not reported by host at write time, ended complete
+- ADVISORY: focus after release — the dialog's own focus restore (to the removed ⋯ trigger) may run after `afterNextRender`; **check in a real browser at G-1**; a failed refresh after a successful release shows the error state with the success toast; a failed `loadMore` inside `fillRows` leaves the list shorter with the "Load more" retry.
+- **Final status (T-13):** PASS (attempt 2) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Requirements covered:** FR-10 ("Admin releases as is", BUT not without the confirmation step — Results row action), FR-9 (actions offered to ADMIN only)
+- **Running totals vs budget (≈ 18,000 LOC · ≈ 55 rounds):** tasks closed 13/13 · LOC ≈ 16,080 (T-13 ≈ 300) · review rounds 29. Within budget.
+
+## Summary (code tasks complete — 2026-12-09)
+
+**State:** T-1 … T-13 are `[x]`, each with a Reviewer PASS and a Leader evidence re-run recorded above. **G-1 (human checks) is open** — owner Santi; it gates the merge to `dev` / `staging`.
+
+| | |
+|---|---|
+| Tasks | 13 (12 planned + T-13 added by Santi after the T-12 review) |
+| LOC | ≈ 16,080 (budget re-baselined three times by Santi: 5,500 → 9,000 → 15,000 → 18,000) |
+| Review rounds | 29 (budget ≈ 55) |
+| First-attempt PASS | T-1, T-2, T-4, T-5, T-7, T-9, T-12; amendments/reworks on T-1, T-3, T-5, T-6, T-8, T-9, T-10, T-11, T-13 |
+| HALT / Pivot / FATAL_FAIL / REVIEW_WAIVED / REVIEW_SKIPPED | none |
+| Final verification | server unit `6 failed | 5067 passed | 9 skipped` (the 6 = Windows CRLF baseline); server e2e 51 files, 1522 passed; client 112 files, 1550 passed |
+
+**Execute-time spec decisions (Santi, 2026-12-09):** finisher row in the T-1 backfill; round-2 pin rewrite + quick-comment save records no reviewer (T-3); a bare sign-off is not a change → `last_change_at` (T-4); NFR-4 shape-only updates; the Admin end records a reviewer (T-7); MySQL spec guard `_it` + loopback only (T-5); escalation stays core-only (T-9); the § 7.7 carry sentence clarified (T-8); the reminder lists every result (T-10, spec unchanged); T-13 added; approval mode switched to pre-approved; budget re-baselined three times.
+
+**G-1 must cover (collected from the reviews):**
+1. MySQL on a local scratch schema ending in `_it` (loopback only, never through a tunnel; never `qadb`, never TEST): 0019 apply → down → re-apply; 0019 over a copy holding the superseded 0019; the finisher `INSERT … SELECT … NOT EXISTS` accepted by MySQL; the skip-gated `step-close.mysql.spec.ts` (two concurrent closes, one release per assessment, the system-end CHECK); the reminder SQL (claim UNIQUE no-op, signed-reviewer `NOT EXISTS`, people join); `countOpenRoundOne` / `findMemberships` / `endCarried` on real MySQL. Confirm this branch's 0019 was never applied anywhere before the merge to `dev`.
+2. qatest walk per `tasks.md` G-1 steps 2–5 (two assessors sign off; close outcomes Returned / Quality Assessed / Not finished; Admin release as is from Review and from Results; step-3 load carries an untouched result and the Lead sees all fields, but cannot escalate a non-core one; reminder email 3 days before the close; paced releases in the logs).
+3. UI: wording, 360 px, dark mode; focus after a Results release; the Results ⋯ trigger variant vs the Assessors ⋯.
+4. Rollout: PR 1 (server `assessedBy` list) and the client (T-11/T-12/T-13) go to `dev` together.
+
+**Pending items for `staging` (shared-file discipline):** `akili doctor --agents --fix`; `server/src/database/AGENTS.md` (0019, new tables); `server/src/assessment/AGENTS.md` (Finish description, statement counts, `assessedBy`, step-close files, Lead scope "Core only" line); `server/src/config/AGENTS.md` (`STEP_CLOSE_SWEEP_INTERVAL_MS`, `RELEASE_BATCH_PAUSE_MS`, `step-close.config.ts`); `server/test/AGENTS.md` (`support/in-memory-step-close.ts`); `server/src/ingestion/AGENTS.md` + its front-contract section 8 (`LOAD_ROUND_ONE_OPEN`, `error.count`, preview `roundOneOpen` / `toLoad.carried`, `carried`); `docs/infrastructure.md` TEST/PROD DB hosts still "to confirm".

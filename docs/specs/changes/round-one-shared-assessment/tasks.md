@@ -469,7 +469,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** angular-developer, tailwind-design-system, impeccable-bridge
 
 ## T-13: Client Results: the Admin's "Release as is" row action
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-7, T-11, T-12
 - **Added:** 2026-12-09 by Santi, after the T-12 review found that design § 8's Results row ("The Admin row action 'Release as is' uses `qa-dialog`") was owned by no task.

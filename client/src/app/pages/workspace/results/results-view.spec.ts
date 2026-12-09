@@ -1,11 +1,13 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationStart, Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
+import { AccessControl } from '../../../core/access/access-control';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { WorklistOptions, WorklistPage, WorklistQuery, WorklistRow, WorklistTimelines } from '../../../core/api/assessment.models';
 import { ApiError } from '../../../core/http/api-envelope';
+import { Toasts } from '../../../core/http/toasts';
 import { ResultsView } from './results-view';
 
 const row = (code: string, patch: Partial<WorklistRow> = {}): WorklistRow => ({
@@ -67,6 +69,13 @@ class FakeApi {
     return this.timelinesAnswer();
   }
   optionsAnswer: (id: number) => Observable<WorklistOptions> = () => of(OPTIONS);
+  releaseAnswer: () => Observable<unknown> = () => of({ status: 'quality_assessed' });
+  readonly released: { id: number; code: number }[] = [];
+
+  releaseAsIs(id: number, code: number): Observable<unknown> {
+    this.released.push({ id, code });
+    return this.releaseAnswer();
+  }
 
   worklistOptions(id: number): Observable<WorklistOptions> {
     return this.optionsAnswer(id);
@@ -87,6 +96,8 @@ describe('ResultsView on the worklist API', () => {
   let api: FakeApi;
   let router: Router;
   let started: string[];
+  let admin: ReturnType<typeof signal<boolean>>;
+  let toasts: { error: ReturnType<typeof vi.fn>; success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn> };
 
   const open = async (url: string) => {
     const harness = await RouterTestingHarness.create(url);
@@ -107,11 +118,13 @@ describe('ResultsView on the worklist API', () => {
 
   beforeEach(() => {
     api = new FakeApi();
+    admin = signal(false);
+    toasts = { error: vi.fn(), success: vi.fn(), info: vi.fn() };
     TestBed.configureTestingModule({
       providers: [provideRouter([
           { path: 'results', component: ResultsView },
           { path: 'results/:code', component: ReviewStub },
-        ]), { provide: AssessmentApi, useValue: api }],
+        ]), { provide: AssessmentApi, useValue: api }, { provide: AccessControl, useValue: { isAdmin: admin } }, { provide: Toasts, useValue: toasts }],
     });
     router = TestBed.inject(Router);
     started = [];
@@ -762,5 +775,141 @@ describe('ResultsView on the worklist API', () => {
     const label = [...panel.querySelectorAll<HTMLElement>('span')].find((s) => s.textContent?.trim() === long)!;
     expect(label.getAttribute('title')).toBe(long);
     document.querySelectorAll('.cdk-overlay-container').forEach((c) => (c.innerHTML = ''));
+  });
+
+  describe('FR-10: the Release as is row action of the Admin', () => {
+    const notFinished = () => page([row('9890', { membershipId: 501, round: 1, status: 'not_finished' }), row('9891', { status: 'pending' })]);
+    const released = () => page([row('9890', { membershipId: 501, round: 1, status: 'quality_assessed' }), row('9891', { status: 'pending' })]);
+    const menuButton = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('tbody button[aria-label^="Actions for result"]');
+    const pick = async (harness: RouterTestingHarness) => {
+      menuButton(harness)[0].click();
+      await settle(harness);
+      document.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click();
+      await settle(harness);
+    };
+    const inDialog = (name: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button, [role="alertdialog"] button')].find((b) => b.textContent?.trim() === name);
+    const statuses = (harness: RouterTestingHarness) =>
+      [...harness.routeNativeElement!.querySelectorAll('tbody tr')].map((tr) => tr.textContent?.replace(/\s+/g, ' ').trim());
+    const clean = () => document.querySelectorAll('.cdk-overlay-container').forEach((c) => (c.innerHTML = ''));
+    afterEach(clean);
+
+    it('is offered to the Admin only, and only on a Not finished row', async () => {
+      api.pageAnswer = () => of(notFinished());
+      const asAssessor = await open('/results');
+      expect(menuButton(asAssessor)).toHaveLength(0);
+    });
+
+    it('shows one menu, on the Not finished row, to the Admin', async () => {
+      admin.set(true);
+      api.pageAnswer = () => of(notFinished());
+      const harness = await open('/results');
+      expect(menuButton(harness)).toHaveLength(1);
+      expect(harness.routeNativeElement!.querySelector('tbody tr:nth-child(1) button[aria-label^="Actions for result"]')).not.toBeNull();
+      expect(harness.routeNativeElement!.querySelector('tbody tr:nth-child(2) button[aria-label^="Actions for result"]')).toBeNull();
+    });
+
+    it('opens the confirmation before any API call, and Cancel makes none', async () => {
+      admin.set(true);
+      api.pageAnswer = () => of(notFinished());
+      const harness = await open('/results');
+      await pick(harness);
+      expect(document.body.textContent).toContain('Release as is?');
+      expect(api.released).toEqual([]);
+      inDialog('Cancel')!.click();
+      await settle(harness);
+      expect(api.released).toEqual([]);
+      expect(toasts.success).not.toHaveBeenCalled();
+    });
+
+    it('on confirm calls releaseAsIs once and the row reads Quality Assessed', async () => {
+      admin.set(true);
+      let after = false;
+      api.pageAnswer = () => of(after ? released() : notFinished());
+      const harness = await open('/results');
+      await pick(harness);
+      after = true;
+      inDialog('Release as is')!.click();
+      await settle(harness);
+      expect(api.released).toEqual([{ id: 29, code: 9890 }]);
+      expect(statuses(harness)[0]).toContain('Quality Assessed');
+      expect(menuButton(harness)).toHaveLength(0);
+      expect(toasts.success).toHaveBeenCalledWith('Released as is: the result is now Quality Assessed.');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(harness.routeNativeElement!.querySelector('tbody a'));
+    });
+
+    it('keeps the dialog open with the button busy until the call ends', async () => {
+      admin.set(true);
+      const pending = new Subject<unknown>();
+      api.pageAnswer = () => of(notFinished());
+      api.releaseAnswer = () => pending;
+      const harness = await open('/results');
+      await pick(harness);
+      inDialog('Release as is')!.click();
+      await settle(harness);
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+      expect(inDialog('Release as is')!.disabled).toBe(true);
+      expect(inDialog('Cancel')!.disabled).toBe(true);
+      inDialog('Release as is')!.click();
+      expect(api.released).toHaveLength(1);
+      pending.next({});
+      pending.complete();
+      await settle(harness);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it('keeps every loaded row when the one released sits past the first 100 (the list is read back in pages)', async () => {
+      admin.set(true);
+      const all = (releasedCode: number | null) =>
+        Array.from({ length: 130 }, (_, i) => {
+          const code = String(9000 + i);
+          return row(code, { status: Number(code) === releasedCode ? 'quality_assessed' : 'not_finished' });
+        });
+      let releasedCode: number | null = null;
+      // A cursor-paged server: `limit` rows from the cursor (the offset), a cursor while rows remain.
+      api.pageAnswer = (_id, q) => {
+        const rows = all(releasedCode);
+        const start = q.cursor ? Number(q.cursor) : 0;
+        const end = Math.min(start + (q.limit ?? 25), rows.length);
+        return of(page(rows.slice(start, end), { nextCursor: end < rows.length ? String(end) : null }));
+      };
+      const harness = await open('/results');
+      const loadMore = () => [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Load more');
+      while (loadMore()) {
+        loadMore()!.click();
+        await settle(harness);
+      }
+      expect(codes(harness)).toHaveLength(130);
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('button[aria-label="Actions for result 9110"]')!.click();
+      await settle(harness);
+      document.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click();
+      await settle(harness);
+      releasedCode = 9110;
+      inDialog('Release as is')!.click();
+      await settle(harness);
+      expect(api.released).toEqual([{ id: 29, code: 9110 }]);
+      expect(codes(harness)).toHaveLength(130);
+      const releasedRow = [...harness.routeNativeElement!.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes('9110'))!;
+      expect(releasedRow.textContent).toContain('Quality Assessed');
+    });
+
+    it('409 ASSESSMENT_NOT_UNFINISHED: the row is read again and a toast says why', async () => {
+      admin.set(true);
+      let after = false;
+      api.pageAnswer = () => of(after ? released() : notFinished());
+      api.releaseAnswer = () => throwError(() => new ApiError({ status: 409, code: 'ASSESSMENT_NOT_UNFINISHED', message: 'raw server text' }));
+      const harness = await open('/results');
+      await pick(harness);
+      after = true;
+      const before = api.calls.length;
+      inDialog('Release as is')!.click();
+      await settle(harness);
+      expect(api.released).toHaveLength(1);
+      expect(api.calls.length).toBe(before + 1);
+      expect(statuses(harness)[0]).toContain('Quality Assessed');
+      expect(toasts.error).toHaveBeenCalledWith('This result is no longer "Not finished in round 1". The page now shows it as it is.');
+    });
   });
 });
