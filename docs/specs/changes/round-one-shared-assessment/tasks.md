@@ -16,7 +16,7 @@
 T-1 → T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8 → T-9 → T-10
                    T-4 → T-11
               T-7, T-9 → T-12
-T-10, T-11, T-12 → G-1 (human: MySQL on a "test" schema + qatest walk)
+T-10, T-11, T-12 → G-1 (human: MySQL on a local `_it` schema + qatest walk)
 ```
 
 T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/database`, which form a shared boundary, so they run serially. T-11 (client models, Results, Overview) may run beside T-5..T-10 once T-4 has fixed the contract. T-12 (client Review) waits for the Admin and Lead contracts.
@@ -50,7 +50,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
   - the last journal entry has the greatest `when`;
   - the enum holds the four legacy values;
   - the SQL file count and the audit-action count are updated.
-- **Verification:** the server command. The human apply → down → re-apply on a "test" schema, and on a copy holding the superseded 0019, is owned by G-1.
+- **Verification:** the server command. The human apply → down → re-apply on a local `_it` schema, and on a copy holding the superseded 0019, is owned by G-1.
 - **Falsifier:** write `when` = 1796667429621 → the "greatest `when`" assertion holds against 0018 but the strict `>` against the superseded value fails. Drop the `ended_by_system` clause from the CHECK → the system-end insert is rejected and the spec goes red.
 - **Red run:** predicted — greenfield artifact (observed in T-1).
 - **Disqualifier:** a schema spec that builds its own table instead of reading the committed SQL. A backfill tested on an empty table.
@@ -204,7 +204,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
     - the dispatch is called once and not awaited.
   - **MySQL integration**, skip-gated on `ASSESSMENT_IT_DATABASE_URL`: two concurrent `run()` calls end each result once, with one release row per assessment.
   - **e2e:** after the close, the result reads Returned / Quality Assessed / Not finished as expected.
-- **Verification:** the server command and the e2e command. The MySQL spec runs at G-1 on a "test" schema.
+- **Verification:** the server command and the e2e command. The MySQL spec runs at G-1 on a local `_it` schema.
 - **Falsifier:**
   - make the walk "until empty" without keyset → the throwing-row test loops or times out;
   - drop `status = 'pending'` → the `auto_validated` row is marked, red;
@@ -466,7 +466,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
   - the evidence sentence is recorded.
 - **Skills:** angular-developer, tailwind-design-system, impeccable-bridge
 
-## G-1: Human checks: MySQL on a "test" schema, then qatest
+## G-1: Human checks: MySQL on a local `_it` schema, then qatest
 - **Status:** [ ]
 - **Depends on:** T-10, T-11, T-12; the merge to `dev` after the superseded branch leaves `dev` (proposal R-3, Yeck)
 - **Requirements:** NFR-6; the MySQL concurrency gate of NFR-2; the UI defect class of requirements § 7; FR-1..FR-13 end to end

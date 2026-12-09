@@ -341,7 +341,7 @@
 - Red (observed): `/test|_it$/i` restored → `Tests 3 failed | 16 passed (19)`; `refuses the schema qatest even on localhost — AssertionError: expected null not to be null`. Restored.
 - Evidence re-run (Leader inline): lint + build exit 0; `Tests 6 failed | 4897 passed | 9 skipped (4912)` (baseline) — **VERIFIED**.
 - Reviewer: **PASS** — "The amendment meets T-5 Done-when as amended on 2026-12-09 … Allowing only `localhost`, `127.0.0.1` and `::1` refuses every remote host, which includes TEST and PROD whatever they turn out to be … Is a write reachable before every check? No."
-- runtime events: none · spawns: implementer 24 calls, 111,802 tokens, ended partial (assumption only); reviewer not reported by host at write time, ended complete
+- runtime events: none · spawns: implementer 24 calls, 111,802 tokens, ended partial (assumption only); reviewer 7 calls, 35,195 tokens, ended complete
 - ADVISORY: an SSH tunnel to TEST shows as `localhost` — the `_it` name is then the only barrier (G-1 wording now says "never through a tunnel"); G-1 needs a local MySQL 8 migrated through 0019 — the shared dev server will not work (told to Santi).
 - **Decision (Leader, correction closure):** `tasks.md` G-1 step 1 reworded from a "test" schema to "a local scratch MySQL schema whose name ends in `_it` (loopback host only, never through a tunnel …)", matching the amended T-5 Done-when.
 - **Final status (T-5):** PASS · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
