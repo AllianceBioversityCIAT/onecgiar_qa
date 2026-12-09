@@ -345,8 +345,10 @@ export async function buildAssessmentApp(
     userId: number,
     roleCode: string,
     resultTypeKey: string | null = null,
+    /** A program role (PROGRAM) is scoped to one program. */
+    programId: number | null = null,
   ) => {
-    await w.assignments.create({ userId, roleCode, resultTypeKey });
+    await w.assignments.create({ userId, roleCode, resultTypeKey, programId });
   };
 
   const setClock = (next: Date) => {

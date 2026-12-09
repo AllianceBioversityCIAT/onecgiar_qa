@@ -1455,7 +1455,8 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
         asAdmin: write.asAdmin,
         firstAt: write.at,
         lastAt: write.at,
-        lastChangeAt: write.signoff === true ? null : write.at,
+        lastChangeAt:
+          write.signoff === true || write.end === true ? null : write.at,
         signedAt: write.signoff === true ? write.at : null,
       };
       this.world.reviewers.push(created);
@@ -1470,9 +1471,28 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
       held.lastAt = write.at;
       held.asAdmin = write.asAdmin;
       if (write.signoff === true) held.signedAt = write.at;
-      else held.lastChangeAt = write.at;
+      else if (write.end !== true) held.lastChangeAt = write.at;
       this.undo.push(() => {
         Object.assign(held, before);
+      });
+    }
+    return Promise.resolve();
+  }
+
+  keepUnreviewedKeys(
+    membershipId: number,
+    keys: readonly string[],
+  ): Promise<void> {
+    this.world.statements += 1;
+    this.world.writeLog.push('keepUnreviewedKeys');
+    const membership = this.world.memberships.find(
+      (m) => m.id === membershipId,
+    );
+    if (membership !== undefined) {
+      const before = membership.roundOneUnreviewedKeys;
+      membership.roundOneUnreviewedKeys = [...keys];
+      this.undo.push(() => {
+        membership.roundOneUnreviewedKeys = before;
       });
     }
     return Promise.resolve();

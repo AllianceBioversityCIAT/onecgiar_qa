@@ -342,6 +342,16 @@ export const ERROR_CATALOG = {
     message:
       'Some core fields are not validated and have no comment. Validate them or comment on them before finishing.',
   },
+  // @akili-spec changes/round-one-shared-assessment (FR-10, design 6, judgment W-4)
+  ASSESSMENT_FIELDS_UNREVIEWED: {
+    status: 409,
+    message:
+      'Some fields are still grey with no comment. Review them, or use Release as is.',
+  },
+  ASSESSMENT_NOT_UNFINISHED: {
+    status: 409,
+    message: 'This result is not waiting as not finished in round 1.',
+  },
   ASSESSMENT_NOT_COMMENT_AUTHOR: {
     status: 403,
     message: 'Only the author of a comment can withdraw it.',

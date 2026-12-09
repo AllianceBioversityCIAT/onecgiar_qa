@@ -43,7 +43,10 @@ import {
   AssessmentCommentFieldInvalidError,
   AssessmentCommentNotDeletableError,
   AssessmentCommentNotOpenError,
+  AssessmentAdminOnlyError,
   AssessmentCoreUncommentedError,
+  AssessmentFieldsUnreviewedError,
+  AssessmentNotUnfinishedError,
   AssessmentCoreUndecidedError,
   AssessmentDecisionInvalidError,
   AssessmentCoreCommentUndecidedError,
@@ -74,7 +77,12 @@ import {
   type LockedAssessment,
   type MembershipRecord,
 } from './assessment.store.js';
-import { endOnFinish, type CoreFieldState } from './assessment-rules.js';
+import {
+  closeOutcome,
+  endOnFinish,
+  unreviewedKeys,
+  type CoreFieldState,
+} from './assessment-rules.js';
 import type { ReviewerCaller } from './acting-role.js';
 import {
   annotateForRound,
@@ -391,6 +399,8 @@ export type EndCoreInput = {
   requestId: string;
   /** Round 2: the deciding role's decisions become comment states, in the place round 1 makes comments visible. */
   applyRoundTwo?: () => Promise<void>;
+  /** A person's end only, "Release as is" (design 7.5): its one audit row says it was a release, not a review. */
+  auditAction?: 'release_as_is';
 } & (
   | {
       /** A person ends it (Finish, or an Admin acting as the role). */
@@ -447,7 +457,7 @@ export async function applyEndCore(
     action:
       input.actor.kind === 'system'
         ? CLOSE_AUDIT_ACTION[input.status as keyof typeof CLOSE_AUDIT_ACTION]
-        : END_AUDIT_ACTION[input.status],
+        : (input.auditAction ?? END_AUDIT_ACTION[input.status]),
     fieldKeys: null,
     commentId: null,
     requestId: input.requestId,
@@ -882,6 +892,149 @@ export class AssessmentService {
   }
 
   /**
+   * FR-10, design 7.5, judgment S-6 / S-8: an Admin releases a result "not
+   * finished in round 1" as is. It ends `quality_assessed` whatever fields are
+   * unreviewed, with the Admin as actor, and queues a `qaed` release. The client
+   * asks for the confirmation first (FR-10 "BUT"); the server cannot tell.
+   *
+   * The ADMIN check is HERE, before any read, whatever the route guard did
+   * (NFR-7, QAS-SEC-2): a non-Admin is 403. The round-1 membership is then
+   * resolved (404 out of scope) and must be `round_one_unfinished_at` set, not
+   * ended and its assessment `pending` or absent, else 409
+   * `ASSESSMENT_NOT_UNFINISHED`: after the step-3 carry the membership is ended,
+   * so a second release is refused. The ended flag and the status are judged
+   * AGAIN under the assessment lock; `round_one_unfinished_at` is only ever
+   * set, never cleared, so the read before is enough for it.
+   *
+   * A result nobody opened has no assessment row: it is created here at the
+   * assessors step, pinned at the timeline's CURRENT field-configuration
+   * version (as a first write does) and `created_by` the Admin, and the
+   * `release_as_is` audit row says it was a release, not a review. The kept
+   * list of unreviewed fields is the one the close wrote (FR-12) and is not
+   * touched. The Admin's reviewer row joins "Assessed by" (design 7.10).
+   */
+  async releaseAsIs(
+    user: ReviewerCaller,
+    timelineId: number,
+    resultCode: number,
+    requestId: string,
+  ): Promise<ValidationSummary> {
+    if (!this.authorization.can(user, Permission.ADMIN_ACCESS)) {
+      throw new AssessmentAdminOnlyError();
+    }
+    return await loggedWrite(
+      this.logger,
+      { action: 'release_as_is', actorId: user.id, requestId, timelineId },
+      async (trace) => {
+        const at = this.clock();
+        const summary = await this.withPinnedRetry(() =>
+          this.releaseAsIsAt(
+            at,
+            user,
+            timelineId,
+            resultCode,
+            requestId,
+            trace,
+          ),
+        );
+        this.dispatchRelease();
+        return summary;
+      },
+    );
+  }
+
+  private async releaseAsIsAt(
+    at: Date,
+    user: ReviewerCaller,
+    timelineId: number,
+    resultCode: number,
+    requestId: string,
+    trace: WriteLogTrace,
+  ): Promise<ValidationSummary> {
+    const [timeline] = await this.worklist.findTimelines(user.id, timelineId);
+    if (timeline === undefined) throw new AssessmentNotFoundError();
+    // The header is ignored: "Release as is" is the Admin's own action, never a role's.
+    const access = resolveAccess(user, timeline.roleCodes, true, undefined);
+    const steps = currentStepPositionsOf(timeline.steps);
+    const membership = await this.store.findMembership({
+      timelineId: timeline.id,
+      resultCode,
+      access,
+      round: 1,
+      ...steps,
+    });
+    if (membership === null) throw new AssessmentNotFoundError();
+    trace.membershipId = membership.membershipId;
+    const held = membership.assessment;
+    if (
+      !membership.roundOneUnfinished ||
+      membership.ended ||
+      (held !== null && held.status !== 'pending')
+    ) {
+      throw new AssessmentNotUnfinishedError();
+    }
+    const { version } = await this.assessedOf(timeline, membership, held);
+    const stepPosition =
+      held?.stepPosition ?? steps.assessmentStepPosition ?? 1;
+    return await this.unitOfWork.run(async ({ assessments }) => {
+      if ((await assessments.lockTimelineShared(timeline.id)) === null) {
+        throw new AssessmentNotFoundError();
+      }
+      if (held === null) {
+        await assessments.ensureAssessment({
+          timelineResultId: membership.membershipId,
+          stepPosition,
+          roleCode: RoleCode.ASSESSOR,
+          fieldConfigVersion: version,
+          createdBy: user.id,
+          at,
+        });
+      }
+      const locked = await assessments.lockAssessment(
+        membership.membershipId,
+        stepPosition,
+      );
+      // The row was created or seen a moment ago and is never deleted: a miss is a defect, not a user error.
+      if (locked === undefined) throw new Error('assessment_row_missing');
+      // Judged again UNDER the lock: the step-3 carry or another end may have committed since the read.
+      if (locked.membershipEnded || locked.status !== 'pending') {
+        throw new AssessmentNotUnfinishedError();
+      }
+      if (locked.fieldConfigVersion !== version) {
+        throw new PinnedVersionChangedError();
+      }
+      const state = new Map(
+        (await assessments.findValidations(locked.id)).map((row) => [
+          row.fieldKey,
+          row.validated,
+        ]),
+      );
+      return await this.endAsAdmin(
+        assessments,
+        {
+          timeline,
+          access,
+          membership,
+          facts: membershipFacts(membership),
+          hasLoad: false,
+          now: nowInRome(at),
+          at,
+          stepPosition,
+          roleCode: RoleCode.ASSESSOR,
+          held,
+          version,
+          user,
+        },
+        locked,
+        'quality_assessed',
+        requestId,
+        state,
+        'release_as_is',
+      );
+    });
+  }
+
+  /**
    * After an end COMMITTED (DD-5): sends the queued release without making the
    * request wait. It is never awaited (NFR-6): Reporting being slow or down
    * must not slow or fail the end, which is already answered. A failure is
@@ -920,7 +1073,7 @@ export class AssessmentService {
     if (decision.row.role === RoleCode.PPU) throw new AssessmentReadOnlyError();
     const tpb = membership.round !== 1 && decision.row.role === RoleCode.TPB;
     const lead = tpb ? this.escalatedLead(membership) : null;
-    const { core, version } = await this.assessedOf(
+    const { assessed, core, version } = await this.assessedOf(
       timeline,
       membership,
       held,
@@ -1015,6 +1168,31 @@ export class AssessmentService {
         );
         return { ...end, validations: this.validationRows(state) };
       }
+      // Step 1 closed (only an Admin acting as Assessor still writes then): the FR-6 table, not
+      // the core check (design 7.1, FR-10a). It applies whether or not the close has marked the
+      // result yet; a result nobody opened (this request created its row) is never finished.
+      if (locked.stepState === 'closed') {
+        const live = await assessments.findLiveCommentedFieldKeys(locked.id);
+        const unreviewed = unreviewedKeys(assessed, state, live);
+        const closed = closeOutcome(live.length > 0, unreviewed, held !== null);
+        if (closed === 'not_finished') {
+          // Rolls the transaction back: a row created for this request goes with it.
+          throw new AssessmentFieldsUnreviewedError(unreviewed);
+        }
+        // FR-12: the gaps are kept at the end, with the end, never recomputed.
+        await assessments.keepUnreviewedKeys(
+          membership.membershipId,
+          unreviewed,
+        );
+        return await this.endAsAdmin(
+          assessments,
+          context,
+          locked,
+          closed,
+          requestId,
+          state,
+        );
+      }
       const commented = new Set(
         await assessments.findCommentedFieldKeys(locked.id),
       );
@@ -1034,41 +1212,73 @@ export class AssessmentService {
       // Every step state but `closed` is the "step 1 in progress" row: `upcoming` (before the
       // opening or a timeline on hold) too, which only an Admin acting as Assessor reaches.
       // The state is the one `lockForWrite` judged on the steps read under the share lock.
-      if (locked.stepState !== 'closed') {
-        await this.recordReviewer(assessments, context, locked.id, true);
-        await assessments.insertAudit({
-          assessmentId: locked.id,
-          actorId: user.id,
-          action: 'signoff',
-          fieldKeys: null,
-          commentId: null,
-          requestId,
-          at,
-        });
-        // FR-2, FR-4: the answer lists the reviewers and every sign-off with "changed later by".
-        const reviewers = reviewersView(
-          await assessments.findReviewers(locked.id),
-        );
-        return {
-          status: locked.status,
-          assessedBy: reviewers.assessedBy,
-          signoffs: reviewers.signoffs,
-          finishedAt: null,
-          validations: this.validationRows(state),
-        };
-      }
-      // Step 1 closed (only an Admin acting as Assessor still writes then): the end below is
-      // the one Finish had before this spec; the Admin close outcome (design 7.1, FR-10a)
-      // replaces it.
-      const end = await this.applyEnd(
-        assessments,
-        context,
-        locked,
-        outcome,
+      await this.recordReviewer(assessments, context, locked.id, true);
+      await assessments.insertAudit({
+        assessmentId: locked.id,
+        actorId: user.id,
+        action: 'signoff',
+        fieldKeys: null,
+        commentId: null,
         requestId,
+        at,
+      });
+      // FR-2, FR-4: the answer lists the reviewers and every sign-off with "changed later by".
+      const reviewers = reviewersView(
+        await assessments.findReviewers(locked.id),
       );
-      return { ...end, validations: this.validationRows(state) };
+      return {
+        status: locked.status,
+        assessedBy: reviewers.assessedBy,
+        signoffs: reviewers.signoffs,
+        finishedAt: null,
+        validations: this.validationRows(state),
+      };
     });
+  }
+
+  /**
+   * The Admin's end of a round-1 result after the step-1 close (design 7.1, 7.5,
+   * 7.10): the Admin's reviewer row first (`as_admin = 1`, `last_change_at` and
+   * `signed_at` untouched), then the end with the Admin as actor, then the
+   * answer, which lists the reviewers and the sign-offs like the other round-1
+   * answers. Finish (`closeOutcome`) and "Release as is" both end here.
+   */
+  private async endAsAdmin(
+    assessments: AssessmentWriteStore,
+    context: WriteContext,
+    locked: LockedAssessment,
+    status: EndStatus,
+    requestId: string,
+    state: ReadonlyMap<string, boolean>,
+    auditAction?: 'release_as_is',
+  ): Promise<ValidationSummary> {
+    await assessments.upsertReviewer({
+      assessmentId: locked.id,
+      userId: context.user.id,
+      asAdmin: true,
+      at: wholeSecond(context.at),
+      end: true,
+    });
+    const { finishedAt } = await applyEndCore(assessments, {
+      assessmentId: locked.id,
+      timelineResultId: context.membership.membershipId,
+      resultId: context.membership.resultId,
+      phaseYear: context.membership.phaseYear,
+      round: 1,
+      status,
+      actor: { kind: 'user', id: context.user.id, asAdmin: true },
+      auditAction,
+      at: context.at,
+      requestId,
+    });
+    const reviewers = reviewersView(await assessments.findReviewers(locked.id));
+    return {
+      status,
+      assessedBy: reviewers.assessedBy,
+      signoffs: reviewers.signoffs,
+      finishedAt: finishedAt.toISOString(),
+      validations: this.validationRows(state),
+    };
   }
 
   /**

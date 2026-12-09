@@ -191,10 +191,12 @@ export function toErrorBody(
   }
   // The finish refusals name the core fields to comment on or decide: keys only (FR-15, round-2 FR-11).
   // ASSESSMENT_FIELD_ESCALATED names the escalated fields the request touched.
+  // ASSESSMENT_FIELDS_UNREVIEWED names the Assessed fields still grey and uncommented (round-one-shared-assessment FR-10).
   if (
     (code === 'ASSESSMENT_CORE_UNCOMMENTED' ||
       code === 'ASSESSMENT_CORE_UNDECIDED' ||
       code === 'ASSESSMENT_CORE_COMMENT_UNDECIDED' ||
+      code === 'ASSESSMENT_FIELDS_UNREVIEWED' ||
       code === 'ASSESSMENT_FIELD_ESCALATED') &&
     typeof body === 'object' &&
     Array.isArray(body.fields) &&

@@ -86,6 +86,10 @@ describe('FR-17: concurrent ends over HTTP (e2e)', () => {
     a.world.users.push({ id: a.users.admin.id, nickname: 'Ada' });
     addMembership(a);
     pendingRow();
+    // Every Assessed field validated: the Admin's Finish after the close ends it quality_assessed (T-7, FR-6 table).
+    for (const fieldKey of ASSESSED) {
+      a.world.validations.push({ assessmentId: 1, fieldKey, validated: true });
+    }
     a.world.holdLockUntil = 5;
 
     const responses = await Promise.all(

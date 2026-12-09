@@ -71,7 +71,12 @@ describe('the release outbox (e2e)', () => {
       headers: { 'X-Acting-Role': 'ASSESSOR' },
     });
 
-  /** A closed step 1, one membership, and a configuration with NO core field: the Admin's Finish ends it quality_assessed (OQ-2). */
+  /**
+   * A closed step 1, one membership with its assessment row, and every Assessed
+   * field validated: the Admin's Finish after the close ends it quality_assessed
+   * (the FR-6 table, design 7.2; it was OQ-2's "no core field" before the Finish
+   * was re-pointed at `closeOutcome`, T-7).
+   */
   async function start(options: { releaseSweepIntervalMs?: number } = {}) {
     a = await buildAssessmentApp(CLOSED, options);
     a.world.timelines.push({
@@ -104,6 +109,16 @@ describe('the release outbox (e2e)', () => {
     }));
     a.world.fieldConfigItems['policy_change'] = items;
     a.world.versionItems[1] = { policy_change: items };
+    a.world.assessments.push({
+      id: 1,
+      membershipId: 1,
+      stepPosition: 1,
+      status: 'pending',
+      fieldConfigVersion: 1,
+    });
+    for (const fieldKey of ASSESSED) {
+      a.world.validations.push({ assessmentId: 1, fieldKey, validated: true });
+    }
     a.world.memberships.push({
       id: 1,
       timelineId: 1,

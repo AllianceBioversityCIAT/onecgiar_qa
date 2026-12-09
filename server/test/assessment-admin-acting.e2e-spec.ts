@@ -96,19 +96,9 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
         admin: true,
       });
 
-      // CORE[2] still grey and uncommented: the role's own end rule refuses.
-      const early = await a.send('post', resultPath('/finish', code), {
-        token: admin(),
-        headers: as('ASSESSOR'),
-      });
-      expect(early.status).toBe(409);
-      expect(early.body.error.code).toBe('ASSESSMENT_CORE_UNCOMMENTED');
-
-      await a.send('put', resultPath('/validations', code), {
-        token: admin(),
-        headers: as('ASSESSOR'),
-        body: { validated: true, fieldKeys: [CORE[2]] },
-      });
+      // After the close the Admin's Finish reads the FR-6 table, not the core check (T-7,
+      // FR-10a): CORE[2] is still grey and uncommented, and the live comment sends it back.
+      // (Before T-7 the role's own end rule refused here, 409 ASSESSMENT_CORE_UNCOMMENTED.)
       const finish = await a.send('post', resultPath('/finish', code), {
         token: admin(),
         headers: as('ASSESSOR'),
@@ -118,6 +108,7 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
       expect(finish.body.data).toMatchObject({
         status: 'returned',
         assessedBy: [{ id: a.users.admin.id, nickname: 'Ada', admin: true }],
+        signoffs: [],
       });
 
       expect(a.world.releases).toHaveLength(1);

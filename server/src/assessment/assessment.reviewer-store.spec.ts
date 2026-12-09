@@ -61,6 +61,40 @@ describe('the reviewer upsert', () => {
   });
 });
 
+// T-7 (design 7.10): the Admin's end after the close is neither a change nor a sign-off.
+describe('the reviewer upsert of the Admin end', () => {
+  it('inserts the row with last_change_at and signed_at NULL and, on a duplicate, only moves last_at and as_admin', () => {
+    const { sql: text, params } = store
+      .buildUpsertReviewer({ ...write, asAdmin: true, end: true })
+      .toSQL();
+    expect(text).toContain(
+      'on duplicate key update `as_admin` = values(`as_admin`), `last_at` = values(`last_at`)',
+    );
+    expect(text).not.toMatch(/update .*`last_change_at` =/);
+    expect(text).not.toMatch(/update .*`signed_at` =/);
+    expect(params).toEqual([
+      70,
+      10,
+      true,
+      '2026-11-13 10:00:00.000',
+      '2026-11-13 10:00:00.000',
+      null,
+      null,
+    ]);
+  });
+
+  it('keeps the unreviewed keys with one UPDATE of the membership row', () => {
+    const { sql: text, params } = store
+      .buildKeepUnreviewedKeys(5, ['a.b', 'c.d'])
+      .toSQL();
+    expect(text).toBe(
+      'update `timeline_results` set `round_one_unreviewed_keys` = ? where `timeline_results`.`id` = ?',
+    );
+
+    expect(params).toEqual(['["a.b","c.d"]', 5]);
+  });
+});
+
 // T-4 (FR-4, FR-5, design 7.10): the read of the reviewers of one assessment.
 describe('the reviewers read', () => {
   const reads = new DrizzleAssessmentStore(

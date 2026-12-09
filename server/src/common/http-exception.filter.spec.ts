@@ -373,6 +373,29 @@ describe('toErrorBody: only catalog text reaches the client', () => {
     ).not.toHaveProperty('fields');
   });
 
+  it('forwards the field keys of ASSESSMENT_FIELDS_UNREVIEWED, strings only (round-one-shared-assessment FR-10)', () => {
+    expect(
+      toErrorBody(
+        new ConflictException({
+          code: 'ASSESSMENT_FIELDS_UNREVIEWED',
+          fields: ['general.title', 'toc.outcomes'],
+        }),
+      ),
+    ).toMatchObject({
+      status: 409,
+      code: 'ASSESSMENT_FIELDS_UNREVIEWED',
+      fields: ['general.title', 'toc.outcomes'],
+    });
+    expect(
+      toErrorBody(
+        new ConflictException({
+          code: 'ASSESSMENT_FIELDS_UNREVIEWED',
+          fields: [{ field: 'x', message: EMAIL }, 7],
+        }),
+      ),
+    ).not.toHaveProperty('fields');
+  });
+
   it('forwards only strings for ASSESSMENT_CORE_UNCOMMENTED, and never fields for another 409', () => {
     expect(
       toErrorBody(

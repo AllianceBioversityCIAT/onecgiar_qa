@@ -1300,3 +1300,263 @@ describe('FR-18: the release is dispatched after the end commits (DD-5, NFR-6)',
     expect(unhandled).not.toHaveBeenCalled();
   });
 });
+
+// T-7 (changes/round-one-shared-assessment; FR-9, FR-10, NFR-7; design 7.1, 7.5,
+// 7.10): the Admin's Finish after the step-1 close reads the FR-6 table, and
+// "Release as is" ends a not-finished result Quality Assessed. Expected values
+// come from the FR-10 scenarios, written out.
+describe('T-7: the Admin finish after the close and "Release as is"', () => {
+  const UNFINISHED_AT = new Date('2026-11-20T16:31:00Z');
+  const unfinished = (code = 5001): Partial<FakeMembership> => ({
+    resultId: 800 + (code % 100),
+    phaseYear: 2026,
+    roundOneUnfinishedAt: UNFINISHED_AT,
+    roundOneUnreviewedKeys: [...ASSESSED],
+  });
+  const untouched = (world: InMemoryAssessmentWorld) => ({
+    assessments: world.assessments.length,
+    releases: world.releases.length,
+    audits: world.audits.length,
+    reviewers: world.reviewers.length,
+  });
+
+  describe('Finish after the close (design 7.1, FR-10a)', () => {
+    it('with no live comment and a grey uncommented field: 409 ASSESSMENT_FIELDS_UNREVIEWED naming the fields, nothing written', async () => {
+      const { world, service, add, seed } = setup(CLOSED);
+      const membership = add(5001, unfinished());
+      seed(membership, { green: ASSESSED.slice(0, 10) });
+      const before = untouched(world);
+
+      const refused = await refusal(
+        service.finish(adminAsAssessor(), 1, 5001, RID),
+      );
+
+      expect(refused.status).toBe(409);
+      expect(refused.body).toMatchObject({
+        code: 'ASSESSMENT_FIELDS_UNREVIEWED',
+        fields: [ASSESSED[10], ASSESSED[11]],
+      });
+      expect(untouched(world)).toEqual(before);
+      expect(world.assessments[0]!.status).toBe('pending');
+      expect(membership.roundOneUnreviewedKeys).toEqual([...ASSESSED]);
+    });
+
+    it('with a live comment: ends returned, records the Admin as a reviewer without a change, keeps the gaps and lists the reviewers', async () => {
+      const { world, service, add, seed } = setup(CLOSED);
+      const membership = add(5001, unfinished());
+      seed(membership, {
+        green: ASSESSED.slice(0, 10),
+        comments: [{ fieldKey: ASSESSED[11], authorId: 11 }],
+      });
+      // Ana (11) wrote and signed off during step 1; the Admin has no row yet.
+      const signedAt = new Date('2026-11-14T10:00:00Z');
+      world.reviewers.push({
+        assessmentId: 1,
+        userId: 11,
+        asAdmin: false,
+        firstAt: new Date('2026-11-13T10:00:00Z'),
+        lastAt: signedAt,
+        lastChangeAt: new Date('2026-11-13T10:00:00Z'),
+        signedAt,
+      });
+
+      const summary = await service.finish(adminAsAssessor(), 1, 5001, RID);
+
+      expect(summary).toMatchObject({
+        status: 'returned',
+        finishedAt: CLOSED.toISOString(),
+        assessedBy: [
+          { id: 11, nickname: 'User11' },
+          { id: 99, nickname: 'Ada', admin: true },
+        ],
+        signoffs: [
+          {
+            id: 11,
+            signedAt: signedAt.toISOString(),
+            changedLaterBy: [],
+          },
+        ],
+      });
+      expect(world.assessments[0]).toMatchObject({
+        status: 'returned',
+        finishedBy: 99,
+        finishedAsAdmin: true,
+      });
+      expect(world.releases).toMatchObject([{ outcome: 'not_qaed' }]);
+      // The end is neither a change nor a sign-off: last_change_at and signed_at stay NULL.
+      expect(world.reviewers.find((r) => r.userId === 99)).toEqual({
+        assessmentId: 1,
+        userId: 99,
+        asAdmin: true,
+        firstAt: CLOSED,
+        lastAt: CLOSED,
+        lastChangeAt: null,
+        signedAt: null,
+      });
+      // FR-12: the gaps are kept with the end, recomputed at it (ASSESSED[10] is grey, ASSESSED[11] commented).
+      expect(membership.roundOneUnreviewedKeys).toEqual([ASSESSED[10]]);
+      expect(endAudits(world).map((a) => [a.action, a.actorId])).toEqual([
+        ['end_returned', 99],
+      ]);
+    });
+
+    it('with every Assessed field green and no comment: ends quality_assessed and queues a qaed release', async () => {
+      const { world, service, add, seed } = setup(CLOSED);
+      seed(add(5001, unfinished()), { green: ASSESSED });
+
+      const summary = await service.finish(adminAsAssessor(), 1, 5001, RID);
+
+      expect(summary.status).toBe('quality_assessed');
+      expect(world.releases).toMatchObject([{ outcome: 'qaed' }]);
+      expect(world.memberships[0]!.roundOneUnreviewedKeys).toEqual([]);
+    });
+
+    it('a result nobody opened is never finished: 409 naming every Assessed field, and the row this request created is rolled back', async () => {
+      const { world, service, add } = setup(CLOSED);
+      add(5001, unfinished());
+
+      const refused = await refusal(
+        service.finish(adminAsAssessor(), 1, 5001, RID),
+      );
+
+      expect(refused.status).toBe(409);
+      expect(refused.body).toMatchObject({
+        code: 'ASSESSMENT_FIELDS_UNREVIEWED',
+        fields: [...ASSESSED],
+      });
+      expect(world.assessments).toEqual([]);
+      expect(world.releases).toEqual([]);
+    });
+  });
+
+  describe('Release as is (design 7.5, judgment S-6, S-8)', () => {
+    it('a service call by an ASSESSOR is 403 before anything is read or written (the check lives in the service, NFR-7)', async () => {
+      const { world, service, add, seed } = setup(CLOSED);
+      seed(add(5001, unfinished()), { green: [CORE[0]] });
+      const before = untouched(world);
+      world.writeLog.length = 0;
+
+      const refused = await refusal(
+        service.releaseAsIs(assessorA(), 1, 5001, RID),
+      );
+
+      expect(refused).toEqual({
+        status: 403,
+        body: expect.objectContaining({ code: 'AUTH_PERMISSION_DENIED' }),
+      });
+      expect(untouched(world)).toEqual(before);
+      expect(world.writeLog).toEqual([]);
+      expect(world.assessments[0]!.status).toBe('pending');
+    });
+
+    it('ends a result with unreviewed fields quality_assessed by the Admin, queues one qaed release and writes the release_as_is audit row alone', async () => {
+      const { world, service, add, seed } = setup(CLOSED);
+      const membership = add(5001, unfinished());
+      seed(membership, { green: [CORE[0]] });
+
+      const summary = await service.releaseAsIs(admin(), 1, 5001, RID);
+
+      expect(summary).toMatchObject({
+        status: 'quality_assessed',
+        finishedAt: CLOSED.toISOString(),
+        assessedBy: [{ id: 99, nickname: 'Ada', admin: true }],
+        signoffs: [],
+      });
+      expect(world.assessments[0]).toMatchObject({
+        status: 'quality_assessed',
+        finishedBy: 99,
+        finishedAsAdmin: true,
+      });
+      expect(world.releases).toMatchObject([{ outcome: 'qaed' }]);
+      expect(world.audits.map((a) => [a.action, a.actorId])).toEqual([
+        ['release_as_is', 99],
+      ]);
+      // The list the close kept is not recomputed (FR-12).
+      expect(membership.roundOneUnreviewedKeys).toEqual([...ASSESSED]);
+      expect(world.reviewers).toMatchObject([
+        { userId: 99, asAdmin: true, lastChangeAt: null, signedAt: null },
+      ]);
+    });
+
+    it('a result nobody opened gets its row here: step 1, the current version pinned, created by the Admin, ended as the Admin', async () => {
+      const { world, service, add } = setup(CLOSED);
+      add(5001, unfinished());
+
+      const summary = await service.releaseAsIs(admin(), 1, 5001, RID);
+
+      expect(summary.status).toBe('quality_assessed');
+      expect(world.assessments).toMatchObject([
+        {
+          membershipId: world.memberships[0]!.id,
+          stepPosition: 1,
+          roleCode: 'ASSESSOR',
+          fieldConfigVersion: 1,
+          createdBy: 99,
+          status: 'quality_assessed',
+          finishedBy: 99,
+          finishedAsAdmin: true,
+        },
+      ]);
+      expect(world.audits.map((a) => a.action)).toEqual(['release_as_is']);
+      expect(world.releases).toMatchObject([{ outcome: 'qaed' }]);
+    });
+
+    it('a result that is not "not finished in round 1" is 409 ASSESSMENT_NOT_UNFINISHED, nothing written', async () => {
+      const { world, service, add, seed } = setup(CLOSED);
+      seed(add(5001), { green: [CORE[0]] });
+      const before = untouched(world);
+
+      const refused = await refusal(service.releaseAsIs(admin(), 1, 5001, RID));
+
+      expect(refused).toEqual({
+        status: 409,
+        body: expect.objectContaining({ code: 'ASSESSMENT_NOT_UNFINISHED' }),
+      });
+      expect(untouched(world)).toEqual(before);
+    });
+
+    it('a round-1 membership that has ended (carried into round 2) is 409 ASSESSMENT_NOT_UNFINISHED and is not released twice', async () => {
+      const { world, service, add, seed } = setup(CLOSED);
+      const carried = add(5001, {
+        ...unfinished(),
+        ended: true,
+        endReason: 'not_finished',
+      });
+      seed(carried, { green: [CORE[0]] });
+      add(5001, { round: 2, previousMembershipId: carried.id });
+      const before = untouched(world);
+
+      const refused = await refusal(service.releaseAsIs(admin(), 1, 5001, RID));
+
+      expect(refused).toEqual({
+        status: 409,
+        body: expect.objectContaining({ code: 'ASSESSMENT_NOT_UNFINISHED' }),
+      });
+      expect(untouched(world)).toEqual(before);
+      expect(world.assessments[0]!.status).toBe('pending');
+    });
+
+    it('a release after the Admin finish already ended it is 409 ASSESSMENT_NOT_UNFINISHED: one release row', async () => {
+      const { world, service, add, seed } = setup(CLOSED);
+      seed(add(5001, unfinished()), { green: ASSESSED });
+      await service.finish(adminAsAssessor(), 1, 5001, RID);
+
+      const refused = await refusal(service.releaseAsIs(admin(), 1, 5001, RID));
+
+      expect(refused).toEqual({
+        status: 409,
+        body: expect.objectContaining({ code: 'ASSESSMENT_NOT_UNFINISHED' }),
+      });
+      expect(world.releases).toHaveLength(1);
+    });
+
+    it('a result outside the timeline is the same 404 as anywhere', async () => {
+      const { service, add } = setup(CLOSED);
+      add(5001, unfinished());
+
+      const refused = await refusal(service.releaseAsIs(admin(), 1, 9999, RID));
+
+      expect(refused.status).toBe(404);
+    });
+  });
+});

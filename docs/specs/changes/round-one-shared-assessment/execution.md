@@ -381,7 +381,7 @@
 - Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4933 passed | 9 skipped (4948)` (baseline); e2e `Tests 1498 passed (1498)` — **VERIFIED**.
 - Reviewer: **PASS** — "Attempt 2 fixes both attempt-1 findings, and I found no regressions … Behavioural proof: the test runs the real default pause under `vi.useFakeTimers()` … Nothing is sent at 2999 ms; the send happens at 3000 ms … Stop signal matches § 7.8."
 - runtime events: none
-- spawns: implementer 68 calls, 173,883 tokens, ended partial (assumptions only); reviewer not reported by host at write time, ended complete
+- spawns: implementer 68 calls, 173,883 tokens, ended partial (assumptions only); reviewer 9 calls, 61,418 tokens, ended complete
 
 **Not Done / Assumptions (attempt 2, verbatim)**
 - Node timers can fire about 1 ms early against the wall clock. Fake timers cannot show that, and I did not compensate.
@@ -396,3 +396,40 @@
 - **Final status (T-6):** PASS (attempt 2) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
 - **Requirements covered:** FR-8 ("February batch": ≤ 50 per call, paced, exactly once with back-off), NFR-1 (2,000 rows → 40 calls, paced), NFR-5 (pacing logged per paced send)
 - **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 7/12 · LOC ≈ 9,510 (T-6 ≈ 866) · review rounds 16. Within budget.
+
+### T-7: Add the Admin's finish after the close and "Release as is"
+
+- **Status:** in review · Skills: nestjs-feature, nestjs-auth, nestjs-testing + nestjs-data (Leader-added: reviewer upsert inside the end transaction) · Implementer T2 at effort `high`
+- runtime events (review): provider-limit death ×2 (both lens reviewers, 5-hour limit, HTTP 429) → rung 3, resume-by-message after the limit reset (Santi re-logged in, "continua").
+
+**Attempt 1**
+- Files changed (`server/`, 18 files, +1,059/−58): `src/assessment/assessment.service.ts` (Admin finish after the close via `unreviewedKeys` + `closeOutcome`; `not_finished` → 409 `ASSESSMENT_FIELDS_UNREVIEWED` with the field list, rolled back; otherwise keep unreviewed keys, upsert the Admin's reviewer row, end through `applyEndCore`, answer carries reviewers-table `assessedBy` + `signoffs[]`; `releaseAsIs` with the ADMIN check first in the service, `roundOneUnfinished`, membership not ended, assessment pending-or-absent re-checked under the lock, never-opened row at step 1 pinned with `created_by` = Admin, only audit row `release_as_is`), `assessment.controller.ts` (`POST …/assessment/release-as-is`, `@RequirePermission(ADMIN_ACCESS)`, `@ApiErrorResponses`), `assessment.errors.ts`, `assessment-log.ts`, `src/common/error-codes.ts`, `src/common/http-exception.filter.ts` (forwards `fields` for `ASSESSMENT_FIELDS_UNREVIEWED` — outside the listed files, needed for the 409 field list), `assessment.store.ts` (`ReviewerWrite.end`, `keepUnreviewedKeys`), test support `in-memory-assessment.ts`, `assessment-app.ts`; new `test/assessment-admin-actions.e2e-spec.ts` (20); tests added in `assessment-ends.service.spec.ts`, `assessment.reviewer-store.spec.ts`, `http-exception.filter.spec.ts`.
+- Existing assertions changed (old → new, reason): `assessment-admin-acting.e2e-spec.ts` early Admin finish with CORE[2] grey: 409 `ASSESSMENT_CORE_UNCOMMENTED` → 200 `returned` (after the close § 7.1 replaces the core check with `closeOutcome`; a live comment gives `returned`), `signoffs: []` added; `assessment-releases.e2e-spec.ts` `start()` and the `assessment-concurrency` five-Admin race plant all-green validations (a never-opened result is always `not_finished`); `openapi.e2e-spec.ts` gains `ASSESSMENT_FIELDS_UNREVIEWED` and the release-as-is entry; `error-codes.spec.ts` 14 → 16. Both reviewers: correct, intent kept. No round-2 value changed.
+- Implementer verification: lint/build exit 0; unit `6 failed | 4949 passed | 9 skipped` (baseline); e2e 51 files, 1518 passed.
+- Reds (observed): service ADMIN check removed → `assessment-ends.service.spec.ts > T-7: … a service call by an ASSESSOR is 403 before anything is read or written … Error: expected a refusal`; membership-not-ended check dropped → `test/assessment-admin-actions.e2e-spec.ts > … a round-1 membership that ended (carried into round 2) is 409 ASSESSMENT_NOT_UNFINISHED … AssertionError: expected 200 to be 409 // Object.is equality`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4949 passed | 9 skipped (4964)` (baseline); e2e `Tests 1518 passed (1518)`; no whole-file EOL churn in the three LF-normalised files — **VERIFIED**.
+- Review mode: parallel lens reviewers (task `Review: lenses (security + correctness)`).
+- Reviewer lens security: **PASS** — "`releaseAsIs` runs `this.authorization.can(user, Permission.ADMIN_ACCESS)` as its first statement … before `loggedWrite`, `findTimelines`, `findMembership` or the unit of work. The controller also has `@RequirePermission(Permission.ADMIN_ACCESS)` … Role matrix e2e … No double release … The keys are field-configuration keys, with no values or personal data."
+- Reviewer lens correctness: **PASS** — "Both the Admin finish after the close and 'Release as is' follow the spec … every test in the T-7 list exists … and asserts the outcome … `assessment-admin-acting` early finish, now 200 `returned`: this is correct, not a lost guard."
+- runtime events: provider-limit death ×2 (both reviewers) → rung 3, resume-by-message after the limit reset
+- spawns: implementer 120 calls, 292,673 tokens, ended partial (assumptions only); reviewer-security 6 calls, 69,760 tokens (resumed), ended complete; reviewer-correctness not reported by host at write time (resumed), ended complete
+
+**Not Done / Assumptions (Implementer, verbatim)**
+- The Admin end does not set `signed_at`, because the amendment only says `last_change_at` is unchanged.
+- I added `keepUnreviewedKeys` so an Admin finish rewrites `round_one_unreviewed_keys`, per design § 5 and FR-12. Release-as-is leaves the list the close kept.
+- Release-as-is on a never-opened result can return 409 `ASSESSMENT_NO_FIELD_CONFIG` when no field-config version exists. It is documented in OpenAPI.
+- The Admin finish on a never-opened result is always 409, listing every Assessed field.
+- Prettier normalised some files to LF. I restored CRLF on `error-codes.ts` and `assessment.errors.ts`. I could not confirm the original EOL of `http-exception.filter.ts`, its spec and `assessment-app.ts`; they are LF now.
+
+**ADVISORY (4R, recorded only)**
+- RESILIENCE: the finish/release-as-is race is tested only in sequence — a `Promise.all` case with `holdLockUntil` would pin it.
+- RELIABILITY: `endAsAdmin` hard-codes `asAdmin: true`, `round: 1` (safe today because `lockForWrite` refuses every non-Admin after the close, P-8) — prefer `actsAsAdmin(context.access)`.
+- RISK / READABILITY: the Admin finish recomputes `round_one_unreviewed_keys`, release-as-is keeps the close's list — worth one line in design § 7.1; § 7.1/§ 7.3 say the Admin paths use the `applyEnd` wrapper but `endAsAdmin` calls `applyEndCore` directly (same behavior).
+- RESILIENCE: "opened" is read before the transaction — a concurrent first write can make an Admin finish return a 409 the Admin then retries.
+- TESTS: no assertion that comments become program-visible after an Admin `returned` end (shared end core does it).
+- UI (forward pointer T-12): a result released as is shows only the Admin in "Assessed by" — consider "released as is" next to the Admin chip.
+- READABILITY: new error imports break the alphabetical order.
+
+- **Final status (T-7):** PASS (attempt 1) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Requirements covered:** FR-10 (Admin reviews and finishes; Admin releases as is — server side; 403 / 409 `ASSESSMENT_NOT_UNFINISHED` incl. ended membership; 409 `ASSESSMENT_FIELDS_UNREVIEWED`), FR-9 (actions ADMIN only), NFR-7 (403 per route); T-4 amendment (the Admin end records a reviewer; answer carries `signoffs[]`)
+- **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 8/12 · LOC ≈ 10,630 (T-7 ≈ 1,117) · review rounds 18. Within budget.

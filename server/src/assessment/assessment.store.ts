@@ -420,6 +420,13 @@ export interface ReviewerWrite {
    * sets `last_change_at` (FR-4, design 7.10, amended 2026-12-09).
    */
   signoff?: boolean;
+  /**
+   * The Admin's end after the step-1 close (Finish, or "Release as is"; design
+   * 7.10, T-7): inserts the row or moves `last_at` and `as_admin`, and leaves
+   * `last_change_at` and `signed_at` as they are (NULL on insert). The end is
+   * neither a change nor a sign-off.
+   */
+  end?: boolean;
 }
 
 /** One append-only audit row (FR-21): ids and keys only, never a body or a value. */
@@ -559,6 +566,16 @@ export interface AssessmentWriteStore {
    * sign-off, `signed_at` only on a sign-off.
    */
   upsertReviewer(write: ReviewerWrite): Promise<void>;
+  /**
+   * One statement: keeps the Assessed fields nobody reviewed on the membership
+   * (`round_one_unreviewed_keys`, FR-12) at an Admin end, as the step-1 close
+   * keeps them. Taken after the assessment lock, so the order is the release
+   * ack's: the assessment row, then the membership row.
+   */
+  keepUnreviewedKeys(
+    membershipId: number,
+    keys: readonly string[],
+  ): Promise<void>;
   /** One statement: the comment, `open`. Returns its id. */
   insertComment(row: NewCommentRow): Promise<number>;
   /**
@@ -1422,8 +1439,9 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
         asAdmin: write.asAdmin,
         firstAt: write.at,
         lastAt: write.at,
-        // A sign-off alone is not a change (FR-4): NULL until a real write.
-        lastChangeAt: write.signoff === true ? null : write.at,
+        // A sign-off alone is not a change (FR-4), nor is the Admin's end: NULL until a real write.
+        lastChangeAt:
+          write.signoff === true || write.end === true ? null : write.at,
         signedAt: write.signoff === true ? write.at : null,
       })
       .onDuplicateKeyUpdate({
@@ -1433,13 +1451,29 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
           asAdmin: column('as_admin'),
           ...(write.signoff === true
             ? { signedAt: column('signed_at') }
-            : { lastChangeAt: column('last_change_at') }),
+            : write.end === true
+              ? {}
+              : { lastChangeAt: column('last_change_at') }),
         },
       });
   }
 
   async upsertReviewer(write: ReviewerWrite): Promise<void> {
     await this.buildUpsertReviewer(write);
+  }
+
+  buildKeepUnreviewedKeys(membershipId: number, keys: readonly string[]) {
+    return this.db
+      .update(t)
+      .set({ roundOneUnreviewedKeys: [...keys] })
+      .where(eq(t.id, membershipId));
+  }
+
+  async keepUnreviewedKeys(
+    membershipId: number,
+    keys: readonly string[],
+  ): Promise<void> {
+    await this.buildKeepUnreviewedKeys(membershipId, keys);
   }
 
   buildInsertComment(row: NewCommentRow) {

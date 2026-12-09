@@ -267,7 +267,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs-production, nestjs-testing
 
 ## T-7: Add the Admin's finish after the close and "Release as is"
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-6
 - **Requirements:**
