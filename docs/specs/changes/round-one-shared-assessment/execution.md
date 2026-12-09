@@ -570,7 +570,46 @@
 - Red (observed): new throw disabled → `AssertionError: expected { status: 409, body: { …(2) } } to match object { status: 409, …(1) }` (2 failed | 33 passed). Restored.
 - Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 5067 passed | 9 skipped (5082)`; e2e `Tests 1522 passed (1522)` — **VERIFIED**.
 - Reviewer: **PASS** — "The T-9 amendment matches design.md § 7.7 'Lead scope' as amended on 2026-12-09, and the amended T-9 test … NFR-4 check (`choices` unchanged for core-scope Leads, TPB and PPU) … Both give the same result for every choice except `escalate` on non-core."
-- runtime events: none · spawns: implementer 30 calls, 136,491 tokens, ended partial (assumptions only); reviewer not reported by host at write time, ended complete
+- runtime events: none · spawns: implementer 30 calls, 136,491 tokens, ended partial (assumptions only); reviewer 12 calls, 41,139 tokens, ended complete
 - ADVISORY: the NOT_CORE check runs before the comment-state checks (a withdrawn non-core comment gets NOT_CORE, not DECISION_INVALID — both 409); rename `core` → `scoped` in `assessedOf`; escalations stored before this change (if any) are not migrated.
 - **Final status (T-9):** PASS · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
 - **Running totals vs budget (≈ 18,000 LOC · ≈ 55 rounds):** tasks closed 11/12 · LOC ≈ 14,940 · review rounds 26. Within budget.
+
+
+### T-12: Client Review: sign-off notice, Finish copy, Admin actions and Lead tags
+
+- **Final status:** PASS (attempt 1) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Requirements covered:** FR-2 (Finish confirm and toast; writable after a sign-off), FR-3 (no round-1 auto-end confirm), FR-4 (the notice), FR-10 (Admin banner; "Release as is" with confirmation; the 409 field list), FR-11 / FR-12 in the UI (`all` scope; "Not reviewed in round 1" tag), § 7.7 amendment (no escalate on non-core fields)
+- **Skills / effort:** angular-developer, tailwind-design-system, impeccable-bridge · Implementer T2 at effort `high`
+
+**P-16 client lines (re-read at source, 2026-12-09):** `review.mapper.ts:405-410` `leadContext` (follows the server's `actionable`; doc + tests only); `:897` `finishOutcome` and `:991` escalated count (core-only on purpose — escalation stays core-only); `:933` `greyCores` → `inScope(f, scope)`; `review-store.ts:387` `checkAllKeys` → `inScope` with `view.leadScope`; `field-state.ts:142-155` `FieldReader.scope`, `blocksFinish = inScope(f, reader.scope) && !handled`; `review-view.ts:426` `wouldEnd` scope-aware. Sites P-16 missed, also changed: the "hidden when empty" filter in `toReviewVm`; `toThreadVm` / `toOwnVm` drop `escalate` on non-core; `fieldsUndecidedMessage` for `all` scope. `mapper:658`, `:721` (Core tag) stay core-only.
+
+**Attempt 1**
+- Files changed (`client/src/app`, 15 files, +778/−62): `core/api/assessment.models.ts` (`LeadScope`, `leadScope`, `notReviewedInRoundOne`, two error codes), `core/api/assessment-api.ts` (`releaseAsIs`; `timelines(silent)`), `core/domain/field-state.ts`, `pages/workspace/review/` `review.mapper.ts`, `review-store.ts`, `review-view.ts/.html`, `review-footer.ts/.html`, `review-model.ts`, `review-state-chips.ts`, `review.field-state-fixture.ts`, `review.field-state.spec.ts`, `review-view.spec.ts` (rewritten pins), new `review-view.round-one.spec.ts` (22).
+- Rewritten pins (`review-view.spec.ts`): old L464 "Finish as Quality Assessed?" → round 1 does not ask, goes straight out; L492 Check all → sends `{validated:true, all:true}` straight away; L533/536 ending-write question test moved to a round-2 view; L903 IRL order → reason, event, validation, no end dialog; four Finish-confirm pins now run after a step-1 close (`stepOne('closed')`).
+- Implementer verification: `npx ng build` exit 0; `npx ng test --watch=false` 112 files, 1543 passed | 1 skipped (baseline 1512).
+- Reds (observed): release on click with no dialog → `AssertionError: expected 'SectionsGeneral informationTheory of …' to contain 'Release as is?'`; escalate offered on non-core → `AssertionError: expected true to be false // Object.is equality`. Restored.
+- Design route (completion line): "playbook `impeccable-bridge` (product UI, Operate, ENV-1, platform web); polish limit light, result one local fix applied; finish review: not run (AKILI execute)." Process note: the craft floor was read after the first UI edits, not before.
+- Evidence re-run (Leader inline): build exit 0; `Tests 1543 passed | 1 skipped (1544)` — **VERIFIED**.
+- Reviewer: **PASS** — "Every Review row in § 8 is implemented and has a test … 'Release as is': the button opens `qa-dialog` first. `releaseAsIs` is called only from `confirmRelease()`, and Cancel makes no call … Escalate: dropped on non-core fields in both `toThreadVm` and `toOwnVm` … The new colours use existing tokens … no token was added."
+- runtime events: none
+- spawns: implementer 119 calls, 350,377 tokens, ended partial (assumptions only); reviewer not reported by host at write time, ended complete
+
+**Not Done / Assumptions (Implementer, verbatim)**
+- The review view carries no step dates. The confirm text "until step 1 closes on {date}" therefore comes from a best-effort `api.timelines(true)` call when Finish is clicked. If the read fails or the step is unknown, it says "until step 1 closes." with no date. For an Admin with no step-1 info, the old "The result becomes X … cannot be undone" copy is kept.
+- I did not add "Released as is" next to the Admin chip, because the server sends no flag for it. `review-aside.html` is unchanged, since the mapper's `showAssessedBy` drives it.
+- The "Release as is" row action on the Results list was not touched. T-12 scope is Review only.
+- The notice renders one line per signer, my reading of the design's ambiguous string.
+- Dates render as "09 Dec 2026" (zero-padded, from the existing `formatDay`), not "9 Dec".
+- Housekeeping: I overwrote `rep.mjs` in the shared scratchpad folder by mistake. The server worker's scripts import `lib.mjs`, not `rep.mjs`, so it should be unaffected.
+- The UI HITL pause at G-1 is still open: wording, 360 px, dark mode.
+
+**SPEC GAP (Reviewer, raised to Santi):** `design.md` § 8 Results row says "The Admin row action 'Release as is' uses `qa-dialog`", but no task owns it (T-11 scope excluded it; T-12 is Review only). The Admin can release from the Review page.
+
+**ADVISORY (4R, recorded only)**
+- RELIABILITY: `loadStepOne()` starts on the Finish click, so the confirm can render before the step read lands (an Admin acting as Assessor briefly sees the end copy) — start the read on page load or show neutral wording while `null`.
+- READABILITY: "changed later by" names joined with "; " vs ", " elsewhere (wording checked at G-1); rename `greyCores` / `cores` → `greyInScope` / `inScopeFields`.
+- RESILIENCE: the store silently refuses a release while a finish or validation runs — show a short message.
+- No "Released as is" chip (no server flag) — possible later product item.
+
+- **Running totals vs budget (≈ 18,000 LOC · ≈ 55 rounds):** tasks closed 12/12 · LOC ≈ 15,780 (T-12 ≈ 840) · review rounds 27. Within budget.

@@ -1,0 +1,397 @@
+// @akili-spec changes/round-one-shared-assessment
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { Observable, of, throwError } from 'rxjs';
+import { AccessControl } from '../../../core/access/access-control';
+import { AiSuggestionsApi } from '../../../core/api/ai-suggestions-api';
+import { AiSuggestionEvent, AiSuggestionView } from '../../../core/api/ai-suggestions.models';
+import { AssessmentApi } from '../../../core/api/assessment-api';
+import { AssessmentView, CommentThread, QuickComment, Signoff, ValidationSummary, ValidationsBody, WorklistTimelines } from '../../../core/api/assessment.models';
+import { AuthSession } from '../../../core/auth/auth-session';
+import { ApiError } from '../../../core/http/api-envelope';
+import { Toasts } from '../../../core/http/toasts';
+import { comment, field, viewFixture } from './review.api-fixture';
+import { roundTwoViewFixture, withField, withThread } from './review.round2-fixture';
+import { ReviewView } from './review-view';
+import { signoffLines, toReviewVm } from './review.mapper';
+
+/*
+ * changes/round-one-shared-assessment, T-12: the Review page of a shared round 1 (sign-off, notice, Admin actions) and of
+ * the Lead's `all` scope. Behaviour and wording only; layout and contrast are judged by a person at G-1.
+ */
+const ME = 1053;
+const NOW = '2026-12-09T10:00:00.000Z';
+
+const refusal = (status: number, code: string, message: string, fields?: readonly string[]) =>
+  throwError(() => new ApiError({ status, code, message, ...(fields ? { fields } : {}) }));
+const signoff = (over: Partial<Signoff> = {}): Signoff => ({ id: ME, nickname: 'mchen', signedAt: NOW, changedLaterBy: [], ...over });
+const summary = (over: Partial<ValidationSummary> = {}): ValidationSummary => ({ status: 'pending', assessedBy: [], finishedAt: null, validations: [], ...over });
+
+class FakeApi {
+  view = vi.fn<(timelineId: number, code: number, round?: 1 | 2) => Observable<AssessmentView>>(() => of(viewFixture()));
+  timelines = vi.fn<(silent?: boolean) => Observable<WorklistTimelines>>(() => of({ timelines: [], defaultTimelineId: 29, timeZone: 'Europe/Rome' }));
+  setValidations = vi.fn<(timelineId: number, code: number, body: ValidationsBody) => Observable<ValidationSummary>>(() => of(summary()));
+  finish = vi.fn<(timelineId: number, code: number) => Observable<ValidationSummary>>(() => of(summary({ signoffs: [signoff()] })));
+  releaseAsIs = vi.fn<(timelineId: number, code: number) => Observable<ValidationSummary>>(() =>
+    of(summary({ status: 'quality_assessed', assessedBy: [{ id: 9, nickname: 'ana', admin: true }], finishedAt: NOW })),
+  );
+  quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([]));
+  programResponses = vi.fn<(timelineId: number, code: number) => Observable<readonly CommentThread[]>>(() => of([]));
+}
+class FakeAiApi {
+  list = vi.fn<(timelineId: number, code: number) => Observable<readonly AiSuggestionView[]>>(() => of([]));
+  sendEvent = vi.fn<(timelineId: number, code: number, suggestionId: string, event: AiSuggestionEvent) => Observable<void>>(() => of(undefined));
+}
+
+/** Every core field green: the fixture's only open field is then the non-core description. */
+const coreGreen = (): AssessmentView => {
+  const base = viewFixture();
+  return {
+    ...base,
+    sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => ({ ...f, comments: [], ...(f.core ? { validated: true } : {}) })) })),
+  };
+};
+
+describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T-12)', () => {
+  let api: FakeApi;
+  let harness: RouterTestingHarness;
+  let toasts: { error: ReturnType<typeof vi.fn>; success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn>; bottomOffset: ReturnType<typeof signal<null>> };
+
+  const open = async () => {
+    harness = await RouterTestingHarness.create('/results/9890?timeline=29');
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    return harness.routeNativeElement as HTMLElement;
+  };
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) {
+      await Promise.resolve();
+      harness.detectChanges();
+    }
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+  };
+  const text = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const buttons = (el: Element) => [...el.querySelectorAll('button')];
+  const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
+  const card = (el: Element, label: string) => [...el.querySelectorAll('qa-review-field-card')].find((c) => text(c).startsWith(label))!;
+  /** A button of the confirmation dialog: it renders outside the route element, the page's own button of the same name does not. */
+  const inDialog = (el: Element, name: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => !el.contains(b) && (b.getAttribute('aria-label') ?? text(b)) === name);
+  /** Where step 1 of timeline 29 stands, as the caller's step list says it. */
+  const stepOne = (state: 'in_progress' | 'closed', closesAt = '2026-12-20T23:59') => {
+    const step = { position: 1, name: 'Assessment', opensAt: '2026-12-01T00:00', closesAt, state };
+    api.timelines.mockReturnValue(
+      of({
+        timelines: [{ id: 29, name: 'Official timeline 2026', kind: 'official' as const, roles: ['ASSESSOR'], step, roleSteps: [{ ...step, role: 'ASSESSOR' }] }],
+        defaultTimelineId: 29,
+        timeZone: 'Europe/Rome' as const,
+      }),
+    );
+  };
+  const asAdmin = () => TestBed.overrideProvider(AccessControl, { useValue: { isAdmin: signal(true) } });
+
+  beforeEach(() => {
+    api = new FakeApi();
+    toasts = { error: vi.fn(), success: vi.fn(), info: vi.fn(), bottomOffset: signal(null) };
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: 'results', children: [] },
+          { path: 'results/:code', component: ReviewView },
+        ]),
+        { provide: AssessmentApi, useValue: api },
+        { provide: AiSuggestionsApi, useValue: new FakeAiApi() },
+        { provide: AuthSession, useValue: { user: signal({ id: ME }) } },
+        { provide: Toasts, useValue: toasts },
+      ],
+    });
+  });
+
+  describe('FR-2, FR-3, FR-4: Finish is a sign-off', () => {
+    const toConfirm = async (el: HTMLElement) => {
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      byName(el, 'Finish anyway')!.click(); // the description is still grey
+      await settle();
+    };
+    const footer = (el: Element) => el.querySelector('qa-review-footer')!;
+
+    it('the confirm says other assessors can still add until step 1 closes, with the day, and never "cannot be undone"', async () => {
+      stepOne('in_progress');
+      api.view.mockReturnValue(of(coreGreen()));
+      const el = await open();
+      await toConfirm(el);
+      const confirm = text(el.querySelector('[role="alertdialog"]'));
+      expect(confirm).toContain('Finish your assessment? Other assessors can still add to this result until step 1 closes on 20 Dec 2026.');
+      expect(confirm).not.toContain('cannot be undone');
+      expect(confirm).not.toContain('The result becomes');
+    });
+
+    it('without the closing day (the step list could not be read) it still says until step 1 closes', async () => {
+      api.view.mockReturnValue(of(coreGreen()));
+      const el = await open();
+      await toConfirm(el);
+      expect(text(el.querySelector('[role="alertdialog"]'))).toContain('Finish your assessment? Other assessors can still add to this result until step 1 closes. ');
+    });
+
+    it('the "Finish anyway" warning says those fields leave the result Not finished in round 1 unless someone reviews or comments on them', async () => {
+      api.view.mockReturnValue(of(coreGreen()));
+      const el = await open();
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      expect(text(footer(el))).toContain('3 fields still need your review. Unless someone reviews or comments on them, they will leave the result Not finished in round 1 when step 1 closes.');
+      expect(byName(el, 'Finish anyway')).toBeDefined();
+    });
+
+    it('after the sign-off the page stays writable, says it in a toast, and the notice lists who finished and who changed it later', async () => {
+      stepOne('in_progress');
+      api.view.mockReturnValue(of(coreGreen()));
+      api.finish.mockReturnValue(of(summary({ signoffs: [signoff({ changedLaterBy: [{ id: 7, nickname: 'bob' }, { id: 8, nickname: 'eve' }] }), signoff({ id: 7, nickname: 'bob', signedAt: '2026-12-11T09:00:00.000Z' })] })));
+      const el = await open();
+      expect(el.querySelector('[data-testid="review-signoffs"]')).toBeNull();
+      await toConfirm(el);
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      expect(api.finish).toHaveBeenCalledTimes(1);
+      expect(toasts.success).toHaveBeenCalledWith('Your assessment is finished.');
+      const notice = el.querySelector('[data-testid="review-signoffs"]')!;
+      expect(notice.getAttribute('role')).toBe('status');
+      expect(text(notice)).toContain('Finished by mchen on 09 Dec 2026 · changed later by bob; eve');
+      expect(text(notice)).toContain('Finished by bob on 11 Dec 2026');
+      // Still writable: no read-only banner, the cards keep their buttons and Finish stays for a second sign-off.
+      expect(el.querySelector('[data-testid="review-read-only"]')).toBeNull();
+      expect(byName(el, 'Approve Description of Result')).toBeDefined();
+      expect(byName(el, 'Finish assessment')).toBeDefined();
+    });
+
+    it('a write after the sign-off is allowed, and the signoffs of the answer replace the notice ("changed later by")', async () => {
+      api.view.mockReturnValue(
+        of({ ...coreGreen(), assessment: { status: 'pending' as const, assessedBy: [{ id: 7, nickname: 'bob' }], signoffs: [signoff({ id: 8, nickname: 'eve' })], finishedAt: null } }),
+      );
+      api.setValidations.mockReturnValue(of(summary({ signoffs: [signoff({ id: 8, nickname: 'eve', changedLaterBy: [{ id: ME, nickname: 'mchen' }] })] })));
+      const el = await open();
+      expect(text(el.querySelector('[data-testid="review-signoffs"]'))).toBe('Finished by eve on 09 Dec 2026');
+      byName(el, 'Approve Description of Result')!.click();
+      await settle();
+      expect(api.setValidations).toHaveBeenCalledTimes(1);
+      expect(text(el.querySelector('[data-testid="review-signoffs"]'))).toBe('Finished by eve on 09 Dec 2026 · changed later by mchen');
+    });
+
+    it('no notice when nobody signed off', async () => {
+      const el = await open();
+      expect(el.querySelector('[data-testid="review-signoffs"]')).toBeNull();
+    });
+
+    it('the header lists every reviewer in round 1 while the result is still open (FR-5)', async () => {
+      api.view.mockReturnValue(
+        of({ ...coreGreen(), assessment: { status: 'pending' as const, assessedBy: [{ id: 1, nickname: 'ana' }, { id: 2, nickname: 'bob' }], finishedAt: null } }),
+      );
+      const el = await open();
+      expect(text(el)).toContain('Assessed by ana, bob');
+    });
+  });
+
+  describe('FR-10: the Admin on a result not finished in round 1', () => {
+    const notFinished = (over: Partial<AssessmentView> = {}): AssessmentView => {
+      const base = coreGreen();
+      return { ...base, header: { ...base.header, status: 'not_finished' }, actingRoles: ['ASSESSOR', 'LEAD_ASSESSOR'], actingRole: 'ASSESSOR', ...over };
+    };
+
+    it('shows the banner and "Release as is" to an Admin; nobody else, and no other status, gets them', async () => {
+      asAdmin();
+      api.view.mockReturnValue(of(notFinished()));
+      const el = await open();
+      const banner = el.querySelector('[data-testid="review-not-finished"]')!;
+      expect(banner.getAttribute('role')).toBe('status');
+      expect(text(banner)).toContain('Not finished in round 1 — review the remaining fields and finish, or release it as is.');
+      expect(byName(banner, 'Release as is')).toBeDefined();
+    });
+
+    it('not for a caller who is not an Admin', async () => {
+      api.view.mockReturnValue(of(notFinished()));
+      const el = await open();
+      expect(el.querySelector('[data-testid="review-not-finished"]')).toBeNull();
+    });
+
+    it('not on a result in any other status', async () => {
+      asAdmin();
+      api.view.mockReturnValue(of(notFinished({ header: { ...coreGreen().header, status: 'pending' } })));
+      const el = await open();
+      expect(el.querySelector('[data-testid="review-not-finished"]')).toBeNull();
+    });
+
+    it('"Release as is" opens the confirmation first: no call until it is confirmed, none when it is cancelled', async () => {
+      asAdmin();
+      api.view.mockReturnValueOnce(of(notFinished()));
+      const el = await open();
+      byName(el, 'Release as is')!.click();
+      await settle();
+      expect(document.body.textContent).toContain('Release as is?');
+      expect(document.body.textContent).toContain('This cannot be undone.');
+      expect(api.releaseAsIs).not.toHaveBeenCalled();
+
+      inDialog(el, 'Cancel')!.click();
+      await settle();
+      expect(api.releaseAsIs).not.toHaveBeenCalled();
+
+      byName(el, 'Release as is')!.click();
+      await settle();
+      api.view.mockReturnValueOnce(
+        of({ ...notFinished(), header: { ...notFinished().header, status: 'quality_assessed' as const }, writable: false, readOnlyReason: 'finished' as const }),
+      );
+      inDialog(el, 'Release as is')!.click();
+      await settle();
+      expect(api.releaseAsIs).toHaveBeenCalledTimes(1);
+      expect(api.releaseAsIs).toHaveBeenCalledWith(29, 9890);
+      expect(toasts.success).toHaveBeenCalledWith('Released as is: the result is now Quality Assessed.');
+      expect(el.querySelector('[data-testid="review-not-finished"]')).toBeNull();
+    });
+
+    it('409 ASSESSMENT_NOT_UNFINISHED (finished or carried meanwhile): the page reads the result again and says why', async () => {
+      asAdmin();
+      api.view.mockReturnValueOnce(of(notFinished()));
+      api.releaseAsIs.mockReturnValueOnce(refusal(409, 'ASSESSMENT_NOT_UNFINISHED', 'raw server text'));
+      const el = await open();
+      byName(el, 'Release as is')!.click();
+      await settle();
+      api.view.mockReturnValueOnce(of({ ...notFinished(), header: { ...notFinished().header, status: 'quality_assessed' as const } }));
+      inDialog(el, 'Release as is')!.click();
+      await settle();
+      expect(toasts.error).toHaveBeenCalledWith('This result is no longer "Not finished in round 1". The page now shows it as it is.');
+      expect(api.view).toHaveBeenCalledTimes(2);
+      expect(el.querySelector('[data-testid="review-not-finished"]')).toBeNull();
+    });
+
+    it('409 ASSESSMENT_FIELDS_UNREVIEWED on the Admin\'s finish: names the fields, each a link, and the result stays', async () => {
+      asAdmin();
+      stepOne('closed');
+      api.view.mockReturnValue(of(notFinished()));
+      api.finish.mockReturnValueOnce(refusal(409, 'ASSESSMENT_FIELDS_UNREVIEWED', 'raw server text', ['general.description']));
+      const el = await open();
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      byName(el, 'Finish anyway')!.click();
+      await settle();
+      expect(text(el.querySelector('[role="alertdialog"]'))).toContain('The result becomes');
+      byName(footerOf(el), 'Finish assessment')!.click();
+      await settle();
+      const alert = footerOf(el).querySelector('[role="alert"]')!;
+      expect(text(alert)).toBe('Review or comment on this field, or release the result as is: Description of Result.');
+      expect(byName(footerOf(el), 'Go to Description of Result')).toBeDefined();
+      expect(byName(el, 'Release as is')).toBeDefined();
+    });
+    const footerOf = (el: Element) => el.querySelector('qa-review-footer')!;
+  });
+
+  describe('FR-11, FR-12: the Lead with the all scope', () => {
+    const own = comment({
+      id: 8201,
+      fieldKey: 'geo.regions',
+      author: { id: 14, nickname: 'lea' },
+      body: 'Check the regions against the evidence.',
+      stepPosition: 3,
+      round: 2,
+      decision: null,
+      decidable: true,
+      choices: ['escalate'],
+    });
+    /** Round 2, not finished in round 1: Regions (non-core, listed) and Countries (non-core, not listed) take a write. */
+    const allScope = (): AssessmentView => {
+      const base = roundTwoViewFixture();
+      const sections = base.sections.map((s) => ({
+        ...s,
+        fields: [
+          ...s.fields.map((f) => (f.key === 'geo.regions' ? { ...f, actionable: true, notReviewedInRoundOne: true, comments: [own] } : f)),
+          field({ key: 'geo.countries', label: 'Countries', core: false, actionable: true, effectiveValidated: true, validated: true, thread: [] }),
+        ],
+      }));
+      return { ...base, leadScope: 'all', header: { ...base.header, reviewerRole: 'LEAD_ASSESSOR' as const }, sections };
+    };
+    const ownBlock = (el: Element, label: string) => card(el, label).querySelector('[data-testid="lead-own"]');
+    const escalate = { decision: 'escalate' as const, body: 'TPB.', decidedAt: '2026-11-25T11:00:00.000Z' };
+
+    it('every Assessed field takes a validation and a comment; only the listed fields carry "Not reviewed in round 1"', async () => {
+      api.view.mockReturnValue(of(allScope()));
+      const el = await open();
+      expect(byName(el, 'Approve Regions')).toBeDefined();
+      expect(byName(el, 'Add comment for Countries') ?? byName(el, 'Undo approval of Countries')).toBeDefined();
+      expect(text(card(el, 'Regions'))).toContain('Not reviewed in round 1');
+      expect(text(card(el, 'Countries'))).not.toContain('Not reviewed in round 1');
+      expect(text(card(el, 'Title of Result'))).not.toContain('Not reviewed in round 1');
+      expect(text(card(el, 'Description of Result'))).not.toContain('Not reviewed in round 1');
+    });
+
+    it('with the core scope a non-core field stays context: no button, no tag', async () => {
+      api.view.mockReturnValue(of(roundTwoViewFixture()));
+      const el = await open();
+      expect(byName(el, 'Approve Regions')).toBeUndefined();
+      expect(text(card(el, 'Regions'))).not.toContain('Not reviewed in round 1');
+    });
+
+    it('"Escalate to TPB" is offered on a core field and never on a non-core one, whatever the server lists in choices (§ 7.7)', async () => {
+      api.view.mockReturnValue(of(allScope()));
+      const el = await open();
+      const coreOwn = ownBlock(el, 'Description of Result')!;
+      expect(buttons(coreOwn).some((b) => text(b) === 'Escalate to TPB')).toBe(true);
+      const nonCoreOwn = ownBlock(el, 'Regions')!;
+      expect(text(nonCoreOwn)).toContain('Check the regions against the evidence.');
+      expect(buttons(nonCoreOwn).some((b) => text(b) === 'Escalate to TPB')).toBe(false);
+    });
+
+    it('Check all, with a core field escalated, sends the grey non-core fields of the scope too', async () => {
+      const view = withThread({ decision: escalate }, [], withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false }), allScope()));
+      api.view.mockReturnValue(of(view));
+      const el = await open();
+      byName(el, 'Check all')!.click();
+      await settle();
+      expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title', 'geo.regions'] });
+    });
+
+    it('a grey non-core field blocks Finish, and the reason says "field" and where escalation is possible', async () => {
+      api.view.mockReturnValue(of(withThread({ decision: escalate }, [], allScope())));
+      const el = await open();
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      byName(el, 'Finish anyway')!.click();
+      await settle();
+      const alert = el.querySelector('qa-review-footer [role="alert"]')!;
+      expect(text(alert)).toBe('Validate this field first (a core field can be escalated to the TPB instead): Regions.');
+      expect(byName(el.querySelector('qa-review-footer')!, 'Finish assessment')!.hasAttribute('disabled')).toBe(true);
+    });
+
+    it('with the core scope the same grey non-core field blocks nothing', async () => {
+      api.view.mockReturnValue(of(withThread({ decision: escalate })));
+      const el = await open();
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      expect(el.querySelector('qa-review-footer [role="alert"]')).toBeNull();
+    });
+  });
+
+  describe('mappers', () => {
+    it('signoffLines: one line per signer, the others who changed it later after "changed later by"', () => {
+      const view = viewFixture({
+        assessment: { status: 'pending', assessedBy: [], signoffs: [signoff({ changedLaterBy: [{ id: 7, nickname: 'bob' }, { id: 8, nickname: 'eve', admin: true }] }), signoff({ id: 7, nickname: 'bob', signedAt: '2026-12-11T09:00:00.000Z' })], finishedAt: null },
+      });
+      expect(signoffLines(view)).toEqual(['Finished by mchen on 09 Dec 2026 · changed later by bob; Admin · eve', 'Finished by bob on 11 Dec 2026']);
+    });
+
+    it('signoffLines: none without a sign-off, and none in round 2', () => {
+      expect(signoffLines(viewFixture())).toEqual([]);
+      expect(signoffLines({ round: 2, assessment: { status: 'pending', assessedBy: [], signoffs: [signoff()], finishedAt: null } })).toEqual([]);
+    });
+
+    it('the banner of an ended result names every reviewer (T-11 reviewersLabel)', () => {
+      const ended = viewFixture({
+        writable: false,
+        readOnlyReason: 'finished',
+        assessment: { status: 'returned', assessedBy: [{ id: 1, nickname: 'ana' }, { id: 2, nickname: 'bob' }], finishedAt: NOW },
+      });
+      expect(toReviewVm(ended).banner).toBe('Finished by ana, bob on 09 Dec 2026.');
+    });
+  });
+});

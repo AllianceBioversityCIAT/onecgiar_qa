@@ -25,6 +25,7 @@ import { StateChip } from './review-model';
         @case ('hl') { <span class="qa-tag qa-tag--danger px-2 py-0.5 whitespace-normal wrap-anywhere"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
         @case ('agreed') { <span class="qa-tag qa-tag--indigo px-2 py-0.5 whitespace-normal wrap-anywhere"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
         @case ('changes') { <span class="qa-tag qa-tag--cyan px-2 py-0.5 whitespace-normal wrap-anywhere"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
+        @case ('gap') { <span class="qa-tag qa-tag--warn px-2 py-0.5 whitespace-normal wrap-anywhere"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
         @case ('done') { <span class="qa-tag qa-tag--ok px-2 py-0.5 whitespace-normal wrap-anywhere"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>{{ chip.label }}</span> }
       }
     }

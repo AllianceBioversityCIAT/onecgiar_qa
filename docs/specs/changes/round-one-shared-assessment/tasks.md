@@ -431,7 +431,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** angular-developer, tailwind-design-system, impeccable-bridge
 
 ## T-12: Client Review: sign-off notice, Finish copy, Admin actions and Lead tags
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-7, T-9, T-11
 - **Requirements:**

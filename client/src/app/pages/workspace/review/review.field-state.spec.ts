@@ -14,7 +14,7 @@ describe('Review page ↔ fieldState parity (T1)', () => {
   for (const c of FIELD_STATE_CASES) {
     describe(c.name, () => {
       const view = (key: string) =>
-        viewFixture({ round: c.reader.round, sections: [{ key, label: 'Section', fields: [c.field] }], other: [] });
+        viewFixture({ round: c.reader.round, leadScope: c.reader.scope, sections: [{ key, label: 'Section', fields: [c.field] }], other: [] });
       const assessed = c.expect.mark !== null;
 
       it('section pending, progress, Finish refusal and the card mark', () => {

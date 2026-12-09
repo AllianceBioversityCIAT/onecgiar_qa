@@ -6,6 +6,7 @@ import { AssessmentApi } from '../../../core/api/assessment-api';
 import {
   ASSESSMENT_ERROR,
   AssessmentComment,
+  StepState,
   AssessmentField,
   AssessmentStatus,
   AssessmentView,
@@ -20,7 +21,8 @@ import {
   ValidationsBody,
 } from '../../../core/api/assessment.models';
 import { AccessControl } from '../../../core/access/access-control';
-import { hasOpenComment, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
+import { hasOpenComment, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
+import { formatDay, splitMoment } from '../../../core/domain/rome-date';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
@@ -146,6 +148,18 @@ const FIELD_REFUSALS: Readonly<Record<string, string>> = {
   [ASSESSMENT_ERROR.FIELD_ESCALATED]: 'This field is escalated to TPB, so it cannot be validated.',
 };
 
+/** FR-2: the toast of a round-1 sign-off. */
+const SIGNED_OFF = 'Your assessment is finished.';
+/** FR-10: the toast after "Release as is". */
+const RELEASED_AS_IS = 'Released as is: the result is now Quality Assessed.';
+const NOT_UNFINISHED_ANYMORE = 'This result is no longer "Not finished in round 1". The page now shows it as it is.';
+
+/** Where step 1 stands for a round-1 page (`ReviewStore.stepOne`): its state, and the day it closes ('' = unknown). */
+export interface StepOneInfo {
+  readonly state: StepState;
+  readonly closesOn: string;
+}
+
 /** Round 2: Check all found nothing to send (every core field is green or escalated). */
 const NOTHING_TO_CHECK = 'Every core field is already validated or escalated to TPB.';
 
@@ -186,6 +200,15 @@ export class ReviewStore implements OnDestroy {
     return view ? toReviewVm(view, !this.readOnly(), this.me(), this.mode()) : null;
   });
 
+  /**
+   * FR-10: "Release as is" is offered to an Admin on a result that is "Not finished in round 1" (never on the earlier
+   * round it reads read only, nor once the round-1 membership ended: the view then says so).
+   */
+  readonly canRelease = computed(() => {
+    const view = this.view();
+    return this.isAdmin() && !!view && view.round !== 2 && view.header.status === 'not_finished' && !this.readOnly();
+  });
+
   /** An Admin reads the earlier round (`?round=1`): the page shows it read only, whatever the API says (LRL-R-4). */
   readonly viewingEarlier = signal(false);
   /** The result has an earlier round (the latest view carried `previousMembershipId`); kept while round 1 is on screen. */
@@ -210,6 +233,13 @@ export class ReviewStore implements OnDestroy {
   /** Id of the comment being withdrawn. */
   readonly withdrawing = signal<number | null>(null);
   readonly finishing = signal(false);
+  /** The Admin's "Release as is" is on its way. */
+  readonly releasing = signal(false);
+  /**
+   * Round 1: where step 1 stands, read best effort once the page is up (the view carries no step dates): whether it is
+   * still open (Finish is then a sign-off) and the day it closes. `null` until read, or when it could not be.
+   */
+  readonly stepOne = signal<StepOneInfo | null>(null);
   /** Round 2 (Lead): the decision write on its way (one at a time), or null. */
   readonly deciding = signal<DecidingState | null>(null);
   /** Round 2 (Lead): why the last decision on a comment was refused, by comment id (shown next to its control). */
@@ -274,6 +304,8 @@ export class ReviewStore implements OnDestroy {
   private overlapped = false;
   /** Only the newest read of the program's responses is painted (two re-reads may be on their way at once). */
   private threadsSeq = 0;
+  /** The step read was asked for this result (reset by `load`): one request, even when it comes back with nothing. */
+  private stepOneAsked = false;
   /** The role whose list was read (null = none yet); another role reads its own list. */
   private quickLoaded: QuickCommentRole | null = null;
 
@@ -307,6 +339,9 @@ export class ReviewStore implements OnDestroy {
     this.threads.set(new Map());
     this.threadsFailed.set(false);
     this.clarifyClosed.set(false);
+    this.stepOne.set(null);
+    this.stepOneAsked = false;
+    this.releasing.set(false);
     this.threadsSeq++;
     const resultCode = positiveInt(code);
     if (resultCode === null) {
@@ -349,6 +384,28 @@ export class ReviewStore implements OnDestroy {
     }
   }
 
+  /**
+   * Best effort, once per result, when the caller starts to finish (a failed read leaves the confirm text without a
+   * date): step 1 of the timeline, from the caller's step list. The Admin's own step may be another one; then nothing
+   * is known and the page keeps the neutral wording.
+   */
+  async loadStepOne(): Promise<void> {
+    const at = this.target();
+    if (!at || this.view()?.round === 2 || this.stepOne() !== null || this.stepOneAsked) return;
+    this.stepOneAsked = true;
+    try {
+      const list = await firstValueFrom(this.api.timelines(true));
+      if (!this.still(at)) return;
+      const timeline = list.timelines.find((t) => t.id === at.timelineId);
+      const step = timeline?.roleSteps?.find((s) => s.position === 1) ?? (timeline?.step?.position === 1 ? timeline.step : null);
+      if (!step) return;
+      const day = splitMoment(step.closesAt)?.day;
+      this.stepOne.set({ state: step.state, closesOn: day ? formatDay(day) : '' });
+    } catch {
+      // No date: the confirm step says "until step 1 closes".
+    }
+  }
+
   /** Retry after an error, with the same URL values. */
   retry(code: string | null, timeline: string | null, round: string | null = null): Promise<void> {
     return this.load(code, timeline, round);
@@ -377,14 +434,16 @@ export class ReviewStore implements OnDestroy {
   }
 
   /**
-   * Round 2 with an escalated core field: the actionable core fields that are neither green nor escalated, in page
+   * Round 2 with an escalated core field: the actionable fields in scope (core, or all with the `all` scope) that are neither green nor escalated, in page
    * order. `null` when nothing is escalated (Check all goes as `all`) or in round 1. `named`: the escalated fields the
    * server named in a refusal (`error.fields`, front contract § 9.3); they count as escalated whatever the view shows.
    */
   private checkAllKeys(named: readonly string[] = []): readonly string[] | null {
     const view = this.view();
     if (view?.round !== 2) return null;
-    const cores = view.sections.flatMap((s) => s.fields).filter((f) => isAssessed(f) && f.core && f.actionable !== false);
+    // P-16 (FR-11): the Lead's scope decides which fields Check all reaches (core only, or every Assessed field).
+    const scope = view.leadScope ?? 'core';
+    const cores = view.sections.flatMap((s) => s.fields).filter((f) => inScope(f, scope) && f.actionable !== false);
     const escalated = (f: AssessmentField) => named.includes(f.key) || isEscalated(f);
     if (!cores.some(escalated)) return null;
     return cores.filter((f) => !isGreen(f) && !escalated(f)).map((f) => f.key);
@@ -462,7 +521,8 @@ export class ReviewStore implements OnDestroy {
       if (this.still(at)) {
         this.patchComments(fieldKey, (list) => [...list.filter((c) => c.id !== saved.id), saved]);
         // Round 2: the Lead's own comment takes `decidable` / `choices` from the view only (contract § 3.2).
-        if (this.view()?.round === 2) void this.reload();
+        // Round 1 with a sign-off: this write may add "changed later by" to it, which only the view knows.
+        if (this.view()?.round === 2 || this.view()?.assessment?.signoffs?.length) void this.reload();
       }
       return { ok: true, comment: saved };
     } catch (error) {
@@ -487,7 +547,7 @@ export class ReviewStore implements OnDestroy {
       if (this.still(at)) {
         this.patchComments(saved.fieldKey, (list) => list.map((c) => (c.id === saved.id ? saved : c)));
         // Round 2: a decision on the withdrawn comment is dropped, and the other comments' choices may change (§ 3.1).
-        if (this.view()?.round === 2) void this.reload();
+        if (this.view()?.round === 2 || this.view()?.assessment?.signoffs?.length) void this.reload();
       }
       return { ok: true };
     } catch (error) {
@@ -565,12 +625,21 @@ export class ReviewStore implements OnDestroy {
     this.finishing.set(true);
     try {
       const summary = await firstValueFrom(this.api.finish(at.timelineId, at.resultCode));
-      if (this.still(at)) await this.applySummary(summary);
+      if (this.still(at)) {
+        await this.applySummary(summary);
+        // FR-2: a round-1 Finish in step 1 is a sign-off: the result goes on (`pending`) and no end toast comes from the summary.
+        if (summary.status === 'pending' && this.state() === 'ready') this.toasts.success(SIGNED_OFF);
+      }
       return { ok: true };
     } catch (error) {
       const e = toApiError(error);
       if (!this.still(at)) return { ok: false, message: e.message };
       if (e.code === ASSESSMENT_ERROR.CORE_UNCOMMENTED) return { ok: false, message: e.message, coreKeys: e.fieldKeys };
+      if (e.code === ASSESSMENT_ERROR.FIELDS_UNREVIEWED) {
+        // FR-10: the Admin's Finish after the close, with Assessed fields nobody reviewed: name them, nothing was written.
+        await this.reload();
+        return { ok: false, message: e.message, code: e.code, coreKeys: e.fieldKeys };
+      }
       if (e.code === ASSESSMENT_ERROR.CORE_UNDECIDED) {
         // Round 2: the page thought those fields decided; read what the server holds so the cards and the footer agree.
         await this.reload();
@@ -583,6 +652,36 @@ export class ReviewStore implements OnDestroy {
       return { ok: false, message: e.message };
     } finally {
       this.finishing.set(false);
+    }
+  }
+
+  // ---------- Release as is (FR-10) ----------
+
+  /**
+   * The Admin ends a "Not finished in round 1" result as Quality Assessed (the page asked for a confirmation first).
+   * One write at a time. A refusal (409 `ASSESSMENT_NOT_UNFINISHED`: it was finished or carried meanwhile) reads the
+   * view again and says so in a toast.
+   */
+  async releaseAsIs(): Promise<boolean> {
+    const at = this.target();
+    if (!at || !this.canRelease() || this.releasing() || this.finishing() || this.validating().size > 0) return false;
+    this.releasing.set(true);
+    try {
+      const summary = await firstValueFrom(this.api.releaseAsIs(at.timelineId, at.resultCode));
+      if (!this.still(at)) return true;
+      this.view.update((view) => view && { ...view, writable: false, readOnlyReason: 'finished' as const });
+      await this.reload();
+      if (this.state() === 'ready') this.toasts.success(summary.status === 'quality_assessed' ? RELEASED_AS_IS : ENDED_MESSAGES[summary.status as Exclude<AssessmentStatus, 'pending'>]);
+      return true;
+    } catch (error) {
+      const e = toApiError(error);
+      if (!this.still(at)) return false;
+      // Out of date (someone finished it, or the load carried it into round 2): show what the server holds now.
+      await this.reload();
+      this.toasts.error(e.code === ASSESSMENT_ERROR.NOT_UNFINISHED ? NOT_UNFINISHED_ANYMORE : e.message);
+      return false;
+    } finally {
+      this.releasing.set(false);
     }
   }
 
@@ -907,7 +1006,13 @@ export class ReviewStore implements OnDestroy {
             ...s,
             fields: s.fields.map((f) => (isAssessed(f) ? withMarks(f, stored, effective) : f)),
           })),
-          assessment: { status: summary.status, assessedBy: summary.assessedBy, finishedAt: summary.finishedAt },
+          assessment: {
+            status: summary.status,
+            assessedBy: summary.assessedBy,
+            // Round 1: the sign-offs travel with the answer; an answer without them keeps the ones on screen.
+            ...((summary.signoffs ?? view.assessment?.signoffs) ? { signoffs: summary.signoffs ?? view.assessment?.signoffs } : {}),
+            finishedAt: summary.finishedAt,
+          },
           // An ended assessment takes no more writes, whatever the read that follows manages to bring.
           ...(summary.status === 'pending' ? {} : { writable: false, readOnlyReason: 'finished' as const }),
         },

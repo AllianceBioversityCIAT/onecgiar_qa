@@ -134,6 +134,17 @@ describe('ReviewView on the assessment API', () => {
     await harness.fixture.whenStable();
     harness.detectChanges();
   };
+  /** Where step 1 of timeline 29 stands, as the caller's step list says it (the confirm text and the sign-off read it). */
+  const stepOne = (state: 'in_progress' | 'closed', closesAt = '2026-12-20T23:59') => {
+    const step = { position: 1, name: 'Assessment', opensAt: '2026-12-01T00:00', closesAt, state };
+    api.timelines.mockReturnValue(
+      of({
+        timelines: [{ id: 29, name: 'Official timeline 2026', kind: 'official' as const, roles: ['ASSESSOR'], step, roleSteps: [{ ...step, role: 'ASSESSOR' }] }],
+        defaultTimelineId: 29,
+        timeZone: 'Europe/Rome' as const,
+      }),
+    );
+  };
   /** A button anywhere on the page (the drawer and the dialog render outside the route element). */
   const anywhere = (name: string) =>
     [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
@@ -452,7 +463,7 @@ describe('ReviewView on the assessment API', () => {
         expect(api.setValidations).toHaveBeenCalledTimes(1);
       });
 
-      it('the write that would leave every core field green asks first: it finishes the assessment and cannot be undone', async () => {
+      it('FR-3, round 1: the write that leaves every core field green does not ask and does not end anything: it goes straight out', async () => {
         api.view.mockImplementation(() => of(uncommented(viewFixture())));
         const el = await open();
         byName(el, 'Theory of Change, 1 pending')!.click();
@@ -460,17 +471,8 @@ describe('ReviewView on the assessment API', () => {
         // The only grey core field of the fixture is the ToC contributions.
         byName(el, 'Approve Contribution 1')!.click();
         await settle();
-        expect(api.setValidations).not.toHaveBeenCalled();
-        expect(document.body.textContent).toContain('Finish as Quality Assessed?');
-
-        anywhere('Cancel')!.click();
-        await settle();
-        expect(api.setValidations).not.toHaveBeenCalled();
-
-        byName(el, 'Approve Contribution 1')!.click();
-        await settle();
-        anywhere('Validate and finish')!.click();
-        await settle();
+        expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
+        expect(api.setValidations).toHaveBeenCalledTimes(1);
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['toc.entries'] });
       });
 
@@ -484,13 +486,13 @@ describe('ReviewView on the assessment API', () => {
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['toc.entries'] });
       });
 
-      it('Check all is one request for every Assessed field (asked first, since it ends the assessment)', async () => {
+      it('Check all is one request for every Assessed field (round 1 never ends on it, so nothing is asked first)', async () => {
         api.view.mockImplementation(() => of(uncommented(viewFixture())));
         const el = await open();
         byName(el, 'Check all')!.click();
         await settle();
-        anywhere('Validate and finish')!.click();
-        await settle();
+        expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
+        expect(api.setValidations).toHaveBeenCalledTimes(1);
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, all: true });
       });
 
@@ -525,10 +527,12 @@ describe('ReviewView on the assessment API', () => {
     });
 
     describe('another result on the same page (the router reuses it)', () => {
-      it('the question of an ending write does not travel: confirming it later writes nothing on the other result', async () => {
-        api.view.mockImplementation(() => of(uncommented(viewFixture())));
+      it('the question of an ending write (round 2) does not travel: confirming it later writes nothing on the other result', async () => {
+        // Round 1 never ends on a green write (FR-3): the question exists for the Lead only. Title is a carried green, so
+        // validating the description is the write that ends the review.
+        api.view.mockImplementation(() => of(withField('general.description', (f) => ({ ...f, thread: [], comments: [] }))));
         const el = await open();
-        byName(el, 'Check all')!.click();
+        byName(el, 'Approve Description of Result')!.click();
         await settle();
         expect(document.body.textContent).toContain('Finish as Quality Assessed?');
         await harness.navigateByUrl('/results/8793?timeline=29');
@@ -894,13 +898,12 @@ describe('ReviewView on the assessment API', () => {
         await settle();
       };
 
-      it('order: the reason, then validated_above_ai, then the confirmation that ends it, then the validation', async () => {
+      it('order: the reason, then validated_above_ai, then the validation (round 1 asks no end confirmation, FR-3)', async () => {
         api.view.mockReturnValue(of(irlView(true)));
         ai.list.mockReturnValue(of([irl(3)]));
         const el = await open();
         await approveIrl(el);
         expect(document.body.textContent).toContain('Why does the reported level hold?');
-        expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
         expect(reasonEvents()).toEqual([]);
 
         writeReason('A second pilot is in the annex');
@@ -910,11 +913,7 @@ describe('ReviewView on the assessment API', () => {
           [29, 9890, 's-irl', { action: 'validated_above_ai', aiLevel: 3, validatedLevel: 6, reason: 'A second pilot is in the annex' }],
         ]);
         expect(reasonBox()).toBeNull();
-        expect(document.body.textContent).toContain('Finish as Quality Assessed?');
-        expect(api.setValidations).not.toHaveBeenCalled();
-
-        anywhere('Validate and finish')!.click();
-        await settle();
+        expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
         const eventAt = ai.sendEvent.mock.invocationCallOrder[ai.sendEvent.mock.calls.findIndex(([, , , e]) => e.action === 'validated_above_ai')];
         expect(eventAt).toBeLessThan(api.setValidations.mock.invocationCallOrder[0]);
@@ -977,6 +976,8 @@ describe('ReviewView on the assessment API', () => {
         byName(el, 'Finish anyway')!.click(); // the fixture has open fields
         await settle();
       };
+      /** The Admin finishing after step 1 closed (FR-10): the finish ends the result, so the confirm announces it. */
+      const afterClose = () => stepOne('closed');
 
       /** toc.entries (core, grey) carries a comment that still stands: the server takes the finish (Returned to program). */
       const tocCommented = (): AssessmentView => {
@@ -1019,6 +1020,7 @@ describe('ReviewView on the assessment API', () => {
       });
 
       it('P2-4138, F-034: a grey core field with a comment: the footer announces Assessed', async () => {
+        afterClose();
         api.view.mockImplementation(() => of(tocCommented()));
         const el = await open();
         await toConfirm(el);
@@ -1027,6 +1029,7 @@ describe('ReviewView on the assessment API', () => {
       });
 
       it('P2-4138: every core green and no comment: the footer announces Quality Assessed', async () => {
+        afterClose();
         const base = uncommented(viewFixture());
         const clean = { ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.core ? { ...f, validated: true } : f)) })) };
         api.view.mockImplementation(() => of(clean));
@@ -1035,7 +1038,8 @@ describe('ReviewView on the assessment API', () => {
         expect(text(el.querySelector('[role="alertdialog"]')!)).toContain('The result becomes Quality Assessed. This cannot be undone.');
       });
 
-      it('says what finishing does now and that it cannot be undone, then finishes with one request', async () => {
+      it('after the step-1 close the Admin\'s finish says what it does now and that it cannot be undone, then finishes with one request', async () => {
+        afterClose();
         api.view.mockReturnValue(of(tocCommented()));
         const el = await open();
         await toConfirm(el);
@@ -1051,6 +1055,7 @@ describe('ReviewView on the assessment API', () => {
       });
 
       it('step 1, every core green and a comment on another field: the footer announces Assessed (OQ-2, F-034)', async () => {
+        afterClose();
         const base = viewFixture(); // step 1, one open comment on general.description (not core)
         const coreGreen = { ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.core ? { ...f, validated: true } : f)) })) };
         api.view.mockImplementation(() => of(coreGreen));

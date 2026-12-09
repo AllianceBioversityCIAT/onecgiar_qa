@@ -68,6 +68,27 @@
                   <span>{{ page.banner }}</span>
                 </div>
               }
+              @if (store.canRelease()) {
+                <!-- FR-10: the Admin on a result nobody finished in round 1. Finish after reviewing, or release it as is (confirmed in a dialog). -->
+                <div role="status" class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-(--st-editing-bg) bg-(--st-editing-bg) px-[14px] py-3 text-(length:--fs-13) leading-[1.5] text-(--text)" data-testid="review-not-finished">
+                  <span class="flex min-w-0 flex-[1_1_240px] items-start gap-2">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 flex-none text-(--st-editing-fg)" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 8v4M12 16h.01" /></svg>
+                    <span class="min-w-0 text-pretty wrap-anywhere">Not finished in round 1 — review the remaining fields and finish, or release it as is.</span>
+                  </span>
+                  <button hlmBtn qaBtn tone="secondary" size="sm" type="button" aria-haspopup="dialog" class="flex-none max-sm:w-full" [loading]="store.releasing()" (click)="releaseOpen.set(true)">Release as is</button>
+                </div>
+              }
+              @if (page.signoffs.length) {
+                <!-- FR-4: who finished, and who changed the result after. The page stays writable; a sign-off ends nothing. -->
+                <div role="status" class="mb-4 flex items-start gap-2 rounded-lg border border-(--border) bg-(--surface) px-[14px] py-3 text-(length:--fs-13) leading-[1.5] text-(--text-2)" data-testid="review-signoffs">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 flex-none text-(--st-approved-fg)" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" /></svg>
+                  <ul class="m-0 flex min-w-0 list-none flex-col gap-0.5 p-0">
+                    @for (line of page.signoffs; track line) {
+                      <li class="text-pretty wrap-anywhere">{{ line }}</li>
+                    }
+                  </ul>
+                </div>
+              }
               <!-- Title row -->
               <div #titleRow class="mb-5 flex flex-wrap items-start gap-x-4 gap-y-3 max-sm:mb-4">
                 <div class="flex min-w-[min(100%,320px)] flex-[1_1_320px] flex-col">
@@ -189,6 +210,8 @@
               [escalated]="page.escalated"
               [skipped]="skippedCount()"
               [finishTo]="page.finishTo"
+              [signoff]="signoffMode()"
+              [closesOn]="closesOn()"
               [finishing]="store.finishing()"
               [finishError]="finishError()"
               [finishBlocked]="finishBlocked()"
@@ -257,6 +280,15 @@
   <div qaDialogFooter class="contents">
     <button hlmBtn qaBtn tone="secondary" type="button" (click)="confirmEndOpen.set(false)">Cancel</button>
     <button hlmBtn qaBtn tone="primary" type="button" (click)="confirmEnd()">Validate and finish</button>
+  </div>
+</qa-dialog>
+
+<!-- ===== FR-10: "Release as is" ends a not-finished result as Quality Assessed: confirmed first, it cannot be undone ===== -->
+<qa-dialog [(open)]="releaseOpen" title="Release as is?" width="440px">
+  <p class="m-0 text-(length:--fs-14) leading-[1.55] text-pretty text-(--text-2)">This result becomes Quality Assessed and is released to Reporting, with the fields nobody reviewed left as they are. This cannot be undone.</p>
+  <div qaDialogFooter class="contents">
+    <button hlmBtn qaBtn tone="secondary" type="button" (click)="releaseOpen.set(false)">Cancel</button>
+    <button hlmBtn qaBtn tone="primary" type="button" (click)="confirmRelease()">Release as is</button>
   </div>
 </qa-dialog>
 
