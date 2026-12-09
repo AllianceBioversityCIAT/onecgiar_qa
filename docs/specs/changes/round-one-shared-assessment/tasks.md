@@ -5,7 +5,7 @@
 | Spec path | docs/specs/changes/round-one-shared-assessment |
 | Status | Approved — Santi, 2026-12-10 (Phase 3 "1") · PR strategy: 3 PRs (T-1..T-4 · T-5..T-10 · T-11..T-12) |
 | Requirements / Design | `requirements.md` (FR-1..FR-13, NFR-1..7) · `design.md` (JUDGMENT: APPROVED ✅, `judgment.md`) |
-| Budget (design § 10) | 12 tasks · ≈ 5,500 LOC · ≈ 24 review rounds. This is the tripwire for `/akili-execute` |
+| Budget (design § 10) | 12 tasks · **≈ 9,000 LOC · ≈ 30 review rounds** (re-baselined 2026-12-09, Santi, T-4 gate; was ≈ 5,500 / ≈ 24). This is the tripwire for `/akili-execute` |
 | Branch | `feat/round-one-shared-assessment` (from `origin/staging` `dba9f8b`) |
 | Verification | server `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` · HTTP `cd server && pnpm test:e2e --reporter=dot` · client `cd client && npx ng build && npx ng test --watch=false` (`AGENTS.md` § Verification commands) |
 | Baseline failures | Windows CRLF baseline: the 6 unit failures recorded in the superseded spec's `execution.md`. Gate for every task: no new failing test beyond these |
@@ -283,6 +283,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
   - `src/common/error-codes.ts`, `assessment.errors.ts`.
   - The OpenAPI e2e.
   - Rewrite `assessment-admin-acting.e2e-spec.ts:69-130`.
+  - **Amended 2026-12-09 (Santi, T-4 gate):** the Admin finish after the close and `releaseAsIs` upsert the Admin's `assessment_reviewers` row (`as_admin = 1`; `last_change_at` unchanged) in the same transaction, and the round-1 Admin-finish answer carries `signoffs[]` and the reviewers-table `assessedBy` (design § 6, § 7.10). Forward pointer from T-3: the re-pointed Admin-after-close fixtures (`assessment-releases`, the Admin race in `assessment-concurrency`, `assessment-round-one-delete`) may change under `closeOutcome`.
   - Backend route: lead `nestjs-feature` · auth `nestjs-auth` · tests `nestjs-testing`.
 - **Tests:** e2e, one per role and route:
   - ADMIN → 200;

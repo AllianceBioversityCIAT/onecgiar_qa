@@ -208,7 +208,7 @@
 - Reviewer lens 1 (correctness/contracts): **PASS** — "Every T-4 scope item is there and matches the spec … `statusOf` vs `statusSqlCase`: they agree … One `IN (…)` statement per page … No N+1." Judgments: round-2 hunks all shape-only (spec tension, below); `SP_QA_STATUSES` within scope (§ 7.6 names the SP DTO/model; no API widening); pending counter matches § 7.6.
 - Reviewer lens 2 (migration/tests): **PASS** — "The in-place amendment of 0019 matches the amended spec … Every T-4 test exists and asserts the new outcome … Pin updates in the eleven existing specs are bookkeeping … The fake is faithful to the SQL."
 - runtime events: none
-- spawns: implementer 184 calls, 414,755 tokens, ended partial (assumptions only); reviewer-lens1 not reported by host at write time, ended complete; reviewer-lens2 17 calls, 115,137 tokens, ended complete
+- spawns: implementer 184 calls, 414,755 tokens, ended partial (assumptions only); reviewer-lens1 24 calls, 135,577 tokens, ended complete; reviewer-lens2 17 calls, 115,137 tokens, ended complete
 
 **Not Done / Assumptions (Implementer, verbatim)**
 - Round-1 "Assessed by" reads only `assessment_reviewers`. An Admin end that records no reviewer row (T-6 or later) would not show the Admin, so those paths must upsert one.
@@ -229,3 +229,9 @@
 - **Decisions made:** none beyond the T-3-gate amendment already logged.
 - **Running totals vs budget:** tasks 4/12 · LOC ≈ 4,530 (T-4 ≈ 1,960) / ≈ 5,500 · review rounds 9 / ≈ 24. **Within budget, but 82 % of the LOC tripwire is used at 4 of 12 tasks** — flagged to Santi at the T-4 gate.
 - **Final verification:** unit green apart from the 6 baseline; e2e 1491/1491.
+
+**Decisions at the T-4 gate (Santi, 2026-12-09):**
+1. **NFR-4 amended:** shape-only updates forced by the § 6 contract (`assessedBy` as a list, the `not_finished` counter key) are allowed in round-2 files when no round-2 behavior value changes. Edits: `requirements.md` NFR-4; `design.md` § 10.1.
+2. **Admin end records a reviewer:** the Admin finish after the close and "Release as is" upsert the Admin's `assessment_reviewers` row (`as_admin = 1`, `last_change_at` unchanged), and the round-1 Admin-finish answer carries `signoffs[]` and the reviewers-table `assessedBy`. Edits: `design.md` § 7.10; `tasks.md` T-7 Scope (with the T-3 forward pointer copied there).
+3. **Budget re-baselined** to ≈ 9,000 LOC · ≈ 30 review rounds (was ≈ 5,500 / ≈ 24; ≈ 4,530 LOC and 9 rounds used at 4/12, from the pin rewrites and the approved execute-time amendments). Edits: `design.md` § 10 budget table; `tasks.md` Document Control. Not logged `auto-approved` — an explicit user decision.
+4. Rollout note: PR 1 (T-1..T-4) changes the `assessedBy` shape; the client follows in T-11 (PR 2) — both go to `dev` together.

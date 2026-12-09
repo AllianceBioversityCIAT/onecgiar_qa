@@ -344,7 +344,7 @@ For 2,000 rows: 40 rounds × (send + 3 s) ≈ 2–3 min, within NFR-1's 5 min. T
 - comment add and withdraw;
 - sign-off.
 
-The round-2 actions (`decision_set`, `decision_clear`, `comment_delete`, `end_escalated`) and the end actions never write it. **Quick-comment save never writes it either:** it saves a reusable text per role, not tied to any assessment, and its audit row has `assessment_id` NULL (`quick-comments.service.ts:111-135`) (amended 2026-12-09, Santi, T-3 blocker). The live path and the backfill use the same action list (re-judgment N-3, N-4); the backfill's IN-list still names `quick_comment_save`, which joins no assessment and so adds no row.
+The round-2 actions (`decision_set`, `decision_clear`, `comment_delete`, `end_escalated`) and the end actions never write it, **except** the Admin end after the close (Finish and "Release as is", T-7), which upserts the Admin's row (`as_admin = 1`, `last_change_at` unchanged) so the Admin shows in "Assessed by" (amended 2026-12-09, Santi, T-4 gate). **Quick-comment save never writes it either:** it saves a reusable text per role, not tied to any assessment, and its audit row has `assessment_id` NULL (`quick-comments.service.ts:111-135`) (amended 2026-12-09, Santi, T-3 blocker). The live path and the backfill use the same action list (re-judgment N-3, N-4); the backfill's IN-list still names `quick_comment_save`, which joins no assessment and so adds no row.
 
 **Backfill (migration):**
 - **Scope:** round-1 step-1 assessments only (`result_assessments.step_position = 1` with a round-1 membership).
@@ -432,15 +432,15 @@ One independent reviewer (Explore, read-only, 2026-12-10) found 12 breakages. Al
 | 11 | The program sees no comments for a few minutes after step 2 opens | § 7.3: accepted and documented, 60 s sweep |
 | 12 | Release refusals pile up at the close | § 7.3: counted and logged |
 
-The tests that pin the removed behaviors are listed for rewrite in `tasks.md`. Server: `assessment-ends.service.spec.ts`, `assessment-validations.service.spec.ts:629-682`, `assessment-rules.spec.ts`; e2e: `assessment-ends`, `assessment-concurrency`, `assessment-releases`, `assessment-admin-acting:69-130`, `assessment-clock`. Client: `review-view.spec.ts:464,483,533,536,903`. The round-2 pins and `openapi.e2e-spec.ts:427-471` keep passing. One round-1 pin lives inside a round-2 file and is rewritten too: `assessment-round-two-end.service.spec.ts` `describe('NFR-6 round 1 Finish is unchanged')` (≈ `:623`), which pinned the round-1 Finish end; it now asserts the sign-off. No other test in that file changes (amended 2026-12-09, Santi, T-3 blocker).
+The tests that pin the removed behaviors are listed for rewrite in `tasks.md`. Server: `assessment-ends.service.spec.ts`, `assessment-validations.service.spec.ts:629-682`, `assessment-rules.spec.ts`; e2e: `assessment-ends`, `assessment-concurrency`, `assessment-releases`, `assessment-admin-acting:69-130`, `assessment-clock`. Client: `review-view.spec.ts:464,483,533,536,903`. The round-2 pins and `openapi.e2e-spec.ts:427-471` keep passing. One round-1 pin lives inside a round-2 file and is rewritten too: `assessment-round-two-end.service.spec.ts` `describe('NFR-6 round 1 Finish is unchanged')` (≈ `:623`), which pinned the round-1 Finish end; it now asserts the sign-off. No other test in that file changes behavior (amended 2026-12-09, Santi, T-3 blocker). Round-2 files may take shape-only updates forced by the § 6 contract (`assessedBy` as a list, the `not_finished` counter key), with no round-2 behavior value changed (amended 2026-12-09, Santi, T-4 gate).
 
 **Budget (tripwire):**
 
 | Item | Estimate |
 |---|---|
-| Tasks | 12 |
-| LOC | ≈ 5,500: production ≈ 1,900; tests ≈ 3,600 (rewriting the tests that pin the removed behaviors adds ≈ 500), from the gates of requirements § 7 (FR-6 table, close concurrency on MySQL, release simulation, role × route e2e, status consumer pins, client specs, round-2 non-regression) |
-| Review rounds | ≈ 24: two per task, because the close, migration, status and Lead-scope tasks are cross-cutting |
+| Tasks | 12 (re-baselined 2026-12-09, Santi, T-4 gate: original ≈ 5,500 LOC / ≈ 24 rounds; ≈ 4,530 LOC and 9 rounds used at 4/12 tasks, from the pin rewrites and the approved execute-time amendments) |
+| LOC | **≈ 9,000** (re-baselined; was ≈ 5,500: production ≈ 1,900; tests ≈ 3,600 (rewriting the tests that pin the removed behaviors adds ≈ 500), from the gates of requirements § 7 (FR-6 table, close concurrency on MySQL, release simulation, role × route e2e, status consumer pins, client specs, round-2 non-regression)) |
+| Review rounds | **≈ 30** (re-baselined; was ≈ 24): two per task, because the close, migration, status and Lead-scope tasks are cross-cutting |
 
 Derived from the superseded spec's actuals: 5,371 LOC, 18 verdicts for 9 tasks.
 
