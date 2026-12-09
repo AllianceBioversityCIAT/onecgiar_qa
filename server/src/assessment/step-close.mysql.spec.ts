@@ -3,8 +3,11 @@
 // schema (migrations through 0019 applied, no active cycle). Never in the
 // default run, never against `qadb`, TEST or PROD. Every row it writes is
 // deleted in `afterAll` (and any leftover of a crashed run at the start).
+// Guards (all before the first write, `cleanup()` included): the schema name
+// ends in `_it`, the host is this machine (`refuseScratchDatabase`, pinned by
+// `step-close.it-guard.spec.ts`), and the schema has no active cycle.
 //
-//   ASSESSMENT_IT_DATABASE_URL=mysql://user:pass@host:3306/qa_it pnpm exec vitest run src/assessment/step-close.mysql.spec.ts
+//   ASSESSMENT_IT_DATABASE_URL=mysql://user:pass@localhost:3306/qa_it pnpm exec vitest run src/assessment/step-close.mysql.spec.ts
 //
 // This is the gate of NFR-2 for the step-1 close (requirements section 7:
 // "Double end or double release on retry or concurrency"): two instances run the
@@ -27,6 +30,7 @@ import {
   assessmentComments,
   assessmentFieldValidations,
   assessmentReleases,
+  assessmentReviewers,
   cycles,
   fieldConfigVersions,
   resultAssessments,
@@ -37,6 +41,7 @@ import {
   timelines,
   users,
 } from '../database/drizzle/schema/index.js';
+import { refuseScratchDatabase } from './step-close.it-guard.js';
 import type { ReleaseDispatcher } from './release.service.js';
 import { StepCloseService } from './step-close.service.js';
 import {
@@ -81,6 +86,8 @@ describe.skipIf(!url)('the step-1 close against a real MySQL schema', () => {
   let pool: Pool;
   let db: DrizzleDB;
   let timelineId = 0;
+  /** True once every guard passed: only then may `afterAll` delete anything. */
+  let guarded = false;
   /** Membership ids by what the close must do with them. */
   const groups = {
     qualityAssessed: [] as number[],
@@ -166,25 +173,23 @@ describe.skipIf(!url)('the step-1 close against a real MySQL schema', () => {
   }
 
   beforeAll(async () => {
-    const schemaName = new URL(url!).pathname.slice(1);
-    // A scratch schema only: its name says so, and nothing else may be active in it.
-    if (!/test|_it$/i.test(schemaName) || /prod/i.test(schemaName)) {
-      throw new Error(
-        `refusing to run against schema "${schemaName}": use a scratch schema named like qa_it or qa_test`,
-      );
-    }
+    // Every guard runs before the first write (`cleanup()` deletes too).
+    const refusal = refuseScratchDatabase(url!);
+    if (refusal !== null) throw new Error(refusal);
     pool = createPool({ uri: url!, connectionLimit: 8 });
     db = drizzle({ client: pool, schema, mode: 'default' });
-    await cleanup();
+    // An active cycle other than this spec's own (a crashed run's is removed by cleanup below).
     const [{ others }] = await db
       .select({ others: count() })
       .from(cycles)
-      .where(eq(cycles.status, 'active'));
+      .where(and(eq(cycles.status, 'active'), ne(cycles.year, IT_YEAR)));
     if (others !== 0) {
       throw new Error(
         'refusing to run: the schema already has an active cycle (the close reads the active cycle only); use a scratch schema',
       );
     }
+    guarded = true;
+    await cleanup();
 
     const [user] = await db.insert(users).values({
       email: IT_EMAIL,
@@ -384,7 +389,7 @@ describe.skipIf(!url)('the step-1 close against a real MySQL schema', () => {
   afterAll(async () => {
     if (pool === undefined) return;
     try {
-      await cleanup();
+      if (guarded) await cleanup();
     } finally {
       await pool.end();
     }
@@ -424,13 +429,14 @@ describe.skipIf(!url)('the step-1 close against a real MySQL schema', () => {
           t.counts.not_finished,
         0,
       );
-    // 18 results are closed (6 returned, 6 quality assessed, 12 not finished) and counted by exactly one sweep each.
+    // 24 results are closed (6 returned, 6 quality assessed, 12 not finished) and counted by exactly one sweep each.
     expect(processed).toBe(24);
 
     // The ended ones: the system ended them, once (the CHECK of 0019 holds for the system end: G-1).
     const ended = idsOf(groups.qualityAssessed, groups.returned);
     const endedRows = await db
       .select({
+        id: resultAssessments.id,
         membershipId: resultAssessments.timelineResultId,
         status: resultAssessments.status,
         finishedBy: resultAssessments.finishedBy,
@@ -440,6 +446,9 @@ describe.skipIf(!url)('the step-1 close against a real MySQL schema', () => {
       .from(resultAssessments)
       .where(inArray(resultAssessments.timelineResultId, ended));
     expect(endedRows).toHaveLength(12);
+    const assessmentMembership = new Map(
+      endedRows.map((row) => [row.id, row.membershipId]),
+    );
     for (const row of endedRows) {
       expect(row.status).toBe(
         groups.qualityAssessed.includes(row.membershipId)
@@ -495,6 +504,25 @@ describe.skipIf(!url)('the step-1 close against a real MySQL schema', () => {
     expect(audits).toHaveLength(12);
     expect(new Set(audits.map((a) => a.assessmentId)).size).toBe(12);
     expect(audits.every((a) => a.actorId === null)).toBe(true);
+    // The action says how each one closed: `close_quality_assessed` or `close_returned`.
+    for (const audit of audits) {
+      const membershipId = assessmentMembership.get(audit.assessmentId);
+      expect(audit.action).toBe(
+        groups.qualityAssessed.includes(membershipId!)
+          ? 'close_quality_assessed'
+          : 'close_returned',
+      );
+    }
+    // The system's close is nobody's sign-off: no `assessment_reviewers` row is written.
+    const [{ reviewers }] = await db
+      .select({ reviewers: count() })
+      .from(assessmentReviewers)
+      .innerJoin(
+        resultAssessments,
+        eq(resultAssessments.id, assessmentReviewers.assessmentId),
+      )
+      .where(inArray(resultAssessments.timelineResultId, ended));
+    expect(reviewers).toBe(0);
 
     // The returned results' comments became visible to the program.
     const hidden = await db

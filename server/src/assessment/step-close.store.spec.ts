@@ -12,7 +12,7 @@ import {
 // The generated SQL of the step-1 close (T-5; design 7.3; FR-6, FR-7, NFR-2):
 // no database answers, each builder is read through `toSQL()`. What the
 // statements DO against real MySQL is the skip-gated integration spec
-// (`step-close.store.mysql.spec.ts`).
+// (`step-close.mysql.spec.ts`).
 
 const db = drizzle.mock() as unknown as DrizzleDB;
 const store = new DrizzleStepCloseStore(db);

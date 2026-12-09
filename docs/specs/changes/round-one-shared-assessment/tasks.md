@@ -176,7 +176,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs, nestjs-data, nestjs-testing
 
 ## T-5: Close step 1 on a timer
-- **Status:** [~]
+- **Status:** [x]
 - **Size:** L (kept whole: rules, service, store and timer are one mechanism)
 - **Depends on:** T-4
 - **Requirements:**
@@ -471,7 +471,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Depends on:** T-10, T-11, T-12; the merge to `dev` after the superseded branch leaves `dev` (proposal R-3, Yeck)
 - **Requirements:** NFR-6; the MySQL concurrency gate of NFR-2; the UI defect class of requirements § 7; FR-1..FR-13 end to end
 - **Check:**
-  1. **MySQL:** on a "test" schema, never `qadb` and never TEST:
+  1. **MySQL:** on a local scratch MySQL schema whose name ends in `_it` (loopback host only, never through a tunnel to a remote database), never `qadb` and never TEST (the guard of `step-close.it-guard.ts` enforces it; amended 2026-12-09):
      - apply 0019, then down, then re-apply;
      - also apply 0019 over a copy holding the superseded 0019;
      - run the skip-gated close spec.

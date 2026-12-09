@@ -333,3 +333,16 @@
 **Decisions after T-5 (Santi, 2026-12-09):**
 1. **Budget re-baselined** to ≈ 15,000 LOC · ≈ 45 review rounds (was ≈ 9,000 / ≈ 30; ≈ 8,490 LOC and 13 rounds used at 6/12; cause: T-5 ≈ 3,750 LOC of tests and in-memory fakes). Edits: `design.md` § 10 budget table; `tasks.md` Document Control. Not `auto-approved` — an explicit decision.
 2. **T-5 reopened for the MySQL guard** (safety advisory from lens 2): the skip-gated spec must run only on a schema whose name ends in `_it` and refuse the TEST and PROD hosts. Edit: `tasks.md` T-5 Done-when. T-5 back to `[~]` for an amendment attempt (rework override e → Reviewer owed); the earlier PASS (`ccd6e35`) stands for the rest.
+
+**T-5 amendment attempt (MySQL guard; rework override e → Reviewer owed)**
+- Files changed (`server/src/assessment/`, +140/−13): new `step-close.it-guard.ts` (pure `refuseScratchDatabase(url)`: loopback hosts only — `localhost`, `127.0.0.1`, `::1` — schema `/_it$/i`, invalid URL refused, no credentials in messages), new `step-close.it-guard.spec.ts` (always runs, 19 cases incl. `qadb`, `qatest`, `x_test`, `test`, `192.168.20.210`, TEST/PROD domains refused); `step-close.mysql.spec.ts` (guard → pool → read-only active-cycle check excluding its own year 2099 → `guarded` → `cleanup()`; `afterAll` cleans only if guarded; `[advisory-grade]`: comment 18→24, `close_*` action asserted per assessment, zero `assessment_reviewers` rows asserted); `step-close.store.spec.ts` header fixed.
+- TEST/PROD DB hosts: not documented (`docs/infrastructure.md` §2 "TEST/PROD instances to confirm") → loopback-only, a superset refusal. `UNVERIFIED` until the hosts are documented.
+- Implementer verification: lint/build pass; unit `6 failed | 4897 passed | 9 skipped` (baseline; MySQL spec skipped; no DB connection).
+- Red (observed): `/test|_it$/i` restored → `Tests 3 failed | 16 passed (19)`; `refuses the schema qatest even on localhost — AssertionError: expected null not to be null`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; `Tests 6 failed | 4897 passed | 9 skipped (4912)` (baseline) — **VERIFIED**.
+- Reviewer: **PASS** — "The amendment meets T-5 Done-when as amended on 2026-12-09 … Allowing only `localhost`, `127.0.0.1` and `::1` refuses every remote host, which includes TEST and PROD whatever they turn out to be … Is a write reachable before every check? No."
+- runtime events: none · spawns: implementer 24 calls, 111,802 tokens, ended partial (assumption only); reviewer not reported by host at write time, ended complete
+- ADVISORY: an SSH tunnel to TEST shows as `localhost` — the `_it` name is then the only barrier (G-1 wording now says "never through a tunnel"); G-1 needs a local MySQL 8 migrated through 0019 — the shared dev server will not work (told to Santi).
+- **Decision (Leader, correction closure):** `tasks.md` G-1 step 1 reworded from a "test" schema to "a local scratch MySQL schema whose name ends in `_it` (loopback host only, never through a tunnel …)", matching the amended T-5 Done-when.
+- **Final status (T-5):** PASS · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 6/12 · LOC ≈ 8,640 · review rounds 14. Within budget.
