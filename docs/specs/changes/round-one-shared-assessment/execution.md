@@ -642,7 +642,7 @@
 - Evidence re-run (Leader inline): `npx ng build` exit 0; `Tests 1550 passed | 1 skipped (1551)` — **VERIFIED**.
 - Reviewer: **PASS** — "The attempt 1 issue is fixed. After a release, `refresh(true)` reads back as many rows as were on screen, not just the first 100 … This meets `tasks.md` § T-13 … It also matches `design.md` § 8 … No regressions."
 - runtime events: none
-- spawns: implementer 32 calls, 118,183 tokens, ended complete; reviewer not reported by host at write time, ended complete
+- spawns: implementer 32 calls, 118,183 tokens, ended complete; reviewer 3 calls, 44,828 tokens, ended complete
 - ADVISORY: focus after release — the dialog's own focus restore (to the removed ⋯ trigger) may run after `afterNextRender`; **check in a real browser at G-1**; a failed refresh after a successful release shows the error state with the success toast; a failed `loadMore` inside `fillRows` leaves the list shorter with the "Load more" retry.
 - **Final status (T-13):** PASS (attempt 2) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
 - **Requirements covered:** FR-10 ("Admin releases as is", BUT not without the confirmation step — Results row action), FR-9 (actions offered to ADMIN only)
