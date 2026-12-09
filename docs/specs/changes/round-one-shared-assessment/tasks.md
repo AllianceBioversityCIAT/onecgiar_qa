@@ -5,7 +5,7 @@
 | Spec path | docs/specs/changes/round-one-shared-assessment |
 | Status | Approved — Santi, 2026-12-10 (Phase 3 "1") · PR strategy: 3 PRs (T-1..T-4 · T-5..T-10 · T-11..T-12) |
 | Requirements / Design | `requirements.md` (FR-1..FR-13, NFR-1..7) · `design.md` (JUDGMENT: APPROVED ✅, `judgment.md`) |
-| Budget (design § 10) | 12 tasks · **≈ 9,000 LOC · ≈ 30 review rounds** (re-baselined 2026-12-09, Santi, T-4 gate; was ≈ 5,500 / ≈ 24). This is the tripwire for `/akili-execute` |
+| Budget (design § 10) | 12 tasks · **≈ 15,000 LOC · ≈ 45 review rounds** (re-baselined 2026-12-09 by Santi after T-5; earlier ≈ 9,000 / ≈ 30 at the T-4 gate; originally ≈ 5,500 / ≈ 24). This is the tripwire for `/akili-execute` |
 | Branch | `feat/round-one-shared-assessment` (from `origin/staging` `dba9f8b`) |
 | Verification | server `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` · HTTP `cd server && pnpm test:e2e --reporter=dot` · client `cd client && npx ng build && npx ng test --watch=false` (`AGENTS.md` § Verification commands) |
 | Baseline failures | Windows CRLF baseline: the 6 unit failures recorded in the superseded spec's `execution.md`. Gate for every task: no new failing test beyond these |
@@ -176,7 +176,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs, nestjs-data, nestjs-testing
 
 ## T-5: Close step 1 on a timer
-- **Status:** [x]
+- **Status:** [~]
 - **Size:** L (kept whole: rules, service, store and timer are one mechanism)
 - **Depends on:** T-4
 - **Requirements:**
@@ -217,7 +217,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Review:** full — new job; concurrency and idempotency.
 - **Done when:**
   - every FR-6 and FR-7 scenario has a passing test;
-  - the MySQL spec is written and skip-gated;
+  - the MySQL spec is written and skip-gated, and its guard runs only on a schema whose name ends in `_it` and refuses the TEST and PROD hosts (amended 2026-12-09, Santi, after the T-5 review);
   - the server commands are green.
 - **Skills:** nestjs-production, nestjs-data, nestjs-testing, tdd
 

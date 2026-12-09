@@ -439,8 +439,8 @@ The tests that pin the removed behaviors are listed for rewrite in `tasks.md`. S
 | Item | Estimate |
 |---|---|
 | Tasks | 12 (re-baselined 2026-12-09, Santi, T-4 gate: original ≈ 5,500 LOC / ≈ 24 rounds; ≈ 4,530 LOC and 9 rounds used at 4/12 tasks, from the pin rewrites and the approved execute-time amendments) |
-| LOC | **≈ 9,000** (re-baselined; was ≈ 5,500: production ≈ 1,900; tests ≈ 3,600 (rewriting the tests that pin the removed behaviors adds ≈ 500), from the gates of requirements § 7 (FR-6 table, close concurrency on MySQL, release simulation, role × route e2e, status consumer pins, client specs, round-2 non-regression)) |
-| Review rounds | **≈ 30** (re-baselined; was ≈ 24): two per task, because the close, migration, status and Lead-scope tasks are cross-cutting |
+| LOC | **≈ 15,000** (re-baselined twice: ≈ 9,000 at the T-4 gate, then ≈ 15,000 on 2026-12-09 by Santi after T-5 — ≈ 8,490 used at 6/12, T-5 alone ≈ 3,750 of tests and fakes; originally ≈ 5,500: production ≈ 1,900; tests ≈ 3,600 (rewriting the tests that pin the removed behaviors adds ≈ 500), from the gates of requirements § 7 (FR-6 table, close concurrency on MySQL, release simulation, role × route e2e, status consumer pins, client specs, round-2 non-regression)) |
+| Review rounds | **≈ 45** (re-baselined twice: ≈ 30 at the T-4 gate, ≈ 45 after T-5; originally ≈ 24): two per task, because the close, migration, status and Lead-scope tasks are cross-cutting |
 
 Derived from the superseded spec's actuals: 5,371 LOC, 18 verdicts for 9 tasks.
 

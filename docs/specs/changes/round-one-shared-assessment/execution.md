@@ -329,3 +329,7 @@
 - **Requirements covered:** FR-6 (all four rows, every scenario, complementary batch), FR-7 (interrupted / not twice, results ended before this change, dates of a closed step), NFR-2 (on fakes; MySQL proof at G-1), NFR-3, NFR-5 (`step_close` line)
 - **Constitution Impact:** new files in the `assessment` module (`step-close.*`) and a new config file (`step-close.config.ts`) — child guides `server/src/assessment/AGENTS.md`, `server/src/config/AGENTS.md`, `server/test/AGENTS.md` need rows (pending for archive/staging); no new module; CodeGraph not initialized.
 - **Running totals vs budget (≈ 9,000 LOC · ≈ 30 rounds):** tasks closed 6/12 · LOC ≈ 8,490 (T-5 ≈ 3,750) · review rounds 13. **94 % of the re-baselined LOC tripwire at 6/12 tasks — the next task will exceed it; raised to Santi now.**
+
+**Decisions after T-5 (Santi, 2026-12-09):**
+1. **Budget re-baselined** to ≈ 15,000 LOC · ≈ 45 review rounds (was ≈ 9,000 / ≈ 30; ≈ 8,490 LOC and 13 rounds used at 6/12; cause: T-5 ≈ 3,750 LOC of tests and in-memory fakes). Edits: `design.md` § 10 budget table; `tasks.md` Document Control. Not `auto-approved` — an explicit decision.
+2. **T-5 reopened for the MySQL guard** (safety advisory from lens 2): the skip-gated spec must run only on a schema whose name ends in `_it` and refuse the TEST and PROD hosts. Edit: `tasks.md` T-5 Done-when. T-5 back to `[~]` for an amendment attempt (rework override e → Reviewer owed); the earlier PASS (`ccd6e35`) stands for the rest.
