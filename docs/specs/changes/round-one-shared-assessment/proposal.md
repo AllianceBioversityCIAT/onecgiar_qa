@@ -48,7 +48,7 @@ The built change `round-one-second-assessment` made the first assessor decide, w
 |---|---|
 | Step 1, no assessor finished | `Pending` |
 | Step 1, one or more assessors finished | `Assessed`, with "Finished by A on 9 Dec" (and "changed later by B" if someone wrote after). Still open to every assigned assessor |
-| Step 1 closes: all fields reviewed, with comments | System finish, then `Returned to program` (release `not_qaed`). The program answers every comment, with its author |
+| Step 1 closes: all fields reviewed, with comments | System finish, then `Returned to program` (release `not_qaed`). The program answers every comment (assessor identity is not shown to the program, as today; corrected at specify, design P-5) |
 | Step 1 closes: all fields reviewed, no comments | System finish, then `Quality Assessed` (release `qaed`) |
 | Step 1 closes: comments, but some field not reviewed | Goes to the program like any result with comments. The round-2 Lead assessor is told which fields nobody reviewed |
 | Step 1 closes: no comments and some field not reviewed, or never opened | Not Quality Assessed. Listed as **"Not finished in round 1"** for the Admin / QA lead, who can review it or release it as is. Otherwise it goes to the round-2 Lead assessor |

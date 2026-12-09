@@ -79,7 +79,7 @@ The goal is the previous QA platform's practice, where comments from more than o
 | ASSESSOR | Result types they hold | Review any covered result during step 1, see who else finished, and know their comments reach the program |
 | ADMIN (shown as "QA lead") | All | See results not finished in round 1, and review them or release them as is |
 | LEAD_ASSESSOR | Round 2, step 3 | Know which round-1 fields nobody reviewed, and receive results nobody finished |
-| PROGRAM | Own results | Receive every assessor's comments at step 2, each with its author |
+| PROGRAM | Own results | Receive every assessor's comments at step 2 (without assessor identity, as today) |
 | Reporting (system) | Release route | Receive releases at a pace its gateway accepts |
 | Infra / Cris | TEST, PROD | An internal `https://` route and WAF rules (deploy dependency, not code) |
 
@@ -180,7 +180,7 @@ Every end at step-1 close SHALL record that the system did it, never an assessor
 - GIVEN R has live comments from A and B and no unreviewed field when step 1 closes
 - WHEN the close runs
 - THEN R ends `returned`, and one `not_qaed` release is queued
-- AND R's comments become visible to the program, each with its author
+- AND R's comments become visible to the program, all of them, without assessor identity (as today)
 - AND the end is recorded as done by the system
 
 #### Scenario: No comments, all reviewed
@@ -213,11 +213,11 @@ The step-1 close SHALL process each timeline's step 1 once, SHALL resume after a
 - WHEN the close runs
 - THEN those results keep their outcome and release
 
-#### Scenario: Date moved after the close
-- GIVEN step 1 of timeline T was processed
-- WHEN an Admin moves step 1's closing date later
-- THEN no ended result reopens
-- AND IT MUST record the close as done for T's step 1, so the close does not run again
+#### Scenario: Dates of a closed step
+- GIVEN step 1 of timeline T has closed and was processed
+- WHEN an Admin tries to change step 1's dates
+- THEN the change is refused as today (a closed step is locked)
+- AND IT MUST record the close as done for T's step 1, so the close never runs again for T's step 1
 
 ### FR-8: Paced releases
 
@@ -327,7 +327,7 @@ Three days before step 1 of a timeline closes, the system SHALL email each asses
 | FR-4 | Who finished, and who changed it later | B changes after A's sign-off · Nobody signed off | tasks.md |
 | FR-5 | "Assessed by" lists every reviewer | Two assessors | tasks.md |
 | FR-6 | Step-1 close ends every open round-1 result | Four outcome scenarios · Complementary batch | tasks.md |
-| FR-7 | The close runs once, safely | Interrupted · Ended before · Date moved | tasks.md |
+| FR-7 | The close runs once, safely | Interrupted · Ended before · Dates of a closed step | tasks.md |
 | FR-8 | Paced releases | February batch | tasks.md |
 | FR-9 | "Not finished in round 1" for the Admin | Admin sees the list | tasks.md |
 | FR-10 | Admin actions on a not-finished result | Reviews and finishes · Releases as is | tasks.md |
