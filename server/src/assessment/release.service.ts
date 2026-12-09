@@ -1,5 +1,10 @@
 // @akili-spec assessment/step-1-assessment
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { type ConfigType } from '@nestjs/config';
+import {
+  DEFAULT_RELEASE_BATCH_PAUSE_MS,
+  releaseConfig,
+} from '../config/release.config.js';
 import { CATALOG_TIMEOUT_MS } from '../users/catalogs/catalog-http.js';
 import {
   ADMIN_CONFIG_CLOCK,
@@ -24,9 +29,18 @@ import {
 } from './release.store.js';
 
 export const RELEASE_DISPATCHER = Symbol('RELEASE_DISPATCHER');
-/** The wait between two attempts of a send; tests replace it so no timer runs. */
+/** The wait between two attempts of a send and the gap between two sends (FR-8); tests replace it so no timer runs. */
 export const RELEASE_PAUSE = Symbol('RELEASE_PAUSE');
-export type ReleasePause = (ms: number) => Promise<void>;
+export interface ReleasePauseOptions {
+  /** `false`: wait exactly `ms`. By default the wait is spread 20 % up or down (the back-off of a refused call). */
+  jitter?: boolean;
+  /** Ends the wait at once and drops its timer. A replacement must settle when it aborts, or `stop()` cannot end the wait. */
+  signal?: AbortSignal;
+}
+export type ReleasePause = (
+  ms: number,
+  options?: ReleasePauseOptions,
+) => Promise<void>;
 
 export interface ReleaseDispatchResult {
   attempted: number;
@@ -36,7 +50,7 @@ export interface ReleaseDispatchResult {
 }
 
 /**
- * `maxRounds`: how many claim rounds (one send batch each) a call may run; the admin retry bounds it so the request cannot hang.
+ * `maxRounds`: how many claim rounds (one send batch each) a call may run; the admin retry bounds it so the request cannot hang (each round waits behind the sends in flight and the gap between sends).
  * `ignoreBackoff`: also send the rows that wait out a backoff (the admin retry); a send in flight is never taken.
  */
 export interface ReleaseDispatchOptions {
@@ -88,10 +102,24 @@ const MAX_ROUNDS = 50;
 /** The `reason` column holds 32 characters. */
 const REASON_MAX = 32;
 
-export const defaultReleasePause: ReleasePause = (baseMs) => {
-  const spread = 1 + (Math.random() * 2 - 1) * JITTER;
+export const defaultReleasePause: ReleasePause = (
+  baseMs,
+  { jitter = true, signal } = {},
+) => {
+  const spread = jitter ? 1 + (Math.random() * 2 - 1) * JITTER : 1;
   return new Promise((resolve) => {
-    setTimeout(resolve, Math.round(baseMs * spread));
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(finish, Math.round(baseMs * spread));
+    signal?.addEventListener('abort', finish, { once: true });
+    // Whichever comes first: the timer or the abort. The loser is dropped, so no timer outlives a stop and no listener stays on the signal.
+    function finish(): void {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    }
   });
 };
 
@@ -114,6 +142,14 @@ type Decision =
 export class ReleaseService implements ReleaseDispatcher {
   private readonly logger = new Logger(ReleaseService.name);
   private readonly pause: ReleasePause;
+  private readonly batchPauseMs: number;
+  // The send gate (FR-8, design 7.8, judgment C-1/C-2): one claim → send → ack at a time in this process. Rounds of different `dispatch` calls interleave; no call joins another and each keeps its own options.
+  private gateHeld = false;
+  private readonly gateQueue: Array<(entered: boolean) => void> = [];
+  /** When the previous send ended, by the injected clock: the gap counts from here, so a call after an idle spell pays nothing. */
+  private lastSendEndedAt: number | undefined;
+  /** Aborted by `stop()`: a gap wait in progress ends at once and drops its timer. */
+  private readonly stopController = new AbortController();
 
   constructor(
     @Inject(RELEASE_STORE) private readonly store: ReleaseStore,
@@ -122,8 +158,29 @@ export class ReleaseService implements ReleaseDispatcher {
     private readonly unitOfWork: AssessmentUnitOfWork,
     @Inject(ADMIN_CONFIG_CLOCK) private readonly clock: AdminConfigClock,
     @Optional() @Inject(RELEASE_PAUSE) pause?: ReleasePause,
+    @Optional()
+    @Inject(releaseConfig.KEY)
+    config?: ConfigType<typeof releaseConfig>,
   ) {
     this.pause = pause ?? defaultReleasePause;
+    this.batchPauseMs = config?.batchPauseMs ?? DEFAULT_RELEASE_BATCH_PAUSE_MS;
+  }
+
+  /**
+   * The stop signal (design 7.8): the sweeper calls it first on shutdown. A
+   * round queued at the gate, or waiting out the gap, resolves as stopped with
+   * no claim and no send; only a send already in flight finishes (its lease
+   * protects it), so shutdown waits for at most one send. The gap wait's timer
+   * is dropped with it, so it cannot delay the process exit. Idempotent.
+   */
+  stop(): void {
+    this.stopController.abort();
+    for (const enter of this.gateQueue.splice(0)) enter(false);
+  }
+
+  /** `true` once `stop()` ran. */
+  private get stopped(): boolean {
+    return this.stopController.signal.aborted;
   }
 
   /** The admin list (design 6): the `pending` or `refused` rows, oldest first. */
@@ -133,9 +190,14 @@ export class ReleaseService implements ReleaseDispatcher {
 
   /**
    * Sends every due row and acknowledges it. A round claims at most 50 rows and
-   * sends it as one call (one phase year); rounds repeat until nothing is due (a row
-   * that failed keeps its lease, so it is not taken again in this call). It
-   * never throws: a failure leaves the rows `pending` and is logged.
+   * sends it as one call (one phase year); rounds repeat while a claim comes
+   * back full (a claim of fewer than 50 rows ends the drain, so no gap follows
+   * the last batch). Every round goes through the send gate, so a batch of this
+   * process, from any call, starts at least `RELEASE_BATCH_PAUSE_MS` after the
+   * previous batch's send ended (the wait is exact; the retry of a refused call
+   * inside one send keeps its own back-off). A row that failed keeps its lease,
+   * so it is not taken again in this call. It never throws: a failure leaves
+   * the rows `pending` and is logged.
    */
   async dispatch(
     options: ReleaseDispatchOptions = {},
@@ -150,6 +212,71 @@ export class ReleaseService implements ReleaseDispatcher {
     // A retry that ignores the backoff must not take again a row it already sent in this call.
     const claimed: number[] = [];
     for (let round = 0; round < maxRounds; round++) {
+      if (!(await this.runRound(options, total, claimed))) break;
+    }
+    total.stillPending = total.attempted - total.sent - total.refused;
+    return total;
+  }
+
+  /** Waits for the gate. `false`: the service was stopped, so the round must not start. */
+  private enterGate(): Promise<boolean> {
+    if (this.stopped) return Promise.resolve(false);
+    if (!this.gateHeld) {
+      this.gateHeld = true;
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => this.gateQueue.push(resolve));
+  }
+
+  /** Hands the gate to the next queued round, in arrival order, or frees it. */
+  private leaveGate(): void {
+    const next = this.gateQueue.shift();
+    if (next === undefined) this.gateHeld = false;
+    else next(true);
+  }
+
+  /**
+   * The wait before a claim (design 7.8): until the gap has passed since the
+   * previous send ended. It sits before the claim, so a claimed row never
+   * waits in a pause. The wait is exact, never jittered: the back-off of a
+   * refused call is spread, but the gap between two sends must not be shorter
+   * than `RELEASE_BATCH_PAUSE_MS`. `false`: stopped while waiting.
+   */
+  private async waitGap(): Promise<boolean> {
+    if (
+      this.lastSendEndedAt !== undefined &&
+      this.batchPauseMs > 0 &&
+      !this.stopped
+    ) {
+      // Clamped at 0: a clock set back costs at most one gap.
+      const elapsed = Math.max(
+        this.clock().getTime() - this.lastSendEndedAt,
+        0,
+      );
+      const wait = this.batchPauseMs - elapsed;
+      if (wait > 0) {
+        this.log({ outcome: 'paced', pause_ms: wait });
+        await this.pause(wait, {
+          jitter: false,
+          signal: this.stopController.signal,
+        });
+      }
+    }
+    return !this.stopped;
+  }
+
+  /**
+   * One round: the gate, the gap, the claim, the send and the ack. `true`: the
+   * call may run another round (the claim came back full).
+   */
+  private async runRound(
+    options: ReleaseDispatchOptions,
+    total: ReleaseDispatchResult,
+    claimed: number[],
+  ): Promise<boolean> {
+    if (!(await this.enterGate())) return false;
+    try {
+      if (!(await this.waitGap())) return false;
       let due: DueRelease[];
       try {
         // The store reads the clock inside its transaction: a wait for the pool is not taken from the lease.
@@ -163,11 +290,12 @@ export class ReleaseService implements ReleaseDispatcher {
         );
       } catch (error) {
         this.fail('claim_failed', error);
-        break;
+        return false;
       }
-      if (due.length === 0) break;
+      if (due.length === 0) return false;
       claimed.push(...due.map((row) => row.id));
       total.attempted += due.length;
+      const full = due.length >= RELEASE_BATCH;
       // The lease must outlast a worst-case send. Past that point another dispatcher could take the rows while they are in flight and Reporting would get a second call: leave them pending, the lease runs out and the next sweep sends them.
       if (
         this.clock().getTime() >
@@ -178,15 +306,16 @@ export class ReleaseService implements ReleaseDispatcher {
           phaseYear: due[0]!.phaseYear,
           rows: due.length,
         });
-        continue;
+        return full;
       }
       // One claim is one batch: one phase year, no result id twice (the store's contract).
       const settled = await this.sendAndAck(due[0]!.phaseYear, due);
       total.sent += settled.sent;
       total.refused += settled.refused;
+      return full;
+    } finally {
+      this.leaveGate();
     }
-    total.stillPending = total.attempted - total.sent - total.refused;
-    return total;
   }
 
   /** One batch of one phase year: the send with its retry, then the ack in one transaction. */
@@ -197,7 +326,10 @@ export class ReleaseService implements ReleaseDispatcher {
     let answer: FeedRelease;
     try {
       answer = await this.send(phaseYear, rows);
+      this.lastSendEndedAt = this.clock().getTime();
     } catch (error) {
+      // A failed send ended too: Reporting was just called, so the gap counts from here.
+      this.lastSendEndedAt = this.clock().getTime();
       // 401, 400 or the attempts used up: the rows stay `pending`, the lease runs out, the attempt count stays.
       this.log({
         outcome: 'send_failed',
@@ -397,7 +529,9 @@ export class ReleaseService implements ReleaseDispatcher {
   /** The fixed `assessment_release` line: ids, counts and fixed words only (NFR-5). */
   private log(fields: Record<string, string | number>): void {
     const level =
-      fields.outcome === 'sent' || fields.outcome === 'refused'
+      fields.outcome === 'sent' ||
+      fields.outcome === 'refused' ||
+      fields.outcome === 'paced'
         ? 'log'
         : 'warn';
     this.logger[level](

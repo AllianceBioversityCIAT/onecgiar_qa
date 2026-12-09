@@ -222,7 +222,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs-production, nestjs-data, nestjs-testing, tdd
 
 ## T-6: Pace every release send and add a stop signal
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-5
 - **Requirements:** FR-8, "February batch" (BUT not one call per result; AND IT MUST exactly once with back-off), NFR-1

@@ -20,6 +20,9 @@ export const MIN_RELEASE_SWEEP_INTERVAL_MS = 1000;
 /** The longest `RELEASE_SWEEP_INTERVAL_MS` accepted: a day. */
 export const MAX_RELEASE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+/** The longest `RELEASE_BATCH_PAUSE_MS` accepted (0 = no pause): a minute, so 40 batches still fit an hour. */
+export const MAX_RELEASE_BATCH_PAUSE_MS = 60 * 1000;
+
 /** The same bounds for `STEP_CLOSE_SWEEP_INTERVAL_MS` (changes/round-one-shared-assessment, design 7.3). */
 export const MIN_STEP_CLOSE_SWEEP_INTERVAL_MS = 1000;
 export const MAX_STEP_CLOSE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -191,6 +194,18 @@ export function validateEnv(
   ) {
     throw new Error(
       `Invalid RELEASE_SWEEP_INTERVAL_MS: expected 0 (off) or whole milliseconds from ${MIN_RELEASE_SWEEP_INTERVAL_MS} to ${MAX_RELEASE_SWEEP_INTERVAL_MS}`,
+    );
+  }
+  // Pause between two release sends (round-one-shared-assessment, FR-8): whole milliseconds, 0 = no pause.
+  const batchPause = config.RELEASE_BATCH_PAUSE_MS;
+  if (
+    batchPause !== undefined &&
+    batchPause !== '' &&
+    (!/^\d+$/.test(String(batchPause as string | number)) ||
+      Number(batchPause) > MAX_RELEASE_BATCH_PAUSE_MS)
+  ) {
+    throw new Error(
+      `Invalid RELEASE_BATCH_PAUSE_MS: expected 0 (no pause) or whole milliseconds up to ${MAX_RELEASE_BATCH_PAUSE_MS}`,
     );
   }
   // Step-1 close sweep (round-one-shared-assessment): whole milliseconds, 0 = off.

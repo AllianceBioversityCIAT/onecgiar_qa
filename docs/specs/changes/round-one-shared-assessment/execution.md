@@ -346,3 +346,53 @@
 - **Decision (Leader, correction closure):** `tasks.md` G-1 step 1 reworded from a "test" schema to "a local scratch MySQL schema whose name ends in `_it` (loopback host only, never through a tunnel …)", matching the amended T-5 Done-when.
 - **Final status (T-5):** PASS · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
 - **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 6/12 · LOC ≈ 8,640 · review rounds 14. Within budget.
+
+### T-6: Pace every release send and add a stop signal
+
+- **Status:** in progress · Skills: nestjs-production, nestjs-testing · Implementer T2 at effort `high`
+
+**Attempt 1**
+- runtime events: worker stopped by the user mid-task ×1 (no report; Santi then said "continua") → rung 4. Tree probe: 10 files, +229/−61, uncommitted — `server/.env.example`, `src/assessment/release-sweeper.ts` + spec, `release.service.ts` + spec, `releases.controller.ts`, `src/config/env.validation.ts` + spec, `src/config/release.config.ts`, `vitest.config.e2e.ts`. Not yet touched: `docs/infrastructure.md`. A fresh worker audits this partial diff and continues.
+- runtime events (cont.): provider-limit death ×1 on the resumed worker (5-hour limit, HTTP 429) → tree probed; rung 3 — resume-by-message to the same worker (its context survived), sent after Santi's "continua".
+
+**Attempt 1 — completion (resumed worker)**
+- Files changed (11, +586/−62): `server/src/assessment/release.service.ts` (per-send gate, `lastSendEndedAt`, `waitGap` raced against stop, `stop()`, short claim ends the drain, `paced` log), `release-sweeper.ts` (`stop()` first on shutdown), `releases.controller.ts` (Swagger), `release.service.spec.ts` (+15), `release-sweeper.spec.ts` (+1), `server/src/config/release.config.ts`, `env.validation.ts` + spec (`RELEASE_BATCH_PAUSE_MS`, default 3000, 0 = off, max 60000), `server/.env.example`, `server/vitest.config.e2e.ts` (0), `docs/infrastructure.md`.
+- Existing assertions changed (reason: a short claim now ends the drain): write-log order drops trailing `'claimDue'`; "each year is its own claim" loops `dispatch()`; "one claim is one batch" calls dispatch twice (sum 2); `maxRounds` uses 4×50; three two-dispatcher tests use a second `ReleaseService`; lease-expiry first batch 50 rows (51/51). Reviewer: all sound.
+- Implementer verification: lint/build clean; unit `6 failed | 4925 passed | 9 skipped` (baseline); e2e 1498/1498.
+- Reds (observed): pause between rounds of one call only → `AssertionError: expected [ 'send:50', 'send:50', 'send:20' ] to deeply equal [ 'send:50', 'pause:3000', …(3) ]`; concurrent call joins → `AssertionError: expected { attempted: +0, sent: +0, …(2) } to match object { attempted: 1, sent: 1 }`; `stop()` omitted → `AssertionError: expected 'hung' to be 'done'`.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4925 passed | 9 skipped (4940)`; e2e `Tests 1498 passed (1498)` — **VERIFIED**.
+- Reviewer: **FAIL** — verbatim:
+
+> 1. **Discovered Issue:** In production the gap is jittered, so two sends can be closer than `RELEASE_BATCH_PAUSE_MS`. `waitGap` calls `this.pause(wait)`, and the production `RELEASE_PAUSE` is `defaultReleasePause` (`release.service.ts:96-101`). That function multiplies by `1 ± JITTER` (0.2), so a 3000 ms gap really waits 2400–3600 ms (and up to 72 s at the 60000 maximum). The tests inject a pause that only records the requested `ms`, so they show the request, not the effect. This is a presence check, not a timing proof. The new docstring ("any two sends … are at least `RELEASE_BATCH_PAUSE_MS` apart") and `docs/infrastructure.md` ("each separated by the pause") are false in the field.
+>    * **Violated Rule:** design.md § 7.8 "Where it sits": "makes any send wait until `RELEASE_BATCH_PAUSE_MS` … has passed since the previous send ended"; FR-8 "separated by the configured pause".
+>    * **Remediation Suggestion:** Wait for the gap without jitter. Either give `ReleasePause` an option (e.g. `pause(ms, { jitter: false })`) or inject a separate gap wait. Keep it injectable so tests stay timer-free. Add one unit test that runs the production gap wait under `vi.useFakeTimers()` and checks it does not resolve before `batchPauseMs`.
+>
+> 2. **Discovered Issue:** On the sweeper path a pause still follows the last batch. `sweep()` stops only when `attempted === 0`, so after a short batch (e.g. `send:20`) the next `dispatch({maxRounds:1})` waits a full gap, logs `paced`, and runs an empty claim transaction. That happens on every sweep that sent anything. The test "paces the sweeper path" hides this by asserting `events.slice(0, 5)`; the full list ends in a sixth `pause:3000`. This contradicts the implementer's assumption: the call is not idle, so the "idle call pays no gap" rule does not cover it.
+>    * **Violated Rule:** design.md § 7.8 "Short batches": "a claim that returns fewer than 50 rows ends the drain, so no pause follows the last batch". § 7.8 "What it covers" names the sweeper path.
+>    * **Remediation Suggestion:** In `release-sweeper.ts`, also break when `result.attempted < RELEASE_BATCH` (import the constant). Change the sweeper-path test to assert the full event list `['send:50','pause:3000','send:50','pause:3000','send:20']`, and add a sweeper spec where a short batch ends the sweep after one `dispatch` call.
+
+- Leader adjudication: both in scope (§ 7.8, FR-8); consumes attempt 1; effort high → xhigh.
+- spawns: implementer (first) stopped by the user — no report; implementer (resume) 23 calls, 148,465 tokens, ended partial (assumptions only); reviewer 16 calls, 65,767 tokens, ended complete (FAIL)
+- ADVISORY: `Promise.race` adds a reaction to the never-settling `stopSignal` on every wait (small unbounded leak); the losing `setTimeout` stays armed after `stop()` (unref/clear); the Admin retry bound assumes a short FIFO queue; design § 7.9 `release_dispatch` line ↔ implementation logs `assessment_release outcome=paced pause_ms` per paced send (meets NFR-5); redundant `Math.min` in `waitGap`.
+
+**Attempt 2 (rework after the FAIL; effort high → xhigh)**
+- Files changed: `server/src/assessment/release.service.ts` (`ReleasePause(ms, { jitter?, signal? })`; `defaultReleasePause` jitters by default, exact with `jitter: false`; `waitGap` uses `{ jitter: false, signal }`; back-off keeps jitter; one service-level `AbortController` replaces the never-settling `stopSignal` — timer cleared on abort, listener removed when the timer wins; redundant `Math.min` dropped), `release-sweeper.ts` (breaks on `!(result.attempted >= RELEASE_BATCH)`), `release.service.spec.ts` + `release-sweeper.spec.ts` (+8 tests, 2 reworked: fake-timer exact-gap test with `Math.random` mocked to 0 — no send at 2999 ms, send at 3000 ms; `stop()` leaves no timer; exact vs spread; sweeper-path test drives the real `ReleaseSweeper.sweepOnce()` and asserts the full list; two short-batch sweeper specs), `docs/infrastructure.md` (exact wait wording). CRLF kept.
+- Reds (observed): jitter back on the gap → `AssertionError: expected [ 1, 1 ] to deeply equal [ 1 ]` (`release.service.spec.ts:1475`); short-batch break removed → `AssertionError: expected [ 'send:50', 'pause:3000', …(4) ] to deeply equal [ 'send:50', 'pause:3000', …(3) ]` and `AssertionError: expected "vi.fn()" to be called 1 times, but got 50 times` (`release-sweeper.spec.ts:225`). Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4933 passed | 9 skipped (4948)` (baseline); e2e `Tests 1498 passed (1498)` — **VERIFIED**.
+- Reviewer: **PASS** — "Attempt 2 fixes both attempt-1 findings, and I found no regressions … Behavioural proof: the test runs the real default pause under `vi.useFakeTimers()` … Nothing is sent at 2999 ms; the send happens at 3000 ms … Stop signal matches § 7.8."
+- runtime events: none
+- spawns: implementer 68 calls, 173,883 tokens, ended partial (assumptions only); reviewer not reported by host at write time, ended complete
+
+**Not Done / Assumptions (attempt 2, verbatim)**
+- Node timers can fire about 1 ms early against the wall clock. Fake timers cannot show that, and I did not compensate.
+- A custom `RELEASE_PAUSE` that ignores the signal would delay `stop()` until it settles. Production and the e2e pause (`() => Promise.resolve()`) are fine.
+
+**ADVISORY (attempt 2, recorded only)**
+- RELIABILITY: a queue that is an exact multiple of 50 pays one gap before the final empty claim (40 sends, 40 pauses in the February test); acceptable (claiming before the wait would break the § 7.8 lease rule) — worth a JSDoc line.
+- RESILIENCE: pacing reads the injected `ADMIN_CONFIG_CLOCK`; a clock moved forward for QA shortens the gap — consider `Date.now()` for pacing only.
+- READABILITY: the abort contract of `ReleasePauseOptions.signal` is a comment only; the log line is `assessment_release outcome=paced pause_ms` where design § 7.9 names `release_dispatch` (meets NFR-5) — confirm the name ops will search for.
+- Pending item for `staging`: `server/src/config/AGENTS.md` lacks `RELEASE_BATCH_PAUSE_MS`.
+
+- **Final status (T-6):** PASS (attempt 2) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Requirements covered:** FR-8 ("February batch": ≤ 50 per call, paced, exactly once with back-off), NFR-1 (2,000 rows → 40 calls, paced), NFR-5 (pacing logged per paced send)
+- **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 7/12 · LOC ≈ 9,510 (T-6 ≈ 866) · review rounds 16. Within budget.

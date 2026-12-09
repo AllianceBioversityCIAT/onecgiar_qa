@@ -241,6 +241,23 @@ describe('validateEnv: RELEASE_SWEEP_INTERVAL_MS (P2-3910)', () => {
   });
 });
 
+describe('validateEnv: RELEASE_BATCH_PAUSE_MS (round-one-shared-assessment, FR-8)', () => {
+  it.each(['0', '1', '3000', '60000', 5000, ''])('accepts %s', (value) => {
+    expect(() =>
+      validateEnv({ ...VALID, RELEASE_BATCH_PAUSE_MS: value }),
+    ).not.toThrow();
+  });
+
+  it.each(['-1', '1.5', 'abc', '3s', ' 1', '60001', '1e3'])(
+    'rejects %s, naming the variable',
+    (value) => {
+      expect(() =>
+        validateEnv({ ...VALID, RELEASE_BATCH_PAUSE_MS: value }),
+      ).toThrow('RELEASE_BATCH_PAUSE_MS');
+    },
+  );
+});
+
 describe('validateEnv: COGNITO_SSO_PROVIDER (optional)', () => {
   it.each(['CGIAR-AzureAD', 'CGIAR-Account'])('accepts %s', (value) => {
     expect(() =>

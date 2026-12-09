@@ -32,6 +32,8 @@ export default defineConfig({
       COGNITO_USERNAME_MODE: 'email',
       // The release sweeper (P2-3910) stays off; a test that needs it turns it on.
       RELEASE_SWEEP_INTERVAL_MS: '0',
+      // No pause between release sends (round-one-shared-assessment, FR-8): the e2e pause is injected anyway.
+      RELEASE_BATCH_PAUSE_MS: '0',
       // The step-1 close sweeper (round-one-shared-assessment) stays off too; a test calls `StepCloseService.run(now)`.
       STEP_CLOSE_SWEEP_INTERVAL_MS: '0',
       // The Reporting-state sweeper (round-2-live-result-list) stays off too.
