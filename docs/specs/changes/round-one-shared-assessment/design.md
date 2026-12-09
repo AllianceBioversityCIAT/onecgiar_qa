@@ -272,7 +272,7 @@ For 2,000 rows: 40 rounds × (send + 3 s) ≈ 2–3 min, within NFR-1's 5 min. T
 ## 9. Shared Contracts or Package Extensions
 
 - **Client models** mirror the changes: `QaStatus` gains `not_finished`, `assessedBy` becomes `Person[]`, and the models add `Signoff`, `leadScope` and `notReviewedInRoundOne`.
-- **Env vars** in `server/.env.example`, `docs/infrastructure.md` and `vitest.config.e2e.ts` (set to `0` there): `STEP_CLOSE_SWEEP_INTERVAL_MS` (default 300000) and `RELEASE_BATCH_PAUSE_MS` (default 3000).
+- **Env vars** in `server/.env.example`, `docs/infrastructure.md` and `vitest.config.e2e.ts` (set to `0` there): `STEP_CLOSE_SWEEP_INTERVAL_MS` (default 60000) and `RELEASE_BATCH_PAUSE_MS` (default 3000).
 - **Reporting contract:** unchanged. The same release route, at most 50 items per call.
 - **Deploy dependency (not code):** Infra may route `REPORTING_API_URL` to an internal `https://` name (Cris).
 
