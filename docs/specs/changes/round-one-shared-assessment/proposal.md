@@ -11,6 +11,7 @@
 | Stack (detected) | NestJS (`server/package.json`) → nestjs, nestjs-data, nestjs-feature, nestjs-testing · Angular (`client/package.json`) → angular-developer, tailwind-design-system |
 | Approval Mode | gated |
 | Business approval | Mariagiulia (QA process owner), Ángel and Santi, 2026-12-09, on the reference doc below; the incomplete-result rules refined by Santi in chat the same day |
+| Proposal approved | Santi, 2026-12-10 — "todo como recomiendas": Option A, Q-1..Q-5 resolved as recommended (§ 11) |
 | Requirement source | Conversation with Santi (2026-12-09) and the proposal doc https://claude.ai/artifact/S85zJfRJr9yabTZYwjm8cN (Spanish) / https://claude.ai/artifact/KSU3QCR5fERnX4Yw2xemYc (English). No Jira ticket named |
 | Visual source | None. The change reuses existing Review and Results components; wording is settled in `/akili-specify` |
 | Replaces | `changes/round-one-second-assessment` (branch `feat/round-one-second-assessment`, on `dev`/qatest only, never merged to `staging`) |
@@ -147,12 +148,17 @@ Order of work, decided in `/akili-specify`:
 | R-2 | **Migration 0019 on qatest.** The superseded spec's columns are already in the TEST database. This spec either reuses or drops them, with a migration numbered after 0019 | Spec |
 | R-3 | **`dev` already carries the superseded code.** Merging this branch to `dev` will conflict with it. Plan the dev merge (revert there first, or resolve) with Yeck | Yeck |
 | R-4 | **Round-2 entry changes `load-rules.ts`,** which every round-2 load uses. A no-comment result entering round 2 is new, and the Lead today sees only core fields | Spec / Mariagiulia |
-| Q-1 | **"Every field reviewed"**: does it mean all Assessed fields, or core fields only as Finish checks today? This decides which results count as incomplete | Santi / Mariagiulia |
-| Q-2 | Does the round-2 Lead review **all** fields of a not-finished, no-comment result, or only core fields? | Mariagiulia |
-| Q-3 | **When does a result the Admin / QA lead leaves untouched go to the Lead?** At step-3 load, or at once? | Santi |
-| Q-4 | **Reminder email:** how many days before the close, and should the QA lead get a copy? | Santi |
-| Q-5 | **Changes after a Finish:** keep the Finish of A and add "changed later by B" (proposed), or clear A's Finish? | Santi |
-| D-1 | Yeck's OK is needed for the merge to `staging`. He was not among the approvers | Santi |
+| R-5 | **The step-close job fails halfway** (server restart, Reporting down). Mitigation: idempotent, resumable per result; a "processed" marker per timeline and step; never two ends for one result; the Admin sees a timeline whose close did not complete. Covered by tests | Spec |
+| R-6 | **Deploy while a step 1 is open.** Results already ended under the old rule stay as they are; the new rule applies only to results still open. Covered by tests | Spec |
+| R-7 | **The step-1 close date is changed after the job ran.** A processed close is never re-run, and moving the date later does not reopen results. Covered by tests | Spec |
+| R-8 | **No-comment results reach Reporting later** (at step-1 close, not at Finish). Accepted by the business: the program does not act before step 2 | Accepted |
+| Q-1 | **Resolved (Santi, 2026-12-10):** Finish keeps blocking on grey **core** fields only (non-core keeps the soft warning). At step-1 close, "incomplete" means **any** Assessed field left grey with no comment | — |
+| Q-2 | **Resolved:** the round-2 Lead reviews **all** Assessed fields of a not-finished, no-comment result (only in that case); core-only stays for every other round-2 result | — |
+| Q-3 | **Resolved:** a not-finished result the Admin / QA lead leaves untouched enters round 2 at the step-3 load, like the rest | — |
+| Q-4 | **Resolved:** reminder email **3 days** before step 1 closes, to the assessors only (the QA lead sees the list on screen) | — |
+| Q-5 | **Resolved:** after a Finish, a later write by another assessor keeps A's Finish and adds "changed later by B" | — |
+| D-1 | Yeck's OK is needed for the merge to `staging`, and his help to take the superseded branch out of `dev` (R-3). He was not among the approvers | Santi |
+| D-2 | Infra (via Cris): whether the WAF lets the step-close pattern through, and an internal `https://` route from QA to Reporting | Cris / Infra |
 
 ## 12. Success Criteria
 
