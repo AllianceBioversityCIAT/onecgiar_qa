@@ -19,7 +19,7 @@
 Three changes do the work:
 
 1. **Finish becomes a row, not an end.**
-   - A new `assessment_signoffs` table records who finished and when.
+   - A new `assessment_reviewers` table records, per assessment, every reviewer who wrote on it (first and last write) and, when they finished, their sign-off time. It feeds "Assessed by A, B", "Finished by" and "changed later by" (§ 7.10).
    - In round 1, step 1, Finish writes that row. It no longer runs the conditional end, the release insert or the comment-visibility update.
    - The automatic end on validation is switched off for round 1.
 2. **A new timer ends step 1.**
@@ -40,7 +40,7 @@ Everything stays inside the `assessment` module (TRD § 4). There is one new tim
 flowchart LR
   A[Assessor A / B] -->|validate, comment| S[AssessmentService]
   A -->|Finish = sign-off| S
-  S --> T[(result_assessments<br/>assessment_signoffs<br/>audit)]
+  S --> T[(result_assessments<br/>assessment_reviewers<br/>audit)]
   C[StepCloseSweeper<br/>timer] -->|step 1 closed| E[StepCloseService]
   E -->|applyEnd, system actor| T
   E -->|mark not finished| M[(timeline_results)]
@@ -60,14 +60,15 @@ server/
   drizzle/0019_round_one_shared_assessment.sql            (new; journal `when` later than 1796667429621, see P-9)
   drizzle/rollback/0019_round_one_shared_assessment.down.sql
   src/database/drizzle/schema/
-    assessment-signoffs.ts                                 (new)
+    assessment-reviewers.ts                                (new)
     timeline-step-jobs.ts                                  (new)
     result-assessments.ts                                  (ended_by_system; CHECK relaxed)
     assessment-audit-events.ts                             (new actions; actor nullable)
-    timeline-results.ts                                    (round_one_unfinished_at; end_reason `not_finished`)
+    timeline-results.ts                                    (round_one_unfinished_at; round_one_unreviewed_keys; end_reason `not_finished`)
   src/assessment/
-    assessment.service.ts      (finish → sign-off in R1 step 1; finish after close; release-as-is; no R1 auto-end)
-    assessment.store.ts        (sign-off upsert/read; reviewers list; live-comment keys)
+    assessment.service.ts      (finish → sign-off in R1 step 1; finish after close; release-as-is; no R1 auto-end; end core split out of applyEnd)
+    assessment.store.ts        (reviewer upsert/read; live-comment keys; end core writes with a nullable actor)
+    release-sweeper.ts         (paced batches on the sweeper path)
     assessment-rules.ts        (closeOutcome(), unreviewedKeys())
     step-close.service.ts      (new) · step-close.store.ts (new) · step-close-sweeper.ts (new)
     step-close-reminder.ts     (new: recipients + email body)
@@ -94,10 +95,10 @@ Migration `0019_round_one_shared_assessment`. It is additive, apart from one rel
 
 | Table | Change | Why |
 |---|---|---|
-| `assessment_signoffs` (new) | `assessment_id` FK, `user_id` FK users, `signed_at` datetime, `as_admin` bool. PK (`assessment_id`, `user_id`); index `user_id` | FR-2, FR-4. Signing again updates `signed_at` (FR-2 "Signing off again") |
-| `result_assessments` | + `ended_by_system` bool NOT NULL default false. CHECK `chk_result_assessments_finished` becomes: `status = 'pending'` OR `finished_by` IS NOT NULL OR `ended_by_system` = 1 | FR-6 system end. Today the CHECK forbids an end with no `finished_by` (P-1) |
+| `assessment_reviewers` (new) | `assessment_id` FK, `user_id` FK users, `as_admin` bool, `first_at` datetime, `last_at` datetime, `signed_at` datetime NULL. PK (`assessment_id`, `user_id`); index (`assessment_id`, `first_at`) | FR-2, FR-4, FR-5 (§ 7.10). The migration backfills it from `assessment_audit_events`: one row per assessment and actor, `first_at`/`last_at` = min/max `created_at` over the write actions; `signed_at` = the end time for the assessment's `finished_by`. Results ended before the deploy keep showing their finisher |
+| `result_assessments` | + `ended_by_system` bool NOT NULL default false. CHECK `chk_result_assessments_finished` becomes the full predicate: (`status = 'pending'` AND `finished_at` IS NULL AND `finished_by` IS NULL AND `ended_by_system` = 0) OR (`status <> 'pending'` AND `finished_at` IS NOT NULL AND ((`finished_by` IS NOT NULL AND `ended_by_system` = 0) OR (`finished_by` IS NULL AND `ended_by_system` = 1))) | FR-6 system end. Today the CHECK forbids an end with no `finished_by` (P-1). The full predicate keeps today's `finished_at` invariants (judgment W-1) |
 | `assessment_audit_events` | `actor_id` nullable. Action enum + `close_quality_assessed`, `close_returned`, `signoff`, `release_as_is`. The enum also **keeps** `flag_set`, `flag_clear`, `first_end`, `validate_first` as legacy values that are never written | A system end has no actor (P-2). The legacy values: see DD-9 and P-9 |
-| `timeline_results` | + `round_one_unfinished_at` datetime NULL. `end_reason` enum + `not_finished` | FR-6 row 4, FR-9, FR-11 |
+| `timeline_results` | + `round_one_unfinished_at` datetime NULL. + `round_one_unreviewed_keys` json NULL: the Assessed fields nobody reviewed, **kept** at the round-1 end (system close, Admin finish, or release as is), all Assessed fields for a never-opened result. `end_reason` enum + `not_finished` | FR-6 rows 2 and 4, FR-9, FR-11, FR-12 (kept, never recomputed: judgment S-5) |
 | `timeline_step_jobs` (new) | `timeline_id` FK, `step_position` tinyint, `job` enum(`reminder`, `close`), `done_at` datetime, `counts` json. UNIQUE (`timeline_id`, `step_position`, `job`) | FR-7 (run once), FR-13 (send once). No such marker exists today (P-11) |
 
 What the existing columns and tables mean is unchanged:
@@ -105,15 +106,24 @@ What the existing columns and tables mean is unchanged:
 - **Field validations** stay shared, and the last write wins.
 - **`assessment_releases`** stays as it is. A system end inserts one row per assessment, keyed by the UNIQUE on `assessment_id` (NFR-2).
 
-**Down script:** drop `timeline_step_jobs` and `assessment_signoffs`; drop the two new columns; restore the CHECK and `actor_id` NOT NULL. Like the superseded spec's down script, it is lossy, and it fails while rows use the new values. Its header says so.
+**Down script:** drop `timeline_step_jobs` and `assessment_reviewers`; drop the three new columns; restore the CHECK and `actor_id` NOT NULL. Like the superseded spec's down script, it is lossy, and it fails while rows use the new values. Its header says so.
+
+**Journal order (judgment W-5).**
+- The migration's journal `when` must be strictly greater than 1796667429621, the superseded 0019 applied on qatest (P-9). drizzle skips an equal value too.
+- A schema spec asserts that the last journal entry has the greatest `when`.
+- The tag `0019_round_one_shared_assessment` shares idx 19 with the superseded branch's journal. That branch never merges to `staging`, and it leaves `dev` before this branch arrives (proposal R-3).
+
+**qatest residue (judgment W-6).** qatest keeps the superseded columns (`further_assessment`, `first_ended_*`, the CHECK `chk_result_assessments_first_end` and its FK) and the 9 Dec walk rows. They have defaults and nothing reads them. A manual cleanup script for qatest is optional and is never run by an agent.
 
 ## 6. API Design
 
 | Method | Path | Roles (scope) | Request | Response | Errors |
 |---|---|---|---|---|---|
-| POST | `/api/v1/timelines/:timelineId/results/:resultCode/assessment/finish` (changed) | Reviewer of the step, as today | — | `ValidationSummary`, plus `signoffs[]`. Round 1, step 1: `status` stays `pending` | 409 `ASSESSMENT_CORE_UNCOMMENTED` as today. **No longer** 409 `ASSESSMENT_FINISHED` for a second reviewer in round 1 |
-| POST | `/api/v1/timelines/:timelineId/results/:resultCode/assessment/release-as-is` (new) | ADMIN only, checked in the controller and in the service (QAS-SEC-2) | — | `ValidationSummary` (`quality_assessed`) | 403 non-Admin; 409 `ASSESSMENT_NOT_UNFINISHED` when the result is not "not finished in round 1"; 404 out of scope |
-| GET | worklist and assessment view (changed) | as today | — | + `assessedBy: Person[]` (ordered), `signoffs[]` (nickname, `signedAt`, `changedLaterBy[]`), status `not_finished`, Lead `leadScope: 'core' \| 'all'`, field `notReviewedInRoundOne` | — |
+| POST | `/api/v1/timelines/:timelineId/results/:resultCode/assessment/finish` (changed) | Reviewer of the step, as today | — | `ValidationSummary`, plus `signoffs[]`. Round 1, step 1: `status` stays `pending` | 409 `ASSESSMENT_CORE_UNCOMMENTED` as today. **No longer** 409 `ASSESSMENT_FINISHED` for a second reviewer in round 1. New 409 `ASSESSMENT_FIELDS_UNREVIEWED` (Admin after the close, with the field list) |
+| POST | `/api/v1/timelines/:timelineId/results/:resultCode/assessment/release-as-is` (new) | ADMIN only, checked in the controller and in the service (QAS-SEC-2) | — | `ValidationSummary` (`quality_assessed`) | 403 non-Admin; 409 `ASSESSMENT_NOT_UNFINISHED` when the result is not "not finished in round 1" or its round-1 membership has ended; 404 out of scope |
+| GET | worklist and assessment view (changed) | as today | — | + `assessedBy: Person[]` (ordered by first action), `signoffs[]` (nickname, `signedAt`, `changedLaterBy[]`), status `not_finished`, Lead `leadScope: 'core' \| 'all'`, field `notReviewedInRoundOne` | — |
+
+Both new 409 codes are added to `src/common/error-codes.ts`, to the controller's `@ApiErrorResponses`, to the OpenAPI e2e and to requirements FR-10 (judgment W-4). The worklist sort key `assessedBy` keeps its name and sorts by the **first** reviewer's nickname (§ 7.10).
 
 `assessedBy` changes from `Person | null` to a list. This is a contract change, and the client is its only consumer (P-6, `consumer` row). The program view never receives assessor identity (P-5), so it is untouched.
 
@@ -125,7 +135,7 @@ What the existing columns and tables mean is unchanged:
 
 | Case | What happens |
 |---|---|
-| **Step 1 in progress** | Core check as today (409 `ASSESSMENT_CORE_UNCOMMENTED`). Then upsert the sign-off and write the audit row `signoff`. No `applyEnd`. The answer carries `status: pending`, `signoffs` and `assessedBy` |
+| **Step 1 in progress** | Core check as today (409 `ASSESSMENT_CORE_UNCOMMENTED`). Then set `signed_at` on the reviewer's `assessment_reviewers` row (§ 7.10) and write the audit row `signoff`. No end. The answer carries `status: pending`, `signoffs` and `assessedBy` |
 | **Step 1 closed** (an Admin acting as Assessor, FR-10a). Applies whether or not the close has marked the result yet | `closeOutcome` of § 7.2. `returned` / `quality_assessed` run `applyEnd` with actor = the Admin. `not_finished` is refused with 409 `ASSESSMENT_FIELDS_UNREVIEWED`, naming the unreviewed fields: the Admin reviews them or uses "Release as is". Any other reviewer is refused `step_closed` as today (P-8) |
 
 `validateAt`: the auto-end block (`:605-649`) runs only when the assessment is round 2. Round 1 never ends there (FR-3). The round-2 behavior and its tests are unchanged (NFR-4).
@@ -164,13 +174,23 @@ Each sweep calls `StepCloseService.run(now)`, which works in three steps.
    - it still has at least one **open** round-1 membership: status `pending`, not ended, `entry_round = 1`, no `round_one_unfinished_at`, and no ended round-1 assessment.
 
    The `close` marker is **not** a filter. Step 2 is still round 1 (P-17), so a load during step 2 adds round-1 memberships after a close has run, and those must be closed too. A timeline on hold (no load) is skipped, because it has no results.
-2. **Per timeline.** Page through those open round-1 memberships, 200 at a time, `timeline_results.status = 'pending'` only. `auto_validated` and `not_in_qa` are never touched. For each, in its own short transaction:
+2. **Per timeline.** Walk those open round-1 memberships by **keyset** (`timeline_results.id > last`, 200 at a time, ordered by id), `timeline_results.status = 'pending'` only. `auto_validated` and `not_in_qa` are never touched. A row that is skipped or fails never stalls the walk: the cursor moves past it, and the failure is caught, counted (`failed=…`) and logged with its id, so the next sweep retries it (judgment S-2). For each row, in its own short transaction:
    - lock the assessment `FOR UPDATE`. A membership with no assessment row (never opened) counts as no comment, all fields unreviewed;
    - skip it if the assessment is not `pending` (already ended, FR-7 "ended before");
-   - compute `closeOutcome`;
-   - **`returned` / `quality_assessed`:** run `applyEnd` with a system actor (`finished_by` NULL, `ended_by_system = 1`). It inserts the release row (UNIQUE per assessment), sets `visible_to_program_at` on the round-1 comments, and writes the audit row `close_returned` / `close_quality_assessed` with `actor_id` NULL;
+   - compute `closeOutcome` and `unreviewedKeys`, and keep the keys on `timeline_results.round_one_unreviewed_keys` (FR-12);
+   - **`returned` / `quality_assessed`:** run the **end core** (below) with the system actor;
    - **`not_finished`:** set `timeline_results.round_one_unfinished_at = now`, conditional on it being NULL. The assessment stays `pending` (or absent) and nothing is released.
-3. **Finish the timeline.** When a page comes back empty, insert the `timeline_step_jobs` row (`close`) with the counts of the first full close. Use `INSERT IGNORE` on the UNIQUE, so a second instance is a no-op. Later sweeps that close late memberships only log. Then log one line per sweep and timeline: `step_close timeline=… returned=… quality_assessed=… not_finished=… skipped=… duration_ms=…`. Then call `releaseDispatcher.dispatch()` once.
+3. **Finish the timeline.** When the walk reaches the end, insert the `timeline_step_jobs` row (`close`) with the counts of the first full close. Use `INSERT IGNORE` on the UNIQUE, so a second instance is a no-op. Later sweeps that close late memberships only log. Then log one line per sweep and timeline: `step_close timeline=… returned=… quality_assessed=… not_finished=… skipped=… failed=… duration_ms=…`.
+
+After every due timeline is processed, the sweep calls `releaseDispatcher.dispatch()` **once and does not await it** (judgment S-4). A paced drain therefore never delays the close of another timeline closing at the same minute (NFR-3).
+
+**End core (judgment S-1).**
+- **The split:** `applyEnd` is split. A context-free **end core** in the service/store does, in one transaction:
+  1. the conditional end (`status = 'pending'`): `finished_by` / `finished_at` / `finished_as_admin` for a person, or `finished_by` NULL + `ended_by_system = 1` + `finished_at` for the system;
+  2. the release insert (UNIQUE per assessment);
+  3. round-1 comment visibility (`markCommentsVisible`, `assessment.store.ts:1475`);
+  4. the audit row, with a nullable actor and a generated `request_id` (`step-close-<timeline>-<run>`).
+- **The two callers:** `applyEnd` stays as the wrapper for Finish and the Admin paths. It builds the person actor from its `WriteContext` and returns `reviewerAuthor(...)` as today. The close calls the core directly with the system actor.
 
 **Release refusals.** A refused release is final, and the membership then never ends. All refusals now land at the close, so they are counted (`refused=…`) in the next `step_close_releases` line. The existing Admin release list shows them before the step-3 load.
 
@@ -184,19 +204,34 @@ Each sweep calls `StepCloseService.run(now)`, which works in three steps.
 
 ### 7.4 Reminder (FR-13)
 
-In the same sweep, before step 2: list the timelines whose step 1 closes within the next 72 hours (Rome), that have a load and no `timeline_step_jobs` row (`reminder`). For each:
+In the same sweep: list the timelines that have a load, have no `timeline_step_jobs` row (`reminder`), and whose step 1 is still open, with Rome now at or after the **reminder moment**.
 
-- **Recipients:** the assessors assigned to the timeline whose scope covers at least one active round-1 membership that has no sign-off and is not ended (P-12, UNVERIFIED).
+**Reminder moment.** Step 1's `closes_at` RomeMinute with its date moved back three **calendar days** in Rome, the time unchanged (14 Dec 23:59 → 11 Dec 23:59). It is computed on the Rome date strings, never as 72 hours, so a DST change cannot shift it (judgment W-2).
+
+For each such timeline:
+
+- **Order (at most once, judgment W-2):**
+  1. claim the `reminder` row with `INSERT IGNORE`; a second instance that inserts nothing stops here;
+  2. then send;
+  3. a `failed` send is counted and logged, never retried.
+
+  The row is written even when nobody is due.
+- **Recipients (judgment W-3):** built with the **same access logic the worklist uses** (`buildWorklistAccess` / `inScope`, `scope.ts:115-148`):
+  - `timeline_users` assignments that are not removed;
+  - live grants through `roleCovers` (a Lead covers the Assessor step);
+  - per-grant result types, `programScope`, exclusions and `users.is_active`.
+
+  ADMIN is excluded. A recipient is a user covering at least one active round-1 membership with no sign-off by anyone. Emails are de-duplicated per user. A differential unit test compares the recipient set with the worklist scope on the same fixture (settles P-12).
 - **Email:** one per recipient through `EmailClient.send`. It lists result code and title, each with an `APP_URL` link. NotificationsModule now exports `EmailClient` (P-13).
-- **Marker:** write the `reminder` row even when nobody is due, so it never runs twice.
-- **Email off:** when `NOTIFICATION_EMAIL_ENABLED=false`, `send` returns `disabled` and the row is still written. Nothing is sent, and no retry storm follows.
+- **Email off:** when `NOTIFICATION_EMAIL_ENABLED=false`, `send` returns `disabled`. Nothing is sent, and the claimed row stays.
 
 ### 7.5 Admin actions (FR-9, FR-10)
 
 | Action | How |
 |---|---|
 | **Review and finish** | The Admin uses "Act as" Assessor (already allowed after the close, P-8) and finishes. This is § 7.1 case "step 1 closed" |
-| **Release as is** | New service method. It checks ADMIN in the service (as the superseded spec's T-5 did), resolves the membership, and requires `round_one_unfinished_at IS NOT NULL` with the assessment `pending` or absent. Otherwise 409 `ASSESSMENT_NOT_UNFINISHED`. It creates the assessment row if absent (`ensureAssessment`, `created_by` = the Admin), then runs `applyEnd` with `quality_assessed` and the Admin as actor, and writes the audit row `release_as_is`. The client confirms in a `qa-dialog` before calling (FR-10 "BUT") |
+| **Release as is** | New service method. It checks ADMIN in the service (as the superseded spec's T-5 did), resolves the **round-1** membership, and requires: `round_one_unfinished_at IS NOT NULL`, the membership **not ended** (after the step-3 carry it is ended `not_finished`, which would otherwise double-release, judgment S-6), and the assessment `pending` or absent. Otherwise 409 `ASSESSMENT_NOT_UNFINISHED`. **Never-opened result (judgment S-8):** it creates the assessment row with step position 1, the field-config version pinned at the timeline's **current** version (as a first write does today, `assessment.service.ts:990`), and `created_by` = the Admin. The row is marked `finished_as_admin`, and the audit row `release_as_is` says it was a release, not a review. It then runs `applyEnd` with `quality_assessed` and the Admin as actor. The client confirms in a `qa-dialog` before calling (FR-10 "BUT") |
+| **Finish after the carry** | An Admin finish on a round-1 membership already ended `not_finished` hits the existing 409 `ASSESSMENT_FINISHED` (`assessment.service.ts:814-816`). This is intended: the result now belongs to round 2 |
 
 ### 7.6 Status vocabulary (FR-2, FR-9)
 
@@ -209,19 +244,50 @@ In the same sweep, before step 2: list the timelines whose step 1 closes within 
 | Order | `not_finished`, then the sign-off `assessed`, then `pending`, pinned in `qa-status.spec.ts`. A signed-off result can still be not finished: "Finish anyway" with a grey non-core field |
 | Ended outcomes | Never read `not_finished`, since they match the earlier ended rules |
 
-The `statusSqlCase` gains two inputs, `round_one_unfinished_at` and `EXISTS(sign-off)`, so filter, sort and counts follow (P-14). **Consumer sweep:** every site listed in P-14 reads the new value. Unknown-status fallbacks on the client show the label. ROLE_PENDING, FINISHED_STATUSES and the overview tiles decide per site, as listed in tasks.
+The `statusSqlCase` gains two inputs, `round_one_unfinished_at` and `EXISTS(reviewer with signed_at)`, so filter, sort and counts follow. The TS `statusOf` callers get the same two inputs from their stores:
+- `assessment.service.ts:2983` (view header);
+- `sp-view.service.ts:272`, `:438` (via `sp-view.store.ts`).
+
+**Ended round-1 membership.** A round-1 membership ended `not_finished` (after the carry) is excluded from the round-1 worklist, the same way other ended round-1 memberships are today, so it never reads rule 9 `pending`.
+
+**Per-site decisions, made now (judgment S-7):**
+
+| Site | `assessed` from a sign-off | `not_finished` |
+|---|---|---|
+| `FINISHED_STATUSES` (`worklist.service.ts:160`) | **Not** finished. `FINISHED_STATUSES` gets an explicit rule that a sign-off `assessed` with the assessment still `pending` stays out | Not finished: it counts in the Admin's pending |
+| `ROLE_PENDING` (`overview-live.ts:82-87`) | Still pending work for assessors in step 1 | Pending for the Admin only |
+| Program (SP) view | Shown as Pending, as today. The program never sees round-1 statuses before step 2 | Shown as **Pending** to the program, never "Not finished in round 1" (internal QA state) |
+| Results filter, pills, Overview tiles | The new `assessed` uses the existing label and pill | New label and pill. The filter option comes from the server list |
+
+**Consumer sweep (judgment C-4).** The grep below, run at `f09607d`, is the list. Each file is a task-owned site:
+
+`grep -rln --include=*.ts -E "QA_STATUSES|QaStatus\b|statusOf\(|statusSqlCase|returned_to_program|clarification_requested" server/src client/src/app` (specs excluded)
+
+- **server:** `assessment.controller.ts`, `assessment.service.ts`, `comment-transitions.ts`, `dto/worklist.query.ts`, `models/assessment.model.ts`, `models/worklist.model.ts`, `qa-status.ts`, `round-two-rules.ts`, `scope.ts`, `sp-view/dto/sp-view.query.ts`, `sp-view/models/sp-view.model.ts`, `sp-view/sp-response.service.ts`, `sp-view/sp-state.ts`, `sp-view/sp-view.service.ts`, `sp-view/sp-view.store.ts`, `worklist.service.ts`, `worklist.store.ts`, `database/drizzle/schema/assessment-comments.ts`.
+- **client:** `core/api/assessment.models.ts`, `core/api/sp.models.ts`, `pages/sp/sp-comment-thread.ts`, `pages/sp/sp-fixtures.ts`, `pages/sp/sp-format.ts`, `overview/overview-live.ts`, `overview/overview-view.ts`, `results/qa-status.ts`, `results/results-store.ts`, `results/results-table.ts`, `results/results-view.ts`, `review/review.api-fixture.ts`, `review/review.mapper.ts`.
+
+The comment-state hits (`comment-transitions.ts`, `assessment-comments.ts`, `round-two-rules.ts`, `scope.ts`, `sp-response.service.ts`, `sp-state.ts`, `sp-comment-thread.ts`) match the **comment** state `clarification_requested`, not the QA status. Each owning task confirms this and leaves them unchanged.
 
 ### 7.7 Round-2 carry and Lead scope (FR-11, FR-12)
 
+**Close before carry (judgment S-3).** A round-2 load first runs `StepCloseService` for **its own timeline**, synchronously, before it classifies anything. A round-1 membership the timer has not reached yet (timer off, late, or a membership loaded late in step 2) is therefore ended or marked before `skipVerdict` reads it. Nothing is dropped as `ALREADY_IN_THIS_TIMELINE`.
+
 **`skipVerdict`, round > 1.** One new branch, placed **before** rule 2 (`ALREADY_IN_THIS_TIMELINE` for any active membership, `load-rules.ts:168-172`), with the order pinned by a test. A round-1 membership in this timeline that is active and has `round_one_unfinished_at` set becomes **`carried`**.
 
-- `TakeVerdict.kind` gains `carried` (`load-rules.ts:142`, `loads.unit-of-work.ts:135`).
-- `classify` (`load-runner.ts:554-571`) and the preview's KP grouping (`loads.service.ts:405-413`) treat it like a same-type `resubmitted`, so a carried result is never re-classified `auto_validated` / `not_in_qa`.
-- The preview counters (`:425`, `:459`) gain a `carried` count.
+- `CycleMembership` (`load-rules.ts`) gains `roundOneUnfinishedAt`, read by `loads.store`.
+- `TakeVerdict.kind` gains `carried`. Its readers: `load-rules.ts:142`, `load-runner.ts:483`, `load-runner.ts:554-571`, `loads.service.ts:405-413`, `:425`, `:459`, `loads.unit-of-work.ts:135` (judgment S-11).
+- `classify` and the preview's KP grouping treat it like a same-type `resubmitted`, so a carried result is never re-classified `auto_validated` / `not_in_qa`.
+- The preview counters gain a `carried` count.
 
-The load's unit of work then:
-1. ends that membership with `end_reason = 'not_finished'` (no release; `endMemberships` already ends memberships without releases, P-15);
-2. creates the round-2 membership with `previous_membership_id` pointing to it.
+**Unit of work (judgment S-9).** The load's unit of work then, **in the same `recordLot` transaction, round-1 end first**:
+1. it ends that membership with `end_reason = 'not_finished'` (no release; `endMemberships` already ends memberships without releases, P-15);
+2. it creates the round-2 membership with `previous_membership_id` pointing to it (`insertMembership`, `loads.unit-of-work.ts:518`).
+
+The order matters because `uq_timeline_results_active_key` forbids two active memberships of one code (P-20).
+
+**Reporting feed.** The round-2 feed still lists a result QA never released (P-21, verified in Reporting).
+
+**Re-run.** A re-run of the same load is idempotent: the round-1 membership is ended, so rule 2 (`entryRound === round`) catches the second run. An e2e pins it.
 
 The existing branches are unchanged (NFR-4).
 
@@ -236,17 +302,52 @@ The existing branches are unchanged (NFR-4).
 
 TPB and PPU keep core-only.
 
-**Not reviewed in round 1.** The Lead view computes `unreviewedKeys` over the previous round-1 assessment, with its validations, live comments and field-config version, and marks those fields `notReviewedInRoundOne`. It is a read-time computation for one result, within QAS-PERF-1.
+**Not reviewed in round 1 (judgment S-5, S-10).**
+- **Source:** the Lead view reads the **kept** list `round_one_unreviewed_keys` of the previous membership. It never recomputes it, so later comment changes cannot alter it.
+- **Marked fields:** it marks `notReviewedInRoundOne` only on fields the Lead can act on:
+  - with `leadScope = core` (a returned result with gaps), only core fields in the list carry the tag;
+  - with `leadScope = all`, every listed field does. The list holds all Assessed fields for a never-opened result (§ 5).
+- **Non-core gaps** of a `core`-scope result are not tagged. They went to the program as part of a returned result.
 
 ### 7.8 Release pacing (FR-8, NFR-1)
 
-`ReleaseService.dispatch` waits `RELEASE_BATCH_PAUSE_MS` (default 3000; `0` = no pause) between claim rounds, after a round's ack, through the injected `RELEASE_PAUSE`, so tests stay timer-free. The pause sits outside a claim, so `WORST_CASE_SEND_MS` and the 60 s lease are unaffected (P-10).
+**One pacing gate for every path (judgment C-1).**
+- **Where it sits:** the pause lives **in `ReleaseService`, before a send**, not between rounds of one call. A process-level `lastSendEndedAt` makes any send wait until `RELEASE_BATCH_PAUSE_MS` (default 3000; `0` = no pause) has passed since the previous send ended.
+- **What it covers:** every caller is paced the same way, including several rounds of one dispatch, the sweeper's back-to-back `dispatch({maxRounds:1})` calls (`release-sweeper.ts:96-103`, P-19), the close's dispatch, and the dispatch after each end.
+- **How it waits:** through the injected `RELEASE_PAUSE`, so tests stay timer-free.
+- **Lease:** the wait happens **before** the claim, so a claimed row never sits in a pause. `WORST_CASE_SEND_MS` and the 60 s lease are unaffected (P-10).
+- **Short batches:** a claim that returns fewer than 50 rows ends the drain, so no pause follows the last batch.
 
-**Single flight.** `dispatch` gets an in-process single-flight: a call while one is running joins the running promise. Without it, the sweeper tick, each timeline's close, each end and "release as is" would each pace on their own, and Reporting would still get parallel batches. Across two API instances the existing lease keeps rows apart; the pace there is per instance (accepted, P-18).
+**Serialize, never join (judgment C-2).** Sends are serialized by an in-process **mutex (a FIFO queue)**: a `dispatch` call waits its turn and then runs **its own** options.
+- `maxRounds: 1` stays one batch, so the sweeper's shutdown still waits for at most one send.
+- `ignoreBackoff` (the Admin retry) is applied by its own run.
+- A caller never receives another call's result.
 
-**Admin retry.** The pause is skipped when `ignoreBackoff` is set, so the Admin retry request keeps its current duration.
+Across two API instances the existing lease keeps rows apart, and the pace there is per instance (accepted, P-18).
+
+**Admin retry.** With `ignoreBackoff` the pacing gate still applies between its own sends, but the retry no longer waits behind backoff. Its at most 3 rounds add at most about 6 s, and the controller documents this.
 
 For 2,000 rows: 40 rounds × (send + 3 s) ≈ 2–3 min, within NFR-1's 5 min. The sweeper's 50-round guard and the per-end dispatch keep working.
+
+### 7.10 "Assessed by", sign-offs and "changed later by" (FR-2, FR-4, FR-5; judgment C-3)
+
+**Source:** `assessment_reviewers` (§ 5). Every round-1 write path upserts the writer's row **in the same transaction as the write**:
+- validate, unvalidate, check-all and uncheck-all;
+- comment add, withdraw and quick-comment save;
+- sign-off.
+
+The upsert sets `first_at` on insert and `last_at` on every write. A sign-off also sets `signed_at` (and moves it on a later sign-off, FR-2 "Signing off again"). An Admin acting as a reviewer is stored with `as_admin = 1` and shown as "Admin".
+
+**Readers:**
+
+| Reader | What it reads |
+|---|---|
+| `assessedBy` | The reviewers of the round-1 assessment ordered by `first_at`. Only reviewers who wrote or signed are stored, so "opened only" never appears (FR-5 "BUT") |
+| `signoffs` | The rows with `signed_at`. `changedLaterBy` = the other reviewers whose `last_at` is after that `signed_at` (FR-4). A signer's own later write does not count |
+| Worklist page | One grouped statement per page joins the reviewers of the page's assessments, using the index (`assessment_id`, `first_at`), so there is no N+1 (QAS-PERF-1) |
+| Sort key `assessedBy` | Keeps its name and sorts by the **first** reviewer's nickname (`worklist.store.ts:59`, `:574`; client `WorklistSortKey`, `assessment.models.ts:106`) |
+| Results ended before the deploy | Covered by the migration backfill from the audit rows, so their finisher still shows |
+| Round-2 views | Keep showing their own reviewers as today, from the round-2 assessment. Only the round-1 reader changes |
 
 ### 7.9 Observability (NFR-5)
 
@@ -280,12 +381,12 @@ For 2,000 rows: 40 rounds × (send + 3 s) ≈ 2–3 min, within NFR-1's 5 min. T
 
 | ID | Decision | Alternatives rejected | Consequence | Requirements |
 |---|---|---|---|---|
-| DD-1 | Sign-offs live in their own table. The end keeps `finished_*` | Reuse `finished_by` for the last signer: it mixes "signed" with "ended" and breaks the end CHECK | One upsert per Finish. "Changed later by" is derived from audit rows after `signed_at` by another actor, with no extra storage | FR-2, FR-4 |
+| DD-1 | Reviewers and sign-offs live in one table, `assessment_reviewers` (first, last and signed times). The end keeps `finished_*` | Reuse `finished_by` for the last signer: it mixes "signed" with "ended" and breaks the end CHECK. Derive from audit rows at read time: a GROUP BY per worklist page and no cheap sort | One upsert per round-1 write. "Assessed by", the sort, "Finished by" and "changed later by" read one indexed table (§ 7.10) | FR-2, FR-4, FR-5 |
 | DD-2 | The system end uses `finished_by` NULL + `ended_by_system`, with the CHECK relaxed and the audit actor nullable | A "system" user row: no such concept exists, and it would show as a person in "Assessed by" and audits | Every reader of `finished_by` must accept NULL. Consumer rows P-2, P-6 | FR-6 |
 | DD-3 | "Not finished" is a membership mark, and the assessment stays `pending` | A new assessment status: it breaks `writeDecision` (only `pending` is writable) and so the Admin's review path | The Admin path and the round-2 carry reuse existing code | FR-9, FR-10, FR-11 |
 | DD-4 | The close is a timer (Option A of the proposal) with a per-timeline marker | End at first read (results nobody opens never end) or at the next load (the code says "no job ever runs it") | One more timer, which logs and can be turned off | FR-6, FR-7, NFR-3 |
-| DD-5 | The close reuses `applyEnd` and the outbox | A separate bulk end: duplicates the release, comment-visibility and audit logic | Same invariants as a Finish today (UNIQUE release per assessment) | FR-6, NFR-2 |
-| DD-6 | Pace releases between claim rounds | One release per call: 2,000 calls instead of 40, the burst Cris feared | A 3 s pause by default, tunable without a deploy | FR-8, NFR-1 |
+| DD-5 | The close reuses the end logic and the outbox through an **end core** split out of `applyEnd` (§ 7.3, judgment S-1) | A separate bulk end: duplicates the release, comment-visibility and audit logic. Calling `applyEnd` with a fake user: it needs a `WriteContext` | Same invariants as a Finish today (UNIQUE release per assessment) | FR-6, NFR-2 |
+| DD-6 | Pace releases with one gate before every send, and serialize dispatches with a FIFO mutex | One release per call: 2,000 calls instead of 40, the burst Cris feared. A pause only between rounds of one call: misses the sweeper path (judgment C-1). Join a running call: loses options (judgment C-2) | A 3 s gap between any two sends in one process by default, tunable without a deploy | FR-8, NFR-1 |
 | DD-7 | The step-3 load carries not-finished results and ends their round-1 membership `not_finished` | End them at the close: the round-1 membership would then be ended, and the Admin's review path (needs `pending`) closes | The load gains one branch, with tests that the other branches are unchanged | FR-11 |
 | DD-8 | Lead scope is a per-membership value threaded through `isActionable` | A second set of round-2 code paths | Every core-only site takes the scope. The list is in P-16 | FR-11 |
 | DD-9 | The migration keeps the four values of the superseded 0019 in the audit enum, as legacy values that are never written | Omit them: the `MODIFY` fails on qatest, where rows hold them (P-9) | A few dead enum values in PROD. Documented in the schema comment | NFR-6 |
@@ -306,8 +407,8 @@ One independent reviewer (Explore, read-only, 2026-12-10) found 12 breakages. Al
 | 4 | `auto_validated` / `not_in_qa` would be marked not finished | § 7.3: `status = 'pending'` filter |
 | 5 | A never-opened result has no row to end | § 7.2: always `not_finished` |
 | 6 | The Admin's finish after close could get the outcome `not_finished` | § 7.1: 409 `ASSESSMENT_FIELDS_UNREVIEWED`, with or without the mark |
-| 7 | Concurrent dispatches break the pacing | § 7.8: single flight |
-| 8 | The Admin retry would get slower | § 7.8: no pause with `ignoreBackoff` |
+| 7 | Concurrent dispatches break the pacing | § 7.8: a FIFO mutex and one pacing gate. Changed at the judgment from "single flight, join" (C-2) |
+| 8 | The Admin retry would get slower | § 7.8: it keeps the pacing gate between its own sends (≤ about 6 s, documented). Changed at the judgment (C-1), so that every path is paced |
 | 9 | "Finish anyway" now leads to not finished | § 8: warning copy |
 | 10 | The status rule order was unstated | § 7.6: order pinned |
 | 11 | The program sees no comments for a few minutes after step 2 opens | § 7.3: accepted and documented, 60 s sweep |
@@ -327,7 +428,7 @@ Derived from the superseded spec's actuals: 5,371 LOC, 18 verdicts for 9 tasks.
 
 ## 11. Premise Ledger
 
-Verified 16 · UNVERIFIED 2 (High 0, Low 2).
+Verified 20 · UNVERIFIED 2 (High 1: P-16 client lines; Low 1: P-18). Revised after the round-1 judgment (`judgment.md`).
 
 **Blast-radius triggers:**
 - `live-path`: Finish and the close reach `applyEnd`.
@@ -336,21 +437,25 @@ Verified 16 · UNVERIFIED 2 (High 0, Low 2).
 
 | # | Claim | Class | Citation (as run) | Verified at | If false | Settled by |
 |---|---|---|---|---|---|---|
-| P-1 | An ended assessment must have `finished_by` (CHECK) | existence | `server/src/database/drizzle/schema/result-assessments.ts:75-78` | e242ab9 | DD-2 unnecessary (Low) | — |
+| P-1 | An ended assessment must have `finished_by` and `finished_at`; a pending one has neither (CHECK) | existence | `server/src/database/drizzle/schema/result-assessments.ts:74-77` | e242ab9 | DD-2 unnecessary (Low) | — |
 | P-2 | Audit `actor_id` is NOT NULL, and the release ack's audit actor is `finished_by` (it logs `no_actor` when null) | consumer | `assessment-audit-events.ts:47-49`; `server/src/assessment/release.service.ts:363-380` | e242ab9 | DD-2 changes (High) | — |
 | P-3 | Round-1 writes need assessment `pending` and the step in progress. A finished assessment answers 409 `ASSESSMENT_FINISHED` | live-path | `assessment.service.ts:814-816`, `:1006-1008`, `:1036-1043`; `scope.ts:395-428` | e242ab9 | § 7.1 changes (High) | — |
 | P-4 | `findCommentedFieldKeys` excludes withdrawn but not deleted comments; `findLiveCommentedFieldKeys` excludes both | data-env | `assessment.store.ts:1414-1429`, `:1431-1446` | e242ab9 | `unreviewedKeys` picks the other reader (Low) | — |
-| P-5 | The program (SP) view never selects assessor identity | consumer | `server/src/sp-view/sp-thread.ts:2-4`; `sp-view.store.ts:2-3` | e242ab9 | FR-6 "with its author" would hold; it is corrected to "without author" (DD-10) | — |
-| P-6 | `assessedBy` is one `Person \| null`, read by worklist rows, the view, Results meta, Overview and the Review header | consumer | `worklist.store.ts:646-648`; `worklist.service.ts:569-576`; `assessment.service.ts:3022-3035`; `client/src/app/core/api/assessment.models.ts:142`, `:370`; `results.mapper.ts:20,26`; `overview-live.ts:45,111`; `review.mapper.ts:850-880`; `review-aside.html:62-69` | e242ab9 | Contract change scope (High) | — |
+| P-5 | The program (SP) view never selects assessor identity | consumer | `server/src/assessment/sp-view/sp-thread.ts:2-4`; `server/src/assessment/sp-view/sp-view.store.ts` (selects `visibleToProgramAt`, no identity) | e242ab9 | FR-6 "with its author" would hold; it is corrected to "without author" (DD-10) | — |
+| P-6 | `assessedBy` is one `Person \| null`, derived from `finished_by` only, read by worklist rows (also as a sort key), the view, Results meta, Overview, the Review store and header | consumer | `grep -rln --include=*.ts --include=*.html -E "assessedBy\|\.assessor\b" server/src client/src/app` (specs excluded) at f09607d → server `assessment.service.ts`, `models/assessment.model.ts`, `models/worklist.model.ts`, `worklist.service.ts`, `worklist.store.ts`; client `assessment.models.ts`, `overview-live.ts`, `overview-view.ts`, `results.mapper.ts`, `review-aside.html`, `review-store.ts`, `review.mapper.ts`, `review.mock.ts`, `review.round2-fixture.ts`, `review.round2-judge-fixture.ts`. Key lines: `worklist.store.ts:59`, `:574`, `:646-648`; `worklist.service.ts:569-576`; `assessment.service.ts:3022-3035`; `assessment.models.ts:106`, `:142`, `:370`; `review-store.ts:910` | f09607d | Contract change scope (High) | — |
 | P-7 | Step state comes from `viewTimeline`: a closed step is `LOCKED` for date edits, and a timeline with no load reads `upcoming` | location | `timeline-view.ts:68-88`; `timeline-rules.ts:704-760`; `loads.store.ts:1000-1020` (due-timeline query template) | e242ab9 | FR-7 "date moved" needs code (Low) | — |
 | P-8 | An Admin acting as a reviewer writes whatever the step state, while the assessment is `pending` | live-path | `scope.ts:56-60`, `:92-113`, `:393-395`, `:420-425` | e242ab9 | FR-10a needs a new path (High) | — |
 | P-9 | `drizzle-kit migrate` applies a migration iff its `when` > the newest applied `created_at`. qatest's newest is the superseded 0019 (`when` 1796667429621), whose audit rows hold `flag_set`/`first_end`/`validate_first` (the 2026-12-09 walk) | data-env | `node_modules/drizzle-orm/mysql-core/dialect.js:39-45` (drizzle-orm 0.45.3); journal on `feat/round-one-second-assessment` `e3361d6`; `docs/specs/changes/round-one-second-assessment/execution.md` (G-1 walk) | e242ab9 | DD-9 changes, and a `when` ≤ that value is silently skipped on qatest (High) | — |
 | P-10 | `ReleaseSweeper` shape, `dispatch` rounds without a pause, and `WORST_CASE_SEND_MS` < lease | location | `release-sweeper.ts:33-110`; `release.service.ts:80-87`, `:140-190`, `:300-309` | e242ab9 | § 7.3 / § 7.8 shape (Low) | — |
 | P-11 | No marker per timeline step exists: `timeline_steps` has no status, and `timeline_loads` records loads only | existence | `timeline-steps.ts:52-81`; `timeline-loads.ts:227-284`; `timeline-audit-events.ts:14-21` | e242ab9 | `timeline_step_jobs` unnecessary (Low) | — |
-| P-12 | The assessors to email can be listed from the timeline's assigned people plus their type and program scope | data-env | UNVERIFIED — confirm at source before relying on it | — | The FR-13 recipient query changes (Low) | Reminder task, first step |
+| P-12 | The assessors to email are exactly the users the worklist access logic puts in scope of an open round-1 membership (`timeline_users`, live grants via `roleCovers`, per-grant result types, `programScope`, exclusions, `users.is_active`; ADMIN excluded) | data-env | `server/src/assessment/scope.ts:115-148` (both judges, at 24d29ed); reuse proven only by a differential test | 24d29ed | The FR-13 recipient query changes (Low) | — (the differential test in the reminder task pins it) |
 | P-13 | `EmailClient.send` never throws, returns `disabled` when email is off, and is not exported | location | `server/src/notifications/email.client.ts:12-27`, `:50-96`; `notifications.module.ts:15-16` | e242ab9 | § 7.4 wiring (Low) | — |
-| P-14 | Every consumer of the QA status vocabulary is the list in the 2026-12-10 scout report § 8 (server: `qa-status.ts`, `worklist.store.ts:416-440,576,585,676-690`, `worklist.service.ts:138-193,418-510`, DTOs/models, `sp-view.service.ts:272,281-283,438`; client: `assessment.models.ts:13-28`, `results/qa-status.ts:8-49`, `results.mapper.ts:36-37`, `results-view.ts:17,42,271-275`, `results-table.ts:27,57,73-74,199`, `overview-live.ts:82-87,212,241-263`, `overview-view.ts:82-115,506,513,638`, `ov-cycle-hero.ts:148`, `sp-format.ts:8-34`, `review.mapper.ts:37,393-397,847,863`). Command: `grep -rn "QA_STATUSES\|QaStatus\|statusOf\|statusSqlCase" server/src client/src` | consumer | that grep, as run by the scout at e242ab9 | e242ab9 | A site keeps the old value set (High) | — |
+| P-14 | Every consumer of the QA status vocabulary is the file list in § 7.6 (31 files: 18 server, 13 client), of which 7 match the comment state `clarification_requested` only | consumer | `grep -rln --include=*.ts -E "QA_STATUSES\|QaStatus\b\|statusOf\(\|statusSqlCase\|returned_to_program\|clarification_requested" server/src client/src/app` (specs excluded), output pasted in § 7.6, run at f09607d | f09607d | A site keeps the old value set (High) | — |
 | P-15 | The round-2 load skips any other round-1 membership in the timeline as `ALREADY_IN_THIS_TIMELINE`, and the load is manual | live-path | `server/src/ingestion/load-rules.ts:151-211`; `loads.controller.ts:158-191` | e242ab9 | DD-7 shape (High) | — |
 | P-17 | Step 2 (programs) is still round 1, so a load during step 2 adds round-1 memberships | live-path | `server/src/admin-config/timelines/default-steps.ts:22-25`; `server/src/ingestion/load-rules.ts:43-62`; `loads.service.ts:318` | e242ab9 | § 7.3 marker as a filter would be correct (Low) | — |
-| P-18 | Production runs one API instance, so the in-process single flight paces every dispatch | data-env | UNVERIFIED — confirm at source before relying on it | — | Two instances each pace on their own, doubling the rate (Low) | Cris (PM2 config in PROD), before PROD |
-| P-16 | The round-2 core-only sites: server `assessment.service.ts:484-494`, `:620-626`, `:890-915`, `:1796-1799`, `:2018-2023`, `:2622-2626`; `round-two-rules.ts:21-24`, `:142-160`; `assessment-view.ts:418-419`, `:700-703`. Client `review.mapper.ts:405-410`, `:897`, `:933`, `:991`; `review-store.ts:370-387`; `field-state.ts:142-155`; `review-view.ts:426` | shared-state | scout report § 7, at e242ab9 | e242ab9 | A site stays core-only for an `all`-scope Lead (High) | — |
+| P-18 | Production runs one API instance, so the in-process pacing gate and mutex pace every dispatch | data-env | UNVERIFIED — confirm at source before relying on it | — | Two instances each pace on their own, doubling the rate (Low) | Cris (PM2 config in PROD), before PROD |
+| P-16 | The round-2 core-only sites: server `assessment.service.ts:484-494`, `:620-626`, `:890-915`, `:1796-1799`, `:2018-2023`, `:2622-2626`; `round-two-rules.ts:21-24`, `:142-160`; `assessment-view.ts:418-419`, `:700-703`. Client `review.mapper.ts:405-410`, `:897`, `:933`, `:991`; `review-store.ts:370-387`; `field-state.ts:142-155`; `review-view.ts:426` | shared-state | Server sites re-read by judgment A at 24d29ed (`assessment.service.ts:484-494`, `:620-626`, `:890-915`, `:1796-1799`, `:2622`; `round-two-rules.ts:21-24`, `:142-160`; `assessment-view.ts:418-419`, `:700-703`). TPB/PPU sites `:1346`, `:1576`, `:2149` stay core-only. Client lines: UNVERIFIED — confirm at source before relying on it | 24d29ed | A site stays core-only for an `all`-scope Lead (High) | Client Lead-scope task, first step (re-reads the client lines) |
+| P-19 | The sweeper drains by calling `dispatch({maxRounds:1})` back to back, up to 50 times | live-path | `server/src/assessment/release-sweeper.ts:96-103` (both judges) | 24d29ed | The pacing gate placement in § 7.8 (High) | — |
+| P-20 | `uq_timeline_results_active_key` forbids two active memberships of one code, so the round-1 end must precede the round-2 insert in one transaction | existence | `server/src/database/drizzle/schema/timeline-results.ts:123`; `server/src/ingestion/loads.unit-of-work.ts:494-518` (`recordLot`, `insertMembership`) | f09607d | § 7.7 unit-of-work order (High) | — |
+| P-21 | The round-2 Reporting feed still lists a result QA never released: the list filters `status_id = Submitted` only, and "In QA" is a separate `in_qa` flag that intake sets and the list does not read | data-env | `onecgiar_pr` `origin/master` `b4e818a7a`: `onecgiar-pr-server/src/api/qa-catalog/qa-results.repository.ts:300` (`AND r.status_id = ${SUBMITTED_STATUS_ID}`; `grep in_qa` in that file → 0 hits); `qa-intake.service.ts` ("Writes only `result.in_qa`") | b4e818a7a (Reporting) | The carry cannot find the result (High) | — |
+| P-22 | `FINISHED_STATUSES` contains `assessed` | consumer | `server/src/assessment/worklist.service.ts:160-175` | f09607d | § 7.6 per-site decision (Low) | — |

@@ -256,7 +256,13 @@ An ADMIN SHALL be able to (a) review a not-finished result, acting as Assessor, 
 - WHEN the Admin confirms "Release as is"
 - THEN R becomes Quality Assessed, and a `qaed` release is queued
 - BUT it must NOT happen without the confirmation step
-- AND IT MUST refuse a non-Admin with 403, and refuse a result that is not "Not finished in round 1" with 409
+- AND IT MUST refuse a non-Admin with 403, and refuse with 409 `ASSESSMENT_NOT_UNFINISHED` a result that is not "Not finished in round 1" or whose round-1 membership has already ended (carried into round 2)
+
+#### Scenario: Admin finishes with fields still unreviewed
+- GIVEN R is not finished in round 1, step 1 has closed, and R still has no live comment and a grey field with no comment
+- WHEN the Admin, acting as Assessor, finishes R
+- THEN the finish is refused with 409 `ASSESSMENT_FIELDS_UNREVIEWED`, naming those fields
+- AND R stays not finished, so the Admin can review the fields or release R as is
 
 ### FR-11: Round-2 entry for results not finished in round 1
 
