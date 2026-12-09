@@ -141,7 +141,7 @@ A round-1 result SHALL NOT end when its last core field turns green. In round 1 
 
 ### FR-4: Who finished, and who changed it later
 
-Every reviewer of R SHALL see the sign-off list: each signer's nickname and date. A sign-off SHALL show "changed later by <nickname>" for every other reviewer who wrote on R after that sign-off.
+Every reviewer of R SHALL see the sign-off list: each signer's nickname and date. A sign-off SHALL show "changed later by <nickname>" for every other reviewer who wrote on R after that sign-off. A sign-off alone is not a change: only a validation, check-all, comment add or withdraw counts (amended 2026-12-09, Santi, T-3 gate).
 
 #### Scenario: B changes after A's sign-off
 - GIVEN A signed off R on 9 Dec

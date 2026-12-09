@@ -175,7 +175,7 @@
 - Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4745 passed | 6 skipped (4757)` (baseline); e2e `Tests 1490 passed (1490)` — **VERIFIED**. No round-2 file beyond the amended single describe in `git status`.
 - Reviewer (production, full diff 2,705 lines): **PASS** — "The attempt-1 FAIL is resolved … the state now comes from the steps that `lockForWrite` re-reads under the `FOR SHARE` lock … The production files match design § 7.1 row 1, § 7.10 and FR-2/FR-3 … `lockForWrite`, the other six callers: the change adds no statement and does not change the lock order." Tests-lens PASS from attempt 1 stands (attempt 2 added tests only in the reviewers spec, covered by this Reviewer).
 - runtime events: none
-- spawns: implementer 58 calls, 174,107 tokens, ended complete; reviewer not reported by host at write time, ended complete
+- spawns: implementer 58 calls, 174,107 tokens, ended complete; reviewer 17 calls, 62,824 tokens, ended complete
 
 **ADVISORY (attempt 2, recorded only)**
 - RESILIENCE: no test pins the race "steps change between the first read and the share lock" (`world.beforeLockTimeline` exists in `assessment-validations.service.spec.ts:290`).
@@ -190,3 +190,5 @@
 - **Forward pointers:** T-4 — whether a bare sign-off counts as "changed later" (FR-4), pin `lastAt > signedAt`; T-7 — re-pointed Admin-after-close fixtures (`assessment-releases`, `assessment-concurrency` Admin race, `assessment-round-one-delete`) will change under `closeOutcome`.
 - **Running totals vs budget:** tasks 3/12 · LOC ≈ 2,570 (T-1 ≈ 790, T-2 ≈ 440, T-3 ≈ 1,340) / ≈ 5,500 · review rounds 7 / ≈ 24. Within budget (front-loaded by the pin rewrites).
 - **Final verification:** unit green apart from the 6 baseline; e2e 1490/1490.
+
+**Decision at the T-3 gate (Santi, 2026-12-09):** FR-4 "changed later by" counts only real changes — a bare sign-off is not a change. Leader design choice (keeps DD-1's single indexed table): `assessment_reviewers.last_change_at` datetime NULL, moved by every round-1 write except the sign-off; backfill = `last_at` for the seven-action rows, NULL for the finisher statement; `changedLaterBy` reads it. 0019 is amended in place (never applied anywhere; qatest holds the superseded 0019). Execute-time spec edits: `requirements.md` FR-4 statement; `design.md` § 5 (`assessment_reviewers` row), § 7.10 (Times, Finisher bullet, upsert paragraph, `signoffs` reader); `tasks.md` T-4 Scope + Tests. Folded into T-4 (it owns `changedLaterBy`; T-1..T-3 are serial predecessors on the same boundary).

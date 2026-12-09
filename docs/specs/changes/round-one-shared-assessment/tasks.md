@@ -152,6 +152,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
   - `worklist.store.ts`: one grouped reviewers join per page; the sort key `assessedBy` = first reviewer.
   - `worklist.service.ts`: `FINISHED_STATUSES` and counters per § 7.6.
   - Models and DTOs: `assessedBy: Person[]`, `signoffs[]` with `changedLaterBy`.
+  - **Amended 2026-12-09 (Santi, T-3 gate): a sign-off alone is not a change.** Migration 0019 (never applied anywhere yet) and `assessment-reviewers.ts` gain `last_change_at` datetime NULL; the seven-action backfill sets it to `last_at`, the finisher statement leaves it NULL; `upsertReviewer` (T-3) sets it on every round-1 write except the sign-off; `changedLaterBy` reads it (design § 5, § 7.10).
   - SP view: `not_finished` reads Pending.
   - The server files of the § 7.6 grep. The 7 comment-state files are confirmed unchanged.
   - Backend route: lead `nestjs` · data `nestjs-data` · tests `nestjs-testing`.
@@ -159,6 +160,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
   - `qa-status.spec.ts` pins the rule order (`not_finished` → sign-off `assessed` → `pending`) and a signed-off but not-finished row;
   - a worklist page with two reviewers returns `assessedBy` in first-action order, and the sort uses the first reviewer;
   - `changedLaterBy` excludes the signer's own later write;
+  - a bare sign-off by B after A's sign-off does not add B to `changedLaterBy`, while B's later validation or comment does (amended 2026-12-09);
   - the SP view never returns `not_finished` or assessor names;
   - `FINISHED_STATUSES` excludes the sign-off `assessed`.
 - **Verification:** the server command and the e2e command.
