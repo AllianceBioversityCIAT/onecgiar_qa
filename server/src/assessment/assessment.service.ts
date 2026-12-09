@@ -87,6 +87,7 @@ import {
   type ViewComment,
 } from './assessment-view.js';
 import { isTransitionAllowed } from './comment-transitions.js';
+import { reviewersView, type Signoff } from './reviewers-view.js';
 import type { QaStatus } from './qa-status.js';
 import { statusOf } from './qa-status.js';
 import {
@@ -195,8 +196,17 @@ export interface AssessmentHeader {
 
 export interface AssessmentSummary {
   status: 'pending' | 'quality_assessed' | 'returned' | 'escalated';
-  /** Who ended it; `admin: true` when a QA Admin ended it acting as the role (admin/acts-as-reviewer R4). */
-  assessedBy: ReviewerAuthor | null;
+  /**
+   * Round 1 (FR-5, design 7.10): every reviewer who validated, commented or
+   * signed off, in order of first action. Round 2: the one who ended it (empty
+   * while it is open). `admin: true` when a QA Admin acted as the role (admin/acts-as-reviewer R4).
+   */
+  assessedBy: ReviewerAuthor[];
+  /**
+   * Round 1 only (FR-2, FR-4, design 6): the sign-offs with "changed later by".
+   * Absent in round 2, which has no sign-off.
+   */
+  signoffs?: Signoff[];
   finishedAt: string | null;
 }
 
@@ -591,7 +601,9 @@ export class AssessmentService {
     ) {
       return {
         status: 'pending',
-        assessedBy: null,
+        assessedBy: [],
+        // Round 1 (design 6): the sign-offs are always listed, none yet.
+        ...(roundTwo ? {} : { signoffs: [] }),
         finishedAt: null,
         validations: [],
         // Nothing carried (`carriesGreens` is false) and nothing stored: every core field is grey.
@@ -696,9 +708,14 @@ export class AssessmentService {
       // Round 2 only (FR-14, OQ-2): the write that leaves every core field green ends the assessment, in this transaction.
       // Round 1 never ends here (FR-3, DD-11): its result ends at the step-1 close or through an Admin action.
       // Only a write that turned something green can complete the core; a configuration with no core field never ends here.
+      // Round 1 answers with its reviewers (design 6, 7.10), read in this transaction after the upsert above.
+      const reviewers = roundTwo
+        ? null
+        : reviewersView(await assessments.findReviewers(locked.id));
       let end: AssessmentSummary = {
         status: locked.status,
-        assessedBy: null,
+        assessedBy: reviewers?.assessedBy ?? [],
+        ...(reviewers === null ? {} : { signoffs: reviewers.signoffs }),
         finishedAt: null,
       };
       // Round 2 judges EFFECTIVE greens (stored ?? carried) and never reads comments (design 7).
@@ -1028,9 +1045,14 @@ export class AssessmentService {
           requestId,
           at,
         });
+        // FR-2, FR-4: the answer lists the reviewers and every sign-off with "changed later by".
+        const reviewers = reviewersView(
+          await assessments.findReviewers(locked.id),
+        );
         return {
           status: locked.status,
-          assessedBy: null,
+          assessedBy: reviewers.assessedBy,
+          signoffs: reviewers.signoffs,
           finishedAt: null,
           validations: this.validationRows(state),
         };
@@ -1197,7 +1219,7 @@ export class AssessmentService {
     });
     return {
       status,
-      assessedBy: reviewerAuthor(user.id, user.nickname, asAdmin),
+      assessedBy: [reviewerAuthor(user.id, user.nickname, asAdmin)],
       finishedAt: finishedAt.toISOString(),
     };
   }
@@ -1408,7 +1430,7 @@ export class AssessmentService {
       }
       return {
         status: 'pending',
-        assessedBy: null,
+        assessedBy: [],
         finishedAt: null,
         validations: [],
         decision: null,
@@ -1517,7 +1539,7 @@ export class AssessmentService {
       // AC7 (DD-P2): the Done that leaves no case open and the core green ends the result.
       let end: AssessmentSummary = {
         status: locked.status,
-        assessedBy: null,
+        assessedBy: [],
         finishedAt: null,
       };
       if (
@@ -1638,7 +1660,7 @@ export class AssessmentService {
       }
       return {
         status: 'pending',
-        assessedBy: null,
+        assessedBy: [],
         finishedAt: null,
         validations: [],
         decision: null,
@@ -1750,7 +1772,7 @@ export class AssessmentService {
       }
       return {
         status: locked.status,
-        assessedBy: null,
+        assessedBy: [],
         finishedAt: null,
         validations: this.validationRows(state),
         decision: stored,
@@ -2167,7 +2189,7 @@ export class AssessmentService {
       }
       return {
         status: 'pending',
-        assessedBy: null,
+        assessedBy: [],
         finishedAt: null,
         validations: [],
         decision: null,
@@ -2244,7 +2266,7 @@ export class AssessmentService {
       const onField = decisions.filter((d) => d.fieldKey === target.fieldKey);
       let end: AssessmentSummary = {
         status: locked.status,
-        assessedBy: null,
+        assessedBy: [],
         finishedAt: null,
       };
       let stored: DecisionResult['decision'] = null;
@@ -2885,7 +2907,9 @@ export class AssessmentService {
    * (three of `listTimelineStarts`, `listVersions`, `listVersionItems`): eight
    * in all. With a row, the items of its pinned version are one statement and
    * the validations and comments two more: six in all, whatever the size of the
-   * result. One snapshot GetItem. A read never writes (DD-3).
+   * result. One snapshot GetItem. A read never writes (DD-3). A round-1 view with
+   * an assessment row reads its reviewers in the same parallel read (one more
+   * statement: "Assessed by" and the sign-offs, design 7.10).
    *
    * Round 2 (escalation/round-2 T-6, NFR-1): two more statements when the
    * membership has a previous assessment, the thread (ONE SELECT for any number
@@ -2934,14 +2958,18 @@ export class AssessmentService {
     const ppu = membership.round !== 1 && role === RoleCode.PPU;
     // T-16: the Lead's decisions on its own round-2 comments, in the same
     // parallel read; only for the Lead in round 2 with an assessment row.
-    const [validations, comments, ownDecisions] =
+    const [validations, comments, ownDecisions, reviewerRows] =
       assessment === null
-        ? [[], [], []]
+        ? [[], [], [], []]
         : await Promise.all([
             this.store.findValidations(assessment.id),
             this.store.findComments(assessment.id),
             membership.round !== 1 && role === RoleCode.LEAD_ASSESSOR
               ? this.store.findDecisions(assessment.id)
+              : Promise.resolve([]),
+            // Design 7.10: the reviewers table holds round-1 assessments only; a round-2 view lists its finisher below.
+            membership.round === 1
+              ? this.store.findReviewers(assessment.id)
               : Promise.resolve([]),
           ]);
     // Round 2 (design 7 *Thread read*, DD-4): the previous membership's step-1
@@ -3130,6 +3158,9 @@ export class AssessmentService {
           ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
           // F-034: a returned assessment reads Assessed until step 2 starts, as in the list.
           programsStepStarted: programsStepStarted(timing),
+          // @akili-spec changes/round-one-shared-assessment (FR-9, FR-2, design 7.6): the list's two new inputs.
+          roundOneUnfinished: membership.roundOneUnfinished,
+          signedOff: membership.signedOff,
           hasClarificationThread: comments.some(
             (c) => c.state === 'clarification_requested',
           ),
@@ -3159,14 +3190,21 @@ export class AssessmentService {
           ? null
           : {
               status: assessment.status,
-              assessedBy:
-                assessment.finishedById === null
-                  ? null
-                  : reviewerAuthor(
-                      assessment.finishedById,
-                      assessment.finishedByNickname,
-                      assessment.finishedAsAdmin,
-                    ),
+              // FR-5, FR-4 (design 6, 7.10): round 1 lists its reviewers and sign-offs; a round-2 view keeps its finisher.
+              ...(membership.round === 1
+                ? reviewersView(reviewerRows)
+                : {
+                    assessedBy:
+                      assessment.finishedById === null
+                        ? []
+                        : [
+                            reviewerAuthor(
+                              assessment.finishedById,
+                              assessment.finishedByNickname,
+                              assessment.finishedAsAdmin,
+                            ),
+                          ],
+                  }),
               finishedAt:
                 assessment.finishedAt === null
                   ? null

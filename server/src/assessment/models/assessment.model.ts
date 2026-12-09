@@ -511,6 +511,19 @@ export class AssessmentSectionModel {
   fields!: AssessmentFieldModel[];
 }
 
+/** A round-1 sign-off (FR-2, FR-4): who finished, when, and who changed the assessment after. */
+export class AssessmentSignoffModel extends WorklistAssessedByModel {
+  @ApiProperty({ type: String, format: 'date-time' })
+  signedAt!: string;
+
+  @ApiProperty({
+    type: [WorklistAssessedByModel],
+    description:
+      'The other reviewers who validated, checked all or commented on the assessment after this sign-off. A later write by the signer does not count, nor does a sign-off alone',
+  })
+  changedLaterBy!: WorklistAssessedByModel[];
+}
+
 export class AssessmentSummaryModel {
   @ApiProperty({
     type: String,
@@ -520,8 +533,19 @@ export class AssessmentSummaryModel {
   })
   status!: 'pending' | 'quality_assessed' | 'returned' | 'escalated';
 
-  @ApiProperty({ type: WorklistAssessedByModel, nullable: true })
-  assessedBy!: WorklistAssessedByModel | null;
+  @ApiProperty({
+    type: [WorklistAssessedByModel],
+    description:
+      'Every reviewer of a round-1 assessment who validated a field, commented or signed off, in order of first action; a round-2 assessment lists its finisher. Empty when nobody has written',
+  })
+  assessedBy!: WorklistAssessedByModel[];
+
+  @ApiPropertyOptional({
+    type: [AssessmentSignoffModel],
+    description:
+      'Round 1 only: the reviewers who signed off, oldest sign-off first, each with the other reviewers who changed the assessment after it. Absent in round 2',
+  })
+  signoffs?: AssessmentSignoffModel[];
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   finishedAt!: string | null;

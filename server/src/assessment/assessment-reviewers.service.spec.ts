@@ -229,6 +229,8 @@ describe('design 7.10: every round-1 write path records its writer in the same t
         asAdmin: false,
         firstAt: DAY_9,
         lastAt: DAY_9,
+        // Every write but a sign-off is a change (FR-4, amended 2026-12-09).
+        lastChangeAt: DAY_9,
         signedAt: null,
       },
     ]);
@@ -298,6 +300,7 @@ describe('design 7.10: every round-1 write path records its writer in the same t
         asAdmin: false,
         firstAt: DAY_11,
         lastAt: DAY_11,
+        lastChangeAt: DAY_11,
         signedAt: null,
       },
     ]);
@@ -371,6 +374,8 @@ describe('design 7.10: every round-1 write path records its writer in the same t
         asAdmin: false,
         firstAt: DAY_9,
         lastAt: DAY_11,
+        // The sign-off on day 9 did not set it; the plain write on day 11 did.
+        lastChangeAt: DAY_11,
         signedAt: DAY_9,
       },
     ]);
@@ -475,7 +480,7 @@ describe('FR-2, FR-3 (design 7.1): an Admin acting as Assessor signs off in ever
 
     expect(summary).toMatchObject({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [{ id: 99, nickname: 'Ada', admin: true }],
       finishedAt: null,
     });
     expect(world.assessments[0]!.status).toBe('pending');
@@ -498,7 +503,7 @@ describe('FR-2, FR-3 (design 7.1): an Admin acting as Assessor signs off in ever
 
     expect(summary).toMatchObject({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [{ id: 99, nickname: 'Ada', admin: true }],
       finishedAt: null,
     });
     expect(world.assessments[0]!.status).toBe('pending');
@@ -586,5 +591,180 @@ describe('FR-1: shared review during step 1', () => {
     });
     expect(world.comments[0]).toMatchObject({ id: 700, state: 'open' });
     expect(world.reviewers).toEqual([]);
+  });
+});
+
+// T-4 (FR-4, FR-5, design 6 and 7.10): what the view serves from those rows.
+describe('"Assessed by", sign-offs and "changed later by" in the view (T-4)', () => {
+  const DAY_12 = new Date('2026-11-16T10:00:00Z');
+  const A = { id: 10, nickname: 'Ana' };
+  const B = { id: 11, nickname: 'Ben' };
+
+  /** A pending round-1 assessment with every core field green, so a Finish signs off. */
+  function signedReady() {
+    const ctx = setup();
+    ctx.seed(ctx.add(5001), [...CORE]);
+    return ctx;
+  }
+  const viewOf = async (
+    service: AssessmentService,
+    caller: ReviewerCaller | AuthenticatedUser,
+  ) => (await service.open(caller as ReviewerCaller, 1, 5001)).assessment!;
+
+  it("B changes after A's sign-off: the view says A finished and B changed it later (FR-4)", async () => {
+    const { service, clock } = signedReady();
+    await service.finish(assessorA(), 1, 5001, 'req-a');
+    clock.now = DAY_11;
+    await service.validate(assessorB(), 1, 5001, check([NON_CORE]), 'req-b');
+
+    const view = await viewOf(service, assessorB());
+    expect(view.assessedBy).toEqual([A, B]);
+    expect(view.signoffs).toEqual([
+      {
+        ...A,
+        signedAt: DAY_9.toISOString(),
+        changedLaterBy: [B],
+      },
+    ]);
+  });
+
+  it('a write by A after A\'s own sign-off does not add "changed later by A"', async () => {
+    const { service, clock } = signedReady();
+    await service.finish(assessorA(), 1, 5001, 'req-a');
+    clock.now = DAY_11;
+    await service.validate(assessorA(), 1, 5001, check([NON_CORE]), 'req-a2');
+
+    const view = await viewOf(service, assessorA());
+    expect(view.signoffs).toEqual([
+      { ...A, signedAt: DAY_9.toISOString(), changedLaterBy: [] },
+    ]);
+  });
+
+  it("a bare sign-off by B after A's sign-off does not add B, while B's later validation does", async () => {
+    const { world, service, clock } = signedReady();
+    await service.finish(assessorA(), 1, 5001, 'req-a');
+    clock.now = DAY_11;
+    await service.finish(assessorB(), 1, 5001, 'req-b');
+
+    // B only signed: last_at moved, last_change_at did not (it is NULL).
+    const rowB = world.reviewers.find((r) => r.userId === 11)!;
+    expect(rowB.lastAt).toEqual(DAY_11);
+    expect(rowB.lastChangeAt).toBeNull();
+    const bare = await viewOf(service, assessorB());
+    expect(bare.signoffs).toEqual([
+      { ...A, signedAt: DAY_9.toISOString(), changedLaterBy: [] },
+      { ...B, signedAt: DAY_11.toISOString(), changedLaterBy: [] },
+    ]);
+
+    clock.now = DAY_12;
+    await service.validate(assessorB(), 1, 5001, check([NON_CORE]), 'req-b2');
+    const after = await viewOf(service, assessorB());
+    expect(after.signoffs).toEqual([
+      { ...A, signedAt: DAY_9.toISOString(), changedLaterBy: [B] },
+      // B's own validation is after B's sign-off too, but a signer never lists itself.
+      { ...B, signedAt: DAY_11.toISOString(), changedLaterBy: [] },
+    ]);
+  });
+
+  it("B comments after A signed off: last_change_at is after A's signed_at and B is listed (FR-4)", async () => {
+    const { world, service, clock } = signedReady();
+    await service.finish(assessorA(), 1, 5001, 'req-a');
+    clock.now = DAY_11;
+    await service.comment(
+      assessorB(),
+      1,
+      5001,
+      { fieldKey: NON_CORE, body: 'Later remark' },
+      'req-c',
+    );
+
+    const rowA = world.reviewers.find((r) => r.userId === 10)!;
+    const rowB = world.reviewers.find((r) => r.userId === 11)!;
+    expect(rowB.lastChangeAt!.getTime()).toBeGreaterThan(
+      rowA.signedAt!.getTime(),
+    );
+    const view = await viewOf(service, assessorA());
+    expect(view.signoffs![0]!.changedLaterBy).toEqual([B]);
+  });
+
+  it('a withdraw is a change too', async () => {
+    const { world, service, clock } = signedReady();
+    world.comments.push({
+      id: 700,
+      assessmentId: 1,
+      authorId: 11,
+      state: 'open',
+      fieldKey: NON_CORE,
+      body: 'Ben wrote this',
+      createdAt: BEFORE_OPEN,
+      valueCopy: { value: 'v' },
+    });
+    await service.finish(assessorA(), 1, 5001, 'req-a');
+    clock.now = DAY_11;
+    await service.withdraw(assessorB(), 700, 'req-w');
+    const view = await viewOf(service, assessorA());
+    expect(view.signoffs![0]!.changedLaterBy).toEqual([B]);
+  });
+
+  it('nobody signed off: no sign-off is listed, but the writers are (FR-4, FR-5)', async () => {
+    const { service, clock } = signedReady();
+    clock.now = DAY_11;
+    await service.validate(assessorB(), 1, 5001, check([NON_CORE]), 'req-b');
+    const view = await viewOf(service, assessorB());
+    expect(view.signoffs).toEqual([]);
+    expect(view.assessedBy).toEqual([B]);
+  });
+
+  it('signing again moves the sign-off time and A stays one entry (FR-2)', async () => {
+    const { service, clock } = signedReady();
+    await service.finish(assessorA(), 1, 5001, 'req-a1');
+    clock.now = DAY_12;
+    await service.finish(assessorA(), 1, 5001, 'req-a2');
+    const view = await viewOf(service, assessorA());
+    expect(view.assessedBy).toEqual([A]);
+    expect(view.signoffs).toEqual([
+      { ...A, signedAt: DAY_12.toISOString(), changedLaterBy: [] },
+    ]);
+  });
+
+  it('lists the reviewers in order of first action, not of the last or of the sign-off (FR-5)', async () => {
+    const { service, clock } = signedReady();
+    // B acts first, A second and signs off, B signs off later.
+    await service.validate(assessorB(), 1, 5001, check([NON_CORE]), 'req-b1');
+    clock.now = DAY_11;
+    await service.finish(assessorA(), 1, 5001, 'req-a');
+    clock.now = DAY_12;
+    await service.finish(assessorB(), 1, 5001, 'req-b2');
+    const view = await viewOf(service, assessorA());
+    expect(view.assessedBy).toEqual([B, A]);
+    // Sign-offs are listed oldest first.
+    expect(view.signoffs!.map((x) => x.id)).toEqual([10, 11]);
+  });
+
+  it('an Admin acting as a reviewer is listed as Admin', async () => {
+    const { service } = signedReady();
+    await service.validate(
+      adminAsAssessor(),
+      1,
+      5001,
+      check([NON_CORE]),
+      'req-x',
+    );
+    const view = await viewOf(service, adminAsAssessor());
+    expect(view.assessedBy).toEqual([{ id: 99, nickname: 'Ada', admin: true }]);
+  });
+
+  it('the sign-off answer carries the same lists, and the header reads Assessed (FR-2)', async () => {
+    const { service, clock } = signedReady();
+    clock.now = DAY_11;
+    const answer = await service.finish(assessorA(), 1, 5001, 'req-a');
+    expect(answer.assessedBy).toEqual([A]);
+    expect(answer.signoffs).toEqual([
+      { ...A, signedAt: DAY_11.toISOString(), changedLaterBy: [] },
+    ]);
+    const open = await service.open(assessorA(), 1, 5001);
+    // Assessed after a sign-off, with the assessment still pending (FR-2).
+    expect(open.header.status).toBe('assessed');
+    expect(open.assessment!.status).toBe('pending');
   });
 });

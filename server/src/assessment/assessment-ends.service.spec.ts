@@ -313,9 +313,11 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
       RID,
     );
 
+    // The answer lists the writer ("Assessed by", design 6) and no sign-off yet.
     expect(summary).toMatchObject({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [{ id: 10, nickname: 'Ana' }],
+      signoffs: [],
       finishedAt: null,
     });
     expect(world.assessments[0]).toMatchObject({ status: 'pending' });
@@ -330,6 +332,7 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
         asAdmin: false,
         firstAt: OPEN,
         lastAt: OPEN,
+        lastChangeAt: OPEN,
         signedAt: null,
       },
     ]);
@@ -347,7 +350,7 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
     );
     expect(summary).toMatchObject({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [{ id: 10, nickname: 'Ana' }],
       finishedAt: null,
     });
     expect(world.releases).toEqual([]);
@@ -394,7 +397,10 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
       { validated: true, all: true },
       RID,
     );
-    expect(summary).toMatchObject({ status: 'pending', assessedBy: null });
+    expect(summary).toMatchObject({
+      status: 'pending',
+      assessedBy: [{ id: 10, nickname: 'Ana' }],
+    });
     expect(world.assessments[0]!.status).toBe('pending');
     expect(world.releases).toEqual([]);
     expect(endAudits(world)).toEqual([]);
@@ -407,12 +413,12 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
     expect(world.writeLog).not.toContain('endAssessment');
   });
 
-  it('runs 11 statements for a round-1 validation that completes the core (4 reads, 7 in the transaction: the writer row is one)', async () => {
+  it('runs 12 statements for a round-1 validation that completes the core (4 reads, 8 in the transaction: the writer row is one, the reviewers read another)', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), { green: [CORE[0], CORE[1]] });
     world.resetStatements();
     await service.validate(assessorA(), 1, 5001, check([CORE[2]]), RID);
-    expect(world.statements).toBe(11);
+    expect(world.statements).toBe(12);
   });
 
   it('writes the round-1 validation in the lock order: the timeline, the assessment row, the rows under it, then the writer', async () => {
@@ -484,9 +490,18 @@ describe('FR-2: Finish with no core field is a sign-off', () => {
     const { world, service, add } = setup(OPEN, []);
     add(5001);
     const summary = await service.finish(assessorA(), 1, 5001, RID);
+    // FR-2, FR-4 (design 6): the answer lists the reviewers and the sign-off, with nobody changing it later.
     expect(summary).toMatchObject({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [{ id: 10, nickname: 'Ana' }],
+      signoffs: [
+        {
+          id: 10,
+          nickname: 'Ana',
+          signedAt: OPEN.toISOString(),
+          changedLaterBy: [],
+        },
+      ],
       finishedAt: null,
     });
     expect(world.assessments[0]!.status).toBe('pending');
@@ -499,6 +514,8 @@ describe('FR-2: Finish with no core field is a sign-off', () => {
         asAdmin: false,
         firstAt: OPEN,
         lastAt: OPEN,
+        // A sign-off alone is not a change (FR-4, amended 2026-12-09).
+        lastChangeAt: null,
         signedAt: OPEN,
       },
     ]);
@@ -524,7 +541,8 @@ describe('FR-15: Finish assessment, Returned to program (OQ-9)', () => {
 
     expect(summary).toMatchObject({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [{ id: 10, nickname: 'Ana' }],
+      signoffs: [{ id: 10, signedAt: OPEN.toISOString(), changedLaterBy: [] }],
       finishedAt: null,
     });
     expect(world.assessments[0]!.status).toBe('pending');
@@ -601,7 +619,7 @@ describe('FR-15: Finish assessment, Returned to program (OQ-9)', () => {
     expect(world.audits).toEqual([]);
   });
 
-  it('runs 11 statements for a sign-off (4 reads, 7 in the transaction)', async () => {
+  it('runs 12 statements for a sign-off (4 reads, 8 in the transaction: the reviewers read answers with them)', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), {
       green: [CORE[1], CORE[2]],
@@ -609,7 +627,7 @@ describe('FR-15: Finish assessment, Returned to program (OQ-9)', () => {
     });
     world.resetStatements();
     await service.finish(assessorA(), 1, 5001, RID);
-    expect(world.statements).toBe(11);
+    expect(world.statements).toBe(12);
   });
 
   it('takes the locks in the order of design 5 and writes the sign-off under them', async () => {

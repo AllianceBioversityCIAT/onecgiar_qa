@@ -557,7 +557,8 @@ describe('FR-10: validate, undo, check all', () => {
 
       expect(summary).toEqual({
         status: 'pending',
-        assessedBy: null,
+        assessedBy: [],
+        signoffs: [],
         finishedAt: null,
         validations: [],
       });
@@ -823,17 +824,17 @@ describe('design 5 and 7.5: lock order, one transaction, the statements', () => 
     expect(world.audits).toEqual([]);
   });
 
-  it('runs 16 statements for a first write (3 reads, 5 for the configuration, 8 in the transaction: the writer row is one) and 11 for the next (the pinned items are 1, the row is not created again)', async () => {
+  it('runs 17 statements for a first write (3 reads, 5 for the configuration, 9 in the transaction: the writer row is one, the reviewers read another) and 12 for the next (the pinned items are 1, the row is not created again)', async () => {
     const { world, service, add } = setup(OPEN);
     add(5001);
 
     world.resetStatements();
     await service.validate(assessorA(), 1, 5001, check([ASSESSED[0]!]), RID);
-    expect(world.statements).toBe(16);
+    expect(world.statements).toBe(17);
 
     world.resetStatements();
     await service.validate(assessorA(), 1, 5001, check([ASSESSED[1]!]), RID);
-    expect(world.statements).toBe(11);
+    expect(world.statements).toBe(12);
   });
 });
 
@@ -859,7 +860,8 @@ describe('part-B advisories on the validation write', () => {
 
     expect(summary).toEqual({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [],
+      signoffs: [],
       finishedAt: null,
       validations: [],
     });

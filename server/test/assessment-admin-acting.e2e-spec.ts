@@ -117,7 +117,7 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
       // A comment sends a round-1 result back, as for the reviewer.
       expect(finish.body.data).toMatchObject({
         status: 'returned',
-        assessedBy: { id: a.users.admin.id, nickname: 'Ada', admin: true },
+        assessedBy: [{ id: a.users.admin.id, nickname: 'Ada', admin: true }],
       });
 
       expect(a.world.releases).toHaveLength(1);
@@ -134,11 +134,9 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
       const read = await a.send('get', resultPath('', code), {
         token: bearer('sub-policy'),
       });
-      expect(read.body.data.assessment.assessedBy).toEqual({
-        id: a.users.admin.id,
-        nickname: 'Ada',
-        admin: true,
-      });
+      expect(read.body.data.assessment.assessedBy).toEqual([
+        { id: a.users.admin.id, nickname: 'Ada', admin: true },
+      ]);
       const fields = read.body.data.sections.flatMap(
         (s: { fields: Array<{ key: string; comments: unknown[] }> }) =>
           s.fields,
@@ -152,11 +150,9 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
       const worklist = await a.send('get', '/timelines/1/worklist', {
         token: bearer('sub-policy'),
       });
-      expect(worklist.body.data.rows[0].assessedBy).toEqual({
-        id: a.users.admin.id,
-        nickname: 'Ada',
-        admin: true,
-      });
+      expect(worklist.body.data.rows[0].assessedBy).toEqual([
+        { id: a.users.admin.id, nickname: 'Ada', admin: true },
+      ]);
     });
 
     it('withdraws its own comment with steps 1 and 2 closed', async () => {
@@ -293,7 +289,7 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
       expect(finish.status).toBe(200);
       expect(finish.body.data).toMatchObject({
         status: 'escalated',
-        assessedBy: { id: a.users.admin.id, admin: true },
+        assessedBy: [{ id: a.users.admin.id, admin: true }],
       });
       expect(a.world.releases).toEqual([]);
       expect(

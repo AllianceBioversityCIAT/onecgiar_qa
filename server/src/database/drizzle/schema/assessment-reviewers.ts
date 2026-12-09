@@ -33,6 +33,10 @@ export const assessmentReviewers = mysqlTable(
     lastAt: datetime('last_at')
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
+    // The last write that is not a sign-off (validation, check-all, comment add or
+    // withdraw); NULL for a user who only signed off. "Changed later by" reads it
+    // (FR-4, design 7.10, amended 2026-12-09): a sign-off alone is not a change.
+    lastChangeAt: datetime('last_change_at'),
     // The last sign-off; NULL when the user wrote but never signed off.
     signedAt: datetime('signed_at'),
   },

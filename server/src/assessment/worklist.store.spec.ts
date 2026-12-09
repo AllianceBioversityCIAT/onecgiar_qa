@@ -4,7 +4,7 @@ import { MySqlDialect } from 'drizzle-orm/mysql-core';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ListWorklistQuery } from './dto/worklist.query.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import { resultAssessments } from '../database/drizzle/schema/result-assessments.js';
@@ -91,6 +91,13 @@ const expectedCase = new MySqlDialect().sqlToQuery(
     currentStep: currentStepAudienceSql(resultAssessments.stepPosition),
     // P2-3917 (DD-P5): the scope of these statements has step 5 not closed.
     ppuStepClosed: sql.raw('0'),
+    // @akili-spec changes/round-one-shared-assessment (design 7.6): the two new inputs, as literal SQL.
+    roundOneUnfinished: sql.raw(
+      '(`timeline_results`.`round_one_unfinished_at` IS NOT NULL)',
+    ),
+    signedOff: sql.raw(
+      'EXISTS (SELECT 1 FROM `assessment_reviewers` `rev_signed` WHERE `rev_signed`.`assessment_id` = `result_assessments`.`id` AND `rev_signed`.`signed_at` IS NOT NULL)',
+    ),
   }),
 ).sql;
 
@@ -113,11 +120,16 @@ describe('DrizzleWorklistStore SQL', () => {
   });
 
   it('binds the step-2 flag of the scope into the Assessed branch, and never matches it when left out (F-034)', () => {
+    // The F-034 branch is the one on a returned assessment; the other `assessed` row is the round-1 sign-off.
     const assessed = (flag?: boolean) =>
-      store
-        .buildCountQuery(scope({ programsStepStarted: flag }))
-        .toSQL()
-        .sql.match(/WHEN ((?:(?!WHEN ).)*?) THEN 'assessed'/)?.[1] ?? '';
+      [
+        ...store
+          .buildCountQuery(scope({ programsStepStarted: flag }))
+          .toSQL()
+          .sql.matchAll(/WHEN ((?:(?!WHEN ).)*?) THEN 'assessed'/g),
+      ]
+        .map((match) => match[1] ?? '')
+        .find((branch) => branch.includes("= 'returned'")) ?? '';
     expect(assessed(false)).toMatch(/ AND 0 = 0$/);
     expect(assessed(true)).toMatch(/ AND 1 = 0$/);
     expect(assessed(undefined)).toMatch(/ AND 1 = 0$/);
@@ -307,7 +319,8 @@ describe('DrizzleWorklistStore SQL', () => {
 
   it('groups the counters by the status CASE in one statement, ignoring the page filters', () => {
     const { sql: text } = store.buildCountQuery(scope()).toSQL();
-    expect(text).toMatch(/group by status_key$/);
+    // Also by the assessment's status, so a sign-off Assessed (pending) is told from the returned one (design 7.6).
+    expect(text).toMatch(/group by status_key, `result_assessments`.`status`$/);
     expect(text).toContain('COUNT(*)');
     expect(text).not.toContain('FIELD(');
     expect(text).not.toContain(' like ?');
@@ -578,4 +591,144 @@ describe('ListWorklistQuery status filter (design 6)', () => {
       expect(query.status).toEqual([status]);
     },
   );
+});
+
+// @akili-spec changes/round-one-shared-assessment (FR-5, design 7.10, QAS-PERF-1)
+describe('DrizzleWorklistStore: the reviewers of a page', () => {
+  it('reads the reviewers of every round-1 assessment of the page in ONE statement, ordered by first action', () => {
+    const { sql: text, params } = store.buildReviewersQuery([5, 6, 7]).toSQL();
+    expect(text).toContain('from `assessment_reviewers` inner join `users`');
+    expect(text).toContain(
+      '`assessment_reviewers`.`assessment_id` in (?, ?, ?)',
+    );
+    expect(text).toMatch(
+      /order by `assessment_reviewers`\.`assessment_id` asc, `assessment_reviewers`\.`first_at` asc, `assessment_reviewers`\.`user_id` asc$/,
+    );
+    expect(params).toEqual([5, 6, 7]);
+  });
+
+  // The page mapping of the real adapter, with the two statements answered by stubs: one page row per case.
+  describe('findPage assembles "Assessed by" from the grouped reviewers statement', () => {
+    const pageRow = (
+      membershipId: number,
+      round: number,
+      assessmentId: number | null,
+      finisherId: number | null = null,
+      finisherNickname: string | null = null,
+    ) => ({
+      membershipId,
+      resultCode: membershipId,
+      title: null,
+      updated: 0,
+      programId: 1,
+      resultTypeKey: 'policy_change',
+      round,
+      membershipStatus: 'pending',
+      endedAt: null,
+      endReason: null,
+      leadEscalated: 0,
+      tpbEscalated: 0,
+      comments: 0,
+      answeredBySp: 0,
+      assessmentId,
+      finisherId,
+      finisherNickname,
+      finisherAsAdmin: null,
+      status: 'pending',
+      sortValue: 'x',
+    });
+
+    function adapterWith(
+      rows: ReturnType<typeof pageRow>[],
+      reviewerRows: Array<{
+        assessmentId: number;
+        userId: number;
+        nickname: string | null;
+        asAdmin: boolean | number;
+      }>,
+    ) {
+      const adapter = new DrizzleWorklistStore(
+        drizzle.mock() as unknown as DrizzleDB,
+      );
+      vi.spyOn(adapter, 'buildPageQuery').mockReturnValue(
+        rows as unknown as ReturnType<DrizzleWorklistStore['buildPageQuery']>,
+      );
+      const reviewers = vi
+        .spyOn(adapter, 'buildReviewersQuery')
+        .mockReturnValue(
+          reviewerRows as unknown as ReturnType<
+            DrizzleWorklistStore['buildReviewersQuery']
+          >,
+        );
+      return { adapter, reviewers };
+    }
+
+    it('a round-1 row lists its reviewers in the order the statement returns them, not its finisher', async () => {
+      const { adapter, reviewers } = adapterWith(
+        // The assessment ended with finisher 22, but two reviewers wrote: Zed (21) first, then Abe (22).
+        [pageRow(1, 1, 601, 22, 'Abe'), pageRow(2, 1, 602)],
+        [
+          { assessmentId: 601, userId: 21, nickname: 'Zed', asAdmin: 0 },
+          { assessmentId: 601, userId: 22, nickname: 'Abe', asAdmin: 1 },
+        ],
+      );
+      const records = await adapter.findPage(criteria());
+      expect(records.map((r) => r.assessedBy)).toEqual([
+        [
+          { userId: 21, nickname: 'Zed', asAdmin: false },
+          { userId: 22, nickname: 'Abe', asAdmin: true },
+        ],
+        [],
+      ]);
+      // ONE grouped statement for the whole page, over the round-1 assessments.
+      expect(reviewers).toHaveBeenCalledTimes(1);
+      expect(reviewers).toHaveBeenCalledWith([601, 602]);
+    });
+
+    it('a round-2 row lists its finisher, and a page with no round-1 assessment runs no reviewers statement', async () => {
+      const { adapter, reviewers } = adapterWith(
+        [pageRow(3, 2, 603, 30, 'Lea'), pageRow(4, 2, null)],
+        [],
+      );
+      const records = await adapter.findPage(criteria());
+      expect(records.map((r) => r.assessedBy)).toEqual([
+        [{ userId: 30, nickname: 'Lea', asAdmin: false }],
+        [],
+      ]);
+      expect(reviewers).not.toHaveBeenCalled();
+    });
+  });
+
+  it('the page selects the assessment id and the finisher, no per-row reviewer statement', () => {
+    const { sql: text } = pageSql(criteria());
+    // The reviewers come from the grouped statement above, not from a join that multiplies rows.
+    expect(text).not.toContain('left join `assessment_reviewers`');
+    expect(text).toContain('`result_assessments`.`id`');
+  });
+
+  it('sorts "Assessed by" by the FIRST reviewer of a round-1 row (first_at, then user id) and by the finisher of a round-2 row', () => {
+    const { sql: text } = pageSql(
+      criteria({
+        sort: {
+          key: 'assessedBy',
+          dir: 'asc',
+          programOrder: [],
+          resultTypeOrder: [],
+        },
+      }),
+    );
+    expect(text).toContain(
+      "CASE WHEN `timeline_results`.`entry_round` <= 1 THEN COALESCE((SELECT `rev_first_user`.`nickname` FROM `assessment_reviewers` `rev_first` INNER JOIN `users` `rev_first_user` ON `rev_first_user`.`id` = `rev_first`.`user_id` WHERE `rev_first`.`assessment_id` = `result_assessments`.`id` ORDER BY `rev_first`.`first_at` ASC, `rev_first`.`user_id` ASC LIMIT 1), '') ELSE COALESCE(`users`.`nickname`, '') END",
+    );
+  });
+
+  it('the status CASE reads the sign-off from the reviewers table and the unfinished flag from the membership', () => {
+    const { sql: text } = store.buildCountQuery(scope()).toSQL();
+    expect(text).toContain(
+      "(`timeline_results`.`round_one_unfinished_at` IS NOT NULL) = 1 THEN 'not_finished'",
+    );
+    expect(text).toContain(
+      "EXISTS (SELECT 1 FROM `assessment_reviewers` `rev_signed` WHERE `rev_signed`.`assessment_id` = `result_assessments`.`id` AND `rev_signed`.`signed_at` IS NOT NULL) = 1 THEN 'assessed'",
+    );
+  });
 });

@@ -76,7 +76,7 @@ describe('Round-2 decisions of the Lead (e2e)', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [],
       finishedAt: null,
       validations: [{ fieldKey: FIRST, validated: true }],
       decision: {
@@ -273,7 +273,7 @@ describe('Round-2 decisions of the Lead (e2e)', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [],
       finishedAt: null,
       validations: [{ fieldKey: FIRST, validated: false }],
       decision: null,
@@ -348,7 +348,7 @@ describe('Round-2 decisions of the Lead (e2e)', () => {
       expect(last.status).toBe(200);
       expect(last.body.data).toMatchObject({
         status: 'quality_assessed',
-        assessedBy: { id: a.users.lead.id },
+        assessedBy: [{ id: a.users.lead.id }],
         finishedAt: '2026-11-25T10:00:00.000Z',
       });
       // Read after the request: the end and its release row committed with it.

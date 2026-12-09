@@ -86,7 +86,7 @@ describe('The end of the Lead review (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body.data).toMatchObject({
         status: 'escalated',
-        assessedBy: { id: a.users.lead.id },
+        assessedBy: [{ id: a.users.lead.id }],
         finishedAt: '2026-11-25T10:00:00.000Z',
       });
       expect(roundTwoAssessment()).toMatchObject({ status: 'escalated' });

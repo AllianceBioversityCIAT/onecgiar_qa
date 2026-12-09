@@ -113,7 +113,7 @@ describe('FR-17: concurrent ends over HTTP (e2e)', () => {
     // The assessment ended once, by the Admin whose request got the 200.
     const winner = responses.find((r) => r.status === 200)!;
     expect(a.world.assessments[0]!.status).toBe('quality_assessed');
-    expect(winner.body.data.assessedBy.id).toBe(
+    expect(winner.body.data.assessedBy[0].id).toBe(
       a.world.assessments[0]!.finishedBy,
     );
   });

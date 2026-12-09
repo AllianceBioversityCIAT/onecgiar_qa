@@ -192,3 +192,40 @@
 - **Final verification:** unit green apart from the 6 baseline; e2e 1490/1490.
 
 **Decision at the T-3 gate (Santi, 2026-12-09):** FR-4 "changed later by" counts only real changes — a bare sign-off is not a change. Leader design choice (keeps DD-1's single indexed table): `assessment_reviewers.last_change_at` datetime NULL, moved by every round-1 write except the sign-off; backfill = `last_at` for the seven-action rows, NULL for the finisher statement; `changedLaterBy` reads it. 0019 is amended in place (never applied anywhere; qatest holds the superseded 0019). Execute-time spec edits: `requirements.md` FR-4 statement; `design.md` § 5 (`assessment_reviewers` row), § 7.10 (Times, Finisher bullet, upsert paragraph, `signoffs` reader); `tasks.md` T-4 Scope + Tests. Folded into T-4 (it owns `changedLaterBy`; T-1..T-3 are serial predecessors on the same boundary).
+
+### T-4: Serve "Assessed by", sign-offs and the new statuses on the read side
+
+- **Final status:** PASS (attempt 1) · 2026-12-09
+- **Requirements covered:** FR-4 (amended: B changes after A's sign-off, signer's own write excluded, a bare sign-off is not a change; nobody signed off), FR-5 (two assessors, not an opener, no names to PROGRAM), FR-9 server side (`not_finished` status, filter, Overview count), FR-2 status Assessed after a sign-off
+- **Skills / effort:** nestjs, nestjs-data, nestjs-testing (task list) · Implementer T2 at effort `high`
+- **Review mode:** parallel lens reviewers (migration amendment + shared status vocabulary) — lens 1 correctness/contracts + risk/reliability; lens 2 migration/tests + readability/resilience
+
+**Attempt 1**
+- Files changed (39, +1,762 / −197 excl. the generated snapshot): migration `server/drizzle/0019_round_one_shared_assessment.sql` (amended in place: `last_change_at`; backfill = MAX(`created_at`), finisher statement NULL), `drizzle/meta/0019_snapshot.json`, `schema/assessment-reviewers.ts`; status `qa-status.ts` (`not_finished`, sign-off `assessed`, § 7.6 order, `SP_QA_STATUSES`), `sp-view/dto/sp-view.query.ts`, `sp-view/models/sp-view.model.ts`, `sp-view.service.ts` (comments only); worklist `worklist.store.ts` (one reviewers statement per page, sort by first reviewer, counts grouped by status + assessment status), `worklist.service.ts`; assessment `assessment.store.ts` (`findReviewers`, `upsertReviewer` `last_change_at`), new `reviewers-view.ts`, `assessment.service.ts`, `assessment.controller.ts`, `models/assessment.model.ts`, `models/worklist.model.ts`; tests: new `reviewers-view.spec.ts`; extended `qa-status`, `worklist.service`, `worklist.store`, `assessment-reviewers.service`, `assessment.reviewer-store`, `schema` specs, `test/sp-view.e2e-spec.ts`, the in-memory fake; eleven existing specs/e2e with `assessedBy` shape and statement-count (+1) pins.
+- Implementer verification: lint/build clean; unit `6 failed | 4796 passed | 6 skipped` (baseline); e2e 1491/1491; `db:generate` → no schema changes.
+- Red runs (observed): rules swapped → `AssertionError: expected 'assessed' to be 'not_finished'`; `findPage` from the finisher → `AssertionError: expected [ [ { userId: 22, …(2) } ], [] ] to deeply equal [ [ { userId: 21, …(2) }, …(1) ], [] ]`; `lastChangeAt` from `last_at` → bare-sign-off test `expected [ …(2) ] to deeply equal [ …(2) ]` and SQL pin `expected 'select assessment_reviewers.user_i…' to contain '…last_change_a…'`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4796 passed | 6 skipped (4808)` (baseline); e2e `Tests 1491 passed (1491)`; `db:generate` "No schema changes" — **VERIFIED**.
+- Reviewer lens 1 (correctness/contracts): **PASS** — "Every T-4 scope item is there and matches the spec … `statusOf` vs `statusSqlCase`: they agree … One `IN (…)` statement per page … No N+1." Judgments: round-2 hunks all shape-only (spec tension, below); `SP_QA_STATUSES` within scope (§ 7.6 names the SP DTO/model; no API widening); pending counter matches § 7.6.
+- Reviewer lens 2 (migration/tests): **PASS** — "The in-place amendment of 0019 matches the amended spec … Every T-4 test exists and asserts the new outcome … Pin updates in the eleven existing specs are bookkeeping … The fake is faithful to the SQL."
+- runtime events: none
+- spawns: implementer 184 calls, 414,755 tokens, ended partial (assumptions only); reviewer-lens1 not reported by host at write time, ended complete; reviewer-lens2 17 calls, 115,137 tokens, ended complete
+
+**Not Done / Assumptions (Implementer, verbatim)**
+- Round-1 "Assessed by" reads only `assessment_reviewers`. An Admin end that records no reviewer row (T-6 or later) would not show the Admin, so those paths must upsert one.
+- `server/src/assessment/AGENTS.md` still says "page 4" statements and describes the old `assessedBy`. I did not edit shared guides; it needs a pending item.
+- The round-1 Admin-finish response (`applyEnd`) returns `[finisher]`. It is not given `signoffs`.
+
+**Spec tension (lens 1) — raised to Santi at the T-4 gate:** NFR-4 "no assertion changed" and design § 10.1 "No other test in that file changes" vs § 6 making `assessedBy` a list for every consumer. Seven round-2 files changed shape only (`{X}` → `[{X}]` same persons, `null` → `[]`, `not_finished: 0` counter key, `'signoffs'` in a round-1 key list).
+
+**ADVISORY (4R, recorded only)**
+- RISK (T-7 forward pointer): the round-1 Admin finish after close answers `assessedBy: [finisher]` without `signoffs[]` (§ 6 says the finish answer carries `signoffs[]`), and § 7.10 says end actions never write `assessment_reviewers`, so an Admin who ends without writing vanishes from "Assessed by" — raised to Santi at the T-4 gate.
+- RISK (rollout): `assessedBy` becomes a list in PR 1 (T-1..T-4) but the client moves only in T-11 (PR 2) — send both to `dev` together.
+- RELIABILITY: `changedLaterBy` strict `>` on whole seconds (a change in the sign-off's second is not listed; pinned).
+- RELIABILITY: the `assessedBy` sort uses a correlated subquery per row (indexed); watch on 2,000+ result timelines.
+- READABILITY: `assessment.service.spec.ts` finisher seed uses `lastChangeAt = finishedAt` while the backfill writes NULL (comment misleading); `qa-status.spec.ts` "ended outcome" uses a negative match; `sp-view.e2e-spec.ts` options assertion indirect.
+- RESILIENCE: round-1 writes read reviewers inside the transaction (+1 statement under lock).
+
+- **Pending item for `staging`:** `server/src/assessment/AGENTS.md` statement counts and `assessedBy` description.
+- **Decisions made:** none beyond the T-3-gate amendment already logged.
+- **Running totals vs budget:** tasks 4/12 · LOC ≈ 4,530 (T-4 ≈ 1,960) / ≈ 5,500 · review rounds 9 / ≈ 24. **Within budget, but 82 % of the LOC tripwire is used at 4 of 12 tasks** — flagged to Santi at the T-4 gate.
+- **Final verification:** unit green apart from the 6 baseline; e2e 1491/1491.

@@ -136,7 +136,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs, nestjs-data, nestjs-testing
 
 ## T-4: Serve "Assessed by", sign-offs and the new statuses on the read side
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-3
 - **Requirements:**

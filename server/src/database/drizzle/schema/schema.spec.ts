@@ -3417,6 +3417,11 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(config.columns.find((c) => c.name === 'signed_at')?.notNull).toBe(
       false,
     );
+    // Amended 2026-12-09: the last write that is not a sign-off, NULL for a user who only signed.
+    expect(
+      config.columns.find((c) => c.name === 'last_change_at')?.notNull,
+    ).toBe(false);
+    expect(up).toContain('`last_change_at` datetime,');
     expect(
       config.foreignKeys.map((fk) => fk.reference().columns[0]!.name).sort(),
     ).toEqual(['assessment_id', 'user_id']);
@@ -3506,7 +3511,7 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
         CREATE TABLE timeline_results (id INTEGER PRIMARY KEY, entry_round INTEGER NOT NULL);
         CREATE TABLE result_assessments (id INTEGER PRIMARY KEY, timeline_result_id INTEGER NOT NULL, step_position INTEGER NOT NULL, finished_by INTEGER, finished_at TEXT, finished_as_admin INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE assessment_audit_events (id INTEGER PRIMARY KEY, assessment_id INTEGER, actor_id INTEGER, action TEXT NOT NULL, created_at TEXT NOT NULL);
-        CREATE TABLE assessment_reviewers (assessment_id INTEGER NOT NULL, user_id INTEGER NOT NULL, as_admin INTEGER NOT NULL DEFAULT 0, first_at TEXT NOT NULL, last_at TEXT NOT NULL, signed_at TEXT, PRIMARY KEY (assessment_id, user_id));
+        CREATE TABLE assessment_reviewers (assessment_id INTEGER NOT NULL, user_id INTEGER NOT NULL, as_admin INTEGER NOT NULL DEFAULT 0, first_at TEXT NOT NULL, last_at TEXT NOT NULL, last_change_at TEXT, signed_at TEXT, PRIMARY KEY (assessment_id, user_id));
       `);
       // Memberships 1, 3 and 4 are round 1, membership 2 is a round-2 re-entry.
       db.exec(`
@@ -3548,7 +3553,7 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
       for (const statement of inserts) db.exec(statement);
       const rows = db
         .prepare(
-          'SELECT assessment_id, user_id, as_admin, first_at, last_at, signed_at FROM assessment_reviewers ORDER BY assessment_id, user_id',
+          'SELECT assessment_id, user_id, as_admin, first_at, last_at, last_change_at, signed_at FROM assessment_reviewers ORDER BY assessment_id, user_id',
         )
         .all();
       db.close();
@@ -3563,6 +3568,7 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
           as_admin: 0,
           first_at: '2026-07-10 09:00:00',
           last_at: '2026-07-10 10:00:00',
+          last_change_at: '2026-07-10 10:00:00',
           signed_at: when,
         },
         {
@@ -3571,6 +3577,7 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
           as_admin: 0,
           first_at: '2026-07-10 09:30:00',
           last_at: '2026-07-10 09:30:00',
+          last_change_at: '2026-07-10 09:30:00',
           signed_at: null,
         },
         {
@@ -3579,6 +3586,7 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
           as_admin: 1,
           first_at: '2026-07-09 08:00:00',
           last_at: '2026-07-09 08:00:00',
+          last_change_at: '2026-07-09 08:00:00',
           signed_at: when,
         },
         {
@@ -3587,6 +3595,7 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
           as_admin: 0,
           first_at: '2026-07-11 07:00:00',
           last_at: '2026-07-11 07:00:00',
+          last_change_at: '2026-07-11 07:00:00',
           signed_at: null,
         },
         // The finisher statement: Admin 50 wrote nothing, so the row is built
@@ -3599,6 +3608,8 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
           as_admin: 1,
           first_at: when,
           last_at: when,
+          // They wrote nothing: a sign-off alone is not a change (FR-4, amended 2026-12-09).
+          last_change_at: null,
           signed_at: when,
         },
       ]);

@@ -512,6 +512,7 @@ describe('Round 2 scope of the Lead (e2e)', () => {
           auto_validated: 0,
           removed: 0,
           removed_not_submitted: 0,
+          not_finished: 0,
         },
       });
 

@@ -60,6 +60,7 @@ import {
   currentStepSql,
   leadStepSql,
   scopeCondition,
+  signedOffSql,
   tpbStepSql,
   type WorklistStep,
 } from './worklist.store.js';
@@ -106,6 +107,18 @@ export interface MembershipRecord {
   // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
   /** The stored Reporting state of the membership; `null` = as submitted. Read by the SP view only. */
   reportingState: TimelineResultReportingState | null;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-9, design 7.6):
+   * `timeline_results.round_one_unfinished_at` is set. An input of the status
+   * (`not_finished`); the SP view never reads it.
+   */
+  roundOneUnfinished: boolean;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-2, design 7.6): the
+   * current assessment holds a sign-off (`assessment_reviewers.signed_at`). An
+   * input of the status (the sign-off `assessed`); the SP view never reads it.
+   */
+  signedOff: boolean;
   /** `timeline_results.snapshot_sk`, with the `SNAP#` prefix as the load runner wrote it (P-7). */
   snapshotSk: string;
   /** The year of the membership's cycle: the catalog year (P-14). */
@@ -161,6 +174,22 @@ export interface MembershipRecord {
 export interface ValidationRecord {
   fieldKey: string;
   validated: boolean;
+}
+
+/**
+ * One `assessment_reviewers` row with the reviewer's nickname (design 7.10):
+ * who wrote on a round-1 assessment, in order of first action, and who signed off.
+ */
+export interface ReviewerRecord {
+  userId: number;
+  nickname: string | null;
+  /** The reviewer acted as a QA Admin (shown as "Admin"). */
+  asAdmin: boolean;
+  firstAt: Date;
+  /** The last write that is not a sign-off; `null` for a reviewer who only signed (FR-4, amended 2026-12-09). */
+  lastChangeAt: Date | null;
+  /** The last sign-off; `null` for a reviewer who never signed. */
+  signedAt: Date | null;
 }
 
 export interface CommentRecord {
@@ -248,6 +277,12 @@ export interface AssessmentStore {
   ): Promise<MembershipRecord | null>;
   /** One statement: the field validations of an assessment. */
   findValidations(assessmentId: number): Promise<ValidationRecord[]>;
+  /**
+   * One statement: the reviewers of a round-1 assessment with their nicknames,
+   * ordered by first action (`first_at`, then user id), design 7.10. Empty for a
+   * round-2 assessment: the table holds round-1 (step 1) assessments only.
+   */
+  findReviewers(assessmentId: number): Promise<ReviewerRecord[]>;
   /** One statement: the comments of an assessment, oldest first, with the author's nickname. */
   findComments(assessmentId: number): Promise<CommentRecord[]>;
   /**
@@ -379,7 +414,11 @@ export interface ReviewerWrite {
   /** The writer acted as a QA Admin (shown as "Admin"). */
   asAdmin: boolean;
   at: Date;
-  /** A sign-off: also sets `signed_at`, or moves it on a later sign-off (FR-2). Any other write leaves it. */
+  /**
+   * A sign-off: also sets `signed_at`, or moves it on a later sign-off (FR-2).
+   * Any other write leaves it. A sign-off alone is not a change, so it never
+   * sets `last_change_at` (FR-4, design 7.10, amended 2026-12-09).
+   */
   signoff?: boolean;
 }
 
@@ -502,6 +541,8 @@ export interface AssessmentWriteStore {
   ): Promise<LockedAssessment | undefined>;
   /** One statement: the validations of the assessment, read under its lock. */
   findValidations(assessmentId: number): Promise<ValidationRecord[]>;
+  /** One statement: the reviewers of the assessment, in this transaction (design 7.10); the round-1 answers list them. */
+  findReviewers(assessmentId: number): Promise<ReviewerRecord[]>;
   /** One statement for any number of rows; none for an empty list. */
   upsertValidations(
     assessmentId: number,
@@ -514,7 +555,8 @@ export interface AssessmentWriteStore {
   /**
    * One statement: `INSERT … ON DUPLICATE KEY UPDATE` on (assessment, user) for
    * a round-1 write (design 7.10). `first_at` is set on insert only, `last_at`
-   * and `as_admin` on every write, `signed_at` only on a sign-off.
+   * and `as_admin` on every write, `last_change_at` on every write except a
+   * sign-off, `signed_at` only on a sign-off.
    */
   upsertReviewer(write: ReviewerWrite): Promise<void>;
   /** One statement: the comment, `open`. Returns its id. */
@@ -646,6 +688,10 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           endedAt: t.endedAt,
           endReason: t.endReason,
           reportingState: t.reportingState,
+          // FR-9: `round_one_unfinished_at` is set (a boolean on purpose: the date is not read here).
+          roundOneUnfinished: sql<number>`(${t.roundOneUnfinishedAt} IS NOT NULL)`,
+          // FR-2: the current assessment holds a sign-off (design 7.6), in this same statement.
+          signedOff: sql<number>`${signedOffSql(a.id)}`,
           snapshotSk: t.snapshotSk,
           cycleYear: cycles.year,
           reportingPhaseId: cycles.reportingPhaseId,
@@ -771,6 +817,8 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       ended: row.endedAt !== null,
       endReason: row.endReason,
       reportingState: row.reportingState,
+      roundOneUnfinished: Number(row.roundOneUnfinished) === 1,
+      signedOff: Number(row.signedOff) === 1,
       snapshotSk: row.snapshotSk,
       cycleYear: row.cycleYear,
       reportingPhaseId: row.reportingPhaseId,
@@ -840,6 +888,31 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       })
       .from(assessmentFieldValidations)
       .where(eq(assessmentFieldValidations.assessmentId, assessmentId));
+  }
+
+  /** The reviewers statement; public so a spec can read its SQL. */
+  buildReviewersQuery(assessmentId: number) {
+    return this.db
+      .select({
+        userId: assessmentReviewers.userId,
+        nickname: users.nickname,
+        asAdmin: assessmentReviewers.asAdmin,
+        firstAt: assessmentReviewers.firstAt,
+        lastChangeAt: assessmentReviewers.lastChangeAt,
+        signedAt: assessmentReviewers.signedAt,
+      })
+      .from(assessmentReviewers)
+      .innerJoin(users, eq(users.id, assessmentReviewers.userId))
+      .where(eq(assessmentReviewers.assessmentId, assessmentId))
+      .orderBy(
+        asc(assessmentReviewers.firstAt),
+        asc(assessmentReviewers.userId),
+      );
+  }
+
+  async findReviewers(assessmentId: number): Promise<ReviewerRecord[]> {
+    const rows = await this.buildReviewersQuery(assessmentId);
+    return rows.map((row) => ({ ...row, asAdmin: Boolean(row.asAdmin) }));
   }
 
   async findValidations(assessmentId: number): Promise<ValidationRecord[]> {
@@ -1278,6 +1351,10 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
     return this.reads.findValidations(assessmentId);
   }
 
+  findReviewers(assessmentId: number): Promise<ReviewerRecord[]> {
+    return this.reads.findReviewers(assessmentId);
+  }
+
   buildUpsertValidations(
     assessmentId: number,
     rows: readonly ValidationWrite[],
@@ -1345,6 +1422,8 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
         asAdmin: write.asAdmin,
         firstAt: write.at,
         lastAt: write.at,
+        // A sign-off alone is not a change (FR-4): NULL until a real write.
+        lastChangeAt: write.signoff === true ? null : write.at,
         signedAt: write.signoff === true ? write.at : null,
       })
       .onDuplicateKeyUpdate({
@@ -1352,7 +1431,9 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
           // `first_at` stays: the order of "Assessed by" is the order of the first action.
           lastAt: column('last_at'),
           asAdmin: column('as_admin'),
-          ...(write.signoff === true ? { signedAt: column('signed_at') } : {}),
+          ...(write.signoff === true
+            ? { signedAt: column('signed_at') }
+            : { lastChangeAt: column('last_change_at') }),
         },
       });
   }

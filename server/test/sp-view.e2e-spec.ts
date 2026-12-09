@@ -234,6 +234,86 @@ describe('SP view reads (e2e)', () => {
       expect(res.text).not.toContain('earlier-responder@example.org');
     });
 
+    // @akili-spec changes/round-one-shared-assessment (FR-2, FR-5, FR-9, design 7.6, P-5): the program
+    // never reads the round-1 sign-off status, "Not finished in round 1" or a reviewer.
+    it('reads a not-finished result and a signed-off one as Pending, and carries no reviewer, sign-off or round-1 status', async () => {
+      const writer = a.world.users.find(
+        (u) => u.nickname === PLANTED.nickname,
+      )!;
+      a.world.memberships.push(
+        // Signed off, assessment still pending: Assessed for the assessors, Pending for the program.
+        {
+          id: 8,
+          timelineId: 1,
+          resultCode: 7007,
+          title: 'Result D',
+          programId: 1,
+          resultTypeKey: 'KP',
+        },
+        // Not finished in round 1: round_one_unfinished_at set.
+        {
+          id: 9,
+          timelineId: 1,
+          resultCode: 7008,
+          title: 'Result E',
+          programId: 1,
+          resultTypeKey: 'KP',
+          roundOneUnfinishedAt: new Date('2026-11-18T10:00:00Z'),
+        },
+      );
+      a.world.assessments.push(
+        { id: 108, membershipId: 8, stepPosition: 1, status: 'pending' },
+        { id: 109, membershipId: 9, stepPosition: 1, status: 'pending' },
+      );
+      const when = new Date('2026-11-17T10:00:00Z');
+      a.world.reviewers.push(
+        {
+          assessmentId: 108,
+          userId: writer.id,
+          asAdmin: false,
+          firstAt: when,
+          lastAt: when,
+          lastChangeAt: null,
+          signedAt: when,
+        },
+        {
+          assessmentId: 109,
+          userId: writer.id,
+          asAdmin: false,
+          firstAt: when,
+          lastAt: when,
+          lastChangeAt: when,
+          signedAt: when,
+        },
+      );
+
+      const res = await get('/sp/timelines/1/results').expect(200);
+      const byCode = Object.fromEntries(
+        (
+          res.body.data.rows as Array<{ resultCode: number; status: string }>
+        ).map((row) => [row.resultCode, row.status]),
+      );
+      expect(byCode[7007]).toBe('pending');
+      expect(byCode[7008]).toBe('pending');
+      expect(
+        (res.body.data.options.statuses as Array<{ key: string }>).map(
+          (x) => x.key,
+        ),
+      ).not.toEqual(expect.arrayContaining(['assessed']));
+      // The program cannot even ask for the internal status.
+      await get('/sp/timelines/1/results?status=not_finished').expect(400);
+      for (const forbidden of [
+        'not_finished',
+        'Not finished',
+        'signoffs',
+        'changedLaterBy',
+        'assessedBy',
+        PLANTED.nickname,
+      ]) {
+        expect(res.text, forbidden).not.toContain(forbidden);
+      }
+    });
+
     it('never carries an assessor id, nickname, name or email in any /sp answer', async () => {
       const admin = await a.spLogin({
         programCode: null,

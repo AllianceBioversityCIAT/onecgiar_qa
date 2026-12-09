@@ -3750,6 +3750,13 @@
           "autoincrement": false,
           "default": "CURRENT_TIMESTAMP"
         },
+        "last_change_at": {
+          "name": "last_change_at",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "signed_at": {
           "name": "signed_at",
           "type": "datetime",

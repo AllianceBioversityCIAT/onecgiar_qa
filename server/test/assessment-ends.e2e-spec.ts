@@ -139,7 +139,8 @@ describe('the ends of an assessment (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body.data).toMatchObject({
         status: 'pending',
-        assessedBy: null,
+        assessedBy: [{ id: a.users.policy.id }],
+        signoffs: [],
         finishedAt: null,
       });
       expect(a.world.releases).toEqual([]);
@@ -229,7 +230,12 @@ describe('the ends of an assessment (e2e)', () => {
       expect(res.body).toMatchObject({
         success: true,
         meta: { requestId: res.headers['x-request-id'] },
-        data: { status: 'pending', assessedBy: null, finishedAt: null },
+        data: {
+          status: 'pending',
+          assessedBy: [{ id: a.users.policy.id }],
+          signoffs: [{ id: a.users.policy.id, changedLaterBy: [] }],
+          finishedAt: null,
+        },
       });
       expect(a.world.releases).toEqual([]);
       expect(a.world.audits.filter((x) => x.action === 'signoff')).toHaveLength(

@@ -39,6 +39,7 @@ import {
   type SortDirection,
   type WorklistRecord,
   type WorklistSortKey,
+  type WorklistStatusCount,
   type WorklistStore,
 } from './worklist.store.js';
 
@@ -111,8 +112,13 @@ export interface WorklistRow {
   comments: number;
   /** P2-3911: non-withdrawn comments the Science Program accepted, accepted with a comment, or disagreed with. */
   answeredBySp: number;
-  /** `admin: true` when a QA Admin ended it acting as the role (admin/acts-as-reviewer R4). */
-  assessedBy: ReviewerAuthor | null;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-5, design 6, 7.10): every
+   * reviewer of a round-1 result in order of first action (who validated, commented
+   * or signed off; never one who only opened it); a round-2 row lists its finisher.
+   * `admin: true` when a QA Admin acted as the role. Empty when nobody wrote yet.
+   */
+  assessedBy: ReviewerAuthor[];
   status: QaStatus | null;
   canOpen: boolean;
   readOnlyReason: string | null;
@@ -159,7 +165,9 @@ export interface WorklistOptions {
 
 const FINISHED_STATUSES: readonly QaStatus[] = [
   'quality_assessed',
-  // F-034: finished with comments, step 2 not started yet.
+  // F-034: finished with comments, step 2 not started yet. A round-1 SIGN-OFF also reads
+  // `assessed` while its assessment is still `pending`: that one is NOT finished
+  // (design 7.6, P-22), see `isSignoffAssessed`.
   'assessed',
   'returned_to_program',
   'clarification_requested',
@@ -191,6 +199,16 @@ const TPB_FINISHED_STATUSES: readonly QaStatus[] = [
  */
 const PPU_PENDING_STATUSES: readonly QaStatus[] = ['pending_ppu', 'unresolved'];
 const PPU_FINISHED_STATUSES: readonly QaStatus[] = ['quality_assessed'];
+
+/**
+ * @akili-spec changes/round-one-shared-assessment (design 7.6, P-22): the `assessed`
+ * that a round-1 sign-off gives. Its assessment is still `pending`, unlike the
+ * F-034 `assessed` (ended `returned`), so it stays out of the finished count and
+ * is still pending work while step 1 is open.
+ */
+export function isSignoffAssessed(group: WorklistStatusCount): boolean {
+  return group.status === 'assessed' && group.assessmentStatus === 'pending';
+}
 
 @Injectable()
 export class WorklistService {
@@ -415,10 +433,10 @@ export class WorklistService {
     const last = page[page.length - 1];
     const programById = new Map(programs.map((p) => [p.id, p]));
     const typeByKey = new Map(resultTypes.map((t) => [t.key, t]));
+    const sumWhere = (keep: (group: WorklistStatusCount) => boolean) =>
+      groups.filter(keep).reduce((total, group) => total + group.count, 0);
     const sum = (wanted: readonly (QaStatus | null)[]) =>
-      groups
-        .filter((group) => wanted.includes(group.status))
-        .reduce((total, group) => total + group.count, 0);
+      sumWhere((group) => wanted.includes(group.status));
     return {
       rows: page.map((record) =>
         this.toRow(record, access, timing, programById, typeByKey),
@@ -434,20 +452,25 @@ export class WorklistService {
             })
           : null,
       counters: {
-        pending: sum(
-          ppuOnly
-            ? PPU_PENDING_STATUSES
-            : tpbOnly
-              ? TPB_PENDING_STATUSES
-              : ['pending'],
-        ),
-        finished: sum(
-          ppuOnly
-            ? PPU_FINISHED_STATUSES
-            : tpbOnly
-              ? TPB_FINISHED_STATUSES
-              : FINISHED_STATUSES,
-        ),
+        pending:
+          ppuOnly || tpbOnly
+            ? sum(ppuOnly ? PPU_PENDING_STATUSES : TPB_PENDING_STATUSES)
+            : // Design 7.6: a sign-off ends nothing, so it is still pending work in step 1; `not_finished` is the Admin's pending only.
+              sumWhere(
+                (group) =>
+                  group.status === 'pending' ||
+                  isSignoffAssessed(group) ||
+                  (admin && group.status === 'not_finished'),
+              ),
+        finished:
+          ppuOnly || tpbOnly
+            ? sum(ppuOnly ? PPU_FINISHED_STATUSES : TPB_FINISHED_STATUSES)
+            : sumWhere(
+                (group) =>
+                  group.status !== null &&
+                  FINISHED_STATUSES.includes(group.status) &&
+                  !isSignoffAssessed(group),
+              ),
         total: groups.reduce((total, group) => total + group.count, 0),
         autoValidated: sum(['auto_validated']),
         byStatus: groups.reduce((byStatus, group) => {
@@ -566,14 +589,9 @@ export class WorklistService {
       },
       comments: record.comments,
       answeredBySp: record.answeredBySp,
-      assessedBy:
-        record.assessedById === null
-          ? null
-          : reviewerAuthor(
-              record.assessedById,
-              record.assessedByNickname,
-              record.assessedByAdmin,
-            ),
+      assessedBy: record.assessedBy.map((r) =>
+        reviewerAuthor(r.userId, r.nickname, r.asAdmin),
+      ),
       status: record.status,
       canOpen: true,
       readOnlyReason: decision.writable ? null : decision.reason,

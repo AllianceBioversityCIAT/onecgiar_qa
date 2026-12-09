@@ -309,7 +309,7 @@ describe('FR-11 Escalated', () => {
 
     expect(result).toMatchObject({
       status: 'escalated',
-      assessedBy: { id: 20, nickname: null },
+      assessedBy: [{ id: 20, nickname: null }],
       finishedAt: '2027-02-10T10:00:00.000Z',
     });
     expect(roundTwoAssessment(s.world)).toMatchObject({
@@ -488,7 +488,7 @@ describe('FR-12 Finish with no grey core field', () => {
 
     expect(result).toMatchObject({
       status: 'quality_assessed',
-      assessedBy: { id: 20, nickname: null },
+      assessedBy: [{ id: 20, nickname: null }],
     });
     expect(s.world.releases).toHaveLength(1);
     expect(s.world.releases[0]).toMatchObject({
@@ -614,6 +614,7 @@ describe('validations PUT carries effectiveValidated (design 6)', () => {
     expect(Object.keys(result).sort()).toEqual([
       'assessedBy',
       'finishedAt',
+      'signoffs',
       'status',
       'validations',
     ]);
