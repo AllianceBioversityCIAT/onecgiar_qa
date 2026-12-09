@@ -2053,7 +2053,13 @@ export class AssessmentService {
     pinnedBy: MembershipRecord['assessment'] = null,
     /** FR-11 (DD-8): the Lead's scope. The TPB and the PPU always read `core`. */
     scope: LeadScope = 'core',
-  ): Promise<{ assessed: string[]; core: string[]; version: number }> {
+  ): Promise<{
+    assessed: string[];
+    core: string[];
+    /** The Assessed fields flagged `isCore`, whatever the scope: the only ones a Lead may escalate. */
+    coreOnly: string[];
+    version: number;
+  }> {
     let items: readonly ConfigItem[];
     let version: number;
     const pinned = held ?? pinnedBy;
@@ -2085,6 +2091,9 @@ export class AssessmentService {
       // with an `all` scope (FR-11) every Assessed field is returned here.
       core: assessedItems
         .filter((item) => isActionable(item, scope))
+        .map((item) => item.fieldKey),
+      coreOnly: assessedItems
+        .filter((item) => item.isCore)
         .map((item) => item.fieldKey),
       version,
     };
@@ -2438,7 +2447,7 @@ export class AssessmentService {
       };
     }
 
-    const { assessed, core, version } = await this.assessedOf(
+    const { assessed, core, coreOnly, version } = await this.assessedOf(
       timeline,
       membership,
       held,
@@ -2527,7 +2536,17 @@ export class AssessmentService {
           }
         }
       } else {
-        // `core` is the Lead's scope list (FR-11): a field in it is actionable, whatever its `isCore`.
+        // Escalation stays core-only (design 7.7, amended 2026-12-09): the TPB and the PPU act on core fields only,
+        // so an `escalate` on an Assessed non-core field is refused. A core-scope Lead never reaches a non-core field:
+        // `isDecidable` below keeps its 409 `ASSESSMENT_DECISION_INVALID` (NFR-4).
+        if (
+          input.decision === 'escalate' &&
+          leadScopeFor(membership) === 'all' &&
+          assessed.includes(target.fieldKey) &&
+          !coreOnly.includes(target.fieldKey)
+        ) {
+          throw new AssessmentFieldNotCoreError();
+        }
         const choices = isDecidable(
           {
             origin: ownComment ? 'lead_round_two' : 'round_one',
@@ -2538,9 +2557,10 @@ export class AssessmentService {
             visibility: assessed.includes(target.fieldKey)
               ? 'assessed'
               : 'view_only',
-            isCore: core.includes(target.fieldKey),
+            isCore: coreOnly.includes(target.fieldKey),
           },
           RoleCode.LEAD_ASSESSOR,
+          leadScopeFor(membership),
         );
         if (!(choices as readonly string[]).includes(input.decision)) {
           throw new AssessmentDecisionInvalidError();

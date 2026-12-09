@@ -549,7 +549,7 @@
 - Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 5061 passed | 9 skipped (5076)`; e2e `Tests 1522 passed (1522)`; `grep REMINDER_LIST_LIMIT server/src` → nothing — **VERIFIED**.
 - Reviewer: **PASS** — "The attempt-1 finding is fixed … The diff no longer has a cap, a `slice` on the list, a 'more' count or any '…and N more' text. This matches FR-13 … and design § 7.4 … No regressions in the parts attempt 1 already passed."
 - runtime events: none
-- spawns: implementer 47 calls, 133,330 tokens, ended complete; reviewer not reported by host at write time, ended complete
+- spawns: implementer 47 calls, 133,330 tokens, ended complete; reviewer 8 calls, 42,732 tokens, ended complete
 
 **ADVISORY (attempt 2, recorded only)**
 - RELIABILITY: the reminder SQL runs only in the in-memory twin and `toSQL()` shape tests — **named as a G-1 check** (claim UNIQUE no-op, the `NOT EXISTS` on signed reviewers, the people join).
@@ -560,3 +560,17 @@
 - **Final status (T-10):** PASS (attempt 2) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
 - **Requirements covered:** FR-13 ("Reminder": the list with links; BUT not to fully signed-off assessors; AND IT MUST nothing when email is off, never twice); P-12 settled by the differential test (recorded under attempt 1).
 - **Running totals vs budget (≈ 18,000 LOC · ≈ 55 rounds):** tasks closed 11/12 (T-9 reopened for the escalation amendment) · LOC ≈ 14,820 (T-10 ≈ 1,927) · review rounds 23. Within budget.
+
+
+**T-9 amendment attempt (escalation stays core-only; Santi 2026-12-09; rework override e → Reviewer owed)**
+- Files changed (`server/src/assessment/`, 3 files, +112/−9): `assessment.service.ts` (`assessedOf` also returns `coreOnly`; `writeDecision` throws `AssessmentFieldNotCoreError` — 409 `ASSESSMENT_FIELD_NOT_CORE` — on `escalate` on an Assessed non-core field when `leadScopeFor(membership) === 'all'`, before any write), `round-two-rules.ts` (`isDecidable` offers `escalate` on core fields only: a round-1 comment on a non-core field gets `['agree_program']`, the Lead's own round-2 comment on a non-core field gets `[]`), `assessment-lead-scope.service.spec.ts` (+6 tests). CRLF kept.
+- Only storage path for a Lead escalation: `writeDecision` → `upsertDecision` (the other two calls are TPB/PPU); Finish and auto-end only read stored `escalate` decisions, so none can exist on a non-core field. View: no new field — the client reads `choices` (no `escalate` on non-core).
+- Scope note: a `core`-scope Lead keeps the existing 409 `ASSESSMENT_DECISION_INVALID` (pinned by the unchanged `assessment-decisions.service.spec.ts`, NFR-4); the amended text names the `all`-scope Lead. Reviewer: conforms.
+- Implementer verification: lint/build clean; unit `6 failed | 5067 passed | 9 skipped` (baseline); e2e 1522; no round-2 spec edited.
+- Red (observed): new throw disabled → `AssertionError: expected { status: 409, body: { …(2) } } to match object { status: 409, …(1) }` (2 failed | 33 passed). Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 5067 passed | 9 skipped (5082)`; e2e `Tests 1522 passed (1522)` — **VERIFIED**.
+- Reviewer: **PASS** — "The T-9 amendment matches design.md § 7.7 'Lead scope' as amended on 2026-12-09, and the amended T-9 test … NFR-4 check (`choices` unchanged for core-scope Leads, TPB and PPU) … Both give the same result for every choice except `escalate` on non-core."
+- runtime events: none · spawns: implementer 30 calls, 136,491 tokens, ended partial (assumptions only); reviewer not reported by host at write time, ended complete
+- ADVISORY: the NOT_CORE check runs before the comment-state checks (a withdrawn non-core comment gets NOT_CORE, not DECISION_INVALID — both 409); rename `core` → `scoped` in `assessedOf`; escalations stored before this change (if any) are not migrated.
+- **Final status (T-9):** PASS · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Running totals vs budget (≈ 18,000 LOC · ≈ 55 rounds):** tasks closed 11/12 · LOC ≈ 14,940 · review rounds 26. Within budget.

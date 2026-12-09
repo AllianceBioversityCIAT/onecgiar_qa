@@ -27,7 +27,7 @@ import {
 } from '../../test/support/in-memory-assessment.js';
 import { runRealLoad } from '../../test/support/real-load-writer.js';
 import { AssessmentService } from './assessment.service.js';
-import { isActionable, leadScopeOf } from './round-two-rules.js';
+import { isActionable, isDecidable, leadScopeOf } from './round-two-rules.js';
 
 // T-9 (FR-11, FR-12, design 7.7, DD-8, P-16): the Lead of a round-2 result that
 // was NOT FINISHED in round 1 reviews every Assessed field (`leadScope = all`);
@@ -430,6 +430,88 @@ describe('FR-11 decide: the Lead decides a round-1 comment on a non-core field o
       body: { code: 'ASSESSMENT_DECISION_INVALID' },
     });
     expect(s.world.commentDecisions).toEqual([]);
+  });
+});
+
+describe('FR-11 escalate: escalation stays core-only, whatever the Lead scope (design 7.7)', () => {
+  const comments = () => [
+    roundOneComment(7001, CORE[0]!),
+    roundOneComment(7002, NON_CORE[1]!),
+  ];
+
+  it('all scope: escalate on a non-core field is 409 ASSESSMENT_FIELD_NOT_CORE and nothing is written', async () => {
+    const s = await build({ opened: true, comments: comments() });
+    const before = JSON.stringify(s.world.audits);
+    const refused = await answer(s.decide(7002, 'escalate'));
+    expect(refused).toMatchObject(NOT_CORE);
+    expect(s.world.commentDecisions).toEqual([]);
+    expect(s.world.validations.filter((v) => v.assessmentId !== 1)).toEqual([]);
+    expect(JSON.stringify(s.world.audits)).toBe(before);
+  });
+
+  it("all scope: escalate on the Lead's own comment on a non-core field is the same 409, nothing stored", async () => {
+    const s = await build();
+    const own = await s.comment(NON_CORE[0]!);
+    const refused = await answer(s.decide(own.id, 'escalate'));
+    expect(refused).toMatchObject(NOT_CORE);
+    expect(s.world.commentDecisions).toEqual([]);
+  });
+
+  it('all scope: escalate on a core field is allowed', async () => {
+    const s = await build({ opened: true, comments: comments() });
+    const result = await s.decide(7001, 'escalate');
+    expect(result.decision).toMatchObject({ decision: 'escalate' });
+    expect(s.world.commentDecisions).toHaveLength(1);
+  });
+
+  it('all scope: agree_program on a non-core field is still allowed', async () => {
+    const s = await build({ opened: true, comments: comments() });
+    const result = await s.decide(7002, 'agree_program');
+    expect(result.decision).toMatchObject({ decision: 'agree_program' });
+    expect(s.world.commentDecisions).toHaveLength(1);
+  });
+
+  it('core scope: unchanged, a core field escalates and a non-core one is refused with nothing stored', async () => {
+    const s = await build({
+      previous: 'returned',
+      opened: true,
+      comments: comments(),
+    });
+    const refused = await answer(s.decide(7002, 'escalate'));
+    expect(refused).toMatchObject({
+      status: 409,
+      body: { code: 'ASSESSMENT_DECISION_INVALID' },
+    });
+    expect(s.world.commentDecisions).toEqual([]);
+    const result = await s.decide(7001, 'escalate');
+    expect(result.decision).toMatchObject({ decision: 'escalate' });
+    expect(s.world.commentDecisions).toHaveLength(1);
+  });
+
+  it('isDecidable: escalate is offered on a core field only, in both scopes; agree_program stays on any actionable field', () => {
+    const core = { visibility: 'assessed', isCore: true };
+    const other = { visibility: 'assessed', isCore: false };
+    const roundOne = {
+      origin: 'round_one' as const,
+      state: 'disagreed' as const,
+      deleted: false,
+    };
+    const own = {
+      origin: 'lead_round_two' as const,
+      state: 'open' as const,
+      deleted: false,
+    };
+    const lead = 'LEAD_ASSESSOR';
+    expect(isDecidable(roundOne, core, lead, 'all')).toEqual([
+      'agree_program',
+      'escalate',
+    ]);
+    expect(isDecidable(roundOne, other, lead, 'all')).toEqual([
+      'agree_program',
+    ]);
+    expect(isDecidable(own, core, lead, 'all')).toEqual(['escalate']);
+    expect(isDecidable(own, other, lead, 'all')).toEqual([]);
+    expect(isDecidable(roundOne, other, lead, 'core')).toEqual([]);
   });
 });
 

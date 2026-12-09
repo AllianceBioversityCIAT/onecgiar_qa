@@ -144,6 +144,7 @@ const ROUND_ONE_DECIDABLE_STATES: readonly CommentState[] = [
  * Only a Lead decides. A round-1 comment in `disagreed`, `open` or
  * `clarification_requested` takes both choices; the Lead's own round-2 comment
  * takes `escalate` only while it is `open` (none once withdrawn or moved by the end); anything else, none. The field must be actionable.
+ * `escalate` is offered on a core field only, whatever the scope (design 7.7, amended 2026-12-09).
  */
 export function isDecidable(
   comment: DecidableComment,
@@ -155,11 +156,11 @@ export function isDecidable(
   if (comment.deleted || !isActionable(field, scope)) return [];
   if (comment.origin === 'lead_round_two') {
     // `open` only: the end moves a decided own comment to `escalated`, and a withdrawn one has left.
-    return comment.state === 'open' ? ['escalate'] : [];
+    return comment.state === 'open' && field.isCore ? ['escalate'] : [];
   }
-  return ROUND_ONE_DECIDABLE_STATES.includes(comment.state)
-    ? ['agree_program', 'escalate']
-    : [];
+  if (!ROUND_ONE_DECIDABLE_STATES.includes(comment.state)) return [];
+  // Escalation stays core-only (design 7.7): the TPB and the PPU act on core fields only, so an escalated non-core field would reach nobody.
+  return field.isCore ? ['agree_program', 'escalate'] : ['agree_program'];
 }
 
 /**
