@@ -274,7 +274,7 @@
 - Evidence re-run (Leader inline): `npx ng build` exit 0; `Tests 1512 passed | 1 skipped (1513)` — **VERIFIED**.
 - Reviewer: **PASS** — "The attempt-1 FAIL is fixed … This meets the `design.md` § 7.6 per-site row for `ROLE_PENDING` … TPB, PPU and Lead behave as before … Red run: valid."
 - runtime events: none
-- spawns: implementer 33 calls, 97,389 tokens, ended partial (assumptions only); reviewer not reported by host at write time, ended complete
+- spawns: implementer 33 calls, 97,389 tokens, ended partial (assumptions only); reviewer 7 calls, 57,271 tokens, ended complete
 
 **Not Done / Assumptions (attempt 2, verbatim)**
 - `writeDecision` ignores the membership's `ended` flag. An F-034 `assessed` row therefore reads read-only because its step is closed, not because it ended. An admin acting as assessor can write whatever the step state, so such a row could read open for them.
@@ -290,3 +290,42 @@
 - **Requirements covered:** FR-5 (Results meta, Overview row), FR-9 (label, pill, filter, Overview count), FR-2 (Assessed after a sign-off in lists; still pending work for assessors in step 1)
 - **Design route:** completion line recorded under attempt 1 (continuation 1).
 - **Running totals vs budget (≈ 9,000 LOC · ≈ 30 rounds):** tasks closed 5/12 (T-1..T-4, T-11) · LOC ≈ 4,740 (T-11 ≈ 212) · review rounds 11. T-5 (≈ 3,750 LOC, under review) will bring LOC to ≈ 8,490.
+
+### T-5 (resumed): Close step 1 on a timer — closing record
+
+**Attempt 1, resumed spawn (runtime ladder rung 4 — a fresh worker audited the partial diff and continued)**
+- Partial diff audit: kept `closeOutcome` / `unreviewedKeys` + spec (bite proven by mutating the never-opened line), `step-close.config.ts`, `env.validation.ts` + spec (bounds 0 or 1000..86400000), `.env.example`, `vitest.config.e2e.ts`, `docs/infrastructure.md`; fixed CRLF → LF in `env.validation.ts`, its spec and `vitest.config.e2e.ts` (prettier; additive hunks only per Reviewer).
+- Files changed (20, +3,746/−1): new `server/src/assessment/step-close.store.ts` (due query, keyset page, `INSERT IGNORE` marker, membership lock and marks, one transaction per membership with the 1213 retry), `step-close.service.ts`, `step-close-sweeper.ts`, specs `step-close.service.spec.ts` (32), `step-close.store.spec.ts`, `step-close-sweeper.spec.ts` (8), `step-close.mysql.spec.ts` (skip-gated); modified `assessment.module.ts`; test support `test/support/in-memory-step-close.ts` (new), `assessment-app.ts`, `in-memory-assessment.ts`; e2e `test/assessment-step-close.e2e-spec.ts` (7); config/docs as above. New env var `STEP_CLOSE_SWEEP_INTERVAL_MS` (default 60000; 0 = off; else 1000..86400000; e2e sets 0).
+- Implementer verification: lint 0 warnings; build OK; unit `6 failed | 4878 passed | 9 skipped` (baseline; MySQL spec skipped); e2e 50 files, 1498 passed.
+- Red runs (observed): keyset removed → `AssertionError: expected [] to deeply equal [ 1 ]`; `row.status !== 'pending'` removed under the lock → `AssertionError: expected { returned: 1, …(4) } to match object { skipped: 2, …(3) }`; `eq(t.status, 'pending')` removed from SQL → the store `toSQL` pin fails on "to contain '`timeline_results`.`status` = ?'"; marker filter in the due SQL → "not to contain 'timeline_step_jobs'"; marker filter in the fake → `expected [ 'recorded' ] to deeply equal [ 'recorded', 'existing' ]`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4878 passed | 9 skipped (4893)` (baseline); e2e `Tests 1498 passed (1498)` — **VERIFIED**.
+- Review mode: parallel lens reviewers (effort xhigh; concurrency).
+- Reviewer lens 1 (correctness/concurrency): **PASS** — "T-5 conforms to design § 7.2, § 7.3 and § 7.10 (amended 2026-12-09), FR-6 (all four rows, never-opened, complementary batch), FR-7, NFR-2, NFR-3 and NFR-5 … Lock order: timeline FOR SHARE, then assessment FOR UPDATE, then membership FOR UPDATE … the close never writes `assessment_reviewers`." Judgments: the marker written on reaching the end even with failed rows is acceptable (§ 7.3 step 3; the marker is not a filter); the `TIMELINE_LOADS` probe is correct but always true in practice; the MySQL spec is a real gate.
+- Reviewer lens 2 (tests/config/docs): **PASS** — "Every FR-6 row and scenario (including 'Complementary batch') and every FR-7 scenario … has a passing test that checks the outcome … each tier has a test that moves the injected clock across the Rome minute … MySQL spec: it is a real test."
+- runtime events: session ended ×1 → rung 4 (fresh worker audited the partial diff and continued)
+- spawns: implementer (first) died — no report (session ended); implementer (resume) 159 calls, 465,999 tokens, ended partial (assumptions only); reviewer-lens1 26 calls, 105,856 tokens, ended complete; reviewer-lens2 21 calls, 114,061 tokens, ended complete
+
+**Not Done / Assumptions (Implementer, verbatim)**
+- The service specs were written after the code, not red-first. The bite is shown by the mutations above.
+- The `timeline_step_jobs` marker is written when the walk reaches its end, even if some rows failed (counts include `failed`). It is not written when shutdown stops the walk.
+- "Timeline on hold" is checked through the `TIMELINE_LOADS` probe, once per sweep. In production it is implied by an open membership existing.
+- The `step_close` log is JSON with the design's key names, plus `marker`. Duration comes from `performance.now()`.
+- `round_one_unreviewed_keys` is written on every close outcome, as `[]` when nothing is unreviewed. A never-opened result with no resolvable field configuration becomes not_finished with `[]`.
+- If an assessment appears between the page read and the lock, the row is skipped for the next sweep.
+- The `step_close_releases` refusal count is not in this task.
+- I did not edit `server/src/config/AGENTS.md` or `server/src/assessment/AGENTS.md`. They still need rows for the new files and the new variable, to be added at archive.
+
+**ADVISORY (4R, recorded only)**
+- **RISK (safety, raised to Santi):** the MySQL spec guard `/test|_it$/i` accepts any schema containing "test" (e.g. a TEST database named `qatest`), against its own header and G-1 "never TEST"; only the active-cycle check stops it on a live TEST, and `cleanup()` runs before that check. Fix: require `/_it$/i` or an allowlist, and refuse the TEST/PROD host.
+- RELIABILITY: the `close` marker is never written when the walk never runs (no open round-1 membership), on a crash between the last row and the `INSERT IGNORE`, or on `marker_failed`; after an interrupted close its counts are the resuming sweep's only. Nothing reads it today — a later reader (T-8 load guard) must not treat it as "close done".
+- RESILIENCE: `findOpenMemberships` throwing on page ≥ 2 logs `timeline_failed` without counts; a pinned version with no `field_config_versions` row fails every sweep (alert note for `docs/infrastructure.md`).
+- RISK: never-opened race — an assessment committed after the second probe uses the latest version's keys (narrow; step 1 already closed).
+- RELIABILITY (forward pointer T-8/T-9/T-10): `round_one_unreviewed_keys` is `[]` (not NULL) when nothing is unreviewed — readers must treat both alike.
+- RELIABILITY: the MySQL audit check does not assert the `close_*` action values nor that no `assessment_reviewers` row is written; the "failing dispatch is logged" test relies on one microtask tick.
+- READABILITY: MySQL spec comment says 18 but asserts 24; the `step-close.store.spec.ts` header names a non-existent `step-close.store.mysql.spec.ts`.
+- Pending items for `staging`: `server/src/config/AGENTS.md` (`step-close.config.ts`, `STEP_CLOSE_SWEEP_INTERVAL_MS`), `server/src/assessment/AGENTS.md` (new files), `server/test/AGENTS.md` (`support/in-memory-step-close.ts`).
+
+- **Final status (T-5):** PASS (attempt 1) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Requirements covered:** FR-6 (all four rows, every scenario, complementary batch), FR-7 (interrupted / not twice, results ended before this change, dates of a closed step), NFR-2 (on fakes; MySQL proof at G-1), NFR-3, NFR-5 (`step_close` line)
+- **Constitution Impact:** new files in the `assessment` module (`step-close.*`) and a new config file (`step-close.config.ts`) — child guides `server/src/assessment/AGENTS.md`, `server/src/config/AGENTS.md`, `server/test/AGENTS.md` need rows (pending for archive/staging); no new module; CodeGraph not initialized.
+- **Running totals vs budget (≈ 9,000 LOC · ≈ 30 rounds):** tasks closed 6/12 · LOC ≈ 8,490 (T-5 ≈ 3,750) · review rounds 13. **94 % of the re-baselined LOC tripwire at 6/12 tasks — the next task will exceed it; raised to Santi now.**

@@ -1,8 +1,11 @@
 // @akili-spec assessment/step-1-assessment
 import { describe, expect, it } from 'vitest';
 import {
+  closeOutcome,
   endAfterValidation,
   endOnFinish,
+  unreviewedKeys,
+  type CloseOutcome,
   type CoreFieldState,
 } from './assessment-rules.js';
 
@@ -114,5 +117,118 @@ describe('round 1: any comment sends the result back (OQ-2, 2026-11-18)', () => 
     expect(endAfterValidation([green('a', true), grey('b', true)])).toBe(
       'none',
     );
+  });
+});
+
+// The step-1 close (spec changes/round-one-shared-assessment, design 7.2, FR-6).
+// Expected values are the rows and scenarios of FR-6, written out.
+
+describe('closeOutcome: the FR-6 table', () => {
+  it.each<[string, boolean, string[], boolean, CloseOutcome]>([
+    // Row 1 and row 2: a live comment sends the result back, with or without gaps.
+    [
+      'live comments, no unreviewed field: returned',
+      true,
+      [],
+      true,
+      'returned',
+    ],
+    [
+      'live comments, some unreviewed fields: returned (the gaps are kept for the Lead)',
+      true,
+      ['geo.scope', 'general.title'],
+      true,
+      'returned',
+    ],
+    // Row 3: nothing to say and nothing left.
+    [
+      'no comment, every field reviewed: quality_assessed',
+      false,
+      [],
+      true,
+      'quality_assessed',
+    ],
+    // Row 4: unreviewed fields and no comment.
+    [
+      'no comment, one unreviewed field: not_finished',
+      false,
+      ['geo.scope'],
+      true,
+      'not_finished',
+    ],
+    [
+      'no comment, two unreviewed fields: not_finished',
+      false,
+      ['geo.scope', 'general.title'],
+      true,
+      'not_finished',
+    ],
+    // "Or the result was never opened": always not finished, whatever the field configuration holds.
+    [
+      'never opened, no field to review at all: still not_finished',
+      false,
+      [],
+      false,
+      'not_finished',
+    ],
+    [
+      'never opened, every field unreviewed: not_finished',
+      false,
+      ['geo.scope'],
+      false,
+      'not_finished',
+    ],
+  ])('%s', (_name, liveCommented, unreviewed, opened, expected) => {
+    expect(closeOutcome(liveCommented, unreviewed, opened)).toBe(expected);
+  });
+
+  it('a result with a row defaults to opened', () => {
+    expect(closeOutcome(false, [])).toBe('quality_assessed');
+  });
+});
+
+describe('unreviewedKeys: grey and no live comment', () => {
+  const assessed = ['general.title', 'general.description', 'geo.scope'];
+
+  it('every field green: none', () => {
+    const green = new Map([
+      ['general.title', true],
+      ['general.description', true],
+      ['geo.scope', true],
+    ]);
+    expect(unreviewedKeys(assessed, green, [])).toEqual([]);
+  });
+
+  it('a field with no validation row is grey: nobody opened it', () => {
+    expect(unreviewedKeys(assessed, new Map(), [])).toEqual(assessed);
+  });
+
+  it('a grey field with a live comment was reviewed; a grey one without is not, in configuration order', () => {
+    const validations = new Map([
+      ['general.title', false],
+      ['geo.scope', false],
+    ]);
+    expect(unreviewedKeys(assessed, validations, ['general.title'])).toEqual([
+      'general.description',
+      'geo.scope',
+    ]);
+  });
+
+  it('a green field is reviewed even when it has no comment', () => {
+    const validations = new Map([['general.description', true]]);
+    expect(unreviewedKeys(assessed, validations, [])).toEqual([
+      'general.title',
+      'geo.scope',
+    ]);
+  });
+
+  it('a comment on a field outside the Assessed list is ignored', () => {
+    expect(
+      unreviewedKeys(['general.title'], new Map(), ['hidden.field']),
+    ).toEqual(['general.title']);
+  });
+
+  it('no Assessed field at all: none', () => {
+    expect(unreviewedKeys([], new Map(), [])).toEqual([]);
   });
 });

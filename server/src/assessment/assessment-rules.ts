@@ -65,3 +65,44 @@ export function endOnFinish(
   if (hasCommentsInRoundOne) return 'returned';
   return grey.length === 0 ? 'quality_assessed' : 'returned';
 }
+
+// The step-1 close rules (spec changes/round-one-shared-assessment, design 7.2,
+// FR-6). Pure: the caller reads the facts under the assessment row lock.
+
+/** What a round-1 result becomes when its step 1 closes (or an Admin finishes it after the close). */
+export type CloseOutcome = 'returned' | 'quality_assessed' | 'not_finished';
+
+/**
+ * The Assessed fields nobody reviewed (FR-6, FR-12): grey, with no live comment.
+ * A field with no validation row is grey. "Live" is the caller's list: not
+ * withdrawn and not deleted. Keys come back in the order the Assessed fields
+ * are given (the configuration order). A comment on a field outside the list is
+ * ignored.
+ */
+export function unreviewedKeys(
+  assessedFields: readonly string[],
+  validations: ReadonlyMap<string, boolean>,
+  liveCommentedKeys: Iterable<string>,
+): string[] {
+  const commented = new Set(liveCommentedKeys);
+  return assessedFields.filter(
+    (key) => validations.get(key) !== true && !commented.has(key),
+  );
+}
+
+/**
+ * The FR-6 table. A live comment returns the result, whatever is left
+ * unreviewed (the gaps are kept for the Lead). With no live comment, no
+ * unreviewed field is Quality Assessed and any unreviewed field leaves it not
+ * finished. A result with no assessment row (`opened = false`) is always not
+ * finished, whatever its field configuration holds: nobody looked at it.
+ */
+export function closeOutcome(
+  liveCommented: boolean,
+  unreviewed: readonly string[],
+  opened = true,
+): CloseOutcome {
+  if (!opened) return 'not_finished';
+  if (liveCommented) return 'returned';
+  return unreviewed.length === 0 ? 'quality_assessed' : 'not_finished';
+}

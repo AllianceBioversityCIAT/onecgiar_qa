@@ -144,6 +144,8 @@ export interface FakeMembership {
   reportingState?: TimelineResultReportingState | null;
   /** `timeline_results.round_one_unfinished_at` (FR-9): set = the result reads `not_finished`; absent = NULL. */
   roundOneUnfinishedAt?: Date | null;
+  /** `timeline_results.round_one_unreviewed_keys` (FR-12), kept by the step-1 close; absent = NULL. */
+  roundOneUnreviewedKeys?: string[] | null;
   changedFields?: string[] | null;
   /** `timeline_results.previous_membership_id`: the returned round-1 membership a round-2 one follows. */
   previousMembershipId?: number | null;

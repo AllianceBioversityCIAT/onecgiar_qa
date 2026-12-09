@@ -309,3 +309,31 @@ describe('validateEnv: REPORTING_STATE_SWEEP_INTERVAL_MS', () => {
     },
   );
 });
+
+describe('validateEnv: STEP_CLOSE_SWEEP_INTERVAL_MS (round-one-shared-assessment)', () => {
+  it.each(['0', '1000', '60000', '86400000', 5000, ''])(
+    'accepts %s',
+    (value) => {
+      expect(() =>
+        validateEnv({ ...VALID, STEP_CLOSE_SWEEP_INTERVAL_MS: value }),
+      ).not.toThrow();
+    },
+  );
+
+  it.each([
+    '-1',
+    '1',
+    '999',
+    '20',
+    '1.5',
+    'abc',
+    '60s',
+    ' 1',
+    '86400001',
+    '1e3',
+  ])('rejects %s, naming the variable', (value) => {
+    expect(() =>
+      validateEnv({ ...VALID, STEP_CLOSE_SWEEP_INTERVAL_MS: value }),
+    ).toThrow('STEP_CLOSE_SWEEP_INTERVAL_MS');
+  });
+});
