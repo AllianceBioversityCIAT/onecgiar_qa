@@ -17,6 +17,8 @@ export const SP_STATUS_LABEL: Readonly<Record<QaStatus, string>> = {
   auto_validated: 'Auto-validated',
   removed: 'Removed',
   removed_not_submitted: 'Removed from QA process (Not submitted)',
+  // changes/round-one-shared-assessment FR-9: an internal QA state, never shown to the program; it reads as Pending.
+  not_finished: 'Pending',
 };
 
 const STATUS_TONE: Readonly<Record<QaStatus, QaBadgeStatus>> = {
@@ -31,6 +33,7 @@ const STATUS_TONE: Readonly<Record<QaStatus, QaBadgeStatus>> = {
   auto_validated: 'neutral',
   removed: 'neutral',
   removed_not_submitted: 'neutral',
+  not_finished: 'pending',
 };
 
 export function statusLabel(status: string | null): string {

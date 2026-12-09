@@ -270,7 +270,7 @@ export class ResultsView {
   // ---------- Menus (options from the server, limited to the caller's scope) ----------
   protected readonly statusOptions = computed(() => {
     const fromServer = this.store.options().statuses;
-    const list = fromServer.length ? fromServer : QA_STATUSES.map((key) => ({ key, label: STATUS_LABELS[key] }));
+    const list = fromServer.length ? fromServer : QA_STATUSES.filter((key) => key !== 'not_finished').map((key) => ({ key, label: STATUS_LABELS[key] }));
     return list.map((s) => ({ value: s.key, label: s.label }));
   });
   protected readonly programOptions = computed(() =>

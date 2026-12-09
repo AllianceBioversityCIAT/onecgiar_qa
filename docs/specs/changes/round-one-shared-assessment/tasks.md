@@ -176,7 +176,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs, nestjs-data, nestjs-testing
 
 ## T-5: Close step 1 on a timer
-- **Status:** [ ]
+- **Status:** [~]
 - **Size:** L (kept whole: rules, service, store and timer are one mechanism)
 - **Depends on:** T-4
 - **Requirements:**
@@ -399,7 +399,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs, nestjs-testing
 
 ## T-11: Client models, Results and Overview
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-4
 - **Requirements:** FR-5 (Results meta, Overview row); FR-9 (status label, pill, filter, Overview count); FR-2 (Assessed after a sign-off in lists)

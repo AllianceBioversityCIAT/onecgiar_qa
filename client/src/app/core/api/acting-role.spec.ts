@@ -113,7 +113,7 @@ describe('actingRoleInterceptor', () => {
     const done = firstValueFrom(api.finish(3, 9890));
     const finish = http.expectOne(`${API}/timelines/3/results/9890/assessment/finish`);
     expect(finish.request.headers.get(ACTING_ROLE_HEADER)).toBe('ASSESSOR');
-    finish.flush(ok({ status: 'quality_assessed', assessedBy: null, finishedAt: null, validations: [] }));
+    finish.flush(ok({ status: 'quality_assessed', assessedBy: [], finishedAt: null, validations: [] }));
     await done;
   });
 

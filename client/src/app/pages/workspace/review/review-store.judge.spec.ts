@@ -25,7 +25,7 @@ class FakeApi {
   decide = vi.fn<(t: number, c: number, id: number, d: DecisionKind, body: string | null) => Observable<DecisionResult>>(() => of(judgeDecisionResult()));
   clearDecision = vi.fn<(t: number, c: number, id: number) => Observable<DecisionResult>>(() => of(judgeDecisionResult({ decision: null })));
   finish = vi.fn<(t: number, c: number) => Observable<ValidationSummary>>(() =>
-    of({ status: 'escalated', assessedBy: { id: 30, nickname: 'tom' }, finishedAt: '2026-11-30T12:00:00.000Z', validations: [] }),
+    of({ status: 'escalated', assessedBy: [{ id: 30, nickname: 'tom' }], finishedAt: '2026-11-30T12:00:00.000Z', validations: [] }),
   );
   quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([]));
   programResponses = vi.fn<(t: number, c: number) => Observable<readonly CommentThread[]>>(() => of([]));
@@ -168,7 +168,7 @@ describe('ReviewStore: the TPB and the PPU (P2-3916, P2-3917)', () => {
         of(
           judgeDecisionResult({
             status: 'quality_assessed',
-            assessedBy: { id: 90, nickname: 'pat' },
+            assessedBy: [{ id: 90, nickname: 'pat' }],
             finishedAt: '2026-12-04T10:00:00.000Z',
             decision: { decision: 'ppu_done', body: null, decidedAt: '2026-12-04T10:00:00.000Z' },
           }),

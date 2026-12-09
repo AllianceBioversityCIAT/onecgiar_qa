@@ -15,7 +15,7 @@ import {
   TOC_SECTION_KEY,
   ThreadItem,
 } from '../../../core/api/assessment.models';
-import { ActingRole, reviewerLabel } from '../../../core/api/acting-role';
+import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/acting-role';
 import { evidenceEntry } from '../../../core/domain/evidence-entry';
 import {
   ReviewerMode,
@@ -831,7 +831,7 @@ export function readOnlyBanner(
       return 'Auto-validated: this result is not assessed.';
     case 'finished': {
       const a = view.assessment;
-      const who = reviewerLabel(a?.assessedBy);
+      const who = reviewersLabel(a?.assessedBy);
       // P2-3917: the last Done closed the result by itself.
       if (mode === 'ppu' && a?.status === 'quality_assessed')
         return `Every case is done: ${who} closed the result as Quality Assessed${a.finishedAt ? ' on ' + romeDay(a.finishedAt) : ''}.`;
@@ -847,7 +847,7 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
   const pill = qaStatusPill(h.status);
   const a = view.assessment;
   const ended = !!a && a.status !== 'pending';
-  const assessor = reviewerLabel(a?.assessedBy);
+  const assessor = reviewersLabel(a?.assessedBy);
   const programName = `${h.program.code} ${h.program.name}`.trim();
   const step = h.step ? `Step ${h.step.position} · ${h.step.name}` : null;
   return {

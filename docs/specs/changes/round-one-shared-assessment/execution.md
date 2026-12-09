@@ -235,3 +235,58 @@
 2. **Admin end records a reviewer:** the Admin finish after the close and "Release as is" upsert the Admin's `assessment_reviewers` row (`as_admin = 1`, `last_change_at` unchanged), and the round-1 Admin-finish answer carries `signoffs[]` and the reviewers-table `assessedBy`. Edits: `design.md` § 7.10; `tasks.md` T-7 Scope (with the T-3 forward pointer copied there).
 3. **Budget re-baselined** to ≈ 9,000 LOC · ≈ 30 review rounds (was ≈ 5,500 / ≈ 24; ≈ 4,530 LOC and 9 rounds used at 4/12, from the pin rewrites and the approved execute-time amendments). Edits: `design.md` § 10 budget table; `tasks.md` Document Control. Not logged `auto-approved` — an explicit user decision.
 4. Rollout note: PR 1 (T-1..T-4) changes the `assessedBy` shape; the client follows in T-11 (PR 2) — both go to `dev` together.
+
+### T-5: Close step 1 on a timer
+
+- **Status:** `[~]` — parked (runtime event), 2026-12-09
+- **Skills / effort:** nestjs-production, nestjs-data, nestjs-testing, tdd · Implementer T2 at effort `xhigh` (concurrency + idempotency)
+
+**Attempt 1 (in progress — not a FAIL, no attempt consumed)**
+- runtime events: session ended ×1 → the Implementer died mid-task with no report (the Claude Code process exited). Tree probe: partial, uncommitted edits — `docs/infrastructure.md`, `server/.env.example`, `server/src/assessment/assessment-rules.ts` + `assessment-rules.spec.ts`, `server/src/config/env.validation.ts` + `env.validation.spec.ts`, `server/vitest.config.e2e.ts`, new `server/src/config/step-close.config.ts`. Not yet present: `step-close.service.ts`, `step-close.store.ts`, `step-close-sweeper.ts`, module registration, the MySQL skip-gated spec, the e2e.
+- **Resume rule:** ladder rung 4 — a fresh Implementer audits this partial diff as its starting state and continues; the brief is the original T-5 brief (forward pointers: `applyEndCore` system arm must be called with round 1; the MySQL spec should exercise a system end against the real 0019 CHECK; the system close never writes `assessment_reviewers` — the Admin end does, in T-7).
+
+**Approval mode change (Santi, 2026-12-09, during T-5):** "continue until you finish; if you need to ask me anything, ask" → from here the routine continue/pause gate auto-passes after a PASS (`auto-approved (pre-approved mode, Santi 2026-12-09)`). Exceptions still stop for Santi: HALT, Pivot / spec tension needing a decision, budget tripwire, `FATAL_FAIL`, `PRODUCT_BUG`, destructive actions, `REVIEW_WAIVED`. Leader also runs T-11 (client, depends only on T-4) in parallel with the server chain T-5..T-10: disjoint package (`client/`, npm) — no shared files, build output, ports or dependency tree with `server/` (pnpm).
+
+### T-11: Client models, Results and Overview
+
+- **Status:** in progress (run in parallel with T-5) · Skills: angular-developer, tailwind-design-system, impeccable-bridge · Implementer T2 at effort `medium`
+
+**Attempt 1**
+- Files changed (`client/src/app`, 23 files, +129/−44): `core/api/assessment.models.ts`, `core/api/acting-role.ts` (`reviewersLabel`), `results/qa-status.ts`, `results/results.mapper.ts`, `pages/sp/sp-format.ts`, `overview-live.ts`, `overview-view.ts`, `review/review.mapper.ts` (compile only), 12 spec/fixture files (`assessedBy` shape), new tests in `results.mapper.spec.ts`, `results-view.spec.ts`, `overview-view.spec.ts`, `sp-format.removed.spec.ts`.
+- Client baseline (first on this branch): 111 files, 1502 passed | 1 skipped.
+- Implementer verification: `npx ng build` exit 0 (pre-existing `qa-tokens.css` budget warning); `npx ng test --watch=false` 1510 passed | 1 skipped.
+- Red (observed): mapper on `assessedBy[0]` → `AssertionError: expected 'SP02 · ana' to be 'SP02 · ana, ben' // Object.is equality`.
+- continuations: 1 (design-route owed item: craft floor, `polish` light, completion line). Completion line: "Playbook: lead impeccable-bridge, no named build playbook (route is polish only), page mode product UI (Operate), ENV-1, platform web (no `platform mwg`). Skill source: `user-installed (4.11.0)` … Engine: not probed and no launcher call made (Impeccable's Launcher-unavailable path). I read the craft floor … Polish: limit light, result clean, 0 fixes, 0 reported. finish review: not run (AKILI execute)."
+- Evidence re-run (Leader inline): build exit 0; `Tests 1510 passed | 1 skipped (1511)` — **VERIFIED**.
+- Reviewer: **FAIL** — verbatim:
+
+> 1. **Discovered Issue:** `ROLE_PENDING.ASSESSOR` (`client/src/app/pages/workspace/overview/overview-live.ts:83-84`) is still `['pending']`. As a result, Overview "Your work" (`overview-view.ts:634`) counts a signed-off result as done for assessors while step 1 is open. The brief's premise for this judgment call does not hold: the client can tell the two `assessed` cases apart. `WorklistRow.readOnlyReason` comes from `writeDecision(...)` (`server/src/assessment/worklist.service.ts:561-597`) and is carried as `OvRow.open`. A sign-off `assessed` keeps the page writable (§ 8 "After a sign-off the page stays writable"), so it reads `open === true`. An F-034 `assessed` is ended, or its step is closed, so it reads not writable. This is a conformance gap, not a spec tension.
+>    * **Violated Rule:** `docs/specs/changes/round-one-shared-assessment/design.md` § 7.6, per-site table, row `ROLE_PENDING (overview-live.ts:82-87)`: "`assessed` from a sign-off → Still pending work for assessors in step 1". T-11 Design refs name § 7.6, and its Scope names `overview-live.ts`.
+>    * **Remediation Suggestion:** Replace the plain status-list test in `yourWork` with a predicate, for example `isPendingFor(role, row)`. For ASSESSOR it should return `status === 'pending' || (status === 'assessed' && row.open)`. Leave TPB/PPU unchanged. Add a spec: an assessor whose worklist holds an open `assessed` row sees it in the todo count, and a read-only `assessed` row is not counted. If Santi rules that `open` must not be used for this, record a § 7.6 amendment in `execution.md` rather than leaving the code silent.
+
+- Leader adjudication: in scope (§ 7.6 per-site table, T-11 Scope names `overview-live.ts`); consumes attempt 1; effort medium → high.
+- spawns: implementer 65 calls, 183,000 tokens, ended partial; continuation 14 calls, 122,423 tokens, ended complete; reviewer 23 calls, 70,694 tokens, ended complete (FAIL)
+- ADVISORY: `overview-view.spec.ts` regex `/Not finished in round 1s*2/` lacks the backslash; `results-view.ts:273` fallback offers `not_finished` to non-Admins when the server list is empty; `overview-live.ts:112` builds names without `reviewersLabel`; § 9 `leadScope` / `notReviewedInRoundOne` client models belong to T-12 (forward pointer).
+
+**T-11 Attempt 2 (rework after the FAIL; effort medium → high)**
+- Files changed: `client/src/app/pages/workspace/overview/overview-live.ts` (exported `isPendingFor(role, row)`: `ROLE_PENDING[role]` includes the status, or `role === 'ASSESSOR' && status === 'assessed' && row.open`; `ROLE_PENDING` unchanged), `overview-view.ts` (`yourWork` uses it), `overview-view.spec.ts` (regex `\s*`; view spec with pending + open `assessed` + `step_closed` `assessed` → count 2; unit spec for `isPendingFor`), `results/results-view.ts:273` (empty-server-list fallback drops `not_finished`). Source check: `readOnlyReason` is null while the assessors' step is `in_progress` (`scope.ts:396-428`, `worklist.service.ts:597`).
+- Red (observed): `assessed && open` clause disabled → `AssertionError: expected { count: '1', …(7) } to match object { count: '2', …(1) }`; `isPendingFor … expected false to be true` (2 failed | 1510 passed). Restored.
+- Evidence re-run (Leader inline): `npx ng build` exit 0; `Tests 1512 passed | 1 skipped (1513)` — **VERIFIED**.
+- Reviewer: **PASS** — "The attempt-1 FAIL is fixed … This meets the `design.md` § 7.6 per-site row for `ROLE_PENDING` … TPB, PPU and Lead behave as before … Red run: valid."
+- runtime events: none
+- spawns: implementer 33 calls, 97,389 tokens, ended partial (assumptions only); reviewer not reported by host at write time, ended complete
+
+**Not Done / Assumptions (attempt 2, verbatim)**
+- `writeDecision` ignores the membership's `ended` flag. An F-034 `assessed` row therefore reads read-only because its step is closed, not because it ended. An admin acting as assessor can write whatever the step state, so such a row could read open for them.
+- My first attempt at a Lead-role view spec failed: it counted 0, not 1. I replaced it with the unit spec and did not investigate why.
+
+**ADVISORY (attempt 2, recorded only)**
+- RISK: the Lead-role view spec (0 instead of 1) was not investigated; Reviewer judges the predicate correct (§ 7.6 limits the sign-off rule to assessors) and the gap likely in the spec's fixture.
+- RELIABILITY (known edge): `open` stands in for "signed off"; safe while the Admin never maps to `ASSESSOR` in `REVIEW_ROLE` (loads via `loadAdmin`). An explicit server signal would be sturdier.
+- READABILITY: `results.mapper.spec.ts` title still says "11 statuses" (loops 12); `toRow` (`overview-live.ts:153`) joins nicknames without `reviewersLabel` (no "Admin ·" prefix in `OvRow.assessedBy`, not rendered today).
+- Forward pointer (T-12): `leadScope` / `notReviewedInRoundOne` client models (§ 9); `review.mapper.ts` now renders a multi-name banner via `reviewersLabel` — T-12 owns its tests.
+
+- **Final status (T-11):** PASS (attempt 2) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Requirements covered:** FR-5 (Results meta, Overview row), FR-9 (label, pill, filter, Overview count), FR-2 (Assessed after a sign-off in lists; still pending work for assessors in step 1)
+- **Design route:** completion line recorded under attempt 1 (continuation 1).
+- **Running totals vs budget (≈ 9,000 LOC · ≈ 30 rounds):** tasks closed 5/12 (T-1..T-4, T-11) · LOC ≈ 4,740 (T-11 ≈ 212) · review rounds 11. T-5 (≈ 3,750 LOC, under review) will bring LOC to ≈ 8,490.

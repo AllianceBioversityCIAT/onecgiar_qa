@@ -30,7 +30,7 @@ import { QA_GUIDANCE } from './qa-guidance';
 /** The signed-in assessor: the author of the fixture's comments. */
 const ME = 1053;
 
-const summary = (over: Partial<ValidationSummary> = {}): ValidationSummary => ({ status: 'pending', assessedBy: null, finishedAt: null, validations: [], ...over });
+const summary = (over: Partial<ValidationSummary> = {}): ValidationSummary => ({ status: 'pending', assessedBy: [], finishedAt: null, validations: [], ...over });
 const refusal = (status: number, code: string, message: string, fields?: readonly string[]) =>
   throwError(() => new ApiError({ status, code, message, ...(fields ? { fields } : {}) }));
 /** What a read answers once the assessment ended. */
@@ -38,7 +38,7 @@ const finishedView = (): AssessmentView =>
   viewFixture({
     writable: false,
     readOnlyReason: 'finished',
-    assessment: { status: 'returned', assessedBy: { id: 77, nickname: 'jdoe' }, finishedAt: '2026-11-17T10:00:00.000Z' },
+    assessment: { status: 'returned', assessedBy: [{ id: 77, nickname: 'jdoe' }], finishedAt: '2026-11-17T10:00:00.000Z' },
   });
 
 /** A fake transport: each test says what a call answers (the writes too, refusals included). */
@@ -1430,7 +1430,7 @@ describe('ReviewView on the assessment API', () => {
 
     it('the decision that ends the review leaves the page read only (no more controls)', async () => {
       api.decide.mockReturnValueOnce(
-        of(decisionResultFixture({ status: 'quality_assessed', assessedBy: { id: 14, nickname: 'lea' }, finishedAt: '2026-11-25T12:00:00.000Z' })),
+        of(decisionResultFixture({ status: 'quality_assessed', assessedBy: [{ id: 14, nickname: 'lea' }], finishedAt: '2026-11-25T12:00:00.000Z' })),
       );
       const el = await open();
       api.view.mockReturnValue(of(withThread({ decidable: false, choices: [], decision: { decision: 'agree_program', body: 'Right.', decidedAt: '2026-11-25T11:00:00.000Z' } }, [], endedRoundTwo('quality_assessed'))));

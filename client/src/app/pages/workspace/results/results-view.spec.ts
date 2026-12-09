@@ -17,7 +17,7 @@ const row = (code: string, patch: Partial<WorklistRow> = {}): WorklistRow => ({
   resultType: { key: 'innovation_development', label: 'Innovation development' },
   comments: 0,
   answeredBySp: 0,
-  assessedBy: null,
+  assessedBy: [],
   status: 'pending',
   canOpen: true,
   readOnlyReason: null,
@@ -343,12 +343,26 @@ describe('ResultsView on the worklist API', () => {
       auto_validated: 2,
       removed: 0,
       removed_not_submitted: 0,
+      not_finished: 0,
     };
     api.pageAnswer = () => of(page([row('1')], { counters: { pending: 3, finished: 5, total: 10, autoValidated: 2, byStatus } }));
     const harness = await open('/results?status=pending');
     expect(text(harness)).toContain('3 pending · 5 finished · 10 in this timeline, incl. 2 auto-validated');
     expect(text(harness)).toContain('2 pending for TPB review · 1 pending PPU');
     expect(text(harness)).not.toContain('unresolved');
+  });
+
+  it('the status filter offers not_finished when the server list has it, with the server label (FR-9)', async () => {
+    api.optionsAnswer = () => of({ ...OPTIONS, statuses: [...OPTIONS.statuses, { key: 'not_finished', label: 'Not finished in round 1' }] });
+    const harness = await open('/results');
+    const comp = harness.routeDebugElement!.componentInstance as { statusOptions(): readonly { value: string; label: string }[] };
+    expect(comp.statusOptions()).toContainEqual({ value: 'not_finished', label: 'Not finished in round 1' });
+  });
+
+  it('a server list without not_finished (not an Admin) does not offer it', async () => {
+    const harness = await open('/results');
+    const comp = harness.routeDebugElement!.componentInstance as { statusOptions(): readonly { value: string }[] };
+    expect(comp.statusOptions().map((o) => o.value)).not.toContain('not_finished');
   });
 
   it('the status filter offers both removed statuses with their labels (LRL-R-6), from the options fallback', async () => {

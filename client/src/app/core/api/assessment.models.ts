@@ -10,7 +10,7 @@
 
 import type { ActingRole } from './acting-role';
 
-/** The 11 QA statuses (contract § 3.1). Closed set, in display order. */
+/** The 12 QA statuses (contract § 3.1 plus `not_finished`). Closed set, in display order. */
 export const QA_STATUSES = [
   'pending',
   // F-034: the assessor finished with comments; the program sees them once step 2 starts (then Returned to program).
@@ -24,6 +24,8 @@ export const QA_STATUSES = [
   'auto_validated',
   'removed',
   'removed_not_submitted',
+  // changes/round-one-shared-assessment FR-9: a round-1 result nobody finished before the step-1 close (Admin lists only).
+  'not_finished',
 ] as const;
 export type QaStatus = (typeof QA_STATUSES)[number];
 
@@ -139,7 +141,11 @@ export interface WorklistRow {
    * over the row's whole chain like `comments`. Sorted with `sort=answered`.
    */
   readonly answeredBySp: number;
-  readonly assessedBy: Person | null;
+  /**
+   * Every reviewer of a round-1 result who validated a field, commented or signed off, in order of first action; a
+   * round-2 row lists its finisher. Empty when nobody has written (FR-5).
+   */
+  readonly assessedBy: readonly Person[];
   readonly status: QaStatus;
   readonly canOpen: true;
   readonly readOnlyReason: WorklistReadOnlyReason | null;
@@ -365,9 +371,18 @@ export interface AssessmentSection {
   readonly fields: readonly AssessmentField[];
 }
 
+/** A round-1 sign-off (FR-2, FR-4): who finished, when, and who changed the assessment after it. */
+export interface Signoff extends Person {
+  readonly signedAt: string;
+  readonly changedLaterBy: readonly Person[];
+}
+
 export interface AssessmentSummary {
   readonly status: AssessmentStatus;
-  readonly assessedBy: Person | null;
+  /** Every reviewer in order of first action (round 1), or the finisher (round 2); empty when nobody has written. */
+  readonly assessedBy: readonly Person[];
+  /** Round 1 only: the sign-offs, oldest first. Absent in round 2 and on an older server. */
+  readonly signoffs?: readonly Signoff[];
   readonly finishedAt: string | null;
 }
 

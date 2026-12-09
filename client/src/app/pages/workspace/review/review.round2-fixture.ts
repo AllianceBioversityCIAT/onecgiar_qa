@@ -105,7 +105,7 @@ export function roundTwoViewFixture(over: Partial<AssessmentView> = {}): Assessm
 /** The answer of `PUT …/decisions/41` with `agree_program` that left a core field grey: the review goes on. */
 export const decisionResultFixture = (over: Partial<DecisionResult> = {}): DecisionResult => ({
   status: 'pending',
-  assessedBy: null,
+  assessedBy: [],
   finishedAt: null,
   validations: [{ fieldKey: 'general.description', validated: true }],
   decision: { decision: 'agree_program', body: 'The program is right.', decidedAt: '2026-11-25T11:00:00.000Z' },
@@ -126,6 +126,6 @@ export const endedRoundTwo = (status: 'quality_assessed' | 'escalated'): Assessm
   roundTwoViewFixture({
     writable: false,
     readOnlyReason: 'finished',
-    assessment: { status, assessedBy: { id: 14, nickname: 'lea' }, finishedAt: '2026-11-25T12:00:00.000Z' },
+    assessment: { status, assessedBy: [{ id: 14, nickname: 'lea' }], finishedAt: '2026-11-25T12:00:00.000Z' },
     header: { ...roundTwoViewFixture().header, status: status === 'escalated' ? 'pending_tpb_review' : 'quality_assessed' },
   });
