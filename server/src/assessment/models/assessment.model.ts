@@ -469,9 +469,16 @@ export class AssessmentFieldModel {
   @ApiProperty({
     type: Boolean,
     description:
-      'The field takes a write. Round 1: an Assessed field. Round 2: an Assessed core field; every other field is read-only context',
+      'The field takes a write. Round 1: an Assessed field. Round 2: an Assessed core field, or every Assessed field when the Lead scope is `all` (a result not finished in round 1); every other field is read-only context',
   })
   actionable!: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'Round 2: nobody reviewed the field in round 1 ("Not reviewed in round 1"), read from the keys kept at the round-1 end and never recomputed. Only an actionable field carries it, so with scope `core` only core fields do. Always false in round 1 and for a TPB or PPU reader',
+  })
+  notReviewedInRoundOne!: boolean;
 
   @ApiProperty({
     type: Boolean,
@@ -610,6 +617,14 @@ export class AssessmentViewModel {
       "The id of the membership this one replaced: set on a round-2 membership that follows a round-1 membership of the same result, null on a round-1 membership or a new round-2 membership. The Admin's Round 1 / Round 2 switch is offered when it is set (read the earlier round with `?round=1`)",
   })
   previousMembershipId!: number | null;
+
+  @ApiPropertyOptional({
+    enum: ['core', 'all'],
+    example: 'all',
+    description:
+      "Round 2: how far the Lead's review reaches. `all` when the result was not finished in round 1 (every Assessed field takes a validation and a comment), `core` otherwise (core fields only). Absent in round 1 and for a TPB or PPU reader, who stay core-only",
+  })
+  leadScope?: 'core' | 'all';
 
   @ApiProperty({
     type: [AssessmentSectionModel],

@@ -340,7 +340,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-9: Give the Lead full scope on carried results and mark round-1 fields nobody reviewed
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-8
 - **Requirements:** FR-11, "the Lead can validate and comment on every Assessed field" (AND IT MUST core-only elsewhere); FR-12, "Returned with gaps" (AND no other field carries the mark)

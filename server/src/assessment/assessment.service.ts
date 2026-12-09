@@ -138,6 +138,8 @@ import {
   type TpbItem,
   isActionable,
   isDecidable,
+  leadScopeOf,
+  type LeadScope,
   undecidedCommentFields,
 } from './round-two-rules.js';
 import {
@@ -262,6 +264,12 @@ export interface AssessmentViewResponse {
   round: number;
   /** The membership this one replaced (round 2 after a resubmission); null when there is none. */
   previousMembershipId: number | null;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-11, DD-8): how far the
+   * Lead's review reaches on this round-2 result: `all` for a result not
+   * finished in round 1, `core` otherwise. Absent in round 1 and on a TPB or PPU read.
+   */
+  leadScope?: LeadScope;
   sections: RoundViewSection[];
   other: RoundViewField[];
   writable: boolean;
@@ -466,6 +474,18 @@ export async function applyEndCore(
   return { finishedAt };
 }
 
+/**
+ * @akili-spec changes/round-one-shared-assessment (FR-11, DD-8): the Lead's
+ * scope on a membership, resolved once per request. Round 1 and every
+ * membership whose previous one did not end `not_finished` stay `core`.
+ * Callers that act as the TPB or the PPU pass `core` themselves.
+ */
+function leadScopeFor(membership: MembershipRecord): LeadScope {
+  return membership.round === 1
+    ? 'core'
+    : leadScopeOf(membership.previousEndReason);
+}
+
 @Injectable()
 export class AssessmentService {
   private readonly logger = new Logger(AssessmentService.name);
@@ -580,13 +600,16 @@ export class AssessmentService {
       throw new AssessmentFinishedError();
     }
 
+    // @akili-spec changes/round-one-shared-assessment (FR-11, DD-8): `core` is the fields the Lead's scope reaches.
     const { assessed, core, version } = await this.assessedOf(
       timeline,
       membership,
       held,
+      null,
+      leadScopeFor(membership),
     );
     // Round 2 (FR-3): only core fields take a write, and Check all / Uncheck all
-    // act on them alone; round 1 keeps every Assessed field.
+    // act on them alone (every Assessed field for an `all` scope, FR-11); round 1 keeps every Assessed field.
     const roundTwo = membership.round !== 1;
     const target =
       input.all === true
@@ -1073,11 +1096,13 @@ export class AssessmentService {
     if (decision.row.role === RoleCode.PPU) throw new AssessmentReadOnlyError();
     const tpb = membership.round !== 1 && decision.row.role === RoleCode.TPB;
     const lead = tpb ? this.escalatedLead(membership) : null;
+    // The TPB stays core-only (FR-11 AND IT MUST); the Lead's finish reads its own scope.
     const { assessed, core, version } = await this.assessedOf(
       timeline,
       membership,
       held,
       lead,
+      tpb ? 'core' : leadScopeFor(membership),
     );
     const context: WriteContext = {
       timeline,
@@ -1652,6 +1677,7 @@ export class AssessmentService {
       membership,
       held,
       tpb,
+      'core',
     );
     const context: WriteContext = {
       timeline,
@@ -1882,6 +1908,7 @@ export class AssessmentService {
       membership,
       held,
       lead,
+      'core',
     );
     const context: WriteContext = {
       timeline,
@@ -2024,6 +2051,8 @@ export class AssessmentService {
     held: MembershipRecord['assessment'],
     /** P2-3916 (DD-T4): with no row yet, pin this row's version (the Lead's, for a TPB) instead of the cycle's latest. */
     pinnedBy: MembershipRecord['assessment'] = null,
+    /** FR-11 (DD-8): the Lead's scope. The TPB and the PPU always read `core`. */
+    scope: LeadScope = 'core',
   ): Promise<{ assessed: string[]; core: string[]; version: number }> {
     let items: readonly ConfigItem[];
     let version: number;
@@ -2052,9 +2081,10 @@ export class AssessmentService {
     );
     return {
       assessed: assessedItems.map((item) => item.fieldKey),
-      // The core fields are Assessed fields flagged `isCore` (FR-14), in configuration order.
+      // The core fields are Assessed fields flagged `isCore` (FR-14), in configuration order;
+      // with an `all` scope (FR-11) every Assessed field is returned here.
       core: assessedItems
-        .filter((item) => isActionable(item))
+        .filter((item) => isActionable(item, scope))
         .map((item) => item.fieldKey),
       version,
     };
@@ -2143,6 +2173,8 @@ export class AssessmentService {
       timeline,
       membership,
       held,
+      null,
+      leadScopeFor(membership),
     );
     if (!assessed.includes(input.fieldKey)) {
       throw new AssessmentCommentFieldInvalidError();
@@ -2410,6 +2442,8 @@ export class AssessmentService {
       timeline,
       membership,
       held,
+      null,
+      leadScopeFor(membership),
     );
     const context: WriteContext = {
       timeline,
@@ -2493,6 +2527,7 @@ export class AssessmentService {
           }
         }
       } else {
+        // `core` is the Lead's scope list (FR-11): a field in it is actionable, whatever its `isCore`.
         const choices = isDecidable(
           {
             origin: ownComment ? 'lead_round_two' : 'round_one',
@@ -2873,7 +2908,13 @@ export class AssessmentService {
       throw new AssessmentNotFoundError();
     }
 
-    const { core, version } = await this.assessedOf(timeline, membership, held);
+    const { core, version } = await this.assessedOf(
+      timeline,
+      membership,
+      held,
+      null,
+      leadScopeFor(membership),
+    );
     const context: WriteContext = {
       timeline,
       access,
@@ -3166,6 +3207,9 @@ export class AssessmentService {
       membership.round !== 1 &&
       (role === RoleCode.TPB || role === RoleCode.PPU);
     const ppu = membership.round !== 1 && role === RoleCode.PPU;
+    // FR-11, FR-12 (DD-8): the Lead's scope and the kept round-1 gaps; the TPB and the PPU read neither.
+    const leadScope: LeadScope | null =
+      membership.round === 1 || tpb ? null : leadScopeFor(membership);
     // T-16: the Lead's decisions on its own round-2 comments, in the same
     // parallel read; only for the Lead in round 2 with an assessment row.
     const [validations, comments, ownDecisions, reviewerRows] =
@@ -3295,6 +3339,12 @@ export class AssessmentService {
               tpbValidations.map((v) => [v.fieldKey, v.validated]),
             ),
           }),
+      ...(leadScope === null
+        ? {}
+        : {
+            leadScope,
+            roundOneUnreviewedKeys: membership.previousUnreviewedKeys ?? [],
+          }),
       userId: user.id,
       // T-17: whatever makes the view read-only (ended review, closed step) is a refusal of every decision.
       ended: !decision.writable || finished,
@@ -3391,6 +3441,7 @@ export class AssessmentService {
       },
       round: membership.round,
       previousMembershipId: membership.previousMembershipId,
+      ...(leadScope === null ? {} : { leadScope }),
       sections: rounded.sections,
       other: rounded.other,
       writable: readOnlyReason === null,

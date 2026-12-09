@@ -476,7 +476,7 @@
 - Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4981 passed | 9 skipped (4996)` (baseline); e2e `Tests 1522 passed (1522)` — **VERIFIED**.
 - Reviewer: **PASS** — "T-8 attempt 2 fixes the attempt-1 issue and conforms to design § 7.7 as clarified on 2026-12-09 … Two layers enforce this … Section 7.5 / S-6 holds from both sides … I found no regressions." Reuse of `ALREADY_IN_THIS_TIMELINE` for the fence race skip accepted (it is what `skipVerdict` returns for the same state read after the race).
 - runtime events: none
-- spawns: implementer 51 calls, 152,514 tokens, ended partial (assumption only); reviewer not reported by host at write time, ended complete
+- spawns: implementer 51 calls, 152,514 tokens, ended partial (assumption only); reviewer 11 calls, 60,539 tokens, ended complete
 
 **Not Done / Assumptions (attempt 2, verbatim)**
 - A race skip from a finished assessment reuses the reason code `ALREADY_IN_THIS_TIMELINE`. I did not add a new skip reason.
@@ -491,3 +491,29 @@
 - **Requirements covered:** FR-11 ("Untouched result goes to the Lead", BUT no other entry change; "Round 1 not fully closed yet", BUT no drop, AND IT MUST accept the load after the close), NFR-4 (load branches; no existing load assertion changed)
 - **Decisions made:** `design.md` § 7.7 carry sentence clarified (logged under attempt 1).
 - **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 9/12 · LOC ≈ 11,990 (T-8 ≈ 1,361) · review rounds 20. Within budget.
+
+
+### T-9: Give the Lead full scope on carried results and mark round-1 fields nobody reviewed
+
+- **Final status:** PASS (attempt 1) · 2026-12-09 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Requirements covered:** FR-11 (the Lead can validate and comment on every Assessed field of a carried result; core-only elsewhere), FR-12 ("Returned with gaps"; no other field carries the mark)
+- **Skills / effort:** nestjs, nestjs-testing (task list) · Implementer T2 at effort `high`
+
+**Attempt 1**
+- Files changed (`server/`, 7 files, +887/−14): `src/assessment/round-two-rules.ts` (`LeadScope`, `leadScopeOf(previousEndReason)` — `all` only after `not_finished`; `isActionable(field, scope = 'core')`, `isDecidable(…, scope = 'core')`; TPB/PPU pass `'core'` explicitly), `assessment.store.ts` (membership statement LEFT JOINs the previous membership by PK; `MembershipRecord.previousEndReason`, `previousUnreviewedKeys`), `assessment.service.ts` (`leadScopeFor(membership)`, `assessedOf(…, scope)` at every P-16 site; view response gains `leadScope`), `assessment-view.ts` (`annotateForRound` takes `leadScope` + `roundOneUnreviewedKeys`; `notReviewedInRoundOne` always boolean; TPB/PPU forced `core`, no tags), `models/assessment.model.ts`, `test/support/in-memory-assessment.ts` (two new membership fields), new `src/assessment/assessment-lead-scope.service.spec.ts` (29 tests; fixture 4 core + 8 non-core).
+- P-16 server sites → tests (new spec): validate target + key check; check-all (12 vs 4); comment check; decide + `undecidedCommentFields`; round-2 finish and auto-end; delete auto-end; TPB and PPU decide (core-only, with a core control) and TPB finish; view `actionable` + tags (all-scope, core-scope, never-opened = all tagged, `null`/`[]` alike, unchanged after a later round-1 comment, no tags for TPB/PPU/round 1).
+- Existing assertions changed: none; no round-2 suite file changed.
+- Implementer verification: lint/build clean; unit `6 failed | 5010 passed | 9 skipped` (baseline); e2e 51 files, 1522 passed.
+- Reds (observed): scope forced to `all` → 10 red, e.g. `AssertionError: expected { status: 200, body: { …(5) } } to match object { status: 409, …(1) }` (core-scope validate); keys recomputed at read time → `AssertionError: expected [] to deeply equal [ 'general.description', …(1) ]`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 5010 passed | 9 skipped (5025)`; e2e `Tests 1522 passed (1522)` — **VERIFIED**.
+- Reviewer: **PASS** — "T-9 matches design § 7.7, DD-8, P-16 (server), FR-11 and FR-12. Every server site in P-16 now takes the Lead's scope, and the TPB and PPU stay core-only … `leadScopeOf` … returns `all` only after `not_finished`, which is exactly the § 7.7 wording … the only code that writes `end_reason = 'not_finished'` is … `endCarried` … `prev_membership` is a LEFT JOIN on the primary key … no duplicates."
+- runtime events: none
+- spawns: implementer 68 calls, 250,307 tokens, ended complete; reviewer not reported by host at write time, ended complete
+
+**ADVISORY (4R, recorded only)**
+- **RISK (spec gap — raised to Santi):** an `all`-scope Lead can escalate on a grey non-core field; the TPB is core-only (409 `ASSESSMENT_DECISION_INVALID` on it, and the TPB Finish ignores it), so a result escalated only on non-core fields reaches the TPB with nothing it can decide — the escalation is silently dropped. § 7.7 does not say what happens to a non-core escalation.
+- RELIABILITY: the scope depends only on `previousEndReason`; a future non-carry writer of `not_finished` would widen it silently — name `endCarried` as the only writer in a comment at `leadScopeOf`.
+- READABILITY: the local `core` in `assessedOf` now means "the fields this scope reaches" — rename (e.g. `actionableKeys`).
+- Pending item for `staging`: `server/src/assessment/AGENTS.md:66` ("Core only") stale — name the `all` scope and the TPB/PPU exception.
+
+- **Running totals vs budget (≈ 15,000 LOC · ≈ 45 rounds):** tasks closed 10/12 · LOC ≈ 12,890 (T-9 ≈ 901) · review rounds 21. Within budget.

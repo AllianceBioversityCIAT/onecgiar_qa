@@ -132,6 +132,19 @@ export interface MembershipRecord {
   /** The previous membership's step-1 assessment, joined in the membership statement (round-2 DD-4); `null` when there is none. */
   previousAssessmentId: number | null;
   /**
+   * @akili-spec changes/round-one-shared-assessment (FR-11, DD-8): how the
+   * previous membership ended; `not_finished` gives the Lead the `all` scope.
+   * `null` with no previous membership.
+   */
+  previousEndReason: TimelineResultEndReason | null;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-12, S-5): the Assessed
+   * fields nobody reviewed in round 1, KEPT on the previous membership at its end
+   * and never recomputed. `null` (no previous membership, or never kept) and `[]`
+   * read alike: no tag.
+   */
+  previousUnreviewedKeys: string[] | null;
+  /**
    * P2-3916: the membership's assessment at its timeline's `lead_assessors`
    * step (step 3), whatever the current step is; `null` when there is none.
    * The TPB reads the Lead's greens, decisions and own comments through it, and
@@ -659,6 +672,8 @@ const t = timelineResults;
 const a = resultAssessments;
 /** The previous membership's step-1 assessment (round-2 DD-4): its row id and its validations feed the round-2 view. */
 const prevA = alias(resultAssessments, 'prev_assessment');
+/** @akili-spec changes/round-one-shared-assessment (FR-11, FR-12): the previous membership itself: how it ended (the Lead's scope) and the round-1 fields nobody reviewed, kept at its end. */
+const prevT = alias(timelineResults, 'prev_membership');
 /** P2-3916: the membership's step-3 (Lead) assessment, the version it pinned and who ended it. */
 const leadA = alias(resultAssessments, 'lead_assessment');
 const leadFcv = alias(fieldConfigVersions, 'lead_fcv');
@@ -715,6 +730,8 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           previousMembershipId: t.previousMembershipId,
           changedFields: t.changedFields,
           previousAssessmentId: prevA.id,
+          previousEndReason: prevT.endReason,
+          previousUnreviewedKeys: prevT.roundOneUnreviewedKeys,
           leadAssessmentId: leadA.id,
           leadAssessmentStatus: leadA.status,
           leadStepPosition: leadA.stepPosition,
@@ -757,6 +774,8 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         // assessors step (a role writes only in its own round's step), so no step
         // filter is needed and the statement binds nothing new.
         .leftJoin(prevA, eq(prevA.timelineResultId, t.previousMembershipId))
+        // The previous membership's own row: how it ended and the kept unreviewed keys (FR-11, FR-12), in this same statement.
+        .leftJoin(prevT, eq(prevT.id, t.previousMembershipId))
         // P2-3916: the step-3 row, by the timeline's `lead_assessors` step (unique per timeline).
         .leftJoin(
           leadA,
@@ -842,6 +861,8 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       previousMembershipId: row.previousMembershipId,
       changedFields: row.changedFields,
       previousAssessmentId: row.previousAssessmentId,
+      previousEndReason: row.previousEndReason,
+      previousUnreviewedKeys: row.previousUnreviewedKeys,
       leadAssessment:
         row.leadAssessmentId === null ||
         row.leadAssessmentStatus === null ||

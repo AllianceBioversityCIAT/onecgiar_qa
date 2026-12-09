@@ -882,6 +882,13 @@ export class InMemoryAssessmentStore implements AssessmentStore {
         ? undefined
         : this.world.users.find((u) => u.id === assessment.finishedBy);
     const lead = this.world.leadAssessment(found);
+    const previous =
+      found.previousMembershipId === undefined ||
+      found.previousMembershipId === null
+        ? undefined
+        : this.world.memberships.find(
+            (x) => x.id === found.previousMembershipId,
+          );
     const tpbRow = this.world.tpbAssessment(found);
     const tpbFinisher =
       tpbRow?.finishedBy === undefined || tpbRow.finishedBy === null
@@ -917,6 +924,9 @@ export class InMemoryAssessmentStore implements AssessmentStore {
             found.previousMembershipId !== undefined &&
             x.membershipId === found.previousMembershipId,
         )?.id ?? null,
+      // changes/round-one-shared-assessment (FR-11, FR-12): the previous membership's own row, as the statement joins it.
+      previousEndReason: previous?.endReason ?? null,
+      previousUnreviewedKeys: previous?.roundOneUnreviewedKeys ?? null,
       leadAssessment:
         lead === undefined
           ? null
