@@ -45,6 +45,10 @@ const minute = (value: string) => value as RomeMinute;
 const finishPath = '/timelines/1/results/5001/assessment/finish';
 const policy = () => bearer('sub-policy');
 const admin = () => bearer('sub-admin');
+// A reviewer's Finish in round 1 is a sign-off and ends nothing (changes/round-one-shared-assessment,
+// FR-2), so the end that queues the release here is the Admin's, acting as Assessor after step 1
+// closed (2026-11-20T17:30). The clock of every test is after that.
+const CLOSED = new Date('2026-11-21T10:00:00Z');
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const unavailable = () => new FeedError('unavailable', 503);
@@ -61,9 +65,15 @@ const releasedAll = (q: FeedReleaseQuery): FeedRelease => ({
 describe('the release outbox (e2e)', () => {
   let a: AssessmentApp;
 
-  /** An open step 1, one membership, and a configuration with NO core field: Finish ends it quality_assessed (OQ-2). */
+  const endIt = () =>
+    a.send('post', finishPath, {
+      token: admin(),
+      headers: { 'X-Acting-Role': 'ASSESSOR' },
+    });
+
+  /** A closed step 1, one membership, and a configuration with NO core field: the Admin's Finish ends it quality_assessed (OQ-2). */
   async function start(options: { releaseSweepIntervalMs?: number } = {}) {
-    a = await buildAssessmentApp(new Date('2026-11-13T10:00:00Z'), options);
+    a = await buildAssessmentApp(CLOSED, options);
     a.world.timelines.push({
       id: 1,
       name: 'Official',
@@ -121,7 +131,7 @@ describe('the release outbox (e2e)', () => {
         releasedAll,
       );
 
-      const finished = await a.send('post', finishPath, { token: policy() });
+      const finished = await endIt();
 
       // The end is answered whatever Reporting does (NFR-6).
       expect(finished.status).toBe(200);
@@ -146,13 +156,13 @@ describe('the release outbox (e2e)', () => {
           status: 'pending',
           attempts: 1,
           reason: null,
-          createdAt: '2026-11-13T10:00:00.000Z',
+          createdAt: '2026-11-21T10:00:00.000Z',
         },
       ]);
 
       // A minute passes: the lease is over.
       a.world.releaseMeta.get(a.world.releases[0]!.assessmentId)!.leaseUntil =
-        new Date('2026-11-13T09:59:00Z');
+        new Date('2026-11-21T09:59:00Z');
       const retry = await a.send('post', '/assessment-releases/retry', {
         token: admin(),
       });
@@ -188,7 +198,7 @@ describe('the release outbox (e2e)', () => {
       };
 
       const answered = await Promise.race([
-        a.send('post', finishPath, { token: policy() }),
+        endIt(),
         sleep(2000).then(() => 'hung' as const),
       ]);
 
@@ -213,7 +223,7 @@ describe('the release outbox (e2e)', () => {
         ],
       }));
 
-      await a.send('post', finishPath, { token: policy() });
+      await endIt();
       await vi.waitFor(() =>
         expect(a.world.releases[0]!.status).toBe('refused'),
       );
@@ -305,14 +315,14 @@ describe('the release outbox (e2e)', () => {
         releasedAll,
       );
 
-      await a.send('post', finishPath, { token: policy() });
+      await endIt();
       await vi.waitFor(() => expect(a.feed.callsOf('release')).toHaveLength(3));
       await vi.waitFor(() =>
         expect(a.world.releases[0]!.status).toBe('pending'),
       );
 
       // Time passes (the backoff is over); nobody ends anything and nobody calls the retry.
-      a.setClock(new Date('2026-11-13T10:05:00Z'));
+      a.setClock(new Date('2026-11-21T10:05:00Z'));
 
       await vi.waitFor(() => expect(a.world.releases[0]!.status).toBe('sent'));
       expect(a.world.memberships[0]).toMatchObject({
@@ -337,7 +347,7 @@ describe('the release outbox (e2e)', () => {
       const second = new ReleaseSweeper(a.app.get(ReleaseService), {
         sweepIntervalMs: 0,
       });
-      await a.send('post', finishPath, { token: policy() });
+      await endIt();
       await vi.waitFor(() => expect(calls).toBe(1));
       answer();
       await vi.waitFor(() => expect(a.world.releases[0]!.status).toBe('sent'));
@@ -359,9 +369,9 @@ describe('the release outbox (e2e)', () => {
     it('is off in the e2e env: a failed send waits for an end or the retry, and no timer is armed', async () => {
       await start();
       a.feed.script('release', unavailable());
-      await a.send('post', finishPath, { token: policy() });
+      await endIt();
       await vi.waitFor(() => expect(a.feed.callsOf('release')).toHaveLength(3));
-      a.setClock(new Date('2026-11-13T10:05:00Z'));
+      a.setClock(new Date('2026-11-21T10:05:00Z'));
 
       await sleep(150);
 

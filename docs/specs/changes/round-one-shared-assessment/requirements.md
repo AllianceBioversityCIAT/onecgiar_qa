@@ -311,7 +311,7 @@ Three days before step 1 of a timeline closes, the system SHALL email each asses
 | NFR-1 | Performance / Reporting load | Step-1 close with 2,000 results → releases queued → sent | ≤ 40 calls of ≤ 50 items; pause between calls configurable (default 3 s); all sent within 5 min with Reporting healthy; proven by a simulation test against a fake Reporting | QAS-PERF-2 (new measure) |
 | NFR-2 | Availability / integrity | Close interrupted, or two API instances run it → resume | 0 results ended twice, 0 duplicate releases; resume needs no manual SQL | QAS-AVL-1 |
 | NFR-3 | Timeliness | Step 1 closes → close runs | Every open result ended within 15 min of the closing time | new |
-| NFR-4 | Modifiability / non-regression | Rounds 2–5 and steps 2–5 | Their existing suites pass with no assertion changed, except the round-2 entry and Lead scope of FR-11 / FR-12 | QAS-MOD-2 |
+| NFR-4 | Modifiability / non-regression | Rounds 2–5 and steps 2–5 | Their existing suites pass with no assertion changed, except the round-2 entry and Lead scope of FR-11 / FR-12. A round-1 pin that lives in a round-2 file is not a round-2 assertion (design § 10.1, amended 2026-12-09, Santi) | QAS-MOD-2 |
 | NFR-5 | Observability | Close runs → log | One structured log line per timeline step closed: counts per outcome, duration; release pacing logged per call | QAS-OBS-1 |
 | NFR-6 | Data safety | Migration on a database with or without `0019_round_one_second_assessment` (qatest has it) | Migration applies on both; additive or explicitly reversed; a manual down script exists | new |
 | NFR-7 | Security | Non-Admin → Admin actions | 100 % → 403; covered by e2e per route | QAS-SEC-2 |

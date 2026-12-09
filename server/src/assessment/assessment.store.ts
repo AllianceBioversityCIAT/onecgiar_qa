@@ -49,6 +49,7 @@ import {
   type AssessmentAuditAction,
 } from '../database/drizzle/schema/assessment-audit-events.js';
 import { assessmentReleases } from '../database/drizzle/schema/assessment-releases.js';
+import { assessmentReviewers } from '../database/drizzle/schema/assessment-reviewers.js';
 import { quickComments } from '../database/drizzle/schema/quick-comments.js';
 import { reportingFieldChanges } from '../database/drizzle/schema/reporting-field-changes.js';
 import { isDuplicateKeyError } from '../common/idempotency/idempotency.errors.js';
@@ -368,6 +369,20 @@ export interface ValidationWrite {
   validated: boolean;
 }
 
+/**
+ * One round-1 write by a reviewer (design 5 and 7.10, DD-1): the row of
+ * (assessment, user) is created on the first write and touched on every later one.
+ */
+export interface ReviewerWrite {
+  assessmentId: number;
+  userId: number;
+  /** The writer acted as a QA Admin (shown as "Admin"). */
+  asAdmin: boolean;
+  at: Date;
+  /** A sign-off: also sets `signed_at`, or moves it on a later sign-off (FR-2). Any other write leaves it. */
+  signoff?: boolean;
+}
+
 /** One append-only audit row (FR-21): ids and keys only, never a body or a value. */
 export interface AuditEventWrite {
   /** `null` for an event that belongs to no assessment (a quick-comment save). */
@@ -496,6 +511,12 @@ export interface AssessmentWriteStore {
   ): Promise<void>;
   /** One statement. */
   insertAudit(event: AuditEventWrite): Promise<void>;
+  /**
+   * One statement: `INSERT … ON DUPLICATE KEY UPDATE` on (assessment, user) for
+   * a round-1 write (design 7.10). `first_at` is set on insert only, `last_at`
+   * and `as_admin` on every write, `signed_at` only on a sign-off.
+   */
+  upsertReviewer(write: ReviewerWrite): Promise<void>;
   /** One statement: the comment, `open`. Returns its id. */
   insertComment(row: NewCommentRow): Promise<number>;
   /**
@@ -692,7 +713,10 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         // P2-3917: the step-4 row, by the timeline's `tpb` step (unique per timeline).
         .leftJoin(
           tpbA,
-          and(eq(tpbA.timelineResultId, t.id), eq(tpbA.stepPosition, tpbStepSql())),
+          and(
+            eq(tpbA.timelineResultId, t.id),
+            eq(tpbA.stepPosition, tpbStepSql()),
+          ),
         )
         .leftJoin(
           tpbFcv,
@@ -1308,6 +1332,33 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
 
   async insertAudit(event: AuditEventWrite): Promise<void> {
     await this.buildInsertAudit(event);
+  }
+
+  buildUpsertReviewer(write: ReviewerWrite) {
+    // Same `VALUES()` form as the validations upsert (no row-alias builder in drizzle).
+    const column = (name: string) => sql`values(${sql.identifier(name)})`;
+    return this.db
+      .insert(assessmentReviewers)
+      .values({
+        assessmentId: write.assessmentId,
+        userId: write.userId,
+        asAdmin: write.asAdmin,
+        firstAt: write.at,
+        lastAt: write.at,
+        signedAt: write.signoff === true ? write.at : null,
+      })
+      .onDuplicateKeyUpdate({
+        set: {
+          // `first_at` stays: the order of "Assessed by" is the order of the first action.
+          lastAt: column('last_at'),
+          asAdmin: column('as_admin'),
+          ...(write.signoff === true ? { signedAt: column('signed_at') } : {}),
+        },
+      });
+  }
+
+  async upsertReviewer(write: ReviewerWrite): Promise<void> {
+    await this.buildUpsertReviewer(write);
   }
 
   buildInsertComment(row: NewCommentRow) {

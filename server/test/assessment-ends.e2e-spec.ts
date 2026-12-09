@@ -15,11 +15,13 @@ import {
 } from './support/assessment-app.js';
 import { defaultFakeSteps } from './support/in-memory-assessment.js';
 
-// The ends over real HTTP (T-11; design 6; FR-14 to FR-17, FR-21):
-// `PUT …/assessment/validations` ending the assessment by itself, and
-// `POST …/assessment/finish`. Guards, pipe, filter, envelope and OpenAPI are
-// the real ones; the stores, the unit of work, the catalog and the clock are
-// fakes.
+// The ends over real HTTP (T-11; design 6; FR-14 to FR-17, FR-21), as changed by
+// spec changes/round-one-shared-assessment (FR-1, FR-2, FR-3): `PUT
+// …/assessment/validations` never ends a round-1 assessment, and `POST
+// …/assessment/finish` signs the reviewer off without ending it. The lock after an
+// end is pinned over an assessment seeded as ended. Guards, pipe, filter, envelope
+// and OpenAPI are the real ones; the stores, the unit of work, the catalog and the
+// clock are fakes.
 
 const catalog = shapeCatalog(
   JSON.parse(
@@ -66,6 +68,8 @@ const window = () => [
   },
   ...defaultFakeSteps().slice(1),
 ];
+
+const byNumber = (x: number, y: number) => x - y;
 
 describe('the ends of an assessment (e2e)', () => {
   let a: AssessmentApp;
@@ -117,12 +121,12 @@ describe('the ends of an assessment (e2e)', () => {
     await a.app.close();
   });
 
-  describe('FR-14: the validation that turns the last core field green', () => {
+  describe('FR-3: the validation that turns the last core field green', () => {
     beforeEach(async () => {
       await start();
     });
 
-    it('ends quality_assessed in the answer, with Assessed by the caller, and queues one qaed release', async () => {
+    it('does not end the result in round 1: answers pending, queues no release, and records the writer', async () => {
       await a.send('put', validationsPath(), {
         token: policy(),
         body: { validated: true, fieldKeys: [CORE[0], CORE[1]] },
@@ -134,27 +138,48 @@ describe('the ends of an assessment (e2e)', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.data).toMatchObject({
-        status: 'quality_assessed',
-        assessedBy: { id: a.users.policy.id, nickname: 'Pia' },
-        finishedAt: '2026-11-13T10:00:00.000Z',
+        status: 'pending',
+        assessedBy: null,
+        finishedAt: null,
       });
-      expect(JSON.stringify(res.body)).not.toMatch(/@/);
-      expect(a.world.releases).toHaveLength(1);
-      expect(a.world.releases[0]).toMatchObject({
-        outcome: 'qaed',
-        resultId: 777,
-      });
+      expect(a.world.releases).toEqual([]);
       expect(a.world.audits.map((x) => x.action)).toEqual([
         'validate',
         'validate',
-        'end_quality_assessed',
+      ]);
+      expect(a.world.reviewers.map((r) => r.userId)).toEqual([
+        a.users.policy.id,
       ]);
     });
 
-    it('a later validation, comment or finish answers 409 ASSESSMENT_FINISHED', async () => {
+    it('another reviewer validates and signs off after the last core went green: both answer 200 and the result stays pending', async () => {
       await a.send('put', validationsPath(), {
         token: policy(),
         body: { validated: true, fieldKeys: [...CORE] },
+      });
+      const validate = await a.send('put', validationsPath(), {
+        token: bearer('sub-policy2'),
+        body: { validated: true, fieldKeys: [NON_CORE] },
+      });
+      const finish = await a.send('post', finishPath(), {
+        token: bearer('sub-policy2'),
+      });
+      expect(validate.status).toBe(200);
+      expect(finish.status).toBe(200);
+      expect(finish.body.data.status).toBe('pending');
+      expect(a.world.releases).toEqual([]);
+    });
+
+    it('once the result ended, a later validation, comment or finish answers 409 ASSESSMENT_FINISHED', async () => {
+      await a.send('put', validationsPath(), {
+        token: policy(),
+        body: { validated: true, fieldKeys: [...CORE] },
+      });
+      // The result ends through the step-1 close or an Admin action, not through a reviewer.
+      Object.assign(a.world.assessments[0]!, {
+        status: 'quality_assessed',
+        finishedBy: a.users.policy.id,
+        finishedAt: new Date('2026-11-13T10:00:00Z'),
       });
       const validate = await a.send('put', validationsPath(), {
         token: bearer('sub-policy2'),
@@ -171,7 +196,7 @@ describe('the ends of an assessment (e2e)', () => {
       expectError(validate, 409, 'ASSESSMENT_FINISHED');
       expectError(comment, 409, 'ASSESSMENT_FINISHED');
       expectError(finish, 409, 'ASSESSMENT_FINISHED');
-      expect(a.world.releases).toHaveLength(1);
+      expect(a.world.releases).toEqual([]);
     });
   });
 
@@ -182,7 +207,7 @@ describe('the ends of an assessment (e2e)', () => {
       expectError(res, 401, 'AUTH_TOKEN_INVALID');
     });
 
-    it('Return: answers 200 with status returned, Assessed by the caller, and queues one not_qaed release', async () => {
+    it('FR-2: a grey commented core field signs off: answers 200 with status pending, queues no release, makes no comment visible', async () => {
       await start();
       await a.send('put', validationsPath(), {
         token: policy(),
@@ -204,15 +229,21 @@ describe('the ends of an assessment (e2e)', () => {
       expect(res.body).toMatchObject({
         success: true,
         meta: { requestId: res.headers['x-request-id'] },
-        data: {
-          status: 'returned',
-          assessedBy: { id: a.users.policy.id, nickname: 'Pia' },
-          finishedAt: '2026-11-13T10:00:00.000Z',
-        },
+        data: { status: 'pending', assessedBy: null, finishedAt: null },
       });
-      expect(a.world.releases.map((r) => r.outcome)).toEqual(['not_qaed']);
-      expect(a.world.audits.filter((x) => x.action === 'end_returned')).toHaveLength(1);
-      expect(a.world.comments.every((c) => c.visibleToProgramAt != null)).toBe(true);
+      expect(a.world.releases).toEqual([]);
+      expect(a.world.audits.filter((x) => x.action === 'signoff')).toHaveLength(
+        1,
+      );
+      expect(a.world.audits.some((x) => x.action.startsWith('end_'))).toBe(
+        false,
+      );
+      expect(a.world.comments.every((c) => c.visibleToProgramAt == null)).toBe(
+        true,
+      );
+      expect(a.world.reviewers).toMatchObject([
+        { userId: a.users.policy.id, signedAt: expect.any(Date) },
+      ]);
     });
 
     it('409 ASSESSMENT_CORE_UNCOMMENTED carries the field keys in the response body, and stores nothing', async () => {
@@ -224,15 +255,15 @@ describe('the ends of an assessment (e2e)', () => {
       expect(a.world.releases).toEqual([]);
     });
 
-    it('with no core field it ends quality_assessed', async () => {
+    it('with no core field it signs off and the result stays pending', async () => {
       await start([]);
       const res = await a.send('post', finishPath(), { token: policy() });
       expect(res.status).toBe(200);
-      expect(res.body.data.status).toBe('quality_assessed');
-      expect(a.world.releases.map((r) => r.outcome)).toEqual(['qaed']);
+      expect(res.body.data.status).toBe('pending');
+      expect(a.world.releases).toEqual([]);
     });
 
-    it('five concurrent finishes over HTTP: one 200 and four 409 ASSESSMENT_FINISHED', async () => {
+    it('five concurrent finishes over HTTP: five 200s (no 409 for a second reviewer), five sign-offs, no release', async () => {
       await start([]);
       a.world.assessments.push({
         id: 1,
@@ -252,16 +283,18 @@ describe('the ends of an assessment (e2e)', () => {
       const responses = await Promise.all(
         tokens.map((token) => a.send('post', finishPath(), { token })),
       );
-      expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
-      const refused = responses.filter((r) => r.status === 409);
-      expect(refused).toHaveLength(4);
-      for (const res of refused) {
-        expect(res.body.error.code).toBe('ASSESSMENT_FINISHED');
-      }
-      expect(a.world.releases).toHaveLength(1);
-      expect(
-        a.world.audits.filter((x) => x.action.startsWith('end_')),
-      ).toHaveLength(1);
+      expect(responses.map((r) => r.status)).toEqual(Array(5).fill(200));
+      expect(a.world.releases).toEqual([]);
+      expect(a.world.audits.filter((x) => x.action === 'signoff')).toHaveLength(
+        5,
+      );
+      expect(a.world.audits.filter((x) => x.action.startsWith('end_'))).toEqual(
+        [],
+      );
+      // One row per reviewer, however many times each signed.
+      expect(a.world.reviewers.map((r) => r.userId).sort(byNumber)).toEqual(
+        [a.users.policy.id, a.users.policy2.id].sort(byNumber),
+      );
     });
 
     it('403 ASSESSMENT_READ_ONLY for an ADMIN with no reviewer row', async () => {

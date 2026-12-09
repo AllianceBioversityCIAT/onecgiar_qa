@@ -26,16 +26,14 @@ export type EndOutcome =
 /**
  * After a validation write (FR-14): with at least one core field and every core
  * field green the assessment becomes `quality_assessed`. With no core field it
- * never ends by itself ([OQ-2 default]: Finish ends it), and with a grey core
- * field it stays open. In round 1 a result carrying any non-withdrawn comment
- * never ends by itself either: it must go back to the program (OQ-2, back lead
- * 2026-11-18), so only Finish ends it, as `returned`.
+ * never ends by itself, and with a grey core field it stays open. Round 2 only
+ * (through `round-two-rules.ts`): round 1 never ends on a validation (spec
+ * changes/round-one-shared-assessment, FR-3, DD-11), so the round-1 comment
+ * condition this rule used to carry is gone and comments are never read here.
  */
 export function endAfterValidation(
   core: readonly CoreFieldState[],
-  hasCommentsInRoundOne = false,
 ): 'quality_assessed' | 'none' {
-  if (hasCommentsInRoundOne) return 'none';
   return core.length > 0 && core.every((field) => field.validated)
     ? 'quality_assessed'
     : 'none';

@@ -12,17 +12,24 @@ import {
   seedTimeline,
 } from './support/assessment-seed.js';
 
-// FR-17 over real HTTP (T-14): of several parallel ends exactly one wins and
-// the database decides. The fake has no row lock, so `holdLockUntil` parks every
-// request at the lock until all of them arrived: each then reads the row as
-// `pending` and they reach the conditional end UPDATE together, the one path
-// where "exactly one" is decided. Each test asserts that the UPDATE really was
-// attempted by every request (`writeLog`), so a green run cannot mean the
-// requests never raced.
+// FR-17 over real HTTP (T-14), as changed by spec changes/round-one-shared-assessment:
+// in round 1 a reviewer's Finish is a sign-off, so parallel finishes by several
+// reviewers all succeed and none reaches the conditional end UPDATE (FR-2). The
+// only round-1 end left for a reviewer-side request is the Admin finish after the
+// step-1 close, where of several parallel ends exactly one wins and the database
+// decides. The fake has no row lock, so `holdLockUntil` parks every request at the
+// lock until all of them arrived: each then reads the row as `pending` and they
+// reach the conditional end UPDATE together. That test asserts that the UPDATE
+// really was attempted by every request (`writeLog`), so a green run cannot mean
+// the requests never raced.
 
 const CORE = ASSESSED[0]!;
+/** After step 1 closed (2026-11-20T17:30). */
+const STEP_1_CLOSED = new Date('2026-11-21T10:00:00Z');
 const policy = () => bearer('sub-policy');
 const policy2 = () => bearer('sub-policy2');
+
+const byNumber = (x: number, y: number) => x - y;
 
 describe('FR-17: concurrent ends over HTTP (e2e)', () => {
   let a: AssessmentApp;
@@ -42,7 +49,7 @@ describe('FR-17: concurrent ends over HTTP (e2e)', () => {
   const endAttempts = () =>
     a.world.writeLog.filter((entry) => entry === 'endAssessment').length;
 
-  it('five parallel finishes: one 200, four 409 ASSESSMENT_FINISHED, one release row, one end audit row', async () => {
+  it('five parallel finishes by two reviewers: five 200s, five sign-offs, nobody ends it, no release row', async () => {
     a = await buildAssessmentApp(IN_STEP_1);
     seedTimeline(a, []);
     addMembership(a);
@@ -52,6 +59,41 @@ describe('FR-17: concurrent ends over HTTP (e2e)', () => {
     const responses = await Promise.all(
       [policy(), policy2(), policy(), policy2(), policy()].map((token) =>
         a.send('post', resultPath('/finish'), { token }),
+      ),
+    );
+
+    // Every request took the lock, and the database was never asked to end it.
+    expect(
+      a.world.writeLog.filter((entry) => entry === 'lockAssessment'),
+    ).toHaveLength(5);
+    expect(endAttempts()).toBe(0);
+    expect(a.world.endUpdatesMatched).toBe(0);
+    expect(responses.map((r) => r.status)).toEqual(Array(5).fill(200));
+    for (const res of responses) expect(res.body.data.status).toBe('pending');
+    expect(a.world.releases).toEqual([]);
+    expect(a.world.assessments[0]!.status).toBe('pending');
+    expect(a.world.audits.filter((x) => x.action === 'signoff')).toHaveLength(
+      5,
+    );
+    expect(a.world.reviewers.map((r) => r.userId).sort(byNumber)).toEqual(
+      [a.users.policy.id, a.users.policy2.id].sort(byNumber),
+    );
+  });
+
+  it('five parallel Admin finishes after the step-1 close: one 200, four 409 ASSESSMENT_FINISHED, one release row, one end audit row', async () => {
+    a = await buildAssessmentApp(STEP_1_CLOSED);
+    seedTimeline(a, []);
+    a.world.users.push({ id: a.users.admin.id, nickname: 'Ada' });
+    addMembership(a);
+    pendingRow();
+    a.world.holdLockUntil = 5;
+
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        a.send('post', resultPath('/finish'), {
+          token: bearer('sub-admin'),
+          headers: { 'X-Acting-Role': 'ASSESSOR' },
+        }),
       ),
     );
 
@@ -68,7 +110,7 @@ describe('FR-17: concurrent ends over HTTP (e2e)', () => {
     expect(
       a.world.audits.filter((x) => x.action.startsWith('end_')),
     ).toHaveLength(1);
-    // The assessment ended once, by the caller who got the 200.
+    // The assessment ended once, by the Admin whose request got the 200.
     const winner = responses.find((r) => r.status === 200)!;
     expect(a.world.assessments[0]!.status).toBe('quality_assessed');
     expect(winner.body.data.assessedBy.id).toBe(
@@ -76,13 +118,13 @@ describe('FR-17: concurrent ends over HTTP (e2e)', () => {
     );
   });
 
-  it('a finish racing the validation that turns the last commented core field green: round 1 ends it returned once, never quality_assessed', async () => {
+  it('a sign-off racing the validation that turns the last commented core field green: both answer 200, round 1 ends nothing', async () => {
     a = await buildAssessmentApp(IN_STEP_1);
     seedTimeline(a, [CORE]);
     addMembership(a);
     pendingRow();
-    // The core field is grey and commented. In round 1 a commented result never
-    // ends by itself (OQ-2, 2026-11-18): only the finish ends it, `returned`.
+    // The core field is grey and commented: the sign-off is allowed, and neither
+    // request ends the result (FR-2, FR-3).
     a.world.comments.push({
       id: 4001,
       assessmentId: 1,
@@ -101,17 +143,14 @@ describe('FR-17: concurrent ends over HTTP (e2e)', () => {
       a.send('post', resultPath('/finish'), { token: policy2() }),
     ]);
 
+    expect(validated.status).toBe(200);
     expect(finished.status).toBe(200);
-    expect([200, 409]).toContain(validated.status);
-    if (validated.status === 409) {
-      expect(validated.body.error.code).toBe('ASSESSMENT_FINISHED');
-    }
-    expect(a.world.endUpdatesMatched).toBe(1);
-    expect(a.world.assessments[0]!.status).toBe('returned');
-    expect(a.world.releases).toHaveLength(1);
-    expect(a.world.releases[0]!.outcome).toBe('not_qaed');
-    expect(
-      a.world.audits.filter((x) => x.action.startsWith('end_')),
-    ).toHaveLength(1);
+    expect(finished.body.data.status).toBe('pending');
+    expect(a.world.endUpdatesMatched).toBe(0);
+    expect(a.world.assessments[0]!.status).toBe('pending');
+    expect(a.world.releases).toEqual([]);
+    expect(a.world.audits.filter((x) => x.action.startsWith('end_'))).toEqual(
+      [],
+    );
   });
 });

@@ -96,7 +96,7 @@
 - Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4722 passed | 6 skipped (4734)`, same 6 baseline; e2e exit 0, `Tests 1488 passed (1488)` — **VERIFIED**.
 - Reviewer: **PASS** — "T-2 meets its task text and design § 7.3 'End core', § 5, DD-2 and DD-5 … no spec file appears in the diff as modified, so there are zero assertion changes … `test/support/in-memory-assessment.ts`: a legitimate fake extension … Second PK read in `lockAssessment`: acceptable."
 - runtime events: none
-- spawns: implementer 70 calls, 165,808 tokens, ended partial (assumptions only); reviewer not reported by host at write time, ended complete
+- spawns: implementer 70 calls, 165,808 tokens, ended partial (assumptions only); reviewer 9 calls, 51,173 tokens, ended complete
 
 **Not Done / Assumptions (Implementer, verbatim)**
 - `release.store.spec.ts:201` pins the exact lock SQL `select \`id\`, \`finished_by\` from ...`, so adding `ended_by_system` to that select would have forced editing an existing assertion. I left the lock select alone. `lockAssessment` now runs a second plain read, `buildEndedBySystem`, under the lock already held. This costs one extra primary-key read per ack row. If you prefer a single select, edit that one regex in `release.store.spec.ts` and fold the column into `buildAssessmentLock`.
@@ -114,3 +114,79 @@
 - **Decisions made:** no execute-time spec edits.
 - **Running totals vs budget:** tasks 2/12 · LOC ≈ 1,270 / ≈ 5,500 · review rounds 4 / ≈ 24. Within budget.
 - **Final verification:** unit green apart from the 6 baseline; e2e 1488/1488.
+
+### T-3: Make the round-1 Finish a sign-off, remove the round-1 automatic end, and record reviewers on every round-1 write
+
+- **Status:** `[~]` — blocked on two spec tensions, escalated to Santi (2026-12-09)
+- **Skills / effort:** nestjs, nestjs-data, nestjs-testing (task list) · Implementer T2 at effort `high`
+
+**Attempt 1 (Implementer report: partial, names a blocker)**
+- Files changed (server/, uncommitted): `src/assessment/assessment.service.ts`, `assessment.store.ts` (`upsertReviewer`), `assessment-rules.ts`, `assessment-rules.spec.ts`, `assessment-ends.service.spec.ts`, `assessment-validations.service.spec.ts`, `assessment-comments.service.spec.ts`; `test/support/in-memory-assessment.ts`, `test/assessment-ends.e2e-spec.ts`, `assessment-concurrency.e2e-spec.ts`, `assessment-releases.e2e-spec.ts`, `assessment-privacy.e2e-spec.ts`, `assessment-round-one-delete.e2e-spec.ts`; new `src/assessment/assessment-reviewers.service.spec.ts` (17 tests), `assessment.reviewer-store.spec.ts`.
+- Implementer verification: lint 0 warnings, build ok; unit `7 failed | 4741 passed | 6 skipped` (6 baseline + 1 new, below); e2e 49 files, 1490 passed (1488 + 2 new).
+- Red run (observed): pre-change Finish, "Two sign-offs" → `AssessmentFinishedError: This assessment is already finished and cannot change.` at `assessment.service.ts:894`; falsifier (round-1 auto-end restored) → `AssertionError: expected { status: 'quality_assessed', …(3) } to match object { status: 'pending', …(2) }`. Restored.
+- `pnpm exec tsc --noEmit` errors are pre-existing and outside lint/build (e.g. `src/admin-config/field-config/visible-when.spec.ts(67,22)`); not a gate.
+- Evidence re-run and Reviewer: not run — the attempt carries a named blocker.
+
+**Blocker (Leader-verified)**
+1. **Round-1 pin inside a round-2 suite.** `server/src/assessment/assessment-round-two-end.service.spec.ts:623` `describe('NFR-6 round 1 Finish is unchanged')` → "a grey core field with a comment still ends returned with a not_qaed release and makes the comments visible" pins the round-1 Finish end that DD-11 removes. It is red after T-3. T-3's Disqualifier / NFR-4 forbid editing round-2 suites, and design § 10.1's reversion list does not name it. The Implementer's edit was refused by the permission layer; the file is untouched (last authors: Juan D. Guzmán, `8df1659`, `9aa9b90`). Spec tension: FR-2/DD-11 vs NFR-4 as worded.
+2. **Quick-comment save has no assessment.** `quick-comments.service.ts:111-135`: `quick_comment_save` saves a reusable text per role, and its audit row has `assessment_id: null`. Design § 7.10 lists "quick-comment save" among the round-1 writes that upsert a reviewer row — there is no assessment to key it on. Spec premise error. (The T-1 backfill's IN-list includes `quick_comment_save` but its rows never join an assessment, so the backfill is unaffected.)
+
+**Not Done / Assumptions (Implementer, verbatim)**
+- **Quick-comment save writes no reviewer row.** Its audit row has `assessment_id` NULL, so there is no assessment to key a row on. The design § 7.10 list names it, so this needs a design amendment.
+- **Admin Finish after the close keeps the old end path** (`endOnFinish` then `applyEnd`). T-7 owns the rewrite. I gate on `isRoleStepOpen`, so the existing admin-acting e2e stays green.
+- **The sign-off answer returns `assessedBy: null`, `finishedAt: null` and no `signoffs[]`.** The `signoffs` and `assessedBy` readers are FR-4 and FR-5 view work, not in this task.
+- **`as_admin` takes the latest write's value** on a duplicate. `ReviewerCaller` was already available, so no other judgment calls.
+- **Not updated:** the `src/assessment/AGENTS.md` description of Finish; I left it for the archive step.
+- **Nothing round-2 was edited.** In the ends spec I added a CRLF-neutral `ReviewerCaller` import and helpers only.
+
+**Forward pointers:** sign-off response `signoffs[]` / `assessedBy` → T-4; Admin Finish after the close → T-7. `src/assessment/AGENTS.md` Finish description → pending item for `staging`.
+- runtime events: none · spawns: implementer 115 calls, 309,615 tokens, ended partial
+
+**Decision (Santi, 2026-12-09, T-3 blocker):** (1) rewrite the single round-1 pin `assessment-round-two-end.service.spec.ts` `describe('NFR-6 round 1 Finish is unchanged')` to assert the sign-off; every other round-2 test stays untouched. (2) Quick-comment save records no reviewer. Execute-time spec edits: `design.md` § 7.10 Source list + paragraph; § 10.1 rewrite list; `requirements.md` NFR-4 clarifying sentence (meaning unchanged: rounds 2–5 behavior); `tasks.md` T-3 Scope, Disqualifier, Done-when. Sweep: `grep "quick-comment\|quick_comment\|round-2 suites"` over the spec folder — the backfill IN-list keeps `quick_comment_save` (shipped in T-1, joins no assessment), noted in § 7.10.
+
+**Attempt 1 — completion after the blocker (continuation spawn)**
+- Files changed: `server/src/assessment/assessment-round-two-end.service.spec.ts` (only `describe('NFR-6 round 1 Finish is a sign-off')`, +6/−10, CRLF kept).
+- Red run (observed): sign-off branch disabled → `AssertionError: expected 'returned' to be 'pending' // Object.is equality` at `assessment-round-two-end.service.spec.ts:639`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4742 passed | 6 skipped (4754)` (baseline); e2e `Tests 1490 passed (1490)` — **VERIFIED**. Quick-comment check: no test/source expects a reviewer row from quick-comment save.
+- Diff: 16 files, +1,237 / −352 (scratchpad `t3.diff`, 2,561 lines). Review split in two parallel reviewers (Leader judgment, override g): production behavior; tests.
+- Reviewer (tests): **PASS** — "Every T-3 test scenario … has a test, and each one asserts the new outcome … Disqualifier: passes … Statement counts: the new numbers are bookkeeping … Extra e2e files: the re-pointing is legitimate."
+- Reviewer (production): **FAIL** — verbatim:
+
+> ISSUES:
+> 1. **Discovered Issue:** In `finishAt` round 1, the end branch runs whenever `stepInProgress` is false, not only when step 1 is closed. `isRoleStepOpen` is false for `upcoming` too, and `roleStepState` reads every step as `upcoming` when a timeline is on hold (`role-steps.ts:111`). `writeDecision` lets a `byAdmin` row write in any step state (`scope.ts:420-425`). So an Admin acting as Assessor who presses Finish while the timeline is on hold during step 1, or before step 1 opens on a loaded batch, still goes through `applyEnd`. That ends the round-1 result, queues a release and makes the comments visible. The code comment at `:1035` ("Step 1 closed, an Admin acting as Assessor") describes only part of what the condition lets through. A second, smaller problem: `stepInProgress` is computed from `timeline.steps` read before the lock. `lockForWrite` re-judges against the steps read under `FOR SHARE`. The two readings can disagree within the same request.
+>    - **Violated Rule:** `requirements.md` FR-2: "In round 1, 'Finish assessment' SHALL record a sign-off … and SHALL NOT end the result, release it, or make its comments visible". FR-3: "In round 1 it ends only at step-1 close (FR-6) or through an Admin action (FR-10)". FR-10 actions apply only to a not-finished result, which exists only after the close. `design.md` § 7.1 has exactly two rows, "Step 1 in progress" (sign-off) and "Step 1 closed" (T-7). An `upcoming` or on-hold step is not the closed case, and T-3 Scope gives only the after-close case to T-7.
+>    - **Remediation Suggestion:** Branch on `roleStepState(...).state === 'closed'` for the end path and make every other state a sign-off. Better, take the state from the steps `lockForWrite` re-judged under the share lock, for example by having it return the re-judged state. Add a unit test: an Admin acting as Assessor, timeline on hold (or step 1 upcoming), Finish → `pending`, a `signoff` audit row, no release row. If the Leader decides an Admin's Finish before step 1 opens should be refused instead, record that in § 7.1. Ending the result is not an option the spec allows.
+
+- Leader adjudication: in scope (FR-2 / § 7.1), consumes attempt 1. Leader choice for the remediation: every non-`closed` state is a sign-off (the § 7.1 "Step 1 in progress" row); no refusal added (narrow-never-widen).
+- runtime events: none · spawns: implementer 13 calls, 77,598 tokens, ended complete; reviewer-tests 19 calls, 91,549 tokens, ended complete; reviewer-production 28 calls, 81,823 tokens, ended complete (FAIL)
+
+**ADVISORY (attempt 1, recorded only)**
+- RISK (T-7 forward pointer): re-pointed Admin-after-close fixtures (`assessment-releases.e2e-spec.ts` no core/no comment; Admin race in `assessment-concurrency.e2e-spec.ts` `seedTimeline(a, [])`; `assessment-round-one-delete.e2e-spec.ts` expecting `returned`) depend on today's pre-T-7 Admin finish; under § 7.2 `closeOutcome` they may become 409 `ASSESSMENT_FIELDS_UNREVIEWED`. **T-7 must expect these to change.**
+- RISK (T-4 forward pointer): a sign-off moves `last_at`, so B's sign-off after A's reads "changed later by B" under § 7.10's reader even if B changed nothing; a round-1 withdraw after the close also moves `last_at`. **T-4 must decide/pin whether a sign-off counts as "changed".**
+- RELIABILITY: no explicit pin that quick-comment save, round-2 writes, or a GET write no reviewer row (only indirect via exact `writeLog` pins).
+- RELIABILITY: "B comments after A signed off" checks ids, not `lastAt > signedAt` (FR-4 data; T-4 relies on it).
+- READABILITY: unit race `validates.length >= 1` is loose; formatter-only hunks in several files.
+- RESILIENCE: `as_admin` follows the latest write — open question for § 7.10.
+- RISK: `ON DUPLICATE KEY UPDATE … VALUES()` deprecated in MySQL 8.0.20+ (matches the existing validations upsert); G-1 covers the MySQL concurrency.
+
+**Attempt 2 (rework after the production FAIL; effort bumped high → xhigh)**
+- Files changed: `server/src/assessment/assessment.service.ts` (`finishAt` round-1 branch now `if (locked.stepState !== 'closed')` → sign-off; `lockForWrite` builds timing from the steps locked `FOR SHARE`, uses it for `writeDecision` and `roleStepState`, returns `LockedWrite = LockedAssessment & { stepState }`; other six callers unchanged; `:1035` comment and docstrings fixed), `server/src/assessment/assessment-reviewers.service.spec.ts` (3 tests: Admin-as-Assessor on hold → sign-off, with a plain-Assessor 409 `ASSESSMENT_STEP_CLOSED` control; step 1 `upcoming` → sign-off; step 1 closed → still `returned` + release + visible + `['end_returned']`).
+- Red run (observed): attempt 1's condition restored → 2 failed: `AssertionError: expected { status: 'returned', …(3) } to match object { status: 'pending', …(2) }` at `assessment-reviewers.service.spec.ts:476` (on hold) and `:499` (upcoming). Restored (`cmp`).
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 4745 passed | 6 skipped (4757)` (baseline); e2e `Tests 1490 passed (1490)` — **VERIFIED**. No round-2 file beyond the amended single describe in `git status`.
+- Reviewer (production, full diff 2,705 lines): **PASS** — "The attempt-1 FAIL is resolved … the state now comes from the steps that `lockForWrite` re-reads under the `FOR SHARE` lock … The production files match design § 7.1 row 1, § 7.10 and FR-2/FR-3 … `lockForWrite`, the other six callers: the change adds no statement and does not change the lock order." Tests-lens PASS from attempt 1 stands (attempt 2 added tests only in the reviewers spec, covered by this Reviewer).
+- runtime events: none
+- spawns: implementer 58 calls, 174,107 tokens, ended complete; reviewer not reported by host at write time, ended complete
+
+**ADVISORY (attempt 2, recorded only)**
+- RESILIENCE: no test pins the race "steps change between the first read and the share lock" (`world.beforeLockTimeline` exists in `assessment-validations.service.spec.ts:290`).
+- READABILITY: withdraw upserts the reviewer inline instead of via `recordReviewer` (two paths for one rule).
+- RISK (T-4 forward pointer, repeated): a bare sign-off moves `last_at`, so it would read as "changed later" — raised to Santi at the T-3 gate.
+- READABILITY: sign-off returns `assessedBy: null` until T-4.
+
+- **Final status:** PASS (attempt 2) · 2026-12-09
+- **Requirements covered:** FR-1 (B comments after A signed off; B cannot withdraw A's comment), FR-2 (A signs off; two sign-offs; signing off again — data), FR-3 (last core green in round 1; round-2 auto-end kept), the data of FR-4 and FR-5; NFR-4 (amended)
+- **Decisions made:** execute-time spec edits recorded above (Santi, 2026-12-09: round-two pin rewrite; quick-comment save records no reviewer). Leader: non-`closed` step states are a sign-off (no refusal added).
+- **Pending item for `staging`:** `server/src/assessment/AGENTS.md` description of Finish.
+- **Forward pointers:** T-4 — whether a bare sign-off counts as "changed later" (FR-4), pin `lastAt > signedAt`; T-7 — re-pointed Admin-after-close fixtures (`assessment-releases`, `assessment-concurrency` Admin race, `assessment-round-one-delete`) will change under `closeOutcome`.
+- **Running totals vs budget:** tasks 3/12 · LOC ≈ 2,570 (T-1 ≈ 790, T-2 ≈ 440, T-3 ≈ 1,340) / ≈ 5,500 · review rounds 7 / ≈ 24. Within budget (front-loaded by the pin rewrites).
+- **Final verification:** unit green apart from the 6 baseline; e2e 1490/1490.

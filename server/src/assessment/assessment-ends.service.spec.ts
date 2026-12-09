@@ -12,6 +12,7 @@ import { AuthorizationService } from '../users/authorization.service.js';
 import type { AssignmentView } from '../users/authorization.service.js';
 import { CatalogService } from '../users/catalogs/catalog.service.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
+import type { ReviewerCaller } from './acting-role.js';
 import type {
   ResultSnapshotRecord,
   SnapshotStore,
@@ -53,9 +54,11 @@ vi.mock('./assessment.store.js', async (importOriginal) => ({
 }));
 
 // The ends of an assessment over the fake unit of work (T-11; FR-12 is in its
-// own spec): the automatic Quality Assessed (FR-14, OQ-2), Finish to Returned
-// (FR-15, OQ-9), the lock after the end (FR-16), several assessors and one end
-// (FR-17), the audit of an end (FR-21). Expected values come from the
+// own spec). Round 1 no longer ends by itself (spec changes/round-one-shared-assessment,
+// FR-2, FR-3, DD-11): a validation never ends it and Finish is a per-reviewer
+// sign-off, so the round-1 ends below are the sign-off and the Admin finish after
+// the step-1 close; the lock after an end (FR-16) and the audit of an end (FR-21)
+// are pinned over an assessment seeded as ended. Expected values come from the
 // scenarios of requirements.md and are written out. The fake has NO row lock:
 // every concurrent writer reads `pending`, so only the conditional end UPDATE
 // can decide who ends the assessment, which is what the race tests exercise.
@@ -114,6 +117,11 @@ const userOf = (id: number, roleCode = 'ASSESSOR', nickname = `User${id}`) =>
   }) as AuthenticatedUser;
 const assessorA = () => userOf(10, 'ASSESSOR', 'Ana');
 const admin = () => userOf(99, 'ADMIN', 'Ada');
+/** A QA Admin acting as the Assessor role (writes whatever the state of step 1). */
+const adminAsAssessor = (): ReviewerCaller => ({
+  ...admin(),
+  actingRole: 'ASSESSOR',
+});
 
 const minute = (value: string) => value as RomeMinute;
 const STEPS: WorklistStep[] = [
@@ -140,6 +148,8 @@ const STEPS: WorklistStep[] = [
   },
 ];
 const OPEN = new Date('2026-11-13T10:00:00Z');
+/** After step 1 closed (2026-11-20T17:30). */
+const CLOSED = new Date('2026-11-21T10:00:00Z');
 
 let nextId = 1;
 function setup(
@@ -262,12 +272,13 @@ const check = (fieldKeys: string[], validated = true) => ({
   fieldKeys,
 });
 const RID = 'req-1';
+const byNumber = (x: number | null, y: number | null) => (x ?? 0) - (y ?? 0);
 const END_ACTIONS = ['end_quality_assessed', 'end_returned'];
 const endAudits = (world: InMemoryAssessmentWorld) =>
   world.audits.filter((a) => END_ACTIONS.includes(a.action));
 
 describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
-  it('round 1: the last core going green does not end a result that carries a non-core comment (it goes back on Finish)', async () => {
+  it('round 1: the last core going green does not end a result that carries a non-core comment, and Finish then only signs off', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), {
       green: [CORE[0], CORE[1]],
@@ -284,10 +295,12 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
     expect(world.releases).toEqual([]);
     expect(endAudits(world)).toEqual([]);
     const finished = await service.finish(assessorA(), 1, 5001, RID);
-    expect(finished.status).toBe('returned');
+    expect(finished.status).toBe('pending');
+    expect(world.assessments[0]!.status).toBe('pending');
+    expect(world.releases).toEqual([]);
   });
 
-  it('Last core goes green: ends quality_assessed with Assessed by = the user and queues the qaed release', async () => {
+  it('FR-3: the last core goes green in round 1: the result does not end, queues no release, and the writer is recorded', async () => {
     const { world, service, add, seed } = setup();
     const membership = add(5001, { resultId: 777, phaseYear: 2026 });
     seed(membership, { green: [CORE[0], CORE[1]] });
@@ -301,39 +314,23 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
     );
 
     expect(summary).toMatchObject({
-      status: 'quality_assessed',
-      assessedBy: { id: 10, nickname: 'Ana' },
-      finishedAt: '2026-11-13T10:00:00.000Z',
+      status: 'pending',
+      assessedBy: null,
+      finishedAt: null,
     });
-    expect(world.assessments[0]).toMatchObject({
-      status: 'quality_assessed',
-      finishedBy: 10,
-      finishedAt: OPEN,
-    });
-    expect(world.releases).toEqual([
+    expect(world.assessments[0]).toMatchObject({ status: 'pending' });
+    expect(world.assessments[0]!.finishedBy ?? null).toBeNull();
+    expect(world.releases).toEqual([]);
+    expect(endAudits(world)).toEqual([]);
+    expect(world.audits.map((a) => a.action)).toEqual(['validate']);
+    expect(world.reviewers).toEqual([
       {
         assessmentId: 1,
-        timelineResultId: membership.id,
-        resultId: 777,
-        phaseYear: 2026,
-        outcome: 'qaed',
-        at: OPEN,
-        status: 'pending',
-      },
-    ]);
-    expect(world.audits.map((a) => a.action)).toEqual([
-      'validate',
-      'end_quality_assessed',
-    ]);
-    expect(endAudits(world)).toEqual([
-      {
-        assessmentId: 1,
-        actorId: 10,
-        action: 'end_quality_assessed',
-        fieldKeys: null,
-        commentId: null,
-        requestId: RID,
-        at: OPEN,
+        userId: 10,
+        asAdmin: false,
+        firstAt: OPEN,
+        lastAt: OPEN,
+        signedAt: null,
       },
     ]);
   });
@@ -357,7 +354,7 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
     expect(endAudits(world)).toEqual([]);
   });
 
-  it('check all ends it when the core fields are among the fields it sets green', async () => {
+  it('check all does not end it in round 1 either, even with the core fields among the fields it sets green', async () => {
     const { world, service, add } = setup();
     add(5001);
     const summary = await service.validate(
@@ -367,8 +364,9 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
       { validated: true, all: true },
       RID,
     );
-    expect(summary.status).toBe('quality_assessed');
-    expect(world.releases).toHaveLength(1);
+    expect(summary.status).toBe('pending');
+    expect(world.releases).toEqual([]);
+    expect(world.reviewers.map((r) => r.userId)).toEqual([10]);
   });
 
   it('greying a field never ends it', async () => {
@@ -409,15 +407,15 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
     expect(world.writeLog).not.toContain('endAssessment');
   });
 
-  it('runs 15 statements for an ending validation (4 reads, 11 in the transaction: the round-1 comment check)', async () => {
+  it('runs 11 statements for a round-1 validation that completes the core (4 reads, 7 in the transaction: the writer row is one)', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), { green: [CORE[0], CORE[1]] });
     world.resetStatements();
     await service.validate(assessorA(), 1, 5001, check([CORE[2]]), RID);
-    expect(world.statements).toBe(15);
+    expect(world.statements).toBe(11);
   });
 
-  it('writes the end in the lock order: the timeline, the assessment row, then the rows under it', async () => {
+  it('writes the round-1 validation in the lock order: the timeline, the assessment row, the rows under it, then the writer', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), { green: [CORE[0], CORE[1]] });
     await service.validate(assessorA(), 1, 5001, check([CORE[2]]), RID);
@@ -427,37 +425,32 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
       'findValidations',
       'upsertValidations',
       'insertAudit',
-      'findCommentedFieldKeys',
-      'endAssessment',
-      'insertRelease',
-      'markCommentsVisible',
-      'insertAudit',
+      'upsertReviewer',
     ]);
   });
 
-  it('rolls the whole end back when the release cannot be queued: no end, no validation', async () => {
+  it('rolls the whole write back when the writer row cannot be stored: no validation, no audit, no reviewer (same transaction)', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), { green: [CORE[0], CORE[1]] });
-    world.releases.push({
-      assessmentId: 1,
-      timelineResultId: 1,
-      resultId: 1,
-      phaseYear: 2026,
-      outcome: 'qaed',
-      at: OPEN,
-      status: 'pending',
-    });
-    await failure(
-      service.validate(assessorA(), 1, 5001, check([CORE[2]]), RID),
-    );
+    const failing = vi
+      .spyOn(InMemoryAssessmentWriteStore.prototype, 'upsertReviewer')
+      .mockRejectedValueOnce(new Error('boom'));
+    try {
+      await failure(
+        service.validate(assessorA(), 1, 5001, check([CORE[2]]), RID),
+      );
+    } finally {
+      failing.mockRestore();
+    }
     expect(world.assessments[0]!.status).toBe('pending');
     expect(world.validations.map((v) => v.fieldKey).sort()).toEqual(
       [CORE[0], CORE[1]].sort(),
     );
     expect(world.audits).toEqual([]);
+    expect(world.reviewers).toEqual([]);
   });
 
-  it('two assessors setting the last core green at once: one ends it, the other gets 409 ASSESSMENT_FINISHED and leaves nothing', async () => {
+  it('two assessors setting the last core green at once: both are answered, nothing ends, and each write that changed something is recorded', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), { green: [CORE[0], CORE[1]] });
     world.holdLockUntil = 2;
@@ -467,44 +460,53 @@ describe('FR-14: automatic Quality Assessed (OQ-2)', () => {
       service.validate(userOf(11), 1, 5001, check([CORE[2]]), 'req-b'),
     ]);
 
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    const rejected = results.filter((r) => r.status === 'rejected');
-    expect(rejected).toHaveLength(1);
-    expect(
-      (rejected[0]!.reason as { getResponse(): unknown }).getResponse(),
-    ).toMatchObject({ code: 'ASSESSMENT_FINISHED' });
-    expect(world.releases).toHaveLength(1);
-    expect(endAudits(world)).toHaveLength(1);
-    // The loser's audit row went with its rollback: one validate, one end.
-    expect(world.audits.map((a) => a.action).sort()).toEqual([
-      'end_quality_assessed',
-      'validate',
-    ]);
-    // And its validation rows: the two seeded fields and the winner's one, no duplicate.
+    // No 409 ASSESSMENT_FINISHED for the second: the first does not end the result (FR-3).
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect(world.releases).toEqual([]);
+    expect(endAudits(world)).toEqual([]);
+    expect(world.assessments[0]!.status).toBe('pending');
+    // No duplicate validation row: the two seeded fields and the last core once.
     expect(world.validations.map((v) => v.fieldKey).sort()).toEqual(
       [...CORE].sort(),
     );
     expect(world.validations).toHaveLength(3);
+    // A reviewer row for each write that changed something, and only for those.
+    const validates = world.audits.filter((a) => a.action === 'validate');
+    expect(validates.length).toBeGreaterThanOrEqual(1);
+    expect(world.reviewers.map((r) => r.userId).sort(byNumber)).toEqual(
+      validates.map((a) => a.actorId).sort(byNumber),
+    );
   });
 });
 
-describe('FR-14 and FR-15: Finish with no core field (OQ-2)', () => {
-  it('ends as quality_assessed, Assessed by the caller, and queues the qaed release', async () => {
+describe('FR-2: Finish with no core field is a sign-off', () => {
+  it('stores the sign-off, leaves the result pending, and queues no release', async () => {
     const { world, service, add } = setup(OPEN, []);
     add(5001);
     const summary = await service.finish(assessorA(), 1, 5001, RID);
     expect(summary).toMatchObject({
-      status: 'quality_assessed',
-      assessedBy: { id: 10, nickname: 'Ana' },
-      finishedAt: '2026-11-13T10:00:00.000Z',
+      status: 'pending',
+      assessedBy: null,
+      finishedAt: null,
     });
-    expect(world.releases.map((r) => r.outcome)).toEqual(['qaed']);
-    expect(world.audits.map((a) => a.action)).toEqual(['end_quality_assessed']);
+    expect(world.assessments[0]!.status).toBe('pending');
+    expect(world.releases).toEqual([]);
+    expect(world.audits.map((a) => a.action)).toEqual(['signoff']);
+    expect(world.reviewers).toEqual([
+      {
+        assessmentId: world.assessments[0]!.id,
+        userId: 10,
+        asAdmin: false,
+        firstAt: OPEN,
+        lastAt: OPEN,
+        signedAt: OPEN,
+      },
+    ]);
   });
 });
 
 describe('FR-15: Finish assessment, Returned to program (OQ-9)', () => {
-  it('Return: a grey and commented core field ends it returned, Assessed by the caller, release not_qaed queued, every comment visible', async () => {
+  it('FR-2: a grey and commented core field signs off: stays pending, queues no release, makes no comment visible', async () => {
     const { world, service, add, seed } = setup();
     const membership = add(5001, { resultId: 888, phaseYear: 2026 });
     seed(membership, {
@@ -521,41 +523,32 @@ describe('FR-15: Finish assessment, Returned to program (OQ-9)', () => {
     const summary = await service.finish(assessorA(), 1, 5001, RID);
 
     expect(summary).toMatchObject({
-      status: 'returned',
-      assessedBy: { id: 10, nickname: 'Ana' },
-      finishedAt: '2026-11-13T10:00:00.000Z',
+      status: 'pending',
+      assessedBy: null,
+      finishedAt: null,
     });
-    expect(world.assessments[0]).toMatchObject({
-      status: 'returned',
-      finishedBy: 10,
-      finishedAt: OPEN,
-    });
-    expect(world.releases).toEqual([
-      {
-        assessmentId: 1,
-        timelineResultId: membership.id,
-        resultId: 888,
-        phaseYear: 2026,
-        outcome: 'not_qaed',
-        at: OPEN,
-        status: 'pending',
-      },
-    ]);
+    expect(world.assessments[0]!.status).toBe('pending');
+    expect(world.assessments[0]!.finishedBy ?? null).toBeNull();
+    expect(world.assessments[0]!.finishedAt ?? null).toBeNull();
+    expect(world.releases).toEqual([]);
     expect(world.comments.map((c) => c.visibleToProgramAt ?? null)).toEqual([
-      OPEN,
-      OPEN,
+      null,
+      null,
       null,
     ]);
-    expect(endAudits(world)).toEqual([
+    expect(world.audits).toEqual([
       {
         assessmentId: 1,
         actorId: 10,
-        action: 'end_returned',
+        action: 'signoff',
         fieldKeys: null,
         commentId: null,
         requestId: RID,
         at: OPEN,
       },
+    ]);
+    expect(world.reviewers).toMatchObject([
+      { assessmentId: 1, userId: 10, signedAt: OPEN },
     ]);
     expect(summary.validations.map((v) => v.fieldKey).sort()).toEqual(
       [CORE[1], CORE[2]].sort(),
@@ -608,7 +601,7 @@ describe('FR-15: Finish assessment, Returned to program (OQ-9)', () => {
     expect(world.audits).toEqual([]);
   });
 
-  it('runs 13 statements for a finish (4 reads, 9 in the transaction), returned or quality_assessed', async () => {
+  it('runs 11 statements for a sign-off (4 reads, 7 in the transaction)', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), {
       green: [CORE[1], CORE[2]],
@@ -616,10 +609,10 @@ describe('FR-15: Finish assessment, Returned to program (OQ-9)', () => {
     });
     world.resetStatements();
     await service.finish(assessorA(), 1, 5001, RID);
-    expect(world.statements).toBe(13);
+    expect(world.statements).toBe(11);
   });
 
-  it('takes the locks in the order of design 5 and writes the end under them', async () => {
+  it('takes the locks in the order of design 5 and writes the sign-off under them', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), {
       green: [CORE[1], CORE[2]],
@@ -631,9 +624,7 @@ describe('FR-15: Finish assessment, Returned to program (OQ-9)', () => {
       'lockAssessment',
       'findValidations',
       'findCommentedFieldKeys',
-      'endAssessment',
-      'insertRelease',
-      'markCommentsVisible',
+      'upsertReviewer',
       'insertAudit',
     ]);
   });
@@ -651,15 +642,20 @@ describe('FR-16: locked after the end, and who may finish', () => {
   it('409 ASSESSMENT_FINISHED on a finish after the end, and nothing more is written', async () => {
     const { world, service, add, seed } = setup(OPEN, []);
     seed(add(5001));
-    await service.finish(assessorA(), 1, 5001, RID);
-    const writes = world.writeLog.length;
+    // The result ended (the step-1 close or an Admin end): a sign-off no longer applies.
+    Object.assign(world.assessments[0]!, {
+      status: 'returned',
+      finishedBy: 10,
+      finishedAt: OPEN,
+    });
 
     expect(
       await refusal(service.finish(userOf(11), 1, 5001, 'req-2')),
     ).toMatchObject({ status: 409, body: { code: 'ASSESSMENT_FINISHED' } });
-    expect(world.releases).toHaveLength(1);
-    expect(endAudits(world)).toHaveLength(1);
-    expect(world.writeLog).toHaveLength(writes);
+    expect(world.releases).toEqual([]);
+    expect(world.audits).toEqual([]);
+    expect(world.reviewers).toEqual([]);
+    expect(world.writeLog).toEqual([]);
   });
 
   it('409 ASSESSMENT_FINISHED on a finish of a membership that already ended', async () => {
@@ -733,12 +729,10 @@ describe('FR-16: locked after the end, and who may finish', () => {
   });
 });
 
-describe('FR-17: several assessors, one end', () => {
+describe('FR-1, FR-2: several assessors share one result in round 1', () => {
   const finishers = () => [10, 11, 12, 13, 14].map((id) => userOf(id));
-  const reasonCode = (reason: unknown) =>
-    (reason as { getResponse(): { code: string } }).getResponse().code;
 
-  it('five concurrent finishes: one gets the end, four get 409 ASSESSMENT_FINISHED, one release row and one end audit row', async () => {
+  it('five concurrent sign-offs: all five are stored, nobody gets 409, nothing ends and no release is queued', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), {
       green: [CORE[1], CORE[2]],
@@ -753,40 +747,27 @@ describe('FR-17: several assessors, one end', () => {
       ),
     );
 
-    // The finishes really interleaved: all five locks were taken before the first end.
+    // The sign-offs really interleaved: all five locks were taken.
     expect(world.writeLog.filter((w) => w === 'lockAssessment')).toHaveLength(
       5,
     );
-    expect(world.writeLog.indexOf('endAssessment')).toBeGreaterThan(
-      world.writeLog.lastIndexOf('lockAssessment'),
-    );
-
-    // The database let exactly one end UPDATE through.
-    expect(world.endUpdatesMatched).toBe(1);
-    const fulfilled = results.filter((r) => r.status === 'fulfilled');
-    const rejected = results.filter((r) => r.status === 'rejected');
-    expect(fulfilled).toHaveLength(1);
-    expect(rejected.map((r) => reasonCode(r.reason))).toEqual([
-      'ASSESSMENT_FINISHED',
-      'ASSESSMENT_FINISHED',
-      'ASSESSMENT_FINISHED',
-      'ASSESSMENT_FINISHED',
+    expect(results.map((r) => r.status)).toEqual(Array(5).fill('fulfilled'));
+    // The database was never asked to end it.
+    expect(world.endUpdatesMatched).toBe(0);
+    expect(world.writeLog).not.toContain('endAssessment');
+    expect(world.releases).toEqual([]);
+    expect(endAudits(world)).toEqual([]);
+    expect(world.assessments[0]!.status).toBe('pending');
+    expect(world.reviewers.map((r) => r.userId).sort(byNumber)).toEqual([
+      10, 11, 12, 13, 14,
     ]);
-    expect(world.releases).toHaveLength(1);
-    expect(world.releases[0]!.outcome).toBe('not_qaed');
-    expect(endAudits(world)).toHaveLength(1);
-    // The winner is the one whose answer says so, and the row agrees.
-    const winner = results.findIndex((r) => r.status === 'fulfilled');
-    expect(world.assessments[0]).toMatchObject({
-      status: 'returned',
-      finishedBy: finishers()[winner]!.id,
-    });
-    expect(endAudits(world)[0]).toMatchObject({
-      actorId: finishers()[winner]!.id,
-    });
+    expect(
+      world.reviewers.every((r) => r.signedAt?.getTime() === OPEN.getTime()),
+    ).toBe(true);
+    expect(world.audits.map((a) => a.action)).toEqual(Array(5).fill('signoff'));
   });
 
-  it('five concurrent finishes of an assessment with no core field: still one end, as quality_assessed', async () => {
+  it('five concurrent sign-offs of an assessment with no core field: still five sign-offs and no end', async () => {
     const { world, service, add, seed } = setup(OPEN, []);
     seed(add(5001));
     world.holdLockUntil = 5;
@@ -795,12 +776,13 @@ describe('FR-17: several assessors, one end', () => {
         service.finish(user, 1, 5001, `req-${user.id}`),
       ),
     );
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    expect(world.releases.map((r) => r.outcome)).toEqual(['qaed']);
-    expect(endAudits(world)).toHaveLength(1);
+    expect(results.map((r) => r.status)).toEqual(Array(5).fill('fulfilled'));
+    expect(world.reviewers).toHaveLength(5);
+    expect(world.releases).toEqual([]);
+    expect(endAudits(world)).toEqual([]);
   });
 
-  it('a validation that commits before the finish is kept, and one queued after it is refused', async () => {
+  it('a validation and a comment are accepted after another reviewer signed off (FR-1)', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), {
       green: [CORE[1], CORE[2]],
@@ -809,50 +791,89 @@ describe('FR-17: several assessors, one end', () => {
 
     await service.validate(userOf(11), 1, 5001, check([NON_CORE]), 'req-v1');
     await service.finish(assessorA(), 1, 5001, 'req-f');
-    expect(
-      await refusal(
-        service.validate(userOf(12), 1, 5001, check([ASSESSED[5]!]), 'req-v2'),
-      ),
-    ).toMatchObject({ status: 409, body: { code: 'ASSESSMENT_FINISHED' } });
+    await service.validate(
+      userOf(12),
+      1,
+      5001,
+      check([ASSESSED[5]!]),
+      'req-v2',
+    );
+    await service.comment(
+      userOf(12),
+      1,
+      5001,
+      { fieldKey: CORE[0], body: 'After the sign-off' },
+      'req-c',
+    );
 
     const kept = world.validations.map((v) => v.fieldKey).sort();
-    expect(kept).toEqual([CORE[1], CORE[2], NON_CORE].sort());
-    expect(world.audits.map((a) => a.requestId)).toEqual(['req-v1', 'req-f']);
+    expect(kept).toEqual([CORE[1], CORE[2], NON_CORE, ASSESSED[5]!].sort());
+    expect(world.audits.map((a) => a.requestId)).toEqual([
+      'req-v1',
+      'req-f',
+      'req-v2',
+      'req-c',
+    ]);
+    expect(world.assessments[0]!.status).toBe('pending');
   });
 
-  it('a validation in flight while a finish commits is refused under the lock: 409 ASSESSMENT_FINISHED, no validation row and no audit row from it', async () => {
+  it('a validation in flight while a sign-off commits is written, not refused (FR-1)', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), {
       green: [CORE[1], CORE[2]],
       comments: [{ fieldKey: CORE[0] }],
     });
-    // The validation read `pending` and is on its way to the row lock; behind the lock the finish commits in full.
-    let finishing: Promise<unknown> | null = null;
+    // The validation read `pending` and is on its way to the row lock; behind the lock the sign-off commits in full.
+    let signing: Promise<unknown> | null = null;
     world.beforeLockAssessment = async () => {
       world.beforeLockAssessment = null;
-      finishing = service.finish(assessorA(), 1, 5001, 'req-f');
-      await finishing;
+      signing = service.finish(assessorA(), 1, 5001, 'req-f');
+      await signing;
     };
 
-    const outcome = await refusal(
-      service.validate(userOf(12), 1, 5001, check([NON_CORE]), 'req-v'),
+    const summary = await service.validate(
+      userOf(12),
+      1,
+      5001,
+      check([NON_CORE]),
+      'req-v',
     );
 
-    expect(finishing).not.toBeNull();
-    expect(outcome).toMatchObject({
-      status: 409,
-      body: { code: 'ASSESSMENT_FINISHED' },
-    });
-    expect(world.assessments[0]!.status).toBe('returned');
-    // Only the seeded green fields: the refused validation wrote nothing.
+    expect(signing).not.toBeNull();
+    expect(summary.status).toBe('pending');
+    expect(world.validations.map((v) => v.fieldKey).sort()).toEqual(
+      [CORE[1], CORE[2], NON_CORE].sort(),
+    );
+    expect(world.audits.map((a) => a.requestId)).toEqual(['req-f', 'req-v']);
+    expect(world.endUpdatesMatched).toBe(0);
+  });
+
+  it('a validation in flight while the result ends is refused under the lock: 409 ASSESSMENT_FINISHED, nothing written from it', async () => {
+    const { world, service, add, seed } = setup();
+    seed(add(5001), { green: [CORE[1], CORE[2]] });
+    // The result ends (the step-1 close or an Admin end) between the first read and the row lock.
+    world.beforeLockAssessment = () => {
+      world.beforeLockAssessment = null;
+      Object.assign(world.assessments[0]!, {
+        status: 'returned',
+        finishedBy: 99,
+        finishedAt: OPEN,
+      });
+    };
+
+    expect(
+      await refusal(
+        service.validate(userOf(12), 1, 5001, check([NON_CORE]), 'req-v'),
+      ),
+    ).toMatchObject({ status: 409, body: { code: 'ASSESSMENT_FINISHED' } });
     expect(world.validations.map((v) => v.fieldKey).sort()).toEqual(
       [CORE[1], CORE[2]].sort(),
     );
-    expect(world.audits.map((a) => a.requestId)).toEqual(['req-f']);
-    expect(world.endUpdatesMatched).toBe(1);
+    expect(world.audits).toEqual([]);
+    expect(world.reviewers).toEqual([]);
   });
 
-  it('a comment written after the end is refused too, and the finish sees one written before it', async () => {
+  it('a comment is refused once the result ended, and the sign-off sees one written before it', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), { green: [CORE[1], CORE[2]] });
     await service.comment(
@@ -862,8 +883,14 @@ describe('FR-17: several assessors, one end', () => {
       { fieldKey: CORE[0], body: 'Before the finish' },
       'req-c1',
     );
+    // The core field has a comment, so the sign-off is allowed.
     await service.finish(assessorA(), 1, 5001, 'req-f');
-    expect(world.assessments[0]!.status).toBe('returned');
+    expect(world.assessments[0]!.status).toBe('pending');
+    Object.assign(world.assessments[0]!, {
+      status: 'returned',
+      finishedBy: 99,
+      finishedAt: OPEN,
+    });
     expect(
       await refusal(
         service.comment(
@@ -1148,7 +1175,9 @@ describe('a deadlock in the middle of a real validation (T-11, design 5)', () =>
 });
 
 describe('FR-18: the release is dispatched after the end commits (DD-5, NFR-6)', () => {
-  // One core field green, the two grey ones commented: Finish ends it `returned` (OQ-9).
+  // Round 1 ends only through an Admin after the step-1 close, so these tests run as the
+  // Admin acting as Assessor over a closed step: one core field green, the two grey ones
+  // commented, which ends it `returned` (OQ-9).
   const GREY_COMMENTED = {
     green: [CORE[0]],
     comments: [{ fieldKey: CORE[1] }, { fieldKey: CORE[2] }],
@@ -1160,10 +1189,10 @@ describe('FR-18: the release is dispatched after the end commits (DD-5, NFR-6)',
     return { dispatch, dispatcher: { dispatch } satisfies ReleaseDispatcher };
   };
 
-  it('a finish dispatches once, after the transaction committed', async () => {
+  it('a finish that ends dispatches once, after the transaction committed', async () => {
     const { dispatch, dispatcher } = counting();
     const { world, service, add, seed } = setup(
-      OPEN,
+      CLOSED,
       CORE,
       { count: 0 },
       (w) => new InMemoryAssessmentUnitOfWork(w),
@@ -1181,12 +1210,12 @@ describe('FR-18: the release is dispatched after the end commits (DD-5, NFR-6)',
       });
     });
 
-    await service.finish(assessorA(), 1, 5001, RID);
+    await service.finish(adminAsAssessor(), 1, 5001, RID);
 
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
-  it('the write that completes the core dispatches once; a write that ends nothing, and a refused finish, dispatch nothing', async () => {
+  it('a validation that completes the core, a sign-off and a refused finish dispatch nothing in round 1', async () => {
     const { dispatch, dispatcher } = counting();
     const { service, add, seed } = setup(
       OPEN,
@@ -1198,19 +1227,23 @@ describe('FR-18: the release is dispatched after the end commits (DD-5, NFR-6)',
     seed(add(5001), { green: [CORE[0], CORE[1]] });
 
     await service.validate(assessorA(), 1, 5001, check([NON_CORE]), RID);
+    await service.validate(assessorA(), 1, 5001, check([CORE[2]]), RID);
     expect(dispatch).not.toHaveBeenCalled();
 
-    await service.validate(assessorA(), 1, 5001, check([CORE[2]]), RID);
-    expect(dispatch).toHaveBeenCalledTimes(1);
+    // Every core field is green: the sign-off ends nothing, so it dispatches nothing either.
+    await service.finish(assessorA(), 1, 5001, RID);
+    expect(dispatch).not.toHaveBeenCalled();
 
+    // A grey core field with no comment refuses the finish: nothing is dispatched.
+    await service.validate(assessorA(), 1, 5001, check([CORE[0]], false), RID);
     await failure(service.finish(assessorA(), 1, 5001, RID));
-    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it('answers the end before the feed resolves: a dispatch that never settles does not hold the request (NFR-6)', async () => {
     const dispatch = vi.fn(() => new Promise<never>(() => undefined));
     const { world, service, add, seed } = setup(
-      OPEN,
+      CLOSED,
       CORE,
       { count: 0 },
       (w) => new InMemoryAssessmentUnitOfWork(w),
@@ -1219,7 +1252,7 @@ describe('FR-18: the release is dispatched after the end commits (DD-5, NFR-6)',
     seed(add(5001), GREY_COMMENTED);
 
     const answered = await Promise.race([
-      service.finish(assessorA(), 1, 5001, RID),
+      service.finish(adminAsAssessor(), 1, 5001, RID),
       new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 200)),
     ]);
 
@@ -1231,7 +1264,7 @@ describe('FR-18: the release is dispatched after the end commits (DD-5, NFR-6)',
   it('a dispatch that rejects is caught and logged: the end is still answered, and nothing is unhandled', async () => {
     const dispatch = vi.fn(() => Promise.reject(new Error('boom')));
     const { service, add, seed } = setup(
-      OPEN,
+      CLOSED,
       CORE,
       { count: 0 },
       (w) => new InMemoryAssessmentUnitOfWork(w),
@@ -1241,7 +1274,7 @@ describe('FR-18: the release is dispatched after the end commits (DD-5, NFR-6)',
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
 
-    const summary = await service.finish(assessorA(), 1, 5001, RID);
+    const summary = await service.finish(adminAsAssessor(), 1, 5001, RID);
     await new Promise((resolve) => setTimeout(resolve, 20));
     process.off('unhandledRejection', unhandled);
 

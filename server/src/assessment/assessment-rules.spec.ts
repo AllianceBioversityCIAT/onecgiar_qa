@@ -108,8 +108,11 @@ describe('round 1: any comment sends the result back (OQ-2, 2026-11-18)', () => 
     });
   });
 
-  it('the last core going green never ends a commented result by itself', () => {
-    expect(endAfterValidation([green('a')], true)).toBe('none');
-    expect(endAfterValidation([green('a')], false)).toBe('quality_assessed');
+  it('the validation rule reads no comment: round 1 never ends on a validation (FR-3), and round 2 judges greens alone', () => {
+    // A comment on the green core field changes nothing for the rule: the round-1 comment condition is gone.
+    expect(endAfterValidation([green('a', true)])).toBe('quality_assessed');
+    expect(endAfterValidation([green('a', true), grey('b', true)])).toBe(
+      'none',
+    );
   });
 });

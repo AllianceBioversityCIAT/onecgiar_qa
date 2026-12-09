@@ -45,6 +45,7 @@ import type {
   AssessmentStore,
   AssessmentWriteStore,
   AuditEventWrite,
+  ReviewerWrite,
   CommentContext,
   CommentEventWrite,
   CommentRecord,
@@ -247,6 +248,16 @@ export interface FakeValidation {
   validated: boolean;
 }
 
+/** One `assessment_reviewers` row (design 5, 7.10): who wrote on a round-1 assessment and who signed off. */
+export interface FakeReviewer {
+  assessmentId: number;
+  userId: number;
+  asAdmin: boolean;
+  firstAt: Date;
+  lastAt: Date;
+  signedAt: Date | null;
+}
+
 export interface FakeUser {
   id: number;
   nickname: string | null;
@@ -363,6 +374,8 @@ export class InMemoryAssessmentWorld {
   validations: FakeValidation[] = [];
   /** The append-only audit rows (FR-21). */
   audits: FakeAuditEvent[] = [];
+  /** `assessment_reviewers` rows, one per (assessment, user) (round-1 writes only). */
+  reviewers: FakeReviewer[] = [];
   /** The append-only `comment_events` rows (ADR-006). */
   commentEvents: FakeCommentEvent[] = [];
   /**
@@ -1002,7 +1015,8 @@ export class InMemoryAssessmentStore implements AssessmentStore {
         contextRoleCode === null
           ? undefined
           : this.world.commentDecisions.find(
-              (d) => d.commentId === record.id && d.roleCode === contextRoleCode,
+              (d) =>
+                d.commentId === record.id && d.roleCode === contextRoleCode,
             );
       const tpb =
         contextRoleCode === null
@@ -1344,6 +1358,40 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     return Promise.resolve();
   }
 
+  upsertReviewer(write: ReviewerWrite): Promise<void> {
+    this.world.statements += 1;
+    this.world.writeLog.push('upsertReviewer');
+    const held = this.world.reviewers.find(
+      (r) => r.assessmentId === write.assessmentId && r.userId === write.userId,
+    );
+    if (held === undefined) {
+      const created: FakeReviewer = {
+        assessmentId: write.assessmentId,
+        userId: write.userId,
+        asAdmin: write.asAdmin,
+        firstAt: write.at,
+        lastAt: write.at,
+        signedAt: write.signoff === true ? write.at : null,
+      };
+      this.world.reviewers.push(created);
+      this.undo.push(() => {
+        this.world.reviewers = this.world.reviewers.filter(
+          (r) => r !== created,
+        );
+      });
+    } else {
+      // The same ON DUPLICATE KEY UPDATE: `first_at` stays, the rest follows the write.
+      const before = { ...held };
+      held.lastAt = write.at;
+      held.asAdmin = write.asAdmin;
+      if (write.signoff === true) held.signedAt = write.at;
+      this.undo.push(() => {
+        Object.assign(held, before);
+      });
+    }
+    return Promise.resolve();
+  }
+
   insertComment(row: NewCommentRow): Promise<number> {
     this.world.statements += 1;
     this.world.writeLog.push('insertComment');
@@ -1579,10 +1627,15 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     for (const fieldKey of fieldKeys) {
       if (
         !this.world.reportingChanges.some(
-          (r) => r.timelineResultId === timelineResultId && r.fieldKey === fieldKey,
+          (r) =>
+            r.timelineResultId === timelineResultId && r.fieldKey === fieldKey,
         )
       ) {
-        this.world.reportingChanges.push({ timelineResultId, fieldKey, detectedAt: at });
+        this.world.reportingChanges.push({
+          timelineResultId,
+          fieldKey,
+          detectedAt: at,
+        });
       }
     }
     return Promise.resolve();

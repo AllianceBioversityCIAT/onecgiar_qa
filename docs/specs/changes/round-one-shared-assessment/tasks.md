@@ -92,7 +92,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-3: Make the round-1 Finish a sign-off, remove the round-1 automatic end, and record reviewers on every round-1 write
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** L (kept whole: the three behaviors share one write path; split only if the Implementer hits the call bound)
 - **Depends on:** T-2
 - **Requirements:**
@@ -104,7 +104,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Scope:**
   - `assessment.service.ts` `finishAt`, round-1 branch, step in progress: the sign-off. The case after the close is owned by T-7.
   - `validateAt`: the auto-end block runs only in round 2.
-  - The reviewer upsert in the same transaction as each round-1 write: validate, unvalidate, check-all, uncheck-all, comment add, withdraw, quick-comment save, sign-off.
+  - The reviewer upsert in the same transaction as each round-1 write: validate, unvalidate, check-all, uncheck-all, comment add, withdraw, sign-off. (Quick-comment save is not tied to an assessment and records no reviewer: design § 7.10, amended 2026-12-09, Santi.)
   - `assessment.store.ts`: reviewer upsert.
   - Rewrite the tests that pin the removed behaviors (design § 10.1):
     - `assessment-ends.service.spec.ts:290,360,460,492,507,651-682,741-773,1189`;
@@ -126,12 +126,12 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Red run:** predicted — greenfield artifact (observed in T-3): the new "two sign-offs" test against the pre-change Finish gives 409 `ASSESSMENT_FINISHED`, quoted verbatim.
 - **Disqualifier:**
   - a rewritten pin that now asserts nothing (each rewritten test must assert the new outcome);
-  - round-2 suites edited (NFR-4: none may change).
+  - round-2 suites edited (NFR-4: none may change), except the one round-1 pin `assessment-round-two-end.service.spec.ts` `describe('NFR-6 round 1 Finish is unchanged')`, rewritten to assert the sign-off (design § 10.1, amended 2026-12-09, Santi).
 - **Consumers:** the e2e and unit files listed in Scope; `openapi.e2e-spec.ts:427-471` stays green; the round-2 pins (`assessment-admin-acting.e2e-spec.ts:315`, round-two-end specs) stay unchanged.
 - **Review:** full — reverts shipped behavior (DD-11).
 - **Done when:**
   - every scenario above has a passing test;
-  - the round-2 suites are untouched;
+  - the round-2 suites are untouched, apart from the one round-1 pin named in the Disqualifier;
   - the server unit and e2e commands are green.
 - **Skills:** nestjs, nestjs-data, nestjs-testing
 

@@ -341,10 +341,10 @@ For 2,000 rows: 40 rounds × (send + 3 s) ≈ 2–3 min, within NFR-1's 5 min. T
 
 **Source:** `assessment_reviewers` (§ 5). It holds **round-1 (step 1) assessments only**. Every round-1 write path upserts the writer's row **in the same transaction as the write**:
 - validate, unvalidate, check-all and uncheck-all;
-- comment add, withdraw and quick-comment save;
+- comment add and withdraw;
 - sign-off.
 
-The round-2 actions (`decision_set`, `decision_clear`, `comment_delete`, `end_escalated`) and the end actions never write it. The live path and the backfill use this same action list (re-judgment N-3, N-4).
+The round-2 actions (`decision_set`, `decision_clear`, `comment_delete`, `end_escalated`) and the end actions never write it. **Quick-comment save never writes it either:** it saves a reusable text per role, not tied to any assessment, and its audit row has `assessment_id` NULL (`quick-comments.service.ts:111-135`) (amended 2026-12-09, Santi, T-3 blocker). The live path and the backfill use the same action list (re-judgment N-3, N-4); the backfill's IN-list still names `quick_comment_save`, which joins no assessment and so adds no row.
 
 **Backfill (migration):**
 - **Scope:** round-1 step-1 assessments only (`result_assessments.step_position = 1` with a round-1 membership).
@@ -432,7 +432,7 @@ One independent reviewer (Explore, read-only, 2026-12-10) found 12 breakages. Al
 | 11 | The program sees no comments for a few minutes after step 2 opens | § 7.3: accepted and documented, 60 s sweep |
 | 12 | Release refusals pile up at the close | § 7.3: counted and logged |
 
-The tests that pin the removed behaviors are listed for rewrite in `tasks.md`. Server: `assessment-ends.service.spec.ts`, `assessment-validations.service.spec.ts:629-682`, `assessment-rules.spec.ts`; e2e: `assessment-ends`, `assessment-concurrency`, `assessment-releases`, `assessment-admin-acting:69-130`, `assessment-clock`. Client: `review-view.spec.ts:464,483,533,536,903`. The round-2 pins and `openapi.e2e-spec.ts:427-471` keep passing.
+The tests that pin the removed behaviors are listed for rewrite in `tasks.md`. Server: `assessment-ends.service.spec.ts`, `assessment-validations.service.spec.ts:629-682`, `assessment-rules.spec.ts`; e2e: `assessment-ends`, `assessment-concurrency`, `assessment-releases`, `assessment-admin-acting:69-130`, `assessment-clock`. Client: `review-view.spec.ts:464,483,533,536,903`. The round-2 pins and `openapi.e2e-spec.ts:427-471` keep passing. One round-1 pin lives inside a round-2 file and is rewritten too: `assessment-round-two-end.service.spec.ts` `describe('NFR-6 round 1 Finish is unchanged')` (≈ `:623`), which pinned the round-1 Finish end; it now asserts the sign-off. No other test in that file changes (amended 2026-12-09, Santi, T-3 blocker).
 
 **Budget (tripwire):**
 
