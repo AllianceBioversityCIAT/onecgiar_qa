@@ -1,0 +1,81 @@
+<button type="button" [qaMenuTrigger]="panel" (qaMenuOpened)="onOpened()" class="inline-flex min-h-[30px] items-center gap-[7px] rounded-lg border border-(--border) bg-(--surface) px-2.5 text-(length:--fs-13) font-medium text-(--text-3) hover:border-solid hover:border-(--accent) hover:text-(--accent) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM8 8h8M8 12h5" /></svg>
+  Quick comment
+</button>
+
+<ng-template #panel>
+  <qa-menu-panel width="420px" aria-label="Quick comments">
+    <input
+      #qcSearch
+      type="search"
+      aria-label="Search comments"
+      placeholder="Search comments"
+      class="box-border h-8 w-full flex-none rounded-md border border-(--border) bg-(--field-bg) px-2.5 text-(length:--fs-13) text-(--text) outline-none placeholder:text-(--text-muted) focus:border-(--primary)"
+      [value]="query()"
+      (input)="query.set($any($event.target).value)"
+      (keydown)="onSearchKeydown($event)"
+    />
+    <div class="mt-2 flex max-h-[280px] min-h-0 flex-col gap-0.5 overflow-y-auto">
+      @for (q of matches(); track q.id) {
+        @if (editingId() === q.id) {
+          <!-- F-006: edit the text in place. Every key stays inside (see onEditKeydown). -->
+          <form class="flex flex-col gap-1.5 rounded-lg border border-(--border) bg-(--surface-3) p-2" novalidate (submit)="$event.preventDefault(); saveEdit(q.id)" (keydown)="onEditKeydown($event, q.id)">
+            <label [for]="'quick-edit-' + q.id" class="text-(length:--fs-12) font-medium text-(--text-3)">Edit quick comment</label>
+            <textarea
+              #editBox
+              [id]="'quick-edit-' + q.id"
+              [formField]="editForm.text"
+              rows="3"
+              [attr.aria-invalid]="editTooLong() || !!rowError(q.id)"
+              [attr.aria-describedby]="'quick-edit-count-' + q.id"
+              class="box-border min-h-20 w-full resize-y rounded-lg border bg-(--field-bg) px-2.5 py-2 text-(length:--fs-13) leading-[1.5] text-(--text) outline-none placeholder:text-(--text-muted)"
+              [class]="editTooLong() || rowError(q.id) ? 'border-(--danger) focus:border-(--danger)' : 'border-(--border) focus:border-(--primary)'"
+            ></textarea>
+            <span [id]="'quick-edit-count-' + q.id" class="self-end font-(family-name:--qa-mono) text-(length:--fs-11) tabular-nums" [class]="editTooLong() ? 'font-semibold text-(--danger)' : 'text-(--text-4)'">{{ editLength().toLocaleString('en-US') }} / {{ maxLength.toLocaleString('en-US') }}</span>
+            @if (editTooLong()) {
+              <span role="alert" class="text-(length:--fs-12) leading-[1.45] text-(--danger)">Keep it within {{ maxLength.toLocaleString('en-US') }} characters.</span>
+            }
+            @if (rowError(q.id); as message) {
+              <span role="alert" class="text-(length:--fs-12) leading-[1.45] text-(--danger)" data-testid="quick-comment-error">{{ message }}</span>
+            }
+            <div class="flex flex-wrap items-center gap-2">
+              <button hlmBtn qaBtn tone="primary" size="sm" type="button" [disabled]="!canSaveEdit() || (anyBusy() && !isBusy(q.id, 'edit'))" [loading]="isBusy(q.id, 'edit')" (click)="saveEdit(q.id)">Save</button>
+              <button hlmBtn qaBtn tone="secondary" size="sm" type="button" [disabled]="isBusy(q.id, 'edit')" (click)="cancelEdit()">Cancel</button>
+            </div>
+          </form>
+        } @else if (confirmingId() === q.id) {
+          <div role="alertdialog" [attr.aria-labelledby]="'quick-delete-ask-' + q.id" class="flex flex-col gap-1.5 rounded-lg border border-(--border) bg-(--surface-3) p-2" (keydown)="$event.stopPropagation()">
+            <span [id]="'quick-delete-ask-' + q.id" class="text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)">Delete this quick comment? It disappears for everyone who uses this list. Comments already written keep their text.</span>
+            <span class="line-clamp-2 border-l-2 border-(--border-strong) pl-2 text-(length:--fs-12) leading-[1.45] wrap-anywhere text-(--text-3)">{{ q.body }}</span>
+            @if (rowError(q.id); as message) {
+              <span role="alert" class="text-(length:--fs-12) leading-[1.45] text-(--danger)" data-testid="quick-comment-error">{{ message }}</span>
+            }
+            <div class="flex flex-wrap items-center gap-2">
+              <button hlmBtn qaBtn tone="danger" size="sm" type="button" [disabled]="anyBusy() && !isBusy(q.id, 'delete')" [loading]="isBusy(q.id, 'delete')" (click)="confirmDelete(q.id)">Delete quick comment</button>
+              <button hlmBtn qaBtn tone="secondary" size="sm" type="button" [disabled]="isBusy(q.id, 'delete')" (click)="cancelDelete()">Cancel</button>
+            </div>
+          </div>
+        } @else {
+          <div class="flex items-start gap-0.5">
+            <div class="flex min-w-0 flex-1">
+              <button qaMenuItem class="h-auto py-2" (triggered)="pick.emit(q.body)">
+                <span class="line-clamp-2 text-(length:--fs-13) leading-[1.5] font-normal text-(--text-2)">{{ q.body }}</span>
+              </button>
+            </div>
+            @if (q.editable) {
+              <!-- F-006: only on the texts this user saved. A colleague's and the fixed ones have no controls. -->
+              <button type="button" [attr.aria-label]="'Edit quick comment: ' + shortLabel(q.body)" [disabled]="anyBusy()" (click)="startEdit(q.id, q.body)" class="mt-0.5 inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--text-3) hover:bg-(--surface-3) hover:text-(--accent) focus-visible:shadow-(--focus-ring) focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+              </button>
+              <button type="button" [attr.aria-label]="'Delete quick comment: ' + shortLabel(q.body)" [disabled]="anyBusy()" (click)="askDelete(q.id)" class="mt-0.5 inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--text-3) hover:bg-(--surface-3) hover:text-(--danger) focus-visible:shadow-(--focus-ring) focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /></svg>
+              </button>
+            }
+          </div>
+        }
+      } @empty {
+        <div class="p-2 text-(length:--fs-13) text-(--text-3)">{{ hasList() ? 'Nothing matches that search.' : 'No quick comments saved yet. Write one and choose "Save as quick comment".' }}</div>
+      }
+    </div>
+  </qa-menu-panel>
+</ng-template>

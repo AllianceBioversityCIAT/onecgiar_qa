@@ -13,6 +13,7 @@ import {
   DecisionKind,
   DecisionResult,
   QuickComment,
+  QuickCommentDeleted,
   QuickCommentRole,
   ReleaseRetryResult,
   ValidationSummary,
@@ -35,10 +36,10 @@ import {
  * - quick comment save: the same text answers 200 with the existing entry.
  * - a decision and its clear (round 2: Lead, TPB, PPU): a PUT / DELETE on one path, the same call twice gives the same state
  *   (clearing where there is none succeeds and changes nothing), and a later write of the timeline waits behind it.
- * Finish, withdraw, the clarification answer, the release retry and deleting a comment stay
- * out (`NO_QUEUE`): a lost answer may mean it already happened (a replay would be 409 `ASSESSMENT_FINISHED` /
+ * Finish, withdraw, the clarification answer, the release retry, deleting a comment and editing or deleting a quick
+ * comment stay out (`NO_QUEUE`): a lost answer may mean it already happened (a replay would be 409 `ASSESSMENT_FINISHED` /
  * `ASSESSMENT_COMMENT_NOT_OPEN` / `ASSESSMENT_COMMENT_NOT_DELETABLE`), so the page reloads and shows the real state
- * instead.
+ * instead. (A quick comment's delete replayed is 404 and its edit may meet a text the role took meanwhile, 409.)
  */
 @Service()
 export class AssessmentApi {
@@ -232,6 +233,27 @@ export class AssessmentApi {
         context: this.silent('Save a quick comment'),
       })
       .pipe(unwrap<QuickComment>());
+  }
+
+  /**
+   * Edits a text the caller saved (`editable: true`): the same id, the new text for every user of the role. 409 when the
+   * text is already another entry of the role, 403 when it is a colleague's, 404 when it is gone. Never queued.
+   */
+  editQuickComment(id: number, body: string): Observable<QuickComment> {
+    return this.http
+      .patch<ApiEnvelope<QuickComment>>(`${this.base}/quick-comments/${id}`, { body }, {
+        context: this.silent('Edit a quick comment').set(NO_QUEUE, true),
+      })
+      .pipe(unwrap<QuickComment>());
+  }
+
+  /** Deletes a text the caller saved, for the whole role. A repeat is 404 `ASSESSMENT_QUICK_COMMENT_NOT_FOUND`. Never queued. */
+  deleteQuickComment(id: number): Observable<QuickCommentDeleted> {
+    return this.http
+      .delete<ApiEnvelope<QuickCommentDeleted>>(`${this.base}/quick-comments/${id}`, {
+        context: this.silent('Delete a quick comment').set(NO_QUEUE, true),
+      })
+      .pipe(unwrap<QuickCommentDeleted>());
   }
 
   // ── Release outbox (admin) ──
