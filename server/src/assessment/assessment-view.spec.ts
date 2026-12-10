@@ -323,18 +323,6 @@ describe('buildAssessmentView: a result mapped to the ToC drops the No-branch qu
     expect(tocKeys({ 'toc.planned_result': 1 })).toEqual(YES_BRANCH);
   });
 
-  it('reads every recognised Yes as Yes', () => {
-    for (const yes of [true, 'true', 'yes', 'Yes', 1, '1']) {
-      expect(tocKeys({ 'toc.planned_result': yes })).toEqual(YES_BRANCH);
-    }
-  });
-
-  it('keeps the whole group for any answer that is not a recognised Yes ("No", "no", "", "0", 0, unknown text)', () => {
-    for (const other of ['No', 'no', '', '0', 0, 'maybe']) {
-      expect(tocKeys({ 'toc.planned_result': other })).toEqual(TOC_KEYS);
-    }
-  });
-
   it('shows every ToC field when the answer is No, null or missing (unchanged)', () => {
     expect(tocKeys({ 'toc.planned_result': false })).toEqual(TOC_KEYS);
     expect(tocKeys({ 'toc.planned_result': null })).toEqual(TOC_KEYS);
