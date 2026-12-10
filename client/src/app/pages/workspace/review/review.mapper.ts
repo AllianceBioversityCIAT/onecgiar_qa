@@ -207,6 +207,11 @@ export interface ReviewVm {
    * off (the notice is hidden) and in round 2.
    */
   readonly signoffs: readonly string[];
+  /**
+   * F-055: the read-only banner of an ended round-1 result repeats the sign-off lines (`signoffsTellTheEnd`), so the
+   * banner lists them under its lock instead of its own sentence, and the page draws no second notice.
+   */
+  readonly signoffsInBanner: boolean;
 }
 
 const ASSESSOR_INSTRUCTIONS =
@@ -1030,6 +1035,7 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const blocked = assessed.filter((f) => stateOf(f).blocksFinish);
   const finishBlockedBy = blocked.map((f) => f.label);
   const pending = (view.assessment?.status ?? 'pending') === 'pending';
+  const signoffs = signoffLines(view);
   return {
     header: toHeaderVm(view, canAct, mode),
     sections,
@@ -1047,8 +1053,24 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     finishTo: mode === 'ppu' || finishBlockedBy.length ? '' : judge ? tpbOutcome(counted) : finishOutcome(view, assessed),
     finishBlockedBy,
     finishBlockedFields: blocked.map((f) => ({ key: f.key, label: f.label })),
-    signoffs: signoffLines(view),
+    signoffs,
+    signoffsInBanner: !auto && signoffs.length > 0 && signoffsTellTheEnd(view, mode),
   };
+}
+
+/**
+ * F-055: an ended round-1 result reads "Finished by <every reviewer> on <end day>." (the banner) and "Finished by
+ * <signer> on <day>" (a sign-off line) about the same end. The banner's "who" is the header's "Assessed by" word for
+ * word, so it only adds its day: when that day is a sign-off day (or there is no end day), the sign-off lines say
+ * everything it says and more (who signed, "changed later by"). An end on another day (the step-1 close, an Admin's
+ * end later) and the PPU's "Every case is done" keep their own sentence.
+ */
+function signoffsTellTheEnd(view: AssessmentView, mode: ReviewerMode): boolean {
+  const a = view.assessment;
+  if (view.readOnlyReason !== 'finished' || !a?.signoffs?.length) return false;
+  if (mode === 'ppu' && a.status === 'quality_assessed') return false;
+  const end = a.finishedAt;
+  return end === null || a.signoffs.some((s) => romeDay(s.signedAt) === romeDay(end));
 }
 
 /** FR-4: "Finished by A on 9 Dec 2026 · changed later by B; C" per sign-off, oldest first. Round 1 only. */
@@ -1242,6 +1264,8 @@ export function withPendingAnswers(page: ReviewVm, pending: readonly PendingAnsw
     card.actions?.secondary && keys.has(card.id) ? { ...card, actions: { ...card.actions, secondaryLabel: ANSWER_LABEL } } : card;
   return {
     ...page,
+    // The clarification cue takes the read-only notice's place, so the sign-offs keep their own (F-055).
+    signoffsInBanner: false,
     header:
       page.header.instructions === READ_ONLY_INSTRUCTIONS
         ? { ...page.header, instructions: READ_ONLY_CLARIFY_INSTRUCTIONS }
