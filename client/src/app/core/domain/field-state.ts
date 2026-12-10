@@ -78,8 +78,12 @@ export interface FieldReader {
 export const inScope = (f: Pick<AssessmentField, 'mode' | 'core'>, scope: LeadScope | undefined): boolean =>
   isAssessed(f) && (f.core || scope === 'all');
 
-/** The mark the card draws beside the field (FR-9, FR-23: icon and accessible name, never color alone). */
-export type FieldMark = 'validated' | 'not_validated' | 'commented';
+/**
+ * The green/grey mark the card draws beside the field (FR-9, FR-23: icon and accessible name, never color alone). A comment
+ * is NOT a third mark: it is its own chip beside this one (`FieldState.commented`), because a field can be approved and
+ * commented at once (Santi, 10-dic-2026, F-009 / F-029).
+ */
+export type FieldMark = 'validated' | 'not_validated';
 
 export interface FieldState {
   /** The configuration assesses the field (`mode` as the surface passes it: context fields arrive as `view`). */
@@ -116,8 +120,10 @@ export interface FieldState {
    * `handled`. The PPU has no Finish: never.
    */
   readonly blocksFinish: boolean;
-  /** The mark the card draws: null on a field that is not assessed; a commented field carries the comment mark only (F-029). */
+  /** The green/grey mark the card draws: null on a field that is not assessed. Always shown, comment or not. */
   readonly mark: FieldMark | null;
+  /** The "Commented" chip, shown beside the mark when an open comment stands on an assessed field (F-029, 10-dic). */
+  readonly commented: boolean;
   /**
    * F-033: hidden when its value is empty (the caller judges the value): Reporting does not require it for this result
    * (`required: false`; absent = always shown), it is not an Assessed core field, and it carries no comment (any,
@@ -136,7 +142,7 @@ export function isHandled(f: AssessmentField, reader: FieldReader): boolean {
 /** The mark the card draws (see `FieldState.mark`); it does not depend on the reader. */
 export function fieldMark(f: AssessmentField): FieldMark | null {
   if (!isAssessed(f)) return null;
-  return hasOpenComment(f) ? 'commented' : isGreen(f) ? 'validated' : 'not_validated';
+  return isGreen(f) ? 'validated' : 'not_validated';
 }
 
 /** F-033: hidden when its value is empty (see `FieldState.hiddenWhenEmpty`); it does not depend on the reader. */
@@ -164,6 +170,7 @@ export function fieldState(f: AssessmentField, reader: FieldReader): FieldState 
     // own rule stays core-only (`mode` 'tpb' never carries `scope`).
     blocksFinish: reader.mode !== 'ppu' && inScope(f, reader.scope) && !handled,
     mark: fieldMark(f),
+    commented: assessed && hasOpenComment(f),
     hiddenWhenEmpty: isHiddenWhenEmpty(f),
   };
 }

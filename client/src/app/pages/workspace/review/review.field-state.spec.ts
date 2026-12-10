@@ -32,9 +32,8 @@ describe('Review page ↔ fieldState parity (T1)', () => {
         expect(vm.finishBlockedBy.length).toBe(c.expect.blocksFinish ? 1 : 0);
         const kinds = section.fields[0].states.map((s) => s.kind);
         const marks = kinds.filter((k) => k === 'ok' || k === 'not' || k === 'com');
-        expect(marks).toEqual(
-          c.expect.mark === 'validated' ? ['ok'] : c.expect.mark === 'not_validated' ? ['not'] : c.expect.mark === 'commented' ? ['com'] : [],
-        );
+        // F-029 (10-dic): the green/grey mark first, then "Commented" beside it when a comment stands.
+        expect(marks).toEqual([...(c.expect.mark === 'validated' ? ['ok'] : c.expect.mark === 'not_validated' ? ['not'] : []), ...(c.expect.commented && assessed ? ['com'] : [])]);
       });
 
       it('the ToC "N reviewed"', () => {

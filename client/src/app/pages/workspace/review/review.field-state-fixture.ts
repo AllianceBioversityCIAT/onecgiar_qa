@@ -16,6 +16,7 @@ export interface FieldStateCase {
     readonly handled: boolean;
     readonly blocksFinish: boolean;
     readonly mark: FieldMark | null;
+    readonly commented: boolean;
     readonly tocReviewed: boolean;
     readonly hiddenWhenEmpty: boolean;
   };
@@ -35,23 +36,23 @@ const LEAD_ALL: FieldReader = { round: 2, mode: 'lead', scope: 'all' };
 const TPB: FieldReader = { round: 2, mode: 'tpb' };
 const PPU: FieldReader = { round: 2, mode: 'ppu' };
 
-const base = { counted: true, handled: false, blocksFinish: false, mark: 'not_validated' as FieldMark | null, tocReviewed: false, hiddenWhenEmpty: false };
+const base = { counted: true, handled: false, blocksFinish: false, mark: 'not_validated' as FieldMark | null, commented: false, tocReviewed: false, hiddenWhenEmpty: false };
 
 export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
   // ---- Round 1, the assessor (step 1) ----
   { name: 'R1 core grey, no comment: pending, blocks Finish', reader: R1, field: core(), expect: { ...base, blocksFinish: true } },
   { name: 'R1 core green: handled', reader: R1, field: core({ validated: true }), expect: { ...base, handled: true, mark: 'validated', tocReviewed: true } },
   {
-    name: 'R1 core grey with an open comment: handled (F-009), comment mark only (F-029)',
+    name: 'R1 core grey with an open comment: handled (F-009), "Not validated" + Commented (F-029, 10-dic)',
     reader: R1,
     field: core({ comments: [open] }),
-    expect: { ...base, handled: true, mark: 'commented', tocReviewed: true },
+    expect: { ...base, handled: true, commented: true, tocReviewed: true },
   },
   {
-    name: 'R1 core green with an open comment: comment mark only (F-029)',
+    name: 'R1 core green with an open comment: "Validated" + Commented, both at once (F-029, 10-dic)',
     reader: R1,
     field: core({ validated: true, comments: [open] }),
-    expect: { ...base, handled: true, mark: 'commented', tocReviewed: true },
+    expect: { ...base, handled: true, mark: 'validated', commented: true, tocReviewed: true },
   },
   {
     name: 'R1 core grey with a withdrawn comment: pending again, blocks Finish (P2-4138)',
@@ -66,7 +67,7 @@ export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
     field: core({ mode: 'view', core: false }),
     expect: { ...base, counted: false, mark: null },
   },
-  { name: 'step-1 server (no round): read as round 1', reader: STEP1, field: core({ comments: [open] }), expect: { ...base, handled: true, mark: 'commented', tocReviewed: true } },
+  { name: 'step-1 server (no round): read as round 1', reader: STEP1, field: core({ comments: [open] }), expect: { ...base, handled: true, commented: true, tocReviewed: true } },
   // ---- F-033: hidden when empty ----
   {
     name: 'R1 empty field Reporting does not require: hidden when empty',
@@ -109,7 +110,7 @@ export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
     name: 'R2 Lead, core grey with its own open comment, no escalate: pending (a comment does not handle it in round 2)',
     reader: LEAD,
     field: core({ effectiveValidated: false, comments: [comment({ fieldKey: 'general.title', round: 2, decidable: true, choices: ['escalate'], decision: null })] }),
-    expect: { ...base, blocksFinish: true, mark: 'commented' },
+    expect: { ...base, blocksFinish: true, commented: true },
   },
   {
     name: 'R2 Lead, own escalated comment withdrawn: the escalate goes with it',

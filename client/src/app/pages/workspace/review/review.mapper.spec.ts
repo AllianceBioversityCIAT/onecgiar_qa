@@ -54,22 +54,30 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(chipLabels(title)).toEqual(['Validated']);
       expect(title.states[0].kind).toBe('ok');
       expect(title.isCore).toBe(true);
-      // F-029: a commented field shows the Comment mark only.
-      expect(chipLabels(description)).toEqual(['Commented']);
-      expect(description.states[0].kind).toBe('com');
+      // F-029 (10-dic): a commented field keeps its mark and adds "Commented" to the right.
+      expect(chipLabels(description)).toEqual(['Not validated', 'Commented']);
+      expect(description.states.map((s) => s.kind)).toEqual(['not', 'com']);
       expect(description.isCore).toBe(false);
     });
 
-    it('F-029: a commented field shows the Comment mark only, never Validated nor Not validated beside it', () => {
+    it('F-029 (Santi, 10-dic): Commented sits beside Validated / Not validated, never instead of it', () => {
       const grey = toFieldVm(field({ key: 'k', label: 'K', comments: [comment()] }), true);
       const green = toFieldVm(field({ key: 'k', label: 'K', validated: true, comments: [comment()] }), true);
-      for (const f of [grey, green]) {
-        expect(chipLabels(f)).toEqual(['Commented']);
-        expect(f.states.some((s) => s.kind === 'ok' || s.kind === 'not')).toBe(false);
-      }
-      // A withdrawn comment no longer counts: the field shows its mark again.
-      const withdrawn = toFieldVm(field({ key: 'k', label: 'K', comments: [comment({ state: 'withdrawn' })] }), true);
-      expect(chipLabels(withdrawn)).toEqual(['Not validated']);
+      expect(chipLabels(grey)).toEqual(['Not validated', 'Commented']);
+      expect(chipLabels(green)).toEqual(['Validated', 'Commented']);
+      expect(green.states.map((s) => s.kind)).toEqual(['ok', 'com']);
+      // The count of the chip is the open comments.
+      expect(green.states[1].count).toBe(1);
+      // Undo of the approval on a commented field: the mark flips, the Commented chip stays.
+      const undone = toFieldVm(field({ key: 'k', label: 'K', validated: false, comments: [comment()] }), true);
+      expect(chipLabels(green)[0]).toBe('Validated');
+      expect(chipLabels(undone)).toEqual(['Not validated', 'Commented']);
+      // No comment: as before, the mark alone.
+      expect(chipLabels(toFieldVm(field({ key: 'k', label: 'K', validated: true }), true))).toEqual(['Validated']);
+      expect(chipLabels(toFieldVm(field({ key: 'k', label: 'K' }), true))).toEqual(['Not validated']);
+      // A withdrawn comment no longer counts: no Commented chip.
+      const withdrawn = toFieldVm(field({ key: 'k', label: 'K', validated: true, comments: [comment({ state: 'withdrawn' })] }), true);
+      expect(chipLabels(withdrawn)).toEqual(['Validated']);
       // The buttons stay: the assessor can still validate or undo a commented field.
       expect(grey.actions).toMatchObject({ approve: true, secondaryLabel: 'View comments' });
       expect(green.actions).toMatchObject({ undo: 'approval' });
@@ -82,7 +90,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     });
 
     it('withdrawn comments leave the count', () => {
-      expect(byLabel(general(), 'Description of Result').states[0].count).toBe(1);
+      expect(byLabel(general(), 'Description of Result').states.find((s) => s.kind === 'com')?.count).toBe(1);
       expect(byLabel(general(), 'Description of Result').actions?.count).toBe(1);
     });
 
@@ -906,7 +914,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect([title.carried, title.updated]).toEqual([true, false]);
       expect([description.carried, description.updated]).toEqual([false, true]);
       expect(chipLabels(title)).toEqual(['Validated', 'Green in round 1, unchanged']);
-      expect(chipLabels(description)).toEqual(['Updated', 'Commented']);
+      expect(chipLabels(description)).toEqual(['Not validated', 'Updated', 'Commented']);
       expect(description.states.find((c) => c.label === 'Updated')?.kind).toBe('changes');
       expect(title.states.find((c) => c.label === 'Green in round 1, unchanged')?.kind).toBe('agreed');
     });

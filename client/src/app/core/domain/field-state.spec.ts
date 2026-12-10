@@ -12,6 +12,7 @@ describe('fieldState (T1): one rule for what a field is, per reader and round', 
         handled: s.handled,
         blocksFinish: s.blocksFinish,
         mark: s.mark,
+        commented: s.commented,
         tocReviewed: s.tocReviewed,
         hiddenWhenEmpty: s.hiddenWhenEmpty,
       }).toEqual(c.expect);
@@ -28,6 +29,6 @@ describe('fieldState (T1): one rule for what a field is, per reader and round', 
 
   it('a field that is not assessed is never handled-counted, never blocks, carries no mark', () => {
     const s = fieldState(field({ key: 'k', label: 'K', mode: 'view', core: true }), { round: 1, mode: 'assessor' });
-    expect(s).toMatchObject({ assessed: false, core: false, counted: false, blocksFinish: false, mark: null });
+    expect(s).toMatchObject({ assessed: false, core: false, counted: false, blocksFinish: false, mark: null, commented: false });
   });
 });
