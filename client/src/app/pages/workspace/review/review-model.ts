@@ -1,5 +1,6 @@
 // View models and pure helpers for the Review page. One page for every reviewing role; only the buttons change.
 import type { DecisionKind } from '../../../core/api/assessment.models';
+import type { ComplementaryEntry } from '../../../core/domain/complementary-innovations';
 import type { TagEvidence } from '../../../core/domain/tag-evidence';
 import {
   AiMatch,
@@ -108,6 +109,8 @@ export interface FieldVm extends CardStatusVm {
   readonly tagEvidence: TagEvidence | null;
   /** F-028: an evidence field as one row per evidence (text + the names it is tagged for). Null on any other field. */
   readonly evidenceRows: readonly EvidenceRowVm[] | null;
+  /** F-066: the complementary innovations as one entry per innovation (readiness and use side by side). Null on any other field, or when the value has no entries (the flat text stays). */
+  readonly complementary: readonly ComplementaryEntry[] | null;
   /**
    * Round 2 (Lead): the green is the one carried from round 1, because the Lead stored nothing. Always false in
    * round 1. TODO(design): the card shows it today as a neutral state chip; Juanpa decides its final look.
@@ -410,6 +413,7 @@ export function buildFieldVm(
     iaGroupStart: d.id === 'iagender',
     tagEvidence: null,
     evidenceRows: null,
+    complementary: null,
     carried: false,
     updated: false,
     leadThread: [],
