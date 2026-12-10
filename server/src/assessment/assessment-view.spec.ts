@@ -10,8 +10,10 @@ import type { FieldVisibility } from '../admin-config/field-config/field-config-
 import {
   annotateForRound,
   buildAssessmentView,
+  previousValuesOf,
   TOC_SECTION_KEY,
   TOC_SECTION_LABEL,
+  type PreviousValue,
   type RoundViewInput,
   type ViewComment,
 } from './assessment-view.js';
@@ -702,6 +704,82 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
     });
   });
 
+  // F-064: the value the previous load held rides on an updated round-2 field.
+  describe('F-064 previous value', () => {
+    const before: PreviousValue = {
+      value: 'Old title',
+      labels: null,
+      notApplicable: false,
+    };
+    const previousValues = new Map<string, PreviousValue>([
+      [CORE, before],
+      [CORE_2, { value: 'Old D', labels: null, notApplicable: false }],
+      [PLAIN, { value: 0, labels: null, notApplicable: false }],
+    ]);
+
+    it('an updated round-2 field carries `previous` equal to the earlier value', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({ changedFields: [CORE], previousValues }),
+        ),
+      );
+      expect(out[CORE]!.previous).toEqual(before);
+    });
+
+    it('BUT a field that is not updated never carries it, even if the map has it', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({ changedFields: [CORE], previousValues }),
+        ),
+      );
+      expect(Object.hasOwn(out[CORE_2]!, 'previous')).toBe(false);
+    });
+
+    it('BUT round 1 never carries it', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({ round: 1, changedFields: [CORE], previousValues }),
+        ),
+      );
+      expect(Object.hasOwn(out[CORE]!, 'previous')).toBe(false);
+    });
+
+    it('a non-actionable (non-core) updated field carries it too', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({ changedFields: [PLAIN], previousValues }),
+        ),
+      );
+      expect(out[PLAIN]!.actionable).toBe(false);
+      expect(out[PLAIN]!.previous).toEqual({
+        value: 0,
+        labels: null,
+        notApplicable: false,
+      });
+    });
+
+    it('BUT a Hidden updated field leaves nothing: no field, no previous value in the JSON', () => {
+      const view = build({
+        config: config({ [CORE]: 'hidden' }),
+        values: { [CORE]: 'T' },
+      });
+      const out = annotateForRound(
+        view,
+        input({
+          changedFields: [CORE],
+          previousValues: new Map([
+            [CORE, { value: 'SECRET-OLD', labels: null, notApplicable: false }],
+          ]),
+        }),
+      );
+      expect(JSON.stringify(out)).not.toContain('SECRET-OLD');
+    });
+  });
+
   describe('FR-7 carried greens', () => {
     it('Carried green: green in round 1, uncommented, unchanged shows green before any write', () => {
       const out = fieldsOf(
@@ -1220,5 +1298,57 @@ describe('buildAssessmentView: the AI level fields carry the PRMS level number (
     });
     const title = fieldOf(view, 'general.title');
     expect(Object.hasOwn(title, 'reportedLevel')).toBe(false);
+  });
+});
+
+// F-064: the earlier snapshot's value of each changed key, cut like the view's own labels.
+describe('previousValuesOf (F-064)', () => {
+  const listsOf = (key: string) =>
+    key === 'general.primary_program' ? ['initiatives'] : [];
+
+  it('gives the earlier value with the labels of the field own lists only', () => {
+    const out = previousValuesOf(
+      {
+        values: { 'general.primary_program': 7, 'general.title': 'Old' },
+        labels: {
+          initiatives: { '7': 'SP07' },
+          centers: { '1': 'CIAT' },
+        },
+      },
+      ['general.primary_program', 'general.title'],
+      listsOf,
+    );
+    expect(out.get('general.primary_program')).toEqual({
+      value: 7,
+      labels: { initiatives: { '7': 'SP07' } },
+      notApplicable: false,
+    });
+    expect(out.get('general.title')).toEqual({
+      value: 'Old',
+      labels: null,
+      notApplicable: false,
+    });
+  });
+
+  it('a key missing from the earlier snapshot reads Not applicable, with no labels', () => {
+    const out = previousValuesOf(
+      { values: {}, labels: { initiatives: { '7': 'SP07' } } },
+      ['general.primary_program'],
+      listsOf,
+    );
+    expect(out.get('general.primary_program')).toEqual({
+      value: null,
+      labels: null,
+      notApplicable: true,
+    });
+  });
+
+  it('an earlier snapshot with no labels (loaded before FR-20) gives null labels', () => {
+    const out = previousValuesOf(
+      { values: { 'general.primary_program': 7 } },
+      ['general.primary_program'],
+      listsOf,
+    );
+    expect(out.get('general.primary_program')!.labels).toBeNull();
   });
 });

@@ -153,7 +153,7 @@ meta.page.nextCursor: string | null
 
 | Field | Rule |
 |---|---|
-| `updated` | A round-2 re-entry whose fields changed since the previous round. The changed keys never leave the server |
+| `updated` | A round-2 re-entry whose fields changed since the previous round. The changed keys never leave the server as a list; in the assessment view the previous value of a visible updated field rides in its `previous` (F-064), a Hidden one's never |
 | `counters.pending` | Rows with status `pending` |
 | `counters.finished` | `quality_assessed`, `assessed`, `returned_to_program` and `clarification_requested` |
 | `counters.total` | Every membership of the caller's scope under the Auto-validated hiding. **beyond § 6** |
