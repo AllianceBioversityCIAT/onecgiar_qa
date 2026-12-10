@@ -273,6 +273,16 @@ describe('the round-2 additions to the membership statement (escalation/round-2 
     expect(params.slice(0, 4)).toEqual([1, 0, 7, 5001]);
     expect(text.startsWith('select ')).toBe(true);
   });
+
+  // escalation/round-2-live-result-list (LRL-R-4): an earlier round of this membership is a round-1 row of ITS timeline.
+  it("reads the previous membership's timeline and entry round from the joined row, binding nothing new", () => {
+    const { sql: text, params } = membershipSql(criteria());
+    expect(text).toContain('`prev_membership`.`timeline_id`');
+    expect(text).toContain('`prev_membership`.`entry_round`');
+    // One join of the previous row, the one FR-11 already had: no new statement, no new parameter.
+    expect(text.match(/`timeline_results` `prev_membership`/g)).toHaveLength(1);
+    expect(params.slice(0, 4)).toEqual([1, 0, 7, 5001]);
+  });
 });
 
 describe('DrizzleAssessmentStore.buildRoundOneThreadQuery (round-2 NFR-1, design 7 Thread read)', () => {

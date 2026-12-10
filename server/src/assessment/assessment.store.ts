@@ -125,8 +125,22 @@ export interface MembershipRecord {
   cycleYear: number;
   /** The PRMS phase id of the membership's cycle; `null` = none set (cycle-reporting-phase FR-3). */
   reportingPhaseId: number | null;
-  /** The returned round-1 membership a round-2 one follows; `null` for a new one (round-2 FR-4). */
+  /**
+   * `timeline_results.previous_membership_id`: for a re-submitted or carried
+   * round-2 membership, the round-1 membership of this timeline it follows; for
+   * a new one, the cycle's latest membership of the code (load-rules DD-6, the
+   * snapshot comparison), on another timeline. `null` when the cycle had none.
+   * The view names it only in the first case (`earlierRoundOf`, LRL-R-4).
+   */
   previousMembershipId: number | null;
+  /**
+   * @akili-spec escalation/round-2-live-result-list (LRL-R-4): the previous
+   * membership's own timeline and entry round (`prev_membership`, the same
+   * statement): only a round-1 membership of this timeline is an earlier round
+   * of it. `null` with no previous membership.
+   */
+  previousTimelineId: number | null;
+  previousRound: number | null;
   /** Keys whose value changed since the previous membership; `null` = none (round-2 FR-5). */
   changedFields: string[] | null;
   /** The previous membership's step-1 assessment, joined in the membership statement (round-2 DD-4); `null` when there is none. */
@@ -730,6 +744,8 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           previousMembershipId: t.previousMembershipId,
           changedFields: t.changedFields,
           previousAssessmentId: prevA.id,
+          previousTimelineId: prevT.timelineId,
+          previousRound: prevT.entryRound,
           previousEndReason: prevT.endReason,
           previousUnreviewedKeys: prevT.roundOneUnreviewedKeys,
           leadAssessmentId: leadA.id,
@@ -861,6 +877,8 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       previousMembershipId: row.previousMembershipId,
       changedFields: row.changedFields,
       previousAssessmentId: row.previousAssessmentId,
+      previousTimelineId: row.previousTimelineId,
+      previousRound: row.previousRound,
       previousEndReason: row.previousEndReason,
       previousUnreviewedKeys: row.previousUnreviewedKeys,
       leadAssessment:

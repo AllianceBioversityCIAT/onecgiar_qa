@@ -614,7 +614,7 @@ export class AssessmentViewModel {
     nullable: true,
     example: 4012,
     description:
-      "The id of the membership this one replaced: set on a round-2 membership that follows a round-1 membership of the same result, null on a round-1 membership or a new round-2 membership. The Admin's Round 1 / Round 2 switch is offered when it is set (read the earlier round with `?round=1`)",
+      "The id of the membership this one replaced: set on a round-2 membership that follows the round-1 membership of the same result in this timeline (a re-submission or a carry), null on a round-1 membership or a new round-2 membership (even when the load compared it with a membership of another timeline of the cycle). The Admin's Round 1 / Round 2 switch is offered when it is set (read the earlier round with `?round=1`)",
   })
   previousMembershipId!: number | null;
 
