@@ -18,6 +18,7 @@ import {
 } from '../../../core/api/assessment.models';
 import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/acting-role';
 import { evidenceEntry, isEvidence } from '../../../core/domain/evidence-entry';
+import { COMPLEMENTARY_KEY, complementaryEntries } from '../../../core/domain/complementary-innovations';
 import { evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
 import {
   ReviewerMode,
@@ -733,6 +734,7 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     iaGroupStart: false,
     tagEvidence: tagEvidence(f.key, f.value, evidence, f.labels?.['tag_levels']),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
+    complementary: f.key === COMPLEMENTARY_KEY && !f.notApplicable ? complementaryEntries(f.value, f.labels) : null,
     carried: isCarried(f),
     updated: f.updated === true,
     leadThread,

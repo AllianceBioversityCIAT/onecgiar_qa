@@ -1,0 +1,139 @@
+import { TestBed } from '@angular/core/testing';
+import type { AssessmentField } from '../../../core/api/assessment.models';
+import { field, viewFixture } from './review.api-fixture';
+import { ReviewComplementaryTable } from './review-complementary-table';
+import { ReviewFieldCard } from './review-field-card';
+import { toReviewVm } from './review.mapper';
+
+// F-066: the "Complementary innovations / enablers / solutions" field of an Innovation Package, as a table.
+const KEY = 'ipsr_step_3.complementary_components';
+const LABELS = {
+  readiness_levels: { '17': 'Semi-Controlled Testing', '18': 'Prototype' },
+  use_levels: { '4': 'Partners', '5': 'Project Team' },
+};
+const link = (url: string, description: string | null = null): Record<string, unknown> => ({ evidence_source: 0, link: url, file_url: url, is_public_file: null, file_name: null, description });
+const entry = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  current_readiness_level: null,
+  current_use_level: null,
+  readiness_level: 17,
+  readiness_level_number: 6,
+  readiness_evidences: [link('https://hdl.handle.net/10568/185065', 'Test evidence for the readiness level.')],
+  use_level: 4,
+  use_level_number: 3,
+  use_evidences: [link('https://hdl.handle.net/10568/181712', 'Test evidence for the use level.')],
+  ...over,
+});
+const complementary = (value: unknown, over: Partial<AssessmentField> = {}): AssessmentField =>
+  field({ key: KEY, label: 'Complementary innovations/ enablers/ solutions', type: 'list', value, labels: LABELS, subfieldLists: { readiness_level: 'readiness_levels', use_level: 'use_levels' }, ...over });
+const vmOf = (f: AssessmentField, over = {}) =>
+  toReviewVm(viewFixture({ sections: [{ key: 'ipsr_s3_complementary', label: 'Complementary', fields: [f] }], other: [], ...over })).sections[0].fields[0];
+
+describe('Review mapper: complementary innovations (F-066)', () => {
+  it('this field alone carries the entries; the flat text stays beside them', () => {
+    const f = vmOf(complementary([entry(), entry({ readiness_level: 18, readiness_level_number: 7 })]));
+    expect(f.complementary?.map((e) => e.n)).toEqual([1, 2]);
+    expect(f.complementary![1].readiness).toMatchObject({ level: 7, name: 'Prototype' });
+    expect(f.value).toContain('Readiness level');
+    expect(vmOf(field({ key: 'ipsr_step_3.other_list', label: 'Other', type: 'list', value: [entry()], labels: LABELS })).complementary).toBeNull();
+  });
+
+  it('is null (flat text) when the field is not applicable, empty or not a list of entries', () => {
+    expect(vmOf(complementary([entry()], { notApplicable: true })).complementary).toBeNull();
+    expect(vmOf(complementary([], { required: true })).complementary).toBeNull();
+    expect(vmOf(complementary('plain text')).complementary).toBeNull();
+  });
+
+  it('keeps Approve and Add comment on the card of a writable view', () => {
+    const f = vmOf(complementary([entry()]));
+    expect(f.actions).toMatchObject({ approve: true, secondary: true, secondaryLabel: 'Add comment' });
+  });
+});
+
+describe('ReviewFieldCard: complementary innovations table (F-066)', () => {
+  const render = (f: AssessmentField): HTMLElement => {
+    const fixture = TestBed.createComponent(ReviewFieldCard);
+    fixture.componentRef.setInput('field', vmOf(f));
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  };
+  const clean = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  it('draws a numbered row per innovation with n / 9, the level name and the evidence on each side', () => {
+    const el = render(complementary([entry(), entry({ readiness_level: 18, readiness_level_number: 7, use_level: 5, use_level_number: 2 })]));
+    const rows = el.querySelectorAll('[data-testid="complementary-row"]');
+    expect(rows.length).toBe(2);
+    expect(clean(rows[0])).toContain('01');
+    expect(clean(rows[0].querySelector('[data-testid="readiness"]'))).toContain('6 / 9');
+    expect(clean(rows[0].querySelector('[data-testid="readiness"]'))).toContain('Semi-Controlled Testing');
+    expect(clean(rows[0].querySelector('[data-testid="use"]'))).toContain('3 / 9');
+    expect(clean(rows[1].querySelector('[data-testid="use"]'))).toContain('Project Team');
+    expect(clean(rows[0])).toContain('Where to find it');
+    expect(clean(rows[0])).toContain('Test evidence for the use level.');
+    expect(clean(el.querySelector('[data-testid="complementary-count"]'))).toBe('2 entries');
+    // The flat text run is gone for this field.
+    expect(clean(el)).not.toContain('Readiness level number');
+  });
+
+  it('draws a 9-dot meter filled to the level, hidden from assistive tech, and level 0 as 0 / 9 with no dot filled', () => {
+    const el = render(complementary([entry({ readiness_level_number: 0 })]));
+    const meter = el.querySelector('[data-testid="readiness"] [data-testid="meter"]')!;
+    expect(meter.getAttribute('aria-hidden')).toBe('true');
+    expect(meter.children.length).toBe(9);
+    expect(meter.querySelectorAll('[data-on="true"]').length).toBe(0);
+    expect(clean(el.querySelector('[data-testid="readiness"]'))).toContain('0 / 9');
+    const six = render(complementary([entry()])).querySelector('[data-testid="readiness"] [data-testid="meter"]')!;
+    expect(six.querySelectorAll('[data-on="true"]').length).toBe(6);
+  });
+
+  it('opens each evidence link in a new tab and offers a copy button that names what it copies', () => {
+    const el = render(complementary([entry()]));
+    const a = el.querySelector<HTMLAnchorElement>('[data-testid="readiness"] a')!;
+    expect(a.getAttribute('href')).toBe('https://hdl.handle.net/10568/185065');
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toContain('noopener');
+    const copy = el.querySelector<HTMLButtonElement>('[data-testid="readiness"] button')!;
+    expect(copy.getAttribute('aria-label')).toBe('Copy link hdl.handle.net/10568/185065');
+  });
+
+  it('copies the full address and announces it', async () => {
+    const written: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t: string) => (written.push(t), Promise.resolve()) } });
+    const fixture = TestBed.createComponent(ReviewComplementaryTable);
+    fixture.componentRef.setInput('entries', vmOf(complementary([entry()])).complementary);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    el.querySelector<HTMLButtonElement>('[data-testid="readiness"] button')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(written).toEqual(['https://hdl.handle.net/10568/185065']);
+    expect(el.querySelector('[role="status"]')!.textContent).toContain('Copied');
+  });
+
+  it('OQ-1: shows the current level as a secondary line only when it differs', () => {
+    const differs = render(complementary([entry({ current_readiness_level: 18 })]));
+    expect(clean(differs.querySelector('[data-testid="readiness"]'))).toContain('Current situation: Prototype');
+    const same = render(complementary([entry({ current_readiness_level: 17 })]));
+    expect(clean(same.querySelector('[data-testid="readiness"]'))).not.toContain('Current situation');
+  });
+
+  it('says a side has no level or no evidence in words, never a blank', () => {
+    const el = render(complementary([entry({ use_level: null, use_level_number: null, use_evidences: [] })]));
+    const use = clean(el.querySelector('[data-testid="use"]'));
+    expect(use).toContain('No level reported');
+    expect(use).toContain('No evidence');
+  });
+
+  it('keeps Approve and Add comment under the table', () => {
+    const fixture = TestBed.createComponent(ReviewFieldCard);
+    fixture.componentRef.setInput('field', vmOf(complementary([entry()])));
+    fixture.detectChanges();
+    const names = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).map((b) => clean(b));
+    expect(names.some((n) => /Approve|Add comment/.test(n))).toBe(true);
+  });
+
+  it('falls back to the flat text when the value has no entries', () => {
+    const el = render(complementary('Some text'));
+    expect(el.querySelector('[data-testid="complementary-row"]')).toBeNull();
+    expect(clean(el)).toContain('Some text');
+  });
+});
