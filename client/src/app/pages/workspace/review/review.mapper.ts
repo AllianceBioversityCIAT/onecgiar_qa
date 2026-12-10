@@ -476,16 +476,21 @@ const asContext = (f: AssessmentField): AssessmentField => ({ ...f, mode: 'view'
 const leadContext = (f: AssessmentField): AssessmentField =>
   f.actionable === false ? { ...f, mode: 'view' } : f;
 
+/** F-033's own rule: empty and not required for this result, whatever changed since round 1. */
+const emptyAndOptional = (f: AssessmentField): boolean =>
+  isHiddenWhenEmpty(f) && (f.notApplicable || formatValue(f) === '—');
 /**
  * F-033 (QA Lead, 2-dic: "as before"): an empty field Reporting does not require for this result (`required: false`
  * from the server's catalog read, `required_when` included) is not shown. Never hidden: a field with a value, a
  * required one, one the server does not say about (`required` absent: `other`, an older server), a core Assessed field
- * (Finish needs it reachable), one with any comment or round-1 thread, and one marked `updated` in round 2 (F-064).
- * The ToC section is not filtered by this rule (OQ-7): only by the answer of its Yes/No (`isHiddenByPlannedResult`).
+ * (Finish needs it reachable), one with any comment or round-1 thread, and one with a Before to show in round 2
+ * (F-064). The ToC section is not filtered by this rule (OQ-7): only by the answer of its Yes/No (`isHiddenByPlannedResult`).
  */
 const quietlyEmpty = (f: AssessmentField): boolean =>
-  // F-064: a field that changed in round 2 and is empty now stays, so it reads Before X / Now —.
-  isHiddenWhenEmpty(f) && f.updated !== true && (f.notApplicable || formatValue(f) === '—');
+  // F-064: a field that changed in round 2 and is empty now stays only with a real Before (Before X / Now —). `updated`
+  // alone is not enough: with no `previous` (older server, failed read) or a raw change that reads the same (null -> [])
+  // the card would be an empty "Updated" with nothing to compare.
+  emptyAndOptional(f) && beforeOf(f) === null;
 /**
  * Step 1 with a comment that still stands, on any field (core or not, "Other fields" too): the result never
  * ends by itself and Finish returns it to the program (FR-14, FR-15; OQ-2, 2026-11-18). The server decides
@@ -733,8 +738,9 @@ function toOwnVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
 const EVIDENCE_KEY = 'evidence.items';
 function evidenceOf(view: Pick<AssessmentView, 'sections' | 'other'>): readonly unknown[] | null {
   const found = [...view.sections.flatMap((s) => s.fields), ...view.other].find((f) => f.key === EVIDENCE_KEY);
-  // Absent, not applicable, not a list or hidden for being empty and not required: nothing can be said to miss, so no notice.
-  if (!found || found.notApplicable || !Array.isArray(found.value) || quietlyEmpty(found)) return null;
+  // Absent, not applicable, not a list or empty and not required: nothing can be said to miss, so no notice. F-033's own
+  // rule, not `quietlyEmpty`: whether the key changed since round 1 (F-064) says nothing about what Reporting holds now.
+  if (!found || found.notApplicable || !Array.isArray(found.value) || emptyAndOptional(found)) return null;
   return found.value;
 }
 

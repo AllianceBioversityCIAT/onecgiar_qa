@@ -455,15 +455,21 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(closed.total).toBe(toReviewVm(v).total + 1);
     });
 
-    // F-064: a field that changed in round 2 and is now empty stays, so the Lead sees Before X / Now —.
-    it('keeps an empty optional field marked updated', () => {
+    // F-064: a field that changed in round 2 and is now empty stays only when it has a real Before, so the Lead sees
+    // Before X / Now —. With no `previous` (older server, failed read) or a Before that reads the same as Now (a raw
+    // shape change such as null -> []), F-033 hides it as before: an empty "Updated" card has nothing to compare.
+    it('keeps an empty optional field marked updated only when its previous value reads differently', () => {
+      const opt = (key: string, over: Partial<AssessmentField> = {}) =>
+        field({ key, label: key, mode: 'view', required: false, value: null, updated: true, ...over });
       const vm = toReviewVm(
         withSection([
-          field({ key: 'opt.updated', label: 'Opt updated', mode: 'view', required: false, value: null, updated: true }),
+          opt('opt.before', { previous: { value: 'Old text', labels: null, notApplicable: false } }),
+          opt('opt.no-previous'),
+          opt('opt.same-text', { value: [], previous: { value: null, labels: null, notApplicable: false } }),
           field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null }),
         ]),
       );
-      expect(shown(vm, 'policy_change_info')).toEqual(['opt.updated']);
+      expect(shown(vm, 'policy_change_info')).toEqual(['opt.before']);
     });
 
     it('drops a section left with no field, and never hides a Theory of Change field (always complete, OQ-7)', () => {
