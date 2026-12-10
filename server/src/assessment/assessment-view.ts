@@ -8,7 +8,6 @@ import {
   applicableFields,
   type CatalogField,
   type FieldCatalog,
-  type VisibleWhen,
 } from '../admin-config/field-config/field-config-catalog.js';
 import type { ConfigItem } from '../admin-config/field-config/field-config-diff.js';
 import { isVisible } from '../admin-config/field-config/visible-when.js';
@@ -62,28 +61,26 @@ const TOC_NO_BRANCH_FIELDS: ReadonlySet<string> = new Set([
   'contributors.science_programs',
 ]);
 
-const TOC_NOT_MAPPED: VisibleWhen = {
-  field: TOC_MAPPED_KEY,
-  operator: 'eq',
-  value: false,
-};
+/** The answers Reporting stores for "Yes" (boolean, string or number). Anything else is not a Yes. */
+const isMappedYes = (answer: unknown): boolean =>
+  answer === true ||
+  answer === 1 ||
+  (typeof answer === 'string' &&
+    ['true', 'yes', '1'].includes(answer.trim().toLowerCase()));
 
 /**
  * Whether a ToC group field applies to the result (F-012). Only the No-branch
- * questions can fall away, and only on an answer to the mapping question that
- * excludes them (Yes): an unanswered question (null or no key) keeps the whole
+ * questions can fall away, and only on a recognised Yes to the mapping
+ * question: No, unanswered (null or no key) and any other value keep the whole
  * group as before, and the Yes-branch fields are never judged here (OQ-7: the
  * group is always returned).
  */
 function tocFieldApplies(
   field: CatalogField,
-  resultType: string,
   values: Readonly<Record<string, unknown>>,
 ): boolean {
   if (!TOC_NO_BRANCH_FIELDS.has(field.key)) return true;
-  const answer = values[TOC_MAPPED_KEY];
-  if (answer === null || answer === undefined) return true;
-  return isVisible(field.visibleWhen ?? TOC_NOT_MAPPED, resultType, values);
+  return !isMappedYes(values[TOC_MAPPED_KEY]);
 }
 
 /** How a field is shown: value only, or value with mark and comment action. */
@@ -343,7 +340,7 @@ export function buildAssessmentView(
     if (
       toc &&
       !(mode === 'assessed' && core) &&
-      !tocFieldApplies(field, resultType, values)
+      !tocFieldApplies(field, values)
     ) {
       return null;
     }
