@@ -198,7 +198,12 @@ export class ReviewStore implements OnDestroy {
   /** The page's view models, rebuilt from the API answer only (never by hand). */
   readonly vm = computed(() => {
     const view = this.view();
-    return view ? toReviewVm(view, !this.readOnly(), this.me(), this.mode()) : null;
+    if (!view) return null;
+    // The server asks every Assessed field on Finish once step 1 is closed (an Admin acting as Assessor). Unknown step: an
+    // acting Admin is taken for that case, like `signoffMode`.
+    const one = this.stepOne();
+    const closed = view.round !== 2 && (one ? one.state === 'closed' : this.actingRoles().length > 0);
+    return toReviewVm(view, !this.readOnly(), this.me(), this.mode(), closed);
   });
 
   /**

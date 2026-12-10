@@ -446,7 +446,7 @@ const leadContext = (f: AssessmentField): AssessmentField =>
  * F-033 (QA Lead, 2-dic: "as before"): an empty field Reporting does not require for this result (`required: false`
  * from the server's catalog read, `required_when` included) is not shown. Never hidden: a field with a value, a
  * required one, one the server does not say about (`required` absent: `other`, an older server), a core Assessed field
- * (Finish needs it reachable), and one with any comment or round-1 thread. The ToC section is not filtered (OQ-7).
+ * (Finish needs it reachable), and one with any comment or round-1 thread. The ToC section is not filtered by this rule (OQ-7): only by the answer of its Yes/No (`isHiddenByPlannedResult`).
  */
 const quietlyEmpty = (f: AssessmentField): boolean =>
   isHiddenWhenEmpty(f) && (f.notApplicable || formatValue(f) === '—');
@@ -984,7 +984,17 @@ function tpbOutcome(fields: readonly AssessmentField[]): string {
  * `me`: the caller's user id. `leadCaller`: the caller reads this round-2 view as the Lead (the store tells it from the
  * Admin's acting role or the caller's Lead assignment); only then is a delete offered.
  */
-export function toReviewVm(view: AssessmentView, writes = true, me: number | null = null, reader: ReviewerMode | boolean = false): ReviewVm {
+export function toReviewVm(
+  view: AssessmentView,
+  writes = true,
+  me: number | null = null,
+  reader: ReviewerMode | boolean = false,
+  /**
+   * Round 1 with step 1 closed (or not known yet for an Admin acting): the server's Finish asks EVERY Assessed field
+   * (`unreviewedKeys`, FR-6), not only the core ones, so the Yes/No does not hide any of them.
+   */
+  allAssessedAsked = false,
+): ReviewVm {
   const mode: ReviewerMode = typeof reader === 'boolean' ? (reader ? 'lead' : 'assessor') : reader;
   const leadCaller = mode === 'lead';
   const writable = view.writable;
@@ -998,7 +1008,7 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     auto ? fields.map(asContext) : roundTwo ? fields.map(leadContext) : fields;
   // F-033: the fields the page shows, before anything is counted (a hidden field never asks for attention).
   // Santi, 10-dic-2026: the ToC's one Yes/No decides which of its questions apply; empty or unknown shows everything.
-  const planned = plannedBranch(view.sections.flatMap((s) => s.fields).find((f) => f.key === PLANNED_RESULT_KEY)?.value);
+  const planned = allAssessedAsked ? null : plannedBranch(view.sections.flatMap((s) => s.fields).find((f) => f.key === PLANNED_RESULT_KEY)?.value);
   const shownOf = (s: AssessmentSection): readonly AssessmentField[] =>
     // An `all`-scope Lead must reach every Assessed field (Finish waits for each), so none of them is hidden when empty.
     fieldsOf(s.fields).filter((f) =>
