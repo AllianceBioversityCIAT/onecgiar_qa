@@ -367,6 +367,26 @@ export const ERROR_CATALOG = {
     message: 'This comment can no longer be withdrawn.',
   },
 
+  // --- Quick comments: edit and delete (F-006) ------------------------------
+  ASSESSMENT_QUICK_COMMENT_NOT_FOUND: {
+    status: 404,
+    message: 'This quick comment no longer exists.',
+  },
+  ASSESSMENT_QUICK_COMMENT_NOT_OWNER: {
+    status: 403,
+    message:
+      'Only the person who saved a quick comment can change or delete it.',
+  },
+  ASSESSMENT_QUICK_COMMENT_FIXED: {
+    status: 409,
+    message:
+      'This is a standard quick comment of the QA platform and cannot be changed or deleted.',
+  },
+  ASSESSMENT_QUICK_COMMENT_DUPLICATE: {
+    status: 409,
+    message: 'This text is already in the list.',
+  },
+
   // --- Round 2: the Lead Assessor (escalation/round-2) ----------------------
   ASSESSMENT_FIELD_NOT_CORE: {
     status: 409,

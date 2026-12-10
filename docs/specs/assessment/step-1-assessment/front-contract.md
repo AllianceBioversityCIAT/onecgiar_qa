@@ -347,12 +347,14 @@ Quick comments are open to any live grant of `ASSESSOR`, `LEAD_ASSESSOR`, `TPB` 
 
 | Route | Request | Response |
 |---|---|---|
-| `GET /quick-comments?role=` | `role`: one of the four roles. Anything else is a 400 | 200, `data: [{ id, body, createdAt }]`: the saved texts newest first, then the role's fixed texts of the old platform (F-006), the same list for everyone with a live grant of the role |
-| `POST /quick-comments` | `{ role, body }`; `body` trimmed, 1 to 2,000 characters | **201** with the new entry, or **200** with the existing entry when the same text (case-sensitive) is already saved for the role or is one of its fixed texts. Only the first writes an audit row |
+| `GET /quick-comments?role=` | `role`: one of the four roles. Anything else is a 400 | 200, `data: [{ id, body, createdAt, editable }]`: the saved texts newest first, then the role's fixed texts of the old platform (F-006), the same list for everyone with a live grant of the role |
+| `POST /quick-comments` | `{ role, body }`; `body` trimmed, 1 to 2,000 characters | **201** with the new entry, or **200** with the existing entry when the same text (case-sensitive) is already saved for the role or is one of its fixed texts. Only the first writes an audit row; `data` carries `editable` too (true only when the caller saved it) |
+| `PATCH /quick-comments/:id` | `{ body }`; `body` trimmed, 1 to 2,000 characters. `:id` an integer | **200** with the entry `{ id, body, createdAt, editable }` (same id, same place in the list; every user of the role sees the new text). Only the person who saved the text can edit it, **QA Admins included**: 403 `ASSESSMENT_QUICK_COMMENT_NOT_OWNER` otherwise (403 `AUTH_PERMISSION_DENIED` when the caller holds no live grant of the row's role). 409 `ASSESSMENT_QUICK_COMMENT_FIXED` for a fixed text (negative id), 409 `ASSESSMENT_QUICK_COMMENT_DUPLICATE` when the text equals another entry of the role (saved or fixed), 404 `ASSESSMENT_QUICK_COMMENT_NOT_FOUND` when it is gone. The same text as now is a 200 no-op. No audit row (the audit action enum has no value for it yet); one `assessment` log line |
+| `DELETE /quick-comments/:id` | `:id` an integer | **200** with `data: { id }`; the row is removed for everyone (hard delete; comments already written keep the text they copied). Same refusals as `PATCH`; a repeated call is 404 `ASSESSMENT_QUICK_COMMENT_NOT_FOUND`, so the front treats a 404 on a delete as "already gone". No audit row |
 
-**Fixed texts (F-006).** The old QA platform's quick comments are served in every list, from code (`server/src/assessment/quick-comments.fixed.ts`), not from the database: `ASSESSOR` and `LEAD_ASSESSOR` get the 14 assessor texts, `TPB` its 2 texts, `PPU` none (the old platform had none). Their `id` is negative and stable, and `createdAt` is `2021-10-27T00:00:00.000Z`. They cannot be edited or removed yet (admin editing is a later story).
+**Fixed texts (F-006).** The old QA platform's quick comments are served in every list, from code (`server/src/assessment/quick-comments.fixed.ts`), not from the database: `ASSESSOR` and `LEAD_ASSESSOR` get the 14 assessor texts, `TPB` its 2 texts, `PPU` none (the old platform had none). Their `id` is negative and stable, and `createdAt` is `2021-10-27T00:00:00.000Z`. They are never `editable` and `PATCH` / `DELETE` on them is a 409 (admin editing is a later story).
 
-Errors: 400 `VALIDATION_FAILED` (and `MALFORMED_JSON` on the POST), 401, 403 `AUTH_PERMISSION_DENIED`, 413 `PAYLOAD_TOO_LARGE` (POST), 503.
+Errors: 400 `VALIDATION_FAILED` (and `MALFORMED_JSON` on the POST and PATCH), 401, 403 `AUTH_PERMISSION_DENIED` / `ASSESSMENT_QUICK_COMMENT_NOT_OWNER`, 404 `ASSESSMENT_QUICK_COMMENT_NOT_FOUND`, 409 `ASSESSMENT_QUICK_COMMENT_FIXED` / `ASSESSMENT_QUICK_COMMENT_DUPLICATE`, 413 `PAYLOAD_TOO_LARGE` (POST, PATCH), 503.
 
 ## 8. Release outbox (admin)
 
@@ -409,6 +411,10 @@ For the admin header count, read `GET /assessment-releases?status=pending` and u
 | `ASSESSMENT_CORE_UNDECIDED` | 409 | Round 2 finish with undecided grey core fields; `error.fields` is a `string[]` |
 | `ASSESSMENT_CORE_COMMENT_UNDECIDED` | 409 | Round 2: validating green a core field with an undecided round-1 comment; `error.fields` is a `string[]` |
 | `ASSESSMENT_COMMENT_NOT_DELETABLE` | 409 | Round 2: delete of a comment the Lead may not delete |
+| `ASSESSMENT_QUICK_COMMENT_NOT_FOUND` | 404 | Quick comment edit or delete of an entry that is gone |
+| `ASSESSMENT_QUICK_COMMENT_NOT_OWNER` | 403 | Quick comment edit or delete of a text another user saved |
+| `ASSESSMENT_QUICK_COMMENT_FIXED` | 409 | Quick comment edit or delete of a fixed text of the old platform |
+| `ASSESSMENT_QUICK_COMMENT_DUPLICATE` | 409 | Quick comment edit to a text that is already another entry of the role |
 
 The round-2 codes are specified in `docs/specs/escalation/round-2/front-contract.md` (section 7).
 
