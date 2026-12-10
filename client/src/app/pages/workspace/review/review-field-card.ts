@@ -17,7 +17,7 @@ import { ReviewStateChips } from './review-state-chips';
   host: {
     class:
       // A row of the section card, not a card of its own: a line between fields, edge to edge (direction A, Juanpa 2026-11-25).
-      'group/field box-border -mx-6 flex flex-col items-stretch gap-2.5 border-t border-(--border-soft) px-6 py-5 transition-shadow first-of-type:border-t-0 first-of-type:pt-1 max-sm:-mx-4 max-sm:px-4 data-[flash=true]:shadow-[inset_0_0_0_2px_var(--accent)] focus-visible:outline-none',
+      'group/field box-border -mx-6 flex flex-col items-stretch gap-2.5 border-t border-(--border-soft) px-6 py-5 transition-shadow first-of-type:border-t-0 first-of-type:pt-1 max-sm:-mx-4 max-sm:px-4 data-[flash=true]:shadow-[inset_0_0_0_2px_var(--accent)]',
     '[class]': 'toneClass()',
     '[attr.data-view]': 'field().isView',
   },
