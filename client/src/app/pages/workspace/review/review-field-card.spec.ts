@@ -54,9 +54,37 @@ describe('ReviewFieldCard: level number (F-052)', () => {
     expect(el.querySelector('[data-testid="review-level-number"]')?.textContent).toContain('0');
   });
 
-  it('shows no badge when the server sent no number (older snapshot) or on another field', () => {
-    expect(render({ value: 16, labels, reportedLevel: null }).querySelector('[data-testid="review-level-number"]')).toBeNull();
+  it('shows no badge when the server sent no number and the name is unknown, or on another field', () => {
+    const unknown = { readiness_levels: { '16': 'Some future level' } };
+    expect(render({ value: 16, labels: unknown, reportedLevel: null }).querySelector('[data-testid="review-level-number"]')).toBeNull();
     expect(render({ key: 'general.climate', value: 16, labels }).querySelector('[data-testid="review-level-number"]')).toBeNull();
+  });
+
+  // F-052 fallback: a snapshot loaded before the number was captured has reportedLevel null; the name still tells the level.
+  it('falls back to the level the NAME stands for when the server sent no number (never the option id)', () => {
+    const semi = { readiness_levels: { '17': 'Semi-Controlled Testing' } };
+    const el = render({ value: 17, labels: semi, reportedLevel: null });
+    expect(el.querySelector('[data-testid="review-level-number"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Level 6');
+    expect(el.textContent).toContain('Semi-Controlled Testing');
+    expect(el.textContent).not.toContain('Level 17');
+  });
+
+  it('reads the name without caring for case or extra spaces', () => {
+    const messy = { readiness_levels: { '17': '  semi-controlled   TESTING ' } };
+    expect(render({ value: 17, labels: messy }).querySelector('[data-testid="review-level-number"]')?.textContent).toContain('6');
+  });
+
+  it('lets the server number win over the name', () => {
+    const semi = { readiness_levels: { '17': 'Semi-Controlled Testing' } };
+    expect(render({ value: 17, labels: semi, reportedLevel: 3 }).querySelector('[data-testid="review-level-number"]')?.textContent).toContain('3');
+  });
+
+  it('IUL: a name with one level gets its number; a name shared by two levels gets none', () => {
+    const IUL = 'innovation_use.use_level.innovation_use_level';
+    const one = { innovation_use_levels: { '2': 'Project lead organization' } };
+    expect(render({ key: IUL, value: '2', labels: one }).querySelector('[data-testid="review-level-number"]')?.textContent).toContain('1');
+    const two = { innovation_use_levels: { '5': 'Connected next-user' } };
+    expect(render({ key: IUL, value: '5', labels: two }).querySelector('[data-testid="review-level-number"]')).toBeNull();
   });
 });
 
