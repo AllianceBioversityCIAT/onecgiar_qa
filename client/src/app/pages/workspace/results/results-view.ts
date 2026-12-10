@@ -6,12 +6,11 @@ import { filter } from 'rxjs';
 import { HlmInput } from '@spartan/input';
 import { QA_STATUSES, QaStatus } from '../../../core/api/assessment.models';
 import { SortState, TableSort } from '../../../core/list/table-sort';
-import { Toasts } from '../../../core/http/toasts';
-import { QaButtonImports, QaDialogImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard } from '../../../ui';
+import { QaButtonImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard } from '../../../ui';
 import { ResultsSkeleton } from './results-skeleton';
 import { ResultsFiltersMemory, ResultsListPlace } from './results-filters-memory';
 import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
-import { ResultRowVm, ResultsTable, SortDir, SortKey } from './results-table';
+import { ResultsTable, SortDir, SortKey } from './results-table';
 import { STATUS_LABELS, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
 
 /** The round-2 statuses the counter line names, in workflow order. */
@@ -97,7 +96,7 @@ function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): 
 @Component({
   selector: 'qa-results-view',
   templateUrl: './results-view.html',
-  imports: [NgTemplateOutlet, QaDialogImports, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, ResultsTable, ResultsSkeleton],
+  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, ResultsTable, ResultsSkeleton],
   providers: [ResultsStore],
 })
 export class ResultsView {
@@ -305,30 +304,6 @@ export class ResultsView {
   // ---------- Table ----------
   protected readonly rows = computed(() => this.store.rows().map(toRowVm));
   protected readonly readOnly = computed(() => readOnlyText(this.store.readOnlyReason()));
-  private readonly toasts = inject(Toasts);
-  /** FR-7: the row an admin is about to release with one assessment (the confirm dialog is open while set). */
-  protected readonly releaseRow = signal<ResultRowVm | null>(null);
-  protected readonly releaseOpen = signal(false);
-  protected readonly releaseError = signal('');
-
-  protected askRelease(row: ResultRowVm): void {
-    this.releaseError.set('');
-    this.releaseRow.set(row);
-    this.releaseOpen.set(true);
-  }
-
-  protected async confirmRelease(): Promise<void> {
-    const row = this.releaseRow();
-    const source = row ? this.store.rows().find((r) => r.membershipId === row.id) : undefined;
-    if (!row || !source) return;
-    const outcome = await this.store.releaseSingle(source);
-    if (outcome.ok) {
-      this.releaseOpen.set(false);
-      this.toasts.success('Result released with one assessment.');
-    } else if (outcome.message) {
-      this.releaseError.set(outcome.message);
-    } else this.releaseOpen.set(false);
-  }
   protected readonly isAdmin = computed(() => this.store.timelines().some((t) => t.roles.includes('ADMIN')));
   protected readonly hasFilters = computed(
     () => !!(this.statuses().length || this.programs().length || this.types().length || this.search().trim()),

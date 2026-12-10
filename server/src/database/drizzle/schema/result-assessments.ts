@@ -26,12 +26,6 @@ export const resultAssessmentStatuses = [
 ] as const;
 export type ResultAssessmentStatus = (typeof resultAssessmentStatuses)[number];
 
-export const firstEndOutcomes = ['quality_assessed', 'returned'] as const;
-export type FirstEndOutcome = (typeof firstEndOutcomes)[number];
-
-const firstEndedBy = sql.identifier('first_ended_by');
-const firstEndedAt = sql.identifier('first_ended_at');
-const firstEndOutcome = sql.identifier('first_end_outcome');
 const status = sql.identifier('status');
 const finishedAt = sql.identifier('finished_at');
 const finishedBy = sql.identifier('finished_by');
@@ -72,15 +66,6 @@ export const resultAssessments = mysqlTable(
     ),
     // admin/acts-as-reviewer R4: finished by a QA Admin acting as `role_code`.
     finishedAsAdmin: boolean('finished_as_admin').notNull().default(false),
-    // changes/round-one-second-assessment design 5: FR-1 flag and the first-end
-    // record. Unmarked rows keep the defaults (NFR-2).
-    furtherAssessment: boolean('further_assessment').notNull().default(false),
-    firstEndedBy: int('first_ended_by', { unsigned: true }).references(
-      () => users.id,
-    ),
-    firstEndedAt: datetime('first_ended_at'),
-    firstEndedAsAdmin: boolean('first_ended_as_admin').notNull().default(false),
-    firstEndOutcome: mysqlEnum('first_end_outcome', firstEndOutcomes),
   },
   (t) => [
     unique('uq_result_assessments_membership_step').on(
@@ -90,10 +75,6 @@ export const resultAssessments = mysqlTable(
     check(
       'chk_result_assessments_finished',
       sql`(${status} = 'pending' AND ${finishedAt} IS NULL AND ${finishedBy} IS NULL) OR (${status} <> 'pending' AND ${finishedAt} IS NOT NULL AND ${finishedBy} IS NOT NULL)`,
-    ),
-    check(
-      'chk_result_assessments_first_end',
-      sql`(${firstEndedBy} IS NULL AND ${firstEndedAt} IS NULL AND ${firstEndOutcome} IS NULL) OR (${firstEndedBy} IS NOT NULL AND ${firstEndedAt} IS NOT NULL AND ${firstEndOutcome} IS NOT NULL)`,
     ),
   ],
 );

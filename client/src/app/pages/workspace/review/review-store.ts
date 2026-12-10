@@ -53,8 +53,6 @@ export type AnswerOutcome = { readonly ok: true } | { readonly ok: false; readon
 export type FinishOutcome =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string; readonly code?: string; readonly coreKeys?: readonly string[] };
-/** Second assessment (round 1): the flag toggle or Validate first assessment. `message` is '' when the page was out of date (read again, reason in a toast). */
-export type SecondOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
 /** Round 2 (Lead): a decision or its clear. A refusal's `message` is also in `decisionErrors`, next to the control. */
 export type DecisionOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
 /** The Lead's decision write on its way: which comment, and whether it decides or clears. */
@@ -94,22 +92,7 @@ const OUT_OF_DATE: ReadonlySet<string> = new Set([
   ASSESSMENT_ERROR.COMMENT_NOT_OPEN,
   ASSESSMENT_ERROR.NOT_COMMENT_AUTHOR,
   ASSESSMENT_ERROR.CLARIFICATION_NOT_PENDING,
-  ASSESSMENT_ERROR.FLAG_ROUND_ONE_ONLY,
-  ASSESSMENT_ERROR.FLAG_LOCKED,
-  ASSESSMENT_ERROR.SECOND_REVIEWER_REQUIRED,
-  ASSESSMENT_ERROR.NO_FIRST_END,
-  ASSESSMENT_ERROR.FIRST_END_TAKEN,
 ]);
-
-/** What a refused second-assessment write says, by `error.code` (the page is read again before it is said). */
-export const SECOND_ASSESSMENT_REFUSALS: Readonly<Record<string, string>> = {
-  [ASSESSMENT_ERROR.FLAG_ROUND_ONE_ONLY]: 'A further assessment can only be requested in round 1. This result is in a later round.',
-  [ASSESSMENT_ERROR.FLAG_LOCKED]: 'The first assessment is already done, so the further-assessment mark can no longer change.',
-  [ASSESSMENT_ERROR.SECOND_REVIEWER_REQUIRED]: 'You did the first assessment of this result. A different assessor must do the second one.',
-  [ASSESSMENT_ERROR.NO_FIRST_END]: 'This result has no first assessment to validate yet. Reload the page and try again.',
-  [ASSESSMENT_ERROR.FIRST_END_TAKEN]:
-    'Another assessor just completed the first assessment of this result. The page now shows it so you can continue as the second assessor.',
-};
 
 /** Longest decision comment the API takes, counted by character (round-2 contract § 4). */
 const MAX_DECISION = 2000;
@@ -227,9 +210,6 @@ export class ReviewStore implements OnDestroy {
   /** Id of the comment being withdrawn. */
   readonly withdrawing = signal<number | null>(null);
   readonly finishing = signal(false);
-  /** Second assessment: the flag write or Validate first assessment on its way. */
-  readonly settingFlag = signal(false);
-  readonly validatingFirst = signal(false);
   /** Round 2 (Lead): the decision write on its way (one at a time), or null. */
   readonly deciding = signal<DecidingState | null>(null);
   /** Round 2 (Lead): why the last decision on a comment was refused, by comment id (shown next to its control). */
@@ -596,67 +576,14 @@ export class ReviewStore implements OnDestroy {
         await this.reload();
         return { ok: false, message: e.message, code: e.code, coreKeys: e.fieldKeys };
       }
-      const said = SECOND_ASSESSMENT_REFUSALS[e.code] ?? e.message;
       if (await this.resync(e)) {
-        this.toasts.error(said);
+        this.toasts.error(e.message);
         return { ok: false, message: '' };
       }
-      return { ok: false, message: said };
+      return { ok: false, message: e.message };
     } finally {
       this.finishing.set(false);
     }
-  }
-
-  // ---------- Second assessment (FR-1, FR-4) ----------
-
-  /** Marks or unmarks the result for a further assessment (round 1, before the first end). The header follows the answer. */
-  async setFurtherAssessment(value: boolean): Promise<SecondOutcome> {
-    const at = this.target();
-    if (!at || this.readOnly() || this.settingFlag() || this.finishing() || this.validatingFirst()) return { ok: false, message: '' };
-    this.settingFlag.set(true);
-    try {
-      const summary = await firstValueFrom(this.api.setFurtherAssessment(at.timelineId, at.resultCode, value));
-      if (this.still(at)) {
-        const on = summary.furtherAssessment ?? value;
-        this.view.update(
-          (view) => view && { ...view, header: { ...view.header, furtherAssessment: on }, assessment: view.assessment && { ...view.assessment, furtherAssessment: on } },
-        );
-      }
-      return { ok: true };
-    } catch (error) {
-      return this.secondRefused(at, toApiError(error));
-    } finally {
-      this.settingFlag.set(false);
-    }
-  }
-
-  /** The second reviewer validates the first assessment as it stands: a final end. The page is read again after. */
-  async validateFirst(): Promise<SecondOutcome> {
-    const at = this.target();
-    if (!at || this.readOnly() || this.validatingFirst() || this.finishing() || this.settingFlag()) return { ok: false, message: '' };
-    this.validatingFirst.set(true);
-    try {
-      const summary = await firstValueFrom(this.api.validateFirst(at.timelineId, at.resultCode));
-      if (this.still(at)) {
-        await this.reload();
-        if (this.state() === 'ready' && summary.status !== 'pending') this.toasts.success(ENDED_MESSAGES[summary.status]);
-      }
-      return { ok: true };
-    } catch (error) {
-      return this.secondRefused(at, toApiError(error));
-    } finally {
-      this.validatingFirst.set(false);
-    }
-  }
-
-  private async secondRefused(at: Target, e: ApiError): Promise<SecondOutcome> {
-    if (!this.still(at)) return { ok: false, message: e.message };
-    const said = SECOND_ASSESSMENT_REFUSALS[e.code] ?? e.message;
-    if (await this.resync(e)) {
-      this.toasts.error(said);
-      return { ok: false, message: '' };
-    }
-    return { ok: false, message: said };
   }
 
   // ---------- Round 2: the Lead's decisions (round-2 contract § 4.1) ----------
@@ -970,14 +897,6 @@ export class ReviewStore implements OnDestroy {
    * `reread`: read the view again even when the assessment goes on (a decision's answer has no effective marks).
    */
   private async applySummary(summary: ValidationSummary, reread = false): Promise<void> {
-    // Second assessment (FR-3): a first end just happened when the answer names a first assessor the page did not know,
-    // whichever write produced it (Finish, or a validation that turned the last core field green). The page reads the
-    // view again; the reviewer who did it (the caller) is locked at once, since they cannot do the second assessment.
-    // A reviewer B's pending answers carry the already-known first assessor: no transition, B stays writable.
-    const known = this.view();
-    const knownFirst = known?.header.firstAssessedBy ?? known?.assessment?.firstAssessedBy ?? null;
-    const firstEndNow = summary.status === 'pending' && !!summary.firstAssessedBy && !knownFirst;
-    const firstEnd = firstEndNow && summary.firstAssessedBy!.id === this.me();
     const stored = new Map(summary.validations.map((v) => [v.fieldKey, v.validated] as const));
     const effective = summary.effectiveValidated ? new Map(summary.effectiveValidated.map((v) => [v.fieldKey, v.validated] as const)) : null;
     this.view.update(
@@ -988,31 +907,11 @@ export class ReviewStore implements OnDestroy {
             ...s,
             fields: s.fields.map((f) => (isAssessed(f) ? withMarks(f, stored, effective) : f)),
           })),
-          assessment: {
-            status: summary.status,
-            assessedBy: summary.assessedBy,
-            finishedAt: summary.finishedAt,
-            ...(summary.furtherAssessment === undefined ? {} : { furtherAssessment: summary.furtherAssessment }),
-            ...(summary.firstAssessedBy === undefined ? {} : { firstAssessedBy: summary.firstAssessedBy }),
-            ...(summary.firstEndOutcome === undefined ? {} : { firstEndOutcome: summary.firstEndOutcome }),
-          },
+          assessment: { status: summary.status, assessedBy: summary.assessedBy, finishedAt: summary.finishedAt },
           // An ended assessment takes no more writes, whatever the read that follows manages to bring.
-          ...(summary.status === 'pending'
-            ? firstEnd
-              ? {
-                  writable: false,
-                  readOnlyReason: 'awaiting_second_reviewer' as const,
-                  header: { ...view.header, firstAssessedBy: summary.firstAssessedBy, firstEndOutcome: summary.firstEndOutcome, canSetFlag: false, canValidateFirst: false },
-                }
-              : {}
-            : { writable: false, readOnlyReason: 'finished' as const }),
+          ...(summary.status === 'pending' ? {} : { writable: false, readOnlyReason: 'finished' as const }),
         },
     );
-    if (firstEndNow) {
-      await this.reload();
-      if (firstEnd && this.state() === 'ready') this.toasts.success('First assessment saved. A different assessor must do the second one.');
-      return;
-    }
     if (summary.status === 'pending') {
       if (reread) await this.reload();
       return;

@@ -91,21 +91,3 @@ export function reviewerLabel(person: Person | null | undefined, fallback = '—
   if (person.admin) return person.nickname ? `Admin · ${person.nickname}` : 'Admin';
   return person.nickname ?? fallback;
 }
-
-/**
- * "Assessed by" of an assessment that may have two assessors (FR-8): `[first, final]` de-duplicated by person, nickname
- * only. The first alone (no final yet) reads "A (first assessment)". After an admin release the server's final is the
- * first-end reviewer, so the list is just "A". `null` = nobody to show. `label` says how one person reads (default
- * `reviewerLabel`).
- */
-export function assessedByText(
-  first: Person | null | undefined,
-  final: Person | null | undefined,
-  label: (person: Person) => string = (p) => reviewerLabel(p),
-): string | null {
-  if (!first) return final ? label(final) : null;
-  if (!final) return `${label(first)} (first assessment)`;
-  const a = label(first);
-  const b = label(final);
-  return first.id === final.id || a === b ? a : `${a}, ${b}`;
-}

@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
-import { ACTING_ROLE_HEADER, ACTING_ROLE_LABELS, ActingRoleState, actingRoleFor, actingRoleInterceptor, assessedByText, reviewerLabel } from './acting-role';
+import { ACTING_ROLE_HEADER, ACTING_ROLE_LABELS, ActingRoleState, actingRoleFor, actingRoleInterceptor, reviewerLabel } from './acting-role';
 import { AssessmentApi } from './assessment-api';
 
 const API = 'https://api.test/api/v1';
@@ -124,21 +124,6 @@ describe('actingRoleInterceptor', () => {
     expect(req.request.headers.has(ACTING_ROLE_HEADER)).toBe(false);
     req.flush(ok({ comments: [] }));
     await read;
-  });
-});
-
-describe('assessedByText', () => {
-  const A = { id: 1, nickname: 'ana' };
-  const B = { id: 2, nickname: 'bob' };
-  it('lists first then final, de-duplicated', () => {
-    expect(assessedByText(A, B)).toBe('ana, bob');
-    expect(assessedByText(A, A)).toBe('ana');
-    expect(assessedByText(A, { id: 1, nickname: 'ana' })).toBe('ana');
-  });
-  it('first only reads "(first assessment)"; final only and nobody read plainly', () => {
-    expect(assessedByText(A, null)).toBe('ana (first assessment)');
-    expect(assessedByText(null, B)).toBe('bob');
-    expect(assessedByText(undefined, undefined)).toBeNull();
   });
 });
 

@@ -15,7 +15,7 @@ import {
   TOC_SECTION_KEY,
   ThreadItem,
 } from '../../../core/api/assessment.models';
-import { ActingRole, assessedByText, reviewerLabel } from '../../../core/api/acting-role';
+import { ActingRole, reviewerLabel } from '../../../core/api/acting-role';
 import { evidenceEntry } from '../../../core/domain/evidence-entry';
 import {
   ReviewerMode,
@@ -805,16 +805,6 @@ export function toTocVm(
 
 // ---------- Page ----------
 
-/** The reviewer of the first assessment: the header carries it; the summary too once it is first-ended. */
-function firstAssessedByOf(view: Pick<AssessmentView, 'assessment' | 'header'>) {
-  return view.header.firstAssessedBy ?? view.assessment?.firstAssessedBy ?? null;
-}
-
-/** "Assessed by" of the view (FR-8): "A, B", "A (first assessment)" or "A"; `null` = nobody yet. */
-function assessedByList(view: Pick<AssessmentView, 'assessment' | 'header'>): string | null {
-  return assessedByText(firstAssessedByOf(view), view.assessment?.assessedBy);
-}
-
 /** The read-only banner (FR-23). `stepName` is the role's step of the timeline. */
 export function readOnlyBanner(
   reason: AssessmentReadOnlyReason | null,
@@ -839,11 +829,9 @@ export function readOnlyBanner(
       return 'Your role has no step in this timeline. The assessment is read only.';
     case 'auto_validated':
       return 'Auto-validated: this result is not assessed.';
-    case 'awaiting_second_reviewer':
-      return 'You did the first assessment of this result. A different assessor must do the second one.';
     case 'finished': {
       const a = view.assessment;
-      const who = assessedByList(view) ?? reviewerLabel(null);
+      const who = reviewerLabel(a?.assessedBy);
       // P2-3917: the last Done closed the result by itself.
       if (mode === 'ppu' && a?.status === 'quality_assessed')
         return `Every case is done: ${who} closed the result as Quality Assessed${a.finishedAt ? ' on ' + romeDay(a.finishedAt) : ''}.`;
@@ -859,7 +847,7 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
   const pill = qaStatusPill(h.status);
   const a = view.assessment;
   const ended = !!a && a.status !== 'pending';
-  const assessor = assessedByList(view) ?? reviewerLabel(null);
+  const assessor = reviewerLabel(a?.assessedBy);
   const programName = `${h.program.code} ${h.program.name}`.trim();
   const step = h.step ? `Step ${h.step.position} · ${h.step.name}` : null;
   return {
@@ -874,7 +862,7 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
     statusClass: pill.cls,
     isAuto: h.status === 'auto_validated',
     assessor,
-    showAssessedBy: ended || !!firstAssessedByOf(view),
+    showAssessedBy: ended,
     instructions: isAutoValidated(view)
       ? AUTO_VALIDATED_INSTRUCTIONS
       : canAct && mode === 'tpb'

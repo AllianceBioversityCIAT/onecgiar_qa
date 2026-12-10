@@ -40,7 +40,7 @@ describe('the locks of the lock order', () => {
     );
     expect(text).toMatch(/ limit \? for update$/);
     expect(text).toMatch(
-      /^select `id`, `status`, `field_config_version`, `further_assessment`, `first_ended_by`, `first_ended_at`, `first_ended_as_admin`, `first_end_outcome`, \(select `timeline_results`\.`ended_at` is not null from `timeline_results` where `timeline_results`\.`id` = `result_assessments`\.`timeline_result_id`\) from /,
+      /^select `id`, `status`, `field_config_version`, \(select `timeline_results`\.`ended_at` is not null from `timeline_results` where `timeline_results`\.`id` = `result_assessments`\.`timeline_result_id`\) from /,
     );
     // The membership's end is a scalar subquery of the select list: it adds no lock of its own.
     expect(text.match(/for update/g)).toHaveLength(1);

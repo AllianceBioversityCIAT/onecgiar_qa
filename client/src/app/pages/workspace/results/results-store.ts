@@ -11,7 +11,6 @@ import {
   WorklistTimeline,
 } from '../../../core/api/assessment.models';
 import { toApiError } from '../../../core/http/api-envelope';
-import { SECOND_ASSESSMENT_REFUSALS } from '../review/review-store';
 import { readOnlyReasonOf } from './results.mapper';
 
 export type ResultsState = 'loading' | 'ready' | 'error';
@@ -75,30 +74,6 @@ export class ResultsStore {
   readonly moreError = signal('');
   /** A refresh after the first load: the table stays, only the request is running. */
   readonly refreshing = signal(false);
-
-  /** Membership id of the admin release on its way (FR-7), or null. */
-  readonly releasing = signal<number | null>(null);
-
-  /**
-   * ADMIN: ends a result waiting for a second assessment on its first assessment alone, then reads the list again.
-   * A refusal answers with its message (by code) and the list is read again as well: the row may have moved.
-   */
-  async releaseSingle(row: WorklistRow): Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }> {
-    const id = this.timelineId();
-    if (id === null || this.releasing() !== null) return { ok: false, message: '' };
-    this.releasing.set(row.membershipId);
-    try {
-      await firstValueFrom(this.api.releaseSingle(id, row.resultCode));
-      await this.refresh();
-      return { ok: true };
-    } catch (error) {
-      const e = toApiError(error);
-      await this.refresh();
-      return { ok: false, message: SECOND_ASSESSMENT_REFUSALS[e.code] ?? e.message };
-    } finally {
-      this.releasing.set(null);
-    }
-  }
 
   private filters: ResultsFilters = NO_FILTERS;
   private sort: ResultsSort | null = null;

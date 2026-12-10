@@ -57,32 +57,6 @@ describe('results.mapper', () => {
     expect(toRowVm(row({ assessedBy: { id: 4, nickname: 'jd', admin: true } })).meta).toBe('SP02 · Admin · jd');
   });
 
-  describe('Assessed by with a second assessment (FR-8)', () => {
-    const A = { id: 3, nickname: 'ana' };
-    const B = { id: 4, nickname: 'bob' };
-
-    it('first and final assessor read "A, B"', () => {
-      expect(toRowVm(row({ furtherAssessment: true, firstAssessedBy: A, assessedBy: B })).meta).toBe('SP02 · ana, bob');
-    });
-
-    it('the first assessor alone reads "A (first assessment)"', () => {
-      expect(toRowVm(row({ furtherAssessment: true, firstAssessedBy: A, awaitingSecond: true })).meta).toBe('SP02 · ana (first assessment)');
-    });
-
-    it('after an admin release the final is the first-end reviewer: just "A"', () => {
-      expect(toRowVm(row({ furtherAssessment: true, firstAssessedBy: A, assessedBy: A })).meta).toBe('SP02 · ana');
-    });
-
-    it('the same person is never shown twice', () => {
-      expect(toRowVm(row({ firstAssessedBy: A, assessedBy: { id: 3, nickname: 'ana' } })).meta).toBe('SP02 · ana');
-    });
-
-    it('an older server (no new fields) reads as before; names and emails never appear', () => {
-      expect(toRowVm(row({ assessedBy: B })).meta).toBe('SP02 · bob');
-      expect(toRowVm(row({ firstAssessedBy: null, assessedBy: null })).meta).toBe('SP02');
-    });
-  });
-
   it('keeps the open comments count, the Updated flag and the result type label; a missing title shows the code', () => {
     const vm = toRowVm(row({ updated: true, title: null }));
     expect(vm.comments).toBe(2);

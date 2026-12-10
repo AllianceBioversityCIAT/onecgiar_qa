@@ -34,7 +34,6 @@ import { assessmentFieldValidations } from '../database/drizzle/schema/assessmen
 import { cycles } from '../database/drizzle/schema/cycles.js';
 import { fieldConfigVersions } from '../database/drizzle/schema/field-config-versions.js';
 import {
-  type FirstEndOutcome,
   resultAssessments,
   type ResultAssessmentStatus,
 } from '../database/drizzle/schema/result-assessments.js';
@@ -155,19 +154,6 @@ export interface MembershipRecord {
     finishedByNickname: string | null;
     /** admin/acts-as-reviewer R4: a QA Admin acting as the role ended it. */
     finishedAsAdmin: boolean;
-    // @akili-spec changes/round-one-second-assessment (FR-1, FR-2, FR-8, S-1)
-    /**
-     * Optional because the Lead / TPB rows share this shape and never carry
-     * them (design 7 *Reads*); absent reads as unmarked, no first end.
-     * FR-1: the reviewer marked the result for a second assessment.
-     */
-    furtherAssessment?: boolean;
-    /** FR-2: the first-end reviewer; `null` = no first end yet. */
-    firstEndedById?: number | null;
-    firstEndedByNickname?: string | null;
-    firstEndedAsAdmin?: boolean;
-    /** FR-2, DD-10: the outcome recorded at the first end. */
-    firstEndOutcome?: FirstEndOutcome | null;
   } | null;
 }
 
@@ -336,23 +322,6 @@ export interface LockedAssessment {
   fieldConfigVersion: number;
   /** The membership has ended, read in the same statement as the lock (design 5, 7.5). */
   membershipEnded: boolean;
-  // @akili-spec changes/round-one-second-assessment (design 7 *Reads*): the five second-assessment columns.
-  furtherAssessment: boolean;
-  firstEndedBy: number | null;
-  firstEndedAt: Date | null;
-  firstEndedAsAdmin: boolean;
-  firstEndOutcome: FirstEndOutcome | null;
-}
-
-// @akili-spec changes/round-one-second-assessment (FR-2, FR-6, DD-4, DD-10)
-/** The first end of a marked assessment: who, when, as what, and the outcome the end rules gave. */
-export interface FirstEndWrite {
-  assessmentId: number;
-  actorId: number;
-  /** The first-end reviewer is a QA Admin acting as Assessor. */
-  asAdmin: boolean;
-  outcome: FirstEndOutcome;
-  at: Date;
 }
 
 /** The end of an assessment (FR-14, FR-15): the status to set and who ends it. */
@@ -363,8 +332,6 @@ export interface AssessmentEndWrite {
   /** admin/acts-as-reviewer R4: the actor is a QA Admin acting as the role. */
   asAdmin?: boolean;
   at: Date;
-  // @akili-spec changes/round-one-second-assessment (FR-7): the Admin release also clears the flag, in the same UPDATE.
-  clearFlag?: boolean;
 }
 
 /** The release row an end queues (FR-18, NFR-3): `pending`, one per assessment. */
@@ -546,21 +513,6 @@ export interface AssessmentWriteStore {
    * another end got there, and the database decides the race (FR-17).
    */
   endAssessment(end: AssessmentEndWrite): Promise<boolean>;
-  /**
-   * One conditional statement (FR-6, DD-4): `UPDATE … SET first_ended_by,
-   * first_ended_at, first_ended_as_admin, first_end_outcome WHERE id = ? AND
-   * status = 'pending' AND first_ended_by IS NULL`. `false` when it matched
-   * nothing: another first end (or the final end) got there. The status stays
-   * `pending`; nothing is released.
-   */
-  recordFirstEnd(write: FirstEndWrite): Promise<boolean>;
-  /**
-   * One conditional statement (FR-1, design 7 *Flag*): `UPDATE … SET
-   * further_assessment WHERE id = ? AND status = 'pending' AND first_ended_by IS
-   * NULL`. `false` when it matched nothing: a first end (or the final end) got
-   * there, so the flag no longer changes.
-   */
-  setFurtherAssessment(assessmentId: number, value: boolean): Promise<boolean>;
   /** One statement: the distinct field keys that carry a non-withdrawn comment. */
   findCommentedFieldKeys(assessmentId: number): Promise<string[]>;
   /**
@@ -631,8 +583,6 @@ const contextDecision = alias(commentDecisions, 'context_decision');
 const tpbA = alias(resultAssessments, 'tpb_assessment');
 const tpbFcv = alias(fieldConfigVersions, 'tpb_fcv');
 const tpbUser = alias(users, 'tpb_finisher');
-/** changes/round-one-second-assessment (FR-8): the first-end reviewer, a second `users` join for the nickname. */
-const firstEndUser = alias(users, 'first_end_user');
 /** P2-3917 (DD-P7): the TPB's decision, read beside the reading role's in the escalation thread. */
 const tpbDecision = alias(commentDecisions, 'tpb_decision');
 const MEMBERSHIP_TABLE = sql.identifier('timeline_results');
@@ -702,11 +652,6 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           finishedById: users.id,
           finishedByNickname: users.nickname,
           finishedAsAdmin: a.finishedAsAdmin,
-          furtherAssessment: a.furtherAssessment,
-          firstEndedById: a.firstEndedBy,
-          firstEndedByNickname: firstEndUser.nickname,
-          firstEndedAsAdmin: a.firstEndedAsAdmin,
-          firstEndOutcome: a.firstEndOutcome,
         })
         .from(t)
         .innerJoin(cycles, eq(cycles.id, t.cycleId))
@@ -741,10 +686,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         // P2-3917: the step-4 row, by the timeline's `tpb` step (unique per timeline).
         .leftJoin(
           tpbA,
-          and(
-            eq(tpbA.timelineResultId, t.id),
-            eq(tpbA.stepPosition, tpbStepSql()),
-          ),
+          and(eq(tpbA.timelineResultId, t.id), eq(tpbA.stepPosition, tpbStepSql())),
         )
         .leftJoin(
           tpbFcv,
@@ -755,8 +697,6 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         )
         .leftJoin(tpbUser, eq(tpbUser.id, tpbA.finishedBy))
         .leftJoin(users, eq(users.id, a.finishedBy))
-        // changes/round-one-second-assessment (FR-8): a second join on `users` for the first-end nickname.
-        .leftJoin(firstEndUser, eq(firstEndUser.id, a.firstEndedBy))
         // The pinned NUMBER is the version of the membership's cycle: its row id, with no extra statement.
         .leftJoin(
           fieldConfigVersions,
@@ -857,11 +797,6 @@ export class DrizzleAssessmentStore implements AssessmentStore {
               finishedById: row.finishedById,
               finishedByNickname: row.finishedByNickname,
               finishedAsAdmin: row.finishedAsAdmin ?? false,
-              furtherAssessment: row.furtherAssessment ?? false,
-              firstEndedById: row.firstEndedById,
-              firstEndedByNickname: row.firstEndedByNickname,
-              firstEndedAsAdmin: row.firstEndedAsAdmin ?? false,
-              firstEndOutcome: row.firstEndOutcome,
             },
     };
   }
@@ -1281,11 +1216,6 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
         id: a.id,
         status: a.status,
         fieldConfigVersion: a.fieldConfigVersion,
-        furtherAssessment: a.furtherAssessment,
-        firstEndedBy: a.firstEndedBy,
-        firstEndedAt: a.firstEndedAt,
-        firstEndedAsAdmin: a.firstEndedAsAdmin,
-        firstEndOutcome: a.firstEndOutcome,
         // A scalar subquery of the select list: it adds no statement and no lock (the `FOR UPDATE` covers the assessment row only).
         // Spelled with table-qualified identifiers: drizzle drops the qualifier of a column in a single-table select.
         membershipEnded: sql<number>`(select ${MEMBERSHIP_TABLE}.${sql.identifier('ended_at')} is not null from ${MEMBERSHIP_TABLE} where ${MEMBERSHIP_TABLE}.${sql.identifier('id')} = ${ASSESSMENT_TABLE}.${sql.identifier('timeline_result_id')})`,
@@ -1465,7 +1395,6 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
         finishedAt: end.at,
         finishedBy: end.actorId,
         finishedAsAdmin: end.asAdmin ?? false,
-        ...(end.clearFlag === true ? { furtherAssessment: false } : {}),
       })
       .where(
         and(
@@ -1479,53 +1408,6 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
 
   async endAssessment(end: AssessmentEndWrite): Promise<boolean> {
     const [header] = await this.buildEndAssessment(end);
-    return header.affectedRows > 0;
-  }
-
-  buildRecordFirstEnd(write: FirstEndWrite) {
-    return this.db
-      .update(a)
-      .set({
-        firstEndedBy: write.actorId,
-        firstEndedAt: write.at,
-        firstEndedAsAdmin: write.asAdmin,
-        firstEndOutcome: write.outcome,
-      })
-      .where(
-        and(
-          eq(a.id, write.assessmentId),
-          // The guards: still pending and no first end yet, so the second of
-          // two concurrent first ends matches nothing (FR-6).
-          eq(a.status, 'pending'),
-          isNull(a.firstEndedBy),
-        ),
-      );
-  }
-
-  async recordFirstEnd(write: FirstEndWrite): Promise<boolean> {
-    const [header] = await this.buildRecordFirstEnd(write);
-    return header.affectedRows > 0;
-  }
-
-  buildSetFurtherAssessment(assessmentId: number, value: boolean) {
-    return this.db
-      .update(a)
-      .set({ furtherAssessment: value })
-      .where(
-        and(
-          eq(a.id, assessmentId),
-          // The guards: still pending and no first end yet (FR-1, J-4).
-          eq(a.status, 'pending'),
-          isNull(a.firstEndedBy),
-        ),
-      );
-  }
-
-  async setFurtherAssessment(
-    assessmentId: number,
-    value: boolean,
-  ): Promise<boolean> {
-    const [header] = await this.buildSetFurtherAssessment(assessmentId, value);
     return header.affectedRows > 0;
   }
 

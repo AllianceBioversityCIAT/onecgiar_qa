@@ -37,7 +37,6 @@ import {
 } from '../ingestion/snapshot-store.port.js';
 import { AuthorizationService } from '../users/authorization.service.js';
 import { CatalogService } from '../users/catalogs/catalog.service.js';
-import { PermissionDeniedError } from '../auth/guards/permission.guard.js';
 import { Permission, RoleCode } from '../users/permissions.js';
 import {
   AssessmentBusyError,
@@ -57,11 +56,6 @@ import {
   AssessmentNotFoundError,
   AssessmentReadOnlyError,
   AssessmentStepClosedError,
-  FirstEndTakenError,
-  FlagLockedError,
-  FlagRoundOneOnlyError,
-  NoFirstEndError,
-  SecondReviewerRequiredError,
 } from './assessment.errors.js';
 import type { CommentState } from '../database/drizzle/schema/assessment-comments.js';
 import { loggedWrite, type WriteLogTrace } from './assessment-log.js';
@@ -81,12 +75,9 @@ import {
   type MembershipRecord,
 } from './assessment.store.js';
 import {
-  autoEndAllowed,
   endAfterValidation,
   endOnFinish,
-  firstEndApplies,
   type CoreFieldState,
-  secondAssessmentAccess,
 } from './assessment-rules.js';
 import type { ReviewerCaller } from './acting-role.js';
 import {
@@ -161,9 +152,7 @@ import {
 } from './worklist.store.js';
 
 /** Why the caller cannot write: the T-3 reasons, plus the end of the assessment (FR-16). */
-// changes/round-one-second-assessment (FR-9, F-8): the first-end reviewer waits for a second reviewer.
-export type AssessmentReadOnlyReason =
-  ReadOnlyReason | 'finished' | 'awaiting_second_reviewer';
+export type AssessmentReadOnlyReason = ReadOnlyReason | 'finished';
 
 /** The scope facts of a membership (scope rules, DD-T11 `effectiveRow`): one builder for the view, the writes and the AI route. */
 export function membershipFacts(membership: MembershipRecord): MembershipFacts {
@@ -204,17 +193,6 @@ export interface AssessmentHeader {
    * (round 2). Never inspects a comment; per-comment refusals stay the route's 409.
    */
   canDeleteComments: boolean;
-  // @akili-spec changes/round-one-second-assessment (FR-2, FR-8, FR-9, DD-5)
-  /** FR-1: the round-1 assessment is marked for a second assessment. Always false in round 2. */
-  furtherAssessment: boolean;
-  /** FR-8: the first-end reviewer (nickname only); `null` = no first end. `assessedBy` stays the final finisher. */
-  firstAssessedBy: ReviewerAuthor | null;
-  /** FR-2, DD-10: the outcome recorded at the first end; `null` = no first end. */
-  firstEndOutcome: 'quality_assessed' | 'returned' | null;
-  /** FR-9: writable, a first end exists and the caller is not its reviewer. */
-  canValidateFirst: boolean;
-  /** FR-9: writable, round 1, no first end yet. */
-  canSetFlag: boolean;
 }
 
 export interface AssessmentSummary {
@@ -222,10 +200,6 @@ export interface AssessmentSummary {
   /** Who ended it; `admin: true` when a QA Admin ended it acting as the role (admin/acts-as-reviewer R4). */
   assessedBy: ReviewerAuthor | null;
   finishedAt: string | null;
-  // @akili-spec changes/round-one-second-assessment (FR-2, FR-8, DD-5): additive, optional so the write paths stay as they are until their own task.
-  furtherAssessment?: boolean;
-  firstAssessedBy?: ReviewerAuthor | null;
-  firstEndOutcome?: 'quality_assessed' | 'returned' | null;
 }
 
 /** The request of `POST …/assessment/comments`: a field and a body already trimmed and length-checked by the DTO. */
@@ -328,44 +302,6 @@ function heldAt(
     : null;
 }
 
-/** The first-end reviewer's nickname from the first read when it saw the same reviewer, else `null`. */
-function nicknameOfFirstEnd(
-  locked: LockedAssessment,
-  held: MembershipRecord['assessment'],
-): string | null {
-  return held?.firstEndedById === locked.firstEndedBy
-    ? (held?.firstEndedByNickname ?? null)
-    : null;
-}
-
-/**
- * The additive second-assessment fields of a write answer (design 6): present
- * only on a marked or first-ended assessment, so an unmarked answer stays
- * exactly as before (NFR-2). The first-end nickname comes from the first read
- * when it saw the same reviewer, else `null`.
- */
-function secondFieldsOf(
-  locked: LockedAssessment,
-  held: MembershipRecord['assessment'],
-): Pick<
-  AssessmentSummary,
-  'furtherAssessment' | 'firstAssessedBy' | 'firstEndOutcome'
-> {
-  if (!locked.furtherAssessment && locked.firstEndedBy === null) return {};
-  return {
-    furtherAssessment: locked.furtherAssessment,
-    firstAssessedBy:
-      locked.firstEndedBy === null
-        ? null
-        : reviewerAuthor(
-            locked.firstEndedBy,
-            nicknameOfFirstEnd(locked, held),
-            locked.firstEndedAsAdmin,
-          ),
-    firstEndOutcome: locked.firstEndOutcome,
-  };
-}
-
 /** A datetime column keeps whole seconds, so a stamp is cut to them: what an answer says is then what a re-read gives. */
 const wholeSecond = (at: Date): Date =>
   new Date(Math.floor(at.getTime() / 1000) * 1000);
@@ -394,33 +330,6 @@ interface WriteContext {
   /** The version the request judged its keys by. */
   version: number;
   user: ReviewerCaller;
-}
-
-// @akili-spec changes/round-one-second-assessment (FR-7; design 7 *Admin release*)
-/** What an end reads of a request: the part of `WriteContext` that needs no write decision (the Admin release builds only this). */
-type EndContext = Pick<
-  WriteContext,
-  'membership' | 'user' | 'at' | 'access' | 'roleCode' | 'held'
->;
-
-/**
- * The Admin release ends the assessment in the name of its first-end reviewer
- * (`finished_by`, `finished_as_admin`, `assessedBy`); the audit row keeps the
- * caller. It also clears the flag in the same UPDATE as the end.
- */
-interface FinisherOverride {
-  id: number;
-  asAdmin: boolean;
-}
-
-/**
- * What `lockForWrite` checks beyond the lock itself (changes/round-one-second-assessment, design 7 step 1).
- * `firstEndCheck: 'flag'` skips check 1(a) (the flag toggle runs for the first-end reviewer too);
- * `endAttempt` asks for check 1(b) (Finish; a validation asks for it itself once the rules would end).
- */
-interface LockOptions {
-  firstEndCheck?: 'flag';
-  endAttempt?: boolean;
 }
 
 /** The audit action of each end (`applyEnd`). */
@@ -729,27 +638,14 @@ export class AssessmentService {
           (await assessments.findCommentedFieldKeys(locked.id)).length > 0
         )
       ) {
-        // @akili-spec changes/round-one-second-assessment (FR-5, DD-8, W-2; design 7 step 2): the auto-end is off once a first end exists.
-        if (autoEndAllowed(membership.round, locked.firstEndedBy)) {
-          end = await this.applyEnd(
-            assessments,
-            context,
-            locked,
-            'quality_assessed',
-            requestId,
-            decisions,
-          );
-        } else {
-          // The rules would end it, but a first end exists: a request that read none lost the race (check 1b); else the second review stays open.
-          this.assertFirstEndNotTaken(context, locked);
-        }
-      }
-      if (
-        end.status === 'pending' &&
-        end.furtherAssessment === undefined &&
-        membership.round === 1
-      ) {
-        end = { ...end, ...secondFieldsOf(locked, context.held) };
+        end = await this.applyEnd(
+          assessments,
+          context,
+          locked,
+          'quality_assessed',
+          requestId,
+          decisions,
+        );
       }
       return {
         ...end,
@@ -944,9 +840,7 @@ export class AssessmentService {
       user,
     };
     return await this.unitOfWork.run(async ({ assessments }) => {
-      const locked = await this.lockForWrite(assessments, context, {
-        endAttempt: true,
-      });
+      const locked = await this.lockForWrite(assessments, context);
       const state = new Map(
         (await assessments.findValidations(locked.id)).map((row) => [
           row.fieldKey,
@@ -1045,359 +939,6 @@ export class AssessmentService {
     });
   }
 
-  /**
-   * FR-1 (design 6 row 1, 7 *Flag*): sets or clears "Further assessment" on a
-   * round-1 assessment that is pending and has no first end. The same value is a
-   * no-op with no audit row (and, with no assessment row yet, no row either).
-   * The clock is read once.
-   */
-  async setFlag(
-    user: ReviewerCaller,
-    timelineId: number,
-    resultCode: number,
-    value: boolean,
-    requestId: string,
-  ): Promise<AssessmentSummary> {
-    return await loggedWrite(
-      this.logger,
-      { action: 'further_assessment', actorId: user.id, requestId, timelineId },
-      async (trace) => {
-        const at = this.clock();
-        return await this.withPinnedRetry(() =>
-          this.setFlagAt(
-            at,
-            user,
-            timelineId,
-            resultCode,
-            value,
-            requestId,
-            trace,
-          ),
-        );
-      },
-    );
-  }
-
-  // @akili-spec changes/round-one-second-assessment (FR-1, DD-3; design 6 row 1, 7 *Flag*)
-  private async setFlagAt(
-    at: Date,
-    user: ReviewerCaller,
-    timelineId: number,
-    resultCode: number,
-    value: boolean,
-    requestId: string,
-    trace: WriteLogTrace,
-  ): Promise<AssessmentSummary> {
-    const now = nowInRome(at);
-    const { timeline, access, membership, facts, hasLoad, decision } =
-      await this.resolveWrite(user, timelineId, resultCode, now);
-    trace.membershipId = membership.membershipId;
-    trace.actingRole = actingRoleOf(access);
-    const stepPosition = decision.stepPosition;
-    // Like the other round-1 writes: a TPB or a PPU only decides.
-    if (
-      decision.row.role === RoleCode.TPB ||
-      decision.row.role === RoleCode.PPU
-    ) {
-      throw new AssessmentReadOnlyError();
-    }
-    if (membership.round !== 1) throw new FlagRoundOneOnlyError();
-    const held = heldAt(membership, stepPosition);
-    // FR-16: an ended membership or assessment takes no write.
-    if (membership.ended || (held !== null && held.status !== 'pending')) {
-      throw new AssessmentFinishedError();
-    }
-    const answer = (marked: boolean): AssessmentSummary => ({
-      status: 'pending',
-      assessedBy: null,
-      finishedAt: null,
-      furtherAssessment: marked,
-    });
-    // Nothing to clear before the first write: no row, no transaction, no audit.
-    if (held === null && !value) return answer(false);
-    const { version } = await this.assessedOf(timeline, membership, held);
-    const context: WriteContext = {
-      timeline,
-      access,
-      membership,
-      facts,
-      hasLoad,
-      now,
-      at,
-      stepPosition,
-      roleCode: decision.row.role,
-      held,
-      version,
-      user,
-    };
-    return await this.unitOfWork.run(async ({ assessments }) => {
-      // Check 1(a) is skipped here: the first-end reviewer gets FLAG_LOCKED below, like everyone (J-4, NEW-3).
-      const locked = await this.lockForWrite(assessments, context, {
-        firstEndCheck: 'flag',
-      });
-      if (locked.firstEndedBy !== null) throw new FlagLockedError();
-      if (locked.furtherAssessment === value) return answer(value);
-      if (!(await assessments.setFurtherAssessment(locked.id, value))) {
-        throw new FlagLockedError();
-      }
-      await assessments.insertAudit({
-        assessmentId: locked.id,
-        actorId: user.id,
-        action: value ? 'flag_set' : 'flag_clear',
-        fieldKeys: null,
-        commentId: null,
-        requestId,
-        at,
-      });
-      return answer(value);
-    });
-  }
-
-  /**
-   * FR-4, FR-5 (design 6 row 2, 7 *Validate first*, DD-7): the second reviewer
-   * ends the assessment as it stands, as the final end. Returns the final
-   * answer; the release it queued is dispatched after the commit.
-   */
-  async validateFirst(
-    user: ReviewerCaller,
-    timelineId: number,
-    resultCode: number,
-    requestId: string,
-  ): Promise<AssessmentSummary> {
-    return await loggedWrite(
-      this.logger,
-      { action: 'validate_first', actorId: user.id, requestId, timelineId },
-      async (trace) => {
-        const at = this.clock();
-        const summary = await this.withPinnedRetry(() =>
-          this.validateFirstAt(
-            at,
-            user,
-            timelineId,
-            resultCode,
-            requestId,
-            trace,
-          ),
-        );
-        this.dispatchRelease();
-        return summary;
-      },
-    );
-  }
-
-  // @akili-spec changes/round-one-second-assessment (FR-4, FR-5, DD-7; design 7 *Validate first*)
-  private async validateFirstAt(
-    at: Date,
-    user: ReviewerCaller,
-    timelineId: number,
-    resultCode: number,
-    requestId: string,
-    trace: WriteLogTrace,
-  ): Promise<AssessmentSummary> {
-    const now = nowInRome(at);
-    const { timeline, access, membership, facts, hasLoad, decision } =
-      await this.resolveWrite(user, timelineId, resultCode, now);
-    trace.membershipId = membership.membershipId;
-    trace.actingRole = actingRoleOf(access);
-    const stepPosition = decision.stepPosition;
-    if (
-      decision.row.role === RoleCode.TPB ||
-      decision.row.role === RoleCode.PPU
-    ) {
-      throw new AssessmentReadOnlyError();
-    }
-    const held = heldAt(membership, stepPosition);
-    if (membership.ended || (held !== null && held.status !== 'pending')) {
-      throw new AssessmentFinishedError();
-    }
-    // Only a round-1 assessment holds a first end.
-    if (membership.round !== 1) throw new NoFirstEndError();
-    const { core, version } = await this.assessedOf(timeline, membership, held);
-    const context: WriteContext = {
-      timeline,
-      access,
-      membership,
-      facts,
-      hasLoad,
-      now,
-      at,
-      stepPosition,
-      roleCode: decision.row.role,
-      held,
-      version,
-      user,
-    };
-    return await this.unitOfWork.run(async ({ assessments }) => {
-      // Check 1(a): the first-end reviewer gets SECOND_REVIEWER_REQUIRED. Check 1(b) never applies here (NEW-4).
-      const locked = await this.lockForWrite(assessments, context);
-      if (locked.firstEndedBy === null) throw new NoFirstEndError();
-      const state = new Map(
-        (await assessments.findValidations(locked.id)).map((row) => [
-          row.fieldKey,
-          row.validated,
-        ]),
-      );
-      const commented = new Set(
-        await assessments.findCommentedFieldKeys(locked.id),
-      );
-      // The step-1 end rules on the current state (OQ-2: any comment sends the result back).
-      const outcome = endOnFinish(
-        core.map((key) => ({
-          key,
-          validated: state.get(key) ?? false,
-          commented: commented.has(key),
-        })),
-        commented.size > 0,
-      );
-      if (typeof outcome === 'object') {
-        throw new AssessmentCoreUncommentedError([...outcome.fieldKeys]);
-      }
-      await assessments.insertAudit({
-        assessmentId: locked.id,
-        actorId: user.id,
-        action: 'validate_first',
-        fieldKeys: null,
-        commentId: null,
-        requestId,
-        at,
-      });
-      // Final, not a first end: a first end exists (`firstEndApplies` is false).
-      return await this.applyEnd(
-        assessments,
-        context,
-        locked,
-        outcome,
-        requestId,
-      );
-    });
-  }
-
-  /**
-   * FR-7 (design 6 row 3, 7 *Admin release*, DD-6): the Admin releases a
-   * first-ended round-1 assessment with one assessment, as the final end.
-   * Returns the final answer; the release it queued is dispatched after the
-   * commit.
-   */
-  async releaseSingle(
-    user: ReviewerCaller,
-    timelineId: number,
-    resultCode: number,
-    requestId: string,
-  ): Promise<AssessmentSummary> {
-    return await loggedWrite(
-      this.logger,
-      { action: 'release_single', actorId: user.id, requestId, timelineId },
-      async (trace) => {
-        const at = this.clock();
-        const summary = await this.releaseSingleAt(
-          at,
-          user,
-          timelineId,
-          resultCode,
-          requestId,
-          trace,
-        );
-        this.dispatchRelease();
-        return summary;
-      },
-    );
-  }
-
-  // @akili-spec changes/round-one-second-assessment (FR-7, DD-6; design 7 *Admin release*)
-  private async releaseSingleAt(
-    at: Date,
-    user: ReviewerCaller,
-    timelineId: number,
-    resultCode: number,
-    requestId: string,
-    trace: WriteLogTrace,
-  ): Promise<AssessmentSummary> {
-    // Its own minimal context: never `resolveWrite` / `lockForWrite`, which make an ADMIN with no acting role read-only (P-14). The route guard holds ADMIN_ACCESS and the check below keeps the service safe without it (DD-4).
-    const { timeline, access, stepPosition, membership } =
-      await this.resolveMembership(user, timelineId, resultCode, null);
-    trace.membershipId = membership.membershipId;
-    if (membership.round !== 1) throw new FlagRoundOneOnlyError();
-    // No step-1 row to lock means no first end.
-    if (stepPosition === null) throw new NoFirstEndError();
-    const held = membership.assessment;
-    const { core } = await this.assessedOf(timeline, membership, held);
-    const context: EndContext = {
-      membership,
-      user,
-      at,
-      access,
-      roleCode: RoleCode.ASSESSOR,
-      held,
-    };
-    return await this.unitOfWork.run(async ({ assessments }) => {
-      // The caller holds the ADMIN role (no acting role); checked here before any write, besides the route guard (DD-4).
-      if (!this.authorization.can(user, Permission.ADMIN_ACCESS)) {
-        throw new PermissionDeniedError();
-      }
-      // Lock order of `lockForWrite` and the release ack: the timeline FOR SHARE, then the assessment FOR UPDATE.
-      if ((await assessments.lockTimelineShared(timeline.id)) === null) {
-        throw new AssessmentNotFoundError();
-      }
-      const locked = await assessments.lockAssessment(
-        membership.membershipId,
-        stepPosition,
-      );
-      if (locked === undefined) throw new NoFirstEndError();
-      if (locked.status !== 'pending') throw new AssessmentFinishedError();
-      // Repair path (NEW-1, P-18): the expiry race ended the membership `timeline_closed` while the second check waited.
-      if (
-        locked.membershipEnded &&
-        !(
-          membership.endReason === 'timeline_closed' &&
-          locked.firstEndedBy !== null
-        )
-      ) {
-        throw new AssessmentFinishedError();
-      }
-      if (locked.firstEndedBy === null) throw new NoFirstEndError();
-      const state = new Map(
-        (await assessments.findValidations(locked.id)).map((row) => [
-          row.fieldKey,
-          row.validated,
-        ]),
-      );
-      const commented = new Set(
-        await assessments.findCommentedFieldKeys(locked.id),
-      );
-      // The step-1 end rules on the current state.
-      const outcome = endOnFinish(
-        core.map((key) => ({
-          key,
-          validated: state.get(key) ?? false,
-          commented: commented.has(key),
-        })),
-        commented.size > 0,
-      );
-      if (typeof outcome === 'object') {
-        throw new AssessmentCoreUncommentedError([...outcome.fieldKeys]);
-      }
-      // The end UPDATE clears the flag; this row says who did it.
-      await assessments.insertAudit({
-        assessmentId: locked.id,
-        actorId: user.id,
-        action: 'flag_clear',
-        fieldKeys: null,
-        commentId: null,
-        requestId,
-        at,
-      });
-      return await this.applyEnd(
-        assessments,
-        context,
-        locked,
-        outcome,
-        requestId,
-        undefined,
-        { id: locked.firstEndedBy, asAdmin: locked.firstEndedAsAdmin },
-      );
-    });
-  }
-
   /** The effective state of each core field as the round-2 validations answer lists it, by field key. */
   private effectiveRows(
     core: readonly string[],
@@ -1430,7 +971,6 @@ export class AssessmentService {
   private async lockForWrite(
     assessments: AssessmentWriteStore,
     context: WriteContext,
-    options: LockOptions = {},
   ): Promise<LockedAssessment> {
     const { timeline, membership, stepPosition } = context;
     const steps = await assessments.lockTimelineShared(timeline.id);
@@ -1466,42 +1006,10 @@ export class AssessmentService {
     if (locked.membershipEnded || locked.status !== 'pending') {
       throw new AssessmentFinishedError();
     }
-    // @akili-spec changes/round-one-second-assessment (FR-3, FR-6, DD-3, DD-4; design 7 step 1), UNDER the lock.
-    // (a) The first-end reviewer waits for a second reviewer; the flag toggle (T-4) skips this one check (P-4: the guard is the round).
-    if (
-      context.membership.round === 1 &&
-      options.firstEndCheck !== 'flag' &&
-      locked.firstEndedBy === context.user.id
-    ) {
-      throw new SecondReviewerRequiredError();
-    }
-    // (b) An end attempt (Finish) that read no first end and finds one: the race is lost.
-    if (options.endAttempt === true)
-      this.assertFirstEndNotTaken(context, locked);
     if (locked.fieldConfigVersion !== context.version) {
       throw new PinnedVersionChangedError();
     }
     return locked;
-  }
-
-  /**
-   * FR-6, DD-4 (check 1b): the request read no first end (`held`), the locked
-   * row has one, and the request would have ended the assessment. Another
-   * reviewer's first end committed in between, so this one is a loser and
-   * writes nothing (the caller's transaction rolls back). A plain write is not
-   * an end attempt and goes on as second-reviewer work.
-   */
-  private assertFirstEndNotTaken(
-    context: WriteContext,
-    locked: LockedAssessment,
-  ): void {
-    if (
-      context.membership.round === 1 &&
-      (context.held?.firstEndedById ?? null) === null &&
-      locked.firstEndedBy !== null
-    ) {
-      throw new FirstEndTakenError();
-    }
   }
 
   /**
@@ -1516,43 +1024,21 @@ export class AssessmentService {
    */
   private async applyEnd(
     assessments: AssessmentWriteStore,
-    context: EndContext,
+    context: WriteContext,
     locked: LockedAssessment,
     status: EndStatus,
     requestId: string,
     decisions?: readonly DecisionRecord[],
-    /** The Admin release only (FR-7): who the end is recorded for. */
-    finisher?: FinisherOverride,
   ): Promise<AssessmentSummary> {
     const { membership, user, at } = context;
     const finishedAt = wholeSecond(at);
-    const asAdmin = finisher?.asAdmin ?? actsAsAdmin(context.access);
-    const finishedBy = finisher?.id ?? user.id;
-    // @akili-spec changes/round-one-second-assessment (FR-2, FR-6, DD-2, DD-4, DD-10; design 7 step 3): the guard is the round, not the call site (P-4).
-    if (
-      status !== 'escalated' &&
-      firstEndApplies(
-        membership.round,
-        locked.furtherAssessment,
-        locked.firstEndedBy,
-      )
-    ) {
-      return await this.applyFirstEnd(
-        assessments,
-        context,
-        locked,
-        status,
-        requestId,
-        asAdmin,
-      );
-    }
+    const asAdmin = actsAsAdmin(context.access);
     const ended = await assessments.endAssessment({
       assessmentId: locked.id,
       status,
-      actorId: finishedBy,
+      actorId: user.id,
       asAdmin,
       at: finishedAt,
-      ...(finisher === undefined ? {} : { clearFlag: true }),
     });
     if (!ended) throw new AssessmentFinishedError();
     if (status !== 'escalated') {
@@ -1589,66 +1075,8 @@ export class AssessmentService {
     });
     return {
       status,
-      assessedBy: reviewerAuthor(
-        finishedBy,
-        finisher === undefined
-          ? user.nickname
-          : nicknameOfFirstEnd(locked, context.held),
-        asAdmin,
-      ),
+      assessedBy: reviewerAuthor(user.id, user.nickname, asAdmin),
       finishedAt: finishedAt.toISOString(),
-      // A final end after a first end names both reviewers (FR-8); an unmarked end answers as before (NFR-2).
-      // The Admin release cleared the flag in the end UPDATE: the answer says what a re-read gives.
-      ...secondFieldsOf(
-        finisher === undefined
-          ? locked
-          : { ...locked, furtherAssessment: false },
-        context.held,
-      ),
-    };
-  }
-
-  /**
-   * FR-2 (design 7 step 3): the FIRST end of a marked round-1 assessment. One
-   * conditional UPDATE records the reviewer, the time and the outcome the end
-   * rules gave (0 rows is 409 `ASSESSMENT_FIRST_END_TAKEN`: another first end
-   * got there), and the `first_end` audit row follows. Nothing else: the status
-   * stays `pending`, no release is queued and no comment becomes visible to the
-   * program (those belong to the final end).
-   */
-  private async applyFirstEnd(
-    assessments: AssessmentWriteStore,
-    context: EndContext,
-    locked: LockedAssessment,
-    outcome: 'quality_assessed' | 'returned',
-    requestId: string,
-    asAdmin: boolean,
-  ): Promise<AssessmentSummary> {
-    const { user, at } = context;
-    const recorded = await assessments.recordFirstEnd({
-      assessmentId: locked.id,
-      actorId: user.id,
-      asAdmin,
-      outcome,
-      at: wholeSecond(at),
-    });
-    if (!recorded) throw new FirstEndTakenError();
-    await assessments.insertAudit({
-      assessmentId: locked.id,
-      actorId: user.id,
-      action: 'first_end',
-      fieldKeys: null,
-      commentId: null,
-      requestId,
-      at,
-    });
-    return {
-      status: 'pending',
-      assessedBy: null,
-      finishedAt: null,
-      furtherAssessment: true,
-      firstAssessedBy: reviewerAuthor(user.id, user.nickname, asAdmin),
-      firstEndOutcome: outcome,
     };
   }
 
@@ -1661,7 +1089,7 @@ export class AssessmentService {
    */
   private async applyLeadDecisions(
     assessments: AssessmentWriteStore,
-    context: EndContext,
+    context: WriteContext,
     decisions: readonly DecisionRecord[],
   ): Promise<void> {
     for (const d of decisions) {
@@ -1697,7 +1125,7 @@ export class AssessmentService {
    */
   private async applyTpbDecisions(
     assessments: AssessmentWriteStore,
-    context: EndContext,
+    context: WriteContext,
     decisions: readonly DecisionRecord[],
   ): Promise<void> {
     for (const d of decisions) {
@@ -1735,7 +1163,7 @@ export class AssessmentService {
    */
   private async applyPpuDecisions(
     assessments: AssessmentWriteStore,
-    context: EndContext,
+    context: WriteContext,
     decisions: readonly DecisionRecord[],
   ): Promise<void> {
     for (const d of decisions) {
@@ -2935,15 +2363,6 @@ export class AssessmentService {
       ) {
         throw new AssessmentFinishedError();
       }
-      // @akili-spec changes/round-one-second-assessment (FR-3, W-1, DD-3): between a first and the final end the
-      // first-end reviewer cannot change the outcome by withdrawing; after the final end OQ-8 applies again.
-      if (
-        context.round === 1 &&
-        locked.status === 'pending' &&
-        locked.firstEndedBy === user.id
-      ) {
-        throw new SecondReviewerRequiredError();
-      }
       // No `status` check for round 1 on purpose (OQ-8): withdrawing after the end is allowed.
       if (!(await assessments.withdrawComment(commentId, withdrawnAt))) {
         throw new AssessmentCommentNotOpenError();
@@ -3519,25 +2938,13 @@ export class AssessmentService {
       ),
     });
 
-    // @akili-spec changes/round-one-second-assessment (FR-9, F-8): the first-end reviewer reads the result as waiting, after every other reason.
-    const firstEndedById = assessment?.firstEndedById ?? null;
-    const second = secondAssessmentAccess({
-      round: membership.round,
-      furtherAssessment: assessment?.furtherAssessment ?? false,
-      firstEndedById,
-      userId: user.id,
-      pending: assessment !== null && assessment.status === 'pending',
-      writable: decision.writable && !finished,
-    });
     const readOnlyReason: AssessmentReadOnlyReason | null = !decision.writable
       ? decision.reason === 'not_in_scope'
         ? 'admin_read_only'
         : decision.reason
       : finished
         ? 'finished'
-        : second.isFirstEndReviewer
-          ? 'awaiting_second_reviewer'
-          : null;
+        : null;
 
     const program = programs.find((p) => p.id === membership.programId);
     // @akili-spec bugfix/round-2-review-labels (FR-5, DD-2): a TPB/PPU reader (an
@@ -3606,19 +3013,6 @@ export class AssessmentService {
           (membership.round === 1
             ? role === RoleCode.ASSESSOR && leadsType(access, facts)
             : role === RoleCode.LEAD_ASSESSOR),
-        furtherAssessment: assessment?.furtherAssessment ?? false,
-        firstAssessedBy:
-          firstEndedById === null
-            ? null
-            : reviewerAuthor(
-                firstEndedById,
-                assessment?.firstEndedByNickname ?? null,
-                assessment?.firstEndedAsAdmin ?? false,
-              ),
-        firstEndOutcome: assessment?.firstEndOutcome ?? null,
-        // The flag toggle and Validate first need a writable view; the first-end reviewer's own view is read only.
-        canValidateFirst: second.canValidateFirst && readOnlyReason === null,
-        canSetFlag: second.canSetFlag && readOnlyReason === null,
       },
       round: membership.round,
       previousMembershipId: membership.previousMembershipId,
@@ -3643,22 +3037,6 @@ export class AssessmentService {
                 assessment.finishedAt === null
                   ? null
                   : assessment.finishedAt.toISOString(),
-              // Only on a marked or first-ended assessment: an unmarked one answers exactly as before (NFR-2).
-              ...(assessment.furtherAssessment === true ||
-              firstEndedById !== null
-                ? {
-                    furtherAssessment: assessment.furtherAssessment ?? false,
-                    firstAssessedBy:
-                      firstEndedById === null
-                        ? null
-                        : reviewerAuthor(
-                            firstEndedById,
-                            assessment.firstEndedByNickname ?? null,
-                            assessment.firstEndedAsAdmin ?? false,
-                          ),
-                    firstEndOutcome: assessment.firstEndOutcome ?? null,
-                  }
-                : {}),
             },
       ...(access.admin
         ? {

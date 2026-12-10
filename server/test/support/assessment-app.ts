@@ -330,14 +330,8 @@ export async function buildAssessmentApp(
     userId: number,
     roleCode: string,
     resultTypeKey: string | null = null,
-    programId: number | null = null,
   ) => {
-    await w.assignments.create({
-      userId,
-      roleCode,
-      resultTypeKey,
-      ...(programId === null ? {} : { programId }),
-    });
+    await w.assignments.create({ userId, roleCode, resultTypeKey });
   };
 
   const setClock = (next: Date) => {

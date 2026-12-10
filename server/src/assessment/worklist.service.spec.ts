@@ -696,10 +696,7 @@ describe('FR-6: columns', () => {
         'answeredBySp',
         'assessedBy',
         'canOpen',
-        'awaitingSecond',
         'comments',
-        'firstAssessedBy',
-        'furtherAssessment',
         'membershipId',
         'program',
         'readOnlyReason',
@@ -1326,11 +1323,7 @@ describe('Round 2: the Lead worklist and the current step', () => {
 
   it('a pure Assessor keeps one role and its own step (no roleSteps change)', async () => {
     const { world, service } = setup();
-    world.timelineUsers.push({
-      timelineId: 1,
-      userId: 10,
-      roleCode: 'ASSESSOR',
-    });
+    world.timelineUsers.push({ timelineId: 1, userId: 10, roleCode: 'ASSESSOR' });
     world.memberships.push(membership({ resultCode: 1 }));
     const [option] = (await service.timelines(assessorA())).timelines;
     expect(option.roles).toEqual(['ASSESSOR']);

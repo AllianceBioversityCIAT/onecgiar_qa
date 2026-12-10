@@ -103,48 +103,6 @@ export class AssessmentHeaderModel {
       "The caller may delete another reviewer's comment on this view (`POST /assessment-comments/:id/delete`): the view is writable, the membership has not ended, and the caller leads the result type in round 1 (or is an Admin acting as `ASSESSOR`) or is the Lead in round 2. It never inspects a comment: a comment the route refuses (own, deleted, withdrawn, answered) stays a 409",
   })
   canDeleteComments!: boolean;
-
-  // @akili-spec changes/round-one-second-assessment (FR-2, FR-8, FR-9, DD-5)
-  @ApiProperty({
-    type: Boolean,
-    example: false,
-    description:
-      'The round-1 assessment is marked for a second assessment (FR-1). Always false in round 2',
-  })
-  furtherAssessment!: boolean;
-
-  @ApiProperty({
-    type: WorklistAssessedByModel,
-    nullable: true,
-    description:
-      'The reviewer who did the first assessment, by nickname; null while there is no first end. `assessedBy` of the summary stays the final finisher',
-  })
-  firstAssessedBy!: WorklistAssessedByModel | null;
-
-  @ApiProperty({
-    type: String,
-    enum: ['quality_assessed', 'returned'],
-    nullable: true,
-    description:
-      'The outcome the end rules gave at the first end, recorded then and returned on every later read; null while there is no first end',
-  })
-  firstEndOutcome!: 'quality_assessed' | 'returned' | null;
-
-  @ApiProperty({
-    type: Boolean,
-    example: false,
-    description:
-      'The caller may validate the first assessment: the view is writable, a first end exists and the caller did not do it',
-  })
-  canValidateFirst!: boolean;
-
-  @ApiProperty({
-    type: Boolean,
-    example: true,
-    description:
-      'The caller may toggle the further-assessment mark: the view is writable, round 1, no first end yet',
-  })
-  canSetFlag!: boolean;
 }
 
 export class AssessmentCommentAuthorModel {
@@ -567,28 +525,6 @@ export class AssessmentSummaryModel {
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   finishedAt!: string | null;
-
-  @ApiPropertyOptional({
-    type: Boolean,
-    description: 'The assessment is marked for a second assessment (round 1)',
-  })
-  furtherAssessment?: boolean;
-
-  @ApiPropertyOptional({
-    type: WorklistAssessedByModel,
-    nullable: true,
-    description: 'The first-end reviewer; null while there is no first end',
-  })
-  firstAssessedBy?: WorklistAssessedByModel | null;
-
-  @ApiPropertyOptional({
-    type: String,
-    enum: ['quality_assessed', 'returned'],
-    nullable: true,
-    description:
-      'The outcome recorded at the first end; null while there is none',
-  })
-  firstEndOutcome?: 'quality_assessed' | 'returned' | null;
 }
 
 export class AssessmentValidationModel {
@@ -678,10 +614,8 @@ export class AssessmentViewModel {
       'no_step',
       'finished',
       'auto_validated',
-      'awaiting_second_reviewer',
     ],
-    description:
-      'Why the caller cannot write; null when they can. `awaiting_second_reviewer`: the caller did the first assessment of a marked result and a different reviewer must do the second',
+    description: 'Why the caller cannot write; null when they can',
   })
   readOnlyReason!: string | null;
 

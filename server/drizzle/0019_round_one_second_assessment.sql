@@ -1,8 +1,0 @@
-ALTER TABLE `assessment_audit_events` MODIFY COLUMN `action` enum('validate','unvalidate','check_all','uncheck_all','comment_add','comment_withdraw','quick_comment_save','end_quality_assessed','end_returned','release_sent','release_refused','decision_set','decision_clear','comment_delete','end_escalated','flag_set','flag_clear','first_end','validate_first') NOT NULL;--> statement-breakpoint
-ALTER TABLE `result_assessments` ADD `further_assessment` boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE `result_assessments` ADD `first_ended_by` int unsigned;--> statement-breakpoint
-ALTER TABLE `result_assessments` ADD `first_ended_at` datetime;--> statement-breakpoint
-ALTER TABLE `result_assessments` ADD `first_ended_as_admin` boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE `result_assessments` ADD `first_end_outcome` enum('quality_assessed','returned');--> statement-breakpoint
-ALTER TABLE `result_assessments` ADD CONSTRAINT `chk_result_assessments_first_end` CHECK ((`first_ended_by` IS NULL AND `first_ended_at` IS NULL AND `first_end_outcome` IS NULL) OR (`first_ended_by` IS NOT NULL AND `first_ended_at` IS NOT NULL AND `first_end_outcome` IS NOT NULL));--> statement-breakpoint
-ALTER TABLE `result_assessments` ADD CONSTRAINT `result_assessments_first_ended_by_users_id_fk` FOREIGN KEY (`first_ended_by`) REFERENCES `users`(`id`) ON DELETE no action ON UPDATE no action;

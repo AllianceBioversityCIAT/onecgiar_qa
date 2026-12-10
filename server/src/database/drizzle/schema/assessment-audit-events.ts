@@ -30,11 +30,6 @@ export const assessmentAuditActions = [
   'decision_clear',
   'comment_delete',
   'end_escalated',
-  // Round-one second assessment (changes/round-one-second-assessment design 5).
-  'flag_set',
-  'flag_clear',
-  'first_end',
-  'validate_first',
 ] as const;
 export type AssessmentAuditAction = (typeof assessmentAuditActions)[number];
 

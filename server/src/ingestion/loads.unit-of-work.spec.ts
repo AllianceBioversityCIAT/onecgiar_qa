@@ -726,9 +726,8 @@ function stub(options: StubOptions = {}) {
           : sql.startsWith('update `timeline_loads` set `status`')
             ? (options.endRows ?? 1)
             : sql.startsWith('update `timeline_results`')
-              ? // `ended_at` and `end_reason`, then one id each (and the guard's `pending`).
-                (options.resultUpdateRows ??
-                (values?.length ?? 2) - 2 - (sql.includes('not exists') ? 1 : 0))
+              ? // `ended_at` and `end_reason`, then one id each.
+                (options.resultUpdateRows ?? (values?.length ?? 2) - 2)
               : 1;
         return Promise.resolve([{ affectedRows }, []]);
       }
@@ -1594,14 +1593,13 @@ describe('the lot, the end and the end of expired memberships over a stub MySQL 
       'commit',
     ]);
     expect(inTx[1]!.sql).toMatch(
-      /^update `timeline_results` set `ended_at` = \?, `end_reason` = \? where \(`timeline_results`\.`id` in \(\?, \?\) and `timeline_results`\.`ended_at` is null and not exists \(select 1 from `result_assessments` where \(`result_assessments`\.`timeline_result_id` = `timeline_results`\.`id` and `result_assessments`\.`first_ended_by` is not null and `result_assessments`\.`status` = \?\)\)\)$/,
+      /^update `timeline_results` set `ended_at` = \?, `end_reason` = \? where \(`timeline_results`\.`id` in \(\?, \?\) and `timeline_results`\.`ended_at` is null\)$/,
     );
     expect(inTx[1]!.params).toEqual([
       '2026-11-10 08:00:00.000',
       'timeline_closed',
       7,
       8,
-      'pending',
     ]);
   });
 

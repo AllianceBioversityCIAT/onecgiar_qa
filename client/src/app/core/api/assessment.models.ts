@@ -31,7 +31,7 @@ export type QaStatus = (typeof QA_STATUSES)[number];
 export type WorklistReadOnlyReason =
   'admin_read_only' | 'step_upcoming' | 'step_closed' | 'no_step' | 'auto_validated';
 /** The view adds `finished` (the assessment ended). */
-export type AssessmentReadOnlyReason = WorklistReadOnlyReason | 'finished' | 'awaiting_second_reviewer';
+export type AssessmentReadOnlyReason = WorklistReadOnlyReason | 'finished';
 
 export type StepState = 'upcoming' | 'in_progress' | 'closed';
 /** `returned` ends round 1 only; `escalated` ends round 2 only (Pending for TPB review). */
@@ -140,12 +140,6 @@ export interface WorklistRow {
    */
   readonly answeredBySp: number;
   readonly assessedBy: Person | null;
-  /** Round 1 marked for a second assessment. Absent on an older server = `false`. */
-  readonly furtherAssessment?: boolean;
-  /** The reviewer who did the first assessment (nickname); `null` while there is no first end. Absent on an older server. */
-  readonly firstAssessedBy?: Person | null;
-  /** First end done, the second assessment still to do. Absent on an older server = `false`. */
-  readonly awaitingSecond?: boolean;
   readonly status: QaStatus;
   readonly canOpen: true;
   readonly readOnlyReason: WorklistReadOnlyReason | null;
@@ -371,20 +365,10 @@ export interface AssessmentSection {
   readonly fields: readonly AssessmentField[];
 }
 
-/** What the first end of a marked assessment recorded. */
-export type FirstEndOutcome = 'quality_assessed' | 'returned';
-
 export interface AssessmentSummary {
   readonly status: AssessmentStatus;
-  /** The final finisher; after an admin release, the first-end reviewer. */
   readonly assessedBy: Person | null;
   readonly finishedAt: string | null;
-  // Second assessment (round 1): sent only on a marked or first-ended assessment. Absent on an older server.
-  readonly furtherAssessment?: boolean;
-  /** The reviewer who did the first assessment; `null` while there is no first end. */
-  readonly firstAssessedBy?: Person | null;
-  /** The outcome recorded at the first end; `null` while there is none. */
-  readonly firstEndOutcome?: FirstEndOutcome | null;
 }
 
 export interface AssessmentView {
@@ -414,17 +398,6 @@ export interface AssessmentView {
      * route still refuses one's own, a withdrawn or an answered one (409). Absent on an older server = `false`.
      */
     readonly canDeleteComments?: boolean;
-    // Second assessment (round 1), all absent on an older server (read as no mark, no first end, nothing to do).
-    /** The round-1 assessment is marked for a second assessment. Always `false` in round 2. */
-    readonly furtherAssessment?: boolean;
-    /** The reviewer who did the first assessment; `null` while there is no first end. */
-    readonly firstAssessedBy?: Person | null;
-    /** The outcome recorded at the first end; `null` while there is none. */
-    readonly firstEndOutcome?: FirstEndOutcome | null;
-    /** The caller may validate the first assessment: a first end exists and the caller did not do it. */
-    readonly canValidateFirst?: boolean;
-    /** The caller may toggle the further-assessment mark: writable, round 1, no first end yet. */
-    readonly canSetFlag?: boolean;
   };
   readonly sections: readonly AssessmentSection[];
   /** Snapshot keys missing from the catalog, read only. */
@@ -562,15 +535,4 @@ export const ASSESSMENT_ERROR = {
   CORE_UNDECIDED: 'ASSESSMENT_CORE_UNDECIDED',
   /** The Lead's own comment (withdraw it), one already deleted or withdrawn, or one the program answered. */
   COMMENT_NOT_DELETABLE: 'ASSESSMENT_COMMENT_NOT_DELETABLE',
-  // Round 1, optional second assessment, all 409.
-  /** The further-assessment mark was set on a result that is in a later round. */
-  FLAG_ROUND_ONE_ONLY: 'ASSESSMENT_FLAG_ROUND_ONE_ONLY',
-  /** The mark changed after the first end. */
-  FLAG_LOCKED: 'ASSESSMENT_FLAG_LOCKED',
-  /** The reviewer of the first assessment tried to do the second one. */
-  SECOND_REVIEWER_REQUIRED: 'ASSESSMENT_SECOND_REVIEWER_REQUIRED',
-  /** Validate first / release with no first end yet. */
-  NO_FIRST_END: 'ASSESSMENT_NO_FIRST_END',
-  /** Another assessor ended the first assessment while this reviewer was finishing it. */
-  FIRST_END_TAKEN: 'ASSESSMENT_FIRST_END_TAKEN',
 } as const;

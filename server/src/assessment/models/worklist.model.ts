@@ -171,28 +171,6 @@ export class WorklistRowModel {
   @ApiProperty({ type: WorklistAssessedByModel, nullable: true })
   assessedBy!: WorklistAssessedByModel | null;
 
-  // @akili-spec changes/round-one-second-assessment (FR-9, FR-8)
-  @ApiProperty({
-    type: Boolean,
-    description: 'The result is marked for a second assessment (round 1)',
-  })
-  furtherAssessment!: boolean;
-
-  @ApiProperty({
-    type: WorklistAssessedByModel,
-    nullable: true,
-    description:
-      'The reviewer who did the first assessment; null while there is no first end. `assessedBy` (and its sort) stays the final finisher',
-  })
-  firstAssessedBy!: WorklistAssessedByModel | null;
-
-  @ApiProperty({
-    type: Boolean,
-    description:
-      'A first end exists and no final end: the result waits for a second assessment',
-  })
-  awaitingSecond!: boolean;
-
   @ApiProperty({ type: String, enum: QA_STATUSES, nullable: true })
   status!: QaStatus | null;
 
