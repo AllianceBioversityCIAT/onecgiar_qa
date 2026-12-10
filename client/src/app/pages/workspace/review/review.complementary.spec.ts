@@ -81,6 +81,7 @@ describe('ReviewFieldCard: complementary innovations table (F-066)', () => {
     expect(meter.children.length).toBe(9);
     expect(meter.querySelectorAll('[data-on="true"]').length).toBe(0);
     expect(clean(el.querySelector('[data-testid="readiness"]'))).toContain('0 / 9');
+    expect(el.querySelector('[data-testid="readiness"] .qa-tag')!.classList.contains('qa-tag--ok')).toBe(false);
     const six = render(complementary([entry()])).querySelector('[data-testid="readiness"] [data-testid="meter"]')!;
     expect(six.querySelectorAll('[data-on="true"]').length).toBe(6);
   });

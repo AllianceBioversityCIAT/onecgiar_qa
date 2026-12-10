@@ -17,7 +17,7 @@ const DOTS: readonly number[] = Array.from({ length: LEVEL_MAX }, (_, i) => i);
     @if (s.name !== null) {
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
         @if (s.level !== null) {
-          <span class="qa-tag qa-tag--ok px-1.5 py-px font-semibold tabular-nums">{{ s.level }} / {{ max }}</span>
+          <span class="qa-tag px-1.5 py-px font-semibold tabular-nums" [class]="s.level === 0 ? 'qa-tag--neutral' : 'qa-tag--ok'">{{ s.level }} / {{ max }}</span>
         }
         <span class="min-w-0 text-(length:--fs-14) font-semibold text-pretty wrap-anywhere text-(--text)">{{ s.name }}</span>
         @if (s.level !== null) {
@@ -38,7 +38,7 @@ const DOTS: readonly number[] = Array.from({ length: LEVEL_MAX }, (_, i) => i);
       <div class="flex min-w-0 flex-col gap-0.5">
         <div class="flex min-w-0 items-center gap-1.5">
           @if (ev.href) {
-            <a [href]="ev.href" target="_blank" rel="noopener noreferrer" [attr.title]="ev.url" class="min-w-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-pretty wrap-anywhere text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ ev.label }}<span class="sr-only"> (opens in a new tab)</span></a>
+            <a [href]="ev.href" target="_blank" rel="noopener noreferrer" [attr.title]="ev.url" class="min-w-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-pretty wrap-anywhere text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ ev.label }}<svg class="ml-1 inline-block align-[-1px]" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg><span class="sr-only"> (opens in a new tab)</span></a>
           } @else {
             <span class="min-w-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-pretty wrap-anywhere text-(--text-2)">{{ ev.label }}</span>
           }
