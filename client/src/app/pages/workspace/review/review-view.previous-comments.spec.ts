@@ -1,0 +1,148 @@
+// F-051 (QA test findings log, Léa): a direct way to the previous assessor's comments.
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { Observable, of } from 'rxjs';
+import { AiSuggestionsApi } from '../../../core/api/ai-suggestions-api';
+import { AiSuggestionEvent, AiSuggestionView } from '../../../core/api/ai-suggestions.models';
+import { AssessmentApi } from '../../../core/api/assessment-api';
+import { AssessmentView, CommentThread, QuickComment, WorklistTimelines } from '../../../core/api/assessment.models';
+import { AuthSession } from '../../../core/auth/auth-session';
+import { Toasts } from '../../../core/http/toasts';
+import { comment, field, viewFixture } from './review.api-fixture';
+import { previousAssessorComments } from './review.mapper';
+import { ReviewView } from './review-view';
+
+const ME = 1053;
+const PREVIOUS = { id: 77, nickname: 'lea' };
+
+/** The fixture with the previous assessor's comments on two fields (descriptions and countries), plus my own. */
+const withPrevious = (): AssessmentView => {
+  const base = viewFixture();
+  return {
+    ...base,
+    sections: base.sections.map((s) => ({
+      ...s,
+      fields: s.fields.map((f) => {
+        if (f.key === 'general.description') return { ...f, comments: [comment({ id: 10, author: PREVIOUS }), comment({ id: 11, author: PREVIOUS, body: 'Second' }), comment({ id: 12, author: PREVIOUS, state: 'withdrawn', withdrawnAt: '2026-11-12T11:00:00.000Z' }), comment({ id: 13 })] };
+        if (f.key === 'geo.countries') return { ...f, comments: [comment({ id: 20, fieldKey: 'geo.countries', author: PREVIOUS })] };
+        // my own comment, a round-2 one of another author and nothing else: none of them counts
+        if (f.key === 'geo.regions') return { ...f, comments: [comment({ id: 30, fieldKey: 'geo.regions' }), comment({ id: 31, fieldKey: 'geo.regions', author: PREVIOUS, round: 2 })] };
+        return f;
+      }),
+    })),
+  };
+};
+
+describe('previousAssessorComments (F-051)', () => {
+  it('lists, in page order, the fields with live round-1 comments of someone else, with their count', () => {
+    expect(previousAssessorComments(withPrevious(), ME)).toEqual([
+      { key: 'general.description', label: 'Description of Result', count: 2 },
+      { key: 'geo.countries', label: 'Countries', count: 1 },
+    ]);
+  });
+
+  it('is empty when every comment is the reader own (round 1 of an assessor with no earlier reviewer)', () => {
+    expect(previousAssessorComments(viewFixture(), ME)).toEqual([]);
+  });
+
+  it('reads the round-1 thread a Lead sees, and counts a comment present in both thread and comments once', () => {
+    const base = viewFixture();
+    const thread = (id: number, round?: 1 | 2) => ({ commentId: id, author: round === 2 ? { id: ME } : PREVIOUS, round, createdAt: '2026-11-12T10:15:00.000Z', body: 'x', valueCopy: { value: 'v' }, valueTruncated: false, state: 'open', clarifications: [], decidable: true, choices: [] }) as unknown as NonNullable<AssessmentView['sections'][number]['fields'][number]['thread']>[number];
+    const view: AssessmentView = {
+      ...base,
+      round: 2,
+      sections: [{ key: 'general_information', label: 'General information', fields: [field({ key: 'general.title', label: 'Title of Result', core: true, thread: [thread(5), thread(6, 2)], comments: [comment({ id: 5, author: PREVIOUS })] })] }],
+    };
+    expect(previousAssessorComments(view, ME)).toEqual([{ key: 'general.title', label: 'Title of Result', count: 1 }]);
+  });
+});
+
+class FakeApi {
+  view = vi.fn<(timelineId: number, code: number) => Observable<AssessmentView>>(() => of(withPrevious()));
+  timelines = vi.fn<() => Observable<WorklistTimelines>>(() => of({ timelines: [], defaultTimelineId: 31, timeZone: 'Europe/Rome' }));
+  quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([]));
+  programResponses = vi.fn<(timelineId: number, code: number) => Observable<readonly CommentThread[]>>(() => of([]));
+}
+class FakeAiApi {
+  list = vi.fn<(timelineId: number, code: number) => Observable<readonly AiSuggestionView[]>>(() => of([]));
+  sendEvent = vi.fn<(timelineId: number, code: number, suggestionId: string, event: AiSuggestionEvent) => Observable<void>>(() => of(undefined));
+}
+
+describe('ReviewView: jump to the previous assessor comments (F-051)', () => {
+  let api: FakeApi;
+  let harness: RouterTestingHarness;
+
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) {
+      await Promise.resolve();
+      harness.detectChanges();
+    }
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+  };
+  const open = async () => {
+    harness = await RouterTestingHarness.create('/results/9890?timeline=29');
+    await settle();
+    return harness.routeNativeElement as HTMLElement;
+  };
+  const text = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const control = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('[data-testid="review-previous-comments"]');
+
+  beforeEach(() => {
+    api = new FakeApi();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'results/:code', component: ReviewView }]),
+        { provide: AssessmentApi, useValue: api },
+        { provide: AiSuggestionsApi, useValue: new FakeAiApi() },
+        { provide: AuthSession, useValue: { user: signal({ id: ME }) } },
+        { provide: Toasts, useValue: { error: vi.fn(), success: vi.fn(), info: vi.fn(), bottomOffset: signal(null) } },
+      ],
+    });
+  });
+
+  it('shows the control with the number of comments, and no control when there are none', async () => {
+    const el = await open();
+    expect(text(control(el))).toContain('Previous assessor');
+    expect(text(control(el))).toContain('3');
+    TestBed.resetTestingModule();
+    api = new FakeApi();
+    api.view.mockReturnValue(of(viewFixture()));
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'results/:code', component: ReviewView }]),
+        { provide: AssessmentApi, useValue: api },
+        { provide: AiSuggestionsApi, useValue: new FakeAiApi() },
+        { provide: AuthSession, useValue: { user: signal({ id: ME }) } },
+        { provide: Toasts, useValue: { error: vi.fn(), success: vi.fn(), info: vi.fn(), bottomOffset: signal(null) } },
+      ],
+    });
+    expect(control(await open())).toBeNull();
+  });
+
+  it('the first tap lands on the first field with such comments and rings it; the next tap goes to the next section, then around', async () => {
+    const el = await open();
+    expect(el.querySelector('#review-field-general\\.description')).not.toBeNull(); // section 1 is open
+    control(el)!.click();
+    await settle();
+    await settle();
+    const first = el.querySelector('#review-field-general\\.description')!;
+    expect(first.getAttribute('data-flash')).toBe('true');
+    expect(text(el.querySelector('[data-testid="review-previous-position"]'))).toContain('field 1 of 2');
+
+    control(el)!.click(); // Countries lives in the third section
+    await settle();
+    await settle();
+    expect(el.querySelector('#review-field-geo\\.countries')?.getAttribute('data-flash')).toBe('true');
+    expect(el.querySelector('#review-field-general\\.description')).toBeNull();
+    expect(text(el.querySelector('[data-testid="review-previous-position"]'))).toContain('field 2 of 2');
+
+    control(el)!.click(); // around to the first one
+    await settle();
+    await settle();
+    expect(el.querySelector('#review-field-general\\.description')?.getAttribute('data-flash')).toBe('true');
+    expect(text(el.querySelector('[data-testid="review-previous-position"]'))).toContain('field 1 of 2');
+  });
+});
