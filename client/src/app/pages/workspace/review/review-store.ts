@@ -380,6 +380,9 @@ export class ReviewStore implements OnDestroy {
       this.view.set(view);
       this.state.set('ready');
       void this.loadThreads({ timelineId, resultCode }, view);
+      // An Admin acting: until step 1 is known the page takes it for closed and hides nothing (`vm`), so read it now, not
+      // only when Finish is pressed. Best effort and once (`stepOneAsked`); a failed read keeps the cautious reading.
+      if (view.round !== 2 && (view.actingRoles?.length ?? 0) > 0) void this.loadStepOne();
     } catch (error) {
       const e = toApiError(error);
       // 404 / 403: the result does not exist or is not in the caller's scope; reading it again gives the same answer.
@@ -390,8 +393,8 @@ export class ReviewStore implements OnDestroy {
   }
 
   /**
-   * Best effort, once per result, when the caller starts to finish (a failed read leaves the confirm text without a
-   * date): step 1 of the timeline, from the caller's step list. The Admin's own step may be another one; then nothing
+   * Best effort, once per result: when the page opens for an Admin acting, else when the caller starts to finish (a failed
+   * read leaves the confirm text without a date): step 1 of the timeline, from the caller's step list. The Admin's own step may be another one; then nothing
    * is known and the page keeps the neutral wording.
    */
   async loadStepOne(): Promise<void> {
