@@ -11,6 +11,9 @@ export interface TypeProgressVm {
   readonly qa: number;
   readonly total: string;
   readonly qaText: string;
+  /** F-056: Round 1 results nobody has signed off yet (pending or not finished, as the FR-13 reminder reads them). */
+  readonly r1Pending: number;
+  readonly r1PendingText: string;
   /** Share quality assessed (rows are sorted by it, least advanced first). */
   readonly pct: number;
 }
@@ -40,8 +43,8 @@ const BUCKETS = [
             <a
               routerLink="/results"
               [queryParams]="link(r.key ?? r.type)"
-              [attr.aria-label]="r.type + ': ' + r.r1 + ' in Round 1, ' + r.r2 + ' in Round 2, ' + r.qaText + ' quality assessed'"
-              class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-5 py-2 no-underline hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @max-[15rem]:grid-cols-1 @xl:grid-cols-[13rem_minmax(0,1fr)_6.5rem]"
+              [attr.aria-label]="r.type + ': ' + r.r1PendingText + ' pending in Round 1, ' + r.r1 + ' in Round 1, ' + r.r2 + ' in Round 2, ' + r.qaText + ' quality assessed'"
+              class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-5 py-2 no-underline hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @max-[15rem]:grid-cols-1 @xl:grid-cols-[13rem_minmax(0,1fr)_10.5rem]"
             >
               <span class="min-w-0 truncate text-(length:--fs-13) text-(--text-2) @max-xl:whitespace-normal">{{ r.type }}</span>
               <span class="col-span-2 row-start-2 flex h-3.5 gap-0.5 @max-[15rem]:col-span-1 @xl:col-span-1 @xl:row-start-auto" aria-hidden="true">
@@ -52,9 +55,11 @@ const BUCKETS = [
                 }
               </span>
               <!-- Under 15rem (large text on a phone): name, bar and figures on a line each. -->
-              <span class="text-right text-(length:--fs-12) whitespace-nowrap text-(--text-3) @max-[15rem]:text-left @max-[15rem]:whitespace-normal"
-                ><b class="text-(length:--fs-13) tabular-nums text-(--text)">{{ r.pct }}%</b> {{ r.qaText }} of {{ r.total }}</span
-              >
+              <!-- F-056: what is still waiting in Round 1 first (MG asked for it per type), the share QA'd below it. -->
+              <span class="flex flex-col items-end text-right text-(length:--fs-12) whitespace-nowrap text-(--text-3) @max-[15rem]:items-start @max-[15rem]:text-left @max-[15rem]:whitespace-normal">
+                <span><b class="text-(length:--fs-13) tabular-nums text-(--text)">{{ r.r1PendingText }}</b> pending in Round 1</span>
+                <span class="tabular-nums">{{ r.pct }}% · {{ r.qaText }} of {{ r.total }} QA'd</span>
+              </span>
             </a>
           </li>
         } @empty {

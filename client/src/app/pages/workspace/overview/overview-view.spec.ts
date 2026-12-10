@@ -10,7 +10,7 @@ import { Timeline } from '../../../core/api/cycles.models';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { OVERVIEW_SAMPLE_BLOCKS } from './ov-sample';
 import { OverviewView } from './overview-view';
-import { allRows, heroCounts, isPendingFor, loadRole, OvRow, OvTimeline, typeRows, whenText } from './overview-live';
+import { allRows, heroCounts, isPendingFor, loadRole, OvRow, OvTimeline, stepProgress, typeRows, whenText } from './overview-live';
 import { QaMultiSelect } from '../../../ui';
 
 /**
@@ -93,7 +93,15 @@ describe('OverviewView (real data + Sample blocks)', () => {
   let url: Params = {};
   /** The worklist rows the page reads (ROWS unless a test says otherwise). */
   let rows: readonly WorklistRow[] = ROWS;
-  beforeEach(() => (rows = ROWS));
+  /** The admin's timeline (TIMELINE unless a test says otherwise). */
+  let timeline: Timeline = TIMELINE;
+  /** The reviewer's timelines (WORKLIST_TIMELINES unless a test says otherwise). */
+  let mine: WorklistTimelines = WORKLIST_TIMELINES;
+  beforeEach(() => {
+    rows = ROWS;
+    timeline = TIMELINE;
+    mine = WORKLIST_TIMELINES;
+  });
   const render = async (as?: string, assignments: readonly object[] = ADMIN_AND_ASSESSOR, failing = false, samples = false): Promise<HTMLElement> => {
     TestBed.configureTestingModule({
       providers: [
@@ -101,9 +109,9 @@ describe('OverviewView (real data + Sample blocks)', () => {
         { provide: AuthSession, useValue: { user: signal({ firstName: 'Ana', assignments }) } },
         {
           provide: CyclesApi,
-          useValue: { list: () => (failing ? throwError(() => new Error('Network down')) : of([{ id: 7, status: 'active' }])), timelines: () => of([TIMELINE]) },
+          useValue: { list: () => (failing ? throwError(() => new Error('Network down')) : of([{ id: 7, status: 'active' }])), timelines: () => of([timeline]) },
         },
-        { provide: AssessmentApi, useValue: { worklist: () => of(page([...rows])), timelines: () => of(WORKLIST_TIMELINES) } },
+        { provide: AssessmentApi, useValue: { worklist: () => of(page([...rows])), timelines: () => of(mine) } },
         ...(samples ? [{ provide: OVERVIEW_SAMPLE_BLOCKS, useValue: true }] : []),
       ],
     });
@@ -254,6 +262,43 @@ describe('OverviewView (real data + Sample blocks)', () => {
     });
   });
 
+  describe('F-056: progress by round, not by status alone (a round-2 pending waits for the Lead)', () => {
+    const LEAD_STEP = { position: 3, name: 'Lead assessors review', audience: 'lead_assessors', round: 2, requiresLoad: false, opensAt: '2099-12-10T00:00', closesAt: '2099-12-14T23:59', state: 'upcoming' } as const;
+
+    it('the Admin reads "N pending in Round 1" per type, and a round-2 pending sits in Round 2', async () => {
+      timeline = { ...TIMELINE, steps: [...TIMELINE.steps, LEAD_STEP] };
+      rows = [row(1, 'pending', { round: 1 }), row(2, 'not_finished', { round: 1 }), row(3, 'assessed', { round: 1 }), row(4, 'pending', { round: 2 })];
+      const el = await render();
+      const types = el.querySelector('qa-ov-type-progress')!;
+      expect(types.textContent).toMatch(/2\s*pending in Round 1/);
+      expect(types.querySelector('[title="In Round 2: 1"]')).not.toBeNull();
+      expect(types.querySelector('[title="In Round 1: 3"]')).not.toBeNull();
+    });
+
+    it('the hero puts a round-2 pending in "Pending lead assessor review", not in Round 1 Pending', async () => {
+      timeline = { ...TIMELINE, steps: [...TIMELINE.steps, LEAD_STEP] };
+      rows = [row(1, 'pending', { round: 1 }), row(4, 'pending', { round: 2 }), row(5, 'pending', { round: 2 })];
+      const el = await render();
+      const hero = el.querySelector('qa-ov-cycle-hero')!.textContent ?? '';
+      expect(hero).toMatch(/Pending lead assessor review\s*2/);
+      expect(hero).toMatch(/Round 1.*Pending\s*1\s*Assessed/);
+    });
+
+    it('an assessor reads their own round-1 pending per type', async () => {
+      rows = [row(1, 'pending', { round: 1 }), row(2, 'pending', { round: 1 }), row(3, 'quality_assessed', { round: 1 })];
+      const el = await render('assessor');
+      expect(el.querySelector('qa-ov-type-progress')?.textContent).toMatch(/2\s*pending in Round 1/);
+    });
+
+    it('a Lead\'s "Your work" counts each role in its own round (F-036 lists both)', async () => {
+      mine = { ...WORKLIST_TIMELINES, timelines: WORKLIST_TIMELINES.timelines.map((t) => ({ ...t, roles: ['ASSESSOR', 'LEAD_ASSESSOR'] })) };
+      rows = [row(1, 'pending', { round: 1 }), row(2, 'pending', { round: 2 }), row(3, 'pending', { round: 2 })];
+      await render('lead', [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]);
+      const work = () => (fixture.componentInstance as unknown as { yourWork: () => { count: string } | null }).yourWork();
+      expect(work()).toMatchObject({ count: '2' });
+    });
+  });
+
   it('F-036: a Lead assessor works step 1 too: opens on their Assessor Overview and can switch to Lead', async () => {
     const el = await render(undefined, [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]);
     const view = fixture.componentInstance as unknown as { role: () => string; roleOptions: () => readonly { value: string }[] };
@@ -367,6 +412,37 @@ describe('overview-live', () => {
     };
     expect(whenText(next, '2026-12-01')).toBe('Starts 25 Jan 2027');
     expect(whenText(next, '2027-01-10')).toBe('Starts 25 Jan');
+  });
+
+  it('F-056: typeRows splits by the row\'s round, so a round-2 pending is Round 2', () => {
+    expect(typeRows([{ ...ov('pending'), round: 2 }])).toEqual([expect.objectContaining({ r1: 0, r2: 1 })]);
+  });
+
+  it('F-056: typeRows counts the round-1 results nobody signed off (pending or not finished, as FR-13)', () => {
+    const rows = typeRows([{ ...ov('pending'), round: 1 }, { ...ov('assessed'), round: 1 }, { ...ov('not_finished'), round: 1 }, { ...ov('pending'), round: 2 }]);
+    expect(rows).toEqual([expect.objectContaining({ r1: 3, r2: 1, r1Pending: 2, r1PendingText: '2' })]);
+  });
+
+  it('F-056: heroCounts keeps a round-2 pending out of Round 1 (Pending lead assessor review)', () => {
+    expect(heroCounts([{ ...ov('pending'), round: 1 }, { ...ov('pending'), round: 2 }])).toMatchObject({ pending: 1, leadPending: 1, total: 2 });
+  });
+
+  it('F-056: stepProgress of the assessors\' step measures round-1 rows only', () => {
+    const t: OvTimeline = {
+      id: 43, name: 'Main', kind: 'official', status: 'live', allPrograms: true, programIds: [], allResultTypes: true, resultTypeKeys: [],
+      steps: [{ name: 'Assess', audience: 'assessors', round: 1, opensAt: '2026-12-01T00:00', closesAt: '2099-12-05T23:59', state: 'in_progress' }],
+    };
+    expect(stepProgress(t, [{ ...ov('assessed'), round: 1 }, { ...ov('pending'), round: 1 }, { ...ov('pending'), round: 2 }])).toEqual({ done: 1, of: 2, pct: 50 });
+  });
+
+  it('F-056: isPendingFor reads the round when the row has it (a Lead lists both rounds)', () => {
+    const p = (round?: 1 | 2): OvRow => ({ ...ov('pending'), ...(round ? { round } : {}) });
+    expect(isPendingFor('ASSESSOR', p(2))).toBe(false);
+    expect(isPendingFor('ASSESSOR', p(1))).toBe(true);
+    expect(isPendingFor('LEAD_ASSESSOR', p(1))).toBe(false);
+    expect(isPendingFor('LEAD_ASSESSOR', p(2))).toBe(true);
+    // An older server without round: by status, as before.
+    expect(isPendingFor('LEAD_ASSESSOR', p())).toBe(true);
   });
 
   it('splits each result type into Round 1, Round 2 and quality assessed', () => {
