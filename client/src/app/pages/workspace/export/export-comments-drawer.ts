@@ -3,7 +3,6 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { QaStatus } from '../../../core/api/assessment.models';
 import { toApiError } from '../../../core/http/api-envelope';
-import { Toasts } from '../../../core/http/toasts';
 import { QaButtonImports, QaDrawerImports, QaLoadingImports, QaMultiSelect, QaSelectImports, QaSelectOption, QaSwitch } from '../../../ui';
 import { CommentsExportDownload } from './comments-export-download';
 
@@ -124,7 +123,6 @@ export class ExportCommentsDrawer {
 
   private readonly api = inject(AssessmentApi);
   private readonly downloader = inject(CommentsExportDownload);
-  private readonly toasts = inject(Toasts);
 
   /** The filter options of the timeline (programs, result types, statuses), read when the drawer opens. */
   protected readonly options = rxResource({
@@ -161,7 +159,10 @@ export class ExportCommentsDrawer {
   protected readonly types = linkedSignal<boolean, readonly string[]>({ source: this.open, computation: () => [] });
   protected readonly stages = linkedSignal<boolean, readonly string[]>({ source: this.open, computation: () => [] });
   protected readonly deleted = linkedSignal<boolean, boolean>({ source: this.open, computation: () => false });
-  /** The last download's error, shown in the drawer (also as a toast); cleared when the drawer opens again. */
+  /**
+   * The last download's error, shown in the drawer as a `role=alert`; cleared when the drawer opens again. No toast:
+   * the drawer is a CDK popover in the browser's top layer, so a toast (z-index) would render under it, unseen.
+   */
   protected readonly failure = linkedSignal<boolean, string>({ source: this.open, computation: () => '' });
 
   /** True while the file is on its way: the button spins and a second tap does nothing. */
@@ -183,9 +184,7 @@ export class ExportCommentsDrawer {
       });
       this.open.set(false);
     } catch (error) {
-      const message = toApiError(error).message;
-      this.failure.set(message);
-      this.toasts.error(message);
+      this.failure.set(toApiError(error).message);
     } finally {
       this.busy.set(false);
     }
