@@ -2,7 +2,7 @@ import { Component, DestroyRef, computed, ElementRef, afterNextRender, inject, i
 import { RouterLink } from '@angular/router';
 import type { QaStatus } from '../../../core/api/assessment.models';
 import type { SortDir } from '../../../core/list/table-sort';
-import { QaLoadingImports, QaSelectImports, QaSelectOption } from '../../../ui';
+import { QaLoadingImports, QaMenuImports, QaSelectImports, QaSelectOption } from '../../../ui';
 
 /** Sorted on the server (worklist `sort`); the API keys of the visible columns. */
 export type SortKey = 'code' | 'title' | 'resultType' | 'comments' | 'answered' | 'status';
@@ -99,10 +99,10 @@ const CELL = {
   menu: 'col-start-3 row-start-1 justify-self-end @min-[640px]:col-start-5 @min-[640px]:row-span-2 @min-[896px]:col-start-7 @min-[896px]:row-span-1',
 } as const;
 
-/** Results table: sticky sortable headers, rows that open the review page, and a ⋯ menu per row. */
+/** Results table: sticky sortable headers, rows that open the review page, and a ⋯ menu on the rows that have an action. */
 @Component({
   selector: 'qa-results-table',
-  imports: [RouterLink, QaLoadingImports, QaSelectImports],
+  imports: [RouterLink, QaLoadingImports, QaMenuImports, QaSelectImports],
   // No own overflow: the sticky header row sticks to the scrolling <main> of the shell.
   host: { class: '@container relative block rounded-xl border border-(--border) bg-(--surface)' },
   template: `
@@ -198,8 +198,29 @@ const CELL = {
               }
               <span class="inline-flex items-center rounded-md px-[10px] py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap @max-[17.5rem]:whitespace-normal" [class]="r.statusClass">{{ r.statusLabel }}</span>
             </td>
-            <!-- The row menu (export, reassign) is hidden in step 1: no action of the API needs it yet. -->
-            <td aria-hidden="true" [class]="cell.menu"></td>
+            <!-- The row menu: only a row with an action has one (FR-10: the Admin's "Release as is" on a Not finished row). -->
+            @if (canRelease() && r.status === 'not_finished' && r.round !== 2) {
+              <td class="relative z-10 flex" [class]="cell.menu">
+                <button
+                  type="button"
+                  [qaMenuTrigger]="actions"
+                  qaMenuAlign="end"
+                  [attr.aria-label]="'Actions for result ' + r.code"
+                  [disabled]="releasingId() === r.id"
+                  [attr.aria-busy]="releasingId() === r.id || null"
+                  class="flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border border-(--border) bg-(--surface) p-0 text-(--text-3) outline-none hover:border-(--border-strong) hover:text-(--text-2) focus-visible:shadow-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-50 max-sm:size-10"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" /></svg>
+                </button>
+                <ng-template #actions>
+                  <qa-menu-panel width="200px" [attr.aria-label]="'Result ' + r.code + ' actions'">
+                    <button qaMenuItem aria-haspopup="dialog" (triggered)="release.emit(r)">Release as is</button>
+                  </qa-menu-panel>
+                </ng-template>
+              </td>
+            } @else {
+              <td aria-hidden="true" [class]="cell.menu"></td>
+            }
           </tr>
         }
       </tbody>
@@ -224,6 +245,13 @@ export class ResultsTable {
 
   /** The timeline the rows belong to: the review page reads the assessment of a result ON a timeline. */
   readonly timelineId = input<number | null>(null);
+
+  /** The Admin sees "Release as is" on the Not finished rows (FR-9, FR-10). */
+  readonly canRelease = input(false);
+  /** Membership id of the row whose release is running (its menu waits). */
+  readonly releasingId = input<number | null>(null);
+  /** "Release as is" picked on a row: the page asks for the confirmation, then calls the API. */
+  readonly release = output<ResultRowVm>();
 
   /** Something is projected with `qaTableFooter` (squares the last row, it is no longer the card's bottom). */
   readonly footer = input(false);

@@ -52,7 +52,7 @@ describe('evidence on both screens (F-022)', () => {
 
   it('the Science Program view reads it the same way', () => {
     expect(valueLines([evidence()], labels)).toEqual([
-      { label: null, text: 'Source: Link · Link: https://cgspace.cgiar.org/handle/1\u00a0(Private) · Where to find it: Table 3, page 12' },
+      { label: null, text: 'Source: Link · Link: https://cgspace.cgiar.org/handle/1\u00a0(Private) · Where to find it: Table 3, page 12 · Tagged for: Climate adaptation and mitigation' },
     ]);
   });
 });
@@ -82,12 +82,12 @@ describe('evidence link repeated in file_url (Santi, qatest 4622)', () => {
   it('Review and the Science Program view read the URL once', () => {
     const expected = `Source: Link · Link: ${URL} · Where to find it: Table 3, page 12`;
     expect(asReview(same())).toBe(expected);
-    expect(valueLines([same()], labels)).toEqual([{ label: null, text: expected }]);
+    expect(valueLines([same()], labels)).toEqual([{ label: null, text: `${expected} · Tagged for: Climate adaptation and mitigation` }]);
   });
 
   it('Review and the Science Program view keep both URLs when they differ', () => {
     const text = `Source: Link · Link: ${URL} · Where to find it: Table 3, page 12 · File url: https://files/x.pdf`;
     expect(asReview(same({ file_url: 'https://files/x.pdf' }))).toBe(text);
-    expect(valueLines([same({ file_url: 'https://files/x.pdf' })], labels)).toEqual([{ label: null, text }]);
+    expect(valueLines([same({ file_url: 'https://files/x.pdf' })], labels)).toEqual([{ label: null, text: `${text} · Tagged for: Climate adaptation and mitigation` }]);
   });
 });

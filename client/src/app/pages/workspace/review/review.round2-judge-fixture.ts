@@ -145,14 +145,14 @@ export const closedPpuView = (): AssessmentView =>
       writable: false,
       readOnlyReason: 'finished',
       header: { ...ppuViewFixture().header, status: 'quality_assessed' },
-      assessment: { status: 'quality_assessed', assessedBy: { id: 90, nickname: 'pat' }, finishedAt: '2026-12-04T10:00:00.000Z' },
+      assessment: { status: 'quality_assessed', assessedBy: [{ id: 90, nickname: 'pat' }], finishedAt: '2026-12-04T10:00:00.000Z' },
     },
   );
 
 /** The answer of a TPB decision or a PPU Done (`status` pending unless the call closed the result). */
 export const judgeDecisionResult = (over: Partial<DecisionResult> = {}): DecisionResult => ({
   status: 'pending',
-  assessedBy: null,
+  assessedBy: [],
   finishedAt: null,
   validations: [],
   decision: { decision: 'tpb_agree_program', body: 'The program is right.', decidedAt: '2026-11-30T10:00:00.000Z' },

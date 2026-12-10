@@ -11,7 +11,7 @@ import type {
 } from '../../src/database/drizzle/schema/timeline-results.js';
 import type { CycleStatus } from '../../src/database/drizzle/schema/cycles.js';
 import type { TimelineKind } from '../../src/database/drizzle/schema/timelines.js';
-import { statusOf, type QaStatus } from '../../src/assessment/qa-status.js';
+import { statusOf } from '../../src/assessment/qa-status.js';
 import {
   currentStepPosition,
   type CurrentStepPositions,
@@ -45,6 +45,8 @@ import type {
   AssessmentStore,
   AssessmentWriteStore,
   AuditEventWrite,
+  ReviewerRecord,
+  ReviewerWrite,
   CommentContext,
   CommentEventWrite,
   CommentRecord,
@@ -140,6 +142,10 @@ export interface FakeMembership {
   endReason?: TimelineResultEndReason | null;
   // @akili-spec escalation/round-2-live-result-list (LRL-R-6): timeline_results.reporting_state; absent = NULL.
   reportingState?: TimelineResultReportingState | null;
+  /** `timeline_results.round_one_unfinished_at` (FR-9): set = the result reads `not_finished`; absent = NULL. */
+  roundOneUnfinishedAt?: Date | null;
+  /** `timeline_results.round_one_unreviewed_keys` (FR-12), kept by the step-1 close; absent = NULL. */
+  roundOneUnreviewedKeys?: string[] | null;
   changedFields?: string[] | null;
   /** `timeline_results.previous_membership_id`: the returned round-1 membership a round-2 one follows. */
   previousMembershipId?: number | null;
@@ -159,6 +165,8 @@ export interface FakeAssessment {
   finishedAt?: Date | null;
   /** admin/acts-as-reviewer: a QA Admin acting as the role ended it. */
   finishedAsAdmin?: boolean;
+  /** `result_assessments.ended_by_system`: the step-1 close ended it, `finishedBy` is NULL. Absent = false. */
+  endedBySystem?: boolean;
   /** The version NUMBER the assessment pinned (`result_assessments.field_config_version`). Default 1. */
   fieldConfigVersion?: number;
   /** The id of that version row, which the membership statement joins in. Default: the number; `null` = no such row. */
@@ -243,6 +251,18 @@ export interface FakeValidation {
   assessmentId: number;
   fieldKey: string;
   validated: boolean;
+}
+
+/** One `assessment_reviewers` row (design 5, 7.10): who wrote on a round-1 assessment and who signed off. */
+export interface FakeReviewer {
+  assessmentId: number;
+  userId: number;
+  asAdmin: boolean;
+  firstAt: Date;
+  lastAt: Date;
+  /** The last write that is not a sign-off (FR-4, amended 2026-12-09); NULL for a user who only signed off. */
+  lastChangeAt: Date | null;
+  signedAt: Date | null;
 }
 
 export interface FakeUser {
@@ -343,6 +363,34 @@ export class InMemoryAssessmentWorld {
     );
   }
 
+  /** The reviewers of an assessment with their nicknames, ordered like the SQL (first action, then user id). */
+  reviewersOf(assessmentId: number): ReviewerRecord[] {
+    return this.reviewers
+      .filter((r) => r.assessmentId === assessmentId)
+      .sort(
+        (x, y) =>
+          x.firstAt.getTime() - y.firstAt.getTime() || x.userId - y.userId,
+      )
+      .map((r) => ({
+        userId: r.userId,
+        nickname: this.users.find((u) => u.id === r.userId)?.nickname ?? null,
+        asAdmin: r.asAdmin,
+        firstAt: r.firstAt,
+        lastChangeAt: r.lastChangeAt,
+        signedAt: r.signedAt,
+      }));
+  }
+
+  /** Design 7.6: the assessment holds a sign-off (`signedOffSql`). */
+  signedOff(assessmentId: number | undefined): boolean {
+    return (
+      assessmentId !== undefined &&
+      this.reviewers.some(
+        (r) => r.assessmentId === assessmentId && r.signedAt !== null,
+      )
+    );
+  }
+
   /** Statements the services issued since the last `resetStatements()`. */
   statements = 0;
   /** P2-3917 AC6: `reporting_field_changes` rows. */
@@ -361,6 +409,8 @@ export class InMemoryAssessmentWorld {
   validations: FakeValidation[] = [];
   /** The append-only audit rows (FR-21). */
   audits: FakeAuditEvent[] = [];
+  /** `assessment_reviewers` rows, one per (assessment, user) (round-1 writes only). */
+  reviewers: FakeReviewer[] = [];
   /** The append-only `comment_events` rows (ADR-006). */
   commentEvents: FakeCommentEvent[] = [];
   /**
@@ -577,19 +627,30 @@ export class InMemoryWorklistStore implements WorklistStore {
 
   countByStatus(scope: WorklistScope): Promise<WorklistStatusCount[]> {
     this.world.statements += 1;
-    const groups = new Map<QaStatus | null, number>();
+    // Grouped like the SQL: by status and by the status of the assessment the count read.
+    const groups = new Map<string, WorklistStatusCount>();
     for (const r of this.listed(scope)) {
-      groups.set(r.status, (groups.get(r.status) ?? 0) + 1);
+      const key = `${r.status}|${r.assessmentStatus}`;
+      const held = groups.get(key);
+      if (held === undefined) {
+        groups.set(key, {
+          status: r.status,
+          assessmentStatus: r.assessmentStatus,
+          count: 1,
+        });
+      } else {
+        held.count += 1;
+      }
     }
-    return Promise.resolve(
-      [...groups].map(([status, count]) => ({ status, count })),
-    );
+    return Promise.resolve([...groups.values()]);
   }
 
   /** Memberships the scope lists (T-3 predicate), joined and with the auto-validated hiding. */
-  private listed(
-    scope: WorklistScope,
-  ): Array<Omit<WorklistRecord, 'sortValue'>> {
+  private listed(scope: WorklistScope): Array<
+    Omit<WorklistRecord, 'sortValue'> & {
+      assessmentStatus: ResultAssessmentStatus | null;
+    }
+  > {
     const timing = {
       steps: [
         {
@@ -604,7 +665,11 @@ export class InMemoryWorklistStore implements WorklistStore {
       now: '2026-01-01T00:00' as RomeMinute,
       hasLoad: true,
     };
-    const out: Array<Omit<WorklistRecord, 'sortValue'>> = [];
+    const out: Array<
+      Omit<WorklistRecord, 'sortValue'> & {
+        assessmentStatus: ResultAssessmentStatus | null;
+      }
+    > = [];
     for (const m of this.world.memberships) {
       if (m.timelineId !== scope.timelineId) continue;
       const assessment = this.world.currentAssessment(m, scope);
@@ -637,6 +702,9 @@ export class InMemoryWorklistStore implements WorklistStore {
         currentStep: this.world.stepAudienceOf(m, assessment),
         ppuStepClosed: scope.ppuStepClosed === true,
         programsStepStarted: scope.programsStepStarted,
+        // The two inputs of design 7.6, as the SQL reads them.
+        roundOneUnfinished: (m.roundOneUnfinishedAt ?? null) !== null,
+        signedOff: this.world.signedOff(assessment?.id),
         hasClarificationThread:
           assessment !== undefined &&
           this.world.comments.some(
@@ -683,9 +751,26 @@ export class InMemoryWorklistStore implements WorklistStore {
                     c.state,
                   ),
               ).length,
-        assessedById: finisher?.id ?? null,
-        assessedByAdmin: assessment?.finishedAsAdmin ?? false,
-        assessedByNickname: finisher?.nickname ?? null,
+        // Round 1 lists its reviewers (first action first); round 2 its finisher, as before.
+        assessedBy:
+          facts.round <= 1
+            ? assessment === undefined
+              ? []
+              : this.world.reviewersOf(assessment.id).map((r) => ({
+                  userId: r.userId,
+                  nickname: r.nickname,
+                  asAdmin: r.asAdmin,
+                }))
+            : finisher === undefined
+              ? []
+              : [
+                  {
+                    userId: finisher.id,
+                    nickname: finisher.nickname,
+                    asAdmin: assessment?.finishedAsAdmin ?? false,
+                  },
+                ],
+        assessmentStatus: assessment?.status ?? null,
         status,
       });
     }
@@ -710,7 +795,8 @@ export class InMemoryWorklistStore implements WorklistStore {
       case 'answered':
         return r.answeredBySp;
       case 'assessedBy':
-        return r.assessedByNickname ?? '';
+        // The FIRST reviewer's nickname (round 1) or the finisher's (round 2): the head of the list.
+        return r.assessedBy[0]?.nickname ?? '';
       case 'status':
         return r.status ?? '';
     }
@@ -796,6 +882,13 @@ export class InMemoryAssessmentStore implements AssessmentStore {
         ? undefined
         : this.world.users.find((u) => u.id === assessment.finishedBy);
     const lead = this.world.leadAssessment(found);
+    const previous =
+      found.previousMembershipId === undefined ||
+      found.previousMembershipId === null
+        ? undefined
+        : this.world.memberships.find(
+            (x) => x.id === found.previousMembershipId,
+          );
     const tpbRow = this.world.tpbAssessment(found);
     const tpbFinisher =
       tpbRow?.finishedBy === undefined || tpbRow.finishedBy === null
@@ -818,6 +911,8 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       ended: found.ended ?? false,
       endReason: found.endReason ?? null,
       reportingState: found.reportingState ?? null,
+      roundOneUnfinished: (found.roundOneUnfinishedAt ?? null) !== null,
+      signedOff: this.world.signedOff(assessment?.id),
       snapshotSk: found.snapshotSk ?? `SNAP#${found.resultCode}`,
       cycleYear: timeline?.cycleYear ?? 2026,
       reportingPhaseId: timeline?.reportingPhaseId ?? null,
@@ -829,6 +924,9 @@ export class InMemoryAssessmentStore implements AssessmentStore {
             found.previousMembershipId !== undefined &&
             x.membershipId === found.previousMembershipId,
         )?.id ?? null,
+      // changes/round-one-shared-assessment (FR-11, FR-12): the previous membership's own row, as the statement joins it.
+      previousEndReason: previous?.endReason ?? null,
+      previousUnreviewedKeys: previous?.roundOneUnreviewedKeys ?? null,
       leadAssessment:
         lead === undefined
           ? null
@@ -881,6 +979,11 @@ export class InMemoryAssessmentStore implements AssessmentStore {
               finishedAsAdmin: assessment.finishedAsAdmin ?? false,
             },
     });
+  }
+
+  findReviewers(assessmentId: number): Promise<ReviewerRecord[]> {
+    this.world.statements += 1;
+    return Promise.resolve(this.world.reviewersOf(assessmentId));
   }
 
   findValidations(assessmentId: number): Promise<ValidationRecord[]> {
@@ -1000,7 +1103,8 @@ export class InMemoryAssessmentStore implements AssessmentStore {
         contextRoleCode === null
           ? undefined
           : this.world.commentDecisions.find(
-              (d) => d.commentId === record.id && d.roleCode === contextRoleCode,
+              (d) =>
+                d.commentId === record.id && d.roleCode === contextRoleCode,
             );
       const tpb =
         contextRoleCode === null
@@ -1291,6 +1395,12 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
         };
   }
 
+  findReviewers(assessmentId: number): Promise<ReviewerRecord[]> {
+    // A read in the transaction: counted as a statement, not a write (the write log pins writes and their order).
+    this.world.statements += 1;
+    return Promise.resolve(this.world.reviewersOf(assessmentId));
+  }
+
   findValidations(assessmentId: number): Promise<ValidationRecord[]> {
     this.world.statements += 1;
     this.world.writeLog.push('findValidations');
@@ -1339,6 +1449,62 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     this.undo.push(() => {
       this.world.audits = this.world.audits.filter((a) => a !== row);
     });
+    return Promise.resolve();
+  }
+
+  upsertReviewer(write: ReviewerWrite): Promise<void> {
+    this.world.statements += 1;
+    this.world.writeLog.push('upsertReviewer');
+    const held = this.world.reviewers.find(
+      (r) => r.assessmentId === write.assessmentId && r.userId === write.userId,
+    );
+    if (held === undefined) {
+      const created: FakeReviewer = {
+        assessmentId: write.assessmentId,
+        userId: write.userId,
+        asAdmin: write.asAdmin,
+        firstAt: write.at,
+        lastAt: write.at,
+        lastChangeAt:
+          write.signoff === true || write.end === true ? null : write.at,
+        signedAt: write.signoff === true ? write.at : null,
+      };
+      this.world.reviewers.push(created);
+      this.undo.push(() => {
+        this.world.reviewers = this.world.reviewers.filter(
+          (r) => r !== created,
+        );
+      });
+    } else {
+      // The same ON DUPLICATE KEY UPDATE: `first_at` stays, the rest follows the write.
+      const before = { ...held };
+      held.lastAt = write.at;
+      held.asAdmin = write.asAdmin;
+      if (write.signoff === true) held.signedAt = write.at;
+      else if (write.end !== true) held.lastChangeAt = write.at;
+      this.undo.push(() => {
+        Object.assign(held, before);
+      });
+    }
+    return Promise.resolve();
+  }
+
+  keepUnreviewedKeys(
+    membershipId: number,
+    keys: readonly string[],
+  ): Promise<void> {
+    this.world.statements += 1;
+    this.world.writeLog.push('keepUnreviewedKeys');
+    const membership = this.world.memberships.find(
+      (m) => m.id === membershipId,
+    );
+    if (membership !== undefined) {
+      const before = membership.roundOneUnreviewedKeys;
+      membership.roundOneUnreviewedKeys = [...keys];
+      this.undo.push(() => {
+        membership.roundOneUnreviewedKeys = before;
+      });
+    }
     return Promise.resolve();
   }
 
@@ -1445,11 +1611,14 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     held.finishedBy = end.actorId;
     held.finishedAt = end.at;
     held.finishedAsAdmin = end.asAdmin === true ? true : undefined;
+    // The system end: `finished_by` NULL with `ended_by_system = 1`, as the real UPDATE writes them.
+    held.endedBySystem = end.actorId === null ? true : undefined;
     this.undo.push(() => {
       held.status = 'pending';
       held.finishedBy = null;
       held.finishedAt = null;
       held.finishedAsAdmin = undefined;
+      held.endedBySystem = undefined;
     });
     return Promise.resolve(true);
   }
@@ -1574,10 +1743,15 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     for (const fieldKey of fieldKeys) {
       if (
         !this.world.reportingChanges.some(
-          (r) => r.timelineResultId === timelineResultId && r.fieldKey === fieldKey,
+          (r) =>
+            r.timelineResultId === timelineResultId && r.fieldKey === fieldKey,
         )
       ) {
-        this.world.reportingChanges.push({ timelineResultId, fieldKey, detectedAt: at });
+        this.world.reportingChanges.push({
+          timelineResultId,
+          fieldKey,
+          detectedAt: at,
+        });
       }
     }
     return Promise.resolve();
@@ -1849,7 +2023,11 @@ export class InMemoryReleaseWriteStore implements ReleaseWriteStore {
     return Promise.resolve(
       row === undefined
         ? undefined
-        : { id: row.id, finishedBy: row.finishedBy ?? null },
+        : {
+            id: row.id,
+            finishedBy: row.finishedBy ?? null,
+            endedBySystem: row.endedBySystem ?? false,
+          },
     );
   }
 

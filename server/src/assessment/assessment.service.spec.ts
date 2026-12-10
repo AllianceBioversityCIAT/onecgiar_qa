@@ -350,6 +350,16 @@ describe('FR-8: the view of an assessment', () => {
       finishedBy: 10,
       finishedAt: new Date('2026-03-09T08:00:00.000Z'),
     });
+    // The reviewers table is what "Assessed by" reads (design 7.10): the row the migration backfills for a finisher.
+    world.reviewers.push({
+      assessmentId: 70,
+      userId: 10,
+      asAdmin: false,
+      firstAt: new Date('2026-03-09T08:00:00.000Z'),
+      lastAt: new Date('2026-03-09T08:00:00.000Z'),
+      lastChangeAt: new Date('2026-03-09T08:00:00.000Z'),
+      signedAt: new Date('2026-03-09T08:00:00.000Z'),
+    });
     world.validations.push({
       assessmentId: 70,
       fieldKey: 'general.title',
@@ -383,7 +393,15 @@ describe('FR-8: the view of an assessment', () => {
     });
     expect(view.assessment).toEqual({
       status: 'returned',
-      assessedBy: { id: 10, nickname: 'Ana' },
+      assessedBy: [{ id: 10, nickname: 'Ana' }],
+      signoffs: [
+        {
+          id: 10,
+          nickname: 'Ana',
+          signedAt: '2026-03-09T08:00:00.000Z',
+          changedLaterBy: [],
+        },
+      ],
       finishedAt: '2026-03-09T08:00:00.000Z',
     });
     // F-034: step 1 is open, the program does not see the comments yet.
@@ -787,7 +805,7 @@ describe('DD-7: the snapshot is read through the real writer key (KZ-ingestion--
 });
 
 describe('NFR-2: a bounded number of statements', () => {
-  it('reads 8 statements with no assessment row and 8 with one, whatever the number of fields and comments', async () => {
+  it('reads 8 statements with no assessment row and 9 with one, whatever the number of fields and comments', async () => {
     const { world, service, add } = setup();
     const membership = await add(5001);
 
@@ -816,8 +834,9 @@ describe('NFR-2: a bounded number of statements', () => {
     await service.open(assessorA(), 1, 5001);
     // timelines, load probe, membership, the items of the PINNED version in one
     // statement (design 7.4), the latest version's items in two (F-005), then
-    // the validations and the comments.
-    expect(world.statements).toBe(8);
+    // the validations and the comments, and (round 1, design 7.10) the reviewers: one
+    // statement for any number of them.
+    expect(world.statements).toBe(9);
   });
 
   it('reads the configuration the assessment pinned, not the one the timeline resolves to now', async () => {

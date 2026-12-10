@@ -96,19 +96,9 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
         admin: true,
       });
 
-      // CORE[2] still grey and uncommented: the role's own end rule refuses.
-      const early = await a.send('post', resultPath('/finish', code), {
-        token: admin(),
-        headers: as('ASSESSOR'),
-      });
-      expect(early.status).toBe(409);
-      expect(early.body.error.code).toBe('ASSESSMENT_CORE_UNCOMMENTED');
-
-      await a.send('put', resultPath('/validations', code), {
-        token: admin(),
-        headers: as('ASSESSOR'),
-        body: { validated: true, fieldKeys: [CORE[2]] },
-      });
+      // After the close the Admin's Finish reads the FR-6 table, not the core check (T-7,
+      // FR-10a): CORE[2] is still grey and uncommented, and the live comment sends it back.
+      // (Before T-7 the role's own end rule refused here, 409 ASSESSMENT_CORE_UNCOMMENTED.)
       const finish = await a.send('post', resultPath('/finish', code), {
         token: admin(),
         headers: as('ASSESSOR'),
@@ -117,7 +107,8 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
       // A comment sends a round-1 result back, as for the reviewer.
       expect(finish.body.data).toMatchObject({
         status: 'returned',
-        assessedBy: { id: a.users.admin.id, nickname: 'Ada', admin: true },
+        assessedBy: [{ id: a.users.admin.id, nickname: 'Ada', admin: true }],
+        signoffs: [],
       });
 
       expect(a.world.releases).toHaveLength(1);
@@ -134,11 +125,9 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
       const read = await a.send('get', resultPath('', code), {
         token: bearer('sub-policy'),
       });
-      expect(read.body.data.assessment.assessedBy).toEqual({
-        id: a.users.admin.id,
-        nickname: 'Ada',
-        admin: true,
-      });
+      expect(read.body.data.assessment.assessedBy).toEqual([
+        { id: a.users.admin.id, nickname: 'Ada', admin: true },
+      ]);
       const fields = read.body.data.sections.flatMap(
         (s: { fields: Array<{ key: string; comments: unknown[] }> }) =>
           s.fields,
@@ -152,11 +141,9 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
       const worklist = await a.send('get', '/timelines/1/worklist', {
         token: bearer('sub-policy'),
       });
-      expect(worklist.body.data.rows[0].assessedBy).toEqual({
-        id: a.users.admin.id,
-        nickname: 'Ada',
-        admin: true,
-      });
+      expect(worklist.body.data.rows[0].assessedBy).toEqual([
+        { id: a.users.admin.id, nickname: 'Ada', admin: true },
+      ]);
     });
 
     it('withdraws its own comment with steps 1 and 2 closed', async () => {
@@ -293,7 +280,7 @@ describe('a QA Admin acting as a reviewer role (e2e)', () => {
       expect(finish.status).toBe(200);
       expect(finish.body.data).toMatchObject({
         status: 'escalated',
-        assessedBy: { id: a.users.admin.id, admin: true },
+        assessedBy: [{ id: a.users.admin.id, admin: true }],
       });
       expect(a.world.releases).toEqual([]);
       expect(

@@ -127,6 +127,20 @@
       "when": 1796229140793,
       "tag": "0017_cycle_reporting_phase",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "5",
+      "when": 1796651385048,
+      "tag": "0018_ai_usage_role_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1796836157029,
+      "tag": "0019_round_one_shared_assessment",
+      "breakpoints": true
     }
   ]
 }

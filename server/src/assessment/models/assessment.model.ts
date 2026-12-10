@@ -469,9 +469,16 @@ export class AssessmentFieldModel {
   @ApiProperty({
     type: Boolean,
     description:
-      'The field takes a write. Round 1: an Assessed field. Round 2: an Assessed core field; every other field is read-only context',
+      'The field takes a write. Round 1: an Assessed field. Round 2: an Assessed core field, or every Assessed field when the Lead scope is `all` (a result not finished in round 1); every other field is read-only context',
   })
   actionable!: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'Round 2: nobody reviewed the field in round 1 ("Not reviewed in round 1"), read from the keys kept at the round-1 end and never recomputed. Only an actionable field carries it, so with scope `core` only core fields do. Always false in round 1 and for a TPB or PPU reader',
+  })
+  notReviewedInRoundOne!: boolean;
 
   @ApiProperty({
     type: Boolean,
@@ -511,6 +518,19 @@ export class AssessmentSectionModel {
   fields!: AssessmentFieldModel[];
 }
 
+/** A round-1 sign-off (FR-2, FR-4): who finished, when, and who changed the assessment after. */
+export class AssessmentSignoffModel extends WorklistAssessedByModel {
+  @ApiProperty({ type: String, format: 'date-time' })
+  signedAt!: string;
+
+  @ApiProperty({
+    type: [WorklistAssessedByModel],
+    description:
+      'The other reviewers who validated, checked all or commented on the assessment after this sign-off. A later write by the signer does not count, nor does a sign-off alone',
+  })
+  changedLaterBy!: WorklistAssessedByModel[];
+}
+
 export class AssessmentSummaryModel {
   @ApiProperty({
     type: String,
@@ -520,8 +540,19 @@ export class AssessmentSummaryModel {
   })
   status!: 'pending' | 'quality_assessed' | 'returned' | 'escalated';
 
-  @ApiProperty({ type: WorklistAssessedByModel, nullable: true })
-  assessedBy!: WorklistAssessedByModel | null;
+  @ApiProperty({
+    type: [WorklistAssessedByModel],
+    description:
+      'Every reviewer of a round-1 assessment who validated a field, commented or signed off, in order of first action; a round-2 assessment lists its finisher. Empty when nobody has written',
+  })
+  assessedBy!: WorklistAssessedByModel[];
+
+  @ApiPropertyOptional({
+    type: [AssessmentSignoffModel],
+    description:
+      'Round 1 only: the reviewers who signed off, oldest sign-off first, each with the other reviewers who changed the assessment after it. Absent in round 2',
+  })
+  signoffs?: AssessmentSignoffModel[];
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   finishedAt!: string | null;
@@ -586,6 +617,14 @@ export class AssessmentViewModel {
       "The id of the membership this one replaced: set on a round-2 membership that follows a round-1 membership of the same result, null on a round-1 membership or a new round-2 membership. The Admin's Round 1 / Round 2 switch is offered when it is set (read the earlier round with `?round=1`)",
   })
   previousMembershipId!: number | null;
+
+  @ApiPropertyOptional({
+    enum: ['core', 'all'],
+    example: 'all',
+    description:
+      "Round 2: how far the Lead's review reaches. `all` when the result was not finished in round 1 (every Assessed field takes a validation and a comment), `core` otherwise (core fields only). Absent in round 1 and for a TPB or PPU reader, who stay core-only",
+  })
+  leadScope?: 'core' | 'all';
 
   @ApiProperty({
     type: [AssessmentSectionModel],

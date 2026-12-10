@@ -1,7 +1,7 @@
 // P2-3911: OpenAPI models of the /sp read routes. No model has an assessor
 // field: the SP view never names who wrote a comment.
 import { ApiProperty } from '@nestjs/swagger';
-import { QA_STATUSES } from '../../qa-status.js';
+import { SP_QA_STATUSES } from '../../qa-status.js';
 import { SpProgramModel } from './sp-access.model.js';
 
 export class SpStepModel {
@@ -91,7 +91,7 @@ export class SpResultRowModel {
   })
   answered!: number;
 
-  @ApiProperty({ type: String, enum: QA_STATUSES, nullable: true })
+  @ApiProperty({ type: String, enum: SP_QA_STATUSES, nullable: true })
   status!: string | null;
 }
 
@@ -282,7 +282,7 @@ export class SpResultHeaderModel {
   @ApiProperty({ type: SpTimelineRefModel })
   timeline!: SpTimelineRefModel;
 
-  @ApiProperty({ type: String, enum: QA_STATUSES, nullable: true })
+  @ApiProperty({ type: String, enum: SP_QA_STATUSES, nullable: true })
   status!: string | null;
 
   @ApiProperty({

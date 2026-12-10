@@ -22,8 +22,12 @@ import type { TimelineViewStep } from '../admin-config/timelines/timeline-view.j
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import { assessmentComments } from '../database/drizzle/schema/assessment-comments.js';
+import { assessmentReviewers } from '../database/drizzle/schema/assessment-reviewers.js';
 import { cycles } from '../database/drizzle/schema/cycles.js';
-import { resultAssessments } from '../database/drizzle/schema/result-assessments.js';
+import {
+  resultAssessments,
+  type ResultAssessmentStatus,
+} from '../database/drizzle/schema/result-assessments.js';
 import { roles } from '../database/drizzle/schema/roles.js';
 import { timelineSteps } from '../database/drizzle/schema/timeline-steps.js';
 import { timelineUsers } from '../database/drizzle/schema/timeline-users.js';
@@ -136,6 +140,13 @@ export interface WorklistPageCriteria extends WorklistScope {
   take: number;
 }
 
+/** One reviewer of a worklist row: a user, by nickname, with the Admin mark when they acted as a QA Admin. */
+export interface WorklistReviewer {
+  userId: number;
+  nickname: string | null;
+  asAdmin: boolean;
+}
+
 /** One membership as the list shows it. `updated` is a boolean on purpose: the changed keys never leave the store (DD-11). */
 export interface WorklistRecord {
   membershipId: number;
@@ -156,10 +167,12 @@ export interface WorklistRecord {
   comments: number;
   /** P2-3911: non-withdrawn comments in `accepted`, `accepted_with_comment` or `disagreed`. */
   answeredBySp: number;
-  assessedById: number | null;
-  assessedByNickname: string | null;
-  /** admin/acts-as-reviewer R4: a QA Admin acting as the role ended it. */
-  assessedByAdmin: boolean;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-5, design 7.10): who is
+   * "Assessed by". Round 1: the reviewers of the step-1 assessment in order of
+   * first action. Round 2: the finisher of the current assessment, as before.
+   */
+  assessedBy: WorklistReviewer[];
   status: QaStatus | null;
   /** The value the sort ordered by; the cursor carries the last one. */
   sortValue: string | number;
@@ -167,6 +180,12 @@ export interface WorklistRecord {
 
 export interface WorklistStatusCount {
   status: QaStatus | null;
+  /**
+   * The status of the assessment the count read (`null` = no row): it tells a
+   * round-1 sign-off `assessed` (assessment still `pending`) from the F-034
+   * `assessed` (ended `returned`), design 7.6.
+   */
+  assessmentStatus?: ResultAssessmentStatus | null;
   count: number;
 }
 
@@ -236,6 +255,27 @@ export function currentStepSql(steps: CurrentStepPositions): SQL {
 }
 
 const id = (name: string) => sql.identifier(name);
+
+/**
+ * @akili-spec changes/round-one-shared-assessment (FR-2, design 7.6): the
+ * assessment holds a sign-off, as a 1 or 0 for `statusSqlCase`. Literals only:
+ * nothing is bound. Reads the primary key of `assessment_reviewers`.
+ */
+export function signedOffSql(assessmentId: SQLWrapper): SQL {
+  const r = id('rev_signed');
+  return sql`EXISTS (SELECT 1 FROM ${id('assessment_reviewers')} ${r} WHERE ${r}.${id('assessment_id')} = ${assessmentId} AND ${r}.${id('signed_at')} IS NOT NULL)`;
+}
+
+/**
+ * @akili-spec changes/round-one-shared-assessment (design 7.10): the nickname of
+ * the FIRST reviewer of a round-1 assessment (`first_at`, then user id), the value
+ * the `assessedBy` sort orders by. NULL when the assessment has no reviewer row.
+ */
+export function firstReviewerNicknameSql(assessmentId: SQLWrapper): SQL {
+  const r = id('rev_first');
+  const u = id('rev_first_user');
+  return sql`(SELECT ${u}.${id('nickname')} FROM ${id('assessment_reviewers')} ${r} INNER JOIN ${id('users')} ${u} ON ${u}.${id('id')} = ${r}.${id('user_id')} WHERE ${r}.${id('assessment_id')} = ${assessmentId} ORDER BY ${r}.${id('first_at')} ASC, ${r}.${id('user_id')} ASC LIMIT 1)`;
+}
 
 /**
  * P2-3916 (DD-T2), the SQL twin of `MembershipFacts.leadEscalated`: the
@@ -424,6 +464,9 @@ export class DrizzleWorklistStore implements WorklistStore {
       assessmentStatus: a.status,
       currentStep: currentStepAudienceSql(a.stepPosition),
       ppuStepClosed: sql.raw(scope.ppuStepClosed === true ? '1' : '0'),
+      // @akili-spec changes/round-one-shared-assessment (FR-9, FR-2, design 7.6)
+      roundOneUnfinished: sql`(${t.roundOneUnfinishedAt} IS NOT NULL)`,
+      signedOff: signedOffSql(a.id),
       programsStepStarted:
         scope.programsStepStarted === undefined
           ? undefined
@@ -572,7 +615,9 @@ export class DrizzleWorklistStore implements WorklistStore {
         // Comments answered by the Science Program (P2-3911).
         return this.answeredCount();
       case 'assessedBy':
-        return sql`COALESCE(${users.nickname}, '')`;
+        // Design 7.10: round 1 sorts by the FIRST reviewer's nickname, the one the row lists first;
+        // a round-2 row keeps its finisher (the reviewers table holds round-1 assessments only).
+        return sql`CASE WHEN ${t.entryRound} <= 1 THEN COALESCE(${firstReviewerNicknameSql(a.id)}, '') ELSE COALESCE(${users.nickname}, '') END`;
       case 'status':
         return sql`COALESCE(${this.statusCase(scope)}, '')`;
     }
@@ -643,9 +688,11 @@ export class DrizzleWorklistStore implements WorklistStore {
         tpbEscalated: sql<number>`${tpbEscalatedSql()}`,
         comments: this.commentCount(),
         answeredBySp: this.answeredCount(),
-        assessedById: users.id,
-        assessedByNickname: users.nickname,
-        assessedByAdmin: a.finishedAsAdmin,
+        assessmentId: a.id,
+        // The finisher: "Assessed by" of a round-2 row (round 1 reads the reviewers statement).
+        finisherId: users.id,
+        finisherNickname: users.nickname,
+        finisherAsAdmin: a.finishedAsAdmin,
         status: sql<QaStatus | null>`${this.statusCase(criteria)}`,
         sortValue: sql<string | number>`${expression}`,
       })
@@ -669,6 +716,29 @@ export class DrizzleWorklistStore implements WorklistStore {
       .limit(criteria.take);
   }
 
+  /**
+   * @akili-spec changes/round-one-shared-assessment (design 7.10, QAS-PERF-1):
+   * the reviewers of every round-1 assessment of the page, in ONE statement
+   * (the index on assessment and first action), whatever the page size.
+   */
+  buildReviewersQuery(assessmentIds: readonly number[]) {
+    return this.db
+      .select({
+        assessmentId: assessmentReviewers.assessmentId,
+        userId: assessmentReviewers.userId,
+        nickname: users.nickname,
+        asAdmin: assessmentReviewers.asAdmin,
+      })
+      .from(assessmentReviewers)
+      .innerJoin(users, eq(users.id, assessmentReviewers.userId))
+      .where(inArray(assessmentReviewers.assessmentId, [...assessmentIds]))
+      .orderBy(
+        asc(assessmentReviewers.assessmentId),
+        asc(assessmentReviewers.firstAt),
+        asc(assessmentReviewers.userId),
+      );
+  }
+
   /** The counters statement; public so a spec can read its SQL. */
   buildCountQuery(scope: WorklistScope) {
     return this.db
@@ -676,6 +746,7 @@ export class DrizzleWorklistStore implements WorklistStore {
         status: sql<QaStatus | null>`${this.statusCase(scope)}`.as(
           'status_key',
         ),
+        assessmentStatus: a.status,
         count: sql<number>`COUNT(*)`,
       })
       .from(t)
@@ -687,12 +758,28 @@ export class DrizzleWorklistStore implements WorklistStore {
         ),
       )
       .where(this.scopeWhere(scope))
-      .groupBy(sql`status_key`);
+      .groupBy(sql`status_key`, a.status);
   }
 
   async findPage(criteria: WorklistPageCriteria): Promise<WorklistRecord[]> {
     const rows = await this.buildPageQuery(criteria);
     const numeric = NUMERIC_SORT_KEYS.includes(criteria.sort.key);
+    // One grouped read for the whole page; none when no row is a round-1 assessment.
+    const roundOneIds = rows
+      .filter((row) => row.round <= 1 && row.assessmentId !== null)
+      .map((row) => row.assessmentId as number);
+    const reviewers = new Map<number, WorklistReviewer[]>();
+    if (roundOneIds.length > 0) {
+      for (const r of await this.buildReviewersQuery(roundOneIds)) {
+        const list = reviewers.get(r.assessmentId) ?? [];
+        list.push({
+          userId: r.userId,
+          nickname: r.nickname,
+          asAdmin: Boolean(r.asAdmin),
+        });
+        reviewers.set(r.assessmentId, list);
+      }
+    }
     return rows.map((row) => ({
       membershipId: row.membershipId,
       resultCode: row.resultCode,
@@ -708,9 +795,18 @@ export class DrizzleWorklistStore implements WorklistStore {
       tpbEscalated: Number(row.tpbEscalated) === 1,
       comments: Number(row.comments),
       answeredBySp: Number(row.answeredBySp),
-      assessedById: row.assessedById,
-      assessedByNickname: row.assessedByNickname,
-      assessedByAdmin: row.assessedByAdmin ?? false,
+      assessedBy:
+        row.round <= 1
+          ? (reviewers.get(row.assessmentId ?? -1) ?? [])
+          : row.finisherId === null
+            ? []
+            : [
+                {
+                  userId: row.finisherId,
+                  nickname: row.finisherNickname,
+                  asAdmin: row.finisherAsAdmin ?? false,
+                },
+              ],
       status: row.status,
       sortValue: numeric ? Number(row.sortValue) : String(row.sortValue ?? ''),
     }));
@@ -720,6 +816,7 @@ export class DrizzleWorklistStore implements WorklistStore {
     const rows = await this.buildCountQuery(scope);
     return rows.map((row) => ({
       status: row.status,
+      assessmentStatus: row.assessmentStatus,
       count: Number(row.count),
     }));
   }

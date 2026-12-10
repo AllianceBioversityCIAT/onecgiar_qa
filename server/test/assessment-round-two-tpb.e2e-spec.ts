@@ -318,7 +318,7 @@ describe('the Third-Party Broker in step 4 (e2e, P2-3916)', () => {
       expect(done.status).toBe(200);
       expect(done.body.data).toMatchObject({
         status: 'quality_assessed',
-        assessedBy: { id: a.users.tpb.id, nickname: 'Tess' },
+        assessedBy: [{ id: a.users.tpb.id, nickname: 'Tess' }],
         finishedAt: '2026-11-30T10:00:00.000Z',
       });
       expect(a.world.releases).toHaveLength(1);
@@ -427,7 +427,7 @@ describe('the Third-Party Broker in step 4 (e2e, P2-3916)', () => {
       const done = await finish(admin(), asTpb);
       expect(done.body.data).toMatchObject({
         status: 'quality_assessed',
-        assessedBy: { id: a.users.admin.id, admin: true },
+        assessedBy: [{ id: a.users.admin.id, admin: true }],
       });
     });
   });
@@ -525,7 +525,7 @@ describe('the Third-Party Broker in step 4 (e2e, P2-3916)', () => {
       const data = res.body.data;
       expect(data.assessment).toMatchObject({
         status: 'escalated',
-        assessedBy: { id: a.users.lead.id },
+        assessedBy: [{ id: a.users.lead.id }],
       });
       expect(data.header.status).toBe('pending_tpb_review');
       expect(data.writable).toBe(false);

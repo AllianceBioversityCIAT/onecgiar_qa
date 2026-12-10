@@ -1,5 +1,5 @@
 // @akili-spec assessment/step-1-assessment
-import type { AssessmentComment, AssessmentField, DecisionKind, ThreadItem } from '../api/assessment.models';
+import type { AssessmentComment, AssessmentField, DecisionKind, LeadScope, ThreadItem } from '../api/assessment.models';
 
 /*
  * T1 (bug trend, 3-dic-2026): the one place that says what a field of an assessment IS for the reader: green,
@@ -66,7 +66,17 @@ export function isOpenCase(t: ThreadItem, mode: ReviewerMode): boolean {
 export interface FieldReader {
   readonly round?: 1 | 2;
   readonly mode: ReviewerMode;
+  /**
+   * Round 2, Lead (FR-11, DD-8): how far the review reaches. `all` = a result not finished in round 1: every Assessed
+   * field the page offers (the server's `actionable`) blocks Finish, not only the core ones. Absent = `core`. The TPB
+   * and the PPU never read it (core only).
+   */
+  readonly scope?: LeadScope;
 }
+
+/** The field is part of the reader's review: an Assessed core field, or any Assessed field in the `all` scope. */
+export const inScope = (f: Pick<AssessmentField, 'mode' | 'core'>, scope: LeadScope | undefined): boolean =>
+  isAssessed(f) && (f.core || scope === 'all');
 
 /** The mark the card draws beside the field (FR-9, FR-23: icon and accessible name, never color alone). */
 export type FieldMark = 'validated' | 'not_validated' | 'commented';
@@ -150,7 +160,9 @@ export function fieldState(f: AssessmentField, reader: FieldReader): FieldState 
     counted: assessed && (!judge || (f.thread ?? []).some((t) => isCase(t, reader.mode))),
     handled,
     tocReviewed: judge || reader.round === 2 ? green : handled,
-    blocksFinish: reader.mode !== 'ppu' && core && !handled,
+    // P-16: the scope decides which Assessed fields the server's finish checks (`isActionable(field, scope)`); the TPB's
+    // own rule stays core-only (`mode` 'tpb' never carries `scope`).
+    blocksFinish: reader.mode !== 'ppu' && inScope(f, reader.scope) && !handled,
     mark: fieldMark(f),
     hiddenWhenEmpty: isHiddenWhenEmpty(f),
   };

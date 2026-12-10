@@ -10,7 +10,7 @@ import { Timeline } from '../../../core/api/cycles.models';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { OVERVIEW_SAMPLE_BLOCKS } from './ov-sample';
 import { OverviewView } from './overview-view';
-import { allRows, heroCounts, loadRole, OvRow, OvTimeline, typeRows, whenText } from './overview-live';
+import { allRows, heroCounts, isPendingFor, loadRole, OvRow, OvTimeline, typeRows, whenText } from './overview-live';
 import { QaMultiSelect } from '../../../ui';
 
 /**
@@ -27,7 +27,7 @@ const row = (code: number, status: WorklistRow['status'], over: Partial<Worklist
   resultType: { key: 'policy_change', label: 'Policy change' },
   comments: 0,
   answeredBySp: 0,
-  assessedBy: null,
+  assessedBy: [],
   status,
   canOpen: true,
   readOnlyReason: null,
@@ -122,6 +122,17 @@ describe('OverviewView (real data + Sample blocks)', () => {
     expect(el.querySelector('qa-ov-timeline-lanes')?.textContent).not.toContain('Annual report 2026');
     // 3 results in QA: the auto-validated KP is not assessed.
     expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/3\s*results in QA/);
+  });
+
+  it('an Admin sees the Not finished in round 1 count in the round-1 block (FR-9)', async () => {
+    rows = [row(1, 'pending'), row(2, 'not_finished'), row(3, 'not_finished')];
+    const el = await render();
+    expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/Not finished in round 1\s*2/);
+  });
+
+  it('the stage is left out when nothing is not finished', async () => {
+    const el = await render();
+    expect(el.querySelector('qa-ov-cycle-hero')?.textContent).not.toContain('Not finished in round 1');
   });
 
   it('hides the blocks without an endpoint: no example figures next to the real ones (1-dic-2026)', async () => {
@@ -220,6 +231,29 @@ describe('OverviewView (real data + Sample blocks)', () => {
     expect(decodeURIComponent(row.getAttribute('href') ?? '')).toContain('status=returned_to_program,clarification_requested');
   });
 
+  describe('"Your work" for an assessor counts a sign-off Assessed result as still pending (design 7.6)', () => {
+    const todo = () => (fixture.componentInstance as unknown as { yourWork: () => { count: string; progress: { done: number; of: number } | null } | null }).yourWork();
+
+    it('counts an open assessed row (a sign-off keeps the page writable) and not a read-only one (F-034)', async () => {
+      rows = [row(1, 'pending'), row(2, 'assessed'), row(3, 'assessed', { readOnlyReason: 'step_closed' })];
+      await render('assessor');
+      expect(todo()).toMatchObject({ count: '2', progress: { done: 1, of: 3 } });
+    });
+
+    // changes/round-one-shared-assessment — Tester suite: § 7.6 ROLE_PENDING row, `not_finished` "Pending for the Admin only".
+    it('§ 7.6 / FR-9 BUT NOT: a Not finished row is not an assessor\'s pending work, even when the server lists it', async () => {
+      rows = [row(1, 'pending'), row(2, 'not_finished'), row(3, 'not_finished')];
+      await render('assessor');
+      expect(todo()).toMatchObject({ count: '1' });
+    });
+
+    it('§ 7.6 / FR-9 BUT NOT: an assessor never sees the Admin\'s Not finished count', async () => {
+      rows = [row(1, 'pending'), row(2, 'not_finished')];
+      const el = await render(undefined, [{ role: 'ASSESSOR', resultTypeKey: 'policy_change' }]);
+      expect(el.textContent).not.toContain('Not finished in round 1');
+    });
+  });
+
   it('F-036: a Lead assessor works step 1 too: opens on their Assessor Overview and can switch to Lead', async () => {
     const el = await render(undefined, [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]);
     const view = fixture.componentInstance as unknown as { role: () => string; roleOptions: () => readonly { value: string }[] };
@@ -238,6 +272,23 @@ describe('OverviewView (real data + Sample blocks)', () => {
 });
 
 describe('overview-live', () => {
+  it('isPendingFor: an open assessed row is pending work for an assessor only, a read-only one for nobody', () => {
+    const a = (status: OvRow['status'], open: boolean) => ({ status, open });
+    expect(isPendingFor('ASSESSOR', a('assessed', true))).toBe(true);
+    expect(isPendingFor('ASSESSOR', a('assessed', false))).toBe(false);
+    expect(isPendingFor('ASSESSOR', a('pending', false))).toBe(true);
+    expect(isPendingFor('LEAD_ASSESSOR', a('assessed', true))).toBe(false);
+    expect(isPendingFor('TPB', a('assessed', true))).toBe(false);
+    expect(isPendingFor('PPU', a('assessed', true))).toBe(false);
+  });
+
+  it('isPendingFor (§ 7.6, changes/round-one-shared-assessment Tester): not_finished is pending work for no review role, open or not', () => {
+    for (const role of ['ASSESSOR', 'LEAD_ASSESSOR', 'TPB', 'PPU'] as const) {
+      expect(isPendingFor(role, { status: 'not_finished', open: true })).toBe(false);
+      expect(isPendingFor(role, { status: 'not_finished', open: false })).toBe(false);
+    }
+  });
+
   const ov = (status: OvRow['status'], type = 'policy_change'): OvRow => ({
     timelineId: 43, code: 1, status, program: { id: 1, code: 'SP01', name: 'x' }, type: { key: type, label: type }, assessedBy: null, open: true,
   });
@@ -301,6 +352,12 @@ describe('overview-live', () => {
   it('counts the hero by status, leaving auto-validated KPs out of the results in QA', () => {
     const c = heroCounts([ov('pending'), ov('assessed'), ov('returned_to_program'), ov('pending_tpb_review'), ov('quality_assessed'), ov('auto_validated')]);
     expect(c).toMatchObject({ pending: 1, assessed: 1, withProgram: 1, tpbPending: 1, qa: 1, total: 5 });
+  });
+
+  it('counts not_finished for the Admin and keeps it in Round 1 by type (FR-9)', () => {
+    const rows = [ov('pending'), ov('not_finished'), ov('not_finished', 'other')];
+    expect(heroCounts(rows)).toMatchObject({ pending: 1, notFinished: 2, total: 3 });
+    expect(typeRows(rows).every((t) => t.r2 === 0)).toBe(true);
   });
 
   it('short dates keep the year when it is not this year in Rome (UX-22)', () => {

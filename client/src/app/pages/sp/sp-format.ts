@@ -3,6 +3,7 @@ import type { QaStatus, StepState } from '../../core/api/assessment.models';
 import { formatMoment, nowInRome, splitMoment } from '../../core/domain/rome-date';
 import type { SpFieldLabels, SpResponseKind, SpStep } from '../../core/api/sp.models';
 import { evidenceEntry } from '../../core/domain/evidence-entry';
+import { evidenceTags } from '../../core/domain/tag-evidence';
 
 /** QA status labels of the SP view (P2-3911 AC5). */
 export const SP_STATUS_LABEL: Readonly<Record<QaStatus, string>> = {
@@ -17,6 +18,8 @@ export const SP_STATUS_LABEL: Readonly<Record<QaStatus, string>> = {
   auto_validated: 'Auto-validated',
   removed: 'Removed',
   removed_not_submitted: 'Removed from QA process (Not submitted)',
+  // changes/round-one-shared-assessment FR-9: an internal QA state, never shown to the program; it reads as Pending.
+  not_finished: 'Pending',
 };
 
 const STATUS_TONE: Readonly<Record<QaStatus, QaBadgeStatus>> = {
@@ -31,6 +34,7 @@ const STATUS_TONE: Readonly<Record<QaStatus, QaBadgeStatus>> = {
   auto_validated: 'neutral',
   removed: 'neutral',
   removed_not_submitted: 'neutral',
+  not_finished: 'pending',
 };
 
 export function statusLabel(status: string | null): string {
@@ -134,10 +138,13 @@ function scalarText(value: unknown, labels: SpFieldLabels | null | undefined): s
 
 function objectText(value: Readonly<Record<string, unknown>>, labels: SpFieldLabels | null | undefined): string {
   // F-022: an evidence reads without its *_related flags, with "(Private)" and "Where to find it".
-  return Object.entries(evidenceEntry(value))
+  const parts = Object.entries(evidenceEntry(value))
     .filter(([, v]) => !isEmpty(v))
-    .map(([k, v]) => `${humanize(k)}: ${Array.isArray(v) || isPlainObject(v) ? nestedText(v, labels) : scalarText(v, labels)}`)
-    .join(' · ');
+    .map(([k, v]) => `${humanize(k)}: ${Array.isArray(v) || isPlainObject(v) ? nestedText(v, labels) : scalarText(v, labels)}`);
+  // F-028: no chips here, so the tags an evidence is marked for (Impact Areas, result types) read as one last part.
+  const tags = evidenceTags(value);
+  if (tags.length) parts.push(`Tagged for: ${tags.join(', ')}`);
+  return parts.join(' · ');
 }
 
 function nestedText(value: unknown, labels: SpFieldLabels | null | undefined): string {

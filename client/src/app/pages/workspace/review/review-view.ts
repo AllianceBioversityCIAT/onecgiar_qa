@@ -5,7 +5,8 @@ import { form, requiredError, validate } from '@angular/forms/signals';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
-import { isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
+import { ASSESSMENT_ERROR } from '../../../core/api/assessment.models';
+import { inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { QaButtonImports, QaDialogImports, QaDrawerImports, QaReveal, QaStateCard } from '../../../ui';
@@ -23,7 +24,7 @@ import { ALL_FIELDS, ReviewStore } from './review-store';
 import { AiReasonDialog } from './ai/ai-reason-dialog';
 import { AiReasonAsk, REVIEW_AI_PROVIDERS, ReviewAiHook } from './ai/review-ai-hook';
 import { ReviewTocSection, TocCardAction } from './review-toc-section';
-import { PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, findField, pendingAnswers, pendingAnswersBanner, returnsOnAnyComment, toDrawerVm, withPendingAnswers, withdrawOpen } from './review.mapper';
+import { PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, fieldsUndecidedMessage, fieldsUnreviewedMessage, findField, pendingAnswers, pendingAnswersBanner, returnsOnAnyComment, toDrawerVm, withPendingAnswers, withdrawOpen } from './review.mapper';
 import { QA_GUIDANCE } from './qa-guidance';
 
 /** The review area stacks its navigator on top below this width (container). */
@@ -155,7 +156,23 @@ export class ReviewView {
     if (step === 'warn' && this.openCount() > 0) return 'warn';
     return 'normal';
   });
-  protected readonly warnText = computed(() => (this.openCount() === 1 ? 'field still needs your review.' : 'fields still need your review.'));
+  /**
+   * FR-2: Finish in round 1 while step 1 is open is a sign-off. Without the step read (the view carries no step state)
+   * only a caller who is not an Admin is taken for it: an Admin may be finishing after the close, which ends the result.
+   */
+  protected readonly signoffMode = computed(() => {
+    const view = this.store.view();
+    if (!view || view.round === 2 || view.header.status === 'not_finished') return false;
+    const step = this.store.stepOne();
+    return step ? step.state === 'in_progress' : this.store.actingRoles().length === 0;
+  });
+  protected readonly closesOn = computed(() => this.store.stepOne()?.closesOn ?? '');
+  protected readonly warnText = computed(() => {
+    const one = this.openCount() === 1;
+    const base = one ? 'field still needs your review.' : 'fields still need your review.';
+    // FR-2 / FR-6: what stays unreviewed when step 1 closes leaves a result with no comment Not finished in round 1.
+    return this.signoffMode() ? `${base} Unless someone reviews or comments on ${one ? 'it' : 'them'}, ${one ? 'it' : 'they'} will leave the result Not finished in round 1 when step 1 closes.` : base;
+  });
   protected readonly skippedCount = this.skipped.asReadonly();
   /** Why the server did not finish it (core fields still open…). */
   protected readonly finishError = signal('');
@@ -172,7 +189,11 @@ export class ReviewView {
   /** Why Finish cannot go yet, in the reader's words: round 1 "validate or comment", the Lead "validate or escalate", the TPB "decide". */
   private undecidedMessage(names: readonly string[]): string {
     if (this.store.mode() === 'tpb') return escalatedUndecidedMessage(names);
-    return this.store.view()?.round === 2 ? coreUndecidedMessage(names) : coreUncommentedMessage(names);
+    return this.store.view()?.round === 2 ? this.leadUndecidedMessage(names) : coreUncommentedMessage(names);
+  }
+  /** The Lead's reason: "core field" with the `core` scope, "field" with the `all` scope (FR-11). */
+  private leadUndecidedMessage(names: readonly string[]): string {
+    return this.store.view()?.leadScope === 'all' ? fieldsUndecidedMessage(names) : coreUndecidedMessage(names);
   }
 
   /** The fields named under the footer's reason: the server's refusal first, else the ones the page already knows. */
@@ -193,6 +214,8 @@ export class ReviewView {
    */
   private readonly endingWrite = signal<{ readonly key: string; readonly route: string } | null>(null);
   protected readonly confirmEndOpen = signal(false);
+  /** FR-10: the Admin's "Release as is" waits for this confirmation before the call. */
+  protected readonly releaseOpen = signal(false);
   /**
    * P2-3918 T-10 (FR-10): an IRL / IUL green write 2+ levels above the AI asks a one-line reason first. Order:
    * reason → `validated_above_ai` → the confirmation above when the write ends the assessment → the validation.
@@ -283,6 +306,7 @@ export class ReviewView {
         this.threadError.set('');
         this.quickSavedText.set(null);
         this.confirmEndOpen.set(false);
+        this.releaseOpen.set(false);
         this.endingWrite.set(null);
         this.reasonOpen.set(false);
         this.reasonAsk.set(null);
@@ -417,21 +441,32 @@ export class ReviewView {
   }
 
   /**
-   * Every core field would be green after this write (an assessment with no core field never ends this way).
+   * Every field in scope (core; every Assessed one for an `all`-scope Lead) would be green after this write (an
+   * assessment with no core field never ends this way).
    * In step 1 (round 1) a result with any open comment never ends by itself: Finish returns it (OQ-2, 2026-11-18).
    */
   private wouldEnd(key: string): boolean {
     const view = this.store.view();
     if (view && returnsOnAnyComment(view)) return false;
-    const cores = (view?.sections ?? []).flatMap((s) => s.fields).filter((f) => isAssessed(f) && f.core);
+    // P-16 (FR-11): an `all`-scope Lead ends the review once every Assessed field is green, not only the core ones.
+    const scope = view?.round === 2 ? (view.leadScope ?? 'core') : 'core';
+    const cores = (view?.sections ?? []).flatMap((s) => s.fields).filter((f) => inScope(f, scope));
     // Round 2: a field with a round-1 comment still waiting for the Lead's decision cannot turn green (409
     // ASSESSMENT_CORE_COMMENT_UNDECIDED): the write is sent as is and the refusal shows on the card, no confirmation.
     const undecided = (key: string) => cores.some((f) => f.key === key && f.thread?.some((t) => t.decidable && !t.decision));
     if (key !== ALL_FIELDS && undecided(key)) return false;
     // Round 2: an escalated core field stays grey whatever is validated, so no green write can end the review.
     if (cores.some(isEscalated)) return false;
+    // Round 1 never ends on a green write (FR-3): no confirmation of an end that cannot happen.
+    if (view?.round !== 2) return false;
     // The effective green (round 2: a green carried from round 1 counts; round 1: equals `validated`).
     return cores.length > 0 && cores.every((f) => isGreen(f) || key === ALL_FIELDS || f.key === key);
+  }
+
+  /** The dialog's confirm: only now the call goes out (FR-10 "BUT": never without the confirmation step). */
+  protected confirmRelease(): void {
+    this.releaseOpen.set(false);
+    void this.store.releaseAsIs();
   }
 
   protected onTocCard(e: TocCardAction): void {
@@ -470,6 +505,8 @@ export class ReviewView {
   // ---- Finish flow: warn about open fields, confirm, then the API decides (FR-15) ----
   protected finish(): void {
     this.finishError.set('');
+    // FR-2: the confirm names the day step 1 closes; read it now (best effort, the text works without it).
+    void this.store.loadStepOne();
     if (this.openCount() > 0) this.finishStep.set('warn');
     else {
       this.skipped.set(0);
@@ -508,11 +545,13 @@ export class ReviewView {
       const names = fields.map((f) => f.label);
       this.finishErrorFields.set(fields);
       this.finishError.set(
-        outcome.code === 'ASSESSMENT_CORE_UNDECIDED'
-          ? this.store.mode() === 'tpb'
-            ? escalatedUndecidedMessage(names)
-            : coreUndecidedMessage(names)
-          : coreUncommentedMessage(names),
+        outcome.code === ASSESSMENT_ERROR.FIELDS_UNREVIEWED
+          ? fieldsUnreviewedMessage(names)
+          : outcome.code === 'ASSESSMENT_CORE_UNDECIDED'
+            ? this.store.mode() === 'tpb'
+              ? escalatedUndecidedMessage(names)
+              : this.leadUndecidedMessage(names)
+            : coreUncommentedMessage(names),
       );
       return;
     }

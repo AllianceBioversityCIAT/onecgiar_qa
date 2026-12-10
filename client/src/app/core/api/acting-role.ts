@@ -91,3 +91,8 @@ export function reviewerLabel(person: Person | null | undefined, fallback = '—
   if (person.admin) return person.nickname ? `Admin · ${person.nickname}` : 'Admin';
   return person.nickname ?? fallback;
 }
+
+/** "A, B": every reviewer of a result in the order the server sends them (first action first); `fallback` when none. */
+export function reviewersLabel(people: readonly Person[] | null | undefined, fallback = '—'): string {
+  return people?.length ? people.map((p) => reviewerLabel(p, fallback)).join(', ') : fallback;
+}

@@ -18,9 +18,32 @@ export interface ConfiguredField {
   isCore: boolean;
 }
 
-/** FR-3: only an Assessed core field of the pinned version accepts a round-2 write; every other field is context. */
-export function isActionable(field: ConfiguredField): boolean {
-  return field.visibility === 'assessed' && field.isCore;
+/**
+ * @akili-spec changes/round-one-shared-assessment (FR-11, DD-8): how far the
+ * Lead's round-2 review reaches. `core` (the default, and always the TPB's and
+ * the PPU's) keeps the Assessed core fields; `all` is a result not finished in
+ * round 1 and reaches every Assessed field.
+ */
+export type LeadScope = 'core' | 'all';
+
+/**
+ * FR-11 (changes/round-one-shared-assessment, DD-8): the scope of the Lead of a
+ * round-2 membership, from how its previous membership ended. `all` only after
+ * `not_finished`; every other result stays `core`.
+ */
+export function leadScopeOf(previousEndReason: string | null): LeadScope {
+  return previousEndReason === 'not_finished' ? 'all' : 'core';
+}
+
+/**
+ * FR-3: only an Assessed core field of the pinned version accepts a round-2 write; every other field is context.
+ * With `scope = all` (FR-11) every Assessed field does.
+ */
+export function isActionable(
+  field: ConfiguredField,
+  scope: LeadScope = 'core',
+): boolean {
+  return field.visibility === 'assessed' && (scope === 'all' || field.isCore);
 }
 
 /** One core field of a round-2 assessment, as the end rule sees it. */
@@ -121,21 +144,23 @@ const ROUND_ONE_DECIDABLE_STATES: readonly CommentState[] = [
  * Only a Lead decides. A round-1 comment in `disagreed`, `open` or
  * `clarification_requested` takes both choices; the Lead's own round-2 comment
  * takes `escalate` only while it is `open` (none once withdrawn or moved by the end); anything else, none. The field must be actionable.
+ * `escalate` is offered on a core field only, whatever the scope (design 7.7, amended 2026-12-09).
  */
 export function isDecidable(
   comment: DecidableComment,
   field: ConfiguredField,
   role: string | null,
+  scope: LeadScope = 'core',
 ): readonly DecisionChoice[] {
   if (role !== RoleCode.LEAD_ASSESSOR) return [];
-  if (comment.deleted || !isActionable(field)) return [];
+  if (comment.deleted || !isActionable(field, scope)) return [];
   if (comment.origin === 'lead_round_two') {
     // `open` only: the end moves a decided own comment to `escalated`, and a withdrawn one has left.
-    return comment.state === 'open' ? ['escalate'] : [];
+    return comment.state === 'open' && field.isCore ? ['escalate'] : [];
   }
-  return ROUND_ONE_DECIDABLE_STATES.includes(comment.state)
-    ? ['agree_program', 'escalate']
-    : [];
+  if (!ROUND_ONE_DECIDABLE_STATES.includes(comment.state)) return [];
+  // Escalation stays core-only (design 7.7): the TPB and the PPU act on core fields only, so an escalated non-core field would reach nobody.
+  return field.isCore ? ['agree_program', 'escalate'] : ['agree_program'];
 }
 
 /**
@@ -143,7 +168,9 @@ export function isDecidable(
  * comment the Lead may decide (`disagreed`, `open`, `clarification_requested`)
  * with no live decision yet. `comments` are the live (not withdrawn, not
  * deleted) comments of the round-1 assessment; `decidedCommentIds` those with a
- * decision. Sorted ascending; empty = nothing blocks.
+ * decision. Sorted ascending; empty = nothing blocks. `fieldKeys` are the
+ * caller's own targets, already cut to the Lead's scope (FR-11), so every key
+ * counts as actionable here whatever its `isCore`.
  */
 export function undecidedCommentFields(
   comments: readonly { id: number; fieldKey: string; state: CommentState }[],
@@ -186,7 +213,7 @@ export function isTpbDecidable(
   role: string | null,
 ): readonly TpbChoice[] {
   if (role !== RoleCode.TPB) return [];
-  if (comment.deleted || !isActionable(field)) return [];
+  if (comment.deleted || !isActionable(field, 'core')) return [];
   return comment.state === 'escalated' ? TPB_CHOICES : [];
 }
 
@@ -235,7 +262,7 @@ export function isPpuDecidable(
   role: string | null,
 ): readonly PpuChoice[] {
   if (role !== RoleCode.PPU) return [];
-  if (comment.deleted || !isActionable(field)) return [];
+  if (comment.deleted || !isActionable(field, 'core')) return [];
   return comment.state === 'tpb_sided_assessor' ? PPU_CHOICES : [];
 }
 

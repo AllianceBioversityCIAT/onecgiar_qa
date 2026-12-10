@@ -147,16 +147,19 @@ describe('The Lead deletes another assessor comment in round 1 (e2e)', () => {
     });
     expect((await remove(7001)).status).toBe(200);
     // The real end of the round-1 assessment: an assessor greens every core
-    // field (a live comment keeps the green write from ending it, OQ-2) and
-    // finishes; `returned` makes the comments visible to the program
+    // field (a validation never ends a round-1 result, FR-3), step 1 closes and
+    // the Admin acting as Assessor finishes (a reviewer's Finish is only a
+    // sign-off, FR-2); `returned` makes the comments visible to the program
     // (`markCommentsVisible`).
     const greens = await a.send('put', resultPath('/validations', code), {
       token: plain(),
       body: { validated: true, fieldKeys: CORE },
     });
     expect(greens.status, JSON.stringify(greens.body.error)).toBe(200);
+    a.setClock(STEP_1_CLOSED);
     const end = await a.send('post', resultPath('/finish', code), {
-      token: plain(),
+      token: admin(),
+      headers: ACTING,
     });
     expect(end.status, JSON.stringify(end.body.error)).toBe(200);
     expect(end.body.data.status).toBe('returned');

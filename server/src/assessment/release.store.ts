@@ -146,6 +146,8 @@ export interface ReleaseStore {
 export interface LockedReleaseAssessment {
   id: number;
   finishedBy: number | null;
+  /** The step-1 close ended it (`finished_by` is NULL): the release audit row has no actor either (DD-2, P-2). */
+  endedBySystem: boolean;
 }
 
 export interface ReleaseSettle {
@@ -432,11 +434,22 @@ export class DrizzleReleaseWriteStore implements ReleaseWriteStore {
       .for('update');
   }
 
+  /** Who ended the row, read under the lock the statement above took (a plain read: no second lock). */
+  buildEndedBySystem(assessmentId: number) {
+    return this.db
+      .select({ endedBySystem: resultAssessments.endedBySystem })
+      .from(resultAssessments)
+      .where(eq(resultAssessments.id, assessmentId))
+      .limit(1);
+  }
+
   async lockAssessment(
     assessmentId: number,
   ): Promise<LockedReleaseAssessment | undefined> {
     const [row] = await this.buildAssessmentLock(assessmentId);
-    return row;
+    if (row === undefined) return undefined;
+    const [ended] = await this.buildEndedBySystem(assessmentId);
+    return { ...row, endedBySystem: ended?.endedBySystem ?? false };
   }
 
   /** The settle: ONE conditional UPDATE, so the database decides which dispatcher acknowledges the row. */

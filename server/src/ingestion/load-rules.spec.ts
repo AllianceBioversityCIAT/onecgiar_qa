@@ -568,6 +568,106 @@ describe('skipVerdict v2 (FR-4, DD-3, DD-6, DD-11)', () => {
   );
 });
 
+// @akili-spec changes/round-one-shared-assessment (FR-11, design 7.7, T-8)
+describe('skipVerdict: the carry of a not-finished round-1 result (FR-11)', () => {
+  const now = m('2026-12-08T09:00');
+  const T = 1;
+  const U = 2;
+  const open = m('2026-12-18T17:30');
+  const markedAt = new Date('2026-11-10T23:00:00Z');
+  const endedAt = new Date('2026-12-08T08:00:00Z');
+
+  /** An ACTIVE round-1 membership of this timeline that the step-1 close marked not finished. */
+  const marked: CycleMembership = {
+    id: 7,
+    timelineId: T,
+    entryRound: 1,
+    endedAt: null,
+    endReason: null,
+    roundOneUnfinishedAt: markedAt,
+    lastStepClosesAt: open,
+  };
+  const verdict = (
+    round: number,
+    memberships: CycleMembership[],
+    duplicated = false,
+  ) =>
+    skipVerdict({
+      round,
+      timelineId: T,
+      now,
+      submittedAt: null,
+      memberships,
+      duplicated,
+    });
+
+  it('an active round-1 membership with the mark is carried in round 2, with itself as the previous membership', () => {
+    expect(verdict(2, [marked])).toEqual({ kind: 'carried', previous: marked });
+  });
+
+  it('pins the order: the carry is judged BEFORE rule 2, which would skip any active membership of this timeline', () => {
+    // The same membership without the mark is rule 2's: ALREADY_IN_THIS_TIMELINE.
+    const unmarked: CycleMembership = { ...marked, roundOneUnfinishedAt: null };
+    expect(verdict(2, [unmarked])).toEqual({
+      reason: 'ALREADY_IN_THIS_TIMELINE',
+    });
+    expect(verdict(2, [marked])).not.toEqual({
+      reason: 'ALREADY_IN_THIS_TIMELINE',
+    });
+  });
+
+  it('a membership with no mark field at all (a row from before the spec) is never carried', () => {
+    const { roundOneUnfinishedAt: _unused, ...plain } = marked;
+    expect(verdict(2, [plain])).toEqual({ reason: 'ALREADY_IN_THIS_TIMELINE' });
+  });
+
+  it('is not a round-1 rule: a round-1 sync of a marked membership is still ALREADY_IN_THIS_TIMELINE', () => {
+    expect(verdict(1, [marked])).toEqual({ reason: 'ALREADY_IN_THIS_TIMELINE' });
+  });
+
+  it('rule 1 still comes first: another timeline holding the code wins over the carry', () => {
+    const other: CycleMembership = {
+      id: 9,
+      timelineId: U,
+      entryRound: 1,
+      endedAt: null,
+      endReason: null,
+      lastStepClosesAt: open,
+    };
+    expect(verdict(2, [marked, other])).toEqual({
+      reason: 'ACTIVE_IN_OTHER_TIMELINE',
+      timelineId: U,
+    });
+  });
+
+  it('a membership that ended (the carry already ran, or an Admin ended it) is never carried again', () => {
+    const ended: CycleMembership = {
+      ...marked,
+      endedAt,
+      endReason: 'not_finished',
+    };
+    expect(verdict(2, [ended])).toEqual({ reason: 'ALREADY_IN_THIS_TIMELINE' });
+    // A re-run: the round-2 membership the first run wrote is active here (rule 2).
+    const roundTwo: CycleMembership = {
+      id: 12,
+      timelineId: T,
+      entryRound: 2,
+      endedAt: null,
+      endReason: null,
+      lastStepClosesAt: open,
+    };
+    expect(verdict(2, [ended, roundTwo])).toEqual({
+      reason: 'ALREADY_IN_THIS_TIMELINE',
+    });
+  });
+
+  it('a result the feed lists twice is the duplicate skip, not a double carry', () => {
+    expect(verdict(2, [marked], true)).toEqual({
+      reason: 'DUPLICATE_RESULT_CODE',
+    });
+  });
+});
+
 describe('canonicalJson (FR-8)', () => {
   it('sorts keys at every depth and keeps array order', () => {
     expect(canonicalJson({ b: 1, a: [2, { d: 1, c: 2 }] })).toBe(

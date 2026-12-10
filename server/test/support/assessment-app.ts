@@ -23,6 +23,11 @@ import { RESULTS_FEED } from '../../src/ingestion/results-feed.port.js';
 import { releaseConfig } from '../../src/config/release.config.js';
 import { RELEASE_PAUSE } from '../../src/assessment/release.service.js';
 import { RELEASE_STORE } from '../../src/assessment/release.store.js';
+import { StepCloseService } from '../../src/assessment/step-close.service.js';
+import {
+  STEP_CLOSE_STORE,
+  STEP_CLOSE_UNIT_OF_WORK,
+} from '../../src/assessment/step-close.store.js';
 import { FakeResultsFeed } from './fake-results-feed.js';
 import {
   AI_SUGGESTION_STORE,
@@ -59,6 +64,10 @@ import {
   InMemoryTimelineLoads,
   InMemoryWorklistStore,
 } from './in-memory-assessment.js';
+import {
+  InMemoryStepCloseStore,
+  InMemoryStepCloseUnitOfWork,
+} from './in-memory-step-close.js';
 import { localJwksCache, newKeyPair, signJwt } from './jwt-test-keys.js';
 import { SP_ACCESS_STORE } from '../../src/assessment/sp-view/sp-access.store.js';
 import {
@@ -168,6 +177,7 @@ export async function buildAssessmentApp(
   // F-027: the run counters of a load, in the same fake table (the worker's side writes them there).
   const aiRuns = new DynamoAiRunStore(aiDynamo.client, 'cgiar-qa-test');
   const aiUsage = new InMemoryAiUsageStore(world);
+  const stepCloseStore = new InMemoryStepCloseStore(world);
   // The SP view (P2-3911): link codes and SP sessions.
   const spAccess = new InMemorySpAccessStore();
   const actor = async (
@@ -236,6 +246,11 @@ export async function buildAssessmentApp(
     .useValue(new InMemoryAssessmentStore(world))
     .overrideProvider(ASSESSMENT_UNIT_OF_WORK)
     .useValue(new InMemoryAssessmentUnitOfWork(world))
+    // The step-1 close (changes/round-one-shared-assessment T-5): its reads and its transaction over the same world.
+    .overrideProvider(STEP_CLOSE_STORE)
+    .useValue(stepCloseStore)
+    .overrideProvider(STEP_CLOSE_UNIT_OF_WORK)
+    .useValue(new InMemoryStepCloseUnitOfWork(world))
     .overrideProvider(SNAPSHOT_STORE)
     .useValue(snapshots)
     .overrideProvider(RESULTS_FEED)
@@ -330,8 +345,10 @@ export async function buildAssessmentApp(
     userId: number,
     roleCode: string,
     resultTypeKey: string | null = null,
+    /** A program role (PROGRAM) is scoped to one program. */
+    programId: number | null = null,
   ) => {
-    await w.assignments.create({ userId, roleCode, resultTypeKey });
+    await w.assignments.create({ userId, roleCode, resultTypeKey, programId });
   };
 
   const setClock = (next: Date) => {
@@ -389,6 +406,9 @@ export async function buildAssessmentApp(
     app,
     world,
     setClock,
+    /** The step-1 close: a test calls `stepClose.run(now)` (the timer stays off in the e2e env). */
+    stepClose: app.get(StepCloseService),
+    stepCloseStore,
     users,
     send,
     programScope,

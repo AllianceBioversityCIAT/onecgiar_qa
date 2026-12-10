@@ -122,6 +122,29 @@ export class InMemoryLoadsDatabase {
     };
   }
 
+  /**
+   * What the step-1 close leaves behind (round-one-shared-assessment design 7.3),
+   * for a test that starts a round-2 load: every active round-1 membership of
+   * the timeline that the close did not mark has its step-1 assessment ended,
+   * so the round-2 load is not refused with `LOAD_ROUND_ONE_OPEN`. The rows stay
+   * active, as they do until the release is acknowledged; a marked one keeps its
+   * mark (the close marks a membership instead of ending it).
+   */
+  closeStepOne(timelineId: number): void {
+    for (const row of this.results) {
+      if (
+        row.timelineId === timelineId &&
+        row.endedAt === null &&
+        (row.entryRound ?? 1) === 1 &&
+        !row.roundOneUnfinishedAt
+      ) {
+        (
+          row as TimelineResult & { assessmentEnded?: boolean }
+        ).assessmentEnded = true;
+      }
+    }
+  }
+
   /** A fresh `timeline_loads` key, unique across transactions that insert at the same time. */
   nextLoadId(): number {
     const highest = this.loads.reduce((max, l) => Math.max(max, l.id), 0);
@@ -138,6 +161,16 @@ export class InMemoryLoadsDatabase {
 }
 
 /** Autocommit `LoadsStore` over the committed rows (reads, seeding, inspection). */
+/**
+ * Round-one-shared-assessment: this world has no assessments. A test marks a
+ * round-1 membership whose step-1 assessment was ended (by the close, an Admin
+ * finish or a release as is) with `assessmentEnded = true` on the row itself, as
+ * `pinnedVersion` is set for the AI jobs.
+ */
+const assessmentEnded = (row: TimelineResult): boolean =>
+  (row as TimelineResult & { assessmentEnded?: boolean }).assessmentEnded ===
+  true;
+
 export class InMemoryLoadsStore implements LoadsStore {
   /** Statements that read memberships (one per `findMemberships` call). */
   membershipReads = 0;
@@ -173,6 +206,10 @@ export class InMemoryLoadsStore implements LoadsStore {
           // The column defaults (`entry_round` 1, `end_reason` NULL) for rows seeded without them.
           entryRound: r.entryRound ?? 1,
           endReason: r.endReason ?? null,
+          // The mark counts only while the step-1 assessment is open (design 7.7).
+          ...(r.roundOneUnfinishedAt && !assessmentEnded(r)
+            ? { roundOneUnfinishedAt: r.roundOneUnfinishedAt }
+            : {}),
           programClarisaId: r.programClarisaId,
           resultTypeKey: r.resultTypeKey,
           kpGroup: r.kpGroup,
@@ -182,6 +219,19 @@ export class InMemoryLoadsStore implements LoadsStore {
           timelineName: timeline.name,
         };
       });
+  }
+
+  /** Design 7.7: pending, not ended, round 1, not marked, and its step-1 assessment open or absent. */
+  async countOpenRoundOne(timelineId: number): Promise<number> {
+    return this.t.results.filter(
+      (r) =>
+        r.timelineId === timelineId &&
+        r.status === 'pending' &&
+        r.endedAt === null &&
+        (r.entryRound ?? 1) === 1 &&
+        (r.roundOneUnfinishedAt ?? null) === null &&
+        !assessmentEnded(r),
+    ).length;
   }
 
   private starter(load: TimelineLoad): LoadRow {
@@ -469,6 +519,17 @@ export class InMemoryLoadsStore implements LoadsStore {
     return ended;
   }
 
+  /** Design 7.7: ends `not_finished` only a row still active whose step-1 assessment is open or absent (`assessmentEnded` marks a finished or released one). */
+  async endCarried(id: number, endedAt: Date): Promise<boolean> {
+    const row = this.t.results.find((r) => r.id === id);
+    if (!row || row.endedAt !== null || assessmentEnded(row)) return false;
+    this.world.history.push(`result:end:${row.id}`);
+    row.endedAt = endedAt;
+    row.endReason = 'not_finished';
+    row.activeKey = null;
+    return true;
+  }
+
   /** Design 7.5: the conditional UPDATE (`entry_round = 1 AND ended_at IS NULL`), then the read that says why a zero-row update matched nothing. */
   async endAsReturned(id: number, at: Date): Promise<EndAsReturnedOutcome> {
     const row = this.t.results.find((r) => r.id === id);
@@ -643,6 +704,10 @@ export class TransactionalLoadsStore extends InMemoryLoadsStore {
     return this.statement({}, () =>
       super.findMemberships(cycleId, resultCodes),
     );
+  }
+
+  override countOpenRoundOne(timelineId: number) {
+    return this.statement({}, () => super.countOpenRoundOne(timelineId));
   }
 
   override listByTimeline(timelineId: number) {
@@ -839,6 +904,21 @@ export class TransactionalLoadsStore extends InMemoryLoadsStore {
       );
     return this.statement({ current: true, locks }, () =>
       super.endMemberships(ids, endedAt, reason),
+    );
+  }
+
+  /** As `endMemberships` for one row: a row the two conditions do not match locks nothing. */
+  override endCarried(id: number, endedAt: Date) {
+    const row = this.t.results.find((r) => r.id === id);
+    const locks =
+      row && row.endedAt === null && !assessmentEnded(row)
+        ? ([
+            [`timeline_results:${row.id}`, 'X'],
+            [`timeline_results:active:${row.cycleId}:${row.resultCode}`, 'X'],
+          ] as const)
+        : [];
+    return this.statement({ current: true, locks }, () =>
+      super.endCarried(id, endedAt),
     );
   }
 

@@ -1,0 +1,29 @@
+-- Manual down script for 0018_ai_usage_role_key (bugfix/ai-usage-admin-role-code NFR-2).
+-- Applied by a human, never by drizzle-kit or by an agent. Run it only on a
+-- database where 0018 was applied, take a backup first, and run it WITHOUT
+-- `--force` so a failing statement stops the script.
+--
+-- IT REFUSES while an Admin + reviewer pair exists. Pre-check, run it first: it
+-- must return no row. Any row is one (suggestion, result, step, action) held by
+-- more than one role code (an `ADMIN_AS_*` row next to a real reviewer's row),
+-- which the narrower key cannot hold. `comment_saved` rows are not listed: their
+-- `dedupe_action` is NULL, MySQL never compares NULLs in a unique index, and
+-- they stay once per comment through `uq_ai_usage_comment`. Delete only the
+-- listed `ADMIN_AS_*` duplicates by hand, then run the script.
+--
+--   SELECT `suggestion_id`, `timeline_result_id`, `step_position`, `dedupe_action`,
+--          COUNT(DISTINCT `role_code`) AS `role_codes`
+--   FROM `ai_suggestion_usage`
+--   WHERE `dedupe_action` IS NOT NULL
+--   GROUP BY `suggestion_id`, `timeline_result_id`, `step_position`, `dedupe_action`
+--   HAVING COUNT(DISTINCT `role_code`) > 1;
+--
+-- The script does not rely on you running it: it is ONE `ALTER TABLE` that
+-- drops the wider key and adds the narrower one in the same statement, so there
+-- is never a moment without a once-key. MySQL refuses the whole statement on a
+-- duplicate and the wider key stays in place; nothing is half-applied.
+--
+-- AFTER a rollback, delete the `0018` row from drizzle's `__drizzle_migrations`
+-- table, or drizzle will not re-apply `0018`. Rows already labelled `ADMIN_AS_*`
+-- keep their role code (no column is dropped, no row is rewritten).
+ALTER TABLE `ai_suggestion_usage` DROP INDEX `uq_ai_usage_once`, ADD CONSTRAINT `uq_ai_usage_once` UNIQUE(`suggestion_id`,`timeline_result_id`,`step_position`,`dedupe_action`);

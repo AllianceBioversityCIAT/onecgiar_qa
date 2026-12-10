@@ -6,6 +6,7 @@ import { timelineResults } from '../database/drizzle/schema/timeline-results.js'
 import {
   QA_STATUS_LABELS,
   QA_STATUSES,
+  SP_QA_STATUSES,
   STATUS_RULES,
   statusOf,
   statusSqlCase,
@@ -149,6 +150,7 @@ describe('statusOf (FR-5 table)', () => {
       'auto_validated',
       'removed',
       'removed_not_submitted',
+      'not_finished',
     ]);
   });
 
@@ -165,7 +167,114 @@ describe('statusOf (FR-5 table)', () => {
       auto_validated: 'Auto-validated',
       removed: 'Removed',
       removed_not_submitted: 'Removed from QA process (Not submitted)',
+      not_finished: 'Not finished in round 1',
     });
+  });
+});
+
+// @akili-spec changes/round-one-shared-assessment (FR-2, FR-9, design 7.6): the two new rules and their order.
+describe('status after a round-1 sign-off and for a result not finished (design 7.6)', () => {
+  const open = { ...base, assessmentStatus: 'pending' as const };
+
+  it.each<[string, Partial<StatusInputs>, QaStatus]>([
+    [
+      'a sign-off on a pending assessment reads Assessed (FR-2)',
+      { signedOff: true },
+      'assessed',
+    ],
+    [
+      'a sign-off reads Assessed whether or not step 2 started',
+      { signedOff: true, programsStepStarted: true },
+      'assessed',
+    ],
+    [
+      'a pending assessment with no sign-off is Pending',
+      { signedOff: false },
+      'pending',
+    ],
+    [
+      'unfinished with an open assessment reads not_finished (FR-9)',
+      { roundOneUnfinished: true },
+      'not_finished',
+    ],
+    [
+      'unfinished with no assessment row reads not_finished',
+      { roundOneUnfinished: true, assessmentStatus: null },
+      'not_finished',
+    ],
+    [
+      'a signed-off but not finished row reads not_finished: the rule comes first',
+      { roundOneUnfinished: true, signedOff: true },
+      'not_finished',
+    ],
+    [
+      'the SP view leaves both out: a not-finished row reads Pending',
+      { roundOneUnfinished: undefined, signedOff: undefined },
+      'pending',
+    ],
+  ])('%s', (_name, change, expected) => {
+    expect(statusOf({ ...open, ...change })).toBe(expected);
+  });
+
+  it('a result that is not unfinished-flagged reads as before (round_one_unfinished_at NULL)', () => {
+    expect(statusOf({ ...open, roundOneUnfinished: false })).toBe('pending');
+  });
+
+  it('an ended outcome never reads not_finished or the sign-off Assessed', () => {
+    for (const [change, expected] of [
+      [{ assessmentStatus: 'quality_assessed' as const }, 'quality_assessed'],
+      [
+        { assessmentStatus: 'returned' as const, programsStepStarted: true },
+        'returned_to_program',
+      ],
+      [{ assessmentStatus: 'escalated' as const }, 'pending_tpb_review'],
+    ] as const) {
+      expect(
+        statusOf({
+          ...base,
+          ...change,
+          roundOneUnfinished: true,
+          signedOff: true,
+        }),
+      ).toBe(expected);
+    }
+    // A membership that ended (after the round-2 carry) matches neither rule: they name a membership with no end.
+    // The worklist does not list it (`endedListed`), so it never reaches the generic Pending row either.
+    expect(
+      statusOf({
+        ...open,
+        endReason: 'not_finished',
+        roundOneUnfinished: true,
+        signedOff: true,
+      }),
+    ).not.toMatch(/^(not_finished|assessed)$/);
+  });
+
+  it('the program (SP) list of statuses is every status but not_finished', () => {
+    expect(SP_QA_STATUSES).toEqual(
+      QA_STATUSES.filter((status) => status !== 'not_finished'),
+    );
+    expect(SP_QA_STATUSES).not.toContain('not_finished');
+    expect(SP_QA_STATUSES).toHaveLength(QA_STATUSES.length - 1);
+  });
+
+  it('pins the rule order: not_finished, then the sign-off assessed, then pending', () => {
+    const index = (
+      predicate: (rule: (typeof STATUS_RULES)[number]) => boolean,
+    ) => STATUS_RULES.findIndex(predicate);
+    const notFinished = index((r) => r.status === 'not_finished');
+    const signoff = index(
+      (r) => r.status === 'assessed' && r.signedOff === true,
+    );
+    const pending = index(
+      (r) =>
+        r.status === 'pending' &&
+        r.membershipStatus?.[0] === 'pending' &&
+        r.currentStep === undefined,
+    );
+    expect(notFinished).toBeGreaterThan(-1);
+    expect(signoff).toBe(notFinished + 1);
+    expect(pending).toBe(signoff + 1);
   });
 });
 
@@ -270,13 +379,57 @@ describe('status in step 5 (P2-3917 FR-8, DD-P5)', () => {
   };
 
   it.each<[string, Partial<StatusInputs>, QaStatus | null]>([
-    ['TPB ended escalated, step 5 open', { assessmentStatus: 'escalated', currentStep: 'tpb', ppuStepClosed: false }, 'pending_ppu'],
-    ['TPB ended escalated, step 5 closed', { assessmentStatus: 'escalated', currentStep: 'tpb', ppuStepClosed: true }, 'unresolved'],
-    ['PPU row open, step 5 open', { assessmentStatus: 'pending', currentStep: 'ppu', ppuStepClosed: false }, 'pending_ppu'],
-    ['PPU row open, step 5 closed', { assessmentStatus: 'pending', currentStep: 'ppu', ppuStepClosed: true }, 'unresolved'],
-    ['PPU ended Quality Assessed, step 5 closed', { assessmentStatus: 'quality_assessed', currentStep: 'ppu', ppuStepClosed: true }, 'quality_assessed'],
-    ['a reader that leaves the closed step out never reads Unresolved', { assessmentStatus: 'escalated', currentStep: 'tpb' }, 'pending_ppu'],
-    ['the Lead escalated, step 5 closed: still Pending for TPB review', { assessmentStatus: 'escalated', currentStep: 'lead_assessors', ppuStepClosed: true }, 'pending_tpb_review'],
+    [
+      'TPB ended escalated, step 5 open',
+      {
+        assessmentStatus: 'escalated',
+        currentStep: 'tpb',
+        ppuStepClosed: false,
+      },
+      'pending_ppu',
+    ],
+    [
+      'TPB ended escalated, step 5 closed',
+      {
+        assessmentStatus: 'escalated',
+        currentStep: 'tpb',
+        ppuStepClosed: true,
+      },
+      'unresolved',
+    ],
+    [
+      'PPU row open, step 5 open',
+      { assessmentStatus: 'pending', currentStep: 'ppu', ppuStepClosed: false },
+      'pending_ppu',
+    ],
+    [
+      'PPU row open, step 5 closed',
+      { assessmentStatus: 'pending', currentStep: 'ppu', ppuStepClosed: true },
+      'unresolved',
+    ],
+    [
+      'PPU ended Quality Assessed, step 5 closed',
+      {
+        assessmentStatus: 'quality_assessed',
+        currentStep: 'ppu',
+        ppuStepClosed: true,
+      },
+      'quality_assessed',
+    ],
+    [
+      'a reader that leaves the closed step out never reads Unresolved',
+      { assessmentStatus: 'escalated', currentStep: 'tpb' },
+      'pending_ppu',
+    ],
+    [
+      'the Lead escalated, step 5 closed: still Pending for TPB review',
+      {
+        assessmentStatus: 'escalated',
+        currentStep: 'lead_assessors',
+        ppuStepClosed: true,
+      },
+      'pending_tpb_review',
+    ],
   ])('%s', (_name, inputs, expected) => {
     expect(statusOf({ ...round2, assessmentStatus: null, ...inputs })).toBe(
       expected,
@@ -296,6 +449,8 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
       ppuStepClosed: sql.raw('p_closed'),
       reportingState: sql.raw('r_state'),
       programsStepStarted: sql.raw('p2_started'),
+      roundOneUnfinished: sql.raw('unfin'),
+      signedOff: sql.raw('signed'),
     }),
   );
 
@@ -310,6 +465,8 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
         "WHEN a_status = 'pending' AND a_step = 'ppu' THEN 'pending_ppu' " +
         "WHEN m_end = 'returned' AND r_state = 'removed' THEN 'removed' " +
         "WHEN m_end = 'returned' AND r_state = 'not_submitted' THEN 'removed_not_submitted' " +
+        "WHEN m_status = 'pending' AND m_end IS NULL AND (a_status IS NULL OR a_status = 'pending') AND unfin = 1 THEN 'not_finished' " +
+        "WHEN m_status = 'pending' AND m_end IS NULL AND a_status = 'pending' AND signed = 1 THEN 'assessed' " +
         "WHEN m_status = 'pending' AND (a_status IS NULL OR a_status = 'pending') THEN 'pending' " +
         "WHEN m_status = 'pending' AND (m_end IS NULL OR m_end = 'returned') AND a_status = 'returned' AND thread = 1 THEN 'clarification_requested' " +
         "WHEN m_status = 'pending' AND m_end IS NULL AND a_status = 'returned' AND p2_started = 0 THEN 'assessed' " +
@@ -395,6 +552,19 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
     );
   });
 
+  it('never matches the not_finished or the sign-off Assessed row when their columns are left out (the SP reader)', () => {
+    const without = dialect.sqlToQuery(
+      statusSqlCase({
+        membershipStatus: sql.raw('m_status'),
+        endReason: sql.raw('m_end'),
+        assessmentStatus: sql.raw('a_status'),
+        hasClarificationThread: sql.raw('thread'),
+      }),
+    );
+    expect(without.sql).toContain("AND 1 = 0 THEN 'not_finished'");
+    expect(without.sql).toContain("AND 1 = 0 THEN 'assessed'");
+  });
+
   it('never matches a step row when the step column is left out', () => {
     const without = dialect.sqlToQuery(
       statusSqlCase({
@@ -447,6 +617,8 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
       p_closed: inputs.ppuStepClosed ? 1 : 0,
       r_state: inputs.reportingState ?? null,
       p2_started: inputs.programsStepStarted ? 1 : 0,
+      unfin: inputs.roundOneUnfinished ? 1 : 0,
+      signed: inputs.signedOff ? 1 : 0,
     };
     return (
       rows.find((row) => conditionHolds(row.condition, env))?.status ?? null
@@ -480,20 +652,26 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
               for (const ppuStepClosed of [false, true]) {
                 for (const reportingState of states) {
                   for (const programsStepStarted of [false, true]) {
-                    const inputs = {
-                      membershipStatus,
-                      endReason,
-                      assessmentStatus,
-                      hasClarificationThread,
-                      currentStep,
-                      ppuStepClosed,
-                      reportingState,
-                      programsStepStarted,
-                    };
-                    expect(evaluate(inputs), JSON.stringify(inputs)).toBe(
-                      statusOf(inputs),
-                    );
-                    compared += 1;
+                    for (const roundOneUnfinished of [false, true]) {
+                      for (const signedOff of [false, true]) {
+                        const inputs = {
+                          membershipStatus,
+                          endReason,
+                          assessmentStatus,
+                          hasClarificationThread,
+                          currentStep,
+                          ppuStepClosed,
+                          reportingState,
+                          programsStepStarted,
+                          roundOneUnfinished,
+                          signedOff,
+                        };
+                        expect(evaluate(inputs), JSON.stringify(inputs)).toBe(
+                          statusOf(inputs),
+                        );
+                        compared += 1;
+                      }
+                    }
                   }
                 }
               }
@@ -502,7 +680,7 @@ describe('statusSqlCase (DD-4: one table, two readers)', () => {
         }
       }
     }
-    expect(compared).toBe(9000);
-    expect(rows).toHaveLength(14);
+    expect(compared).toBe(36000);
+    expect(rows).toHaveLength(16);
   });
 });

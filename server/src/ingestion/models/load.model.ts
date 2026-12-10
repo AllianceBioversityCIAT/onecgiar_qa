@@ -82,7 +82,8 @@ export class ToLoadModel {
   @ApiProperty({
     type: Number,
     example: 180,
-    description: 'Results new to the timeline; `new + resubmitted = total`',
+    description:
+      'Results new to the timeline, and the carried ones; `new + resubmitted = total`',
   })
   new!: number;
 
@@ -93,6 +94,14 @@ export class ToLoadModel {
       'Results returned in round 1 of this timeline and submitted again since',
   })
   resubmitted!: number;
+
+  @ApiPropertyOptional({
+    type: Number,
+    example: 3,
+    description:
+      'Of the `new` ones, the round-1 results the step-1 close marked not finished, which a round-2 load carries to the Lead. Left out when there are none',
+  })
+  carried?: number;
 
   @ApiProperty({ type: [ByProgramModel] })
   byProgram!: ByProgramModel[];
@@ -176,6 +185,14 @@ export class LoadPreviewModel implements LoadPreview {
 
   @ApiProperty({ type: [SkippedModel] })
   skipped!: SkippedModel[];
+
+  @ApiPropertyOptional({
+    type: Number,
+    example: 2,
+    description:
+      'Round 2 only: the round-1 results the step-1 close has not reached yet. While it is above 0 the start is refused with 409 `LOAD_ROUND_ONE_OPEN` and the same count. Left out when 0',
+  })
+  roundOneOpen?: number;
 }
 
 /** The 202 answer of a start. */

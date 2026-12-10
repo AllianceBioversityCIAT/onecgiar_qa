@@ -74,6 +74,35 @@ export class AssessmentCoreUncommentedError extends ConflictException {
 }
 
 /**
+ * An Admin finish after the step-1 close with no live comment and Assessed
+ * fields still grey and uncommented (FR-10, design 7.1). `fields` are those
+ * keys, forwarded by the global filter as `error.fields`; nothing is written.
+ */
+export class AssessmentFieldsUnreviewedError extends ConflictException {
+  constructor(readonly fields: string[]) {
+    super({ ...errorBody('ASSESSMENT_FIELDS_UNREVIEWED'), fields });
+  }
+}
+
+/**
+ * "Release as is" on a result that is not "not finished in round 1", whose
+ * round-1 membership has ended (carried into round 2), or whose assessment is
+ * no longer pending (FR-10, design 7.5, judgment S-6).
+ */
+export class AssessmentNotUnfinishedError extends ConflictException {
+  constructor() {
+    super(errorBody('ASSESSMENT_NOT_UNFINISHED'));
+  }
+}
+
+/** An Admin-only action asked by someone who is not an ADMIN (FR-9, NFR-7): checked in the service, whatever the route guard did. */
+export class AssessmentAdminOnlyError extends ForbiddenException {
+  constructor() {
+    super(errorBody('AUTH_PERMISSION_DENIED'));
+  }
+}
+
+/**
  * The quick comments of a role are for the users who hold a live grant of that
  * role (FR-12), or a QA Admin (admin/acts-as-reviewer): any other caller is refused.
  */

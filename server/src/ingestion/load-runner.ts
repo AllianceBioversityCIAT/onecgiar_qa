@@ -547,7 +547,9 @@ export class LoadRunner implements LoadRunnerPort {
   /**
    * Design 7.3 step 4. A new result is classified as in step 1. A re-submitted
    * one of the same type keeps its round-1 KP group and is `pending`, never
-   * re-classified, so the KP release can never take it (S-9 a, DD-4). One whose
+   * re-classified, so the KP release can never take it (S-9 a, DD-4). A carried
+   * result (round-one-shared-assessment FR-11, design 7.7) is handled the same
+   * way: it never becomes `auto_validated` or `not_in_qa`. One whose
    * type changed is classified by its new type: an output is `pending` with no
    * group (S-9 b) and a KP is classified as a new one (S-9 c).
    */
@@ -556,7 +558,7 @@ export class LoadRunner implements LoadRunnerPort {
     result: FeedDetailsResult,
   ): ResultClassification {
     if (
-      take.kind === 'resubmitted' &&
+      (take.kind === 'resubmitted' || take.kind === 'carried') &&
       take.previous !== null &&
       take.previous.resultTypeKey === result.resultTypeKey
     ) {
