@@ -295,6 +295,23 @@ const isBlankEntry = (v: Json): boolean =>
 const humanize = (key: string): string =>
   SUBFIELD_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replaceAll('_', ' ');
 
+/**
+ * The label of a subfield of one entry. The ToC statement is named after the entry's own level ("2030 Outcome
+ * statement", as Reporting shows it); with no level, no label for it, or labels missing, the catalog text stays.
+ */
+function subfieldLabel(
+  key: string,
+  entry: Readonly<Record<string, Json>>,
+  labels: FieldLabels | null,
+  lists: Readonly<Record<string, string>> = SUBFIELD_LISTS,
+): string {
+  if (key === 'hlo_statement' && !isEmpty(entry['level'])) {
+    const level = labels?.[lists['level'] ?? 'toc_levels']?.[String(entry['level'])];
+    if (typeof level === 'string' && level.trim()) return `${level.trim()} statement`;
+  }
+  return humanize(key);
+}
+
 /** The label of an option id: from one list, or from any list the field carries; the id when there is none. */
 function labelOf(id: Json, labels: FieldLabels | null, list?: string): string {
   const key = String(id);
@@ -346,7 +363,7 @@ function entryText(
     .filter(([k, v]) => !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
     .map(
       ([k, v]) =>
-        `${humanize(k)}: ${Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k))}`,
+        `${subfieldLabel(k, entry, labels, lists)}: ${Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k))}`,
     )
     .join(' · ');
 }
@@ -716,7 +733,7 @@ function contributionCard(
   const links: TocLinkVm[] = Object.entries(entry)
     .filter(([k, v]) => k !== 'target' && k !== 'contribution_to_target' && !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
     .map(([k, v]) => ({
-      label: humanize(k),
+      label: subfieldLabel(k, entry, labels),
       code: '',
       value: Array.isArray(v)
         ? v.map((x) => entryText(x, labels)).join('; ')

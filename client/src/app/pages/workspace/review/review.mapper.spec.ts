@@ -176,9 +176,51 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect([first.contrib, first.target]).toEqual([4, 10]);
       // A null label shows the id (FR-20).
       expect(second.links.find((l) => l.label === 'Output/Outcome')?.value).toBe('802');
-      expect(second.links.find((l) => l.label === 'High Level Output Statement')?.value).toBe(
-        'More seed sold',
-      );
+      // The statement is named after the entry's own level (F-012 / F-059).
+      expect(second.links.find((l) => l.label === 'Output statement')?.value).toBe('More seed sold');
+    });
+
+    describe('the statement label follows the level of its entry (F-012 / F-059)', () => {
+      const LEVELS = { toc_levels: { '1': '2030 Outcome', '2': 'Intermediate outcome', '4': 'High-level output', '5': null } };
+      const statementLabels = (entry: Record<string, unknown>, labels: unknown) => {
+        const view = viewFixture();
+        const withEntry = {
+          ...view,
+          sections: view.sections.map((s) => ({
+            ...s,
+            fields: s.fields.map((f) =>
+              f.key === 'toc.entries' ? { ...f, value: [entry], labels: labels as AssessmentField['labels'] } : f,
+            ),
+          })),
+        };
+        const card = toReviewVm(withEntry).sections[1].toc!.groups.flatMap((g) => g.items).find((c) => c.eyebrow === 'Contribution 1')!;
+        const text = formatValue({ value: [entry], labels: labels as AssessmentField['labels'], notApplicable: false });
+        return { cardLabels: card.links.map((l) => l.label), text };
+      };
+
+      it.each([
+        [1, '2030 Outcome statement'],
+        [2, 'Intermediate outcome statement'],
+        [4, 'High-level output statement'],
+      ])('level %i reads "%s" on the card and in the entry text', (level, label) => {
+        const { cardLabels, text } = statementLabels({ level, toc_result: 801, hlo_statement: 'Some statement' }, LEVELS);
+        expect(cardLabels).toContain(label);
+        expect(cardLabels).not.toContain('High Level Output Statement');
+        expect(text).toContain(`${label}: Some statement`);
+      });
+
+      it('keeps the old text when the level is unknown: no level, no labels, or a level id with no label', () => {
+        for (const [entry, labels] of [
+          [{ toc_result: 801, hlo_statement: 'S' }, LEVELS],
+          [{ level: 1, toc_result: 801, hlo_statement: 'S' }, null],
+          [{ level: 5, toc_result: 801, hlo_statement: 'S' }, LEVELS],
+          [{ level: 9, toc_result: 801, hlo_statement: 'S' }, LEVELS],
+        ] as const) {
+          const { cardLabels, text } = statementLabels({ ...entry }, labels);
+          expect(cardLabels).toContain('High Level Output Statement');
+          expect(text).toContain('High Level Output Statement: S');
+        }
+      });
     });
 
     it('counts the Assessed ToC fields (0 = the section is shown for context only)', () => {
