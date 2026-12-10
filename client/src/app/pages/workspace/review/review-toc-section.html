@@ -22,7 +22,7 @@
       </div>
     }
     @for (card of g.items; track card.id) {
-      <div [attr.id]="'review-field-' + card.id" tabindex="-1" class="box-border flex flex-col items-stretch gap-3 rounded-lg border border-(--border) p-4 transition-colors hover:border-(--border-strong)" [class]="cardClass(card)">
+      <div [attr.id]="'review-field-' + card.id" tabindex="-1" class="box-border flex flex-col items-stretch gap-3 rounded-lg border border-(--border) p-4 transition-colors hover:border-(--border-strong) data-[flash=true]:shadow-[inset_0_0_0_2px_var(--accent)]" [class]="cardClass(card)">
 
         <div class="flex min-w-0 flex-col gap-3">
           <div class="flex flex-wrap items-center gap-2">
