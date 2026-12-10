@@ -9,6 +9,7 @@ import { AiSuggestionEvent, AiSuggestionView } from '../../../core/api/ai-sugges
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { AssessmentComment, AssessmentSummary, AssessmentView, CommentThread, QuickComment, Signoff, WorklistTimelines } from '../../../core/api/assessment.models';
 import { AuthSession } from '../../../core/auth/auth-session';
+import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { ApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { clarificationThread, comment, viewFixture } from './review.api-fixture';
@@ -75,6 +76,19 @@ describe('F-055: who assessed a result, seen inside it', () => {
       expect(vm.signoffsInBanner).toBe(false);
       expect(vm.banner).toBe('Finished by Assessor #5, Assessor CA on 12 Dec 2026.');
       expect(vm.signoffs).toEqual(['Finished by Assessor CA on 09 Dec 2026']);
+    });
+
+    it('mapper: an Admin end on the day of a sign-off keeps its own sentence, so the Admin who ended it stays named', () => {
+      // endAsAdmin (server assessment.service.ts) adds the Admin to assessedBy without a sign-off: the end is not a sign-off.
+      const vm = toReviewVm(ended({ assessedBy: [{ id: 1064, nickname: 'Assessor CA' }, { id: 1, nickname: 'jd', admin: true }], finishedAt: '2026-12-09T17:00:00.000Z' }));
+      expect(vm.signoffsInBanner).toBe(false);
+      expect(vm.banner).toBe('Finished by Assessor CA, Admin · jd on 09 Dec 2026.');
+      expect(vm.signoffs).toEqual(['Finished by Assessor CA on 09 Dec 2026']);
+    });
+
+    it('mapper: an Admin who signed off as a reviewer is one of the signers, so the notices still join', () => {
+      const vm = toReviewVm(ended({ assessedBy: [{ id: 1, nickname: 'jd', admin: true }], signoffs: [signoff({ id: 1, nickname: 'jd', admin: true })] }));
+      expect(vm.signoffsInBanner).toBe(true);
     });
 
     it('mapper: a writable page (a sign-off ends nothing) and another read-only reason never take the lines', () => {
@@ -150,6 +164,44 @@ describe('F-055: who assessed a result, seen inside it', () => {
         } finally {
           vi.unstubAllGlobals();
         }
+      });
+
+      it('on a phone, when the end keeps its own sentence (it names every assessor), the header does not repeat "Assessed by"', async () => {
+        api.view.mockReturnValue(of(ended({ finishedAt: '2026-12-12T22:00:00.000Z' })));
+        const phone = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+        vi.stubGlobal('matchMedia', vi.fn(() => phone));
+        try {
+          const el = await open();
+          await harness.fixture.whenStable();
+          harness.detectChanges();
+          expect(text(readOnly(el))).toBe('Finished by Assessor #5, Assessor CA on 12 Dec 2026.');
+          expect(text(el.querySelector('[data-testid="review-header-context"]'))).not.toContain('Assessed by');
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+
+      it('desktop in focus mode (the side panel is a rail with no "Assessed by"): the header says who assessed it', async () => {
+        const el = await open();
+        TestBed.inject(WorkspaceLayout).setFocus(true);
+        harness.detectChanges();
+        await harness.fixture.whenStable();
+        harness.detectChanges();
+        expect(el.querySelector('qa-review-aside')).not.toBeNull();
+        expect(text(el.querySelector('qa-review-aside'))).not.toContain('Assessed by');
+        expect(finishedNotices(el)).toHaveLength(1);
+        expect(text(el.querySelector('[data-testid="review-header-context"]'))).toContain('· Assessed by Assessor #5, Assessor CA');
+      });
+
+      it('desktop in focus mode with the end in its own sentence: the header does not repeat "Assessed by"', async () => {
+        api.view.mockReturnValue(of(ended({ finishedAt: '2026-12-12T22:00:00.000Z' })));
+        const el = await open();
+        TestBed.inject(WorkspaceLayout).setFocus(true);
+        harness.detectChanges();
+        await harness.fixture.whenStable();
+        harness.detectChanges();
+        expect(text(readOnly(el))).toBe('Finished by Assessor #5, Assessor CA on 12 Dec 2026.');
+        expect(text(el.querySelector('[data-testid="review-header-context"]'))).not.toContain('Assessed by');
       });
 
       it('several sign-offs and "changed later by" all stay, under the lock', async () => {

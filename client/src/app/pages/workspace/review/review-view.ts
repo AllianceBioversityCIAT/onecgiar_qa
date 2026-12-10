@@ -142,6 +142,16 @@ export class ReviewView {
   /** Viewport under 768px: the navigator opens as a drawer. */
   protected readonly compact = signal(false);
   protected readonly navOpen = signal(false);
+  /**
+   * F-055: the header line adds "· Assessed by …" only when the read-only notice lists the sign-off lines instead of its
+   * "Finished by <every assessor>" sentence (`signoffsInBanner`) AND no navigator shows "Assessed by": a phone (the
+   * navigator is a drawer) or desktop focus mode (the navigator is a rail; a stacked, narrow one still shows it).
+   */
+  protected readonly assessedByInHeader = computed(() => {
+    const page = this.vm();
+    if (!page?.signoffsInBanner || !page.header.showAssessedBy) return false;
+    return this.compact() || (this.layout.navigatorCollapsed() && !this.narrow());
+  });
 
   /** Another result, or the same result on another timeline: the page starts again from its first section. */
   private readonly routeKey = computed(() => `${this.routeCode()}|${this.routeTimeline()}`);

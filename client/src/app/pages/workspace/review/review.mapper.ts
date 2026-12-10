@@ -1160,12 +1160,16 @@ export function nextPending(page: ReviewVm, after: string | null, sectionKey: st
  * <signer> on <day>" (a sign-off line) about the same end. The banner's "who" is the header's "Assessed by" word for
  * word, so it only adds its day: when that day is a sign-off day (or there is no end day), the sign-off lines say
  * everything it says and more (who signed, "changed later by"). An end on another day (the step-1 close, an Admin's
- * end later) and the PPU's "Every case is done" keep their own sentence.
+ * end later) and the PPU's "Every case is done" keep their own sentence. So does an Admin's end on a sign-off day: the
+ * server's Admin end (`endAsAdmin`) adds the Admin to `assessedBy` with no sign-off, and only the end sentence names
+ * them. An Admin who only wrote (no sign-off) also keeps both notices: the safe side, nobody drops out of sight.
  */
 function signoffsTellTheEnd(view: AssessmentView, mode: ReviewerMode): boolean {
   const a = view.assessment;
   if (view.readOnlyReason !== 'finished' || !a?.signoffs?.length) return false;
   if (mode === 'ppu' && a.status === 'quality_assessed') return false;
+  const signers = a.signoffs;
+  if (a.assessedBy.some((p) => p.admin && !signers.some((s) => s.id === p.id))) return false;
   const end = a.finishedAt;
   return end === null || a.signoffs.some((s) => romeDay(s.signedAt) === romeDay(end));
 }
