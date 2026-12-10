@@ -90,6 +90,14 @@ describe('Review mapper: no notice when Evidence cannot be read (F-028, second p
     expect(ofGender({ ...evidenceField([]), required: false })).toBeNull();
     expect(ofGender({ ...evidenceField([]), required: true })?.items).toEqual([]);
   });
+
+  // F-064: whether the evidence key changed since round 1 says nothing about what Reporting holds now, so the notice
+  // under a Principal tag reads the same with or without `updated` / `previous`.
+  it('an empty optional Evidence marked updated in round 2 gives no notice either, with or without `previous`', () => {
+    const empty = { ...evidenceField([]), required: false, updated: true };
+    expect(ofGender(empty)).toBeNull();
+    expect(ofGender({ ...empty, previous: { value: [evidence()], labels: null, notApplicable: false } })).toBeNull();
+  });
 });
 
 describe('Review mapper: chips of an evidence (F-028)', () => {
