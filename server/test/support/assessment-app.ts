@@ -79,6 +79,8 @@ import { SP_RESPONSE_UNIT_OF_WORK } from '../../src/assessment/sp-view/sp-respon
 import { SP_VIEW_STORE } from '../../src/assessment/sp-view/sp-view.store.js';
 import { spAccessConfig } from '../../src/config/sp-access.config.js';
 import { adminWorld, PROGRAMS, RESULT_TYPES } from './users-admin-world.js';
+import { COMMENTS_EXPORT_STORE } from '../../src/assessment/comments-export/comments-export.store.js';
+import { InMemoryCommentsExportStore } from './in-memory-comments-export.js';
 
 // The real app over the in-memory assessment world (pattern of
 // `users-admin-app.ts`): guards, pipe, filter, interceptors and OpenAPI are
@@ -242,6 +244,9 @@ export async function buildAssessmentApp(
     .useValue(w.db.stores.programs)
     .overrideProvider(WORKLIST_STORE)
     .useValue(new InMemoryWorklistStore(world))
+    // F-061: the comments export reads the same world.
+    .overrideProvider(COMMENTS_EXPORT_STORE)
+    .useValue(new InMemoryCommentsExportStore(world))
     .overrideProvider(ASSESSMENT_STORE)
     .useValue(new InMemoryAssessmentStore(world))
     .overrideProvider(ASSESSMENT_UNIT_OF_WORK)
