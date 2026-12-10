@@ -89,6 +89,19 @@
                   </div>
                   <p class="m-0 mt-1 text-(length:--fs-12) leading-[1.45] font-normal text-pretty wrap-anywhere text-(--text-4)" [title]="h.timeline + ' · ' + h.step" data-testid="review-header-context">{{ h.timeline }} · {{ h.step }}</p>
                 </div>
+                @if (previousFields().length) {
+                  <!-- F-051: a direct way to the comments the previous assessor left; every tap goes to the next field holding some. -->
+                  <div class="flex flex-none flex-wrap items-center gap-2">
+                    <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="review-previous-comments" (click)="goPreviousComments()">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+                      Previous assessor's comments<span class="font-(family-name:--qa-mono) text-(length:--fs-12) font-bold text-(--accent) tabular-nums">{{ previousTotal() }}</span>
+                      @if (previousShown() > 0) {
+                        <span class="text-(length:--fs-12) font-normal text-(--text-3)" data-testid="review-previous-position">· field {{ previousShown() }} of {{ previousFields().length }}</span>
+                      }
+                      <span class="sr-only">: go to the {{ previousShown() > 0 ? 'next' : 'first' }} field with comments</span>
+                    </button>
+                  </div>
+                }
                 @if (h.reportingUrl || (page.canValidate && page.total > 0)) {
                   <div class="flex flex-none flex-wrap items-center gap-2">
                     <!-- The result in Reporting, for every role and view, read only included. -->

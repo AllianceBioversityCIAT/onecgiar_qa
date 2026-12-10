@@ -23,7 +23,7 @@ import { ALL_FIELDS, ReviewStore } from './review-store';
 import { AiReasonDialog } from './ai/ai-reason-dialog';
 import { AiReasonAsk, REVIEW_AI_PROVIDERS, ReviewAiHook } from './ai/review-ai-hook';
 import { ReviewTocSection, TocCardAction } from './review-toc-section';
-import { PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, findField, pendingAnswers, pendingAnswersBanner, returnsOnAnyComment, toDrawerVm, withPendingAnswers, withdrawOpen } from './review.mapper';
+import { PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, findField, pendingAnswers, previousAssessorComments, pendingAnswersBanner, returnsOnAnyComment, toDrawerVm, withPendingAnswers, withdrawOpen } from './review.mapper';
 import { QA_GUIDANCE } from './qa-guidance';
 
 /** The review area stacks its navigator on top below this width (container). */
@@ -43,6 +43,8 @@ const COMPACT_QUERY = '(max-width: 767.98px)';
 /** The banner's bottom margin (`mb-4`). */
 const BANNER_GAP_PX = 16;
 /** The route's title, if the route ever comes without one. */
+/** F-051: how long the card the reviewer jumped to keeps its ring. */
+const FLASH_MS = 2500;
 const DEFAULT_TITLE = 'Review · PRMS Quality Assurance';
 
 /** `?section=2` → index 1; missing, not a whole number or below 1 → the first section. */
@@ -133,6 +135,17 @@ export class ReviewView {
   protected readonly sectionIdx = linkedSignal<string, number>({ source: this.routeKey, computation: () => sectionFromUrl(untracked(this.routeSection)) });
   protected readonly finishStep = linkedSignal<string, 'none' | 'warn' | 'confirm'>({ source: this.routeKey, computation: () => 'none' });
   private readonly skipped = linkedSignal<string, number>({ source: this.routeKey, computation: () => 0 });
+
+  /** F-051: the fields holding comments of the previous assessor, in page order (empty when there are none). */
+  protected readonly previousFields = computed(() => {
+    const view = this.store.view();
+    return view ? previousAssessorComments(view, this.store.me()) : [];
+  });
+  protected readonly previousTotal = computed(() => this.previousFields().reduce((n, f) => n + f.count, 0));
+  /** Position of the field the "previous assessor" control took the reviewer to last (-1 = none yet); restarts with the result. */
+  private readonly previousPos = linkedSignal<string, number>({ source: this.routeKey, computation: () => -1 });
+  /** The 1-based position shown on the control after the first jump; 0 before it. */
+  protected readonly previousShown = computed(() => (this.previousPos() >= 0 && this.previousPos() < this.previousFields().length ? this.previousPos() + 1 : 0));
 
   protected readonly sections = computed(() => this.vm()?.sections ?? []);
   /** A section the result does not have (a stale or edited link) falls back to the first one. */
@@ -301,6 +314,7 @@ export class ReviewView {
     // The footer with "Finish assessment" is at the bottom right, where the toasts land: lift them while here.
     this.toasts.bottomOffset.set(TOAST_ABOVE_FOOTER);
     this.destroyRef.onDestroy(() => this.toasts.bottomOffset.set(null));
+    this.destroyRef.onDestroy(() => clearTimeout(this.flashTimer));
     afterNextRender(() => {
       // The host itself: its first child is the skeleton on the first render, and that one leaves the page.
       const el = this.host.nativeElement;
@@ -520,7 +534,16 @@ export class ReviewView {
   }
 
   /** A field named under the footer's reason: its section opens and the focus moves to its card. */
-  protected goField(key: string): void {
+  /** F-051: one tap goes to the first field with the previous assessor's comments, the next ones go on to the next, then around. */
+  protected goPreviousComments(): void {
+    const fields = this.previousFields();
+    if (!fields.length) return;
+    const next = this.previousShown() % fields.length;
+    this.previousPos.set(next);
+    this.goField(fields[next].key, true);
+  }
+
+  protected goField(key: string, flash = false): void {
     const view = this.store.view();
     // By section key: the page may show fewer sections than the API sends (F-033 drops one left with no field).
     const sectionKey = view?.sections.find((s) => s.fields.some((f) => f.key === key))?.key;
@@ -533,10 +556,25 @@ export class ReviewView {
         if (!card) return;
         card.scrollIntoView?.({ block: 'center' });
         card.focus({ preventScroll: true });
+        if (flash) this.flashCard(card);
       },
       { injector: this.injector },
     );
   }
+
+  /** F-051: the card the reviewer was taken to shows a ring for a moment, so the eye finds it (read by `data-flash`). */
+  private flashCard(card: HTMLElement): void {
+    this.flashing?.removeAttribute('data-flash');
+    clearTimeout(this.flashTimer);
+    card.setAttribute('data-flash', 'true');
+    this.flashing = card;
+    this.flashTimer = setTimeout(() => {
+      card.removeAttribute('data-flash');
+      if (this.flashing === card) this.flashing = null;
+    }, FLASH_MS);
+  }
+  private flashing: HTMLElement | null = null;
+  private flashTimer: ReturnType<typeof setTimeout> | undefined;
 
   /**
    * A refused write can turn the page read only: the banner appears on top and the content under it moves down. The

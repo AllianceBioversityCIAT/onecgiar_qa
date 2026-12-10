@@ -1018,6 +1018,33 @@ export function coreUncommentedMessage(names: readonly string[]): string {
   return names.length ? `Validate or comment ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
 }
 
+/** A field that holds comments another reviewer wrote in an earlier round (F-051). */
+export interface PreviousCommentsField {
+  readonly key: string;
+  readonly label: string;
+  readonly count: number;
+}
+
+/**
+ * F-051: the fields, in the order the page shows them, that carry live comments written by someone else in round 1:
+ * the previous assessor's. Read from what the page already has: the round-1 `thread` a Lead / TPB / PPU reads, and the
+ * round-1 `comments` of any other author (an Admin or a second assessor reading round 1). Never the reader's own
+ * comments, a withdrawn one, nor a round-2 one (the Lead's escalations). The view does not name "the previous
+ * assessor" apart from the comment's author, so authorship is the rule: another person than the reader.
+ */
+export function previousAssessorComments(view: AssessmentView, me: number | null): readonly PreviousCommentsField[] {
+  const out: PreviousCommentsField[] = [];
+  for (const section of view.sections) {
+    for (const f of section.fields) {
+      const ids = new Set<number>();
+      for (const t of f.thread ?? []) if (t.author.id !== me && (t.round ?? 1) < 2) ids.add(t.commentId);
+      for (const c of f.comments) if (c.author.id !== me && c.round < 2 && !c.withdrawnAt) ids.add(c.id);
+      if (ids.size) out.push({ key: f.key, label: fieldLabel(f.key, f.label), count: ids.size });
+    }
+  }
+  return out;
+}
+
 /** A field by key, with the name of its section (the drawer's subtitle). */
 export function findField(
   view: AssessmentView,
