@@ -579,13 +579,32 @@ export class ReviewView {
     // The page may have changed under the open menu (reload, "Act as"): a field no longer there opens nothing.
     const view = this.store.view();
     if (!view || !findField(view, step.key)) return;
-    this.goField(step.key, true, false);
-    this.openDrawer(step.key);
-    this.previousHit.set(step.commentId);
+    if (step.via === 'drawer') {
+      this.goField(step.key, true, false);
+      this.openDrawer(step.key);
+      this.previousHit.set(step.commentId);
+      return;
+    }
+    // The Lead's round-1 block sits inside the card, so the drawer stays out of it: open the block and mark the comment.
+    if (this.drawerOpen() && !this.commentModel().text.trim()) this.drawerOpen.set(false);
+    this.goField(step.key, true, false, (card) => this.showThreadComment(card, step.commentId));
   }
 
+  /** F-051: opens the card's round-1 block, rings the comment (same ring as the drawer's) and scrolls to it. */
+  private showThreadComment(card: HTMLElement, commentId: number): void {
+    this.hitRow?.removeAttribute('data-hit');
+    const row = card.querySelector<HTMLElement>(`[data-testid="lead-thread"] [data-comment-id="${commentId}"]`);
+    const block = row?.closest('details');
+    if (!row || !block) return;
+    block.open = true;
+    row.setAttribute('data-hit', 'true');
+    this.hitRow = row;
+    row.scrollIntoView?.({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  }
+  private hitRow: HTMLElement | null = null;
+
   /** A field named under the footer's reason: its section opens and the focus moves to its card. */
-  protected goField(key: string, flash = false, focus = true): void {
+  protected goField(key: string, flash = false, focus = true, after?: (card: HTMLElement) => void): void {
     const view = this.store.view();
     // By section key: the page may show fewer sections than the API sends (F-033 drops one left with no field).
     const sectionKey = view?.sections.find((s) => s.fields.some((f) => f.key === key))?.key;
@@ -599,6 +618,7 @@ export class ReviewView {
         card.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
         if (focus) card.focus({ preventScroll: true });
         if (flash) this.flashCard(card);
+        after?.(card);
       },
       { injector: this.injector },
     );

@@ -11,6 +11,7 @@ import { AssessmentView, CommentThread, QuickComment, WorklistTimelines } from '
 import { AuthSession } from '../../../core/auth/auth-session';
 import { Toasts } from '../../../core/http/toasts';
 import { comment, field, viewFixture } from './review.api-fixture';
+import { roundTwoViewFixture, threadItem } from './review.round2-fixture';
 import { previousAssessorComments, previousAssessorSteps } from './review.mapper';
 import { ReviewView } from './review-view';
 
@@ -47,16 +48,30 @@ describe('previousAssessorComments (F-051)', () => {
     expect(previousAssessorComments(viewFixture(), ME)).toEqual([]);
   });
 
-  it('lists only what the drawer draws: a comment that lives only in the round-1 thread is not listed; one in both counts once', () => {
+  it('a Lead in round 2: the round-1 thread inside the card is listed (via "thread"), once when the same id is also in comments, and the drawer-only ones keep via "drawer"', () => {
     const base = viewFixture();
-    const thread = (id: number) => ({ commentId: id, author: PREVIOUS, round: 1, createdAt: '2026-11-12T10:15:00.000Z', body: 'x', valueCopy: { value: 'v' }, valueTruncated: false, state: 'open', clarifications: [], decidable: true, choices: [] }) as unknown as NonNullable<AssessmentView['sections'][number]['fields'][number]['thread']>[number];
+    const t = (id: number, over: Record<string, unknown> = {}) => ({ ...threadItem({ commentId: id, author: PREVIOUS, decidable: false, choices: [] }), round: 1, ...over }) as never;
     const view: AssessmentView = {
       ...base,
       round: 2,
-      sections: [{ key: 'general_information', label: 'General information', fields: [field({ key: 'general.title', label: 'Title of Result', core: true, thread: [thread(5), thread(6)], comments: [comment({ id: 5, author: PREVIOUS })] })] }],
+      sections: [
+        {
+          key: 'general_information',
+          label: 'General information',
+          fields: [
+            field({
+              key: 'general.title',
+              label: 'Title of Result',
+              core: true,
+              thread: [t(5), t(6), t(7, { state: 'withdrawn' }), t(8, { round: 2 }), t(9, { author: { id: ME, nickname: 'me' } })],
+              comments: [comment({ id: 5, author: PREVIOUS }), comment({ id: 4, author: PREVIOUS, createdAt: '2026-11-12T09:00:00.000Z' })],
+            }),
+          ],
+        },
+      ],
     };
-    expect(previousAssessorComments(view, ME)).toEqual([{ key: 'general.title', label: 'Title of Result', count: 1 }]);
-    expect(previousAssessorSteps(view, ME).map((s) => s.commentId)).toEqual([5]);
+    expect(previousAssessorSteps(view, ME).map((s) => [s.commentId, s.via])).toEqual([[4, 'drawer'], [5, 'thread'], [6, 'thread']]);
+    expect(previousAssessorComments(view, ME)).toEqual([{ key: 'general.title', label: 'Title of Result', count: 3 }]);
   });
 
   it('uses the drawer rule for "withdrawn" (state), so N equals the comments the drawer shows', () => {
@@ -204,5 +219,33 @@ describe('ReviewView: jump to the previous assessor comments (F-051)', () => {
     expect(el.querySelector('#review-field-geo\\.countries')?.getAttribute('data-flash')).toBe('true');
     expect(el.querySelector('#review-field-general\\.description')).toBeNull();
     expect(document.querySelector('[data-testid="review-comment-hit"]')?.id).toBe('review-comment-20');
+  });
+
+  describe('a Lead in round 2 (the round-1 thread lives inside the card, not in the drawer)', () => {
+    const leadView = (): AssessmentView => {
+      const base = roundTwoViewFixture();
+      return { ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.key === 'general.description' ? { ...f, thread: [{ ...threadItem({ commentId: 41, author: PREVIOUS, decidable: false, choices: [] }), round: 1 }] } : f)) })) } as AssessmentView;
+    };
+
+    it('the menu brings the thread comments, and choosing one opens the Lead block, marks the comment and leaves the drawer closed', async () => {
+      api.view.mockReturnValue(of(leadView()));
+      const el = await open();
+      const block = () => el.querySelector<HTMLDetailsElement>('#review-field-general\\.description [data-testid="lead-thread"]')!;
+      expect(block().open).toBe(false);
+      expect(text(control(el))).toContain('1');
+      control(el)!.click();
+      await settle();
+      const items = menuItems();
+      expect(items.length).toBe(1);
+      expect(text(items[0])).toContain('The description does not match the evidence.');
+      items[0].click();
+      await settle();
+      await settle();
+      expect(block().open).toBe(true);
+      expect(block().querySelector('[data-comment-id="41"]')?.getAttribute('data-hit')).toBe('true');
+      expect(el.querySelector('#review-field-general\\.description')?.getAttribute('data-flash')).toBe('true');
+      expect(document.querySelector('[data-testid="review-comment-hit"]')).toBeNull();
+      expect(document.querySelector('qa-drawer [role="dialog"], [role="dialog"]')).toBeNull();
+    });
   });
 });
