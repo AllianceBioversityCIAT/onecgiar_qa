@@ -1,0 +1,93 @@
+// F-061: the comments export port over the in-memory assessment world. The
+// twin of `DrizzleCommentsExportStore.buildRowsQuery`: latest response and
+// latest clarification answer per comment, one decision per role, the field
+// validation of the comment's assessment.
+import type { CommentExportRecord } from '../../src/assessment/comments-export/comments-export.rows.js';
+import {
+  PROGRAMS_STEP,
+  type CommentsExportFilter,
+  type CommentsExportStore,
+} from '../../src/assessment/comments-export/comments-export.store.js';
+import type { InMemoryAssessmentWorld } from './in-memory-assessment.js';
+
+const latest = <T extends { id: number }>(rows: T[]): T | undefined =>
+  rows.reduce<T | undefined>(
+    (max, r) => (max === undefined || r.id > max.id ? r : max),
+    undefined,
+  );
+
+export class InMemoryCommentsExportStore implements CommentsExportStore {
+  constructor(private readonly world: InMemoryAssessmentWorld) {}
+
+  findCycleYear(timelineId: number): Promise<number | null> {
+    const timeline = this.world.timelines.find((t) => t.id === timelineId);
+    return Promise.resolve(
+      timeline === undefined ? null : (timeline.cycleYear ?? 2026),
+    );
+  }
+
+  findRows(
+    membershipIds: readonly number[],
+    filter: CommentsExportFilter,
+  ): Promise<CommentExportRecord[]> {
+    const w = this.world;
+    const out: CommentExportRecord[] = [];
+    for (const c of w.comments) {
+      const assessment = w.assessments.find((a) => a.id === c.assessmentId);
+      if (
+        assessment === undefined ||
+        !membershipIds.includes(assessment.membershipId)
+      )
+        continue;
+      const withdrawn = c.withdrawnAt != null;
+      const deleted = c.deletedAt != null;
+      if (filter.includeDeleted !== true && (withdrawn || deleted)) continue;
+      const step = c.stepPosition ?? 1;
+      if (filter.step !== undefined) {
+        const keep =
+          filter.step === PROGRAMS_STEP
+            ? step === 1 && c.visibleToProgramAt != null
+            : step === filter.step;
+        if (!keep) continue;
+      }
+      const id = c.id ?? 0;
+      const response = latest(w.spResponses.filter((r) => r.commentId === id));
+      const answer = latest(
+        w.clarificationAnswers.filter((a) => a.commentId === id),
+      );
+      const decision = (role: string) =>
+        w.commentDecisions.find(
+          (d) => d.commentId === id && d.roleCode === role,
+        );
+      const validation = w.validations.find(
+        (v) => v.assessmentId === c.assessmentId && v.fieldKey === c.fieldKey,
+      );
+      out.push({
+        commentId: id,
+        membershipId: assessment.membershipId,
+        fieldKey: c.fieldKey ?? '',
+        stepPosition: step,
+        body: c.body ?? '',
+        state: c.state,
+        authorNickname:
+          w.users.find((u) => u.id === c.authorId)?.nickname ?? null,
+        authorAsAdmin: c.actedAsAdmin ?? false,
+        createdAt: c.createdAt ?? new Date(0),
+        withdrawn,
+        deleted,
+        validated: validation?.validated ?? null,
+        responseKind: response?.kind ?? null,
+        responseBody: response?.body ?? null,
+        responderName: response?.responderName ?? null,
+        respondedAt: response?.createdAt ?? null,
+        clarificationAnswer: answer?.body ?? null,
+        leadDecision: decision('LEAD_ASSESSOR')?.decision ?? null,
+        leadBody: decision('LEAD_ASSESSOR')?.body ?? null,
+        tpbDecision: decision('TPB')?.decision ?? null,
+        tpbBody: decision('TPB')?.body ?? null,
+        ppuDecision: decision('PPU')?.decision ?? null,
+      });
+    }
+    return Promise.resolve(out);
+  }
+}
