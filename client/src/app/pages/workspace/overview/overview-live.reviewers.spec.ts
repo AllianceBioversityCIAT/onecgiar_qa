@@ -28,7 +28,7 @@ describe('overview rows: who assessed a result (F-055)', () => {
   };
 
   it('a reviewer without a nickname by id, an Admin as the Admin; nobody yet = null', () => {
-    expect(read(row([{ id: 5, nickname: null }, { id: 1064, nickname: 'Assessor CA' }])).assessedBy).toBe('Reviewer #5, Assessor CA');
+    expect(read(row([{ id: 5, nickname: null }, { id: 1064, nickname: 'Assessor CA' }])).assessedBy).toBe('Assessor #5, Assessor CA');
     expect(read(row([{ id: 9, nickname: 'jd', admin: true }])).assessedBy).toBe('Admin · jd');
     expect(read(row([])).assessedBy).toBeNull();
   });

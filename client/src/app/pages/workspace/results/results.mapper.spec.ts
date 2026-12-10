@@ -64,11 +64,11 @@ describe('results.mapper', () => {
     expect(toRowVm(row({ status: 'removed_not_submitted' })).statusClass).toContain('qa-tag--muted');
   });
 
-  it('meta is the program code, plus the nickname once assessed; "Reviewer #<id>" when the assessor has none (F-055)', () => {
+  it('meta is the program code, plus the nickname once assessed; "Assessor #<id>" when the assessor has none (F-055)', () => {
     expect(toRowVm(row()).meta).toBe('SP02');
     expect(toRowVm(row({ assessedBy: [{ id: 3, nickname: 'mchen' }] })).meta).toBe('SP02 · mchen');
-    expect(toRowVm(row({ assessedBy: [{ id: 3, nickname: null }] })).meta).toBe('SP02 · Reviewer #3');
-    expect(toRowVm(row({ assessedBy: [{ id: 3, nickname: null }, { id: 4, nickname: 'mchen' }] })).meta).toBe('SP02 · Reviewer #3, mchen');
+    expect(toRowVm(row({ assessedBy: [{ id: 3, nickname: null }] })).meta).toBe('SP02 · Assessor #3');
+    expect(toRowVm(row({ assessedBy: [{ id: 3, nickname: null }, { id: 4, nickname: 'mchen' }] })).meta).toBe('SP02 · Assessor #3, mchen');
     // admin/acts-as-reviewer: a QA Admin who finished it acting as a reviewer is named as the Admin.
     expect(toRowVm(row({ assessedBy: [{ id: 4, nickname: 'jd', admin: true }] })).meta).toBe('SP02 · Admin · jd');
   });

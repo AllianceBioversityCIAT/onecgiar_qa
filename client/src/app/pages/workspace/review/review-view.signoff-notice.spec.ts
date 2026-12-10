@@ -20,6 +20,7 @@ import { toCommentVm, toReviewVm, withPendingAnswers } from './review.mapper';
  * on qatest, round 1, read by an Admin acting as Assessor, showed two near-identical notices on top ("Finished by —,
  * Assessor CA on 09 Dec 2026." with the lock, and "Finished by Assessor CA on 09 Dec 2026" under it) and "Assessed by —,
  * Assessor CA" on the side: reviewer #5 has no nickname.
+ * Santi, 10-dic-2026 16:27: a person without a nickname reads "Assessor #<id>" (never a name or an email, FR-11/FR-12).
  */
 const ME = 1053;
 const SIGNED = '2026-12-09T14:14:37.000Z';
@@ -56,9 +57,9 @@ describe('F-055: who assessed a result, seen inside it', () => {
   describe('(a) a reviewer without a nickname is named by id, never "—"', () => {
     it('in "Assessed by", the end banner and a comment', () => {
       const vm = toReviewVm(ended({ signoffs: undefined }));
-      expect(vm.header.assessor).toBe('Reviewer #5, Assessor CA');
-      expect(vm.banner).toBe('Finished by Reviewer #5, Assessor CA on 09 Dec 2026.');
-      expect(toCommentVm(comment({ author: { id: 5, nickname: null } })).who).toBe('Reviewer #5');
+      expect(vm.header.assessor).toBe('Assessor #5, Assessor CA');
+      expect(vm.banner).toBe('Finished by Assessor #5, Assessor CA on 09 Dec 2026.');
+      expect(toCommentVm(comment({ author: { id: 5, nickname: null } })).who).toBe('Assessor #5');
     });
   });
 
@@ -72,7 +73,7 @@ describe('F-055: who assessed a result, seen inside it', () => {
     it('mapper: an end on another day (the step-1 close, an Admin later) keeps its own sentence', () => {
       const vm = toReviewVm(ended({ finishedAt: '2026-12-12T22:00:00.000Z' }));
       expect(vm.signoffsInBanner).toBe(false);
-      expect(vm.banner).toBe('Finished by Reviewer #5, Assessor CA on 12 Dec 2026.');
+      expect(vm.banner).toBe('Finished by Assessor #5, Assessor CA on 12 Dec 2026.');
       expect(vm.signoffs).toEqual(['Finished by Assessor CA on 09 Dec 2026']);
     });
 
@@ -130,7 +131,7 @@ describe('F-055: who assessed a result, seen inside it', () => {
         expect(notice.querySelector('svg path')?.getAttribute('d')).toBe(LOCK);
         expect(lines(notice)).toEqual(['Finished by Assessor CA on 09 Dec 2026']);
         expect(signoffs(el)).toBeNull();
-        expect(text(el.querySelector('qa-review-aside'))).toContain('Assessed by Reviewer #5, Assessor CA');
+        expect(text(el.querySelector('qa-review-aside'))).toContain('Assessed by Assessor #5, Assessor CA');
         expect(text(el)).not.toContain('—, ');
         // The side panel says who assessed it: the header does not repeat it.
         expect(text(el.querySelector('[data-testid="review-header-context"]'))).not.toContain('Assessed by');
@@ -145,7 +146,7 @@ describe('F-055: who assessed a result, seen inside it', () => {
           harness.detectChanges();
           expect(el.querySelector('qa-review-aside')).toBeNull();
           expect(finishedNotices(el)).toHaveLength(1);
-          expect(text(el.querySelector('[data-testid="review-header-context"]'))).toContain('· Assessed by Reviewer #5, Assessor CA');
+          expect(text(el.querySelector('[data-testid="review-header-context"]'))).toContain('· Assessed by Assessor #5, Assessor CA');
         } finally {
           vi.unstubAllGlobals();
         }
@@ -162,14 +163,14 @@ describe('F-055: who assessed a result, seen inside it', () => {
         );
         const el = await open();
         expect(finishedNotices(el)).toHaveLength(1);
-        expect(lines(readOnly(el)!)).toEqual(['Finished by ana on 08 Dec 2026 · changed later by Reviewer #8', 'Finished by Reviewer #8 on 09 Dec 2026']);
+        expect(lines(readOnly(el)!)).toEqual(['Finished by ana on 08 Dec 2026 · changed later by Assessor #8', 'Finished by Assessor #8 on 09 Dec 2026']);
         expect(signoffs(el)).toBeNull();
       });
 
       it('an end on another day: the end sentence and the sign-offs, as before', async () => {
         api.view.mockReturnValue(of(ended({ finishedAt: '2026-12-12T22:00:00.000Z' })));
         const el = await open();
-        expect(text(readOnly(el))).toBe('Finished by Reviewer #5, Assessor CA on 12 Dec 2026.');
+        expect(text(readOnly(el))).toBe('Finished by Assessor #5, Assessor CA on 12 Dec 2026.');
         expect(text(signoffs(el))).toBe('Finished by Assessor CA on 09 Dec 2026');
       });
 
