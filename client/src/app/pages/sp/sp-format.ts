@@ -114,7 +114,7 @@ export function valueLines(value: unknown, labels: SpFieldLabels | null | undefi
   if (isPlainObject(value)) {
     return Object.entries(value)
       .filter(([, v]) => !isEmpty(v))
-      .map(([key, v]) => ({ label: humanize(key), text: Array.isArray(v) || isPlainObject(v) ? nestedText(v, labels) : scalarText(v, labels) }));
+      .map(([key, v]) => ({ label: memberLabel(key, value, labels), text: Array.isArray(v) || isPlainObject(v) ? nestedText(v, labels) : scalarText(v, labels) }));
   }
   return [{ label: null, text: scalarText(value, labels) }];
 }
@@ -140,7 +140,7 @@ function objectText(value: Readonly<Record<string, unknown>>, labels: SpFieldLab
   // F-022: an evidence reads without its *_related flags, with "(Private)" and "Where to find it".
   const parts = Object.entries(evidenceEntry(value))
     .filter(([, v]) => !isEmpty(v))
-    .map(([k, v]) => `${humanize(k)}: ${Array.isArray(v) || isPlainObject(v) ? nestedText(v, labels) : scalarText(v, labels)}`);
+    .map(([k, v]) => `${memberLabel(k, value, labels)}: ${Array.isArray(v) || isPlainObject(v) ? nestedText(v, labels) : scalarText(v, labels)}`);
   // F-028: no chips here, so the tags an evidence is marked for (Impact Areas, result types) read as one last part.
   const tags = evidenceTags(value);
   if (tags.length) parts.push(`Tagged for: ${tags.join(', ')}`);
@@ -161,6 +161,20 @@ function lookup(id: string, labels: SpFieldLabels | null | undefined): string | 
     if (label) return label;
   }
   return null;
+}
+
+/**
+ * The label of an object's member. The ToC statement is named after the level of the same entry, as Reporting and the
+ * Review page do ("2030 Outcome Statement": the `toc_levels` name + " Statement", F-025 / F-012); no level or no name
+ * for it: the key, as before.
+ */
+function memberLabel(key: string, entry: Readonly<Record<string, unknown>>, labels: SpFieldLabels | null | undefined): string {
+  if (key === 'hlo_statement' && !isEmpty(entry['level'])) {
+    const name = labels?.['toc_levels']?.[String(entry['level'])];
+    const level = typeof name === 'string' ? name.trim() : '';
+    if (level) return /\bstatement$/i.test(level) ? level : `${level} Statement`;
+  }
+  return humanize(key);
 }
 
 /** `result_type_id` → `Result type id`. */
