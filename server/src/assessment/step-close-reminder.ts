@@ -1,15 +1,11 @@
 // @akili-spec changes/round-one-shared-assessment
-import {
-  addDays,
-  dayOf,
-  type RomeMinute,
-} from '../admin-config/rome-date.js';
+import { addDays, dayOf, type RomeMinute } from '../admin-config/rome-date.js';
 import type { EmailMessage } from '../notifications/email.client.js';
 import {
   EMAIL_COLORS as C,
   EMAIL_FONT as FONT,
   escapeHtml as escape,
-} from '../notifications/access-email.js';
+} from '../notifications/email-style.js';
 import type { AuthorizationSubject } from '../users/authorization.service.js';
 import { inScope, resolveAccess, type MembershipFacts } from './scope.js';
 

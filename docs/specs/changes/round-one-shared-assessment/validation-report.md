@@ -264,3 +264,23 @@ These pending items for `staging` are recorded in the `execution.md` Summary. Th
 3. Remediation 1 and 2, or recorded decisions to accept them.
 
 After that, archive on `staging` with the pending guide and TRD items of § 10, including the three this audit added.
+
+## 13. Remediation closure (2026-12-10, after the report)
+
+Santi chose "fix all I can now". Status of each finding after the fixes (Leader re-run on `server/` and the spec folder; T-14 reviewed by an independent Reviewer, PASS):
+
+| Finding | Status | Evidence |
+|---|---|---|
+| W-1 5 new test-only `tsc` errors | **Resolved** | T-14: `tsc --noEmit` 34 → 29 (= `origin/staging`), no assertion changed |
+| W-2 `step_close_releases refused=…` line | **Resolved** | T-14: line logged when the un-awaited dispatch settles; test fails if `refused=` is dropped |
+| W-3 `error.count` not in TRD / `common/AGENTS.md` | **Recorded** for `staging` | `execution.md` → "Pending items for staging (consolidated …)" |
+| W-4 figure drift | **Resolved** | 14 tasks and the ≈ 18,000 / ≈ 55 budget everywhere; approval dates 2026-12-09 per commits; requirements § 8 counts (commit `331a333`) |
+| W-5 FR-5 Overview leftovers | **Resolved** | dated note in `proposal.md`; `execution.md` history kept with a pointer note |
+| W-6 FR-7 wording | **Resolved** | FR-7 worded per result, marker written once; closure sweep fixed 3 design copies |
+| W-7 design text drift | **Resolved** | § 6 `ASSESSMENT_NO_FIELD_CONFIG`, § 7.9 log names, § 7.10 action list |
+| W-8 reminder imports notification internals | **Resolved** | T-14: shared `notifications/email-style.ts`; `assessment` imports nothing from `access-email.ts` |
+| W-9 design gate unevaluated | **Open — G-1** | UI walk (wording, 360 px, dark mode, focus) |
+| W-10 unrecorded constitution items | **Recorded** for `staging` | consolidated pending list |
+| W-11 G-1 open (MySQL, qatest, P-18, D-2) | **Open — G-1** | owner Santi; Yeck for the dev merge; Cris/Infra for P-18, D-2 |
+
+**Updated recommendation:** PASS with WARN — no FAIL; W-9 and W-11 remain and both close at G-1. **Do not archive until G-1 is recorded in `execution.md`;** then run `/akili-archive changes/round-one-shared-assessment`.

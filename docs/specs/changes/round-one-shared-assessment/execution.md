@@ -692,3 +692,20 @@ Shared files this branch does not edit. Apply them on `staging` (or at `/akili-a
 - TRD § 4 / § 7.4: step-1 close timer and release pacing (W-10).
 - `server/AGENTS.md` notifications row: `EmailClient` export and the shared email style (W-8, W-10).
 - Note: "Overview row" in the T-11 entry is history; FR-5's Overview-list clause was dropped on 2026-12-10.
+
+
+### T-14: Close the validation warnings in code (W-1, W-2, W-8)
+
+- **Final status:** PASS (attempt 1) · 2026-12-10 · `auto-approved (pre-approved mode, Santi 2026-12-09)`
+- **Requirements covered:** NFR-5 (`step_close_releases` with `refused=`, design § 7.3 / § 7.9), `server/AGENTS.md` module boundary, type correctness (validation W-1, W-2, W-8)
+- **Skills / effort:** nestjs, nestjs-testing · Implementer T2 at effort `medium`
+
+**Attempt 1**
+- Files changed (`server/`, 9 files, +93/−43): W-1 — `src/assessment/assessment-validations.service.spec.ts` (`Number(x) - Number(y)` comparator), `src/assessment/step-close.mysql.spec.ts` (throws on a null `assessmentId` before the lookup), `test/assessment-releases.e2e-spec.ts` (`batchPauseMs: 0`), `test/ingestion-reporting-state.e2e-spec.ts` (two null fixture fields); W-2 — `src/assessment/step-close.service.ts` (`dispatchRelease` logs `step_close_releases attempted= sent= refused= stillPending=` when the un-awaited dispatch settles) + `step-close.service.spec.ts` (+1); W-8 — new `src/notifications/email-style.ts` (`EMAIL_COLORS`, `EMAIL_FONT`, `escapeHtml`), `access-email.ts` and `step-close-reminder.ts` import it.
+- Implementer verification: lint/build clean; unit `6 failed | 5068 passed | 9 skipped` (baseline); e2e 52 files, 1559 passed; `tsc --noEmit` 34 → 29 (= `origin/staging`).
+- Red (observed): `refused=…` dropped → `FAIL step-close.service.spec.ts > the release dispatch (design 7.3, judgment S-4, NFR-3) > logs ONE step_close_releases line with the dispatch counts, refused included, once the dispatch settles`. Restored.
+- Evidence re-run (Leader inline): lint + build exit 0; unit `Tests 6 failed | 5068 passed | 9 skipped (5083)`; e2e `Tests 1559 passed (1559)`; `tsc` 29 errors; `grep access-email server/src/assessment` → nothing — **VERIFIED**.
+- Reviewer: **PASS** — "T-14 meets every item in `tasks.md` § T-14 … W-2: `dispatchRelease` stays un-awaited … W-1: each fix keeps the test's meaning, and no assertion was changed or weakened … W-8: … a public, purpose-built shared module, not internals, so it meets `server/AGENTS.md:10`."
+- runtime events: none · spawns: implementer 22 calls, 120,901 tokens, ended complete; reviewer not reported by host, ended complete
+- ADVISORY: `step_close_releases` is key=value while its neighbours are JSON (two parsers for one sweep); `email-style.ts` lacks the `@akili-spec` header; the counts cover the whole outbox drain, not only this close's releases; `server/AGENTS.md` notifications row is on the staging pending list.
+- **Running totals vs budget (≈ 18,000 LOC · ≈ 55 rounds):** tasks closed 14/14 · LOC ≈ 16,550 (incl. `/akili-test` ≈ 400 and T-14 ≈ 136) · review rounds 30. Within budget.

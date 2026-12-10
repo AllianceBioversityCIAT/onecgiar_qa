@@ -91,7 +91,9 @@ function setup(
     options.loads ?? new InMemoryTimelineLoads(world),
     { dispatch },
     // The reminder (T-10) has its own spec; the close never sends.
-    { send: vi.fn(() => Promise.resolve('disabled')) } as unknown as EmailClient,
+    {
+      send: vi.fn(() => Promise.resolve('disabled')),
+    } as unknown as EmailClient,
     { appUrl: null },
   );
 
@@ -977,6 +979,39 @@ describe('the release dispatch (design 7.3, judgment S-4, NFR-3)', () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
     // Both timelines were ended before the one call.
     expect(world.releases).toHaveLength(2);
+  });
+
+  it('logs ONE step_close_releases line with the dispatch counts, refused included, once the dispatch settles', async () => {
+    const lines: string[] = [];
+    vi.spyOn(Logger.prototype, 'log').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const { run, membership, assessment, green } = setup({
+      dispatch: async () => {
+        await settled;
+        return { attempted: 3, sent: 2, refused: 1, stillPending: 0 };
+      },
+    });
+    membership(1);
+    assessment(1);
+    green(101, ...ASSESSED);
+
+    // The sweep returns while the dispatch is still open: it was not awaited.
+    await run();
+    expect(lines.filter((l) => l.startsWith('step_close_releases'))).toEqual(
+      [],
+    );
+
+    settle();
+    await vi.waitFor(() =>
+      expect(lines.filter((l) => l.startsWith('step_close_releases'))).toEqual([
+        'step_close_releases attempted=3 sent=2 refused=1 stillPending=0',
+      ]),
+    );
   });
 
   it('a failing dispatch is logged and never fails the close', async () => {

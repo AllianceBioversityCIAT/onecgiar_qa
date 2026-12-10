@@ -902,9 +902,11 @@ describe('part-B advisories on the validation write', () => {
       expect(world.validations.map((v) => v.fieldKey).sort()).toEqual(
         [ASSESSED[0], ASSESSED[1]].sort(),
       );
-      expect(world.audits.map((a) => a.actorId).sort((x, y) => x - y)).toEqual([
-        10, 11,
-      ]);
+      expect(
+        world.audits
+          .map((a) => a.actorId)
+          .sort((x, y) => Number(x) - Number(y)),
+      ).toEqual([10, 11]);
     });
 
     it('and it is the FIRST writer, not user A: started the other way round, B keeps its version and creator', async () => {

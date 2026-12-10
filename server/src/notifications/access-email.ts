@@ -1,4 +1,9 @@
 import type { EmailMessage } from './email.client.js';
+import {
+  EMAIL_COLORS as C,
+  EMAIL_FONT as FONT,
+  escapeHtml as escape,
+} from './email-style.js';
 
 /**
  * How the person signs in, which decides the instructions of the email:
@@ -38,31 +43,6 @@ export const ACCESS_EMAIL_SUBJECTS: Record<AccessEmailKind, string> = {
   updated: 'Your roles in the QA Platform were updated',
   removed: 'Your access to the QA Platform was removed',
 };
-
-/**
- * The "JP" palette of the app (client `theme/palettes.ts`, measured from the
- * QA Platform mockup): deep teal header, light page, teal primary, soft chips.
- */
-const C = {
-  bg: '#0c3a37',
-  mutedOnDark: '#a9c7c3',
-  page: '#f7f7f9',
-  card: '#ffffff',
-  line: '#e4e4e7',
-  ink: '#18181b',
-  mutedInk: '#5b5a66',
-  primary: '#0f766e',
-  primarySoft: '#d7f2ef',
-} as const;
-const FONT = "Inter, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-
-const escape = (value: string): string =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 
 function scopeText(line: AccessRoleLine): string | null {
   if (line.resultTypes === null) return null;
@@ -181,6 +161,3 @@ This is an automatic message from the QA Platform; please do not reply.
 
   return { to: input.email, subject, text, html };
 }
-
-/** Shared by the other QA emails (the step-1 reminder) so every email keeps one look. */
-export { C as EMAIL_COLORS, FONT as EMAIL_FONT, escape as escapeHtml };

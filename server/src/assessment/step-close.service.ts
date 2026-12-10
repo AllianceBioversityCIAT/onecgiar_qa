@@ -523,11 +523,19 @@ export class StepCloseService {
 
   /** NFR-6: the release is sent after the ends commit and is never awaited. */
   private dispatchRelease(): void {
-    this.releases.dispatch().catch((error: unknown) => {
-      this.logger.error(
-        `assessment_release_dispatch_failed ${error instanceof Error ? error.name : 'error'}`,
-      );
-    });
+    this.releases
+      .dispatch()
+      .then((result) => {
+        // Design 7.3 "Release refusals", 7.9: every refusal lands at the close, so it is counted here. Counts only (NFR-5).
+        this.logger.log(
+          `step_close_releases attempted=${result.attempted} sent=${result.sent} refused=${result.refused} stillPending=${result.stillPending}`,
+        );
+      })
+      .catch((error: unknown) => {
+        this.logger.error(
+          `assessment_release_dispatch_failed ${error instanceof Error ? error.name : 'error'}`,
+        );
+      });
   }
 
   /** A fixed word, ids and the error's class: never its message (NFR-5). */

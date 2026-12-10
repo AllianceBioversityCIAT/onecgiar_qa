@@ -496,7 +496,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** angular-developer, tailwind-design-system, impeccable-bridge
 
 ## T-14: Close the validation warnings in code (W-1, W-2, W-8)
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-13
 - **Added:** 2026-12-10 by Santi, after `/akili-validate` (`validation-report.md` W-1, W-2, W-8).

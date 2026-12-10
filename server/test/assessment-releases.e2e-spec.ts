@@ -361,6 +361,7 @@ describe('the release outbox (e2e)', () => {
       const first = a.app.get(ReleaseSweeper);
       const second = new ReleaseSweeper(a.app.get(ReleaseService), {
         sweepIntervalMs: 0,
+        batchPauseMs: 0,
       });
       await endIt();
       await vi.waitFor(() => expect(calls).toBe(1));

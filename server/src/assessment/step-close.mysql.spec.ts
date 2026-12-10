@@ -510,6 +510,8 @@ describe.skipIf(!url)('the step-1 close against a real MySQL schema', () => {
     expect(audits.every((a) => a.actorId === null)).toBe(true);
     // The action says how each one closed: `close_quality_assessed` or `close_returned`.
     for (const audit of audits) {
+      if (audit.assessmentId === null)
+        throw new Error('audit without an assessment');
       const membershipId = assessmentMembership.get(audit.assessmentId);
       expect(audit.action).toBe(
         groups.qualityAssessed.includes(membershipId!)
