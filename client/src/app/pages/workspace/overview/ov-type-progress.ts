@@ -57,7 +57,10 @@ const BUCKETS = [
               <!-- Under 15rem (large text on a phone): name, bar and figures on a line each. -->
               <!-- F-056: what is still waiting in Round 1 first (MG asked for it per type), the share QA'd below it. -->
               <span class="flex flex-col items-end text-right text-(length:--fs-12) whitespace-nowrap text-(--text-3) @max-[15rem]:items-start @max-[15rem]:text-left @max-[15rem]:whitespace-normal">
-                <span><b class="text-(length:--fs-13) tabular-nums text-(--text)">{{ r.r1PendingText }}</b> pending in Round 1</span>
+                <!-- What "pending" counts here (FR-13): nobody signed it off, so pending or not finished. -->
+                <span title="Round 1 results nobody has signed off yet: pending or not finished"
+                  ><b class="text-(length:--fs-13) tabular-nums text-(--text)">{{ r.r1PendingText }}</b> pending in Round 1</span
+                >
                 <span class="tabular-nums">{{ r.pct }}% · {{ r.qaText }} of {{ r.total }} QA'd</span>
               </span>
             </a>
