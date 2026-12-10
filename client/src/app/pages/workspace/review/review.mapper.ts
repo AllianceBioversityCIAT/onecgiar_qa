@@ -48,6 +48,7 @@ import {
   ThreadItemVm,
   TocLinkVm,
 } from './review-model';
+import { reportedLevelOf } from './ai/ai-reason';
 import type { FieldComment } from './review.mock';
 
 /*
@@ -661,6 +662,7 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     value: formatValue(f),
     before: null,
     scale: null,
+    levelNumber: reportedLevelOf(f),
     iaGroupStart: false,
     carried: isCarried(f),
     updated: f.updated === true,
