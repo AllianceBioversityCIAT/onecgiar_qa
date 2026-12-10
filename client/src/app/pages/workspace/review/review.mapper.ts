@@ -52,7 +52,7 @@ import {
   ThreadItemVm,
   TocLinkVm,
 } from './review-model';
-import { reportedLevelOf } from './ai/ai-reason';
+import { displayLevelOf } from './level-number';
 import type { FieldComment } from './review.mock';
 
 /*
@@ -707,7 +707,7 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     value: formatValue(f),
     before: null,
     scale: null,
-    levelNumber: reportedLevelOf(f),
+    levelNumber: displayLevelOf(f),
     iaGroupStart: false,
     tagEvidence: tagEvidence(f.key, f.value, evidence, f.labels?.['tag_levels']),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
