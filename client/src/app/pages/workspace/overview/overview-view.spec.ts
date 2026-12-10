@@ -297,6 +297,81 @@ describe('OverviewView (real data + Sample blocks)', () => {
       const work = () => (fixture.componentInstance as unknown as { yourWork: () => { count: string } | null }).yourWork();
       expect(work()).toMatchObject({ count: '2' });
     });
+
+    // Results has no round filter: a count that holds one round only cannot open a list that holds both.
+    const heroLink = (el: HTMLElement, label: string) => el.querySelector(`qa-ov-cycle-hero a[aria-label^="${label}:"]`);
+    const workRow = (el: HTMLElement, label: string) =>
+      [...el.querySelectorAll('qa-ov-your-work li')].find((li) => li.textContent?.trim().startsWith(label)) ?? null;
+
+    it('the hero\'s Round 1 Pending is not a link while a round-2 pending exists (Results would list both rounds)', async () => {
+      timeline = { ...TIMELINE, steps: [...TIMELINE.steps, LEAD_STEP] };
+      rows = [row(1, 'pending', { round: 1 }), row(4, 'pending', { round: 2 })];
+      const el = await render();
+      expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/Pending\s*1\s*Assessed/);
+      expect(heroLink(el, 'Assessors, Pending')).toBeNull();
+      // Statuses only one round holds keep their link.
+      expect(heroLink(el, 'Assessors, Assessed')).not.toBeNull();
+    });
+
+    it('the hero\'s Round 1 Pending stays a link when every pending is in round 1', async () => {
+      rows = [row(1, 'pending', { round: 1 }), row(2, 'pending', { round: 1 })];
+      const el = await render();
+      expect(decodeURIComponent(heroLink(el, 'Assessors, Pending')?.getAttribute('href') ?? '')).toContain('status=pending');
+    });
+
+    it('the Lead step shows at 0 when the timeline has it, and every round-2 pending is counted even without it', async () => {
+      timeline = { ...TIMELINE, steps: [...TIMELINE.steps, LEAD_STEP] };
+      rows = [row(1, 'pending', { round: 1 })];
+      let hero = (await render()).querySelector('qa-ov-cycle-hero')?.textContent ?? '';
+      expect(hero).toMatch(/Lead assessor\s*Pending lead assessor review\s*0/);
+      TestBed.resetTestingModule();
+      // No Lead step in this timeline (TIMELINE): the round-2 pending still adds up in Round 2.
+      timeline = TIMELINE;
+      rows = [row(1, 'pending', { round: 1 }), row(2, 'pending', { round: 2 }), row(3, 'quality_assessed', { round: 2 })];
+      hero = (await render()).querySelector('qa-ov-cycle-hero')?.textContent ?? '';
+      expect(hero).toMatch(/3\s*results in QA/);
+      expect(hero).toMatch(/Round 1\s*Assessors and science programs\s*1\s*results/);
+      expect(hero).toMatch(/Round 2\s*Lead assessors, third-party brokers and PPU\s*1\s*results/);
+    });
+
+    it('an older server (no round): every pending is Round 1, a link, and the type rows have no Round 2', async () => {
+      timeline = { ...TIMELINE, steps: [...TIMELINE.steps, LEAD_STEP] };
+      rows = [row(1, 'pending'), row(2, 'pending'), row(3, 'not_finished')];
+      const el = await render();
+      expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/Pending\s*2\s*Assessed/);
+      expect(heroLink(el, 'Assessors, Pending')).not.toBeNull();
+      expect(el.querySelector('qa-ov-type-progress [title^="In Round 2"]')).toBeNull();
+      expect(el.querySelector('qa-ov-type-progress')?.textContent).toMatch(/3\s*pending in Round 1/);
+    });
+
+    it('a Lead\'s "Your work": a row whose status the other round also holds is not a link; the others are', async () => {
+      mine = { ...WORKLIST_TIMELINES, timelines: WORKLIST_TIMELINES.timelines.map((t) => ({ ...t, roles: ['ASSESSOR', 'LEAD_ASSESSOR'] })) };
+      rows = [row(1, 'pending', { round: 1 }), row(2, 'pending', { round: 2 }), row(3, 'pending', { round: 2 }), row(5, 'quality_assessed', { round: 2 })];
+      const lead = await render('lead', [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]);
+      expect(workRow(lead, 'Pending your review')?.textContent).toMatch(/2/);
+      expect(workRow(lead, 'Pending your review')?.querySelector('a')).toBeNull();
+      expect(workRow(lead, 'Quality assessed')?.querySelector('a')).not.toBeNull();
+      TestBed.resetTestingModule();
+      // The same Lead on their Assessor view: Pending counts round 1 only, so it is not a link either.
+      const assessor = await render('assessor', [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]);
+      expect(workRow(assessor, 'Pending')?.textContent).toMatch(/1/);
+      expect(workRow(assessor, 'Pending')?.querySelector('a')).toBeNull();
+    });
+
+    it('a Lead on their Assessor view: "Progress by result type" counts round 1 only, as "Your work" does', async () => {
+      mine = { ...WORKLIST_TIMELINES, timelines: WORKLIST_TIMELINES.timelines.map((t) => ({ ...t, roles: ['ASSESSOR', 'LEAD_ASSESSOR'] })) };
+      rows = [row(1, 'pending', { round: 1 }), row(2, 'pending', { round: 2 }), row(3, 'pending', { round: 2 })];
+      const el = await render('assessor', [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]);
+      const types = el.querySelector('qa-ov-type-progress')!;
+      expect(types.querySelector('[title^="In Round 2"]')).toBeNull();
+      expect(types.textContent).toMatch(/0\s*of\s*1\s*QA'd/);
+    });
+
+    it('the per-type pending says what it counts (pending or not finished), on hover', async () => {
+      rows = [row(1, 'pending', { round: 1 }), row(2, 'not_finished', { round: 1 })];
+      const el = await render();
+      expect(el.querySelector('qa-ov-type-progress [title*="not finished"]')?.textContent).toMatch(/2\s*pending in Round 1/);
+    });
   });
 
   it('F-036: a Lead assessor works step 1 too: opens on their Assessor Overview and can switch to Lead', async () => {
