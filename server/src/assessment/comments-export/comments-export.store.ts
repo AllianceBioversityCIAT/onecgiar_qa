@@ -45,7 +45,7 @@ export interface CommentsExportFilter {
 export interface CommentsExportStore {
   /** The year of the timeline's cycle (the catalog year), `null` when the timeline is gone. */
   findCycleYear(timelineId: number): Promise<number | null>;
-  /** Every comment of these memberships that passes the filter, with its latest response, answer, decisions and field validation. */
+  /** Every comment of these memberships that passes the filter, with its latest response, that response's clarification answer, decisions and field validation. */
   findRows(
     membershipIds: readonly number[],
     filter: CommentsExportFilter,
@@ -73,12 +73,10 @@ export class DrizzleCommentsExportStore implements CommentsExportStore {
     membershipIds: readonly number[],
     filter: CommentsExportFilter,
   ) {
-    // Latest program response and latest clarification answer of the comment,
-    // as scalars inside this statement (the pattern of `buildRoundOneThreadQuery`).
+    // Latest program response of the comment, as a scalar inside this
+    // statement (the pattern of `buildRoundOneThreadQuery`).
     const latestResponse = sql.identifier('latest_response');
     const latestResponseId = sql`(SELECT MAX(${latestResponse}.${sql.identifier('id')}) FROM ${sql.identifier('sp_comment_responses')} ${latestResponse} WHERE ${latestResponse}.${sql.identifier('comment_id')} = ${assessmentComments.id})`;
-    const latestAnswer = sql.identifier('latest_answer');
-    const latestAnswerId = sql`(SELECT MAX(${latestAnswer}.${sql.identifier('id')}) FROM ${sql.identifier('comment_clarification_answers')} ${latestAnswer} WHERE ${latestAnswer}.${sql.identifier('comment_id')} = ${assessmentComments.id})`;
     const lead = alias(commentDecisions, 'lead_decision');
     const tpb = alias(commentDecisions, 'tpb_decision');
     const ppu = alias(commentDecisions, 'ppu_decision');
@@ -147,12 +145,11 @@ export class DrizzleCommentsExportStore implements CommentsExportStore {
           eq(spCommentResponses.id, latestResponseId),
         ),
       )
+      // The answer to THAT response (one per request, `response_id` unique):
+      // a newer response after an answered request shows no stale answer.
       .leftJoin(
         commentClarificationAnswers,
-        and(
-          eq(commentClarificationAnswers.commentId, assessmentComments.id),
-          eq(commentClarificationAnswers.id, latestAnswerId),
-        ),
+        eq(commentClarificationAnswers.responseId, spCommentResponses.id),
       )
       .leftJoin(lead, decisionOf(lead, RoleCode.LEAD_ASSESSOR))
       .leftJoin(tpb, decisionOf(tpb, RoleCode.TPB))

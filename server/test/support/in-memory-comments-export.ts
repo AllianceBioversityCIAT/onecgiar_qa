@@ -1,6 +1,6 @@
 // F-061: the comments export port over the in-memory assessment world. The
 // twin of `DrizzleCommentsExportStore.buildRowsQuery`: latest response and
-// latest clarification answer per comment, one decision per role, the field
+// the clarification answer to that response, one decision per role, the field
 // validation of the comment's assessment.
 import type { CommentExportRecord } from '../../src/assessment/comments-export/comments-export.rows.js';
 import type {
@@ -50,9 +50,10 @@ export class InMemoryCommentsExportStore implements CommentsExportStore {
       }
       const id = c.id ?? 0;
       const response = latest(w.spResponses.filter((r) => r.commentId === id));
-      const answer = latest(
-        w.clarificationAnswers.filter((a) => a.commentId === id),
-      );
+      const answer =
+        response === undefined
+          ? undefined
+          : w.clarificationAnswers.find((a) => a.responseId === response.id);
       const decision = (role: string) =>
         w.commentDecisions.find(
           (d) => d.commentId === id && d.roleCode === role,

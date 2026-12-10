@@ -191,6 +191,55 @@ describe('Comments export (F-061, e2e)', () => {
     ]);
   });
 
+  it('the clarification answer belongs to the latest response: a new response after an answered request leaves it empty', async () => {
+    // 3001 was the old answer; 3002 asked for clarification, answered by 4001; 3003 is the program's newest response.
+    a.world.spResponses.push(
+      {
+        id: 3002,
+        commentId: 501,
+        kind: 'request_clarification',
+        body: '¿Qué título?',
+        responderName: 'Sam Program',
+        responderEmail: PLANTED_EMAIL,
+        programId: 1,
+        createdAt: new Date('2026-03-13T10:00:00Z'),
+      },
+      {
+        id: 3003,
+        commentId: 501,
+        kind: 'accept',
+        body: 'De acuerdo',
+        responderName: 'Sam Program',
+        responderEmail: PLANTED_EMAIL,
+        programId: 1,
+        createdAt: new Date('2026-03-14T10:00:00Z'),
+      },
+    );
+    a.world.clarificationAnswers.push({
+      id: 4001,
+      commentId: 501,
+      responseId: 3002,
+      authorId: a.users.policy.id,
+      body: 'El del documento',
+      createdAt: new Date('2026-03-13T12:00:00Z'),
+    });
+    const newest = await sheetOf(
+      (await download('/timelines/1/comments.xlsx')).body as Buffer,
+    );
+    expect(newest[1][18]).toBe('Accepted');
+    expect(newest[1][22] ?? '').toBe('');
+
+    // The answered request is the latest response: its answer shows.
+    a.world.spResponses.splice(
+      a.world.spResponses.findIndex((r) => r.id === 3003),
+      1,
+    );
+    const answered = await sheetOf(
+      (await download('/timelines/1/comments.xlsx')).body as Buffer,
+    );
+    expect(answered[1][22]).toBe('El del documento');
+  });
+
   it('step=2 on a timeline whose step 2 is Programs: the step-1 comments the program saw', async () => {
     const res = await download('/timelines/1/comments.xlsx?step=2');
     const rows = await sheetOf(res.body as Buffer);

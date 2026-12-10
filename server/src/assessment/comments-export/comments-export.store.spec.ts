@@ -15,7 +15,7 @@ describe('DrizzleCommentsExportStore (F-061)', () => {
   it('is ONE statement over the page memberships, with no email column', () => {
     const { sql, params } = store.buildRowsQuery([11, 12], {}).toSQL();
     const text = normalized(sql);
-    expect(text.match(/\bselect\b/gi)).toHaveLength(3); // the statement + 2 scalar MAX(id) subqueries
+    expect(text.match(/\bselect\b/gi)).toHaveLength(2); // the statement + the latest-response MAX(id) subquery
     expect(text).toContain(
       '`result_assessments`.`timeline_result_id` in (?, ?)',
     );
@@ -54,6 +54,14 @@ describe('DrizzleCommentsExportStore (F-061)', () => {
       '`assessment_comments`.`visible_to_program_at` is not null',
     );
     expect(seen.params).toContain(1);
+  });
+
+  it('the clarification answer is the one to the latest response (unique response_id), not the latest by comment', () => {
+    const text = normalized(store.buildRowsQuery([1], {}).toSQL().sql);
+    expect(text).toContain(
+      '`comment_clarification_answers`.`response_id` = `sp_comment_responses`.`id`',
+    );
+    expect(text).not.toContain('latest_answer');
   });
 
   it('joins the three later decisions by role', () => {
