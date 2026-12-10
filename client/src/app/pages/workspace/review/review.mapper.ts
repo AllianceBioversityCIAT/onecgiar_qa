@@ -390,6 +390,19 @@ function withLabels(own: FieldLabels | null, sent: FieldLabels | null | undefine
   return merged;
 }
 
+/**
+ * F-064: the text of what the previous load held for an updated round-2 field, for the card's Before / Now block. Same
+ * formatter as the field's value, with the previous labels merged over the current ones (an id only the current labels
+ * name still gets its name). `null` with no `previous`, on a field that is not updated, or when the text equals the
+ * current one (Before X / Now X struck through would read as a change that is not there).
+ */
+function beforeOf(f: AssessmentField): string | null {
+  const p = f.previous;
+  if (!f.updated || !p) return null;
+  const text = formatValue({ ...f, value: p.value, labels: withLabels(f.labels, p.labels), notApplicable: p.notApplicable });
+  return text === formatValue(f) ? null : text;
+}
+
 /** The one list of `labels` that no subfield names (the field's own), or undefined when there is none or several. */
 function ownList(labels: FieldLabels | null, named: Readonly<Record<string, string>>): string | undefined {
   if (!labels) return undefined;
@@ -424,10 +437,12 @@ const leadContext = (f: AssessmentField): AssessmentField =>
  * F-033 (QA Lead, 2-dic: "as before"): an empty field Reporting does not require for this result (`required: false`
  * from the server's catalog read, `required_when` included) is not shown. Never hidden: a field with a value, a
  * required one, one the server does not say about (`required` absent: `other`, an older server), a core Assessed field
- * (Finish needs it reachable), and one with any comment or round-1 thread. The ToC section is not filtered (OQ-7).
+ * (Finish needs it reachable), one with any comment or round-1 thread, and one marked `updated` in round 2 (F-064).
+ * The ToC section is not filtered (OQ-7).
  */
 const quietlyEmpty = (f: AssessmentField): boolean =>
-  isHiddenWhenEmpty(f) && (f.notApplicable || formatValue(f) === '—');
+  // F-064: a field that changed in round 2 and is empty now stays, so it reads Before X / Now —.
+  isHiddenWhenEmpty(f) && f.updated !== true && (f.notApplicable || formatValue(f) === '—');
 /**
  * Step 1 with a comment that still stands, on any field (core or not, "Other fields" too): the result never
  * ends by itself and Finish returns it to the program (FR-14, FR-15; OQ-2, 2026-11-18). The server decides
@@ -704,7 +719,7 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     isHidden: false,
     isView: !isAssessed(f),
     value: formatValue(f),
-    before: null,
+    before: beforeOf(f),
     scale: null,
     iaGroupStart: false,
     tagEvidence: tagEvidence(f.key, f.value, evidence, f.labels?.['tag_levels']),
