@@ -403,6 +403,18 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(vm.sections.find((s) => s.key === 'policy_change_info')!.open).toBe(2);
     });
 
+    it('step 1 closed (the server then asks every Assessed field): an empty optional Assessed field is shown, a view-only one is still hidden', () => {
+      const v = withSection([
+        field({ key: 'assessed.empty', label: 'Assessed empty', required: false, value: null }),
+        field({ key: 'view.empty', label: 'View empty', mode: 'view', required: false, value: null }),
+      ]);
+      expect(shown(toReviewVm(v), 'policy_change_info')).toEqual([]);
+      const closed = toReviewVm(v, true, null, 'assessor', true);
+      expect(shown(closed, 'policy_change_info')).toEqual(['assessed.empty']);
+      // it is counted, so the page and the server's list agree
+      expect(closed.total).toBe(toReviewVm(v).total + 1);
+    });
+
     it('drops a section left with no field, and never hides a Theory of Change field (always complete, OQ-7)', () => {
       const v = withSection([field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null })]);
       const toc = v.sections.find((s) => s.key === 'theory_of_change')!;
