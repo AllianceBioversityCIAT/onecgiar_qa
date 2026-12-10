@@ -4,7 +4,7 @@ import {
   WorklistStep,
   WorklistTimeline,
 } from '../../../core/api/assessment.models';
-import { assessedByText, reviewerLabel } from '../../../core/api/acting-role';
+import { reviewerLabel } from '../../../core/api/acting-role';
 import { formatDay, parseDay, splitMoment, zoneAt } from '../../../core/domain/rome-date';
 import { QaSelectOption } from '../../../ui';
 import { STATUS_CLASSES, STATUS_LABELS } from './qa-status';
@@ -17,8 +17,7 @@ export const NO_NICKNAME = '—';
 
 /** API row → table row. Program code always; "· nickname" once someone assessed it. */
 export function toRowVm(row: WorklistRow): ResultRowVm {
-  const who = assessedByText(row.firstAssessedBy, row.assessedBy, (p) => reviewerLabel(p, NO_NICKNAME));
-  const assessor = who ? ` · ${who}` : '';
+  const assessor = row.assessedBy ? ` · ${reviewerLabel(row.assessedBy, NO_NICKNAME)}` : '';
   return {
     id: row.membershipId,
     code: String(row.resultCode),
@@ -32,8 +31,6 @@ export function toRowVm(row: WorklistRow): ResultRowVm {
     status: row.status,
     statusLabel: STATUS_LABELS[row.status] ?? row.status,
     statusClass: STATUS_CLASSES[row.status] ?? STATUS_CLASSES.pending,
-    further: !!row.furtherAssessment,
-    awaitingSecond: !!row.awaitingSecond,
   };
 }
 

@@ -243,12 +243,6 @@ describe('FR-8: the view of an assessment', () => {
       reviewerRole: 'ASSESSOR',
       reportingUrl: null,
       canDeleteComments: false,
-      // changes/round-one-second-assessment (FR-9): additive header fields, unmarked and no first end.
-      furtherAssessment: false,
-      firstAssessedBy: null,
-      firstEndOutcome: null,
-      canValidateFirst: false,
-      canSetFlag: true,
     });
     expect(view.sections.map((s) => s.key)).toEqual([
       'general_information',
@@ -475,21 +469,9 @@ describe('FR-8: the view of an assessment', () => {
   // @akili-spec escalation/round-2-live-result-list (LRL-R-4): the view says which membership it replaced.
   it('previousMembershipId: the round-1 predecessor of a round-2 membership; null on round 1 and on a new round 2', async () => {
     const { service, add } = setup();
-    const roundOne = await add(
-      5001,
-      { 'general.title': 'Round one' },
-      { round: 1 },
-    );
-    const roundTwo = await add(
-      5001,
-      { 'general.title': 'Round two' },
-      { round: 2, previousMembershipId: roundOne.id },
-    );
-    await add(
-      5002,
-      { 'general.title': 'New round two' },
-      { round: 2, previousMembershipId: null },
-    );
+    const roundOne = await add(5001, { 'general.title': 'Round one' }, { round: 1 });
+    const roundTwo = await add(5001, { 'general.title': 'Round two' }, { round: 2, previousMembershipId: roundOne.id });
+    await add(5002, { 'general.title': 'New round two' }, { round: 2, previousMembershipId: null });
 
     const latest = await service.open(admin(), 1, 5001);
     expect(latest.previousMembershipId).toBe(roundOne.id);

@@ -332,32 +332,6 @@ export const ERROR_CATALOG = {
     status: 409,
     message: 'This assessment is already finished and cannot change.',
   },
-  // --- Round 1: an optional second assessment (changes/round-one-second-assessment)
-  ASSESSMENT_FLAG_ROUND_ONE_ONLY: {
-    status: 409,
-    message:
-      'A further assessment can only be requested in round 1. This result is in a later round.',
-  },
-  ASSESSMENT_FLAG_LOCKED: {
-    status: 409,
-    message:
-      'The first assessment is already done, so the further-assessment mark can no longer change.',
-  },
-  ASSESSMENT_SECOND_REVIEWER_REQUIRED: {
-    status: 409,
-    message:
-      'You did the first assessment of this result. A different assessor must do the second one.',
-  },
-  ASSESSMENT_NO_FIRST_END: {
-    status: 409,
-    message:
-      'This result has no first assessment to validate yet. Reload the page and try again.',
-  },
-  ASSESSMENT_FIRST_END_TAKEN: {
-    status: 409,
-    message:
-      'Another assessor just completed the first assessment of this result. Reload the page to continue as the second assessor.',
-  },
   ASSESSMENT_NO_FIELD_CONFIG: {
     status: 409,
     message:

@@ -68,9 +68,6 @@
                   <span>{{ page.banner }}</span>
                 </div>
               }
-              @if (second().banner; as first) {
-                <qa-review-second-assessment class="mb-4" [firstBy]="first.by" [outcome]="first.outcome" [canValidate]="second().canValidate" [busy]="store.validatingFirst()" [error]="secondError()" (validate)="validateFirst()" />
-              }
               <!-- Title row -->
               <div #titleRow class="mb-5 flex flex-wrap items-start gap-x-4 gap-y-3 max-sm:mb-4">
                 <div class="flex min-w-[min(100%,320px)] flex-[1_1_320px] flex-col">
@@ -92,19 +89,6 @@
                   </div>
                   <p class="m-0 mt-1 text-(length:--fs-12) leading-[1.45] font-normal text-pretty wrap-anywhere text-(--text-4)" [title]="h.timeline + ' · ' + h.step" data-testid="review-header-context">{{ h.timeline }} · {{ h.step }}</p>
                 </div>
-                @if (second().canSetFlag) {
-                  <div class="flex flex-none flex-col items-start gap-1">
-                    <label for="review-further-assessment" class="flex cursor-pointer items-center gap-2 text-(length:--fs-13) font-medium text-(--text-2)">
-                      <qa-switch id="review-further-assessment" aria-labelledby="review-further-label" [checked]="flagShown()" [disabled]="store.settingFlag()" (checkedChange)="toggleFlag($event)" />
-                      <span id="review-further-label">Further assessment</span>
-                    </label>
-                    @if (secondError()) {
-                      <span class="text-(length:--fs-12) font-medium text-(--danger)" role="alert">{{ secondError() }}</span>
-                    }
-                  </div>
-                } @else if (second().flag) {
-                  <qa-badge status="indigo" data-testid="review-further-tag">Further assessment</qa-badge>
-                }
                 @if (h.reportingUrl || (page.canValidate && page.total > 0)) {
                   <div class="flex flex-none flex-wrap items-center gap-2">
                     <!-- The result in Reporting, for every role and view, read only included. -->

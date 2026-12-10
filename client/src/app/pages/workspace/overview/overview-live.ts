@@ -2,7 +2,6 @@
 // prototype's figures under a "Sample" tag (ov-sample.ts). Built only on endpoints that exist today:
 // GET /cycles, GET /cycles/:id/timelines (admin), GET /worklist/timelines and GET /timelines/:t/worklist (every role).
 import { EMPTY, Observable, expand, forkJoin, map, of, reduce, switchMap } from 'rxjs';
-import { assessedByText } from '../../../core/api/acting-role';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { KeyLabel, ProgramRef, QaStatus, WorklistRow, WorklistTimeline } from '../../../core/api/assessment.models';
 import { CyclesApi } from '../../../core/api/cycles-api';
@@ -109,9 +108,7 @@ function toRow(timelineId: number, r: WorklistRow): OvRow {
     status: r.status,
     program: r.program,
     type: r.resultType,
-    assessedBy: r.firstAssessedBy
-      ? assessedByText(r.firstAssessedBy, r.assessedBy, (p) => p.nickname ?? '—')
-      : (r.assessedBy?.nickname ?? null),
+    assessedBy: r.assessedBy?.nickname ?? null,
     open: r.readOnlyReason === null,
   };
 }

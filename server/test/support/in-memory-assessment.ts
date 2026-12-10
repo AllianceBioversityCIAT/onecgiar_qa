@@ -42,7 +42,6 @@ import type {
 } from '../../src/admin-config/field-config/field-config.module.js';
 import type {
   AssessmentEndWrite,
-  FirstEndWrite,
   AssessmentStore,
   AssessmentWriteStore,
   AuditEventWrite,
@@ -160,12 +159,6 @@ export interface FakeAssessment {
   finishedAt?: Date | null;
   /** admin/acts-as-reviewer: a QA Admin acting as the role ended it. */
   finishedAsAdmin?: boolean;
-  // @akili-spec changes/round-one-second-assessment (design 5): the five second-assessment columns; absent = unmarked, no first end.
-  furtherAssessment?: boolean;
-  firstEndedBy?: number | null;
-  firstEndedAt?: Date | null;
-  firstEndedAsAdmin?: boolean;
-  firstEndOutcome?: 'quality_assessed' | 'returned' | null;
   /** The version NUMBER the assessment pinned (`result_assessments.field_config_version`). Default 1. */
   fieldConfigVersion?: number;
   /** The id of that version row, which the membership statement joins in. Default: the number; `null` = no such row. */
@@ -657,11 +650,6 @@ export class InMemoryWorklistStore implements WorklistStore {
         assessment?.finishedBy === undefined || assessment.finishedBy === null
           ? undefined
           : this.world.users.find((u) => u.id === assessment.finishedBy);
-      const firstEnder =
-        assessment?.firstEndedBy === undefined ||
-        assessment.firstEndedBy === null
-          ? undefined
-          : this.world.users.find((u) => u.id === assessment.firstEndedBy);
       out.push({
         membershipId: m.id,
         resultCode: m.resultCode,
@@ -698,14 +686,6 @@ export class InMemoryWorklistStore implements WorklistStore {
         assessedById: finisher?.id ?? null,
         assessedByAdmin: assessment?.finishedAsAdmin ?? false,
         assessedByNickname: finisher?.nickname ?? null,
-        furtherAssessment: assessment?.furtherAssessment ?? false,
-        firstEndedById: firstEnder?.id ?? null,
-        firstEndedByNickname: firstEnder?.nickname ?? null,
-        firstEndedAsAdmin: assessment?.firstEndedAsAdmin ?? false,
-        awaitingSecond:
-          facts.round === 1 &&
-          firstEnder !== undefined &&
-          assessment?.status === 'pending',
         status,
       });
     }
@@ -815,10 +795,6 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       assessment?.finishedBy === undefined || assessment.finishedBy === null
         ? undefined
         : this.world.users.find((u) => u.id === assessment.finishedBy);
-    const firstEnder =
-      assessment?.firstEndedBy === undefined || assessment.firstEndedBy === null
-        ? undefined
-        : this.world.users.find((u) => u.id === assessment.firstEndedBy);
     const lead = this.world.leadAssessment(found);
     const tpbRow = this.world.tpbAssessment(found);
     const tpbFinisher =
@@ -903,11 +879,6 @@ export class InMemoryAssessmentStore implements AssessmentStore {
               finishedById: finisher?.id ?? null,
               finishedByNickname: finisher?.nickname ?? null,
               finishedAsAdmin: assessment.finishedAsAdmin ?? false,
-              furtherAssessment: assessment.furtherAssessment ?? false,
-              firstEndedById: firstEnder?.id ?? null,
-              firstEndedByNickname: firstEnder?.nickname ?? null,
-              firstEndedAsAdmin: assessment.firstEndedAsAdmin ?? false,
-              firstEndOutcome: assessment.firstEndOutcome ?? null,
             },
     });
   }
@@ -1029,8 +1000,7 @@ export class InMemoryAssessmentStore implements AssessmentStore {
         contextRoleCode === null
           ? undefined
           : this.world.commentDecisions.find(
-              (d) =>
-                d.commentId === record.id && d.roleCode === contextRoleCode,
+              (d) => d.commentId === record.id && d.roleCode === contextRoleCode,
             );
       const tpb =
         contextRoleCode === null
@@ -1318,11 +1288,6 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
           membershipEnded:
             this.world.memberships.find((m) => m.id === timelineResultId)
               ?.ended ?? false,
-          furtherAssessment: row.furtherAssessment ?? false,
-          firstEndedBy: row.firstEndedBy ?? null,
-          firstEndedAt: row.firstEndedAt ?? null,
-          firstEndedAsAdmin: row.firstEndedAsAdmin ?? false,
-          firstEndOutcome: row.firstEndOutcome ?? null,
         };
   }
 
@@ -1480,61 +1445,11 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     held.finishedBy = end.actorId;
     held.finishedAt = end.at;
     held.finishedAsAdmin = end.asAdmin === true ? true : undefined;
-    const flagBefore = held.furtherAssessment;
-    if (end.clearFlag === true) held.furtherAssessment = false;
     this.undo.push(() => {
       held.status = 'pending';
       held.finishedBy = null;
       held.finishedAt = null;
       held.finishedAsAdmin = undefined;
-      held.furtherAssessment = flagBefore;
-    });
-    return Promise.resolve(true);
-  }
-
-  recordFirstEnd(write: FirstEndWrite): Promise<boolean> {
-    this.world.statements += 1;
-    this.world.writeLog.push('recordFirstEnd');
-    const held = this.world.assessments.find(
-      (a) => a.id === write.assessmentId,
-    );
-    // The conditional UPDATE: pending and no first end yet.
-    if (
-      held === undefined ||
-      held.status !== 'pending' ||
-      (held.firstEndedBy ?? null) !== null
-    ) {
-      return Promise.resolve(false);
-    }
-    held.firstEndedBy = write.actorId;
-    held.firstEndedAt = write.at;
-    held.firstEndedAsAdmin = write.asAdmin;
-    held.firstEndOutcome = write.outcome;
-    this.undo.push(() => {
-      held.firstEndedBy = null;
-      held.firstEndedAt = null;
-      held.firstEndedAsAdmin = false;
-      held.firstEndOutcome = null;
-    });
-    return Promise.resolve(true);
-  }
-
-  setFurtherAssessment(assessmentId: number, value: boolean): Promise<boolean> {
-    this.world.statements += 1;
-    this.world.writeLog.push('setFurtherAssessment');
-    const held = this.world.assessments.find((a) => a.id === assessmentId);
-    // The conditional UPDATE: pending and no first end yet.
-    if (
-      held === undefined ||
-      held.status !== 'pending' ||
-      (held.firstEndedBy ?? null) !== null
-    ) {
-      return Promise.resolve(false);
-    }
-    const before = held.furtherAssessment;
-    held.furtherAssessment = value;
-    this.undo.push(() => {
-      held.furtherAssessment = before;
     });
     return Promise.resolve(true);
   }
@@ -1659,15 +1574,10 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     for (const fieldKey of fieldKeys) {
       if (
         !this.world.reportingChanges.some(
-          (r) =>
-            r.timelineResultId === timelineResultId && r.fieldKey === fieldKey,
+          (r) => r.timelineResultId === timelineResultId && r.fieldKey === fieldKey,
         )
       ) {
-        this.world.reportingChanges.push({
-          timelineResultId,
-          fieldKey,
-          detectedAt: at,
-        });
+        this.world.reportingChanges.push({ timelineResultId, fieldKey, detectedAt: at });
       }
     }
     return Promise.resolve();

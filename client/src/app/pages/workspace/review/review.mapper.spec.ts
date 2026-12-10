@@ -516,48 +516,6 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(readOnlyBanner('finished', view)).toBe('Finished by —.');
     });
 
-    describe('second assessment (FR-8)', () => {
-      const A = { id: 1, nickname: 'ana' };
-      const B = { id: 2, nickname: 'bob' };
-      const header = (over: object) => ({ ...viewFixture().header, ...over });
-
-      it('first end only: "A (first assessment)", shown while the assessment is pending', () => {
-        const view = viewFixture({
-          header: header({ furtherAssessment: true, firstAssessedBy: A, firstEndOutcome: 'quality_assessed' }),
-          assessment: { status: 'pending', assessedBy: null, finishedAt: null },
-        });
-        const h = toReviewVm(view).header;
-        expect(h.assessor).toBe('ana (first assessment)');
-        expect(h.showAssessedBy).toBe(true);
-      });
-
-      it('both ended: "A, B"; the banner names both', () => {
-        const view = viewFixture({
-          writable: false,
-          readOnlyReason: 'finished',
-          header: header({ firstAssessedBy: A }),
-          assessment: { status: 'quality_assessed', assessedBy: B, finishedAt: '2026-11-12T20:12:29.000Z', firstAssessedBy: A },
-        });
-        const vm = toReviewVm(view);
-        expect(vm.header.assessor).toBe('ana, bob');
-        expect(vm.banner).toBe('Finished by ana, bob on 12 Nov 2026.');
-      });
-
-      it('after an admin release the final is the first-end reviewer: "A"', () => {
-        const view = viewFixture({
-          writable: false,
-          readOnlyReason: 'finished',
-          header: header({ firstAssessedBy: A }),
-          assessment: { status: 'returned', assessedBy: A, finishedAt: '2026-11-12T20:12:29.000Z' },
-        });
-        expect(toReviewVm(view).header.assessor).toBe('ana');
-      });
-
-      it('awaiting_second_reviewer has its own banner', () => {
-        expect(readOnlyBanner('awaiting_second_reviewer', viewFixture())).toContain('A different assessor must do the second one');
-      });
-    });
-
     it('writable view: no banner', () => {
       expect(toReviewVm(viewFixture()).banner).toBeNull();
     });
