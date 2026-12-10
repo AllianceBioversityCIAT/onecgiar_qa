@@ -12,12 +12,9 @@ import type { ResultRowVm } from './results-table';
 
 export { STATUS_CLASSES, STATUS_LABELS };
 
-/** Shown when the assessor has no nickname (FR-6). */
-export const NO_NICKNAME = '—';
-
-/** API row → table row. Program code always; "· nickname" once someone assessed it. */
+/** API row → table row. Program code always; "· nickname" once someone assessed it ("Reviewer #<id>" without one, F-055). */
 export function toRowVm(row: WorklistRow): ResultRowVm {
-  const assessor = row.assessedBy.length ? ` · ${reviewersLabel(row.assessedBy, NO_NICKNAME)}` : '';
+  const assessor = row.assessedBy.length ? ` · ${reviewersLabel(row.assessedBy)}` : '';
   return {
     id: row.membershipId,
     code: String(row.resultCode),
