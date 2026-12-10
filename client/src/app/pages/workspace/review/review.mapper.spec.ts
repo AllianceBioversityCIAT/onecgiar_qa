@@ -409,7 +409,10 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       const vm = toReviewVm({
         ...v,
         sections: v.sections.map((s) =>
-          s === toc ? { ...s, fields: [...s.fields, field({ key: 'toc.narrative', label: 'Narrative', mode: 'view', required: false, value: null })] } : s,
+          // The fixture answers Yes to the ToC Yes/No, which drops the No-branch questions: leave it empty here.
+          s === toc
+            ? { ...s, fields: [...s.fields.map((f) => (f.key === 'toc.planned_result' ? { ...f, value: null } : f)), field({ key: 'toc.narrative', label: 'Narrative', mode: 'view', required: false, value: null })] }
+            : s,
         ),
       });
       expect(vm.sections.map((s) => s.key)).not.toContain('policy_change_info');
