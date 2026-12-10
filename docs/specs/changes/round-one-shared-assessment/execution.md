@@ -711,3 +711,7 @@ Shared files this branch does not edit. Apply them on `staging` (or at `/akili-a
 - **Running totals vs budget (≈ 18,000 LOC · ≈ 55 rounds):** tasks closed 14/14 · LOC ≈ 16,550 (incl. `/akili-test` ≈ 400 and T-14 ≈ 136) · review rounds 30. Within budget.
 
 **Decision on G-1 (Santi, 2026-12-10):** the organization does not allow creating a database; every check runs on qatest.ciat.cgiar.org and its TEST database. G-1 step 1 amended in `tasks.md`: the qatest deploy applying 0019 over the superseded 0019 is the migration proof; read-only data checks after the deploy; concurrency through the qatest walk (one `close` marker, one release per ended result). **Accepted risk (not run):** the 0019 down → re-apply and the automated `step-close.mysql.spec.ts` (writes and deletes data; its guard refuses non-local, non-`_it` databases by design, and stays as is). Branch pushed to `origin/feat/round-one-shared-assessment` (2026-12-10).
+
+## G-1 log
+
+- **2026-12-10 — deploy (G-1 step 1, migration proof):** Yeck removed the superseded branch from `dev` (`b543aa89`), merged this branch to `dev` (`042dd12a`); CI green; Jenkins `qa-application-2026-dev-cd` build 143 ran `drizzle-kit migrate` against TEST (0019 applied over the superseded 0019) and started server and client healthy (Yeck, Slack). Pending: read-only checks A1–A5 (`g1-checks.md`) and the walk (steps 2–5).
