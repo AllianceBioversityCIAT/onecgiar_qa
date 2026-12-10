@@ -500,6 +500,23 @@ describe('FR-8: the view of an assessment', () => {
     expect(fresh.previousMembershipId).toBeNull();
   });
 
+  // @akili-spec escalation/round-2-live-result-list (LRL-R-4): a new membership's stored previous is the cycle's latest
+  // of the code (load-rules DD-6, the snapshot comparison), on ANOTHER timeline. It is no earlier round of this one:
+  // the view names it nowhere, else the Admin's switch offers a `?round=1` this timeline answers with a 404.
+  it('previousMembershipId: null when the stored previous is a membership of another timeline (round 1, and a new round 2)', async () => {
+    const { service, add } = setup();
+    const elsewhere = await add(5003, { 'general.title': 'Other timeline' }, { timelineId: 2, round: 1, ended: true, endReason: 'timeline_closed' });
+    await add(5003, { 'general.title': 'Round one here' }, { round: 1, previousMembershipId: elsewhere.id });
+    const otherRoundTwo = await add(5004, { 'general.title': 'Other timeline, round two' }, { timelineId: 2, round: 2, ended: true, endReason: 'timeline_closed' });
+    await add(5004, { 'general.title': 'New round two here' }, { round: 2, previousMembershipId: otherRoundTwo.id });
+    const otherRoundOne = await add(5005, { 'general.title': 'Other timeline, round one' }, { timelineId: 2, round: 1, ended: true, endReason: 'timeline_closed' });
+    await add(5005, { 'general.title': 'New round two here' }, { round: 2, previousMembershipId: otherRoundOne.id });
+
+    expect((await service.open(admin(), 1, 5003)).previousMembershipId).toBeNull();
+    expect((await service.open(admin(), 1, 5004)).previousMembershipId).toBeNull();
+    expect((await service.open(admin(), 1, 5005)).previousMembershipId).toBeNull();
+  });
+
   it('ignores `round` for a reviewer: their own row decides', async () => {
     const { service, add } = setup();
     await add(5001, { 'general.title': 'Round one' }, { round: 1 });

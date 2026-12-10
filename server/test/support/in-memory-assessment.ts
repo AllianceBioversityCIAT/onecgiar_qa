@@ -149,7 +149,7 @@ export interface FakeMembership {
   /** `timeline_results.round_one_unreviewed_keys` (FR-12), kept by the step-1 close; absent = NULL. */
   roundOneUnreviewedKeys?: string[] | null;
   changedFields?: string[] | null;
-  /** `timeline_results.previous_membership_id`: the returned round-1 membership a round-2 one follows. */
+  /** `timeline_results.previous_membership_id`: the round-1 row a round-2 one follows, or (new) the cycle's latest of the code. */
   previousMembershipId?: number | null;
   /** `timeline_results.snapshot_sk`; default `SNAP#<code>` (a test of the real key passes the runner's own). */
   snapshotSk?: string;
@@ -927,6 +927,9 @@ export class InMemoryAssessmentStore implements AssessmentStore {
             x.membershipId === found.previousMembershipId,
         )?.id ?? null,
       // changes/round-one-shared-assessment (FR-11, FR-12): the previous membership's own row, as the statement joins it.
+      // escalation/round-2-live-result-list (LRL-R-4): its timeline and round tell an earlier round of this one apart.
+      previousTimelineId: previous?.timelineId ?? null,
+      previousRound: previous === undefined ? null : (previous.round ?? 1),
       previousEndReason: previous?.endReason ?? null,
       previousUnreviewedKeys: previous?.roundOneUnreviewedKeys ?? null,
       leadAssessment:
