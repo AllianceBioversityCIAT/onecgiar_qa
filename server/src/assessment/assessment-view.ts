@@ -8,7 +8,6 @@ import {
   applicableFields,
   type CatalogField,
   type FieldCatalog,
-  type VisibleWhen,
 } from '../admin-config/field-config/field-config-catalog.js';
 import type { ConfigItem } from '../admin-config/field-config/field-config-diff.js';
 import { isVisible } from '../admin-config/field-config/visible-when.js';
@@ -45,46 +44,6 @@ export const TOC_SECTION_LABEL = 'Theory of Change';
 /** The ToC group: every `toc.*` field plus `contributors.science_programs` (OQ-7). */
 export const isTocField = (key: string): boolean =>
   key.startsWith('toc.') || key === 'contributors.science_programs';
-
-/** The ToC mapping question (Yes/No) the No-branch questions hang from. */
-const TOC_MAPPED_KEY = 'toc.planned_result';
-
-/**
- * F-012 / F-059: the questions Reporting asks only when the result is NOT
- * mapped to a ToC KPI. The two `toc.*` rows say so in the catalog
- * (`visible_when`: `toc.planned_result` eq false). `contributors.science_programs`
- * has no `visible_when` there, but it belongs to the same branch (back lead
- * to confirm), so it takes the same condition.
- */
-const TOC_NO_BRANCH_FIELDS: ReadonlySet<string> = new Set([
-  'toc.program_invested_financial_resources',
-  'toc.narrative',
-  'contributors.science_programs',
-]);
-
-const TOC_NOT_MAPPED: VisibleWhen = {
-  field: TOC_MAPPED_KEY,
-  operator: 'eq',
-  value: false,
-};
-
-/**
- * Whether a ToC group field applies to the result (F-012). Only the No-branch
- * questions can fall away, and only on an answer to the mapping question that
- * excludes them (Yes): an unanswered question (null or no key) keeps the whole
- * group as before, and the Yes-branch fields are never judged here (OQ-7: the
- * group is always returned).
- */
-function tocFieldApplies(
-  field: CatalogField,
-  resultType: string,
-  values: Readonly<Record<string, unknown>>,
-): boolean {
-  if (!TOC_NO_BRANCH_FIELDS.has(field.key)) return true;
-  const answer = values[TOC_MAPPED_KEY];
-  if (answer === null || answer === undefined) return true;
-  return isVisible(field.visibleWhen ?? TOC_NOT_MAPPED, resultType, values);
-}
 
 /** How a field is shown: value only, or value with mark and comment action. */
 export type FieldMode = 'view' | 'assessed';
@@ -336,15 +295,6 @@ export function buildAssessmentView(
     // returned (OQ-7), nor on a core field, which Finish needs reachable.
     const conditional = !toc && !(mode === 'assessed' && core);
     if (conditional && !isVisible(field.visibleWhen, resultType, values)) {
-      return null;
-    }
-    // F-012: a result mapped to the ToC (Yes) has no No-branch questions. The
-    // same exclusion as above: never a core Assessed field (Finish needs it).
-    if (
-      toc &&
-      !(mode === 'assessed' && core) &&
-      !tocFieldApplies(field, resultType, values)
-    ) {
       return null;
     }
     return shape(field, mode, core, isRequired(field, resultType, values));

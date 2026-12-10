@@ -289,84 +289,9 @@ describe("buildAssessmentView: Reporting's visible_when (F-015)", () => {
     expect(keysOf(view)).toContain(IA);
   });
 
-  it('never hides a ToC field because of its Hidden configuration (OQ-7): not mapped, unanswered or absent keeps the whole group', () => {
-    for (const values of [
-      { 'toc.planned_result': false },
-      { 'toc.planned_result': null },
-      {},
-    ]) {
-      expect(keysOf(build({ values }))).toEqual(
-        expect.arrayContaining(TOC_KEYS),
-      );
-    }
-  });
-});
-
-describe('buildAssessmentView: a result mapped to the ToC drops the No-branch questions (F-012, F-059)', () => {
-  const NO_BRANCH = [
-    'toc.program_invested_financial_resources',
-    'toc.narrative',
-    'contributors.science_programs',
-  ];
-  const YES_BRANCH = TOC_KEYS.filter((k) => !NO_BRANCH.includes(k));
-  const tocKeys = (values: Record<string, unknown>) =>
-    build({ values })
-      .sections.find((s) => s.key === TOC_SECTION_KEY)!
-      .fields.map((f) => f.key);
-
-  it('keeps the mapping question and the contributions and drops the three questions that only apply under No when the answer is Yes', () => {
-    expect(tocKeys({ 'toc.planned_result': true })).toEqual(YES_BRANCH);
-  });
-
-  it('reads the Yes as Reporting stores it too (the string "true", the number 1)', () => {
-    expect(tocKeys({ 'toc.planned_result': 'true' })).toEqual(YES_BRANCH);
-    expect(tocKeys({ 'toc.planned_result': 1 })).toEqual(YES_BRANCH);
-  });
-
-  it('shows every ToC field when the answer is No, null or missing (unchanged)', () => {
-    expect(tocKeys({ 'toc.planned_result': false })).toEqual(TOC_KEYS);
-    expect(tocKeys({ 'toc.planned_result': null })).toEqual(TOC_KEYS);
-    expect(tocKeys({})).toEqual(TOC_KEYS);
-  });
-
-  it('drops them even when they carry a value or a comment, and keeps the comment out of the view', () => {
-    const comment = { id: 9, fieldKey: 'toc.narrative' } as ViewComment;
-    const view = build({
-      config: config({ 'toc.narrative': 'assessed' }),
-      values: { 'toc.planned_result': true, 'toc.narrative': 'Old text' },
-      comments: [comment],
-    });
-    expect(keysOf(view)).not.toContain('toc.narrative');
-  });
-
-  it('never drops one configured Assessed core, which Finish needs reachable (as F-015)', () => {
-    const view = build({
-      config: config({
-        'toc.narrative': { visibility: 'assessed', isCore: true },
-      }),
-      values: { 'toc.planned_result': true },
-    });
-    expect(keysOf(view)).toContain('toc.narrative');
-  });
-
-  it('is the same for every result type (the catalog rows apply to all)', () => {
-    const view = buildAssessmentView({
-      catalog,
-      resultType: 'innovation_package',
-      config: applicableFields(catalog, 'innovation_package').map((f) => ({
-        resultTypeKey: 'innovation_package',
-        fieldKey: f.key,
-        visibility: 'view_only' as const,
-        isCore: false,
-        isAiInput: false,
-      })),
-      values: { 'toc.planned_result': true },
-      labels: undefined,
-      validated: new Map(),
-      comments: [],
-    });
-    expect(keysOf(view)).toEqual(expect.arrayContaining(YES_BRANCH));
-    for (const key of NO_BRANCH) expect(keysOf(view)).not.toContain(key);
+  it('never hides a ToC field (OQ-7)', () => {
+    const view = build({ values: { 'toc.planned_result': true } });
+    expect(keysOf(view)).toEqual(expect.arrayContaining(TOC_KEYS));
   });
 });
 
