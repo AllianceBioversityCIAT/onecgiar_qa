@@ -9,7 +9,7 @@
  */
 const RELATED_FLAG = /_related(_flag)?$/;
 
-const isEvidence = (entry: Readonly<Record<string, unknown>>): boolean =>
+export const isEvidence = (entry: Readonly<Record<string, unknown>>): boolean =>
   Object.hasOwn(entry, 'is_public_file') || Object.keys(entry).some((k) => RELATED_FLAG.test(k));
 
 const filled = (v: unknown): boolean => v !== null && v !== undefined && v !== '';

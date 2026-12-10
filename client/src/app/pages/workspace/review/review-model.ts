@@ -1,5 +1,6 @@
 // View models and pure helpers for the Review page. One page for every reviewing role; only the buttons change.
 import type { DecisionKind } from '../../../core/api/assessment.models';
+import type { TagEvidence } from '../../../core/domain/tag-evidence';
 import {
   AiMatch,
   FieldDef,
@@ -85,6 +86,13 @@ export interface ScaleCell {
   readonly selected: boolean;
 }
 
+export interface EvidenceRowVm {
+  /** The evidence as text (no `*_related` flags: F-022). */
+  readonly text: string;
+  /** The names of its flags set to true, in Reporting's words (F-028). */
+  readonly tags: readonly string[];
+}
+
 export interface FieldVm extends CardStatusVm {
   readonly label: string;
   readonly tip: string;
@@ -96,6 +104,10 @@ export interface FieldVm extends CardStatusVm {
   readonly before: string | null;
   readonly scale: readonly ScaleCell[] | null;
   readonly iaGroupStart: boolean;
+  /** F-028: under an Impact Area tag set to Principal, the evidence Reporting tagged for it (empty items = none, warn). Null = nothing to show. */
+  readonly tagEvidence: TagEvidence | null;
+  /** F-028: an evidence field as one row per evidence (text + the names it is tagged for). Null on any other field. */
+  readonly evidenceRows: readonly EvidenceRowVm[] | null;
   /**
    * Round 2 (Lead): the green is the one carried from round 1, because the Lead stored nothing. Always false in
    * round 1. TODO(design): the card shows it today as a neutral state chip; Juanpa decides its final look.
@@ -396,6 +408,8 @@ export function buildFieldVm(
     before: compare ? (d.before ?? null) : null,
     scale: d.score == null ? null : IA_SCALE.map((label, n) => ({ n, label, selected: n === d.score })),
     iaGroupStart: d.id === 'iagender',
+    tagEvidence: null,
+    evidenceRows: null,
     carried: false,
     updated: false,
     leadThread: [],
