@@ -54,20 +54,19 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(chipLabels(title)).toEqual(['Validated']);
       expect(title.states[0].kind).toBe('ok');
       expect(title.isCore).toBe(true);
-      // F-029: a commented field shows the Comment mark only.
-      expect(chipLabels(description)).toEqual(['Commented']);
-      expect(description.states[0].kind).toBe('com');
+      // F-029: a commented field shows its validation mark first and "Commented" to its right.
+      expect(chipLabels(description)).toEqual(['Not validated', 'Commented']);
+      expect(description.states.map((s) => s.kind)).toEqual(['not', 'com']);
       expect(description.isCore).toBe(false);
     });
 
-    it('F-029: a commented field shows the Comment mark only, never Validated nor Not validated beside it', () => {
+    it('F-029: a commented field shows the validation mark AND "Commented" to its right (Approve / Undo stay visible)', () => {
       const grey = toFieldVm(field({ key: 'k', label: 'K', comments: [comment()] }), true);
       const green = toFieldVm(field({ key: 'k', label: 'K', validated: true, comments: [comment()] }), true);
-      for (const f of [grey, green]) {
-        expect(chipLabels(f)).toEqual(['Commented']);
-        expect(f.states.some((s) => s.kind === 'ok' || s.kind === 'not')).toBe(false);
-      }
-      // A withdrawn comment no longer counts: the field shows its mark again.
+      expect(chipLabels(green)).toEqual(['Validated', 'Commented']);
+      expect(chipLabels(grey)).toEqual(['Not validated', 'Commented']);
+      expect(green.states[1].count).toBe(1);
+      // A withdrawn comment no longer counts: the validation mark alone.
       const withdrawn = toFieldVm(field({ key: 'k', label: 'K', comments: [comment({ state: 'withdrawn' })] }), true);
       expect(chipLabels(withdrawn)).toEqual(['Not validated']);
       // The buttons stay: the assessor can still validate or undo a commented field.
@@ -82,7 +81,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     });
 
     it('withdrawn comments leave the count', () => {
-      expect(byLabel(general(), 'Description of Result').states[0].count).toBe(1);
+      expect(byLabel(general(), 'Description of Result').states[1].count).toBe(1);
       expect(byLabel(general(), 'Description of Result').actions?.count).toBe(1);
     });
 
@@ -906,7 +905,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect([title.carried, title.updated]).toEqual([true, false]);
       expect([description.carried, description.updated]).toEqual([false, true]);
       expect(chipLabels(title)).toEqual(['Validated', 'Green in round 1, unchanged']);
-      expect(chipLabels(description)).toEqual(['Updated', 'Commented']);
+      expect(chipLabels(description)).toEqual(['Not validated', 'Updated', 'Commented']);
       expect(description.states.find((c) => c.label === 'Updated')?.kind).toBe('changes');
       expect(title.states.find((c) => c.label === 'Green in round 1, unchanged')?.kind).toBe('agreed');
     });

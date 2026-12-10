@@ -1,5 +1,6 @@
 // @akili-spec assessment/step-1-assessment
 import { TOC_SECTION_KEY } from '../../../core/api/assessment.models';
+import { fieldState } from '../../../core/domain/field-state';
 import { viewFixture } from './review.api-fixture';
 import { FIELD_STATE_CASES } from './review.field-state-fixture';
 import { toReviewVm } from './review.mapper';
@@ -32,9 +33,10 @@ describe('Review page ↔ fieldState parity (T1)', () => {
         expect(vm.finishBlockedBy.length).toBe(c.expect.blocksFinish ? 1 : 0);
         const kinds = section.fields[0].states.map((s) => s.kind);
         const marks = kinds.filter((k) => k === 'ok' || k === 'not' || k === 'com');
-        expect(marks).toEqual(
-          c.expect.mark === 'validated' ? ['ok'] : c.expect.mark === 'not_validated' ? ['not'] : c.expect.mark === 'commented' ? ['com'] : [],
-        );
+        // F-029: the validation mark first, then "Commented" beside it when a comment stands.
+        const validation = c.expect.mark === 'validated' ? ['ok'] : c.expect.mark === 'not_validated' ? ['not'] : [];
+        const commented = assessed && fieldState(c.field, c.reader).openComments > 0 ? ['com'] : [];
+        expect(marks).toEqual([...validation, ...commented]);
       });
 
       it('the ToC "N reviewed"', () => {
