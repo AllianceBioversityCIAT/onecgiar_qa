@@ -83,6 +83,34 @@ export class AssessmentQuickCommentsForbiddenError extends ForbiddenException {
   }
 }
 
+/** Edit or delete of a quick comment that is not there (never saved, or deleted meanwhile). */
+export class AssessmentQuickCommentNotFoundError extends NotFoundException {
+  constructor() {
+    super(errorBody('ASSESSMENT_QUICK_COMMENT_NOT_FOUND'));
+  }
+}
+
+/** Edit or delete of a quick comment another user saved: each user changes only their own. */
+export class AssessmentQuickCommentNotOwnerError extends ForbiddenException {
+  constructor() {
+    super(errorBody('ASSESSMENT_QUICK_COMMENT_NOT_OWNER'));
+  }
+}
+
+/** Edit or delete of a fixed text of the old platform (negative id): it lives in code, not in a row. */
+export class AssessmentQuickCommentFixedError extends ConflictException {
+  constructor() {
+    super(errorBody('ASSESSMENT_QUICK_COMMENT_FIXED'));
+  }
+}
+
+/** An edit would make the text equal to another entry of the role (saved, or a fixed text). */
+export class AssessmentQuickCommentDuplicateError extends ConflictException {
+  constructor() {
+    super(errorBody('ASSESSMENT_QUICK_COMMENT_DUPLICATE'));
+  }
+}
+
 /** Withdraw refused: the caller did not write the comment. */
 export class AssessmentNotCommentAuthorError extends ForbiddenException {
   constructor() {

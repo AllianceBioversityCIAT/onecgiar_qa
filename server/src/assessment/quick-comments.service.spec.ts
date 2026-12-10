@@ -91,11 +91,14 @@ describe('FR-12: shared by role', () => {
         id: saved.comment.id,
         body: 'Please add the evidence link',
         createdAt: '2026-11-13T10:00:00.000Z',
+        // B did not save it: not editable for B.
+        editable: false,
       },
     ]);
-    expect(
-      await refusal(service.list(tpb(), 'ASSESSOR')),
-    ).toMatchObject({ status: 403, body: { code: 'AUTH_PERMISSION_DENIED' } });
+    expect(await refusal(service.list(tpb(), 'ASSESSOR'))).toMatchObject({
+      status: 403,
+      body: { code: 'AUTH_PERMISSION_DENIED' },
+    });
     // The TPB user reads their own role's list, which has no saved text.
     expect(savedOnly(await service.list(tpb(), 'TPB'))).toEqual([]);
   });
@@ -116,7 +119,9 @@ describe('FR-12: shared by role', () => {
         service.list(userOf(20, [grant('ASSESSOR', false)]), 'ASSESSOR'),
       ),
     ).toMatchObject({ status: 403 });
-    expect(await refusal(service.list(userOf(21, []), 'ASSESSOR'))).toMatchObject({
+    expect(
+      await refusal(service.list(userOf(21, []), 'ASSESSOR')),
+    ).toMatchObject({
       status: 403,
     });
     expect(
@@ -164,11 +169,7 @@ describe('FR-12: shared by role', () => {
     await service.save(assessorA(), 'ASSESSOR', 'Third text', 'r3');
     expect(
       savedOnly(await service.list(assessorA(), 'ASSESSOR')).map((q) => q.body),
-    ).toEqual([
-      'Third text',
-      'Second text',
-      'First text',
-    ]);
+    ).toEqual(['Third text', 'Second text', 'First text']);
   });
 });
 
@@ -189,7 +190,11 @@ describe('FR-12: the same text twice keeps one entry', () => {
     );
 
     expect(first.created).toBe(true);
-    expect(second).toEqual({ comment: first.comment, created: false });
+    // Same entry; only `editable` differs, it is per caller (B did not save it).
+    expect(second).toEqual({
+      comment: { ...first.comment, editable: false },
+      created: false,
+    });
     expect(world.quickComments).toHaveLength(1);
     expect(world.quickComments[0]).toMatchObject({
       roleCode: 'ASSESSOR',
@@ -293,7 +298,9 @@ describe('F-006: the fixed quick comments of the old QA platform', () => {
       id: -1,
       body: 'One of the links is not working - [link]',
       createdAt: '2021-10-27T00:00:00.000Z',
+      editable: false,
     });
+    expect(list.every((q) => q.editable === false)).toBe(true);
     expect(await refusal(service.list(tpb(), 'ASSESSOR'))).toMatchObject({
       status: 403,
     });
@@ -321,13 +328,299 @@ describe('F-006: the fixed quick comments of the old QA platform', () => {
         id: -3,
         body: 'Please spell out acronyms',
         createdAt: '2021-10-27T00:00:00.000Z',
+        editable: false,
       },
       created: false,
     });
     expect(world.quickComments).toEqual([]);
     expect(world.audits).toEqual([]);
     // The same text is a fixed one only for its role: the TPB saves it as a new text.
-    const forTpb = await service.save(tpb(), 'TPB', 'Please spell out acronyms', 'r2');
+    const forTpb = await service.save(
+      tpb(),
+      'TPB',
+      'Please spell out acronyms',
+      'r2',
+    );
     expect(forTpb.created).toBe(true);
+  });
+});
+
+describe('F-006: edit and delete of a saved quick comment', () => {
+  const saveAs = async (
+    service: QuickCommentsService,
+    user: AuthenticatedUser,
+    text: string,
+    role = 'ASSESSOR',
+  ) => (await service.save(user, role, text, 'seed')).comment;
+
+  it('the list marks as editable only what the caller saved; fixed texts never', async () => {
+    const { service } = setup();
+    await saveAs(service, assessorA(), 'Mine');
+    await saveAs(service, assessorB(), 'Theirs');
+    const forA = await service.list(assessorA(), 'ASSESSOR');
+    expect(
+      savedOnly(forA)
+        .map((q) => [q.body, q.editable])
+        .sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
+    ).toEqual([
+      ['Mine', true],
+      ['Theirs', false],
+    ]);
+    expect(forA.filter((q) => q.id < 0).every((q) => !q.editable)).toBe(true);
+  });
+
+  it('a POST of a text someone else saved answers it as not editable; of the caller own, as editable', async () => {
+    const { service } = setup();
+    const first = await service.save(assessorA(), 'ASSESSOR', 'Shared', 'r1');
+    expect(first.comment.editable).toBe(true);
+    const again = await service.save(assessorB(), 'ASSESSOR', 'Shared', 'r2');
+    expect(again.created).toBe(false);
+    expect(again.comment.editable).toBe(false);
+  });
+
+  describe('edit', () => {
+    it('the owner changes the text: same id, same place, new trimmed text and its sha-256; others see it; no audit row', async () => {
+      const { world, service, clock } = setup(new Date('2026-11-13T10:00:00Z'));
+      const mine = await saveAs(service, assessorA(), 'Old text');
+      clock.at = new Date('2026-11-13T12:00:00Z');
+      const edited = await service.edit(
+        assessorA(),
+        mine.id,
+        '  Please add the evidence link  ',
+        'req-e1',
+      );
+      expect(edited).toEqual({
+        id: mine.id,
+        body: 'Please add the evidence link',
+        createdAt: '2026-11-13T10:00:00.000Z',
+        editable: true,
+      });
+      expect(world.quickComments).toHaveLength(1);
+      expect(world.quickComments[0]).toMatchObject({
+        id: mine.id,
+        body: 'Please add the evidence link',
+        bodyHash: SHA_EVIDENCE,
+        createdBy: 10,
+      });
+      expect(
+        savedOnly(await service.list(assessorB(), 'ASSESSOR')).map(
+          (q) => q.body,
+        ),
+      ).toEqual(['Please add the evidence link']);
+      // Only the save wrote an audit row (the audit enum has no edit value yet).
+      expect(world.audits.map((a) => a.action)).toEqual(['quick_comment_save']);
+    });
+
+    it('another user of the role gets 403 ASSESSMENT_QUICK_COMMENT_NOT_OWNER and nothing changes', async () => {
+      const { world, service } = setup();
+      const mine = await saveAs(service, assessorA(), 'Mine');
+      expect(
+        await refusal(service.edit(assessorB(), mine.id, 'Hijacked', 'r')),
+      ).toMatchObject({
+        status: 403,
+        body: { code: 'ASSESSMENT_QUICK_COMMENT_NOT_OWNER' },
+      });
+      expect(world.quickComments[0]!.body).toBe('Mine');
+    });
+
+    it('a QA Admin has no special right over a text it did not save (own-only)', async () => {
+      const { world, service } = setup();
+      const mine = await saveAs(service, assessorA(), 'Mine');
+      expect(
+        await refusal(
+          service.edit(userOf(22, [grant('ADMIN')]), mine.id, 'Edited', 'r'),
+        ),
+      ).toMatchObject({
+        status: 403,
+        body: { code: 'ASSESSMENT_QUICK_COMMENT_NOT_OWNER' },
+      });
+      // An Admin edits what it saved itself.
+      const own = await saveAs(
+        service,
+        userOf(22, [grant('ADMIN')]),
+        'Admin text',
+        'LEAD_ASSESSOR',
+      );
+      const edited = await service.edit(
+        userOf(22, [grant('ADMIN')]),
+        own.id,
+        'Admin text v2',
+        'r',
+      );
+      expect(edited.body).toBe('Admin text v2');
+      expect(world.quickComments.map((q) => q.body)).toEqual([
+        'Mine',
+        'Admin text v2',
+      ]);
+    });
+
+    it('a user with no live grant of the row role gets the 403 of the list, and learns nothing', async () => {
+      const { world, service } = setup();
+      const mine = await saveAs(service, assessorA(), 'Mine');
+      for (const outsider of [
+        tpb(),
+        userOf(50, []),
+        userOf(51, [grant('ASSESSOR', false)]),
+      ]) {
+        expect(
+          await refusal(service.edit(outsider, mine.id, 'X', 'r')),
+        ).toMatchObject({
+          status: 403,
+          body: { code: 'AUTH_PERMISSION_DENIED' },
+        });
+      }
+      expect(world.quickComments[0]!.body).toBe('Mine');
+    });
+
+    it('a fixed text (negative id) is refused with 409 ASSESSMENT_QUICK_COMMENT_FIXED, whoever asks', async () => {
+      const { world, service } = setup();
+      for (const caller of [assessorA(), userOf(22, [grant('ADMIN')])]) {
+        expect(
+          await refusal(service.edit(caller, -3, 'Changed', 'r')),
+        ).toMatchObject({
+          status: 409,
+          body: { code: 'ASSESSMENT_QUICK_COMMENT_FIXED' },
+        });
+      }
+      expect(world.quickComments).toEqual([]);
+    });
+
+    it('an id that is not there is 404 ASSESSMENT_QUICK_COMMENT_NOT_FOUND', async () => {
+      const { service } = setup();
+      expect(
+        await refusal(service.edit(assessorA(), 424242, 'Text', 'r')),
+      ).toMatchObject({
+        status: 404,
+        body: { code: 'ASSESSMENT_QUICK_COMMENT_NOT_FOUND' },
+      });
+    });
+
+    it('a text equal to another saved entry of the role is 409 DUPLICATE and nothing changes', async () => {
+      const { world, service } = setup();
+      const mine = await saveAs(service, assessorA(), 'Mine');
+      await saveAs(service, assessorB(), 'Taken');
+      expect(
+        await refusal(service.edit(assessorA(), mine.id, ' Taken ', 'r')),
+      ).toMatchObject({
+        status: 409,
+        body: { code: 'ASSESSMENT_QUICK_COMMENT_DUPLICATE' },
+      });
+      expect(world.quickComments.map((q) => q.body)).toEqual(['Mine', 'Taken']);
+    });
+
+    it('a text equal to a fixed text of the role is 409 DUPLICATE too', async () => {
+      const { service } = setup();
+      const mine = await saveAs(service, assessorA(), 'Mine');
+      expect(
+        await refusal(
+          service.edit(assessorA(), mine.id, 'Please spell out acronyms', 'r'),
+        ),
+      ).toMatchObject({
+        status: 409,
+        body: { code: 'ASSESSMENT_QUICK_COMMENT_DUPLICATE' },
+      });
+    });
+
+    it('the same text as now is a no-op: the entry comes back and nothing is written', async () => {
+      const { world, service } = setup();
+      const mine = await saveAs(service, assessorA(), 'Mine');
+      world.writeLog.length = 0;
+      expect(await service.edit(assessorA(), mine.id, ' Mine ', 'r')).toEqual(
+        mine,
+      );
+      expect(world.writeLog).not.toContain('updateQuickComment');
+    });
+
+    it('the same text under another role is not a duplicate', async () => {
+      const { service } = setup();
+      const both = userOf(30, [grant('ASSESSOR'), grant('TPB')]);
+      const forTpb = await saveAs(service, both, 'Shared words', 'TPB');
+      await saveAs(service, both, 'Other words', 'ASSESSOR');
+      const edited = await service.edit(both, forTpb.id, 'Other words', 'r');
+      expect(edited.body).toBe('Other words');
+    });
+
+    it('a Lead assessor edits a text it saved into the ASSESSOR list (F-036)', async () => {
+      const { service } = setup();
+      const lead = userOf(30, [grant('LEAD_ASSESSOR')]);
+      const mine = await saveAs(service, lead, 'Lead text');
+      expect((await service.edit(lead, mine.id, 'Lead text 2', 'r')).body).toBe(
+        'Lead text 2',
+      );
+    });
+  });
+
+  describe('delete', () => {
+    it('the owner deletes: the row is gone for everyone and the answer is its id', async () => {
+      const { world, service } = setup();
+      const mine = await saveAs(service, assessorA(), 'Mine');
+      await saveAs(service, assessorB(), 'Theirs');
+      expect(await service.remove(assessorA(), mine.id, 'req-d1')).toEqual({
+        id: mine.id,
+      });
+      expect(world.quickComments.map((q) => q.body)).toEqual(['Theirs']);
+      expect(
+        savedOnly(await service.list(assessorB(), 'ASSESSOR')).map(
+          (q) => q.body,
+        ),
+      ).toEqual(['Theirs']);
+    });
+
+    it('a second delete of the same id is 404 and deletes nothing else', async () => {
+      const { world, service } = setup();
+      const mine = await saveAs(service, assessorA(), 'Mine');
+      await saveAs(service, assessorA(), 'Keep me');
+      await service.remove(assessorA(), mine.id, 'r1');
+      expect(
+        await refusal(service.remove(assessorA(), mine.id, 'r2')),
+      ).toMatchObject({
+        status: 404,
+        body: { code: 'ASSESSMENT_QUICK_COMMENT_NOT_FOUND' },
+      });
+      expect(world.quickComments.map((q) => q.body)).toEqual(['Keep me']);
+    });
+
+    it('another user, an Admin who did not save it, an outsider: refused, row kept', async () => {
+      const { world, service } = setup();
+      const mine = await saveAs(service, assessorA(), 'Mine');
+      expect(
+        await refusal(service.remove(assessorB(), mine.id, 'r')),
+      ).toMatchObject({
+        status: 403,
+        body: { code: 'ASSESSMENT_QUICK_COMMENT_NOT_OWNER' },
+      });
+      expect(
+        await refusal(
+          service.remove(userOf(22, [grant('ADMIN')]), mine.id, 'r'),
+        ),
+      ).toMatchObject({
+        status: 403,
+        body: { code: 'ASSESSMENT_QUICK_COMMENT_NOT_OWNER' },
+      });
+      expect(await refusal(service.remove(tpb(), mine.id, 'r'))).toMatchObject({
+        status: 403,
+        body: { code: 'AUTH_PERMISSION_DENIED' },
+      });
+      expect(world.quickComments).toHaveLength(1);
+    });
+
+    it('a fixed text is refused with 409 ASSESSMENT_QUICK_COMMENT_FIXED', async () => {
+      const { service } = setup();
+      expect(await refusal(service.remove(assessorA(), -1, 'r'))).toMatchObject(
+        {
+          status: 409,
+          body: { code: 'ASSESSMENT_QUICK_COMMENT_FIXED' },
+        },
+      );
+    });
+
+    it('after a delete the same text can be saved again as a new entry (the unique key is free)', async () => {
+      const { service } = setup();
+      const mine = await saveAs(service, assessorA(), 'Again');
+      await service.remove(assessorA(), mine.id, 'r1');
+      const second = await service.save(assessorA(), 'ASSESSOR', 'Again', 'r2');
+      expect(second.created).toBe(true);
+      expect(second.comment.id).not.toBe(mine.id);
+    });
   });
 });
