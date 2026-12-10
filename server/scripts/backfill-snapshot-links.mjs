@@ -14,6 +14,9 @@
 //   - only leaf keys in --leaf-keys (default `link,file_url`)
 //   - only where the stored value is null/missing and Reporting now has a
 //     non-empty string
+//   - an evidence list (readiness_evidences, use_evidences) stored EMPTY is
+//     replaced by Reporting's whole list when Reporting now has entries; a
+//     list QA already holds entries for is never replaced
 //   - list entries are matched by position, and only when both sides have the
 //     same length and the entry's other scalar keys are equal; anything else
 //     is reported as a conflict and left untouched
@@ -48,6 +51,8 @@ const SNAP_PREFIX = 'SNAP#';
 // The Innovation Packages in PROD whose complementary/enabler links came as NULL.
 const DEFAULT_CODES = [7949, 28849, 28859, 28866, 28871, 28886, 28889, 28904];
 const DEFAULT_FIELDS = ['ipsr_step_3.complementary_components'];
+// Evidence lists that may be stored empty: copied whole from Reporting when it now has entries.
+const DEFAULT_LIST_KEYS = ['readiness_evidences', 'use_evidences'];
 
 // ---------- args ----------
 function parseArgs(argv) {
@@ -103,9 +108,14 @@ const isEmpty = (v) => v === null || v === undefined || v === '';
  * Returns `{ value, changes, conflicts }`. `value` is `stored` with only the
  * allowed null leaves filled from `fresh`; `stored` is never mutated.
  */
-export function fillNullLinks(stored, fresh, leafKeys, path = '') {
+export function fillNullLinks(stored, fresh, leafKeys, path = '', listKeys = DEFAULT_LIST_KEYS) {
   const changes = [];
   const conflicts = [];
+  const emptyListToFill = (s, f, k) =>
+    listKeys.includes(k) &&
+    (s[k] === null || s[k] === undefined || (Array.isArray(s[k]) && s[k].length === 0)) &&
+    Array.isArray(f[k]) &&
+    f[k].length > 0;
   const walk = (s, f, p) => {
     if (Array.isArray(s) && Array.isArray(f)) {
       if (s.length !== f.length) {
@@ -116,7 +126,9 @@ export function fillNullLinks(stored, fresh, leafKeys, path = '') {
     }
     if (isObj(s) && isObj(f)) {
       // Same entry? Every other scalar key both sides have must be equal.
-      const wantsFill = leafKeys.some((k) => isEmpty(s[k]) && typeof f[k] === 'string' && f[k] !== '');
+      const wantsFill =
+        leafKeys.some((k) => isEmpty(s[k]) && typeof f[k] === 'string' && f[k] !== '') ||
+        Object.keys(f).some((k) => emptyListToFill(s, f, k));
       if (wantsFill) {
         const differing = Object.keys(s).filter(
           (k) => !leafKeys.includes(k) && k in f && isScalar(s[k]) && isScalar(f[k]) && s[k] !== f[k],
@@ -129,7 +141,11 @@ export function fillNullLinks(stored, fresh, leafKeys, path = '') {
       const out = { ...s };
       for (const k of Object.keys(f)) {
         const kp = p ? `${p}.${k}` : k;
-        if (leafKeys.includes(k)) {
+        if (emptyListToFill(s, f, k)) {
+          // QA stored no evidence at all; Reporting now has it: copy the list.
+          out[k] = f[k];
+          changes.push(`${kp} (+${f[k].length} from Reporting)`);
+        } else if (leafKeys.includes(k)) {
           if (isEmpty(s[k]) && typeof f[k] === 'string' && f[k] !== '') {
             out[k] = f[k];
             changes.push(kp);
