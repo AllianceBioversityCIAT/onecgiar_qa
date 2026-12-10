@@ -4,6 +4,7 @@ import { formatMoment, nowInRome, splitMoment } from '../../core/domain/rome-dat
 import type { SpFieldLabels, SpResponseKind, SpStep } from '../../core/api/sp.models';
 import { evidenceEntry } from '../../core/domain/evidence-entry';
 import { evidenceTags } from '../../core/domain/tag-evidence';
+import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../core/domain/toc-statement-label';
 
 /** QA status labels of the SP view (P2-3911 AC5). */
 export const SP_STATUS_LABEL: Readonly<Record<QaStatus, string>> = {
@@ -164,15 +165,13 @@ function lookup(id: string, labels: SpFieldLabels | null | undefined): string | 
 }
 
 /**
- * The label of an object's member. The ToC statement is named after the level of the same entry, as Reporting and the
- * Review page do ("2030 Outcome Statement": the `toc_levels` name + " Statement", F-025 / F-012); no level or no name
- * for it: the key, as before.
+ * The label of an object's member. The ToC statement is named after the level of the same entry, by the shared rule
+ * (`core/domain/toc-statement-label.ts`, F-025 / F-012); no level: the key, as before.
  */
 function memberLabel(key: string, entry: Readonly<Record<string, unknown>>, labels: SpFieldLabels | null | undefined): string {
-  if (key === 'hlo_statement' && !isEmpty(entry['level'])) {
-    const name = labels?.['toc_levels']?.[String(entry['level'])];
-    const level = typeof name === 'string' ? name.trim() : '';
-    if (level) return /\bstatement$/i.test(level) ? level : `${level} Statement`;
+  if (key === TOC_STATEMENT_KEY) {
+    const title = tocStatementLabel(entry['level'], labels?.[TOC_LEVELS_LIST]);
+    if (title) return title;
   }
   return humanize(key);
 }
