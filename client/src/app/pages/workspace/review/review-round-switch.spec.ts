@@ -31,6 +31,47 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
     expect(picked).toEqual([1]);
   });
 
+  describe('the option drawn as picked', () => {
+    /** The checked radio's label, when its `aria-checked` agrees. */
+    const picked = (el: HTMLElement) => {
+      const labels = [...el.querySelectorAll('label')].map((l) => l.textContent?.trim());
+      return [...el.querySelectorAll<HTMLInputElement>('input[type="radio"]')].flatMap((r, i) => (r.checked && r.getAttribute('aria-checked') === 'true' ? [labels[i]] : [])).join('|');
+    };
+    const mount = () => {
+      const fixture = TestBed.createComponent(ReviewRoundSwitch);
+      fixture.componentRef.setInput('round', 2);
+      fixture.detectChanges();
+      return { fixture, el: fixture.nativeElement as HTMLElement };
+    };
+
+    it('moves with the round on screen: picked, loading, landed', async () => {
+      const { fixture, el } = mount();
+      expect(picked(el)).toBe('Round 2');
+      el.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
+      fixture.componentRef.setInput('busy', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(picked(el)).toBe('Round 1');
+      fixture.componentRef.setInput('round', 1);
+      fixture.componentRef.setInput('busy', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(picked(el)).toBe('Round 1');
+    });
+
+    it('goes back to the round still on screen when the switch fails (the round never changed)', async () => {
+      const { fixture, el } = mount();
+      el.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
+      fixture.componentRef.setInput('busy', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.componentRef.setInput('busy', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(picked(el)).toBe('Round 2');
+    });
+  });
+
   describe('in the store', () => {
     const latest = (): AssessmentView => ({ ...roundTwoViewFixture(), previousMembershipId: 77 });
     const earlier = (): AssessmentView => viewFixture({ writable: true, readOnlyReason: null });
@@ -65,6 +106,47 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
       expect((await setup('ADMIN', null)).store.canSwitchRound()).toBe(false);
     });
 
+    it.each([null, '1'])(
+      'does not show on a round-1 result whose view names a membership of an earlier timeline (no round 2 here; link round %s)',
+      async (link) => {
+        // qatest 10-dic (8575 TL51, 8565 TL57, 9637 TL55): the latest IS round 1, yet `previousMembershipId` names the
+        // membership of an earlier timeline of the cycle. Round 1 has no earlier round: no switch, and no "Round 2" drawn.
+        const roundOne = (): AssessmentView => ({ ...viewFixture({ writable: true, readOnlyReason: null }), round: 1, previousMembershipId: 429 });
+        const api = {
+          view: vi.fn<(t: number, c: number, round?: 1 | 2) => Observable<AssessmentView>>(() => of(roundOne())),
+          quickComments: vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([])),
+          programResponses: vi.fn<(t: number, c: number) => Observable<readonly CommentThread[]>>(() => of([])),
+        };
+        TestBed.configureTestingModule({
+          providers: [
+            ReviewStore,
+            { provide: AssessmentApi, useValue: api },
+            { provide: Toasts, useValue: { error: vi.fn(), success: vi.fn(), info: vi.fn() } },
+            { provide: AuthSession, useValue: { user: signal({ id: 1, assignments: [{ role: 'ADMIN' }] }) } },
+          ],
+        });
+        const store = TestBed.inject(ReviewStore);
+        await store.load('9890', '29', link);
+        expect(store.view()!.round).toBe(1);
+        expect(store.canSwitchRound()).toBe(false);
+        expect(store.shownRound()).toBe(1);
+        // The round on screen is not "the earlier round": the page is not forced read only by it.
+        expect(store.viewingEarlier()).toBe(false);
+        expect(store.readOnly()).toBe(false);
+      },
+    );
+
+    it('the round it draws as picked is the round on screen: 2 on the latest, 1 once round 1 landed, 2 again', async () => {
+      const { store } = await setup('ADMIN', 77);
+      expect(store.view()!.round).toBe(2);
+      expect(store.shownRound()).toBe(2);
+      await store.selectRound(1);
+      expect(store.view()!.round ?? 1).toBe(1); // absent = 1
+      expect(store.shownRound()).toBe(1);
+      await store.selectRound(2);
+      expect(store.shownRound()).toBe(2);
+    });
+
     it('opens round 1 with ?round=1, read only even if the API says writable, and keeps the switch', async () => {
       const { api, store } = await setup('ADMIN', 77);
       await store.selectRound(1);
@@ -81,10 +163,9 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
     });
 
     it('after the Admin picks a round, a re-read stays on that round, not on the ?round of the link', async () => {
+      // The link names round 2 (a round-2 row): only a round-2 view offers the switch (a round-1 view has no earlier round).
       const api = {
-        view: vi.fn<(t: number, c: number, round?: 1 | 2) => Observable<AssessmentView>>((_t, _c, round) =>
-          of(round === 1 ? { ...earlier(), previousMembershipId: 77 } : latest()),
-        ),
+        view: vi.fn<(t: number, c: number, round?: 1 | 2) => Observable<AssessmentView>>((_t, _c, round) => of(round === 1 ? earlier() : latest())),
         quickComments: vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([])),
         programResponses: vi.fn<(t: number, c: number) => Observable<readonly CommentThread[]>>(() => of([])),
       };
@@ -97,7 +178,8 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
         ],
       });
       const store = TestBed.inject(ReviewStore);
-      await store.load('9890', '29', '1');
+      await store.load('9890', '29', '2');
+      expect(api.view).toHaveBeenLastCalledWith(29, 9890, 2);
       await store.selectRound(1);
       await store.selectRound(2);
       expect(store.view()!.round).toBe(2);
@@ -131,9 +213,11 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
     for (const scenario of ['removed', 'round-1'] as const) {
       TestBed.resetTestingModule();
       const calls = writes();
-      const open = (): AssessmentView => {
+      // The latest is round 2 and follows a round-1 membership (the switch's earlier round); `?round=1` answers round 1.
+      const open = (round?: 1 | 2): AssessmentView => {
         const v = viewFixture({ writable: true, readOnlyReason: null });
-        return { ...v, header: { ...v.header, status: scenario === 'removed' ? 'removed' : v.header.status }, previousMembershipId: 77 };
+        const status = scenario === 'removed' ? 'removed' : v.header.status;
+        return { ...v, header: { ...v.header, status }, ...(round === 1 ? { round: 1, previousMembershipId: null } : { round: 2, previousMembershipId: 77 }) };
       };
       TestBed.configureTestingModule({
         providers: [
@@ -142,7 +226,7 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
             provide: AssessmentApi,
             useValue: {
               ...calls,
-              view: vi.fn(() => of(open())),
+              view: vi.fn((_t: number, _c: number, round?: 1 | 2) => of(open(round))),
               quickComments: vi.fn(() => of([])),
               programResponses: vi.fn(() => of([])),
             },

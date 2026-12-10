@@ -82,7 +82,8 @@ describe('AI "Use as comment" on a read-only page (LRL-R-4, LRL-R-6)', () => {
   });
 
   it('round 1 opened by the Admin, though the API says writable, offers nothing and sends no event', async () => {
-    const { store, hook, events } = await setup(writableView({ previousMembershipId: 77 }));
+    // The latest is round 2 and follows a round-1 membership: the Admin's switch reads round 1.
+    const { store, hook, events } = await setup(writableView({ round: 2, previousMembershipId: 77 }));
     await store.selectRound(1);
     expect(store.viewingEarlier()).toBe(true);
     expect(hook.readOnlyFor('general.gender_tag')).toBe(true);
