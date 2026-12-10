@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiError } from '../http/api-envelope';
-import { NO_QUEUE, SILENT_ERRORS, UNSENT_LABEL } from '../http/request-context';
+import { NO_QUEUE, SILENT_ERRORS, TIMEOUT_MS, UNSENT_LABEL } from '../http/request-context';
 import { AssessmentApi } from './assessment-api';
 import { ASSESSMENT_ERROR } from './assessment.models';
 import { decisionResultFixture, roundTwoViewFixture } from '../../pages/workspace/review/review.round2-fixture';
@@ -319,5 +319,32 @@ describe('AssessmentApi', () => {
       'ASSESSMENT_CORE_UNDECIDED',
       'ASSESSMENT_COMMENT_NOT_DELETABLE',
     ]);
+  });
+  describe('commentsExport (F-061)', () => {
+    it('GETs the .xlsx as a blob with the filters as csv, silent and with a long timeout', async () => {
+      const answer = firstValueFrom(api.commentsExport(29, { status: ['pending', 'returned_to_program'], programId: [3], resultTypeKey: [], step: 2, includeDeleted: true }));
+      const req = http.expectOne((r) => r.url === `${API}/timelines/29/comments.xlsx`);
+      expect(req.request.method).toBe('GET');
+      expect(req.request.responseType).toBe('blob');
+      expect(req.request.params.toString()).toBe('status=pending,returned_to_program&programId=3&step=2&includeDeleted=true');
+      expect(req.request.context.get(SILENT_ERRORS)).toBe(true);
+      expect(req.request.context.get(TIMEOUT_MS)).toBe(120_000);
+      req.flush(new Blob(['PK']), { headers: { 'Content-Disposition': 'attachment; filename="qa-comments-timeline-29-2026-12-10.xlsx"' } });
+      const res = await answer;
+      expect(res.headers.get('Content-Disposition')).toContain('qa-comments-timeline-29');
+      expect(res.body).toBeInstanceOf(Blob);
+    });
+
+    it('turns a JSON error that came as a Blob into the ApiError of its envelope', async () => {
+      const answer = firstValueFrom(api.commentsExport(29, {}));
+      const body = { success: false, error: { status: 404, code: 'TIMELINES_NOT_FOUND', message: 'That timeline does not exist.' }, meta: { requestId: 'r', timestamp: 't' } };
+      http
+        .expectOne((r) => r.url === `${API}/timelines/29/comments.xlsx`)
+        .flush(new Blob([JSON.stringify(body)], { type: 'application/json' }), { status: 404, statusText: 'Not Found' });
+      const error = await answer.catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).code).toBe('TIMELINES_NOT_FOUND');
+      expect((error as ApiError).message).toBe('That timeline does not exist.');
+    });
   });
 });

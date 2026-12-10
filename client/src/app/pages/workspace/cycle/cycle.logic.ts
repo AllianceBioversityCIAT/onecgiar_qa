@@ -307,7 +307,7 @@ const STATUS_CLASS: Record<string, string> = {
 };
 
 /**
- * Live data has no export, test or close endpoint yet: those actions show as "Coming soon".
+ * Live data has no test or close endpoint yet: those actions show as "Coming soon" (F-061: export has one).
  * `loadable`: the timeline can take a sync now (`loadTargets`) and no load runs; the menu names the round in force.
  */
 export function timelineVM(t: Timeline, loadable = false): TimelineVM {
@@ -378,7 +378,8 @@ export function timelineVM(t: Timeline, loadable = false): TimelineVM {
     { action: 'edit', label: 'Edit timeline', danger: false, soon: false },
     // People live on the server only: a mock timeline shows it greyed out.
     { action: 'people', label: 'People', danger: false, soon: !soon },
-    { action: 'export', label: 'Export comments', danger: false, soon },
+    // F-061: the server exports a live timeline's comments (Admin); a mock timeline has nothing to export.
+    { action: 'export', label: 'Export comments', danger: false, soon: !soon },
   );
   if (t.test) menu.push({ action: 'clear-test', label: 'Clear test results', danger: true, soon });
   if (t.kind !== 'Official timeline' && t.kind !== 'Official' && !closed) menu.push({ action: 'close', label: 'Close timeline', danger: true, soon });
