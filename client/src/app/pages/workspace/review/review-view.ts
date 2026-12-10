@@ -741,12 +741,15 @@ export class ReviewView {
     const box = this.narrow() ? el.closest('main') : this.scroller()?.nativeElement;
     const before = box?.scrollTop ?? 0;
     const hadBanner = !!el.querySelector('[data-testid="review-read-only"]');
+    const signoffsHeight = el.querySelector<HTMLElement>('[data-testid="review-signoffs"]')?.offsetHeight ?? 0;
     const result = await write();
     afterNextRender(
       () => {
         // Only the read-only switch moves the page; a saved comment leaves the scroll where the reviewer put it.
         const banner = hadBanner ? null : el.querySelector<HTMLElement>('[data-testid="review-read-only"]');
-        if (box && banner) box.scrollTop = before + banner.offsetHeight + BANNER_GAP_PX;
+        // F-055: the sign-off notice may have moved into the banner (one notice): the page grew only by the difference.
+        const merged = signoffsHeight && !el.querySelector('[data-testid="review-signoffs"]') ? signoffsHeight + BANNER_GAP_PX : 0;
+        if (box && banner) box.scrollTop = before + banner.offsetHeight + BANNER_GAP_PX - merged;
       },
       { injector: this.injector },
     );
