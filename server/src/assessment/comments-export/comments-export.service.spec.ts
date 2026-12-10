@@ -103,6 +103,18 @@ const timeline: WorklistTimeline = {
   roleCodes: [],
 };
 
+const step = (
+  position: number,
+  audience: WorklistTimeline['steps'][number]['audience'],
+): WorklistTimeline['steps'][number] =>
+  ({
+    position,
+    name: `Step ${position}`,
+    audience,
+    opensAt: '2026-03-01T00:00',
+    closesAt: '2026-03-31T23:59',
+  }) as WorklistTimeline['steps'][number];
+
 const catalog = {
   catalogVersion: '1',
   resultTypes: [],
@@ -119,6 +131,7 @@ function build(
     records?: CommentExportRecord[];
     catalogError?: Error;
     listError?: Error;
+    steps?: WorklistTimeline['steps'];
   } = {},
 ) {
   const pages = options.pages ?? [page([row(1, 101)], null)];
@@ -144,7 +157,11 @@ function build(
   const service = new CommentsExportService(
     { list } as unknown as WorklistService,
     {
-      findTimelines: vi.fn(() => Promise.resolve([timeline])),
+      findTimelines: vi.fn(() =>
+        Promise.resolve([
+          options.steps ? { ...timeline, steps: options.steps } : timeline,
+        ]),
+      ),
     } as unknown as WorklistStore,
     store,
     { forYear },
@@ -230,6 +247,33 @@ describe('CommentsExportService (F-061)', () => {
     expect(findRows.mock.calls[0][1]).toEqual({
       step: 2,
       includeDeleted: true,
+    });
+  });
+
+  it('the requested step is Programs by its audience: the store reads the assessors step as the program saw it', async () => {
+    const { service, findRows } = build({
+      steps: [
+        step(1, 'assessors'),
+        step(2, 'programs'),
+        step(3, 'lead_assessors'),
+      ],
+    });
+    await all((await service.prepare(user, 29, { step: 2 })).rows);
+    expect(findRows.mock.calls[0][1]).toEqual({
+      step: 1,
+      programsView: true,
+      includeDeleted: false,
+    });
+  });
+
+  it('a timeline with a gap (no Programs step): step 2 is the Lead step, read as is', async () => {
+    const { service, findRows } = build({
+      steps: [step(1, 'assessors'), step(2, 'lead_assessors')],
+    });
+    await all((await service.prepare(user, 29, { step: 2 })).rows);
+    expect(findRows.mock.calls[0][1]).toEqual({
+      step: 2,
+      includeDeleted: false,
     });
   });
 

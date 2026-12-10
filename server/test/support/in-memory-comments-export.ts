@@ -3,10 +3,9 @@
 // latest clarification answer per comment, one decision per role, the field
 // validation of the comment's assessment.
 import type { CommentExportRecord } from '../../src/assessment/comments-export/comments-export.rows.js';
-import {
-  PROGRAMS_STEP,
-  type CommentsExportFilter,
-  type CommentsExportStore,
+import type {
+  CommentsExportFilter,
+  CommentsExportStore,
 } from '../../src/assessment/comments-export/comments-export.store.js';
 import type { InMemoryAssessmentWorld } from './in-memory-assessment.js';
 
@@ -45,9 +44,8 @@ export class InMemoryCommentsExportStore implements CommentsExportStore {
       const step = c.stepPosition ?? 1;
       if (filter.step !== undefined) {
         const keep =
-          filter.step === PROGRAMS_STEP
-            ? step === 1 && c.visibleToProgramAt != null
-            : step === filter.step;
+          step === filter.step &&
+          (filter.programsView !== true || c.visibleToProgramAt != null);
         if (!keep) continue;
       }
       const id = c.id ?? 0;
