@@ -42,6 +42,8 @@ const TOAST_ABOVE_PROGRESS = { desktop: '96px', phone: '174px' } as const;
 const COMPACT_QUERY = '(max-width: 767.98px)';
 /** F-067: how long the card "Next to validate" lands on keeps its ring. */
 const PENDING_LIT_MS = 4000;
+/** F-067: the air above a card too tall to be centred, when "Next to validate" shows it from its top. */
+const CARD_TOP_GAP_PX = 12;
 
 /**
  * "Result review" (/results/:code?timeline=:id): the assessor goes through each section of one result and marks
@@ -597,7 +599,17 @@ export class ReviewView {
     afterNextRender(
       () => {
         const card = document.getElementById(`review-field-${target.key}`);
-        if (card) this.lightCard(card);
+        if (!card) return;
+        // `goField` centres the card; one taller than the room on screen would hide its name and its mark above the
+        // top edge, so that one shows from its top instead.
+        const stacked = this.narrow() || this.compact();
+        const box = stacked ? card.closest('main') : this.scroller()?.nativeElement;
+        const footer = stacked ? (this.host.nativeElement.querySelector<HTMLElement>('qa-review-footer')?.offsetHeight ?? 0) : 0;
+        if (box && card.offsetHeight > box.clientHeight - footer - 2 * CARD_TOP_GAP_PX) {
+          card.style.scrollMarginTop = `${CARD_TOP_GAP_PX}px`;
+          card.scrollIntoView?.({ block: 'start' });
+        }
+        this.lightCard(card);
       },
       { injector: this.injector },
     );
