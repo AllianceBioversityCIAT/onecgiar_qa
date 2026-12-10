@@ -988,7 +988,8 @@ export function toReviewVm(
     fieldsOf(s.fields).filter((f) =>
       s.key === TOC_SECTION_KEY
         ? !isHiddenByPlannedResult(f, planned) || (scope === 'all' && isAssessed(f))
-        : !quietlyEmpty(f) || (scope === 'all' && isAssessed(f)),
+        : // Step 1 closed: the server's Finish asks every Assessed field, so none of them is hidden when empty either.
+          !quietlyEmpty(f) || ((scope === 'all' || allAssessedAsked) && isAssessed(f)),
     );
   const shownSections = view.sections
     .map((s) => ({ section: s, fields: shownOf(s) }))
