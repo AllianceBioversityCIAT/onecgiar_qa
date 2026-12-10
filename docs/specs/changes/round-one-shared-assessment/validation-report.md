@@ -284,3 +284,5 @@ Santi chose "fix all I can now". Status of each finding after the fixes (Leader 
 | W-11 G-1 open (MySQL, qatest, P-18, D-2) | **Open — G-1** | owner Santi; Yeck for the dev merge; Cris/Infra for P-18, D-2 |
 
 **Updated recommendation:** PASS with WARN — no FAIL; W-9 and W-11 remain and both close at G-1. **Do not archive until G-1 is recorded in `execution.md`;** then run `/akili-archive changes/round-one-shared-assessment`.
+
+**Update (2026-12-10, Santi):** no local `_it` database is allowed by the organization; G-1's MySQL checks move to the qatest deploy (0019 over the superseded 0019) plus read-only data checks and the qatest walk. The 0019 down → re-apply and the automated concurrent-close spec are **accepted risks, not run** (W-11 narrowed accordingly).

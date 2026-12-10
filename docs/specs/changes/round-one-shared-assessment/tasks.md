@@ -16,7 +16,7 @@
 T-1 → T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8 → T-9 → T-10
                    T-4 → T-11
               T-7, T-9 → T-12
-T-10, T-11, T-12, T-13, T-14 → G-1 (human: MySQL on a local `_it` schema + qatest walk)
+T-10, T-11, T-12, T-13, T-14 → G-1 (human: qatest deploy + walk)
 ```
 
 T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/database`, which form a shared boundary, so they run serially. T-11 (client models, Results, Overview) may run beside T-5..T-10 once T-4 has fixed the contract. T-12 (client Review) waits for the Admin and Lead contracts.
@@ -524,15 +524,16 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
   - the server commands are green.
 - **Skills:** nestjs, nestjs-testing
 
-## G-1: Human checks: MySQL on a local `_it` schema, then qatest
+## G-1: Human checks on qatest (MySQL through the qatest deploy, then the walk)
 - **Status:** [ ]
 - **Depends on:** T-10, T-11, T-12, T-13, T-14; the merge to `dev` after the superseded branch leaves `dev` (proposal R-3, Yeck)
 - **Requirements:** NFR-6; the MySQL concurrency gate of NFR-2; the UI defect class of requirements § 7; FR-1..FR-13 end to end
 - **Check:**
-  1. **MySQL:** on a local scratch MySQL schema whose name ends in `_it` (loopback host only, never through a tunnel to a remote database), never `qadb` and never TEST (the guard of `step-close.it-guard.ts` enforces it; amended 2026-12-09):
-     - apply 0019, then down, then re-apply;
-     - also apply 0019 over a copy holding the superseded 0019;
-     - run the skip-gated close spec.
+  1. **MySQL — proven through qatest (amended 2026-12-10, Santi: the organization does not allow creating a database; all testing runs on qatest.ciat.cgiar.org and its TEST database):**
+     - the deploy of this branch to qatest applies 0019 over the superseded 0019 already there — this is the migration proof (it must apply without error; record the deploy and the `__drizzle_migrations` row);
+     - after the deploy, read-only checks on the TEST data: `assessment_reviewers` holds the backfilled reviewers (including a finisher who wrote nothing), and `timeline_step_jobs` is empty before the first close;
+     - concurrency is checked by the qatest walk (step 2): two assessors at the same time, the close runs once (one `close` row in `timeline_step_jobs`), and each ended result has exactly one row in `assessment_releases`;
+     - **not run, accepted risk:** the down → re-apply of 0019 (destructive on TEST) and the automated `step-close.mysql.spec.ts` (it writes and deletes data; its guard refuses any non-local, non-`_it` database by design). In an incident, prefer hiding the feature over running the down script.
   2. **qatest walk:** two assessors comment and sign off one result, and one signs off another. After step 1 closes (use a complementary batch closing within minutes):
      - the result with comments reads Returned to program once step 2 starts;
      - the result with all fields green reads Quality Assessed;
