@@ -675,8 +675,9 @@ function toOwnVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
 const EVIDENCE_KEY = 'evidence.items';
 function evidenceOf(view: Pick<AssessmentView, 'sections' | 'other'>): readonly unknown[] | null {
   const found = [...view.sections.flatMap((s) => s.fields), ...view.other].find((f) => f.key === EVIDENCE_KEY);
-  if (!found) return null;
-  return Array.isArray(found.value) ? found.value : [];
+  // Absent, not applicable, not a list or hidden for being empty and not required: nothing can be said to miss, so no notice.
+  if (!found || found.notApplicable || !Array.isArray(found.value) || quietlyEmpty(found)) return null;
+  return found.value;
 }
 
 /** F-028: an evidence field read as one row per evidence, text beside the names it is tagged for. */
@@ -706,7 +707,7 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     before: null,
     scale: null,
     iaGroupStart: false,
-    tagEvidence: tagEvidence(f.key, f.value, evidence),
+    tagEvidence: tagEvidence(f.key, f.value, evidence, f.labels?.['tag_levels']),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
     carried: isCarried(f),
     updated: f.updated === true,

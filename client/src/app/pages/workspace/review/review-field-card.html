@@ -83,6 +83,9 @@
                 <span>{{ item.label }}</span>
               }
               @if (item.isPrivate) {<span class="text-(--text-3)">&nbsp;(Private)</span>}
+              @if (item.also; as also) {
+                <span class="block">@if (also.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ also.label }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ also.label }}</span>}</span>
+              }
               @if (item.where) {<span class="block text-(--text-3)">Where to find it: {{ item.where }}</span>}
             </li>
           }

@@ -59,15 +59,15 @@ describe('tagEvidence (F-028)', () => {
     const out = tagEvidence('general.environment_tag', principal, [ev(), ev({ link: 'https://other', environment_related: false })]);
     expect(out).toEqual({
       area: 'Environmental health and biodiversity',
-      items: [{ label: 'https://smallreservoirsghana.iwmitest.org/#/', href: 'https://smallreservoirsghana.iwmitest.org/#/', isPrivate: false, where: null }],
+      items: [{ label: 'https://smallreservoirsghana.iwmitest.org/#/', href: 'https://smallreservoirsghana.iwmitest.org/#/', isPrivate: false, where: null, also: null }],
     });
   });
 
   it('Principal with two tagged evidences, a private one and a "Where to find it"', () => {
     const out = tagEvidence('general.environment_tag', 3, [ev({ description: 'Table 3' }), ev({ link: 'https://b', is_public_file: false })]);
     expect(out?.items).toEqual([
-      { label: 'https://smallreservoirsghana.iwmitest.org/#/', href: 'https://smallreservoirsghana.iwmitest.org/#/', isPrivate: false, where: 'Table 3' },
-      { label: 'https://b', href: 'https://b', isPrivate: true, where: null },
+      { label: 'https://smallreservoirsghana.iwmitest.org/#/', href: 'https://smallreservoirsghana.iwmitest.org/#/', isPrivate: false, where: 'Table 3', also: null },
+      { label: 'https://b', href: 'https://b', isPrivate: true, where: null, also: null },
     ]);
   });
 
@@ -102,6 +102,19 @@ describe('tagEvidence (F-028)', () => {
       ['report.pdf', null],
       ['Evidence without a link', null],
     ]);
+  });
+
+  it('shows the link and the uploaded file when they differ; one when equal', () => {
+    const out = tagEvidence('general.environment_tag', principal, [ev({ file_url: 'https://files/x.pdf' }), ev({ file_url: ` ${LINK} ` })]);
+    expect(out?.items[0].also).toEqual({ label: 'https://files/x.pdf', href: 'https://files/x.pdf' });
+    expect(out?.items[1].also).toBeNull();
+  });
+
+  it('reads the Principal key from the labels, 3 as the fallback', () => {
+    expect(tagEvidence('general.environment_tag', '5', [ev()], { '5': 'Principal' })?.items.length).toBe(1);
+    expect(tagEvidence('general.environment_tag', '3', [ev()], { '3': 'Significant' })).toBeNull();
+    expect(tagEvidence('general.environment_tag', 3, [ev()], { '1': 'Not targeted', '3': 'Principal' })?.items.length).toBe(1);
+    expect(tagEvidence('general.environment_tag', 3, [ev()], null)?.items.length).toBe(1);
   });
 
   it('only http(s) becomes a link', () => {
