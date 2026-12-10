@@ -109,8 +109,8 @@ export const AI_PENDING_STALE_REASON = 'The AI has not answered yet.';
 
 /** Plain-English reason per code (FR-6, AC8). The field stays fully assessable in every case. */
 export const AI_UNAVAILABLE_REASONS: Readonly<Record<AiUnavailableReason, string>> = {
-  no_readable_evidence: 'None of the evidence links could be read.',
-  private_link: 'The evidence links are private or need a login.',
+  no_readable_evidence: 'The AI could not open the evidence (private, behind a login or missing). Open it and assess the field yourself.',
+  private_link: 'The evidence is private or needs a login. Open it and assess the field yourself.',
   model_declined: 'The AI could not judge this field.',
   invalid_output: 'The AI answer could not be used.',
   no_criteria_for_field: 'There are no AI criteria for this field yet.',
@@ -118,6 +118,13 @@ export const AI_UNAVAILABLE_REASONS: Readonly<Record<AiUnavailableReason, string
   out_of_scope_funding: 'AI suggestions cover pooled-funding results only.',
   failed: 'The AI could not finish this field. Assess it without the suggestion.',
 };
+
+/**
+ * quick/ai-inaccessible-evidence-message (Santi, 10-dic-2026): the headline when the AI could not open the evidence.
+ * The worker sends `no_readable_evidence` for a private SharePoint link too, so both codes take it.
+ */
+export const AI_NO_ACCESSIBLE_DOCUMENT = 'No accessible document to be validated with AI';
+const NO_ACCESS_REASONS: ReadonlySet<AiUnavailableReason> = new Set(['no_readable_evidence', 'private_link']);
 
 /** Shown when the suggestions could not be read at all (request failed): the page degrades, never blocks. */
 export const AI_READ_FAILED_REASON = 'The AI suggestions could not be loaded.';
@@ -134,7 +141,7 @@ export function toAiChipVm(view: AiSuggestionView, reported: AiReported = null):
       return {
         kind: 'unavailable',
         fieldKey: view.fieldKey,
-        label: AI_NOT_AVAILABLE,
+        label: NO_ACCESS_REASONS.has(view.unavailableReason) ? AI_NO_ACCESSIBLE_DOCUMENT : AI_NOT_AVAILABLE,
         reason: AI_UNAVAILABLE_REASONS[view.unavailableReason] ?? AI_READ_FAILED_REASON,
       };
     case 'available':
