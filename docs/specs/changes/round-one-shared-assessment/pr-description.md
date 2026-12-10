@@ -48,7 +48,7 @@ In round 1, Finish no longer ends a result for everyone. It is now each reviewer
 | Reviews | 14 tasks, each with an independent Reviewer PASS (`execution.md`) |
 | Test report | `test-report.md`: PASS |
 | Validation | `validation-report.md`: PASS with WARN; no FAIL |
-| G-1 on qatest | see `g1-checks.md`; result: _to be filled in_ |
+| G-1 on qatest | PASS (2026-12-10, timeline 56): the walk (FR-1…FR-12), the read-only checks A–D on TEST and the server logs. The reminder email and the release pacing are proven by the automated suites only (see `execution.md` → G-1 log) |
 
 ## Out of scope / accepted risks
 

@@ -525,7 +525,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Skills:** nestjs, nestjs-testing
 
 ## G-1: Human checks on qatest (MySQL through the qatest deploy, then the walk)
-- **Status:** [ ]
+- **Status:** [x] (2026-12-10, Santi — closed with a note: step 4 is proven by the automated suites only; see `execution.md` → G-1 log)
 - **Depends on:** T-10, T-11, T-12, T-13, T-14; the merge to `dev` after the superseded branch leaves `dev` (proposal R-3, Yeck)
 - **Requirements:** NFR-6; the MySQL concurrency gate of NFR-2; the UI defect class of requirements § 7; FR-1..FR-13 end to end
 - **Check:**
