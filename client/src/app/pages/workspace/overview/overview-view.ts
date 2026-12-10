@@ -45,7 +45,7 @@ import {
   OvRow,
   OvTimeline,
   ROLE_AUDIENCE,
-  ROLE_PENDING,
+  isPendingFor,
   ReviewRole,
   currentStep,
   daysLeftText,
@@ -504,6 +504,8 @@ export class OverviewView {
             stages: [
               stage('pending', 'Pending', c.pending, 'bg-(--surface-6)', 'pending'),
               stage('assessed', 'Assessed', c.assessed, 'bg-(--chart-1)', 'assessed'),
+              // FR-9: only the Admin's worklist carries it; hidden at 0 so the other roles never see the stage.
+              ...(c.notFinished ? [stage('not-finished', 'Not finished in round 1', c.notFinished, 'bg-(--st-editing-fg)', 'not_finished')] : []),
             ],
           },
           {
@@ -629,7 +631,7 @@ export class OverviewView {
     const role = this.reviewRole();
     if (!role || this.loading()) return null;
     const rows = inQa(this.loaded().rows);
-    const todo = rows.filter((r) => ROLE_PENDING[role].includes(r.status));
+    const todo = rows.filter((r) => isPendingFor(role, r));
     const done = rows.length - todo.length;
     const copy = ROLE_COPY[role];
     // One timeline: Results opens on it. Several: Results opens on its default timeline.

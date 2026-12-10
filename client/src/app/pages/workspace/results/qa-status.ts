@@ -1,7 +1,7 @@
 import { QaStatus } from '../../../core/api/assessment.models';
 
 /*
- * The 11 QA statuses as text and pill, shared by Results and Review (one home, so both screens always agree).
+ * The 12 QA statuses as text and pill, shared by Results and Review (one home, so both screens always agree).
  */
 
 /** FR-5 labels, as the contract spells them (§ 3.1). The server also sends them in `/worklist/options`. */
@@ -17,6 +17,8 @@ export const STATUS_LABELS: Readonly<Record<QaStatus, string>> = {
   auto_validated: 'Auto-validated',
   removed: 'Removed',
   removed_not_submitted: 'Removed from QA process (Not submitted)',
+  // FR-9: Admin lists only; the program reads such a result as Pending (sp-format.ts).
+  not_finished: 'Not finished in round 1',
 };
 
 /**
@@ -38,6 +40,8 @@ export const STATUS_CLASSES: Readonly<Record<QaStatus, string>> = {
   auto_validated: `${BADGE} qa-tag--muted`,
   removed: `${BADGE} qa-tag--muted`,
   removed_not_submitted: `${BADGE} qa-tag--muted`,
+  // FR-9: stuck until an Admin acts, so the red tint ("will go wrong without action"), like Unresolved.
+  not_finished: `${BADGE} qa-tag--danger`,
 };
 
 /** Label and pill class of a status; an unknown value (a newer server) shows as sent, in the neutral pill. */

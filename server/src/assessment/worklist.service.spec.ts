@@ -88,6 +88,7 @@ const NO_STATUS = {
   auto_validated: 0,
   removed: 0,
   removed_not_submitted: 0,
+  not_finished: 0,
 };
 
 function setup(now: Date = MARCH) {
@@ -132,6 +133,36 @@ function membership(
     programId: 1,
     resultTypeKey: 'policy_change',
     ...extra,
+  };
+}
+
+/** One `assessment_reviewers` row (design 7.10): `signed` also sets the sign-off at the same time. */
+function reviewerRow(
+  assessmentId: number,
+  userId: number,
+  firstAt: string,
+  extra: {
+    signed?: boolean;
+    lastChangeAt?: string | null;
+    asAdmin?: boolean;
+  } = {},
+) {
+  const first = new Date(firstAt);
+  return {
+    assessmentId,
+    userId,
+    asAdmin: extra.asAdmin ?? false,
+    firstAt: first,
+    lastAt: first,
+    lastChangeAt:
+      extra.lastChangeAt === undefined
+        ? extra.signed === true
+          ? null
+          : first
+        : extra.lastChangeAt === null
+          ? null
+          : new Date(extra.lastChangeAt),
+    signedAt: extra.signed === true ? first : null,
   };
 }
 
@@ -676,13 +707,18 @@ describe('FR-6: columns', () => {
         finishedBy: 8,
       },
     );
+    // "Assessed by" reads the reviewers table (design 7.10): the rows the migration backfills for a finisher.
+    world.reviewers.push(
+      reviewerRow(1, 7, '2026-03-09T08:00:00Z', { signed: true }),
+      reviewerRow(2, 8, '2026-03-09T08:00:00Z', { signed: true }),
+    );
 
     const page = await service.list(admin(), 1);
 
     expect(page.rows.map((row) => row.assessedBy)).toEqual([
-      { id: 7, nickname: null },
-      { id: 8, nickname: 'Nick' },
-      null,
+      [{ id: 7, nickname: null }],
+      [{ id: 8, nickname: 'Nick' }],
+      [],
     ]);
     expect(JSON.stringify(page)).not.toMatch(/example\.org|First|Last/);
   });
@@ -1016,6 +1052,9 @@ describe('F-034: Assessed until step 2 starts', () => {
       status: 'returned',
       finishedBy: 10,
     });
+    world.reviewers.push(
+      reviewerRow(95, 10, '2026-03-09T08:00:00Z', { signed: true }),
+    );
     return service;
   };
 
@@ -1025,7 +1064,7 @@ describe('F-034: Assessed until step 2 starts', () => {
     expect(page.rows).toHaveLength(1);
     expect(page.rows[0]).toMatchObject({
       status: 'assessed',
-      assessedBy: { id: 10, nickname: 'Ann' },
+      assessedBy: [{ id: 10, nickname: 'Ann' }],
     });
     expect(page.counters).toMatchObject({ pending: 0, finished: 1 });
     expect(page.counters.byStatus).toEqual({ ...NO_STATUS, assessed: 1 });
@@ -1152,7 +1191,7 @@ describe('options (FR-4: filter options inside the scope)', () => {
     expect(options.resultTypes).toEqual([
       { key: 'policy_change', label: 'Policy change' },
     ]);
-    expect(options.statuses).toHaveLength(11);
+    expect(options.statuses).toHaveLength(12);
     expect(options.statuses[0]).toEqual({ key: 'pending', label: 'Pending' });
   });
 
@@ -1323,7 +1362,11 @@ describe('Round 2: the Lead worklist and the current step', () => {
 
   it('a pure Assessor keeps one role and its own step (no roleSteps change)', async () => {
     const { world, service } = setup();
-    world.timelineUsers.push({ timelineId: 1, userId: 10, roleCode: 'ASSESSOR' });
+    world.timelineUsers.push({
+      timelineId: 1,
+      userId: 10,
+      roleCode: 'ASSESSOR',
+    });
     world.memberships.push(membership({ resultCode: 1 }));
     const [option] = (await service.timelines(assessorA())).timelines;
     expect(option.roles).toEqual(['ASSESSOR']);
@@ -1468,6 +1511,7 @@ describe('counters.byStatus (round-2 contract adjustments)', () => {
       auto_validated: 5,
       removed: 0,
       removed_not_submitted: 0,
+      not_finished: 0,
     });
     // The other members do not change: a status-less membership still counts in `total` only.
     expect(page.counters).toMatchObject({ total: 16, autoValidated: 5 });
@@ -1510,5 +1554,206 @@ describe('counters.byStatus (round-2 contract adjustments)', () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ hideAutoValidated: false });
     expect(asked[0]).not.toHaveProperty('filters');
+  });
+});
+
+// @akili-spec changes/round-one-shared-assessment (FR-2, FR-4, FR-5, FR-9, design 6, 7.6, 7.10)
+describe('round 1 shared assessment: "Assessed by", sign-offs and the new statuses', () => {
+  const D9 = '2026-03-09T08:00:00Z';
+  const D10 = '2026-03-10T08:00:00Z';
+  const D11 = '2026-03-11T08:00:00Z';
+
+  /** Two round-1 results read by the ADMIN: the reviewers differ by result so a sort by first reviewer cannot pass by accident. */
+  function twoReviewerWorld() {
+    const ctx = setup();
+    const { world } = ctx;
+    world.users.push(
+      { id: 21, nickname: 'Zed' },
+      { id: 22, nickname: 'Abe' },
+      { id: 23, nickname: 'Mia' },
+    );
+    world.memberships.push(
+      membership({ id: 501, resultCode: 1 }),
+      membership({ id: 502, resultCode: 2 }),
+    );
+    world.assessments.push(
+      { id: 601, membershipId: 501, stepPosition: 1, status: 'pending' },
+      { id: 602, membershipId: 502, stepPosition: 1, status: 'pending' },
+    );
+    world.reviewers.push(
+      // Result 1: Zed acted first, Abe second. By first action Zed leads; by name Abe would.
+      reviewerRow(601, 22, D10),
+      reviewerRow(601, 21, D9),
+      // Result 2: Mia alone.
+      reviewerRow(602, 23, D9),
+    );
+    return ctx;
+  }
+
+  it('lists every reviewer of a result in order of first action (FR-5)', async () => {
+    const { service } = twoReviewerWorld();
+    const page = await service.list(admin(), 1, { sort: 'code', dir: 'asc' });
+    expect(page.rows.map((r) => r.assessedBy)).toEqual([
+      [
+        { id: 21, nickname: 'Zed' },
+        { id: 22, nickname: 'Abe' },
+      ],
+      [{ id: 23, nickname: 'Mia' }],
+    ]);
+  });
+
+  it('sorts "Assessed by" by the FIRST reviewer of each result, in both directions', async () => {
+    const { service } = twoReviewerWorld();
+    // First reviewers: result 1 Zed, result 2 Mia. By any other reviewer, result 1 (Abe) would lead.
+    expect(
+      codes(await service.list(admin(), 1, { sort: 'assessedBy', dir: 'asc' })),
+    ).toEqual([2, 1]);
+    expect(
+      codes(
+        await service.list(admin(), 1, { sort: 'assessedBy', dir: 'desc' }),
+      ),
+    ).toEqual([1, 2]);
+  });
+
+  it('marks a QA Admin who acted as a reviewer with admin: true (FR-5)', async () => {
+    const { world, service } = setup();
+    world.users.push({ id: 99, nickname: 'Ada' });
+    world.memberships.push(membership({ id: 503, resultCode: 3 }));
+    world.assessments.push({
+      id: 603,
+      membershipId: 503,
+      stepPosition: 1,
+      status: 'pending',
+    });
+    world.reviewers.push(reviewerRow(603, 99, D9, { asAdmin: true }));
+    const page = await service.list(admin(), 1);
+    expect(page.rows[0]!.assessedBy).toEqual([
+      { id: 99, nickname: 'Ada', admin: true },
+    ]);
+  });
+
+  it('a round-2 row lists its finisher, as before', async () => {
+    const { world, service } = setup();
+    world.users.push({ id: 20, nickname: 'Lea' });
+    world.memberships.push(membership({ id: 504, resultCode: 4, round: 2 }));
+    world.assessments.push({
+      id: 604,
+      membershipId: 504,
+      stepPosition: 3,
+      status: 'quality_assessed',
+      finishedBy: 20,
+    });
+    const page = await service.list(admin(), 1);
+    expect(page.rows[0]!.assessedBy).toEqual([{ id: 20, nickname: 'Lea' }]);
+  });
+
+  describe('counters: the sign-off Assessed is not finished, not_finished is the Admin pending (design 7.6, P-22)', () => {
+    function mixedWorld() {
+      const ctx = setup();
+      const { world } = ctx;
+      world.users.push({ id: 21, nickname: 'Zed' });
+      world.memberships.push(
+        membership({ id: 511, resultCode: 11 }), // signed off, assessment pending
+        membership({ id: 512, resultCode: 12 }), // returned (F-034), step 1 open
+        membership({ id: 513, resultCode: 13 }), // plain pending
+        membership({
+          id: 514,
+          resultCode: 14,
+          roundOneUnfinishedAt: new Date(D11),
+        }),
+        membership({
+          id: 515,
+          resultCode: 15,
+          roundOneUnfinishedAt: new Date(D11),
+        }),
+      );
+      world.assessments.push(
+        { id: 611, membershipId: 511, stepPosition: 1, status: 'pending' },
+        {
+          id: 612,
+          membershipId: 512,
+          stepPosition: 1,
+          status: 'returned',
+          finishedBy: 21,
+        },
+        // 515: signed off AND not finished ("Finish anyway"): not_finished wins.
+        { id: 615, membershipId: 515, stepPosition: 1, status: 'pending' },
+      );
+      world.reviewers.push(
+        reviewerRow(611, 21, D9, { signed: true }),
+        reviewerRow(612, 21, D9, { signed: true }),
+        reviewerRow(615, 21, D9, { signed: true }),
+      );
+      return ctx;
+    }
+
+    it('reads each status, and the Admin counts the sign-off and not_finished as pending, the F-034 Assessed as finished', async () => {
+      const { service } = mixedWorld();
+      const page = await service.list(admin(), 1, { sort: 'code', dir: 'asc' });
+      expect(page.rows.map((r) => [r.resultCode, r.status])).toEqual([
+        [11, 'assessed'],
+        [12, 'assessed'],
+        [13, 'pending'],
+        [14, 'not_finished'],
+        [15, 'not_finished'],
+      ]);
+      expect(page.counters).toMatchObject({
+        // 11 (sign-off), 13 (pending), 14 and 15 (not_finished, the Admin's pending).
+        pending: 4,
+        // 12 only: FINISHED_STATUSES keeps the F-034 Assessed and drops the sign-off one.
+        finished: 1,
+        total: 5,
+      });
+      expect(page.counters.byStatus).toEqual({
+        ...NO_STATUS,
+        pending: 1,
+        assessed: 2,
+        not_finished: 2,
+      });
+    });
+
+    it('an assessor counts the sign-off as pending work and does not count not_finished as pending', async () => {
+      const { world, service } = mixedWorld();
+      world.timelineUsers.push({
+        timelineId: 1,
+        userId: 10,
+        roleCode: 'ASSESSOR',
+      });
+      const page = await service.list(assessorA(), 1);
+      expect(page.counters).toMatchObject({
+        pending: 2,
+        finished: 1,
+        total: 5,
+      });
+    });
+
+    it('filters by not_finished and offers it among the statuses (FR-9)', async () => {
+      const { service } = mixedWorld();
+      expect(
+        codes(await service.list(admin(), 1, { statuses: ['not_finished'] })),
+      ).toEqual([14, 15]);
+      expect(
+        (await service.options(admin(), 1)).statuses.map((s) => s.key),
+      ).toContain('not_finished');
+    });
+
+    it('the Overview count is the byStatus count: three not-finished results read 3 (FR-9)', async () => {
+      const { world, service } = setup();
+      for (const [id, code] of [
+        [521, 21],
+        [522, 22],
+        [523, 23],
+      ] as const) {
+        world.memberships.push(
+          membership({
+            id,
+            resultCode: code,
+            roundOneUnfinishedAt: new Date(D11),
+          }),
+        );
+      }
+      const page = await service.list(admin(), 1);
+      expect(page.counters.byStatus.not_finished).toBe(3);
+    });
   });
 });

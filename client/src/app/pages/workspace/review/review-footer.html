@@ -4,7 +4,12 @@
       @if (skipped() > 0) {
         <span class="text-(length:--fs-13) font-medium text-(--warning)"><span class="font-(family-name:--qa-mono) tabular-nums">{{ skipped() }}</span> {{ skipped() === 1 ? 'field was not reviewed.' : 'fields were not reviewed.' }}</span>
       }
+      @if (signoff()) {
+        <!-- FR-2: a sign-off, not an end: the result stays open for every assessor until step 1 closes. -->
+        <span id="review-finish-text" class="text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)">Finish your assessment? Other assessors can still add to this result until step 1 closes{{ closesOn() ? ' on ' + closesOn() : '' }}. <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ resolvedCount() }}</span> {{ resolvedCount() === 1 ? 'field' : 'fields' }} reviewed, <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ commentedCount() }}</span> with comments.</span>
+      } @else {
       <span id="review-finish-text" class="text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)">Finish this assessment? <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ resolvedCount() }}</span> {{ resolvedCount() === 1 ? 'field' : 'fields' }} reviewed@if (escalated() === null) {, <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ commentedCount() }}</span> with comments} @else if (escalated()! > 0) {, <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ escalated() }}</span> escalated to the TPB}.@if (!finishBlocked()) { The result becomes <span class="font-semibold text-(--text)">{{ finishTo() }}</span>. This cannot be undone.}</span>
+      }
       @if (finishError() || finishBlocked(); as reason) {
         <span class="text-(length:--fs-13) leading-[1.5] font-medium text-pretty text-(--danger)" role="alert">{{ reason }}</span>
         @if (blockedFields().length) {
@@ -26,7 +31,7 @@
     </div>
   }
   @case ('warn') {
-    <span role="status" class="flex-[1_1_280px] text-(length:--fs-13) font-normal text-(--text-2)"><span class="font-(family-name:--qa-mono) font-semibold tabular-nums">{{ warnCount() }}</span> {{ warnText() }}</span>
+    <span role="status" class="flex-[1_1_280px] text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)"><span class="font-(family-name:--qa-mono) font-semibold tabular-nums">{{ warnCount() }}</span> {{ warnText() }}</span>
     <div class="flex flex-none items-center gap-2.5">
       <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none" (click)="reviewThem.emit()">Review them</button>
       <button hlmBtn qaBtn tone="primary" type="button" class="flex-none" (click)="finishAnyway.emit()">Finish anyway</button>

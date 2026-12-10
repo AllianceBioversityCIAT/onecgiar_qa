@@ -277,6 +277,8 @@ describe('NFR-1 / NFR-2 / FR-12: loads log ids and fixed words only', () => {
         new Date('2026-11-11T10:00:00.000Z'),
       );
     }
+    // Step 1 has closed: the round-2 load waits for the close (FR-11), so what it leaves is set.
+    w.loadsWorld.closeStepOne(11);
     w.world.steps.find((step) => step.id === 113)!.round = 2;
     w.clock.advance(Date.parse('2026-12-08T09:00:00.000Z') - NOW.getTime());
     // 1001 is re-submitted with a corrected title; 1002 is not.

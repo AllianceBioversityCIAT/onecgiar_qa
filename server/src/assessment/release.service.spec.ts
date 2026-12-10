@@ -1,4 +1,5 @@
 // @akili-spec assessment/step-1-assessment
+import { getEventListeners } from 'node:events';
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG_TIMEOUT_MS } from '../users/catalogs/catalog-http.js';
@@ -15,13 +16,16 @@ import {
   type FakeMembership,
 } from '../../test/support/in-memory-assessment.js';
 import { FakeResultsFeed } from '../../test/support/fake-results-feed.js';
+import { ReleaseSweeper } from './release-sweeper.js';
 import type { ReleaseStore } from './release.store.js';
 import {
   RELEASE_LEASE_MS,
   RELEASE_STUCK_ATTEMPTS,
   ReleaseService,
   WORST_CASE_SEND_MS,
+  defaultReleasePause,
   releaseBackoffMs,
+  type ReleasePause,
 } from './release.service.js';
 
 // The release outbox (T-12; FR-18, NFR-3, design 7.6) over the fake unit of
@@ -319,7 +323,6 @@ describe('ReleaseService.dispatch (design 7.6)', () => {
         'settleRelease',
         'endAsReturned',
         'insertAudit',
-        'claimDue',
       ]);
     });
 
@@ -527,7 +530,8 @@ describe('ReleaseService.dispatch (design 7.6)', () => {
       queue('not_qaed', { phaseYear: 2026 });
       feed.script('release', releasedAll);
 
-      await service.dispatch();
+      // A claim of fewer than 50 rows ends the drain (FR-8): each year is its own claim, so one call per dispatch.
+      while ((await service.dispatch()).attempted > 0);
 
       const calls = feed.callsOf('release') as FeedReleaseQuery[];
       expect(
@@ -548,26 +552,33 @@ describe('ReleaseService.dispatch (design 7.6)', () => {
       queue('qaed', { resultId: 4242, timelineId: 2 });
       feed.script('release', releasedAll);
 
-      const result = await service.dispatch();
+      // The first claim is short, so it ends the drain; the second row goes with the next dispatch.
+      const first = await service.dispatch();
+      const second = await service.dispatch();
 
       const calls = feed.callsOf('release') as FeedReleaseQuery[];
       expect(calls.map((q) => q.items.length)).toEqual([1, 1]);
-      expect(result.attempted).toBe(2);
+      expect(first.attempted + second.attempted).toBe(2);
     });
 
     it('a bounded sweep runs at most maxRounds batches and leaves the rest due', async () => {
       const { feed, service, queue, row } = setup();
-      const rows = [2021, 2022, 2023, 2024].map((year) =>
-        queue('qaed', { phaseYear: year }),
+      // Four full batches (a short claim would end the drain before maxRounds does).
+      const years = [2021, 2022, 2023, 2024];
+      const rows = years.map((year) =>
+        Array.from({ length: 50 }, () => queue('qaed', { phaseYear: year })),
       );
       feed.script('release', releasedAll);
 
       const result = await service.dispatch({ maxRounds: 3 });
 
       expect(feed.callsOf('release')).toHaveLength(3);
-      expect(result).toMatchObject({ attempted: 3, sent: 3 });
-      expect(row(rows[3]!).status).toBe('pending');
-      expect(await service.dispatch()).toMatchObject({ attempted: 1, sent: 1 });
+      expect(result).toMatchObject({ attempted: 150, sent: 150 });
+      expect(row(rows[3]![0]!).status).toBe('pending');
+      expect(await service.dispatch()).toMatchObject({
+        attempted: 50,
+        sent: 50,
+      });
     });
   });
 
@@ -613,20 +624,24 @@ describe('ReleaseService.dispatch (design 7.6)', () => {
     it('sends one release for the row while both are in flight, and the second finds nothing due', async () => {
       const { world, service: _unused, queue, clock } = setup();
       const { feed, calls, answerAll } = deferredFeed();
-      const service = new ReleaseService(
-        new InMemoryReleaseStore(world),
-        feed,
-        new InMemoryAssessmentUnitOfWork(world),
-        () => clock.now,
-        () => Promise.resolve(),
-      );
+      const newInstance = () =>
+        new ReleaseService(
+          new InMemoryReleaseStore(world),
+          feed,
+          new InMemoryAssessmentUnitOfWork(world),
+          () => clock.now,
+          () => Promise.resolve(),
+        );
+      // Two API processes: one service each, so each has its own send gate (a gate serializes the calls of ONE process, design 7.8).
+      const service = newInstance();
+      const otherProcess = newInstance();
       const membership = queue('qaed');
 
       const first = service.dispatch();
       await vi.waitFor(() => expect(calls).toHaveLength(1));
       // The first is waiting on Reporting; the second runs now.
       const second = await Promise.race([
-        service.dispatch(),
+        otherProcess.dispatch(),
         sleep(100).then(() => 'hung'),
       ]);
 
@@ -667,14 +682,21 @@ describe('ReleaseService.dispatch (design 7.6)', () => {
           });
         },
       } as unknown as ResultsFeed;
-      const service = new ReleaseService(
-        new InMemoryReleaseStore(world),
-        feed,
-        new InMemoryAssessmentUnitOfWork(world),
-        () => clock.now,
-        () => Promise.resolve(),
+      const newInstance = () =>
+        new ReleaseService(
+          new InMemoryReleaseStore(world),
+          feed,
+          new InMemoryAssessmentUnitOfWork(world),
+          () => clock.now,
+          () => Promise.resolve(),
+        );
+      // Two API processes, each with its own send gate (design 7.8). The first batch is full, so the first call goes on to a second round.
+      const service = newInstance();
+      const otherProcess = newInstance();
+      const earlyRows = Array.from({ length: 50 }, () =>
+        queue('qaed', { phaseYear: 2025 }),
       );
-      const early = queue('qaed', { phaseYear: 2025 });
+      const early = earlyRows[0]!;
       const late = queue('qaed', { phaseYear: 2026 });
 
       const first = service.dispatch();
@@ -682,7 +704,7 @@ describe('ReleaseService.dispatch (design 7.6)', () => {
       // 61 s after the start: any lease taken at the start has run out.
       clock.now = new Date(START.getTime() + 61_000);
       const second = await Promise.race([
-        service.dispatch(),
+        otherProcess.dispatch(),
         sleep(100).then(() => 'hung' as const),
       ]);
 
@@ -695,13 +717,12 @@ describe('ReleaseService.dispatch (design 7.6)', () => {
       expect(calls.map((q) => q.phaseYear)).toEqual([2025, 2026]);
 
       for (const resolve of resolvers.splice(0)) resolve();
-      expect(await first).toMatchObject({ attempted: 2, sent: 2 });
+      expect(await first).toMatchObject({ attempted: 51, sent: 51 });
       expect(early).toMatchObject({ ended: true });
       expect(late).toMatchObject({ ended: true });
-      expect(world.audits.map((a) => a.action)).toEqual([
-        'release_sent',
-        'release_sent',
-      ]);
+      expect(world.audits.map((a) => a.action)).toEqual(
+        Array.from({ length: 51 }, () => 'release_sent'),
+      );
     });
 
     it('keeps the worst-case time of one send below the lease', () => {
@@ -1119,18 +1140,22 @@ describe('the backoff and the sweep safety net (P2-3910 bug)', () => {
     it('does not take a row another dispatcher is sending right now, even with a long lease on the books', async () => {
       const { world, service: _unused, queue, clock } = setup();
       const { feed, calls, answerAll } = deferredFeed();
-      const service = new ReleaseService(
-        new InMemoryReleaseStore(world),
-        feed,
-        new InMemoryAssessmentUnitOfWork(world),
-        () => clock.now,
-        () => Promise.resolve(),
-      );
+      const newInstance = () =>
+        new ReleaseService(
+          new InMemoryReleaseStore(world),
+          feed,
+          new InMemoryAssessmentUnitOfWork(world),
+          () => clock.now,
+          () => Promise.resolve(),
+        );
+      // Another API process: the lease guards the row across processes, the send gate only inside one (design 7.8).
+      const service = newInstance();
+      const otherProcess = newInstance();
       queue('qaed');
       const sweep = service.dispatch();
       await vi.waitFor(() => expect(calls).toHaveLength(1));
 
-      const retry = await service.dispatch({ ignoreBackoff: true });
+      const retry = await otherProcess.dispatch({ ignoreBackoff: true });
 
       expect(retry.attempted).toBe(0);
       expect(calls).toHaveLength(1);
@@ -1207,6 +1232,483 @@ describe('the backoff and the sweep safety net (P2-3910 bug)', () => {
           kind: 'error',
         },
       ]);
+    });
+  });
+});
+
+describe('send pacing and the stop signal (FR-8, design 7.8; DD-6, judgment C-1, C-2, N-1, N-6)', () => {
+  const GAP = 3000;
+  const BATCH = 50;
+  const MINUTE = 60_000;
+
+  beforeEach(() => {
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** One service whose feed and pause write to one ordered event list: the pause is injected, so no timer runs. */
+  function paced(
+    options: {
+      batchPauseMs?: number;
+      pause?: ReleasePause;
+      feed?: ResultsFeed;
+    } = {},
+  ) {
+    const base = setup();
+    const events: string[] = [];
+    const sent: FeedReleaseQuery[] = [];
+    const inner = options.feed ?? base.feed;
+    const recording = {
+      release: (q: FeedReleaseQuery) => {
+        events.push(`send:${q.items.length}`);
+        sent.push(q);
+        return inner.release(q);
+      },
+    } as unknown as ResultsFeed;
+    const service = new ReleaseService(
+      new InMemoryReleaseStore(base.world),
+      recording,
+      new InMemoryAssessmentUnitOfWork(base.world),
+      () => base.clock.now,
+      options.pause ??
+        ((ms) => {
+          events.push(`pause:${ms}`);
+          return Promise.resolve();
+        }),
+      { sweepIntervalMs: 60_000, batchPauseMs: options.batchPauseMs ?? GAP },
+    );
+    return { ...base, service, events, sent };
+  }
+
+  /** Every send but the first follows a pause of exactly one gap. */
+  const everySendFollowsAGap = (events: string[]) => {
+    events.forEach((event, i) => {
+      if (event.startsWith('send') && i > 0) {
+        expect(events[i - 1]).toBe(`pause:${GAP}`);
+      }
+    });
+  };
+
+  describe('the February batch (NFR-1: 2,000 releases)', () => {
+    it('sends 2,000 queued releases in 40 calls of 50, a gap before each send but the first, every row once', async () => {
+      const { world, feed, service, queue, events, sent } = paced();
+      for (let i = 0; i < 2000; i++) queue('qaed');
+      feed.script('release', releasedAll);
+
+      const result = await service.dispatch();
+
+      expect(sent).toHaveLength(40);
+      expect(sent.every((q) => q.items.length === BATCH)).toBe(true);
+      const ids = sent.flatMap((q) => q.items.map((item) => item.resultId));
+      expect(new Set(ids).size).toBe(2000);
+      expect(result).toEqual({
+        attempted: 2000,
+        sent: 2000,
+        refused: 0,
+        stillPending: 0,
+      });
+      expect(world.releases.every((r) => r.status === 'sent')).toBe(true);
+      everySendFollowsAGap(events);
+      expect(events.filter((e) => e === `pause:${GAP}`)).toHaveLength(40);
+    });
+
+    it('retries a refused call with back-off and still delivers each of the 2,000 rows once', async () => {
+      const { world, feed, service, queue, events, sent } = paced();
+      for (let i = 0; i < 2000; i++) queue('qaed');
+      let attempt = 0;
+      feed.script('release', (q) => {
+        attempt++;
+        if (attempt === 7) throw unavailable();
+        return releasedAll(q);
+      });
+
+      const result = await service.dispatch();
+
+      // 40 batches, one of them sent twice: the refused attempt and its retry carry the same 50 rows.
+      expect(sent).toHaveLength(41);
+      expect(sent[7]!.items).toEqual(sent[6]!.items);
+      expect(events.indexOf('pause:1000')).toBeGreaterThan(0);
+      expect(events[events.indexOf('pause:1000') - 1]).toBe('send:50');
+      expect(events[events.indexOf('pause:1000') + 1]).toBe('send:50');
+      expect(result).toMatchObject({ attempted: 2000, sent: 2000, refused: 0 });
+      const deliveredIds = world.audits
+        .filter((a) => a.action === 'release_sent')
+        .map((a) => a.assessmentId);
+      expect(deliveredIds).toHaveLength(2000);
+      expect(new Set(deliveredIds).size).toBe(2000);
+    });
+  });
+
+  describe('every path is paced (judgment C-1)', () => {
+    it('paces the sweeper path: its back-to-back dispatch({ maxRounds: 1 }) calls are separated by the gap, and none follows the short batch', async () => {
+      const { feed, service, queue, events } = paced();
+      const sweeper = new ReleaseSweeper(service, {
+        sweepIntervalMs: 60_000,
+        batchPauseMs: GAP,
+      });
+      const dispatch = vi.spyOn(service, 'dispatch');
+      for (let i = 0; i < 120; i++) queue('qaed');
+      feed.script('release', releasedAll);
+
+      await sweeper.sweepOnce();
+
+      // The whole list: the short batch (20) ends the sweep, so no claim and no gap come after it.
+      expect(events).toEqual([
+        'send:50',
+        `pause:${GAP}`,
+        'send:50',
+        `pause:${GAP}`,
+        'send:20',
+      ]);
+      expect(dispatch).toHaveBeenCalledTimes(3);
+    });
+
+    it('ends the drain on a claim of fewer than 50 rows: no claim and no pause follow the last batch', async () => {
+      const { feed, service, queue, events } = paced();
+      for (let i = 0; i < 70; i++) queue('qaed');
+      feed.script('release', releasedAll);
+
+      const result = await service.dispatch();
+
+      expect(result.attempted).toBe(70);
+      expect(events).toEqual(['send:50', `pause:${GAP}`, 'send:20']);
+    });
+
+    it('pays only what is left of the gap, counted from the end of the previous send', async () => {
+      const { feed, service, queue, clock, events } = paced();
+      queue('qaed');
+      queue('qaed', { phaseYear: 2025 });
+      feed.script('release', releasedAll);
+
+      await service.dispatch({ maxRounds: 1 });
+      clock.now = new Date(START.getTime() + 2000);
+      await service.dispatch({ maxRounds: 1 });
+
+      expect(events).toEqual(['send:1', `pause:${GAP - 2000}`, 'send:1']);
+    });
+
+    it('an idle call pays no gap: the first send ever and a send long after the previous one start at once', async () => {
+      const { feed, service, queue, clock, events } = paced();
+      queue('qaed');
+      feed.script('release', releasedAll);
+      await service.dispatch();
+      clock.now = new Date(START.getTime() + 10 * MINUTE);
+      queue('qaed', { phaseYear: 2025 });
+
+      await service.dispatch();
+
+      expect(events).toEqual(['send:1', 'send:1']);
+    });
+
+    it('a failed send counts as a send: the next call waits its gap from the failure', async () => {
+      const { feed, service, queue, events } = paced();
+      queue('qaed');
+      feed.script(
+        'release',
+        unavailable(),
+        unavailable(),
+        unavailable(),
+        releasedAll,
+      );
+      await service.dispatch();
+      events.length = 0;
+      queue('qaed', { phaseYear: 2025 });
+
+      await service.dispatch({ ignoreBackoff: true, maxRounds: 1 });
+
+      expect(events[0]).toBe(`pause:${GAP}`);
+    });
+
+    it('RELEASE_BATCH_PAUSE_MS=0 means no pause between sends', async () => {
+      const { feed, service, queue, events } = paced({ batchPauseMs: 0 });
+      for (let i = 0; i < 100; i++) queue('qaed');
+      feed.script('release', releasedAll);
+
+      await service.dispatch();
+
+      expect(events).toEqual(['send:50', 'send:50']);
+    });
+  });
+
+  describe('the production gap wait (the default pause on fake timers, FR-8)', () => {
+    /** A service with no injected pause, so the gap runs on the production timer; the clock stays the test's. */
+    function onProductionPause() {
+      const base = setup();
+      const sent: number[] = [];
+      const recording = {
+        release: (q: FeedReleaseQuery) => {
+          sent.push(q.items.length);
+          return base.feed.release(q);
+        },
+      } as unknown as ResultsFeed;
+      const service = new ReleaseService(
+        new InMemoryReleaseStore(base.world),
+        recording,
+        new InMemoryAssessmentUnitOfWork(base.world),
+        () => base.clock.now,
+        undefined,
+        { sweepIntervalMs: 60_000, batchPauseMs: GAP },
+      );
+      base.queue('qaed');
+      base.queue('qaed', { phaseYear: 2025 });
+      base.feed.script('release', releasedAll);
+      return { ...base, service, sent };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      // The lowest draw of the back-off's spread: it would cut a 3000 ms wait to 2400 ms.
+      vi.spyOn(Math, 'random').mockReturnValue(0);
+    });
+
+    it('does not send before RELEASE_BATCH_PAUSE_MS has passed, whatever the jitter would draw', async () => {
+      const { service, sent } = onProductionPause();
+      await service.dispatch({ maxRounds: 1 });
+      expect(sent).toEqual([1]);
+
+      const next = service.dispatch({ maxRounds: 1 });
+      await vi.advanceTimersByTimeAsync(GAP - 1);
+      expect(sent).toEqual([1]);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(await next).toMatchObject({ attempted: 1, sent: 1 });
+      expect(sent).toEqual([1, 1]);
+    });
+
+    it('stop() ends the wait at once and leaves no timer behind', async () => {
+      const { service, sent } = onProductionPause();
+      await service.dispatch({ maxRounds: 1 });
+      const waiting = service.dispatch({ maxRounds: 1 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1);
+
+      service.stop();
+
+      expect((await waiting).attempted).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(sent).toEqual([1]);
+    });
+
+    it('asks for the gap exactly and leaves the back-off of a refused call spread', async () => {
+      const asked: Array<{ ms: number; jitter: boolean | undefined }> = [];
+      const { feed, service, queue } = paced({
+        pause: (ms, options) => {
+          asked.push({ ms, jitter: options?.jitter });
+          return Promise.resolve();
+        },
+      });
+      queue('qaed');
+      queue('qaed', { phaseYear: 2025 });
+      feed.script('release', unavailable(), releasedAll);
+
+      await service.dispatch();
+      await service.dispatch({ maxRounds: 1 });
+
+      expect(asked).toEqual([
+        { ms: 1000, jitter: undefined },
+        { ms: GAP, jitter: false },
+      ]);
+    });
+
+    describe('defaultReleasePause', () => {
+      it('waits exactly ms with jitter off, and spreads the wait by default', async () => {
+        const done: string[] = [];
+        void defaultReleasePause(1000, { jitter: false }).then(() =>
+          done.push('exact'),
+        );
+        void defaultReleasePause(1000).then(() => done.push('spread'));
+
+        // The spread's lowest draw ends the default wait at 800 ms; the exact wait runs the full 1000.
+        await vi.advanceTimersByTimeAsync(799);
+        expect(done).toEqual([]);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(done).toEqual(['spread']);
+        await vi.advanceTimersByTimeAsync(199);
+        expect(done).toEqual(['spread']);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(done).toEqual(['spread', 'exact']);
+      });
+
+      it('an abort ends the wait, clears its timer and leaves no listener on the signal', async () => {
+        const controller = new AbortController();
+        let done = false;
+        void defaultReleasePause(1000, { signal: controller.signal }).then(
+          () => {
+            done = true;
+          },
+        );
+        expect(getEventListeners(controller.signal, 'abort')).toHaveLength(1);
+
+        controller.abort();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(done).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+      });
+
+      it('a wait that ends on its timer removes its abort listener, and an aborted signal arms no timer', async () => {
+        const controller = new AbortController();
+        const waited = defaultReleasePause(1000, {
+          jitter: false,
+          signal: controller.signal,
+        });
+        await vi.advanceTimersByTimeAsync(1000);
+        await waited;
+        expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+
+        controller.abort();
+        await defaultReleasePause(1000, { signal: controller.signal });
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
+  });
+
+  describe('concurrent calls interleave by round and keep their own options (judgment C-2, N-1)', () => {
+    it('two concurrent dispatch calls share the gate round by round: each keeps its own maxRounds', async () => {
+      const { feed, service, queue, events } = paced();
+      for (let i = 0; i < 150; i++) queue('qaed');
+      feed.script('release', releasedAll);
+
+      const [bounded, unbounded] = await Promise.all([
+        service.dispatch({ maxRounds: 1 }),
+        service.dispatch(),
+      ]);
+
+      // The bounded call took one batch and no more; the other took the rest, never the bounded call's result.
+      expect(bounded).toMatchObject({ attempted: 50, sent: 50 });
+      expect(unbounded).toMatchObject({ attempted: 100, sent: 100 });
+      expect(events.filter((e) => e.startsWith('send'))).toEqual([
+        'send:50',
+        'send:50',
+        'send:50',
+      ]);
+      everySendFollowsAGap(events);
+    });
+
+    it('a call with ignoreBackoff sends the row in backoff while a plain call runs beside it: no call joins another', async () => {
+      const { world, feed, service, queue, row } = paced();
+      const waiting = queue('qaed');
+      feed.script(
+        'release',
+        unavailable(),
+        unavailable(),
+        unavailable(),
+        releasedAll,
+      );
+      await service.dispatch();
+      world.metaOf(row(waiting)).attempts = 5;
+      world.metaOf(row(waiting)).leaseUntil = new Date(
+        START.getTime() + 16 * MINUTE,
+      );
+
+      const [plain, retry] = await Promise.all([
+        service.dispatch(),
+        service.dispatch({ ignoreBackoff: true }),
+      ]);
+
+      expect(plain.attempted).toBe(0);
+      expect(retry).toMatchObject({ attempted: 1, sent: 1 });
+      expect(row(waiting).status).toBe('sent');
+    });
+  });
+
+  describe('stop() (design 7.8)', () => {
+    const claims = (world: { writeLog: string[] }) =>
+      world.writeLog.filter((w) => w === 'claimDue').length;
+
+    it('resolves a round queued behind a send in flight with no claim and no send; the send in flight finishes', async () => {
+      const deferred = deferredFeed();
+      const { world, service, queue, sent } = paced({ feed: deferred.feed });
+      for (let i = 0; i < 60; i++) queue('qaed');
+      const inFlight = service.dispatch({ maxRounds: 1 });
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(1));
+      const queued = service.dispatch({ maxRounds: 1 });
+      const claimsBefore = claims(world);
+
+      service.stop();
+
+      // The queued round ends at once, while the send is still waiting on Reporting.
+      expect(await queued).toEqual({
+        attempted: 0,
+        sent: 0,
+        refused: 0,
+        stillPending: 0,
+      });
+      expect(claims(world)).toBe(claimsBefore);
+      deferred.answerAll();
+      expect(await inFlight).toMatchObject({ attempted: 50, sent: 50 });
+      expect(sent).toHaveLength(1);
+    });
+
+    it('resolves a round waiting out the gap with no claim and no send', async () => {
+      const waits: number[] = [];
+      let release: () => void = () => undefined;
+      const { feed, service, queue, events } = paced({
+        pause: (ms, options) => {
+          waits.push(ms);
+          return new Promise<void>((resolve) => {
+            release = resolve;
+            // Like the production pause: it settles when the stop signal aborts.
+            options?.signal?.addEventListener('abort', () => resolve());
+          });
+        },
+      });
+      queue('qaed');
+      queue('qaed', { phaseYear: 2025 });
+      feed.script('release', releasedAll);
+      await service.dispatch({ maxRounds: 1 });
+      const waiting = service.dispatch({ maxRounds: 1 });
+      await vi.waitFor(() => expect(waits).toEqual([GAP]));
+
+      service.stop();
+
+      expect((await waiting).attempted).toBe(0);
+      expect(events).toEqual(['send:1']);
+      release();
+    });
+
+    it('after stop() a new dispatch claims nothing and sends nothing; a second stop() changes nothing', async () => {
+      const { feed, service, queue, events, world } = paced();
+      queue('qaed');
+      feed.script('release', releasedAll);
+      service.stop();
+      service.stop();
+
+      const result = await service.dispatch();
+
+      expect(result.attempted).toBe(0);
+      expect(events).toEqual([]);
+      expect(claims(world)).toBe(0);
+    });
+
+    it('the shutdown waits for at most one send: ReleaseSweeper.beforeApplicationShutdown stops the round queued behind it', async () => {
+      const deferred = deferredFeed();
+      const { service, queue, sent } = paced({ feed: deferred.feed });
+      const sweeper = new ReleaseSweeper(service, {
+        sweepIntervalMs: 60_000,
+        batchPauseMs: GAP,
+      });
+      for (let i = 0; i < 120; i++) queue('qaed');
+      // The sweep's first round is in flight; the Admin retry is queued behind it.
+      const sweep = sweeper.sweepOnce();
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(1));
+      const queued = service.dispatch({ ignoreBackoff: true, maxRounds: 3 });
+
+      const shutdown = sweeper.beforeApplicationShutdown();
+      deferred.answerAll();
+      const outcome = await Promise.race([
+        Promise.all([shutdown, sweep, queued]).then(() => 'done' as const),
+        sleep(500).then(() => 'hung' as const),
+      ]);
+
+      // One send went out; the queued round and the sweep's second round never claimed.
+      expect(outcome).toBe('done');
+      expect(sent).toHaveLength(1);
     });
   });
 });

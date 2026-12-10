@@ -115,6 +115,12 @@ export interface CycleMembership {
   /** Null while the membership is active. */
   endedAt: Date | null;
   endReason: TimelineResultEndReason | null;
+  /**
+   * When the step-1 close marked this round-1 membership "not finished" and
+   * nobody has ended its assessment since; null otherwise, and absent = null
+   * (round-one-shared-assessment FR-11, design 7.7).
+   */
+  roundOneUnfinishedAt?: Date | null;
   /** Closing minute of the membership timeline's last step. */
   lastStepClosesAt: RomeMinute;
 }
@@ -139,15 +145,19 @@ export interface SkipVerdict {
 }
 
 export interface TakeVerdict<M extends CycleMembership = CycleMembership> {
-  kind: 'new' | 'resubmitted';
+  /**
+   * `carried`: a round-1 result the step-1 close marked not finished, which
+   * enters round 2 for the Lead (round-one-shared-assessment FR-11, design 7.7).
+   */
+  kind: 'new' | 'resubmitted' | 'carried';
   /**
    * The membership whose snapshot the new one is compared with (DD-6): the
-   * cycle's latest of the code, or for a re-submission the returned round-1 row.
+   * cycle's latest of the code, or for a re-submission or a carry the round-1 row.
    */
   previous: M | null;
 }
 
-/** FR-4 order: other timeline, this round here, returned and not resubmitted, other end here, duplicate; otherwise a take. */
+/** FR-4 order: other timeline, carried, this round here, returned and not resubmitted, other end here, duplicate; otherwise a take. */
 export function skipVerdict<M extends CycleMembership>(
   context: SkipContext<M>,
 ): SkipVerdict | TakeVerdict<M> {
@@ -165,8 +175,26 @@ export function skipVerdict<M extends CycleMembership>(
     return { reason: 'ACTIVE_IN_OTHER_TIMELINE', timelineId: other.timelineId };
   }
 
-  // 2. This timeline holds it now, or already took it in this round.
   const here = memberships.filter((m) => m.timelineId === timelineId);
+
+  // 1b. Round 2: this timeline's round-1 membership is still active and the
+  // step-1 close marked it not finished. It is carried into round 2, so this
+  // branch sits BEFORE rule 2, which would skip any active membership here
+  // (round-one-shared-assessment FR-11, design 7.7; a spec pins the order).
+  if (round > 1) {
+    const unfinished = here.find(
+      (m) =>
+        m.entryRound === 1 &&
+        m.endedAt === null &&
+        m.roundOneUnfinishedAt != null,
+    );
+    if (unfinished) {
+      if (context.duplicated) return { reason: 'DUPLICATE_RESULT_CODE' };
+      return { kind: 'carried', previous: unfinished };
+    }
+  }
+
+  // 2. This timeline holds it now, or already took it in this round.
   if (here.some((m) => m.endedAt === null || m.entryRound === round)) {
     return { reason: 'ALREADY_IN_THIS_TIMELINE' };
   }

@@ -11,6 +11,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   notExists,
   or,
   sql,
@@ -68,6 +69,9 @@ export const LOADS_RUNNING_KEY = 'uq_timeline_loads_running_key';
 export const RESULTS_ACTIVE_KEY = 'uq_timeline_results_active_key';
 export const RESULTS_TIMELINE_CODE_ROUND_KEY =
   'uq_timeline_results_timeline_code_round';
+
+/** The assessors step of round 1: the one whose assessment the step-1 close ends (round-one-shared-assessment design 7.3). */
+const ROUND_ONE_ASSESSMENT_STEP = 1;
 
 /** `IN` lists of `result_code` are cut at this many values per statement (design 7.1 step 3). */
 export const RESULT_CODE_CHUNK = 500;
@@ -232,6 +236,15 @@ export interface LoadsStore {
     cycleId: number,
     resultCodes: readonly number[],
   ): Promise<CycleMembershipRow[]>;
+  /**
+   * Round-one-shared-assessment FR-11, design 7.7: how many round-1 memberships
+   * of the timeline the step-1 close has not reached: `pending`, not ended, round
+   * 1, no `round_one_unfinished_at`, and a step-1 assessment that is `pending` or
+   * absent. The round-2 load refuses to start while this is above 0 and the
+   * preview shows it. One statement; the `close` marker is NOT read, because it
+   * can be missing while the close is done (T-5).
+   */
+  countOpenRoundOne(timelineId: number): Promise<number>;
   /** The loads of a timeline, newest first, with who started each (FR-10). One statement. */
   listByTimeline(timelineId: number): Promise<LoadRow[]>;
   /**
@@ -327,6 +340,17 @@ export interface LoadsStore {
     endedAt: Date,
     reason: TimelineResultEndReason,
   ): Promise<number>;
+  /**
+   * Round-one-shared-assessment FR-11, design 7.7 and 7.5 (S-6): the carry's end
+   * of the round-1 membership, `UPDATE timeline_results SET ended_at, end_reason
+   * = 'not_finished' WHERE id = ? AND ended_at IS NULL AND NOT EXISTS (a step-1
+   * assessment of it that is no longer `pending`)`. The second condition is the
+   * race fence: an Admin finish or a release as is that lands between the
+   * membership read and the lot leaves the membership active until Reporting
+   * acknowledges, and carrying it then would release it twice. `false` = the row
+   * matched nothing (ended, or its assessment ended), so the result is not carried.
+   */
+  endCarried(id: number, endedAt: Date): Promise<boolean>;
   /**
    * `UPDATE timeline_results SET ended_at = ?, end_reason = 'returned' WHERE id
    * = ? AND entry_round = 1 AND ended_at IS NULL` (design 7.5, DD-10, FR-6): one
@@ -461,7 +485,7 @@ export class DrizzleLoadsStore implements LoadsStore {
         | 'kpGroup'
         | 'snapshotSk'
         | 'snapshotHash'
-      >
+      > & { unfinishedAt: Date | null }
     > = [];
     for (let at = 0; at < codes.length; at += RESULT_CODE_CHUNK) {
       found.push(
@@ -480,6 +504,7 @@ export class DrizzleLoadsStore implements LoadsStore {
             kpGroup: timelineResults.kpGroup,
             snapshotSk: timelineResults.snapshotSk,
             snapshotHash: timelineResults.snapshotHash,
+            unfinishedAt: timelineResults.roundOneUnfinishedAt,
           })
           .from(timelineResults)
           .where(
@@ -514,9 +539,31 @@ export class DrizzleLoadsStore implements LoadsStore {
     const last = new Map<number, (typeof steps)[number]>();
     for (const step of steps) last.set(step.timelineId, step);
 
+    // The mark counts only while the step-1 assessment is open (design 7.7): an
+    // Admin finish or a release as is ends it and leaves the mark. One more
+    // statement, and only when a membership carries a mark, so a read of results
+    // with none keeps its statement count.
+    const marked = found
+      .filter((row) => row.unfinishedAt !== null)
+      .map((row) => row.id);
+    const ended = new Set<number>();
+    if (marked.length > 0) {
+      const assessments = await this.db
+        .select({ id: resultAssessments.timelineResultId })
+        .from(resultAssessments)
+        .where(
+          and(
+            inArray(resultAssessments.timelineResultId, marked),
+            eq(resultAssessments.stepPosition, ROUND_ONE_ASSESSMENT_STEP),
+            ne(resultAssessments.status, 'pending'),
+          ),
+        );
+      for (const { id } of assessments) ended.add(id);
+    }
+
     return found
       .sort((a, b) => a.id - b.id)
-      .map((row) => {
+      .map(({ unfinishedAt, ...row }) => {
         const step = last.get(row.timelineId);
         // Every timeline has a step 1 (FR-9 of *timelines*): a membership whose
         // timeline has none is corrupt data, never a result that may be loaded.
@@ -525,10 +572,42 @@ export class DrizzleLoadsStore implements LoadsStore {
         }
         return {
           ...row,
+          // The mark counts only while the assessment is still open: an Admin finish or a release as is ends it and leaves the mark, and that result is not carried (design 7.7).
+          // Left out when null, as a membership without a mark always was.
+          ...(unfinishedAt !== null && !ended.has(row.id)
+            ? { roundOneUnfinishedAt: unfinishedAt }
+            : {}),
           timelineName: step.timelineName,
           lastStepClosesAt: step.closesAt,
         };
       });
+  }
+
+  async countOpenRoundOne(timelineId: number): Promise<number> {
+    const [row] = await this.db
+      .select({ open: sql<number>`count(*)` })
+      .from(timelineResults)
+      .leftJoin(
+        resultAssessments,
+        and(
+          eq(resultAssessments.timelineResultId, timelineResults.id),
+          eq(resultAssessments.stepPosition, ROUND_ONE_ASSESSMENT_STEP),
+        ),
+      )
+      .where(
+        and(
+          eq(timelineResults.timelineId, timelineId),
+          eq(timelineResults.status, 'pending'),
+          isNull(timelineResults.endedAt),
+          eq(timelineResults.entryRound, 1),
+          isNull(timelineResults.roundOneUnfinishedAt),
+          or(
+            isNull(resultAssessments.id),
+            eq(resultAssessments.status, 'pending'),
+          ),
+        ),
+      );
+    return Number(row?.open ?? 0);
   }
 
   async listByTimeline(timelineId: number): Promise<LoadRow[]> {
@@ -850,6 +929,31 @@ export class DrizzleLoadsStore implements LoadsStore {
       ended += header.affectedRows;
     }
     return ended;
+  }
+
+  async endCarried(id: number, endedAt: Date): Promise<boolean> {
+    const [header] = await this.db
+      .update(timelineResults)
+      .set({ endedAt, endReason: 'not_finished' })
+      .where(
+        and(
+          eq(timelineResults.id, id),
+          isNull(timelineResults.endedAt),
+          notExists(
+            this.db
+              .select({ one: sql`1` })
+              .from(resultAssessments)
+              .where(
+                and(
+                  eq(resultAssessments.timelineResultId, timelineResults.id),
+                  eq(resultAssessments.stepPosition, ROUND_ONE_ASSESSMENT_STEP),
+                  ne(resultAssessments.status, 'pending'),
+                ),
+              ),
+          ),
+        ),
+      );
+    return header.affectedRows > 0;
   }
 
   async endAsReturned(id: number, at: Date): Promise<EndAsReturnedOutcome> {

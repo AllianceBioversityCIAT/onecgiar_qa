@@ -30,6 +30,8 @@ const escalate = { decision: 'escalate' as const, body: 'Goes to TPB.', decidedA
 const R1: FieldReader = { round: 1, mode: 'assessor' };
 const STEP1: FieldReader = { mode: 'assessor' };
 const LEAD: FieldReader = { round: 2, mode: 'lead' };
+/** FR-11: a result not finished in round 1: every Assessed field is the Lead's. */
+const LEAD_ALL: FieldReader = { round: 2, mode: 'lead', scope: 'all' };
 const TPB: FieldReader = { round: 2, mode: 'tpb' };
 const PPU: FieldReader = { round: 2, mode: 'ppu' };
 
@@ -133,6 +135,25 @@ export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
     reader: TPB,
     field: core({ effectiveValidated: true }),
     expect: { ...base, counted: false, handled: true, mark: 'validated', tocReviewed: true },
+  },
+  // ---- Round 2, the Lead with the `all` scope (FR-11, P-16) ----
+  {
+    name: 'R2 Lead all-scope, non-core Assessed grey, no escalate: pending, blocks Finish (it cannot be escalated)',
+    reader: LEAD_ALL,
+    field: core({ core: false, actionable: true, effectiveValidated: false }),
+    expect: { ...base, blocksFinish: true },
+  },
+  {
+    name: 'R2 Lead all-scope, non-core Assessed green: handled',
+    reader: LEAD_ALL,
+    field: core({ core: false, actionable: true, effectiveValidated: true }),
+    expect: { ...base, handled: true, mark: 'validated', tocReviewed: true },
+  },
+  {
+    name: 'R2 Lead core scope, non-core grey: never blocks Finish (the control of the all-scope rows)',
+    reader: LEAD,
+    field: core({ core: false, effectiveValidated: false }),
+    expect: base,
   },
   // ---- Round 2, the PPU (step 5) ----
   {

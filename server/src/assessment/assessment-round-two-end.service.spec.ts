@@ -309,7 +309,7 @@ describe('FR-11 Escalated', () => {
 
     expect(result).toMatchObject({
       status: 'escalated',
-      assessedBy: { id: 20, nickname: null },
+      assessedBy: [{ id: 20, nickname: null }],
       finishedAt: '2027-02-10T10:00:00.000Z',
     });
     expect(roundTwoAssessment(s.world)).toMatchObject({
@@ -488,7 +488,7 @@ describe('FR-12 Finish with no grey core field', () => {
 
     expect(result).toMatchObject({
       status: 'quality_assessed',
-      assessedBy: { id: 20, nickname: null },
+      assessedBy: [{ id: 20, nickname: null }],
     });
     expect(s.world.releases).toHaveLength(1);
     expect(s.world.releases[0]).toMatchObject({
@@ -614,14 +614,15 @@ describe('validations PUT carries effectiveValidated (design 6)', () => {
     expect(Object.keys(result).sort()).toEqual([
       'assessedBy',
       'finishedAt',
+      'signoffs',
       'status',
       'validations',
     ]);
   });
 });
 
-describe('NFR-6 round 1 Finish is unchanged', () => {
-  it('a grey core field with a comment still ends returned with a not_qaed release and makes the comments visible', async () => {
+describe('NFR-6 round 1 Finish is a sign-off', () => {
+  it('a grey core field with a comment stays pending: no release, comments not made visible, a sign-off audit', async () => {
     const s = setup({ now: STEP_ONE_OPEN });
     s.world.comments.push(
       comment(7200, CORE[0]!, 'open', { assessmentId: 4, authorId: 10 }),
@@ -636,13 +637,9 @@ describe('NFR-6 round 1 Finish is unchanged', () => {
 
     const result = await s.service.finish(assessor(), 1, 5003, RID);
 
-    expect(result.status).toBe('returned');
-    expect(s.world.releases).toHaveLength(1);
-    expect(s.world.releases[0]).toMatchObject({
-      assessmentId: 4,
-      outcome: 'not_qaed',
-    });
-    expect(s.world.writeLog).toContain('markCommentsVisible');
-    expect(auditActions(s.world)).toEqual(['end_returned']);
+    expect(result.status).toBe('pending');
+    expect(s.world.releases).toEqual([]);
+    expect(s.world.writeLog).not.toContain('markCommentsVisible');
+    expect(auditActions(s.world)).toEqual(['signoff']);
   });
 });

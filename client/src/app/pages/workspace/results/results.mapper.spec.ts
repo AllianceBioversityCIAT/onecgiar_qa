@@ -10,7 +10,7 @@ const row = (patch: Partial<WorklistRow> = {}): WorklistRow => ({
   resultType: { key: 'innovation_development', label: 'Innovation development' },
   comments: 2,
   answeredBySp: 0,
-  assessedBy: null,
+  assessedBy: [],
   status: 'pending',
   canOpen: true,
   readOnlyReason: null,
@@ -27,6 +27,21 @@ const timeline = (patch: Partial<WorklistTimeline> = {}): WorklistTimeline => ({
 });
 
 describe('results.mapper', () => {
+  it('not_finished: label "Not finished in round 1" and its own red pill (FR-9)', () => {
+    expect(STATUS_LABELS.not_finished).toBe('Not finished in round 1');
+    expect(toRowVm(row({ status: 'not_finished' }))).toMatchObject({ statusLabel: 'Not finished in round 1', statusClass: STATUS_CLASSES.not_finished });
+    expect(STATUS_CLASSES.not_finished).toContain('qa-tag--danger');
+    expect(STATUS_CLASSES.not_finished).not.toBe(STATUS_CLASSES.pending);
+  });
+
+  it('several reviewers read "A, B" in the order the server sends them, in first-action order (FR-5)', () => {
+    const a = { id: 1, nickname: 'ana' };
+    const b = { id: 2, nickname: 'ben' };
+    expect(toRowVm(row({ assessedBy: [a, b] })).meta).toBe('SP02 · ana, ben');
+    expect(toRowVm(row({ assessedBy: [b, a] })).meta).toBe('SP02 · ben, ana');
+    expect(toRowVm(row({ assessedBy: [{ id: 4, nickname: 'jd', admin: true }, a] })).meta).toBe('SP02 · Admin · jd, ana');
+  });
+
   it('every one of the 11 statuses has its FR-5 label and a pill class', () => {
     for (const status of QA_STATUSES) {
       const vm = toRowVm(row({ status }));
@@ -37,7 +52,7 @@ describe('results.mapper', () => {
     // F-034: finished by the assessor, step 2 not started yet; its own tint, not Returned to program's.
     expect(STATUS_LABELS.assessed).toBe('Assessed');
     expect(STATUS_CLASSES.assessed).not.toBe(STATUS_CLASSES.returned_to_program);
-    expect(toRowVm(row({ status: 'assessed', assessedBy: { id: 3, nickname: 'mchen' } }))).toMatchObject({
+    expect(toRowVm(row({ status: 'assessed', assessedBy: [{ id: 3, nickname: 'mchen' }] }))).toMatchObject({
       statusLabel: 'Assessed',
       meta: 'SP02 · mchen',
     });
@@ -51,10 +66,10 @@ describe('results.mapper', () => {
 
   it('meta is the program code, plus the nickname once assessed; "—" when the assessor has none', () => {
     expect(toRowVm(row()).meta).toBe('SP02');
-    expect(toRowVm(row({ assessedBy: { id: 3, nickname: 'mchen' } })).meta).toBe('SP02 · mchen');
-    expect(toRowVm(row({ assessedBy: { id: 3, nickname: null } })).meta).toBe(`SP02 · ${NO_NICKNAME}`);
+    expect(toRowVm(row({ assessedBy: [{ id: 3, nickname: 'mchen' }] })).meta).toBe('SP02 · mchen');
+    expect(toRowVm(row({ assessedBy: [{ id: 3, nickname: null }] })).meta).toBe(`SP02 · ${NO_NICKNAME}`);
     // admin/acts-as-reviewer: a QA Admin who finished it acting as a reviewer is named as the Admin.
-    expect(toRowVm(row({ assessedBy: { id: 4, nickname: 'jd', admin: true } })).meta).toBe('SP02 · Admin · jd');
+    expect(toRowVm(row({ assessedBy: [{ id: 4, nickname: 'jd', admin: true }] })).meta).toBe('SP02 · Admin · jd');
   });
 
   it('keeps the open comments count, the Updated flag and the result type label; a missing title shows the code', () => {

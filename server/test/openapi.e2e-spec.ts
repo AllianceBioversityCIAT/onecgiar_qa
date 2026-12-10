@@ -453,10 +453,21 @@ describe('OpenAPI document (e2e)', () => {
           '409': [
             'ASSESSMENT_CORE_UNCOMMENTED',
             'ASSESSMENT_CORE_UNDECIDED',
+            'ASSESSMENT_FIELDS_UNREVIEWED',
             'ASSESSMENT_FINISHED',
             'ASSESSMENT_NO_FIELD_CONFIG',
             'ASSESSMENT_STEP_CLOSED',
           ],
+        },
+      },
+      {
+        // changes/round-one-shared-assessment T-7 (FR-10, judgment W-4): Admin only, 403 from the guard and the service.
+        key: `POST ${assessment}/release-as-is`,
+        ok: ['200'],
+        errors: {
+          '403': ['AUTH_PERMISSION_DENIED'],
+          '404': ['ASSESSMENT_NOT_FOUND'],
+          '409': ['ASSESSMENT_NOT_UNFINISHED', 'ASSESSMENT_NO_FIELD_CONFIG'],
         },
       },
       {

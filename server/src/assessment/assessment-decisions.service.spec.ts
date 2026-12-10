@@ -276,7 +276,7 @@ describe('FR-8 Agree with the program', () => {
     ]);
     expect(result).toEqual({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [],
       finishedAt: null,
       validations: [{ fieldKey: CORE[0], validated: true }],
       decision: {
@@ -333,7 +333,7 @@ describe('FR-8 Agree with the program', () => {
 
     expect(last).toMatchObject({
       status: 'quality_assessed',
-      assessedBy: { id: 20, nickname: null },
+      assessedBy: [{ id: 20, nickname: null }],
       finishedAt: '2027-02-10T10:00:00.000Z',
     });
     expect(roundTwoAssessment(world)).toMatchObject({
@@ -584,7 +584,7 @@ describe('FR-8 clearing a decision', () => {
     ]);
     expect(result).toEqual({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [],
       finishedAt: null,
       validations: [{ fieldKey: CORE[0], validated: false }],
       decision: null,
@@ -621,7 +621,7 @@ describe('FR-8 clearing a decision', () => {
 
     expect(result).toEqual({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [],
       finishedAt: null,
       validations: [],
       decision: null,

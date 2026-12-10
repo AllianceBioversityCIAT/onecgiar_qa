@@ -22,6 +22,18 @@ export class LoadAlreadyRunningError extends ConflictException {
   }
 }
 
+/**
+ * A round-2 load while the timeline still has open round-1 memberships (the
+ * step-1 close has not reached them yet; round-one-shared-assessment FR-11,
+ * design 7.7). `count` is forwarded by the global filter as `error.count`;
+ * nothing is written, and the load is accepted once the close has run.
+ */
+export class LoadRoundOneOpenError extends ConflictException {
+  constructor(readonly count: number) {
+    super({ ...errorBody('LOAD_ROUND_ONE_OPEN'), count });
+  }
+}
+
 /** The load does not exist, or belongs to another timeline (FR-10). */
 export class LoadNotFoundError extends NotFoundException {
   constructor(readonly loadId: number) {

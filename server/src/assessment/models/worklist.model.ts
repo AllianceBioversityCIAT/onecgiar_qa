@@ -120,7 +120,7 @@ export class WorklistAssessedByModel {
     type: Boolean,
     enum: [true],
     description:
-      'Present (true) only when a QA Admin ended it acting as the role (`X-Acting-Role`); absent otherwise',
+      'Present (true) only when a QA Admin acted as the role (`X-Acting-Role`); absent otherwise',
   })
   admin?: true;
 }
@@ -168,8 +168,12 @@ export class WorklistRowModel {
   })
   answeredBySp!: number;
 
-  @ApiProperty({ type: WorklistAssessedByModel, nullable: true })
-  assessedBy!: WorklistAssessedByModel | null;
+  @ApiProperty({
+    type: [WorklistAssessedByModel],
+    description:
+      'Every reviewer of a round-1 result who validated a field, commented or signed off, in order of first action (never one who only opened it); a round-2 row lists its finisher. Empty when nobody has written. Never sent to the program view',
+  })
+  assessedBy!: WorklistAssessedByModel[];
 
   @ApiProperty({ type: String, enum: QA_STATUSES, nullable: true })
   status!: QaStatus | null;

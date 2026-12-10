@@ -17,12 +17,14 @@ import type { RomeMinute } from '../admin-config/rome-date.js';
 import type { Cycle } from '../database/drizzle/schema/cycles.js';
 import type { TimelineLoad } from '../database/drizzle/schema/timeline-loads.js';
 import type { TimelineResult } from '../database/drizzle/schema/timeline-results.js';
+import { ERROR_CATALOG } from '../common/error-codes.js';
 import { UpstreamUnavailableError } from '../users/catalogs/catalogs.errors.js';
 import { DEFAULT_KP_RULES } from './kp-classifier.js';
 import {
   LoadAlreadyRunningError,
   LoadCatalogMissingError,
   LoadNotFoundError,
+  LoadRoundOneOpenError,
   LoadWindowClosedError,
 } from './loads.errors.js';
 import { LoadsService } from './loads.service.js';
@@ -1604,5 +1606,176 @@ describe('LoadsService.list and get (FR-10, FR-9)', () => {
     await expect(service.get(ctx, 11, 404)).rejects.toBeInstanceOf(
       LoadNotFoundError,
     );
+  });
+});
+
+// @akili-spec changes/round-one-shared-assessment (FR-11, design 7.7, T-8)
+describe('LoadsService: the round-2 load waits for the step-1 close and carries not-finished results (FR-11)', () => {
+  const NOW_ROUND_2 = new Date('2026-12-08T09:00:00.000Z');
+  const MARKED_AT = new Date('2026-11-21T00:00:00.000Z');
+
+  /** Timeline 11 in round 2 with round-1 memberships 1201..1204, all pending, active and not marked: the close has not reached them. */
+  function roundTwoWorld() {
+    const world = seedWorld();
+    world.admin.steps.find((st) => st.id === 113)!.round = 2;
+    addMembers(world, 11, [1201, 1202, 1203, 1204]);
+    return world;
+  }
+  const upFeedOf = (...numbers: number[]) =>
+    new FakeResultsFeed().script(
+      'list',
+      pagedList(
+        numbers.map((n) => ({
+          ...feedItem(n),
+          resultTypeKey: 'policy_change',
+          submittedAt: null,
+        })),
+      ),
+    );
+
+  describe('the preview', () => {
+    it('shows the count of round-1 results the close has not reached, in round 2 only', async () => {
+      const world = roundTwoWorld();
+      const { service } = build({
+        world,
+        feed: upFeedOf(),
+        now: NOW_ROUND_2,
+      });
+
+      const preview = await service.preview(ctx, 11);
+
+      expect(preview.round).toBe(2);
+      expect(preview.roundOneOpen).toBe(4);
+    });
+
+    it('leaves the count out when the close has reached every result, and in round 1', async () => {
+      const closed = roundTwoWorld();
+      closed.closeStepOne(11);
+      const round2 = build({
+        world: closed,
+        feed: upFeedOf(),
+        now: NOW_ROUND_2,
+      });
+      const roundOneWorld = seedWorld();
+      addMembers(roundOneWorld, 11, [1201]);
+      const round1 = build({ world: roundOneWorld, feed: upFeedOf() });
+
+      expect(await round2.service.preview(ctx, 11)).not.toHaveProperty(
+        'roundOneOpen',
+      );
+      expect(await round1.service.preview(ctx, 11)).not.toHaveProperty(
+        'roundOneOpen',
+      );
+    });
+
+    it('counts a not-finished result as carried (within new), keeps its round-1 KP group and never counts it as skipped', async () => {
+      const world = roundTwoWorld();
+      // 1203 is a KP of review the close marked; 1201 and 1202 are plain, marked too.
+      for (const row of world.results) {
+        row.roundOneUnfinishedAt = MARKED_AT;
+        if (row.resultCode === 1203) {
+          row.resultTypeKey = 'knowledge_product';
+          row.kpGroup = 'review';
+        }
+      }
+      world.results.splice(3, 1); // 1204 is not marked here: drop it
+      const feed = new FakeResultsFeed()
+        .script(
+          'list',
+          pagedList([
+            { ...feedItem(201), resultTypeKey: 'policy_change' },
+            { ...feedItem(202), resultTypeKey: 'policy_change' },
+            // The details would classify 1203 auto-checked (3 % 3 = 0), if it were re-classified.
+            { ...feedItem(203), resultTypeKey: 'knowledge_product' },
+          ]),
+        )
+        .script('details', kpDetails);
+      const { service } = build({ world, feed, now: NOW_ROUND_2 });
+
+      const preview = await service.preview(ctx, 11);
+
+      expect(preview.toLoad).toMatchObject({
+        total: 3,
+        new: 3,
+        resubmitted: 0,
+        carried: 3,
+      });
+      expect(preview.kpGroups).toEqual({
+        notInQa: 0,
+        autoChecked: 0,
+        review: 1,
+      });
+      expect(preview.skipped).toEqual([]);
+      expect(preview).not.toHaveProperty('roundOneOpen');
+      // Nothing is written by a preview, and no carry happens.
+      expect(world.results.every((r) => r.endedAt === null)).toBe(true);
+    });
+
+    it('leaves `carried` out when nothing is carried', async () => {
+      const world = seedWorld();
+      const { service } = build({ world, feed: upFeedOf(210, 211) });
+
+      const preview = await service.preview(ctx, 11);
+
+      expect(preview.toLoad).not.toHaveProperty('carried');
+    });
+  });
+
+  describe('the start', () => {
+    it('is refused with 409 LOAD_ROUND_ONE_OPEN and the count, writes nothing and never runs the load', async () => {
+      const world = roundTwoWorld();
+      const { service, runs } = build({
+        world,
+        feed: upFeedOf(),
+        now: NOW_ROUND_2,
+      });
+      const before = writesOf(world);
+
+      const refusal = (await service
+        .start(ctx, 11)
+        .catch((e: unknown) => e)) as LoadRoundOneOpenError;
+
+      expect(refusal).toBeInstanceOf(LoadRoundOneOpenError);
+      expect(refusal.getStatus()).toBe(409);
+      expect(refusal.getResponse()).toEqual({
+        code: 'LOAD_ROUND_ONE_OPEN',
+        message: ERROR_CATALOG.LOAD_ROUND_ONE_OPEN.message,
+        count: 4,
+      });
+      expect(world.loads).toEqual([]);
+      expect(runs).toEqual([]);
+      expect(writesOf(world)).toEqual(before);
+      // The preview showed the same count before the start.
+      const preview = await service.preview(ctx, 11);
+      expect(preview.roundOneOpen).toBe(refusal.count);
+    });
+
+    it('accepts the load once the close has ended or marked them, and drops none of the results', async () => {
+      const world = roundTwoWorld();
+      const { service, runs } = build({
+        world,
+        feed: upFeedOf(),
+        now: NOW_ROUND_2,
+      });
+      await expect(service.start(ctx, 11)).rejects.toBeInstanceOf(
+        LoadRoundOneOpenError,
+      );
+
+      // The close marks two and ends the assessments of the others.
+      world.results[0]!.roundOneUnfinishedAt = MARKED_AT;
+      world.results[1]!.roundOneUnfinishedAt = MARKED_AT;
+      world.closeStepOne(11);
+      const started = await service.start(ctx, 11);
+
+      expect(started).toEqual({ id: 1, status: 'running' });
+      expect(runs).toHaveLength(1);
+      // The guard only refuses: every round-1 membership is still there, untouched.
+      expect(world.results.map((r) => [r.resultCode, r.endedAt])).toEqual([
+        [1201, null],
+        [1202, null],
+        [1203, null],
+        [1204, null],
+      ]);
+    });
   });
 });

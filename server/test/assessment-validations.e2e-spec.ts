@@ -157,7 +157,8 @@ describe('PUT assessment validations (e2e)', () => {
         meta: { requestId: res.headers['x-request-id'] },
         data: {
           status: 'pending',
-          assessedBy: null,
+          assessedBy: [{ id: a.users.policy.id }],
+          signoffs: [],
           finishedAt: null,
           validations: [
             { fieldKey: ASSESSED[0], validated: true },

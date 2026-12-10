@@ -2,6 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import {
+  ASSESSMENT_ERROR,
   QaStatus,
   WorklistCounters,
   WorklistOptions,
@@ -11,6 +12,8 @@ import {
   WorklistTimeline,
 } from '../../../core/api/assessment.models';
 import { toApiError } from '../../../core/http/api-envelope';
+import { Toasts } from '../../../core/http/toasts';
+import { NOT_UNFINISHED_ANYMORE, RELEASED_AS_IS } from '../review/review-store';
 import { readOnlyReasonOf } from './results.mapper';
 
 export type ResultsState = 'loading' | 'ready' | 'error';
@@ -58,6 +61,7 @@ const NO_COUNTERS: WorklistCounters = { pending: 0, finished: 0, total: 0 };
 @Injectable()
 export class ResultsStore {
   private readonly api = inject(AssessmentApi);
+  private readonly toasts = inject(Toasts);
 
   readonly state = signal<ResultsState>('loading');
   readonly error = signal('');
@@ -72,6 +76,8 @@ export class ResultsStore {
   readonly loadingMore = signal(false);
   /** "Load more" failed: the rows already shown stay; the button offers to try again. */
   readonly moreError = signal('');
+  /** Membership id of the row whose "Release as is" is running. */
+  readonly releasingId = signal<number | null>(null);
   /** A refresh after the first load: the table stays, only the request is running. */
   readonly refreshing = signal(false);
 
@@ -116,11 +122,8 @@ export class ResultsStore {
         this.fetchFirst(gen, Math.min(wanted, MAX_PAGE_LIMIT)),
       ]);
       if (gen !== this.generation) return;
-      // Asked for more rows than one request holds: the next pages, until the count is reached or the list ends.
-      while (wanted > MAX_PAGE_LIMIT && this.rows().length < wanted && this.nextCursor() && !this.moreError()) {
-        await this.loadMore();
-        if (gen !== this.generation) return;
-      }
+      if (wanted > MAX_PAGE_LIMIT) await this.fillRows(gen, wanted); // one request holds fewer
+      if (gen !== this.generation) return;
       this.options.set(menus);
       this.state.set('ready');
     } catch (error) {
@@ -150,6 +153,30 @@ export class ResultsStore {
     await this.refresh();
   }
 
+  /**
+   * FR-10: the Admin ends a Not finished row as Quality Assessed (the page confirmed first). One release at a time. Either
+   * way the list is read again (as many rows as were on screen), so the row shows what the server holds: Quality Assessed
+   * after a success; after a 409 `ASSESSMENT_NOT_UNFINISHED` (finished or carried meanwhile) its real state, with a toast.
+   */
+  async releaseAsIs(row: { readonly id: number; readonly code: string }): Promise<boolean> {
+    const id = this.timelineId();
+    if (id === null || this.releasingId() !== null) return false;
+    this.releasingId.set(row.id);
+    try {
+      await firstValueFrom(this.api.releaseAsIs(id, Number(row.code)));
+      await this.refresh(true);
+      this.toasts.success(RELEASED_AS_IS);
+      return true;
+    } catch (error) {
+      const e = toApiError(error);
+      await this.refresh(true);
+      this.toasts.error(e.code === ASSESSMENT_ERROR.NOT_UNFINISHED ? NOT_UNFINISHED_ANYMORE : e.message);
+      return false;
+    } finally {
+      this.releasingId.set(null);
+    }
+  }
+
   /** The next rows of the same query (the cursor is only valid with the same sort and dir). */
   async loadMore(): Promise<void> {
     const cursor = this.nextCursor();
@@ -171,14 +198,18 @@ export class ResultsStore {
     }
   }
 
-  private async refresh(): Promise<void> {
+  private async refresh(keepRows = false): Promise<void> {
     // No page to refresh yet (a full load is running or it failed): run the full load with the new query.
     if (this.fullLoad || this.state() === 'error') return this.load();
     if (this.timelineId() === null) return;
     const gen = ++this.generation;
     this.refreshing.set(true);
+    // Keeping the rows = read back as many as were on screen (a list loaded past one request included).
+    const wanted = keepRows ? Math.max(PAGE_LIMIT, this.rows().length) : PAGE_LIMIT;
     try {
-      await this.fetchFirst(gen);
+      await this.fetchFirst(gen, Math.min(wanted, MAX_PAGE_LIMIT));
+      if (gen !== this.generation) return;
+      if (wanted > MAX_PAGE_LIMIT) await this.fillRows(gen, wanted); // one request holds fewer
       if (gen !== this.generation) return;
       this.state.set('ready');
     } catch (error) {
@@ -186,6 +217,15 @@ export class ResultsStore {
       this.fail(error);
     } finally {
       if (gen === this.generation) this.refreshing.set(false);
+    }
+  }
+
+  /** Asked for more rows than one request holds: the next pages, until the count is reached or the list ends. */
+  private async fillRows(gen: number, wanted: number): Promise<void> {
+    while (gen === this.generation && this.rows().length < wanted && this.nextCursor() && !this.moreError()) {
+      const before = this.rows().length;
+      await this.loadMore();
+      if (this.rows().length === before) return; // no progress (another "Load more" was running): stop, never spin
     }
   }
 

@@ -269,6 +269,9 @@ export class SpViewService {
       resultType: { key: r.resultTypeKey, label: labelOf(r.resultTypeKey) },
       comments: r.comments,
       answered: r.answered,
+      // @akili-spec changes/round-one-shared-assessment (FR-9, FR-2, design 7.6, P-5): the
+      // program never reads `roundOneUnfinished` nor `signedOff`. Left out, a not-finished
+      // result reads Pending and a signed-off one never reads Assessed. Do not pass them.
       status: statusOf({
         membershipStatus: r.membershipStatus,
         endReason: r.endReason,
@@ -435,6 +438,7 @@ export class SpViewService {
             membership.resultTypeKey,
         },
         timeline: { id: context.timeline.id, name: context.timeline.name },
+        // Design 7.6: no `roundOneUnfinished` / `signedOff` here either (see the list above).
         status: statusOf({
           membershipStatus: membership.status,
           endReason: membership.endReason,

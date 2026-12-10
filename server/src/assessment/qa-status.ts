@@ -27,8 +27,19 @@ export const QA_STATUSES = [
   // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
   'removed',
   'removed_not_submitted',
+  // @akili-spec changes/round-one-shared-assessment (FR-9): a round-1 result nobody finished before the step-1 close.
+  'not_finished',
 ] as const;
 export type QaStatus = (typeof QA_STATUSES)[number];
+
+/**
+ * The statuses the program (SP) view documents and filters by. `not_finished` is
+ * an internal QA state: the program reads such a result as Pending, never by that
+ * name (changes/round-one-shared-assessment FR-9, design 7.6, P-5).
+ */
+export const SP_QA_STATUSES: readonly QaStatus[] = QA_STATUSES.filter(
+  (status) => status !== 'not_finished',
+);
 
 export const QA_STATUS_LABELS: Readonly<Record<QaStatus, string>> = {
   pending: 'Pending',
@@ -43,6 +54,8 @@ export const QA_STATUS_LABELS: Readonly<Record<QaStatus, string>> = {
   // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
   removed: 'Removed',
   removed_not_submitted: 'Removed from QA process (Not submitted)',
+  // @akili-spec changes/round-one-shared-assessment (FR-9)
+  not_finished: 'Not finished in round 1',
 };
 
 /**
@@ -82,6 +95,18 @@ export interface StatusRule {
    * matches an input that leaves it out.
    */
   readonly programsStepStarted?: boolean;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-9, design 7.6):
+   * `timeline_results.round_one_unfinished_at` is set. A row that names it never
+   * matches an input that leaves it out (the SP view).
+   */
+  readonly roundOneUnfinished?: boolean;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-2, design 7.6): the
+   * assessment holds at least one sign-off (`assessment_reviewers.signed_at`).
+   * A row that names it never matches an input that leaves it out (the SP view).
+   */
+  readonly signedOff?: boolean;
 }
 
 /** FR-5, row by row, in the order of the requirement's table. */
@@ -131,6 +156,26 @@ export const STATUS_RULES: readonly StatusRule[] = [
     endReason: ['returned'],
     reportingState: ['not_submitted'],
   },
+  // @akili-spec changes/round-one-shared-assessment (FR-9, design 7.6): a round-1
+  // result nobody finished before the step-1 close. First of the three rows below,
+  // because a result with a sign-off can still be not finished ("Finish anyway"
+  // with a grey non-core field); then the sign-off `assessed`, then `pending`.
+  {
+    status: 'not_finished',
+    membershipStatus: ['pending'],
+    endReason: [null],
+    assessmentStatus: [null, 'pending'],
+    roundOneUnfinished: true,
+  },
+  // FR-2: a round-1 sign-off ends nothing, so the assessment stays `pending`; the
+  // result reads Assessed. Rule `assessed` below (F-034) is untouched.
+  {
+    status: 'assessed',
+    membershipStatus: ['pending'],
+    endReason: [null],
+    assessmentStatus: ['pending'],
+    signedOff: true,
+  },
   {
     status: 'pending',
     membershipStatus: ['pending'],
@@ -179,6 +224,10 @@ export interface StatusInputs {
   reportingState?: TimelineResultReportingState | null;
   /** The timeline's `programs` step has started (F-034); left out by the SP view, which shows comments only from step 2 on. */
   programsStepStarted?: boolean;
+  /** `round_one_unfinished_at` is set (FR-9); left out by the SP view, which reads such a result as Pending. */
+  roundOneUnfinished?: boolean;
+  /** The assessment holds a sign-off (FR-2); left out by the SP view, which never reads a round-1 sign-off. */
+  signedOff?: boolean;
 }
 
 function holds<T>(allowed: readonly T[] | undefined, value: T): boolean {
@@ -206,7 +255,11 @@ export function statusOf(inputs: StatusInputs): QaStatus | null {
         (inputs.reportingState != null &&
           row.reportingState.includes(inputs.reportingState))) &&
       (row.programsStepStarted === undefined ||
-        row.programsStepStarted === (inputs.programsStepStarted ?? null)),
+        row.programsStepStarted === (inputs.programsStepStarted ?? null)) &&
+      (row.roundOneUnfinished === undefined ||
+        row.roundOneUnfinished === (inputs.roundOneUnfinished ?? null)) &&
+      (row.signedOff === undefined ||
+        row.signedOff === (inputs.signedOff ?? null)),
   );
   return rule?.status ?? null;
 }
@@ -229,6 +282,10 @@ export interface StatusSqlColumns {
   reportingState?: SQLWrapper;
   /** 1 or 0: the timeline's `programs` step has started (F-034). Left out: no row that names it matches. */
   programsStepStarted?: SQLWrapper;
+  /** 1 or 0: `round_one_unfinished_at IS NOT NULL` (FR-9). Left out: no row that names it matches. */
+  roundOneUnfinished?: SQLWrapper;
+  /** 1 or 0: an `EXISTS` over the assessment's reviewers with `signed_at` (FR-2). Left out: no row that names it matches. */
+  signedOff?: SQLWrapper;
 }
 
 // The literals come from the closed constants above, never from a request, so
@@ -291,6 +348,20 @@ function ruleCondition(rule: StatusRule, columns: StatusSqlColumns): SQL {
       columns.programsStepStarted === undefined
         ? sql.raw('1 = 0')
         : sql`${columns.programsStepStarted} = ${sql.raw(rule.programsStepStarted ? '1' : '0')}`,
+    );
+  }
+  if (rule.roundOneUnfinished !== undefined) {
+    conditions.push(
+      columns.roundOneUnfinished === undefined
+        ? sql.raw('1 = 0')
+        : sql`${columns.roundOneUnfinished} = ${sql.raw(rule.roundOneUnfinished ? '1' : '0')}`,
+    );
+  }
+  if (rule.signedOff !== undefined) {
+    conditions.push(
+      columns.signedOff === undefined
+        ? sql.raw('1 = 0')
+        : sql`${columns.signedOff} = ${sql.raw(rule.signedOff ? '1' : '0')}`,
     );
   }
   if (rule.reportingState) {

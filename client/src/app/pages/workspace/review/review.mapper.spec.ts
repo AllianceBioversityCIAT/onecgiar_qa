@@ -481,7 +481,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
         header: { ...viewFixture().header, status: 'quality_assessed' },
         assessment: {
           status: 'quality_assessed',
-          assessedBy: { id: 1053, nickname: 'mchen' },
+          assessedBy: [{ id: 1053, nickname: 'mchen' }],
           finishedAt: '2026-11-12T20:12:29.000Z',
         },
       });
@@ -498,7 +498,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
         writable: false,
         readOnlyReason: 'finished',
         header: { ...viewFixture().header, status: 'assessed' },
-        assessment: { status: 'returned', assessedBy: { id: 1053, nickname: 'mchen' }, finishedAt: '2026-11-12T20:12:29.000Z' },
+        assessment: { status: 'returned', assessedBy: [{ id: 1053, nickname: 'mchen' }], finishedAt: '2026-11-12T20:12:29.000Z' },
       });
       const vm = toReviewVm(view);
       expect(vm.header.status).toBe('Assessed');
@@ -508,7 +508,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
 
     it('an assessor with no nickname reads "—", never a name', () => {
       const view = viewFixture({
-        assessment: { status: 'returned', assessedBy: { id: 7, nickname: null }, finishedAt: null },
+        assessment: { status: 'returned', assessedBy: [{ id: 7, nickname: null }], finishedAt: null },
         readOnlyReason: 'finished',
         writable: false,
       });
@@ -1259,7 +1259,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
         roundTwoViewFixture({
           writable: false,
           readOnlyReason: 'finished',
-          assessment: { status: 'escalated', assessedBy: { id: 14, nickname: 'lea' }, finishedAt: '2026-11-25T12:00:00.000Z' },
+          assessment: { status: 'escalated', assessedBy: [{ id: 14, nickname: 'lea' }], finishedAt: '2026-11-25T12:00:00.000Z' },
           header: { ...roundTwoViewFixture().header, status: 'pending_tpb_review' },
         }),
       );

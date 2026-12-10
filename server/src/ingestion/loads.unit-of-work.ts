@@ -114,6 +114,8 @@ export type StartLoadResult =
   | { kind: 'timeline_not_found' }
   | { kind: 'cycle_closed' }
   | { kind: 'window_closed' }
+  /** A round-2 start while the step-1 close has not reached `count` round-1 memberships (FR-11, design 7.7). */
+  | { kind: 'round_one_open'; count: number }
   | { kind: 'already_running' };
 
 /** What a result brings to a lot: the per-result columns; the cycle, timeline, load and phase year are the load's. */
@@ -130,9 +132,12 @@ export interface LotMembership {
   catalogVersion: string;
   /**
    * How the verdict took it (design 7.3 step 2): `resubmitted` counts under
-   * `loadedResubmitted`. Absent = `new` (the runner sets it from T-6).
+   * `loadedResubmitted`. Absent = `new` (the runner sets it from T-6). A `carried`
+   * result ends its round-1 membership `not_finished` first, in this same
+   * transaction (FR-11, design 7.7), and counts under `loadedNew`, so
+   * `loaded = loadedNew + loadedResubmitted` holds.
    */
-  kind?: 'new' | 'resubmitted';
+  kind?: 'new' | 'resubmitted' | 'carried';
   /** The membership it was compared with (FR-8); absent = null, no earlier snapshot. */
   previousMembershipId?: number | null;
   /** The keys that changed (FR-8); absent = null. Null exactly when `previousMembershipId` is. */
@@ -353,6 +358,16 @@ export class LoadsUnitOfWork {
         const step = stepInForce(steps, nowMinute);
         const round = entryRound(steps, nowMinute);
 
+        // FR-11, design 7.7: a round-2 load waits for the step-1 close. It is
+        // refused, not trimmed, so no membership is ever dropped for being open;
+        // the sweep clears them within a minute and the Admin starts again.
+        if (round > 1) {
+          const open = await loads.countOpenRoundOne(timeline.id);
+          if (open > 0) {
+            throw new StartRefused({ kind: 'round_one_open', count: open });
+          }
+        }
+
         // 2.3: a running load whose lease expired no longer blocks (DD-6). The
         // abandon writes a `load_end` row for the load's own timeline, whose
         // foreign key takes S on that timeline row; when it is not this start's
@@ -515,6 +530,28 @@ export class LoadsUnitOfWork {
       for (const lotMembership of command.memberships) {
         const { kind, previousMembershipId, changedFields, ...membership } =
           lotMembership;
+        // FR-11, design 7.7, P-20: a carried result ends its round-1 membership
+        // (`not_finished`, no release) BEFORE the round-2 insert, because
+        // `uq_timeline_results_active_key` forbids two active memberships of one
+        // code. Both are this transaction's. A membership that is no longer
+        // active (someone ended it since the read), or whose step-1 assessment
+        // was ended since (an Admin finish or a release as is, which leaves the
+        // membership active until Reporting acknowledges), is not carried: the
+        // end is conditional on both, and a zero-row end is a race skip.
+        if (kind === 'carried' && previousMembershipId != null) {
+          const ended = await loads.endCarried(
+            previousMembershipId,
+            command.now,
+          );
+          if (!ended) {
+            raceSkips.push({
+              resultCode: membership.resultCode,
+              reason: 'ALREADY_IN_THIS_TIMELINE',
+            });
+            bump(lot.skipped, 'ALREADY_IN_THIS_TIMELINE');
+            continue;
+          }
+        }
         const outcome = await loads.insertMembership({
           ...membership,
           cycleId: load.cycleId,
