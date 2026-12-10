@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
-import { ACTING_ROLE_HEADER, ACTING_ROLE_LABELS, ActingRoleState, actingRoleFor, actingRoleInterceptor, reviewerLabel } from './acting-role';
+import { ACTING_ROLE_HEADER, ACTING_ROLE_LABELS, ActingRoleState, actingRoleFor, actingRoleInterceptor, reviewerLabel, reviewersLabel } from './acting-role';
 import { AssessmentApi } from './assessment-api';
 
 const API = 'https://api.test/api/v1';
@@ -133,9 +133,26 @@ describe('reviewerLabel', () => {
     expect(reviewerLabel({ id: 1, nickname: null, admin: true })).toBe('Admin');
   });
 
-  it('keeps the nickname, or the fallback, for anyone else', () => {
+  it('keeps the nickname for anyone else', () => {
     expect(reviewerLabel({ id: 2, nickname: 'mchen' })).toBe('mchen');
-    expect(reviewerLabel({ id: 2, nickname: null })).toBe('—');
-    expect(reviewerLabel(null, 'n/a')).toBe('n/a');
+  });
+
+  // F-055: a person without a nickname is still a person: "Reviewer #<id>", never "—", never a name or an email (FR-11).
+  it('names a reviewer without a nickname by id; the fallback is only for no person at all', () => {
+    expect(reviewerLabel({ id: 2, nickname: null })).toBe('Reviewer #2');
+    expect(reviewerLabel({ id: 2, nickname: '  ' })).toBe('Reviewer #2');
+    expect(reviewerLabel({ id: 2, nickname: null }, 'n/a')).toBe('Reviewer #2');
+    expect(reviewerLabel({ id: 1, nickname: '', admin: true })).toBe('Admin');
+    expect(reviewerLabel(null)).toBe('—');
+    expect(reviewerLabel(undefined, 'n/a')).toBe('n/a');
+  });
+});
+
+describe('reviewersLabel', () => {
+  it('F-055: every reviewer in order, the one without a nickname by id; "—" only when nobody', () => {
+    expect(reviewersLabel([{ id: 5, nickname: null }, { id: 1064, nickname: 'Assessor CA' }])).toBe('Reviewer #5, Assessor CA');
+    expect(reviewersLabel([{ id: 5, nickname: null }], 'n/a')).toBe('Reviewer #5');
+    expect(reviewersLabel([])).toBe('—');
+    expect(reviewersLabel(null, 'n/a')).toBe('n/a');
   });
 });
