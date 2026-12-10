@@ -16,7 +16,7 @@
 T-1 → T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8 → T-9 → T-10
                    T-4 → T-11
               T-7, T-9 → T-12
-T-10, T-11, T-12, T-13 → G-1 (human: MySQL on a local `_it` schema + qatest walk)
+T-10, T-11, T-12, T-13, T-14 → G-1 (human: MySQL on a local `_it` schema + qatest walk)
 ```
 
 T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/database`, which form a shared boundary, so they run serially. T-11 (client models, Results, Overview) may run beside T-5..T-10 once T-4 has fixed the contract. T-12 (client Review) waits for the Admin and Lead contracts.
@@ -495,9 +495,38 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
   - the evidence sentence is recorded.
 - **Skills:** angular-developer, tailwind-design-system, impeccable-bridge
 
+## T-14: Close the validation warnings in code (W-1, W-2, W-8)
+- **Status:** [ ]
+- **Size:** S
+- **Depends on:** T-13
+- **Added:** 2026-12-10 by Santi, after `/akili-validate` (`validation-report.md` W-1, W-2, W-8).
+- **Requirements:** NFR-5 (the `step_close` observability, design § 7.3 "Release refusals", § 7.9); `server/AGENTS.md` module-boundary rule; the repo's type correctness
+- **Design refs:** design.md § 7.3 (Release refusals), § 7.4, § 7.9
+- **Scope:**
+  - **W-1:** type the five new test-only `tsc --noEmit` errors so they disappear (`assessment-validations.service.spec.ts:905` ×2, `step-close.mysql.spec.ts:513`, `test/assessment-releases.e2e-spec.ts:362`, `test/ingestion-reporting-state.e2e-spec.ts:33`). No behavior change, no assertion change. The 29 pre-existing errors are out of scope.
+  - **W-2:** after the close's un-awaited dispatch settles, log one `step_close_releases` line per sweep with the dispatch counts, including `refused=…` (design § 7.3, § 7.9). Still never awaited by the sweep.
+  - **W-8:** move what the reminder borrows from `notifications/access-email.ts` (email palette, `escape`) into a small shared file in `notifications/` exported for both, so `assessment` no longer imports another module's internals.
+  - Backend route: lead `nestjs` · tests `nestjs-testing`.
+- **Tests:**
+  - `tsc --noEmit -p tsconfig.json` reports no error in the five listed files (the count drops to the 29 of `origin/staging`, or fewer);
+  - a service test: after a close with a refused release, the `step_close_releases` line carries `refused=1`, and the sweep did not await the dispatch;
+  - the reminder and access-email specs stay green with the shared import.
+- **Verification:** the server command and the e2e command, plus `cd server && npx tsc --noEmit -p tsconfig.json`.
+- **Falsifier:** drop the `refused` count from the line → the new log test is red.
+- **Red run:** predicted — greenfield artifact (observed in T-14).
+- **Disqualifier:** a type fix that weakens an assertion (`as any`, deleted checks).
+- **Consumers:** `step-close.service.spec.ts`, `step-close-reminder.spec.ts`, `access-email.spec.ts`, the five files of W-1.
+- **Review:** full — touches observability and a module boundary.
+- **Done when:**
+  - the five new `tsc` errors are gone;
+  - the `step_close_releases` line exists with `refused=`;
+  - `assessment` imports nothing internal from `notifications/access-email.ts`;
+  - the server commands are green.
+- **Skills:** nestjs, nestjs-testing
+
 ## G-1: Human checks: MySQL on a local `_it` schema, then qatest
 - **Status:** [ ]
-- **Depends on:** T-10, T-11, T-12, T-13; the merge to `dev` after the superseded branch leaves `dev` (proposal R-3, Yeck)
+- **Depends on:** T-10, T-11, T-12, T-13, T-14; the merge to `dev` after the superseded branch leaves `dev` (proposal R-3, Yeck)
 - **Requirements:** NFR-6; the MySQL concurrency gate of NFR-2; the UI defect class of requirements § 7; FR-1..FR-13 end to end
 - **Check:**
   1. **MySQL:** on a local scratch MySQL schema whose name ends in `_it` (loopback host only, never through a tunnel to a remote database), never `qadb` and never TEST (the guard of `step-close.it-guard.ts` enforces it; amended 2026-12-09):
