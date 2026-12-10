@@ -11,7 +11,7 @@ import { AssessmentView, CommentThread, QuickComment, WorklistTimelines } from '
 import { AuthSession } from '../../../core/auth/auth-session';
 import { Toasts } from '../../../core/http/toasts';
 import { comment, field, viewFixture } from './review.api-fixture';
-import { previousAssessorComments } from './review.mapper';
+import { previousAssessorComments, previousAssessorSteps } from './review.mapper';
 import { ReviewView } from './review-view';
 
 const ME = 1053;
@@ -56,6 +56,38 @@ describe('previousAssessorComments (F-051)', () => {
       sections: [{ key: 'general_information', label: 'General information', fields: [field({ key: 'general.title', label: 'Title of Result', core: true, thread: [thread(5), thread(6, 2)], comments: [comment({ id: 5, author: PREVIOUS })] })] }],
     };
     expect(previousAssessorComments(view, ME)).toEqual([{ key: 'general.title', label: 'Title of Result', count: 1 }]);
+  });
+});
+
+describe('previousAssessorSteps (F-051 finder)', () => {
+  it('one step per comment, in page order: a field with 2 comments gives 2 steps, with field, section, author, date and excerpt', () => {
+    const steps = previousAssessorSteps(withPrevious(), ME);
+    expect(steps.map((s) => [s.key, s.commentId])).toEqual([
+      ['general.description', 10],
+      ['general.description', 11],
+      ['geo.countries', 20],
+    ]);
+    expect(steps[0]).toMatchObject({ fieldLabel: 'Description of Result', who: 'lea', excerpt: 'Add the evidence link.' });
+    expect(steps[0].section).toBeTruthy();
+    expect(steps[0].date).toBeTruthy();
+    expect(steps[1].excerpt).toBe('Second');
+  });
+
+  it('skips my own, withdrawn and round-2 comments, and counts a comment present in thread and comments once', () => {
+    const steps = previousAssessorSteps(withPrevious(), ME);
+    expect(steps.map((s) => s.commentId)).not.toContain(12);
+    expect(steps.map((s) => s.commentId)).not.toContain(13);
+    expect(steps.map((s) => s.commentId)).not.toContain(31);
+    expect(previousAssessorSteps(viewFixture(), ME)).toEqual([]);
+  });
+
+  it('cuts a long comment to about 80 characters with an ellipsis', () => {
+    const base = viewFixture();
+    const long = 'x'.repeat(200);
+    const view: AssessmentView = { ...base, sections: base.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'general.description' ? { ...f, comments: [comment({ id: 50, author: PREVIOUS, body: long })] } : f)) })) };
+    const [step] = previousAssessorSteps(view, ME);
+    expect(step.excerpt.length).toBeLessThanOrEqual(81);
+    expect(step.excerpt.endsWith('…')).toBe(true);
   });
 });
 
@@ -107,6 +139,7 @@ describe('ReviewView: jump to the previous assessor comments (F-051)', () => {
     const el = await open();
     expect(text(control(el))).toContain('Previous assessor');
     expect(text(control(el))).toContain('3');
+    expect(control(el)!.getAttribute('aria-haspopup')).toBe('menu');
     TestBed.resetTestingModule();
     api = new FakeApi();
     api.view.mockReturnValue(of(viewFixture()));
@@ -122,27 +155,47 @@ describe('ReviewView: jump to the previous assessor comments (F-051)', () => {
     expect(control(await open())).toBeNull();
   });
 
-  it('the first tap lands on the first field with such comments and rings it; the next tap goes to the next section, then around', async () => {
+  const menuItems = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]'));
+
+  it('the control opens a menu with one item per comment (a field with 2 comments = 2 items): field, section, author and excerpt', async () => {
     const el = await open();
-    expect(el.querySelector('#review-field-general\\.description')).not.toBeNull(); // section 1 is open
+    expect(text(control(el))).not.toContain('field 1 of');
     control(el)!.click();
     await settle();
-    await settle();
-    const first = el.querySelector('#review-field-general\\.description')!;
-    expect(first.getAttribute('data-flash')).toBe('true');
-    expect(text(el.querySelector('[data-testid="review-previous-position"]'))).toContain('field 1 of 2');
+    const items = menuItems();
+    expect(items.length).toBe(3);
+    expect(text(items[0])).toContain('Description of Result');
+    expect(text(items[0])).toContain('lea');
+    expect(text(items[0])).toContain('Add the evidence link.');
+    expect(text(items[1])).toContain('Second');
+    expect(text(items[2])).toContain('Countries');
+  });
 
-    control(el)!.click(); // Countries lives in the third section
+  it('choosing an item closes the menu, rings the field, lights its comments button and opens the drawer on that comment', async () => {
+    const el = await open();
+    control(el)!.click();
+    await settle();
+    menuItems()[1].click(); // the 2nd comment of Description of Result
+    await settle();
+    await settle();
+    expect(menuItems().length).toBe(0);
+    const card = el.querySelector('#review-field-general\\.description')!;
+    expect(card.getAttribute('data-flash')).toBe('true');
+    expect(card.querySelector('[data-comments-button]')?.getAttribute('data-lit')).toBe('true');
+    const hit = document.querySelector('[data-testid="review-comment-hit"]');
+    expect(hit?.id).toBe('review-comment-11');
+    expect(text(hit)).toContain('Second');
+  });
+
+  it('choosing a comment of another section goes to that section and its field', async () => {
+    const el = await open();
+    control(el)!.click();
+    await settle();
+    menuItems()[2].click();
     await settle();
     await settle();
     expect(el.querySelector('#review-field-geo\\.countries')?.getAttribute('data-flash')).toBe('true');
     expect(el.querySelector('#review-field-general\\.description')).toBeNull();
-    expect(text(el.querySelector('[data-testid="review-previous-position"]'))).toContain('field 2 of 2');
-
-    control(el)!.click(); // around to the first one
-    await settle();
-    await settle();
-    expect(el.querySelector('#review-field-general\\.description')?.getAttribute('data-flash')).toBe('true');
-    expect(text(el.querySelector('[data-testid="review-previous-position"]'))).toContain('field 1 of 2');
+    expect(document.querySelector('[data-testid="review-comment-hit"]')?.id).toBe('review-comment-20');
   });
 });

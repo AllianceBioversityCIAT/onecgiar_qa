@@ -34,7 +34,7 @@
             </li>
           } @else {
             <!-- The program's answers and the author's answer to a clarification sit under the comment they belong to. -->
-            <li class="flex flex-col gap-1.5 rounded-lg bg-(--surface-2) px-[14px] py-3" [class]="c.role === 'Assessor' && !c.answer ? '' : 'ml-5 border-l-2 border-(--border)'">
+            <li class="flex scroll-mt-4 scroll-mb-4 flex-col gap-1.5 rounded-lg bg-(--surface-2) px-[14px] py-3 data-[hit=true]:shadow-[0_0_0_2px_var(--accent)]" [attr.id]="c.id !== undefined ? 'review-comment-' + c.id : null" [attr.data-hit]="c.id !== undefined && c.id === highlightId() ? 'true' : null" [attr.data-testid]="c.id !== undefined && c.id === highlightId() ? 'review-comment-hit' : null" [class]="c.role === 'Assessor' && !c.answer ? '' : 'ml-5 border-l-2 border-(--border)'">
               <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span class="text-(length:--fs-12) font-semibold text-(--text-2)">{{ c.who }} · {{ c.answer ? 'Answer' : c.role }}</span>
                 @if (c.step) {
