@@ -9,7 +9,7 @@
 | Approval mode | gated (proposal Document Control) |
 | Leader | Claude Code, `claude-opus-5-5` (T1) |
 | Implementer / Reviewer | `.claude/agents/akili-implementer.md` (T2) / `akili-reviewer.md` (T3) wrappers |
-| Budget tripwire (design § 10) | 12 tasks · ≈ 5,500 LOC · ≈ 24 review rounds |
+| Budget tripwire (design § 10) | 14 tasks · ≈ 18,000 LOC · ≈ 55 review rounds (re-baselined three times by Santi; see design § 10) |
 | Started | 2026-12-09 |
 
 **Baseline failures (carried from the superseded spec's log, `4c1b972`):** `pnpm test --reporter=dot` has 6 pre-existing, Windows-only failures (`core.autocrlf=true`, CRLF files) in two static-scan suites: `src/ai-suggestions/ai-contract.spec.ts` (1 case) and `src/auth/no-qa-tokens.spec.ts` (5 cases under "the tree"). Gate for every task: no new failing test beyond these 6.
@@ -674,3 +674,21 @@
 **Decision at `/akili-test` (Santi, 2026-12-10):** the FR-5 "Overview list" clause is dropped — Overview has no result list showing assessors (the client Tester found `OvRow.assessedBy` built but never rendered, also before this spec). Edits: `requirements.md` FR-5 statement and "Two assessors" THEN; `design.md` § 8 (Review aside / Results meta row); `tasks.md` T-11 requirement line; `test-report.md` § 7–8. "Assessed by A, B" stays in the Results row and the Review sidebar (both tested).
 
 **Decision after `/akili-validate` (Santi, 2026-12-10):** fix everything fixable now. Code: new **T-14** (W-1 five new test-only `tsc` errors, W-2 the `step_close_releases refused=…` line, W-8 the reminder's import of `notifications/access-email.ts` internals). Docs: W-3 … W-7 and W-10 fixed in the spec folder (figure drift, FR-5 leftovers, FR-7 wording, design text drift, pending list). G-1 now also depends on T-14.
+
+## Pending items for staging (consolidated after /akili-validate, 2026-12-10)
+
+Shared files this branch does not edit. Apply them on `staging` (or at `/akili-archive`). This list supersedes the Summary paragraph above.
+
+- `akili doctor --agents --fix` (persona drift).
+- `server/src/database/AGENTS.md`: migration 0019, `assessment_reviewers`, `timeline_step_jobs`.
+- `server/src/assessment/AGENTS.md`: Finish description, statement counts, `assessedBy`, step-close files (incl. reminder), Lead scope "Core only" line.
+- `server/src/config/AGENTS.md`: `STEP_CLOSE_SWEEP_INTERVAL_MS`, `RELEASE_BATCH_PAUSE_MS`, `step-close.config.ts`.
+- `server/test/AGENTS.md`: `support/in-memory-step-close.ts`.
+- `server/src/ingestion/AGENTS.md` + its front-contract § 8: `LOAD_ROUND_ONE_OPEN`, `error.count`, preview `roundOneOpen` / `toLoad.carried`, `carried`.
+- `docs/infrastructure.md`: TEST/PROD DB hosts still "to confirm".
+- `server/src/common/AGENTS.md`: error envelope gains `error.count` (W-3).
+- TRD § 6 error shape: `error.count` (W-3).
+- TRD § 3 QAS rows: NFR-1 (QAS-PERF-2, new measure) and NFR-3 (new) (W-10).
+- TRD § 4 / § 7.4: step-1 close timer and release pacing (W-10).
+- `server/AGENTS.md` notifications row: `EmailClient` export and the shared email style (W-8, W-10).
+- Note: "Overview row" in the T-11 entry is history; FR-5's Overview-list clause was dropped on 2026-12-10.

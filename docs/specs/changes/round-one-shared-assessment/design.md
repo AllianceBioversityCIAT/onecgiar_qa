@@ -4,7 +4,7 @@
 
 | Spec path | Requirements | Status | Last updated |
 |---|---|---|---|
-| docs/specs/changes/round-one-shared-assessment | requirements.md (FR-1..13, NFR-1..7) | Approved — Santi, 2026-12-10 (JUDGMENT: APPROVED) | 2026-12-10 |
+| docs/specs/changes/round-one-shared-assessment | requirements.md (FR-1..13, NFR-1..7) | Approved — Santi, 2026-12-09 (JUDGMENT: APPROVED) | 2026-12-10 |
 
 | Field | Value |
 |---|---|
@@ -25,7 +25,7 @@ Three changes do the work:
 2. **A new timer ends step 1.**
    - `StepCloseSweeper` is a twin of `ReleaseSweeper`. It finds timelines whose step 1 has closed and ends every open round-1 assessment through the **end core** split out of `applyEnd` (§ 7.3), with a system actor.
    - Results with no live comment and unreviewed fields are not ended. Their membership gets a "not finished" mark.
-   - A marker row per timeline step makes the close run once. The same marker carries the 3-day reminder.
+   - A marker row per timeline step records the close, written once. It is not a filter: round-1 results added after the close are still closed (§ 7.3). The same marker table carries the 3-day reminder.
 3. **The not-finished result has a path out.**
    - The Admin can finish it or release it as is.
    - Otherwise the step-3 load ends the round-1 membership and carries the result into round 2, where the Lead reviews all fields.
@@ -99,7 +99,7 @@ Migration `0019_round_one_shared_assessment`. It is additive, apart from one rel
 | `result_assessments` | + `ended_by_system` bool NOT NULL default false. CHECK `chk_result_assessments_finished` becomes the full predicate: (`status = 'pending'` AND `finished_at` IS NULL AND `finished_by` IS NULL AND `ended_by_system` = 0) OR (`status <> 'pending'` AND `finished_at` IS NOT NULL AND ((`finished_by` IS NOT NULL AND `ended_by_system` = 0) OR (`finished_by` IS NULL AND `ended_by_system` = 1))) | FR-6 system end. Today the CHECK forbids an end with no `finished_by` (P-1). The full predicate keeps today's `finished_at` invariants (judgment W-1) |
 | `assessment_audit_events` | `actor_id` nullable. Action enum + `close_quality_assessed`, `close_returned`, `signoff`, `release_as_is`. The enum also **keeps** `flag_set`, `flag_clear`, `first_end`, `validate_first` as legacy values that are never written | A system end has no actor (P-2). The legacy values: see DD-9 and P-9 |
 | `timeline_results` | + `round_one_unfinished_at` datetime NULL. + `round_one_unreviewed_keys` json NULL: the Assessed fields nobody reviewed, **kept** at the round-1 end (system close, Admin finish, or release as is), all Assessed fields for a never-opened result. `end_reason` enum + `not_finished` | FR-6 rows 2 and 4, FR-9, FR-11, FR-12 (kept, never recomputed: judgment S-5) |
-| `timeline_step_jobs` (new) | `timeline_id` FK, `step_position` tinyint, `job` enum(`reminder`, `close`), `done_at` datetime, `counts` json. UNIQUE (`timeline_id`, `step_position`, `job`) | FR-7 (run once), FR-13 (send once). No such marker exists today (P-11) |
+| `timeline_step_jobs` (new) | `timeline_id` FK, `step_position` tinyint, `job` enum(`reminder`, `close`), `done_at` datetime, `counts` json. UNIQUE (`timeline_id`, `step_position`, `job`) | FR-7 (marker written once; not a filter, § 7.3), FR-13 (send once). No such marker exists today (P-11) |
 
 What the existing columns and tables mean is unchanged:
 - **`finished_by` / `finished_at`** are the end: the system end leaves `finished_by` NULL with `ended_by_system = 1`, and an Admin end fills them as today.
@@ -120,7 +120,7 @@ What the existing columns and tables mean is unchanged:
 | Method | Path | Roles (scope) | Request | Response | Errors |
 |---|---|---|---|---|---|
 | POST | `/api/v1/timelines/:timelineId/results/:resultCode/assessment/finish` (changed) | Reviewer of the step, as today | — | `ValidationSummary`, plus `signoffs[]`. Round 1, step 1: `status` stays `pending` | 409 `ASSESSMENT_CORE_UNCOMMENTED` as today. **No longer** 409 `ASSESSMENT_FINISHED` for a second reviewer in round 1. New 409 `ASSESSMENT_FIELDS_UNREVIEWED` (Admin after the close, with the field list) |
-| POST | `/api/v1/timelines/:timelineId/results/:resultCode/assessment/release-as-is` (new) | ADMIN only, checked in the controller and in the service (QAS-SEC-2) | — | `ValidationSummary` (`quality_assessed`) | 403 non-Admin; 409 `ASSESSMENT_NOT_UNFINISHED` when the result is not "not finished in round 1" or its round-1 membership has ended; 404 out of scope |
+| POST | `/api/v1/timelines/:timelineId/results/:resultCode/assessment/release-as-is` (new) | ADMIN only, checked in the controller and in the service (QAS-SEC-2) | — | `ValidationSummary` (`quality_assessed`) | 403 non-Admin; 409 `ASSESSMENT_NOT_UNFINISHED` when the result is not "not finished in round 1" or its round-1 membership has ended; 409 `ASSESSMENT_NO_FIELD_CONFIG` (existing code) when a never-opened result has no field-config version to pin; 404 out of scope |
 | GET | worklist and assessment view (changed) | as today | — | + `assessedBy: Person[]` (ordered by first action), `signoffs[]` (nickname, `signedAt`, `changedLaterBy[]`), status `not_finished`, Lead `leadScope: 'core' \| 'all'`, field `notReviewedInRoundOne` | — |
 
 The three new 409 codes (`ASSESSMENT_FIELDS_UNREVIEWED`, `ASSESSMENT_NOT_UNFINISHED`, and `LOAD_ROUND_ONE_OPEN` on `POST /api/v1/timelines/:id/loads`) are added to `src/common/error-codes.ts`, to the controller's `@ApiErrorResponses`, to the OpenAPI e2e and to requirements FR-10 (judgment W-4). The worklist sort key `assessedBy` keeps its name and sorts by the **first** reviewer's nickname (§ 7.10).
@@ -198,7 +198,7 @@ After every due timeline is processed, the sweep calls `releaseDispatcher.dispat
 
 **Resume:** every write is conditional, so a crash between results only leaves work for the next sweep. Two instances racing on one membership each lock the assessment; the second sees the result already ended and skips it (NFR-2).
 
-**The date cannot move after the close.** A closed step answers `LOCKED` on both dates (P-7). FR-7's "date moved" scenario is therefore a refusal plus a marker that is never re-run (see the requirements correction in § 10, DD-10).
+**The date cannot move after the close.** A closed step answers `LOCKED` on both dates (P-7). FR-7's "date moved" scenario is therefore a refusal plus a marker that is written once (see the requirements correction in § 10, DD-10).
 
 **The release ack** (`acknowledge`) takes its audit actor from `finished_by`. For `ended_by_system = 1` it writes `release_sent` / `release_refused` with `actor_id` NULL, instead of logging `no_actor` (P-2).
 
@@ -344,7 +344,7 @@ For 2,000 rows: 40 rounds × (send + 3 s) ≈ 2–3 min, within NFR-1's 5 min. T
 - comment add and withdraw;
 - sign-off.
 
-The round-2 actions (`decision_set`, `decision_clear`, `comment_delete`, `end_escalated`) and the end actions never write it, **except** the Admin end after the close (Finish and "Release as is", T-7), which upserts the Admin's row (`as_admin = 1`, `last_change_at` unchanged) so the Admin shows in "Assessed by" (amended 2026-12-09, Santi, T-4 gate). **Quick-comment save never writes it either:** it saves a reusable text per role, not tied to any assessment, and its audit row has `assessment_id` NULL (`quick-comments.service.ts:111-135`) (amended 2026-12-09, Santi, T-3 blocker). The live path and the backfill use the same action list (re-judgment N-3, N-4); the backfill's IN-list still names `quick_comment_save`, which joins no assessment and so adds no row.
+The round-2 actions (`decision_set`, `decision_clear`, `comment_delete`, `end_escalated`) and the end actions never write it, **except** the Admin end after the close (Finish and "Release as is", T-7), which upserts the Admin's row (`as_admin = 1`, `last_change_at` unchanged) so the Admin shows in "Assessed by" (amended 2026-12-09, Santi, T-4 gate). **Quick-comment save never writes it either:** it saves a reusable text per role, not tied to any assessment, and its audit row has `assessment_id` NULL (`quick-comments.service.ts:111-135`) (amended 2026-12-09, Santi, T-3 blocker). The live path and the backfill produce rows for the same round-1 writes (re-judgment N-3, N-4), but their action lists differ by one: the live path excludes `quick_comment_save`, while the backfill's IN-list still names it. It joins no assessment, so it adds no row.
 
 **Backfill (migration):**
 - **Scope:** round-1 step-1 assessments only (`result_assessments.step_position = 1` with a round-1 membership).
@@ -371,7 +371,8 @@ The upsert sets `first_at` on insert, `last_at` on every write, and `last_change
 
 - One `step_close` line per timeline (§ 7.3).
 - One `step_close_reminder` line with the recipient count and the email outcomes.
-- `release_dispatch` keeps its per-call line and adds `pause_ms`.
+- Release pacing logs as `assessment_release` with `outcome=paced pause_ms=…` (the planned `release_dispatch` name was not used; advisory accepted at T-6).
+- One `step_close_releases` line per sweep with the close's dispatch counts, including `refused=…` (§ 7.3; added by T-14).
 - Logs never carry emails or result titles (TRD § 8).
 
 ## 8. Frontend / UX Component Architecture
@@ -438,7 +439,7 @@ The tests that pin the removed behaviors are listed for rewrite in `tasks.md`. S
 
 | Item | Estimate |
 |---|---|
-| Tasks | 12 (re-baselined 2026-12-09, Santi, T-4 gate: original ≈ 5,500 LOC / ≈ 24 rounds; ≈ 4,530 LOC and 9 rounds used at 4/12 tasks, from the pin rewrites and the approved execute-time amendments) |
+| Tasks | 14: T-1 … T-12, plus T-13 (added 2026-12-09) and T-14 (added 2026-12-10), both by Santi (budget re-baselined 2026-12-09, Santi, T-4 gate: original ≈ 5,500 LOC / ≈ 24 rounds; ≈ 4,530 LOC and 9 rounds used at 4/12 tasks, from the pin rewrites and the approved execute-time amendments) |
 | LOC | **≈ 18,000** (re-baselined three times: ≈ 18,000 on 2026-12-09 by Santi after T-10 — ≈ 14,850 used at 10/12, remaining T-9 escalation fix + T-12; earlier ≈ 9,000 at the T-4 gate, then ≈ 15,000 on 2026-12-09 by Santi after T-5 — ≈ 8,490 used at 6/12, T-5 alone ≈ 3,750 of tests and fakes; originally ≈ 5,500: production ≈ 1,900; tests ≈ 3,600 (rewriting the tests that pin the removed behaviors adds ≈ 500), from the gates of requirements § 7 (FR-6 table, close concurrency on MySQL, release simulation, role × route e2e, status consumer pins, client specs, round-2 non-regression)) |
 | Review rounds | **≈ 55** (re-baselined three times: ≈ 55 after T-10; earlier ≈ 30 at the T-4 gate, ≈ 45 after T-5; originally ≈ 24): two per task, because the close, migration, status and Lead-scope tasks are cross-cutting |
 

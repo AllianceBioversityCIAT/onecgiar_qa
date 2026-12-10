@@ -11,7 +11,7 @@
 | Stack (detected) | NestJS (`server/package.json`) → nestjs, nestjs-data, nestjs-feature, nestjs-testing · Angular (`client/package.json`) → angular-developer, tailwind-design-system |
 | Approval Mode | gated |
 | Business approval | Mariagiulia (QA process owner), Ángel and Santi, 2026-12-09, on the reference doc below; the incomplete-result rules refined by Santi in chat the same day |
-| Proposal approved | Santi, 2026-12-10 — "todo como recomiendas": Option A, Q-1..Q-5 resolved as recommended (§ 11) |
+| Proposal approved | Santi, 2026-12-09 — "todo como recomiendas": Option A, Q-1..Q-5 resolved as recommended (§ 11) |
 | Requirement source | Conversation with Santi (2026-12-09) and the proposal doc https://claude.ai/artifact/S85zJfRJr9yabTZYwjm8cN (Spanish) / https://claude.ai/artifact/KSU3QCR5fERnX4Yw2xemYc (English). No Jira ticket named |
 | Visual source | None. The change reuses existing Review and Results components; wording is settled in `/akili-specify` |
 | Replaces | `changes/round-one-second-assessment` (branch `feat/round-one-second-assessment`, on `dev`/qatest only, never merged to `staging`) |
@@ -65,6 +65,7 @@ Every result shows every assessor who worked on it: "Assessed by A, B".
   - Mark the fields nobody reviewed, so the round-2 Lead sees them.
   - Let a not-finished result with no comments enter round 2.
 - **"Assessed by A, B"** with every assessor, in Results, Review and Overview.
+  - *Note (2026-12-10, Santi, at `/akili-test`):* the Overview part was dropped; Overview has no result list showing assessors (requirements FR-5). Results and Review keep it.
 - **Reminder email** to assessors before step 1 closes, listing their results with no Finish.
 - **Complementary batches** follow the same rules, each on its own step-1 date.
 

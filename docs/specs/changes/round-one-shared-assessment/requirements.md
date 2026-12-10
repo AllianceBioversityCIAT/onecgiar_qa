@@ -4,7 +4,7 @@
 
 | Spec path | Status | PRD stories | Last updated |
 |---|---|---|---|
-| docs/specs/changes/round-one-shared-assessment | Approved — Santi, 2026-12-10 | US-5, US-7, US-8, US-10 | 2026-12-10 |
+| docs/specs/changes/round-one-shared-assessment | Approved — Santi, 2026-12-09 | US-5, US-7, US-8, US-10 | 2026-12-10 |
 
 | Field | Value |
 |---|---|
@@ -13,7 +13,7 @@
 | AI Agent | no |
 | Depth | Full — data model, a new background job, the release path to Reporting, and the round-2 entry rules |
 | Approval Mode | gated (inherited from `proposal.md`) |
-| Source | `proposal.md` (approved by Santi 2026-12-10, business approval Mariagiulia, Ángel, Santi 2026-12-09) |
+| Source | `proposal.md` (approved by Santi 2026-12-09, business approval Mariagiulia, Ángel, Santi 2026-12-09) |
 | Supersedes | `changes/round-one-second-assessment` (never merged to `staging`) |
 
 ## 2. Executive Summary
@@ -200,7 +200,7 @@ Every end at step-1 close SHALL record that the system did it, never an assessor
 
 ### FR-7: The close runs once, safely
 
-The step-1 close SHALL process each timeline's step 1 once, SHALL resume after an interruption without ending a result twice or queuing a release twice, and SHALL leave alone any result already ended.
+The step-1 close SHALL process each result of a timeline's step 1 once (round-1 results added to the timeline after the close has run are still closed), SHALL resume after an interruption without ending a result twice or queuing a release twice, and SHALL leave alone any result already ended.
 
 #### Scenario: Interrupted close
 - GIVEN the close ended 300 of 1,000 results and the server restarted
@@ -217,7 +217,7 @@ The step-1 close SHALL process each timeline's step 1 once, SHALL resume after a
 - GIVEN step 1 of timeline T has closed and was processed
 - WHEN an Admin tries to change step 1's dates
 - THEN the change is refused as today (a closed step is locked)
-- AND IT MUST record the close as done for T's step 1, so the close never runs again for T's step 1
+- AND IT MUST record the close as done for T's step 1: a result already processed by the close is never processed again, and the close's marker is written once
 
 ### FR-8: Paced releases
 
@@ -339,12 +339,12 @@ Three days before step 1 of a timeline closes, the system SHALL email each asses
 | FR-3 | No automatic end in round 1 | Last core field turns green | tasks.md |
 | FR-4 | Who finished, and who changed it later | B changes after A's sign-off · Nobody signed off | tasks.md |
 | FR-5 | "Assessed by" lists every reviewer | Two assessors | tasks.md |
-| FR-6 | Step-1 close ends every open round-1 result | Four outcome scenarios · Complementary batch | tasks.md |
+| FR-6 | Step-1 close ends every open round-1 result | Comments, all fields reviewed · No comments, all reviewed · No comments, unreviewed fields · Complementary batch | tasks.md |
 | FR-7 | The close runs once, safely | Interrupted · Ended before · Dates of a closed step | tasks.md |
 | FR-8 | Paced releases | February batch | tasks.md |
 | FR-9 | "Not finished in round 1" for the Admin | Admin sees the list | tasks.md |
-| FR-10 | Admin actions on a not-finished result | Reviews and finishes · Releases as is | tasks.md |
-| FR-11 | Round-2 entry for results not finished in round 1 | Untouched result goes to the Lead | tasks.md |
+| FR-10 | Admin actions on a not-finished result | Reviews and finishes · Releases as is · Finishes with fields still unreviewed | tasks.md |
+| FR-11 | Round-2 entry for results not finished in round 1 | Untouched result goes to the Lead · Round 1 not fully closed yet | tasks.md |
 | FR-12 | The Lead sees unreviewed round-1 fields | Returned with gaps | tasks.md |
 | FR-13 | Reminder before step-1 close | Reminder | tasks.md |
 | NFR-1..7 | See § 7 | — | tasks.md |
