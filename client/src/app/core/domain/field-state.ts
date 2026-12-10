@@ -30,10 +30,11 @@ export const isAssessed = (f: Pick<AssessmentField, 'mode'>): boolean => f.mode 
 export const isGreen = (f: Pick<AssessmentField, 'validated' | 'effectiveValidated'>): boolean => f.effectiveValidated ?? f.validated;
 
 /** The comments that still stand (a withdrawn one says nothing any more). */
-export const openComments = (f: Pick<AssessmentField, 'comments'>): readonly AssessmentComment[] =>
-  f.comments.filter((c) => c.state !== 'withdrawn');
+export const isStanding = (c: Pick<AssessmentComment, 'state'>): boolean => c.state !== 'withdrawn';
 
-export const hasOpenComment = (f: Pick<AssessmentField, 'comments'>): boolean => f.comments.some((c) => c.state !== 'withdrawn');
+export const openComments = (f: Pick<AssessmentField, 'comments'>): readonly AssessmentComment[] => f.comments.filter(isStanding);
+
+export const hasOpenComment = (f: Pick<AssessmentField, 'comments'>): boolean => f.comments.some(isStanding);
 
 /**
  * Round 2: a live `escalate` on the field, on a round-1 comment of its thread or on the Lead's own comment (a
