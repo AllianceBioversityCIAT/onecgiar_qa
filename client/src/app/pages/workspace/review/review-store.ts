@@ -1138,8 +1138,10 @@ export function canSwitchRound(isAdmin: boolean, hasEarlier: boolean): boolean {
 
 /**
  * LRL-R-4: the result has an earlier round to switch to. Only a round-2 view says so (`previousMembershipId`, the
- * round-1 membership it follows). A round-1 view has none, whatever it carries: the server also sends there the
- * membership of an earlier timeline of the cycle (qatest 10-dic: 8575 TL51, 8565 TL57, 9637 TL55, round 1 only).
+ * round-1 membership of this timeline it follows); the server names nothing else there (`earlierRoundOf`). An older
+ * server also sent a round-1 view the membership of an earlier timeline of the cycle (qatest 10-dic: 8575 TL51, 8565
+ * TL57, 9637 TL55, round 1 only): the round check stays as a guard against it. A new round-2 view carrying such a
+ * membership cannot be told apart here; only the server's check keeps the switch off it.
  */
 export function hasEarlierRound(view: AssessmentView): boolean {
   return view.round === 2 && !!view.previousMembershipId;
