@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, input, output } from '@angular/core';
 import { textLinks } from '../../../core/domain/text-links';
 import { QaTooltipImports } from '../../../ui';
@@ -12,7 +13,7 @@ import { ReviewStateChips } from './review-state-chips';
 /** One reviewable field: label, state, value (plain, Before/Now or 0–2 scale), AI note, actions. */
 @Component({
   selector: 'qa-review-field-card',
-  imports: [QaTooltipImports, AiChip, ReviewAiNote, ReviewCardActions, ReviewInstructionNote, ReviewStateChips],
+  imports: [NgTemplateOutlet, QaTooltipImports, AiChip, ReviewAiNote, ReviewCardActions, ReviewInstructionNote, ReviewStateChips],
   templateUrl: './review-field-card.html',
   host: {
     class:
