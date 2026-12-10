@@ -184,6 +184,16 @@ export interface WorklistPage extends Worklist {
   readonly nextCursor: string | null;
 }
 
+/** F-061: the filters of `GET /timelines/:id/comments.xlsx`; lists go as csv, empty ones are left out. */
+export interface CommentsExportQuery {
+  readonly status?: readonly QaStatus[];
+  readonly programId?: readonly number[];
+  readonly resultTypeKey?: readonly string[];
+  /** 1..5; 2 (Programs) = the step-1 comments the program saw. */
+  readonly step?: number;
+  readonly includeDeleted?: boolean;
+}
+
 export interface WorklistOptions {
   readonly programs: readonly ProgramRef[];
   readonly resultTypes: readonly KeyLabel[];

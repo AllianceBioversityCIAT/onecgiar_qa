@@ -1,14 +1,16 @@
-import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams, HttpResponse } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { Observable, catchError, from, map, switchMap, throwError } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiEnvelope, unwrap, unwrapWithCursor } from '../http/api-envelope';
-import { NO_QUEUE, SILENT_ERRORS, UNSENT_LABEL } from '../http/request-context';
+import { blobError } from '../http/blob-error';
+import { NO_QUEUE, SILENT_ERRORS, TIMEOUT_MS, UNSENT_LABEL } from '../http/request-context';
 import {
   AssessmentComment,
   AssessmentRelease,
   AssessmentView,
   CommentThread,
+  CommentsExportQuery,
   DecisionBody,
   DecisionKind,
   DecisionResult,
@@ -41,6 +43,9 @@ import {
  * `ASSESSMENT_COMMENT_NOT_OPEN` / `ASSESSMENT_COMMENT_NOT_DELETABLE`), so the page reloads and shows the real state
  * instead. (A quick comment's delete replayed is 404 and its edit may meet a text the role took meanwhile, 409.)
  */
+/** F-061: the export walks the whole timeline before the last byte; 20 s (the default) would cut a large one. */
+const COMMENTS_EXPORT_TIMEOUT_MS = 120_000;
+
 @Service()
 export class AssessmentApi {
   private readonly http = inject(HttpClient);
@@ -69,6 +74,21 @@ export class AssessmentApi {
     return this.http
       .get<ApiEnvelope<WorklistOptions>>(`${this.base}/timelines/${timelineId}/worklist/options`)
       .pipe(unwrap<WorklistOptions>());
+  }
+
+  /**
+   * F-061: every comment of a timeline as .xlsx (Admin only). The body is the file; its name is in `Content-Disposition`.
+   * Silent (the caller shows the error it reads from the Blob) and with a long timeout: a large timeline takes a while.
+   */
+  commentsExport(timelineId: number, query: CommentsExportQuery): Observable<HttpResponse<Blob>> {
+    return this.http
+      .get(`${this.base}/timelines/${timelineId}/comments.xlsx`, {
+        params: worklistParams(query),
+        observe: 'response',
+        responseType: 'blob',
+        context: new HttpContext().set(SILENT_ERRORS, true).set(TIMEOUT_MS, COMMENTS_EXPORT_TIMEOUT_MS),
+      })
+      .pipe(catchError((error: unknown) => from(blobError(error)).pipe(switchMap((e) => throwError(() => e)))));
   }
 
   // ── Assessment view and writes ──
@@ -289,7 +309,7 @@ export class AssessmentApi {
 }
 
 /** Lists go as csv (the server also accepts a repeated key); empty values are left out. */
-function worklistParams(query: WorklistQuery): HttpParams {
+function worklistParams(query: WorklistQuery | CommentsExportQuery): HttpParams {
   let params = new HttpParams();
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null || value === '') continue;
