@@ -167,7 +167,7 @@ export class ReviewCommentsDrawer {
           el.setSelectionRange(el.value.length, el.value.length);
         }
         if (hit !== null) {
-          const reduce = matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          const reduce = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           document.getElementById(`review-comment-${hit}`)?.scrollIntoView?.({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
         }
       }, 80);

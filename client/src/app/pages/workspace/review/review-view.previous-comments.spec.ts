@@ -47,15 +47,22 @@ describe('previousAssessorComments (F-051)', () => {
     expect(previousAssessorComments(viewFixture(), ME)).toEqual([]);
   });
 
-  it('reads the round-1 thread a Lead sees, and counts a comment present in both thread and comments once', () => {
+  it('lists only what the drawer draws: a comment that lives only in the round-1 thread is not listed; one in both counts once', () => {
     const base = viewFixture();
-    const thread = (id: number, round?: 1 | 2) => ({ commentId: id, author: round === 2 ? { id: ME } : PREVIOUS, round, createdAt: '2026-11-12T10:15:00.000Z', body: 'x', valueCopy: { value: 'v' }, valueTruncated: false, state: 'open', clarifications: [], decidable: true, choices: [] }) as unknown as NonNullable<AssessmentView['sections'][number]['fields'][number]['thread']>[number];
+    const thread = (id: number) => ({ commentId: id, author: PREVIOUS, round: 1, createdAt: '2026-11-12T10:15:00.000Z', body: 'x', valueCopy: { value: 'v' }, valueTruncated: false, state: 'open', clarifications: [], decidable: true, choices: [] }) as unknown as NonNullable<AssessmentView['sections'][number]['fields'][number]['thread']>[number];
     const view: AssessmentView = {
       ...base,
       round: 2,
-      sections: [{ key: 'general_information', label: 'General information', fields: [field({ key: 'general.title', label: 'Title of Result', core: true, thread: [thread(5), thread(6, 2)], comments: [comment({ id: 5, author: PREVIOUS })] })] }],
+      sections: [{ key: 'general_information', label: 'General information', fields: [field({ key: 'general.title', label: 'Title of Result', core: true, thread: [thread(5), thread(6)], comments: [comment({ id: 5, author: PREVIOUS })] })] }],
     };
     expect(previousAssessorComments(view, ME)).toEqual([{ key: 'general.title', label: 'Title of Result', count: 1 }]);
+    expect(previousAssessorSteps(view, ME).map((s) => s.commentId)).toEqual([5]);
+  });
+
+  it('uses the drawer rule for "withdrawn" (state), so N equals the comments the drawer shows', () => {
+    const base = viewFixture();
+    const view: AssessmentView = { ...base, sections: base.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'general.description' ? { ...f, comments: [comment({ id: 60, author: PREVIOUS, state: 'withdrawn', withdrawnAt: null }), comment({ id: 61, author: PREVIOUS, state: 'open', withdrawnAt: '2026-11-12T11:00:00.000Z' })] } : f)) })) };
+    expect(previousAssessorSteps(view, ME).map((s) => s.commentId)).toEqual([61]);
   });
 });
 

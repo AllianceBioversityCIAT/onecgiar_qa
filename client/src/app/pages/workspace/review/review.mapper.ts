@@ -12,7 +12,6 @@ import {
   Decision,
   DecisionKind,
   LeadScope,
-  Person,
   ProgramResponseKind,
   TOC_SECTION_KEY,
   ThreadItem,
@@ -1127,23 +1126,22 @@ const excerptOf = (body: string): string => {
 };
 
 /**
- * F-051: every live comment, in the order the page shows them, that someone else wrote in round 1: the previous
- * assessor's. Read from what the page already has: the round-1 `thread` a Lead / TPB / PPU reads, and the round-1
- * `comments` of any other author (an Admin or a second assessor reading round 1). Never the reader's own comments,
- * a withdrawn one, nor a round-2 one (the Lead's escalations). The view does not name "the previous assessor" apart
- * from the comment's author, so authorship is the rule: another person than the reader. A comment present in both the
- * thread and `comments` counts once; inside a field they go oldest first.
+ * F-051: every comment, in the order the page shows them, that someone else wrote in round 1: the previous
+ * assessor's. It is read from the SAME list the comments drawer draws (`openComments`: the field's `comments`, a
+ * withdrawn one left out by the one shared rule), so every menu item is a comment the drawer shows and can mark. Never
+ * the reader's own comments nor a round-2 one (the Lead's escalations). The view does not name "the previous
+ * assessor" apart from the comment's author, so authorship is the rule: another person than the reader. Inside a
+ * field they go oldest first.
  */
 export function previousAssessorSteps(view: AssessmentView, me: number | null): readonly PreviousCommentStep[] {
   const out: PreviousCommentStep[] = [];
   for (const section of view.sections) {
     for (const f of section.fields) {
-      const found = new Map<number, { author: Person; createdAt: string; body: string }>();
-      for (const t of f.thread ?? []) if (t.author.id !== me && (t.round ?? 1) < 2) found.set(t.commentId, t);
-      for (const c of f.comments) if (c.author.id !== me && c.round < 2 && !c.withdrawnAt) found.set(c.id, c);
-      const rows = [...found].sort(([, x], [, y]) => x.createdAt.localeCompare(y.createdAt));
-      for (const [commentId, c] of rows) {
-        out.push({ key: f.key, commentId, fieldLabel: fieldLabel(f.key, f.label), section: section.label, who: reviewerLabel(c.author), date: romeDay(c.createdAt), excerpt: excerptOf(c.body) });
+      const rows = openComments(f)
+        .filter((c) => c.author.id !== me && c.round < 2)
+        .sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt));
+      for (const c of rows) {
+        out.push({ key: f.key, commentId: c.id, fieldLabel: fieldLabel(f.key, f.label), section: section.label, who: reviewerLabel(c.author), date: romeDay(c.createdAt), excerpt: excerptOf(c.body) });
       }
     }
   }

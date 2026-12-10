@@ -46,6 +46,9 @@ const BANNER_GAP_PX = 16;
 /** The route's title, if the route ever comes without one. */
 /** F-051: how long the card the reviewer jumped to keeps its ring. */
 const FLASH_MS = 4000;
+
+const prefersReducedMotion = (): boolean =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEFAULT_TITLE = 'Review · PRMS Quality Assurance';
 
 /** `?section=2` → index 1; missing, not a whole number or below 1 → the first section. */
@@ -572,14 +575,17 @@ export class ReviewView {
     this.finishError.set(outcome.message);
   }
 
-  /** A field named under the footer's reason: its section opens and the focus moves to its card. */
   /** F-051: an item of the finder menu: to its field (ring + lit comments button) and its comments drawer on that comment. */
   protected pickPrevious(step: PreviousCommentStep): void {
+    // The page may have changed under the open menu (reload, "Act as"): a field no longer there opens nothing.
+    const view = this.store.view();
+    if (!view || !findField(view, step.key)) return;
     this.goField(step.key, true, false);
     this.openDrawer(step.key);
     this.previousHit.set(step.commentId);
   }
 
+  /** A field named under the footer's reason: its section opens and the focus moves to its card. */
   protected goField(key: string, flash = false, focus = true): void {
     const view = this.store.view();
     // By section key: the page may show fewer sections than the API sends (F-033 drops one left with no field).
@@ -591,7 +597,7 @@ export class ReviewView {
       () => {
         const card = document.getElementById(`review-field-${key}`);
         if (!card) return;
-        card.scrollIntoView?.({ block: 'center', behavior: matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        card.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
         if (focus) card.focus({ preventScroll: true });
         if (flash) this.flashCard(card);
       },
