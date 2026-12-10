@@ -6,18 +6,23 @@ import { AssessmentField, AssessmentView } from '../../../core/api/assessment.mo
 import { plannedBranch } from '../../../core/domain/field-state';
 import { comment, field, viewFixture } from './review.api-fixture';
 import { toReviewVm } from './review.mapper';
+import { threadItem } from './review.round2-fixture';
 
-const NO_BRANCH = ['toc.program_invested_financial_resources', 'toc.narrative'];
 
+const LABELS: Record<string, string> = {
+  'toc.entries': 'ToC contributions',
+  'toc.program_invested_financial_resources': 'Financial resources',
+  'toc.narrative': 'Narrative',
+};
 const tocField = (key: string, over: Partial<AssessmentField> = {}): AssessmentField =>
-  field({ key, label: key, value: 'Some answer', ...over });
+  field({ key, label: LABELS[key], value: 'Some answer', ...over });
 
 /** The fixture with its ToC group rebuilt: the Yes/No (`planned`), the entries, the two No-branch questions and the programs. */
 const view = (planned: unknown, extra: { entriesCore?: boolean; noBranchCore?: boolean; commented?: string } = {}): AssessmentView => {
   const v = viewFixture();
   const withComment = (key: string) => (extra.commented === key ? { comments: [comment({ id: 31, fieldKey: key })] } : {});
   const toc = [
-    field({ key: 'toc.planned_result', label: 'Mapped', type: 'boolean', mode: 'view', value: planned as AssessmentField['value'] }),
+    field({ key: 'toc.planned_result', label: 'Mapped to a KPI', type: 'boolean', mode: 'view', value: planned as AssessmentField['value'] }),
     tocField('toc.entries', { type: 'list', core: extra.entriesCore ?? false, value: [{ level: 2, toc_result: 801, target: 10, contribution_to_target: 4 }], ...withComment('toc.entries') }),
     tocField('toc.program_invested_financial_resources', { core: extra.noBranchCore ?? false, ...withComment('toc.program_invested_financial_resources') }),
     tocField('toc.narrative', { core: extra.noBranchCore ?? false, ...withComment('toc.narrative') }),
@@ -68,7 +73,7 @@ describe('Review: ToC questions follow toc.planned_result', () => {
   it('Yes: an Assessed core No-branch question is never hidden, so it cannot block Finish out of sight', () => {
     const vm = toReviewVm(view(true, { noBranchCore: true }));
     expect(cardIds(vm)).toContain('toc.narrative');
-    expect(vm.finishBlockedBy).toEqual(expect.arrayContaining(['toc.narrative', 'toc.program_invested_financial_resources']));
+    expect(vm.finishBlockedBy).toEqual(expect.arrayContaining(['Narrative', 'Financial resources']));
   });
 
   it.each([false, 'false', 'no', 'No', 0, '0'])('No written as %j hides the entries and keeps the No-branch questions', (v) => {
@@ -106,8 +111,35 @@ describe('Review: ToC questions follow toc.planned_result', () => {
     expect(tocOf(vm).toc!.programs).toBe(1);
   });
 
-  it('a hidden question does not block Finish: only the visible grey cores are named', () => {
-    const vm = toReviewVm(view('Yes', { entriesCore: true }));
-    expect(vm.finishBlockedBy).toEqual(['toc.entries', ...toReviewVm(view(null, { entriesCore: true })).finishBlockedBy.filter((l) => !NO_BRANCH.includes(l) && l !== 'toc.entries')]);
+  it('a hidden question does not block Finish: only the visible grey cores are named, by label', () => {
+    const before = toReviewVm(view(null, { entriesCore: true, noBranchCore: false }));
+    expect(before.finishBlockedBy).toEqual(['ToC contributions']);
+    const yes = toReviewVm(view('Yes', { entriesCore: true }));
+    expect(yes.finishBlockedBy).toEqual(['ToC contributions']);
+    expect(cardIds(yes)).not.toContain('toc.narrative');
+  });
+
+  it('round 1, step 1 closed (the server then asks every Assessed field): nothing is hidden by the answer', () => {
+    const closed = (a: unknown) => toReviewVm(view(a), true, null, 'assessor', true);
+    expect(cardIds(closed('Yes'))).toEqual(cardIds(toReviewVm(view(null))));
+    expect(cardIds(closed('No'))).toContain('toc.entries');
+    expect(closed('Yes').total).toBe(toReviewVm(view(null)).total);
+    // the same page with step 1 open still hides them
+    expect(cardIds(toReviewVm(view('Yes'), true, null, 'assessor', false))).not.toContain('toc.narrative');
+  });
+
+  it('round 2: a hidden question carrying a round-1 thread stays on the page', () => {
+    const v = view('Yes');
+    const withThread = {
+      ...v,
+      round: 2 as const,
+      sections: v.sections.map((s) => ({
+        ...s,
+        fields: s.fields.map((f) => (f.key === 'toc.narrative' ? { ...f, thread: [threadItem()] } : f)),
+      })),
+    };
+    const vm = toReviewVm(withThread, true, null, 'lead');
+    expect(cardIds(vm)).toContain('toc.narrative');
+    expect(cardIds(vm)).not.toContain('toc.program_invested_financial_resources');
   });
 });
