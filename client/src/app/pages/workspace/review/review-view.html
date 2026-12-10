@@ -118,8 +118,8 @@
                       <qa-review-code-info [details]="h.details" />
                     </span>
                   </div>
-                  <!-- F-055: on a phone the navigator (and its "Assessed by") is a drawer, so who assessed the result is said here. -->
-                  <p class="m-0 mt-1 text-(length:--fs-12) leading-[1.45] font-normal text-pretty wrap-anywhere text-(--text-4)" [title]="h.timeline + ' · ' + h.step" data-testid="review-header-context">{{ h.timeline }} · {{ h.step }}@if (compact() && h.showAssessedBy) { · Assessed by {{ h.assessor }}}</p>
+                  <!-- F-055: when the one notice lists only the signers and no navigator shows "Assessed by" (phone drawer, focus rail), it is said here. -->
+                  <p class="m-0 mt-1 text-(length:--fs-12) leading-[1.45] font-normal text-pretty wrap-anywhere text-(--text-4)" [title]="h.timeline + ' · ' + h.step" data-testid="review-header-context">{{ h.timeline }} · {{ h.step }}@if (assessedByInHeader()) { · Assessed by {{ h.assessor }}}</p>
                 </div>
                 @if (h.reportingUrl || (page.canValidate && page.total > 0)) {
                   <div class="flex flex-none flex-wrap items-center gap-2">
