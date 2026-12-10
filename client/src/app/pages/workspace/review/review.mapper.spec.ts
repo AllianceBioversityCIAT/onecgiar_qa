@@ -176,84 +176,9 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect([first.contrib, first.target]).toEqual([4, 10]);
       // A null label shows the id (FR-20).
       expect(second.links.find((l) => l.label === 'Output/Outcome')?.value).toBe('802');
-      // The statement is named after the entry's own level ("Output" here), as Reporting does (F-025 / F-012).
-      expect(second.links.find((l) => l.label === 'Output Statement')?.value).toBe('More seed sold');
-    });
-
-    describe('the statement title follows the level of its entry, as Reporting names it (F-025 / F-012)', () => {
-      // The level names qatest sends in `toc_levels` (timeline 57, 10-dec: 8565 level 1, 9587 level 2, 10169 level 3).
-      const LEVELS = { '1': 'High Level Output', '2': 'Intermediate Outcome', '3': '2030 Outcome', '4': null };
-      const withToc = (entry: Record<string, unknown>, levels: Record<string, string | null> | null) => {
-        const view = viewFixture();
-        return {
-          ...view,
-          sections: view.sections.map((s) => ({
-            ...s,
-            fields: s.fields.map((f) => {
-              if (f.key === 'toc.entries')
-                return { ...f, value: [entry], labels: levels === null ? null : { toc_levels: levels } };
-              if (f.key === 'contributors.science_programs')
-                return {
-                  ...f,
-                  value: [{ program: 52, from_toc: true, planned_result: true, toc_entries: [entry] }],
-                  labels: { initiatives: { '52': 'SP06 Climate Action' }, ...(levels === null ? {} : { toc_levels: levels }) },
-                };
-              return f;
-            }),
-          })),
-        };
-      };
-      /** The statement's label on the ToC card, on the program's card, in the entry text and in the comments drawer. */
-      const statementLabels = (entry: Record<string, unknown>, levels: Record<string, string | null> | null) => {
-        const view = withToc(entry, levels);
-        const groups = toReviewVm(view).sections[1].toc!.groups;
-        const labelOf = (items: readonly { links: readonly { label: string; value: string }[] }[]) =>
-          items.flatMap((c) => c.links).find((l) => l.value === 'Some statement')?.label;
-        const entries = view.sections[1].fields.find((f) => f.key === 'toc.entries')!;
-        return {
-          card: labelOf(groups[0].items),
-          program: labelOf(groups[1].items),
-          text: formatValue(entries),
-          drawer: toDrawerVm(findField(view, 'toc.entries')!, 'read').value,
-        };
-      };
-
-      it.each([
-        [1, 'High Level Output Statement'],
-        [2, 'Intermediate Outcome Statement'],
-        [3, '2030 Outcome Statement'],
-      ])('level %i reads "%s" on the card, on the program card, in the entry text and in the drawer', (level, label) => {
-        const { card, program, text, drawer } = statementLabels({ level, toc_result: 801, hlo_statement: 'Some statement' }, LEVELS);
-        expect([card, program]).toEqual([label, label]);
-        expect(text).toContain(`${label}: Some statement`);
-        expect(drawer).toContain(`${label}: Some statement`);
-      });
-
-      it('a 2030 Outcome never reads "High Level Output Statement" (the label Mariagiulia saw on every result)', () => {
-        const { card, program, text } = statementLabels({ level: 3, toc_result: 801, hlo_statement: 'Some statement' }, LEVELS);
-        expect([card, program, text].join(' ')).not.toContain('High Level Output');
-      });
-
-      it('keeps the current title when the level is not known: no level, no labels, or a level with no name', () => {
-        for (const [entry, levels] of [
-          [{ toc_result: 801, hlo_statement: 'Some statement' }, LEVELS],
-          [{ level: null, toc_result: 801, hlo_statement: 'Some statement' }, LEVELS],
-          [{ level: 3, toc_result: 801, hlo_statement: 'Some statement' }, null],
-          [{ level: 4, toc_result: 801, hlo_statement: 'Some statement' }, LEVELS],
-          [{ level: 9, toc_result: 801, hlo_statement: 'Some statement' }, LEVELS],
-          [{ level: 3, toc_result: 801, hlo_statement: 'Some statement' }, { '3': '   ' }],
-        ] as const) {
-          const { card, program, text } = statementLabels({ ...entry }, levels);
-          expect([card, program]).toEqual(['High Level Output Statement', 'High Level Output Statement']);
-          expect(text).toContain('High Level Output Statement: Some statement');
-        }
-      });
-
-      it('does not repeat "Statement" when the level name already ends with it', () => {
-        const { card, text } = statementLabels({ level: 3, toc_result: 801, hlo_statement: 'Some statement' }, { '3': '2030 Outcome statement ' });
-        expect(card).toBe('2030 Outcome statement');
-        expect(text).toContain('2030 Outcome statement: Some statement');
-      });
+      expect(second.links.find((l) => l.label === 'High Level Output Statement')?.value).toBe(
+        'More seed sold',
+      );
     });
 
     it('counts the Assessed ToC fields (0 = the section is shown for context only)', () => {

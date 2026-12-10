@@ -241,7 +241,6 @@ const SUBFIELD_LABELS: Readonly<Record<string, string>> = {
   level: 'Level',
   toc_result: 'Output/Outcome',
   aow: 'Area of Work',
-  // The title when the entry's level is not known; with a level, `subfieldLabel` names it after the level.
   hlo_statement: 'High Level Output Statement',
   kpi: 'KPI statement',
   indicator_typology: 'Indicator typology',
@@ -298,28 +297,6 @@ const isBlankEntry = (v: Json): boolean =>
 const humanize = (key: string): string =>
   SUBFIELD_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replaceAll('_', ' ');
 
-/** The ToC statement subfield: its title depends on the level of the same entry (F-025 / F-012). */
-const STATEMENT_KEY = 'hlo_statement';
-
-/**
- * The label of a subfield of one entry. The ToC statement is named after the entry's own level, as Reporting does
- * ("High Level Output Statement", "Intermediate Outcome Statement", "2030 Outcome Statement": the level name from
- * `toc_levels` + " Statement"). No level, no name for it, or no labels: the catalog text stays.
- */
-function subfieldLabel(
-  key: string,
-  entry: Readonly<Record<string, Json>>,
-  labels: FieldLabels | null,
-  lists: Readonly<Record<string, string>> = SUBFIELD_LISTS,
-): string {
-  if (key === STATEMENT_KEY && !isEmpty(entry['level'])) {
-    const name = labels?.[lists['level'] ?? SUBFIELD_LISTS['level']]?.[String(entry['level'])];
-    const level = typeof name === 'string' ? name.trim() : '';
-    if (level) return /\bstatement$/i.test(level) ? level : `${level} Statement`;
-  }
-  return humanize(key);
-}
-
 /** The label of an option id: from one list, or from any list the field carries; the id when there is none. */
 function labelOf(id: Json, labels: FieldLabels | null, list?: string): string {
   const key = String(id);
@@ -371,7 +348,7 @@ function entryText(
     .filter(([k, v]) => !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
     .map(
       ([k, v]) =>
-        `${subfieldLabel(k, entry, labels, lists)}: ${Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k))}`,
+        `${humanize(k)}: ${Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k))}`,
     )
     .join(' · ');
 }
@@ -765,7 +742,7 @@ function contributionCard(
   const links: TocLinkVm[] = Object.entries(entry)
     .filter(([k, v]) => k !== 'target' && k !== 'contribution_to_target' && !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
     .map(([k, v]) => ({
-      label: subfieldLabel(k, entry, labels),
+      label: humanize(k),
       code: '',
       value: Array.isArray(v)
         ? v.map((x) => entryText(x, labels)).join('; ')
