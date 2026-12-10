@@ -78,6 +78,11 @@ export interface CardStatusVm {
   readonly nowInReporting?: string;
   readonly ai: AiVm | null;
   readonly actions: FieldActions | null;
+  /**
+   * F-067: the reader still has to review this field (what the footer counts as open, `ReviewVm.pendingFields`): the
+   * card draws its rail and its mark in amber. Absent / false on a read-only page and for the TPB and the PPU.
+   */
+  readonly pending?: boolean;
 }
 
 export interface ScaleCell {

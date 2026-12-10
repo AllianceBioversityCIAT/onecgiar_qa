@@ -521,7 +521,8 @@ describe('ReviewView on the assessment API', () => {
 
     it('lifts the toasts above its footer while it is open (they land on "Finish assessment" otherwise), and puts them back when it leaves', async () => {
       await open();
-      expect(toasts.bottomOffset()).toEqual({ desktop: '96px', phone: '148px' });
+      // F-067: one line more on a phone while the footer shows the reviewer's progress.
+      expect(toasts.bottomOffset()).toEqual({ desktop: '96px', phone: '174px' });
       await harness.navigateByUrl('/results');
       expect(toasts.bottomOffset()).toBeNull();
     });
