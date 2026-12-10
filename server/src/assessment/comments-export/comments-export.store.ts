@@ -29,12 +29,15 @@ import type { CommentExportRecord } from './comments-export.rows.js';
 
 export const COMMENTS_EXPORT_STORE = Symbol('COMMENTS_EXPORT_STORE');
 
-/** The `programs` step (2) has no comments of its own: it reads the step-1 comments the program saw. */
-export const PROGRAMS_STEP = 2;
-
 export interface CommentsExportFilter {
-  /** 1..5: the comments of that step; 2 = the step-1 comments made visible to the program. Absent = every step. */
+  /** 1..5: the comments written at that step position. Absent = every step. */
   step?: number;
+  /**
+   * The asked step is the timeline's Programs step (found by audience, never by
+   * position: a timeline may have a gap). Programs writes no comments: `step` is
+   * then the assessors step and only its comments made visible to the program are read.
+   */
+  programsView?: boolean;
   /** Withdrawn and deleted comments too (marked in the sheet). Default false. */
   includeDeleted?: boolean;
 }
@@ -89,9 +92,9 @@ export class DrizzleCommentsExportStore implements CommentsExportStore {
     const stepCondition =
       step === undefined
         ? undefined
-        : step === PROGRAMS_STEP
+        : filter.programsView === true
           ? and(
-              eq(assessmentComments.stepPosition, 1),
+              eq(assessmentComments.stepPosition, step),
               isNotNull(assessmentComments.visibleToProgramAt),
             )
           : eq(assessmentComments.stepPosition, step);

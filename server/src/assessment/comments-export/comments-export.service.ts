@@ -42,7 +42,11 @@ import {
   type CommentsExportStore,
 } from './comments-export.store.js';
 
-export interface CommentsExportQuery extends CommentsExportFilter {
+export interface CommentsExportQuery {
+  /** A step POSITION of the timeline, 1..5. Absent = every step. */
+  step?: number;
+  /** Withdrawn and deleted comments too. Default false. */
+  includeDeleted?: boolean;
   statuses?: readonly QaStatus[];
   programIds?: readonly number[];
   resultTypeKeys?: readonly string[];
@@ -101,7 +105,7 @@ export class CommentsExportService {
       fields: fieldLabels(catalog),
     };
     const filter: CommentsExportFilter = {
-      step: query.step,
+      ...stepFilter(timeline.steps, query.step),
       includeDeleted: query.includeDeleted ?? false,
     };
     const day = nowInRome(this.clock()).slice(0, 10);
@@ -172,6 +176,23 @@ export class CommentsExportService {
       throw error;
     }
   }
+}
+
+/**
+ * The asked position as the store reads it. The Programs step is found by its
+ * audience (like `sp-view.service.ts`), never assumed at position 2: a timeline
+ * may skip it. Programs writes no comments of its own, so it reads the comments
+ * of the assessors step (position 1 when the timeline has none) the program saw.
+ */
+function stepFilter(
+  steps: readonly { position: number; audience: string }[],
+  position: number | undefined,
+): Pick<CommentsExportFilter, 'step' | 'programsView'> {
+  if (position === undefined) return {};
+  const asked = steps.find((s) => s.position === position);
+  if (asked?.audience !== 'programs') return { step: position };
+  const assessors = steps.find((s) => s.audience === 'assessors');
+  return { step: assessors?.position ?? 1, programsView: true };
 }
 
 /** Field key -> label, section label and catalog order; empty without a catalog (the sheet then shows the keys). */

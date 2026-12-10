@@ -20,7 +20,7 @@ export class CommentsExportQueryDto extends PickType(ListWorklistQuery, [
     minimum: 1,
     maximum: 5,
     description:
-      'Only the comments of this step. 2 (Programs) = the step-1 comments the program saw, with their responses',
+      'Only the comments of this step position. When that step is the Programs step (by audience) = the assessors-step comments the program saw, with their responses',
   })
   @IsOptional()
   @Type(() => Number)

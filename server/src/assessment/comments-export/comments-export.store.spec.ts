@@ -34,18 +34,26 @@ describe('DrizzleCommentsExportStore (F-061)', () => {
     expect(shown).not.toContain('`deleted_at` is null');
   });
 
-  it('step 3 filters on the comment step; step 2 is the step-1 comments the program saw', () => {
+  it('a step filters on the comment step only: step 2 is NOT assumed to be Programs', () => {
     const three = store.buildRowsQuery([1], { step: 3 }).toSQL();
     expect(normalized(three.sql)).toContain(
       '`assessment_comments`.`step_position` = ?',
     );
     expect(three.params).toContain(3);
+    // A timeline with a gap ([assessors, lead_assessors]): step 2 is the Lead step.
     const two = store.buildRowsQuery([1], { step: 2 }).toSQL();
-    expect(normalized(two.sql)).toContain(
+    expect(normalized(two.sql)).not.toContain('`visible_to_program_at`');
+    expect(two.params).toContain(2);
+  });
+
+  it('programsView reads the comments of the assessment step that the program saw', () => {
+    const seen = store
+      .buildRowsQuery([1], { step: 1, programsView: true })
+      .toSQL();
+    expect(normalized(seen.sql)).toContain(
       '`assessment_comments`.`visible_to_program_at` is not null',
     );
-    expect(two.params).toContain(1);
-    expect(two.params).not.toContain(2);
+    expect(seen.params).toContain(1);
   });
 
   it('joins the three later decisions by role', () => {

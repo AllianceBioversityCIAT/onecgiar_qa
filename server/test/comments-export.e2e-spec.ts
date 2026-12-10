@@ -191,6 +191,70 @@ describe('Comments export (F-061, e2e)', () => {
     ]);
   });
 
+  it('step=2 on a timeline whose step 2 is Programs: the step-1 comments the program saw', async () => {
+    const res = await download('/timelines/1/comments.xlsx?step=2');
+    const rows = await sheetOf(res.body as Buffer);
+    expect(rows.map((r) => [r[0], r[13] ?? ''])).toEqual([
+      ['Result code', 'Comment'],
+      [101, 'El título no coincide'],
+      [102, ''],
+    ]);
+  });
+
+  it('step=2 on a timeline with no Programs step (a gap): the Lead comments of step 2, not the step-1 ones', async () => {
+    const [assessors, , lead] = defaultFakeSteps();
+    a.world.timelines.push({
+      id: 2,
+      name: 'Gap 2026',
+      kind: 'official',
+      steps: [assessors, { ...lead, position: 2, name: 'Lead assessors' }],
+    });
+    a.world.memberships.push({
+      id: 3,
+      timelineId: 2,
+      resultCode: 103,
+      title: 'Result three',
+      programId: 1,
+      resultTypeKey: 'policy_change',
+    });
+    a.world.assessments.push(
+      { id: 31, membershipId: 3, stepPosition: 1, status: 'returned' },
+      { id: 32, membershipId: 3, stepPosition: 2, status: 'in_progress' },
+    );
+    a.world.comments.push(
+      {
+        id: 601,
+        assessmentId: 31,
+        authorId: a.users.policy.id,
+        state: 'disagreed',
+        fieldKey: 'title',
+        body: 'Comentario del paso 1',
+        createdAt: new Date('2026-03-05T09:00:00Z'),
+        stepPosition: 1,
+        round: 1,
+        visibleToProgramAt: new Date('2026-03-10T10:00:00Z'),
+      },
+      {
+        id: 602,
+        assessmentId: 32,
+        authorId: a.users.policy.id,
+        state: 'open',
+        fieldKey: 'title',
+        body: 'Comentario del Lead',
+        createdAt: new Date('2026-03-12T09:00:00Z'),
+        stepPosition: 2,
+        round: 1,
+      },
+    );
+    const res = await download('/timelines/2/comments.xlsx?step=2');
+    expect(res.status).toBe(200);
+    const rows = await sheetOf(res.body as Buffer);
+    expect(rows.map((r) => [r[0], r[13] ?? ''])).toEqual([
+      ['Result code', 'Comment'],
+      [103, 'Comentario del Lead'],
+    ]);
+  });
+
   it.each([
     ['an Assessor', 'sub-assessor'],
     ['a Lead assessor', 'sub-lead'],
