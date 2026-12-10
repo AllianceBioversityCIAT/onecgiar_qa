@@ -456,17 +456,15 @@ function chips(f: AssessmentField): StateChip[] {
   if (f.notReviewedInRoundOne) updated.unshift({ kind: 'gap', label: NOT_REVIEWED_LABEL, count: 0 });
   const mark = fieldMark(f);
   if (!mark) return updated;
-  // F-029 (QA Lead, 2-dic; F-009: a comment counts as the field handled): a commented field carries the Comment
-  // mark only, never "Validated" / "Not validated" (nor the carried-green hint) beside it. The buttons stay.
-  const states: StateChip[] =
-    mark === 'commented'
-      ? []
-      : [
-          mark === 'validated' ? { kind: 'ok', label: 'Validated', count: 0 } : { kind: 'not', label: 'Not validated', count: 0 },
-          ...(isCarried(f) ? [{ kind: 'agreed' as const, label: CARRIED_LABEL, count: 0 }] : []),
-        ];
+  // F-029 (QA Lead; F-009: a comment counts as the field handled, which changes nothing here): a commented field shows
+  // BOTH marks, the validation one first and "Commented" to its right, so approving or undoing stays visible.
+  const states: StateChip[] = [
+    mark === 'validated' ? { kind: 'ok', label: 'Validated', count: 0 } : { kind: 'not', label: 'Not validated', count: 0 },
+    ...(isCarried(f) ? [{ kind: 'agreed' as const, label: CARRIED_LABEL, count: 0 }] : []),
+  ];
   states.push(...updated);
-  if (mark === 'commented') states.push({ kind: 'com', label: 'Commented', count: openComments(f).length });
+  const open = openComments(f).length;
+  if (open) states.push({ kind: 'com', label: 'Commented', count: open });
   return states;
 }
 

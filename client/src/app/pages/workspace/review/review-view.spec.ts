@@ -324,8 +324,10 @@ describe('ReviewView on the assessment API', () => {
       expect(text(title.querySelector('qa-review-state-chips')!.parentElement!)).toContain('Validated');
       expect(text(title)).not.toContain('Not validated');
       expect(decorative(title)).not.toBeNull();
-      // F-029: a commented field carries the Comment mark only; an uncommented grey field reads "Not validated".
-      expect(text(card(el, 'Description of Result'))).not.toMatch(/Validated/);
+      // F-029: a commented field shows its validation mark and "Commented" beside it.
+      const description = text(card(el, 'Description of Result'));
+      expect(description).toContain('Not validated');
+      expect(description).toContain('Commented');
       byName(el, 'Geographic location, 2 pending')!.click();
       harness.detectChanges();
       const countries = card(el, 'Countries');
