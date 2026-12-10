@@ -37,7 +37,7 @@ Errors (JSON envelope, always before the first byte): 400 `VALIDATION_FAILED`, 4
 ## 4. Design
 
 - `server/src/assessment/comments-export/`: controller (`@Res()`, as `sp-csv`), service, store (port + Drizzle), pure rows, streamed writer. No migration; worklist files untouched.
-- The service walks `WorklistService.list` page by page (100, `sort=code`) — the scope, the QA status and *Assessed by* are exactly the worklist's — and runs ONE comments statement per page (latest response and latest clarification answer as scalar `MAX(id)`, three decision joins by role, field validation). No email column is selected.
+- The service walks `WorklistService.list` page by page (100, `sort=code`) — the scope, the QA status and *Assessed by* are exactly the worklist's — and runs ONE comments statement per page (latest response as a scalar `MAX(id)`, the clarification answer joined by `response_id` to that response, three decision joins by role, field validation). No email column is selected.
 - `.xlsx` via **exceljs 4.4.0** `stream.xlsx.WorkbookWriter` (new dependency): rows are committed as they are read. Cells are plain text or numbers, never formula objects.
 - Client: the timeline menu item is enabled for API timelines; the drawer reads its filter options from `GET …/worklist/options`, downloads through `AssessmentApi.commentsExport` (blob, 120 s timeout, silent errors) and saves the file under the server's name.
 
