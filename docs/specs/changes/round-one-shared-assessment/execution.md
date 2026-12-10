@@ -715,3 +715,4 @@ Shared files this branch does not edit. Apply them on `staging` (or at `/akili-a
 ## G-1 log
 
 - **2026-12-10 — deploy (G-1 step 1, migration proof):** Yeck removed the superseded branch from `dev` (`b543aa89`), merged this branch to `dev` (`042dd12a`); CI green; Jenkins `qa-application-2026-dev-cd` build 143 ran `drizzle-kit migrate` against TEST (0019 applied over the superseded 0019) and started server and client healthy (Yeck, Slack). Pending: read-only checks A1–A5 (`g1-checks.md`) and the walk (steps 2–5).
+- **2026-12-10 — agent on qatest authorized:** Santi reports Yeck's OK for Claude to run the G-1 walk on qatest from Santi's Chrome (test batch, comments, sign-offs, step-1 close, Release as is, step-3 load; releases go to Reporting TEST; nothing on PROD). SQL checks on TEST and server logs stay with Santi / Yeck.
