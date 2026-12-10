@@ -2,7 +2,7 @@
 // "Which component of the Impact Area is this result intended to impact?" questions differ only by the
 // tag they hang from (`general.<area>_impact_areas` ← `general.<area>_tag`). María Julia, 23-nov demo.
 
-const IMPACT_AREAS: Readonly<Record<string, string>> = {
+export const IMPACT_AREAS: Readonly<Record<string, string>> = {
   gender: 'Gender equality, youth and social inclusion',
   climate: 'Climate adaptation and mitigation',
   nutrition: 'Nutrition, health and food security',

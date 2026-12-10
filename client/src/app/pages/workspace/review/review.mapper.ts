@@ -17,7 +17,8 @@ import {
   ThreadItem,
 } from '../../../core/api/assessment.models';
 import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/acting-role';
-import { evidenceEntry } from '../../../core/domain/evidence-entry';
+import { evidenceEntry, isEvidence } from '../../../core/domain/evidence-entry';
+import { evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
 import {
   ReviewerMode,
   fieldMark,
@@ -42,6 +43,7 @@ import {
   CardStatusVm,
   DecisionNoteVm,
   FieldActions,
+  EvidenceRowVm,
   FieldVm,
   ResultHeaderVm,
   StateChip,
@@ -669,7 +671,29 @@ function toOwnVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
     }));
 }
 
-export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadContext = NO_LEAD): FieldVm {
+/** F-028: the key of the evidence field, and the evidences it holds (null = the result has no evidence section). */
+const EVIDENCE_KEY = 'evidence.items';
+function evidenceOf(view: Pick<AssessmentView, 'sections' | 'other'>): readonly unknown[] | null {
+  const found = [...view.sections.flatMap((s) => s.fields), ...view.other].find((f) => f.key === EVIDENCE_KEY);
+  // Absent, not applicable, not a list or hidden for being empty and not required: nothing can be said to miss, so no notice.
+  if (!found || found.notApplicable || !Array.isArray(found.value) || quietlyEmpty(found)) return null;
+  return found.value;
+}
+
+/** F-028: an evidence field read as one row per evidence, text beside the names it is tagged for. */
+function evidenceRowsOf(f: AssessmentField): readonly EvidenceRowVm[] | null {
+  if (f.notApplicable || !Array.isArray(f.value)) return null;
+  const items = (f.value as Json[]).filter((v) => !isBlankEntry(v));
+  if (!items.length || !items.every((v) => isObject(v) && isEvidence(v))) return null;
+  const lists = f.subfieldLists ? { ...SUBFIELD_LISTS, ...f.subfieldLists } : SUBFIELD_LISTS;
+  return items.map((v) => ({ text: entryText(v, f.labels, lists), tags: evidenceTags(v as Readonly<Record<string, unknown>>) }));
+}
+
+/**
+ * `evidence` = the evidences of the result (null when it has no evidence section, e.g. an Innovation Package), for the
+ * Impact Area tags to list theirs.
+ */
+export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadContext = NO_LEAD, evidence: readonly unknown[] | null = null): FieldVm {
   const leadThread = toThreadVm(f, lead);
   return {
     ...cardStatus(f, writable),
@@ -683,6 +707,8 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     before: null,
     scale: null,
     iaGroupStart: false,
+    tagEvidence: tagEvidence(f.key, f.value, evidence, f.labels?.['tag_levels']),
+    evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
     carried: isCarried(f),
     updated: f.updated === true,
     leadThread,
@@ -975,13 +1001,14 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     remove,
     me,
   });
+  const evidence = evidenceOf(view);
   const sections: ReviewSectionVm[] = shownSections.map(({ section: s, fields }) => {
     const isToc = s.key === TOC_SECTION_KEY;
     return {
       key: s.key,
       name: s.label,
       isToc,
-      fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f))),
+      fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f), evidence)),
       // F-009: in round 1 the ToC "N reviewed" counts a commented field too, like `open` and the footer.
       toc: isToc ? toTocVm(fields, cardAct, lead, (f) => stateOf(f).tocReviewed) : null,
       open: fields.filter((f) => isAssessed(f) && !resolved(f)).length,
