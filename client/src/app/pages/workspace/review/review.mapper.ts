@@ -307,7 +307,8 @@ function subfieldLabel(
 ): string {
   if (key === 'hlo_statement' && !isEmpty(entry['level'])) {
     const level = labels?.[lists['level'] ?? 'toc_levels']?.[String(entry['level'])];
-    if (typeof level === 'string' && level.trim()) return `${level.trim()} statement`;
+    const named = typeof level === 'string' ? level.trim() : '';
+    if (named) return /statement$/i.test(named) ? named : `${named} statement`;
   }
   return humanize(key);
 }
