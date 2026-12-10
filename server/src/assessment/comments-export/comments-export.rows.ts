@@ -117,12 +117,15 @@ export const DECISION_LABELS: Readonly<Record<CommentDecisionKind, string>> = {
 /** No nickname set: a dash, never the email or the name. */
 const NO_NICKNAME = '—';
 
-/** A text cell within Excel's limit. */
+/** A text cell within Excel's limit, never cut between the two halves of an emoji. */
 export function textCell(value: string | null | undefined): string {
   const text = value ?? '';
-  return text.length > MAX_CELL_LENGTH
-    ? `${text.slice(0, MAX_CELL_LENGTH - 1)}…`
-    : text;
+  if (text.length <= MAX_CELL_LENGTH) return text;
+  let end = MAX_CELL_LENGTH - 1;
+  // The last kept code unit is a high surrogate: its low half is cut off, drop it too.
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end--;
+  return `${text.slice(0, end)}…`;
 }
 
 /** `YYYY-MM-DD HH:mm` on the Rome clock (the one QA zone), or empty. */

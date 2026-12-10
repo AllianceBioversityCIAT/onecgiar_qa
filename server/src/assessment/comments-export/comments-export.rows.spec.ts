@@ -12,6 +12,10 @@ import {
 
 // F-061: the sheet rows. Expected values are written out, not imported.
 
+/** A high surrogate with no low one after it, or a low one with no high one before it. */
+const LONE_SURROGATE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 const row = (extra: Partial<WorklistRow> = {}): WorklistRow => ({
   membershipId: 7,
   resultCode: 4512,
@@ -251,6 +255,19 @@ describe('comments export rows (F-061)', () => {
       context,
     );
     expect(col(cells, 'Comment')).toBe('=HYPERLINK("x")');
+  });
+
+  it('never splits an emoji at the cut: no lone surrogate is left in the cell', () => {
+    // 32_765 'x' + '😀' (2 code units): the plain cut at 32_766 lands between its halves.
+    const text = `${'x'.repeat(32_765)}😀 tail`;
+    const cell = textCell(text);
+    expect(cell).not.toMatch(LONE_SURROGATE);
+    expect(cell).toBe(`${'x'.repeat(32_765)}…`);
+    expect(cell.length).toBeLessThanOrEqual(32_767);
+    // The emoji fits whole: it is kept.
+    const fits = textCell(`${'x'.repeat(32_764)}😀 tail`);
+    expect(fits).toBe(`${'x'.repeat(32_764)}😀…`);
+    expect(fits).not.toMatch(LONE_SURROGATE);
   });
 
   it('names the file after the timeline and the day', () => {
