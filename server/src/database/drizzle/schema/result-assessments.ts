@@ -29,10 +29,13 @@ export type ResultAssessmentStatus = (typeof resultAssessmentStatuses)[number];
 const status = sql.identifier('status');
 const finishedAt = sql.identifier('finished_at');
 const finishedBy = sql.identifier('finished_by');
+const endedBySystem = sql.identifier('ended_by_system');
 
 // One assessment per membership and step (step-1-assessment design 5, FR-17).
-// Finished means `finished_at` and `finished_by` are set and the status is not
-// `pending`; the CHECK keeps the three in step.
+// Finished means `finished_at` is set, the status is not `pending`, and the end
+// has an author: a `finished_by` user, or the system (`ended_by_system`, with
+// `finished_by` NULL, round-one-shared-assessment FR-6, DD-2). The CHECK keeps
+// them in step.
 export const resultAssessments = mysqlTable(
   'result_assessments',
   {
@@ -66,6 +69,9 @@ export const resultAssessments = mysqlTable(
     ),
     // admin/acts-as-reviewer R4: finished by a QA Admin acting as `role_code`.
     finishedAsAdmin: boolean('finished_as_admin').notNull().default(false),
+    // Added by migration 0019 (round-one-shared-assessment FR-6): the step-1
+    // close ended the assessment, so `finished_by` stays NULL.
+    endedBySystem: boolean('ended_by_system').notNull().default(false),
   },
   (t) => [
     unique('uq_result_assessments_membership_step').on(
@@ -74,7 +80,7 @@ export const resultAssessments = mysqlTable(
     ),
     check(
       'chk_result_assessments_finished',
-      sql`(${status} = 'pending' AND ${finishedAt} IS NULL AND ${finishedBy} IS NULL) OR (${status} <> 'pending' AND ${finishedAt} IS NOT NULL AND ${finishedBy} IS NOT NULL)`,
+      sql`(${status} = 'pending' AND ${finishedAt} IS NULL AND ${finishedBy} IS NULL AND ${endedBySystem} = 0) OR (${status} <> 'pending' AND ${finishedAt} IS NOT NULL AND ((${finishedBy} IS NOT NULL AND ${endedBySystem} = 0) OR (${finishedBy} IS NULL AND ${endedBySystem} = 1)))`,
     ),
   ],
 );

@@ -13,7 +13,7 @@ import {
   Min,
 } from 'class-validator';
 import { UNSIGNED_INT_MAX } from '../../../admin-config/cycles/dto/cycle-params.js';
-import { QA_STATUSES, type QaStatus } from '../../qa-status.js';
+import { SP_QA_STATUSES, type QaStatus } from '../../qa-status.js';
 
 const MAX_CSV_VALUES = 50;
 
@@ -48,14 +48,14 @@ export class SpProgramQuery {
 export class SpResultsQuery extends SpProgramQuery {
   @ApiPropertyOptional({
     type: [String],
-    enum: QA_STATUSES,
+    enum: SP_QA_STATUSES,
     description: 'QA statuses, comma-separated',
   })
   @IsOptional()
   @Transform(toList)
   @IsArray()
   @ArrayMaxSize(MAX_CSV_VALUES)
-  @IsIn(QA_STATUSES, { each: true })
+  @IsIn(SP_QA_STATUSES, { each: true })
   status?: QaStatus[];
 
   @ApiPropertyOptional({

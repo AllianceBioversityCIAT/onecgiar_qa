@@ -24,7 +24,7 @@ const ME = 1053;
 
 const summary = (over: Partial<ValidationSummary> = {}): ValidationSummary => ({
   status: 'pending',
-  assessedBy: null,
+  assessedBy: [],
   finishedAt: null,
   validations: [],
   ...over,
@@ -38,7 +38,7 @@ const finishedView = (status: 'quality_assessed' | 'returned' = 'quality_assesse
   viewFixture({
     writable: false,
     readOnlyReason: 'finished',
-    assessment: { status, assessedBy: { id: 77, nickname: 'jdoe' }, finishedAt: '2026-11-17T10:00:00.000Z' },
+    assessment: { status, assessedBy: [{ id: 77, nickname: 'jdoe' }], finishedAt: '2026-11-17T10:00:00.000Z' },
   });
 
 /** A fake transport: each test says what the next call answers; no call succeeds by default without being asked. */
@@ -53,7 +53,7 @@ class FakeApi {
     of(comment({ id, state: 'withdrawn', withdrawnAt: '2026-11-17T10:00:00.000Z' })),
   );
   finish = vi.fn<(timelineId: number, code: number) => Observable<ValidationSummary>>(() =>
-    of(summary({ status: 'returned', assessedBy: { id: ME, nickname: 'me' }, finishedAt: '2026-11-17T10:00:00.000Z' })),
+    of(summary({ status: 'returned', assessedBy: [{ id: ME, nickname: 'me' }], finishedAt: '2026-11-17T10:00:00.000Z' })),
   );
   quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([]));
   saveQuickComment = vi.fn<(role: string, body: string) => Observable<QuickComment>>((_role, body) =>
@@ -131,7 +131,7 @@ describe('ReviewStore actions (T-20)', () => {
 
     it('the write that leaves every core field green ends the assessment: the page reads it again and says so (FR-14)', async () => {
       api.setValidations.mockReturnValueOnce(
-        of(summary({ status: 'quality_assessed', assessedBy: { id: ME, nickname: 'me' }, finishedAt: '2026-11-17T10:00:00.000Z' })),
+        of(summary({ status: 'quality_assessed', assessedBy: [{ id: ME, nickname: 'me' }], finishedAt: '2026-11-17T10:00:00.000Z' })),
       );
       api.view.mockReturnValueOnce(of(finishedView()));
       await store.setValidated('general.title', true);
@@ -146,7 +146,7 @@ describe('ReviewStore actions (T-20)', () => {
       api.view.mockReturnValueOnce(of(finishedView('returned')));
       expect(await store.setValidated('general.description', true)).toBe(false);
       expect(api.view).toHaveBeenCalledTimes(2);
-      expect(store.view()!.assessment?.assessedBy?.nickname).toBe('jdoe');
+      expect(store.view()!.assessment?.assessedBy?.[0]?.nickname).toBe('jdoe');
       expect(store.vm()!.banner).toContain('Finished by jdoe');
       expect(toasts.error).toHaveBeenCalledWith('This assessment is already finished.');
       // The local state was not kept: the field is what the reload says.
@@ -270,7 +270,7 @@ describe('ReviewStore actions (T-20)', () => {
 
     it('an ended assessment is read only at once, even when reading it again fails', async () => {
       api.setValidations.mockReturnValueOnce(
-        of(summary({ status: 'quality_assessed', assessedBy: { id: ME, nickname: 'me' }, finishedAt: '2026-11-17T10:00:00.000Z' })),
+        of(summary({ status: 'quality_assessed', assessedBy: [{ id: ME, nickname: 'me' }], finishedAt: '2026-11-17T10:00:00.000Z' })),
       );
       api.view.mockReturnValueOnce(refusal(503, 'SERVICE_UNAVAILABLE', 'Try again in a moment.'));
       await store.setValidated('general.title', true);
@@ -523,7 +523,7 @@ describe('ReviewStore actions (T-20)', () => {
 
       it('a finish that ends escalated says Pending for TPB review, never "returned to the program"', async () => {
         api.finish.mockReturnValueOnce(
-          of(summary({ status: 'escalated', assessedBy: { id: 14, nickname: 'lea' }, finishedAt: '2026-11-25T12:00:00.000Z' })),
+          of(summary({ status: 'escalated', assessedBy: [{ id: 14, nickname: 'lea' }], finishedAt: '2026-11-25T12:00:00.000Z' })),
         );
         api.view.mockReturnValueOnce(of(endedRoundTwo('escalated')));
         await store.finish();
@@ -615,7 +615,7 @@ describe('ReviewStore actions (T-20)', () => {
 
     it('an agree that leaves every core field green ends the review: read only at once, read again, a toast says so', async () => {
       api.decide.mockReturnValueOnce(
-        of(decisionResultFixture({ status: 'quality_assessed', assessedBy: { id: 14, nickname: 'lea' }, finishedAt: '2026-11-25T12:00:00.000Z' })),
+        of(decisionResultFixture({ status: 'quality_assessed', assessedBy: [{ id: 14, nickname: 'lea' }], finishedAt: '2026-11-25T12:00:00.000Z' })),
       );
       api.view.mockReturnValueOnce(of(endedRoundTwo('quality_assessed')));
       expect(await store.decide(41, 'agree_program', 'Right.')).toEqual({ ok: true });

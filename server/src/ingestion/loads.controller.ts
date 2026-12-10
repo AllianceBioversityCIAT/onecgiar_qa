@@ -136,7 +136,7 @@ export class LoadsController {
   @ApiOperation({
     summary: 'Preview a timeline sync',
     description:
-      "What a sync of the timeline would do now: its `round` and `stepPosition`, how many results it would bring in (new and re-submitted, by program and result type), the KP groups, the results this timeline returned that are not yet re-submitted, and what it would skip and why. Reads the timeline, QA's memberships and Reporting; writes nothing, in QA or in Reporting. `window` is `closed` when the start would be refused: the cycle is closed, or the last step of the timeline has closed.",
+      "What a sync of the timeline would do now: its `round` and `stepPosition`, how many results it would bring in (new and re-submitted, by program and result type), the KP groups, the results this timeline returned that are not yet re-submitted, and what it would skip and why. Reads the timeline, QA's memberships and Reporting; writes nothing, in QA or in Reporting. `window` is `closed` when the start would be refused: the cycle is closed, or the last step of the timeline has closed. In round 2, `roundOneOpen` is the number of round-1 results the step-1 close has not reached (the start is refused while it is above 0) and `toLoad.carried` counts the not-finished results the load would carry to the Lead; both are left out when 0.",
   })
   @ApiOkEnvelope(LoadPreviewModel)
   @ApiErrorResponses({
@@ -158,7 +158,7 @@ export class LoadsController {
   @ApiOperation({
     summary: 'Start a timeline sync',
     description:
-      'Allowed while the cycle is not closed and the last step of the timeline has not closed (its closing minute is still open); before step 1 opens it is accepted as round 1. Records the load as `running`, with the round and step position in force, and answers 202 with its id; the run continues in the background and is read with the two GET routes. One load runs per cycle. Reporting must answer a first check, otherwise 503 and nothing is written. `Idempotency-Key` is required: without it the answer is 400 `VALIDATION_FAILED` on `Idempotency-Key` and nothing is written. A repeat with the same key returns the same load id and starts no second load.',
+      'Allowed while the cycle is not closed and the last step of the timeline has not closed (its closing minute is still open); before step 1 opens it is accepted as round 1. Records the load as `running`, with the round and step position in force, and answers 202 with its id; the run continues in the background and is read with the two GET routes. One load runs per cycle. Reporting must answer a first check, otherwise 503 and nothing is written. `Idempotency-Key` is required: without it the answer is 400 `VALIDATION_FAILED` on `Idempotency-Key` and nothing is written. A repeat with the same key returns the same load id and starts no second load. A round-2 start is refused with 409 `LOAD_ROUND_ONE_OPEN` (and `error.count`) while the step-1 close has not reached every round-1 result of the timeline; nothing is written, and the load is accepted once the close has run. A round-1 result marked not finished enters round 2 for the Lead, and its round-1 membership ends as `not_finished`.',
   })
   @ApiAcceptedEnvelope(StartedLoadModel, IDEMPOTENCY_REPLAYED_HEADERS)
   @ApiErrorResponses(
@@ -170,6 +170,7 @@ export class LoadsController {
         'CYCLES_CLOSED',
         'LOADS_WINDOW_CLOSED',
         'LOADS_ALREADY_RUNNING',
+        'LOAD_ROUND_ONE_OPEN',
         'LOADS_CATALOG_MISSING',
       ],
       503: ['SERVICE_UNAVAILABLE'],

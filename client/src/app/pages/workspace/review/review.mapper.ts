@@ -11,11 +11,12 @@ import {
   CommentState,
   Decision,
   DecisionKind,
+  LeadScope,
   ProgramResponseKind,
   TOC_SECTION_KEY,
   ThreadItem,
 } from '../../../core/api/assessment.models';
-import { ActingRole, reviewerLabel } from '../../../core/api/acting-role';
+import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/acting-role';
 import { evidenceEntry } from '../../../core/domain/evidence-entry';
 import {
   ReviewerMode,
@@ -28,6 +29,7 @@ import {
   isEscalated,
   isGreen,
   isHiddenWhenEmpty,
+  inScope,
   isJudge,
   isTpbKind,
   openComments,
@@ -198,6 +200,11 @@ export interface ReviewVm {
   readonly finishBlockedBy: readonly string[];
   /** The same fields as `finishBlockedBy`, with their keys (the footer links to each). */
   readonly finishBlockedFields: readonly { readonly key: string; readonly label: string }[];
+  /**
+   * FR-4: one line per round-1 sign-off, "Finished by A on 9 Dec 2026 · changed later by B". Empty when nobody signed
+   * off (the notice is hidden) and in round 2.
+   */
+  readonly signoffs: readonly string[];
 }
 
 const ASSESSOR_INSTRUCTIONS =
@@ -402,9 +409,11 @@ export const isRemoved = (view: Pick<AssessmentView, 'header'>): boolean =>
 const asContext = (f: AssessmentField): AssessmentField => ({ ...f, mode: 'view', validated: false });
 
 /**
- * Round 2 (Lead): only an `actionable` field (an Assessed core field) takes a check, a comment or a decision; any
- * other field is context, drawn like a field the configuration does not assess (round-2 contract § 1, § 3).
- * Round 1, or `actionable` absent: the field as sent. `thread`, `decidable` and `choices` are not read here.
+ * Round 2 (Lead): only an `actionable` field takes a check, a comment or a decision; any other field is context, drawn
+ * like a field the configuration does not assess (round-2 contract § 1, § 3). The server already folds the Lead's scope
+ * into `actionable` (an Assessed core field with scope `core`, every Assessed field with scope `all`, FR-11), so this
+ * site follows it and never re-tests `core` (P-16). Round 1, or `actionable` absent: the field as sent. `thread`,
+ * `decidable` and `choices` are not read here.
  */
 const leadContext = (f: AssessmentField): AssessmentField =>
   f.actionable === false ? { ...f, mode: 'view' } : f;
@@ -429,6 +438,8 @@ export function returnsOnAnyComment(view: AssessmentView): boolean {
 
 const CARRIED_LABEL = 'Green in round 1, unchanged';
 const UPDATED_LABEL = 'Updated';
+/** FR-12: the tag of a field nobody reviewed in round 1, on the Lead's card. */
+export const NOT_REVIEWED_LABEL = 'Not reviewed in round 1';
 
 /**
  * The green/grey mark (FR-9, FR-23: icon and accessible name, never color alone) and the comment count. Round 2 adds,
@@ -439,6 +450,8 @@ function chips(f: AssessmentField): StateChip[] {
   const updated: StateChip[] = f.updated ? [{ kind: 'changes', label: UPDATED_LABEL, count: 0 }] : [];
   // P2-3917: the Reporting value moved after the Lead and the TPB judged it. TODO(design): Juanpa — borrows "changes".
   if (f.changedInReporting) updated.push({ kind: 'changes', label: `Changed in Reporting Tool on ${romeDay(f.changedInReporting.detectedAt)}`, count: 0 });
+  // FR-12: nobody reviewed the field in round 1. The server sends it on an actionable field only.
+  if (f.notReviewedInRoundOne) updated.unshift({ kind: 'gap', label: NOT_REVIEWED_LABEL, count: 0 });
   const mark = fieldMark(f);
   if (!mark) return updated;
   // F-029 (QA Lead, 2-dic; F-009: a comment counts as the field handled): a commented field carries the Comment
@@ -562,6 +575,14 @@ function threadTitleOf(f: AssessmentField, mode: ReviewerMode): string {
   return THREAD_TITLES[mode];
 }
 
+/**
+ * Escalation stays core-only whatever the Lead's scope (design § 7.7, amended 2026-12-09): the TPB and the PPU are
+ * core-only and would receive nothing they can decide, and the server refuses it (409 `ASSESSMENT_FIELD_NOT_CORE`). So
+ * the Lead is never offered "Escalate to TPB" on a non-core field, whatever `choices` says.
+ */
+const offered = (f: Pick<AssessmentField, 'core'>, mode: ReviewerMode, kind: DecisionKind): boolean =>
+  !(mode === 'lead' && kind === 'escalate' && !f.core);
+
 /** Round-1 states a Lead decides (contract § 3.1). */
 const TO_DECIDE: ReadonlySet<CommentState> = new Set<CommentState>(['disagreed', 'open', 'clarification_requested']);
 /** A comment that keeps its field grey: escalated, or still waiting for a decision (contract § 4.1, § 4.2). */
@@ -576,7 +597,7 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
   const ownEscalate = f.comments.some((c) => c.decision?.decision === 'escalate');
   return f.thread.map((t, i, all) => {
     const then = formatValue({ value: t.valueCopy.value, labels: t.valueCopy.labels ?? f.labels, notApplicable: false, subfieldLists: f.subfieldLists });
-    const choices = lead.decide && t.decidable ? t.choices.filter(known).map((kind) => ({ kind, label: DECISION_LABELS[kind].offer })) : [];
+    const choices = lead.decide && t.decidable ? t.choices.filter((kind) => known(kind) && offered(f, mode, kind)).map((kind) => ({ kind, label: DECISION_LABELS[kind].offer })) : [];
     return {
       commentId: t.commentId,
       who: reviewerLabel(t.author),
@@ -636,7 +657,7 @@ function toOwnVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
       decision: c.decision
         ? { kind: c.decision.decision, label: DECISION_LABELS[c.decision.decision].taken, text: c.decision.body ?? '', date: romeDay(c.decision.decidedAt) }
         : null,
-      choices: lead.decide && c.decidable ? (c.choices ?? []).map((kind) => ({ kind, label: DECISION_LABELS[kind].offer })) : [],
+      choices: lead.decide && c.decidable ? (c.choices ?? []).filter((kind) => offered(f, 'lead', kind)).map((kind) => ({ kind, label: DECISION_LABELS[kind].offer })) : [],
       pending: false,
       agreeEnds: false,
       own: true,
@@ -831,7 +852,7 @@ export function readOnlyBanner(
       return 'Auto-validated: this result is not assessed.';
     case 'finished': {
       const a = view.assessment;
-      const who = reviewerLabel(a?.assessedBy);
+      const who = reviewersLabel(a?.assessedBy);
       // P2-3917: the last Done closed the result by itself.
       if (mode === 'ppu' && a?.status === 'quality_assessed')
         return `Every case is done: ${who} closed the result as Quality Assessed${a.finishedAt ? ' on ' + romeDay(a.finishedAt) : ''}.`;
@@ -847,7 +868,7 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
   const pill = qaStatusPill(h.status);
   const a = view.assessment;
   const ended = !!a && a.status !== 'pending';
-  const assessor = reviewerLabel(a?.assessedBy);
+  const assessor = reviewersLabel(a?.assessedBy);
   const programName = `${h.program.code} ${h.program.name}`.trim();
   const step = h.step ? `Step ${h.step.position} · ${h.step.name}` : null;
   return {
@@ -862,7 +883,8 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
     statusClass: pill.cls,
     isAuto: h.status === 'auto_validated',
     assessor,
-    showAssessedBy: ended,
+    // FR-5: round 1 lists every reviewer who wrote or signed, as they act; round 2 and the rest show the finisher at the end.
+    showAssessedBy: ended || (view.round !== 2 && !!a?.assessedBy.length),
     instructions: isAutoValidated(view)
       ? AUTO_VALIDATED_INSTRUCTIONS
       : canAct && mode === 'tpb'
@@ -881,7 +903,7 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
       { label: 'Science program', value: programName },
       { label: 'Timeline', value: h.timeline.name },
       { label: 'Step', value: step ?? '—' },
-      { label: 'Assessed by', value: ended ? assessor : '—' },
+      { label: 'Assessed by', value: ended || (view.round !== 2 && !!a?.assessedBy.length) ? assessor : '—' },
     ],
   };
 }
@@ -894,6 +916,8 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
  * as Pending for TPB review (a grey core field with no escalate is refused by the server, not announced here).
  */
 function finishOutcome(view: AssessmentView, assessed: readonly AssessmentField[]): string {
+  // An `all`-scope Lead (FR-11) is refused while any other Assessed field is grey (it cannot be escalated, § 7.7): what
+  // reaches here is blocked-free, so a grey field can only be a core one and this stays core-only on purpose.
   const grey = assessed.some((f) => f.core && !isGreen(f));
   if (view.round === 2) return grey ? STATUS_LABELS.pending_tpb_review : STATUS_LABELS.quality_assessed;
   return grey || returnsOnAnyComment(view) ? STATUS_LABELS.assessed : STATUS_LABELS.quality_assessed;
@@ -921,22 +945,26 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const auto = isAutoValidated(view);
   const canAct = writable && writes && !auto && !isRemoved(view);
   const roundTwo = view.round === 2;
+  // P-16 (FR-11, DD-8): the Lead's scope; the TPB and the PPU always read core only.
+  const scope: LeadScope = roundTwo && mode === 'lead' ? (view.leadScope ?? 'core') : 'core';
   const fieldsOf = (fields: readonly AssessmentField[]): readonly AssessmentField[] =>
     auto ? fields.map(asContext) : roundTwo ? fields.map(leadContext) : fields;
   // F-033: the fields the page shows, before anything is counted (a hidden field never asks for attention).
   const shownOf = (s: AssessmentSection): readonly AssessmentField[] =>
-    s.key === TOC_SECTION_KEY ? fieldsOf(s.fields) : fieldsOf(s.fields).filter((f) => !quietlyEmpty(f));
+    // An `all`-scope Lead must reach every Assessed field (Finish waits for each), so none of them is hidden when empty.
+    s.key === TOC_SECTION_KEY ? fieldsOf(s.fields) : fieldsOf(s.fields).filter((f) => !quietlyEmpty(f) || (scope === 'all' && isAssessed(f)));
   const shownSections = view.sections
     .map((s) => ({ section: s, fields: shownOf(s) }))
     .filter(({ section, fields }) => fields.length > 0 || section.fields.length === 0);
   const assessed = shownSections.flatMap((s) => s.fields).filter(isAssessed);
-  const greyCores = assessed.filter((f) => f.core && !isGreen(f)).map((f) => f.key);
+  // The fields still grey in the reader's scope (core only, or every actionable one for an `all`-scope Lead).
+  const greyCores = assessed.filter((f) => inScope(f, scope) && !isGreen(f)).map((f) => f.key);
   const remove = canAct && deleteOpen(view, leadCaller);
   const judge = isJudge(mode);
   // The TPB and the PPU write no check and no comment: the cards offer nothing, the threads take the decisions.
   const cardAct = canAct && !judge;
   // The one field-state rule (T1, `core/domain/field-state.ts`): handled, counted, blocking Finish, ToC reviewed.
-  const fieldReader = { round: view.round, mode };
+  const fieldReader = { round: view.round, mode, scope };
   const stateOf = (f: AssessmentField) => fieldState(f, fieldReader);
   const resolved = (f: AssessmentField) => stateOf(f).handled;
   const counted = assessed.filter((f) => stateOf(f).counted);
@@ -992,7 +1020,17 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     finishTo: mode === 'ppu' || finishBlockedBy.length ? '' : judge ? tpbOutcome(counted) : finishOutcome(view, assessed),
     finishBlockedBy,
     finishBlockedFields: blocked.map((f) => ({ key: f.key, label: f.label })),
+    signoffs: signoffLines(view),
   };
+}
+
+/** FR-4: "Finished by A on 9 Dec 2026 · changed later by B; C" per sign-off, oldest first. Round 1 only. */
+export function signoffLines(view: Pick<AssessmentView, 'round' | 'assessment'>): readonly string[] {
+  if (view.round === 2) return [];
+  return (view.assessment?.signoffs ?? []).map((s) => {
+    const later = s.changedLaterBy.length ? ` · changed later by ${s.changedLaterBy.map((p) => reviewerLabel(p)).join('; ')}` : '';
+    return `Finished by ${reviewerLabel(s)} on ${romeDay(s.signedAt)}${later}`;
+  });
 }
 
 /**
@@ -1008,8 +1046,25 @@ export function escalatedUndecidedMessage(names: readonly string[]): string {
   return names.length ? `Decide the escalated comments first on: ${names.join(', ')}.` : '';
 }
 
+/**
+ * An `all`-scope Lead (FR-11): Finish waits for every Assessed field, and only a core field can be escalated (§ 7.7), so
+ * the reason says "field", not "core field", and tells where escalation is possible.
+ */
+export function fieldsUndecidedMessage(names: readonly string[]): string {
+  return names.length
+    ? `Validate ${names.length === 1 ? 'this field' : 'these fields'} first (a core field can be escalated to the TPB instead): ${names.join(', ')}.`
+    : '';
+}
+
 export function coreUndecidedMessage(names: readonly string[]): string {
   return names.length ? `Validate or escalate ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
+}
+
+/** FR-10: the Admin's Finish after the close, refused while Assessed fields are still grey and uncommented. */
+export function fieldsUnreviewedMessage(names: readonly string[]): string {
+  return names.length
+    ? `Review or comment on ${names.length === 1 ? 'this field' : 'these fields'}, or release the result as is: ${names.join(', ')}.`
+    : '';
 }
 
 export function coreUncommentedMessage(names: readonly string[]): string {

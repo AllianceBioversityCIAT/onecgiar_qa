@@ -13,7 +13,7 @@ import {
   fieldValue,
 } from './review.mock';
 
-export type StateKind = 'not' | 'ok' | 'com' | 'ans' | 'hl' | 'agreed' | 'changes' | 'done';
+export type StateKind = 'not' | 'ok' | 'com' | 'ans' | 'hl' | 'agreed' | 'changes' | 'done' | 'gap';
 
 /** Everything a card can ask the view to do. */
 export type CardAction =

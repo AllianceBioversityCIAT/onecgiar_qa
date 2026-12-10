@@ -105,11 +105,14 @@
             [sortKey]="sortKey()"
             [sortDir]="sortDir()"
             [timelineId]="store.timelineId()"
+            [canRelease]="canRelease()"
+            [releasingId]="store.releasingId()"
             [footer]="!!store.nextCursor() || !!store.moreError()"
             [attr.aria-busy]="store.refreshing() || null"
             [class.opacity-60]="store.refreshing()"
             (sort)="sortBy($event)"
             (sortSet)="setSort($event)"
+            (release)="askRelease($event)"
           >
             <div qaTableFooter class="flex flex-wrap items-center gap-3">
               <button hlmBtn qaBtn tone="secondary" size="sm" type="button" [loading]="store.loadingMore()" (click)="store.loadMore()">
@@ -130,3 +133,15 @@
     }
   }
 </div>
+
+<!-- ===== FR-10: the Admin's "Release as is" on a Not finished row: confirmed first, it cannot be undone (same wording as the Review page) ===== -->
+<qa-dialog [(open)]="releaseOpen" title="Release as is?" width="440px">
+  @if (releaseRow(); as row) {
+    <p class="m-0 mb-2 text-(length:--fs-14) leading-[1.5] font-medium text-pretty wrap-anywhere text-(--text)">Result {{ row.code }}</p>
+  }
+  <p class="m-0 text-(length:--fs-14) leading-[1.55] text-pretty text-(--text-2)">This result becomes Quality Assessed and is released to Reporting, with the fields nobody reviewed left as they are. This cannot be undone.</p>
+  <div qaDialogFooter class="contents">
+    <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="store.releasingId() !== null" (click)="releaseOpen.set(false)">Cancel</button>
+    <button hlmBtn qaBtn tone="primary" type="button" [loading]="store.releasingId() !== null" (click)="confirmRelease()">Release as is</button>
+  </div>
+</qa-dialog>

@@ -288,7 +288,10 @@ describe('FR-2: the step window, judged by the injected clock', () => {
     const { world, service, add } = setup(new Date('2026-11-12T08:00:00Z'));
     add(5001);
     world.beforeLockTimeline = () => {
-      world.timelines[0]!.steps = stepsOf('2026-11-12T09:01', '2026-11-20T17:30');
+      world.timelines[0]!.steps = stepsOf(
+        '2026-11-12T09:01',
+        '2026-11-20T17:30',
+      );
     };
     expect(
       await refusal(
@@ -554,7 +557,8 @@ describe('FR-10: validate, undo, check all', () => {
 
       expect(summary).toEqual({
         status: 'pending',
-        assessedBy: null,
+        assessedBy: [],
+        signoffs: [],
         finishedAt: null,
         validations: [],
       });
@@ -701,7 +705,7 @@ describe('FR-16: no validation after the end', () => {
 });
 
 describe('FR-1, FR-2: who may write', () => {
-  it('answers the SAME 404 for a result outside the scope, one that does not exist and a timeline that is not the caller\'s', async () => {
+  it("answers the SAME 404 for a result outside the scope, one that does not exist and a timeline that is not the caller's", async () => {
     const { world, service, add } = setup(OPEN);
     add(5001);
     add(5002, { programId: 2 }); // the assessor's scope is program 1
@@ -778,6 +782,8 @@ describe('design 5 and 7.5: lock order, one transaction, the statements', () => 
       'findValidations',
       'upsertValidations',
       'insertAudit',
+      // Design 7.10: a round-1 write that changed something records its writer, in the same transaction.
+      'upsertReviewer',
     ]);
     expect(world.transactions).toBe(1);
   });
@@ -796,6 +802,7 @@ describe('design 5 and 7.5: lock order, one transaction, the statements', () => 
       'findValidations',
       'upsertValidations',
       'insertAudit',
+      'upsertReviewer',
     ]);
   });
 
@@ -817,17 +824,17 @@ describe('design 5 and 7.5: lock order, one transaction, the statements', () => 
     expect(world.audits).toEqual([]);
   });
 
-  it('runs 15 statements for a first write (3 reads, 5 for the configuration, 7 in the transaction) and 10 for the next (the pinned items are 1, the row is not created again)', async () => {
+  it('runs 17 statements for a first write (3 reads, 5 for the configuration, 9 in the transaction: the writer row is one, the reviewers read another) and 12 for the next (the pinned items are 1, the row is not created again)', async () => {
     const { world, service, add } = setup(OPEN);
     add(5001);
 
     world.resetStatements();
     await service.validate(assessorA(), 1, 5001, check([ASSESSED[0]!]), RID);
-    expect(world.statements).toBe(15);
+    expect(world.statements).toBe(17);
 
     world.resetStatements();
     await service.validate(assessorA(), 1, 5001, check([ASSESSED[1]!]), RID);
-    expect(world.statements).toBe(10);
+    expect(world.statements).toBe(12);
   });
 });
 
@@ -853,7 +860,8 @@ describe('part-B advisories on the validation write', () => {
 
     expect(summary).toEqual({
       status: 'pending',
-      assessedBy: null,
+      assessedBy: [],
+      signoffs: [],
       finishedAt: null,
       validations: [],
     });
@@ -894,9 +902,11 @@ describe('part-B advisories on the validation write', () => {
       expect(world.validations.map((v) => v.fieldKey).sort()).toEqual(
         [ASSESSED[0], ASSESSED[1]].sort(),
       );
-      expect(world.audits.map((a) => a.actorId).sort((x, y) => x - y)).toEqual([
-        10, 11,
-      ]);
+      expect(
+        world.audits
+          .map((a) => a.actorId)
+          .sort((x, y) => Number(x) - Number(y)),
+      ).toEqual([10, 11]);
     });
 
     it('and it is the FIRST writer, not user A: started the other way round, B keeps its version and creator', async () => {
@@ -928,7 +938,9 @@ describe('part-B advisories on the validation write', () => {
   it('409 ASSESSMENT_STEP_CLOSED (no_step) when the timeline has no assessors step', async () => {
     const { world, service, add } = setup(OPEN);
     add(5001);
-    world.timelines[0]!.steps = WINTER.filter((s) => s.audience !== 'assessors');
+    world.timelines[0]!.steps = WINTER.filter(
+      (s) => s.audience !== 'assessors',
+    );
 
     expect(
       await refusal(

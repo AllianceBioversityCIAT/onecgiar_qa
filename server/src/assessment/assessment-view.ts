@@ -19,6 +19,7 @@ import type {
 import {
   effectiveGreen,
   isActionable,
+  type LeadScope,
   isCarriedGreen,
   isDecidable,
   isPpuDecidable,
@@ -415,8 +416,14 @@ export interface RoundViewField extends Omit<ViewField, 'comments'> {
   comments: Array<ViewComment | OwnViewComment>;
   /** FR-5: the key is in the membership's `changed_fields`. */
   updated: boolean;
-  /** FR-3: takes a write. Round 1: Assessed. Round 2: Assessed and core. */
+  /** FR-3: takes a write. Round 1: Assessed. Round 2: Assessed and core (every Assessed field for a Lead `all` scope, FR-11). */
   actionable: boolean;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-12, DD-8): nobody
+   * reviewed the field in round 1 ("Not reviewed in round 1"). Read from the
+   * keys KEPT at the round-1 end, only on a field the reader can act on.
+   */
+  notReviewedInRoundOne: boolean;
   /** FR-7, DD-4: the stored validation, else the carried green. Equals `validated` in round 1. */
   effectiveValidated: boolean;
   /** The green is the round-1 one, carried because nothing is stored. */
@@ -471,6 +478,17 @@ export interface RoundViewInput {
   ownDecisions: ReadonlyMap<number, ThreadDecision>;
   /** The Lead's review has ended: an own comment takes no decision any more, whatever its state (T-16). */
   ended: boolean;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-11, DD-8): the Lead's
+   * scope on this membership. Absent = `core`. A TPB or PPU read is always `core`.
+   */
+  leadScope?: LeadScope;
+  /**
+   * @akili-spec changes/round-one-shared-assessment (FR-12, S-5): the round-1
+   * fields nobody reviewed, as KEPT on the previous membership (never recomputed).
+   * Absent or empty = no tag.
+   */
+  roundOneUnreviewedKeys?: readonly string[];
 }
 
 /**
@@ -486,6 +504,8 @@ export function toThreadItems(
   fieldOf: (key: string) => { visibility: string; isCore: boolean },
   ended = false,
   escalatedOn: (key: string) => ReadonlySet<number> = () => new Set(),
+  /** FR-11: the Lead's scope; the TPB and the PPU branches stay core-only. */
+  scope: LeadScope = 'core',
 ): Map<string, ThreadItem[]> {
   const byComment = new Map<number, ThreadRow[]>();
   for (const row of rows) {
@@ -530,6 +550,7 @@ export function toThreadItems(
               { origin: 'round_one', state: head.state, deleted: false },
               fieldOf(head.fieldKey),
               role,
+              scope,
             ),
           ].filter((choice) => !(blocked && choice === 'agree_program'));
     const item: ThreadItem = {
@@ -622,6 +643,17 @@ export function annotateForRound(
   input: RoundViewInput,
 ): RoundView {
   const roundTwo = input.round !== 1;
+  // FR-11 (DD-8): the TPB and the PPU keep the core-only rule whatever the membership's scope.
+  const scope: LeadScope =
+    input.role === RoleCode.TPB || input.role === RoleCode.PPU
+      ? 'core'
+      : (input.leadScope ?? 'core');
+  // FR-12: the tag is the Lead's; the TPB and the PPU never read it.
+  const unreviewed = new Set(
+    input.role === RoleCode.TPB || input.role === RoleCode.PPU
+      ? []
+      : (input.roundOneUnreviewedKeys ?? []),
+  );
   const changed = new Set(input.changedFields ?? []);
   // The carried-green fact reads round-1 comments only: the TPB's read also holds the Lead's own (round 2).
   const commented = new Set(
@@ -661,6 +693,7 @@ export function annotateForRound(
         configured,
         input.ended,
         (key) => escalators.get(key) ?? new Set<number>(),
+        scope,
       )
     : new Map<string, ThreadItem[]>();
 
@@ -686,6 +719,7 @@ export function annotateForRound(
               },
               configured(field.key),
               input.role,
+              scope,
             ),
           ];
       return {
@@ -699,7 +733,7 @@ export function annotateForRound(
   const annotate = (field: ViewField): RoundViewField => {
     const assessed = field.mode === 'assessed';
     const actionable = roundTwo
-      ? isActionable(configured(field.key))
+      ? isActionable(configured(field.key), scope)
       : assessed;
     const updated = changed.has(field.key);
     if (!roundTwo || !actionable) {
@@ -708,6 +742,7 @@ export function annotateForRound(
         comments: withOwn(field),
         updated,
         actionable,
+        notReviewedInRoundOne: false,
         effectiveValidated: field.validated,
         carried: false,
         thread: [],
@@ -733,6 +768,8 @@ export function annotateForRound(
       comments: withOwn(field),
       updated,
       actionable,
+      // FR-12: only a field the reader can act on carries the tag (here `actionable` already holds).
+      notReviewedInRoundOne: unreviewed.has(field.key),
       effectiveValidated: effectiveGreen(below, facts),
       carried: isCarriedGreen(below, facts),
       thread: threads.get(field.key) ?? [],

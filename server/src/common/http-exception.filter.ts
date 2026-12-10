@@ -191,16 +191,26 @@ export function toErrorBody(
   }
   // The finish refusals name the core fields to comment on or decide: keys only (FR-15, round-2 FR-11).
   // ASSESSMENT_FIELD_ESCALATED names the escalated fields the request touched.
+  // ASSESSMENT_FIELDS_UNREVIEWED names the Assessed fields still grey and uncommented (round-one-shared-assessment FR-10).
   if (
     (code === 'ASSESSMENT_CORE_UNCOMMENTED' ||
       code === 'ASSESSMENT_CORE_UNDECIDED' ||
       code === 'ASSESSMENT_CORE_COMMENT_UNDECIDED' ||
+      code === 'ASSESSMENT_FIELDS_UNREVIEWED' ||
       code === 'ASSESSMENT_FIELD_ESCALATED') &&
     typeof body === 'object' &&
     Array.isArray(body.fields) &&
     body.fields.every((field) => typeof field === 'string')
   ) {
     error.fields = body.fields as string[];
+  }
+  // LOAD_ROUND_ONE_OPEN gives the number of round-1 results the step-1 close has not reached (round-one-shared-assessment FR-11).
+  if (
+    code === 'LOAD_ROUND_ONE_OPEN' &&
+    typeof body === 'object' &&
+    typeof (body as { count?: unknown }).count === 'number'
+  ) {
+    error.count = (body as { count: number }).count;
   }
   if (status === 429) {
     const retryAfter = retryAfterOf(response);

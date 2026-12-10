@@ -174,7 +174,7 @@ describe('the PPU in step 5 (e2e, P2-3917)', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.assessment).toMatchObject({
         status: 'escalated',
-        assessedBy: { id: a.users.tpb.id },
+        assessedBy: [{ id: a.users.tpb.id }],
       });
       expect(res.body.data.header.status).toBe('pending_ppu');
     });
@@ -237,7 +237,7 @@ describe('the PPU in step 5 (e2e, P2-3917)', () => {
       expect(last.status).toBe(200);
       expect(last.body.data).toMatchObject({
         status: 'quality_assessed',
-        assessedBy: { id: a.users.ppu.id, nickname: 'Paz' },
+        assessedBy: [{ id: a.users.ppu.id, nickname: 'Paz' }],
       });
       expect(a.world.releases).toHaveLength(1);
       expect(a.world.releases[0]).toMatchObject({ timelineResultId: roundTwoId, outcome: 'qaed' });
@@ -359,7 +359,7 @@ describe('the PPU in step 5 (e2e, P2-3917)', () => {
       const last = await done(7003, { token: admin(), headers: asPpu });
       expect(last.body.data).toMatchObject({
         status: 'quality_assessed',
-        assessedBy: { id: a.users.admin.id, admin: true },
+        assessedBy: [{ id: a.users.admin.id, admin: true }],
       });
       expect(
         a.world.commentDecisions.filter((d) => d.roleCode === 'PPU').every((d) => d.actedAsAdmin),

@@ -34,6 +34,13 @@ export class ReviewFooter {
   readonly skipped = input(0);
   /** Status the result takes when it is finished now: "Quality Assessed" or "Assessed" (round 1, F-034). */
   readonly finishTo = input('');
+  /**
+   * Round 1, step 1 open (FR-2): Finish is a sign-off, not an end. The confirm says other assessors can still add to the
+   * result, and does not announce a status or "cannot be undone".
+   */
+  readonly signoff = input(false);
+  /** The day step 1 closes ("9 Dec 2026"), '' when not known. Only the sign-off confirm reads it. */
+  readonly closesOn = input('');
   /** The finish call is on its way. */
   readonly finishing = input(false);
   /** Why the server did not finish it (core fields still open…), shown in the confirm step. */

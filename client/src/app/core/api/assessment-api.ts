@@ -48,8 +48,9 @@ export class AssessmentApi {
   // ── Worklist ──
 
   /** Timelines offered to the caller and the one to open first. Never a 404. */
-  timelines(): Observable<WorklistTimelines> {
-    return this.http.get<ApiEnvelope<WorklistTimelines>>(`${this.base}/worklist/timelines`).pipe(unwrap<WorklistTimelines>());
+  timelines(silent = false): Observable<WorklistTimelines> {
+    const context = silent ? new HttpContext().set(SILENT_ERRORS, true) : undefined;
+    return this.http.get<ApiEnvelope<WorklistTimelines>>(`${this.base}/worklist/timelines`, { context }).pipe(unwrap<WorklistTimelines>());
   }
 
   /** One worklist page. List filters go as csv; `cursor` is valid only with the same `sort` and `dir`. */
@@ -141,11 +142,28 @@ export class AssessmentApi {
       .pipe(unwrap<CommentThread>());
   }
 
-  /** `quality_assessed`, `returned`, or 409 `ASSESSMENT_CORE_UNCOMMENTED` with `ApiError.fieldKeys`. */
+  /**
+   * Round 1, step 1 open: a sign-off (the answer stays `pending`, `signoffs` lists the signers). After the step-1 close
+   * (the Admin): `quality_assessed` or `returned`. 409 `ASSESSMENT_CORE_UNCOMMENTED` / `ASSESSMENT_FIELDS_UNREVIEWED`
+   * come with `ApiError.fieldKeys`.
+   */
   finish(timelineId: number, resultCode: number): Observable<ValidationSummary> {
     return this.http
       .post<ApiEnvelope<ValidationSummary>>(`${this.assessmentUrl(timelineId, resultCode)}/finish`, null, {
         context: this.silent(`Finish ${resultCode}`).set(NO_QUEUE, true),
+      })
+      .pipe(unwrap<ValidationSummary>());
+  }
+
+  /**
+   * ADMIN only (FR-10): ends a "Not finished in round 1" result as Quality Assessed whatever fields are unreviewed. The
+   * page confirms in a dialog first. Never queued: a lost answer may mean it already happened (a replay is 409
+   * `ASSESSMENT_NOT_UNFINISHED`), so the page reloads and shows the real state.
+   */
+  releaseAsIs(timelineId: number, resultCode: number): Observable<ValidationSummary> {
+    return this.http
+      .post<ApiEnvelope<ValidationSummary>>(`${this.assessmentUrl(timelineId, resultCode)}/release-as-is`, null, {
+        context: this.silent(`Release ${resultCode} as is`).set(NO_QUEUE, true),
       })
       .pipe(unwrap<ValidationSummary>());
   }

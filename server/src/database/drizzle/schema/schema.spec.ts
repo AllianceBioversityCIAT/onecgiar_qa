@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly nineteen SQL files', () => {
-    expect(files).toHaveLength(19);
+  it('are exactly twenty SQL files', () => {
+    expect(files).toHaveLength(20);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -2051,7 +2051,7 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       created_at: 'datetime NOT NULL',
       ended_at: 'datetime',
       end_reason:
-        "enum('timeline_closed','released_qaed','released_not_qaed','returned')",
+        "enum('timeline_closed','released_qaed','released_not_qaed','returned','not_finished')",
       active_key: 'varchar(32)',
       entry_round: 'tinyint unsigned NOT NULL',
       previous_membership_id: 'bigint unsigned',
@@ -2059,6 +2059,8 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       title: 'varchar(1000) COLLATE utf8mb4_0900_ai_ci',
       reporting_state: "enum('removed','not_submitted')",
       reporting_checked_at: 'datetime',
+      round_one_unfinished_at: 'datetime',
+      round_one_unreviewed_keys: 'json',
     });
   });
 
@@ -2111,12 +2113,13 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
     ]);
   });
 
-  it('adds returned to the end reasons and keeps released_not_qaed, reserved (FR-6, S-7)', () => {
+  it('adds returned, then not_finished, to the end reasons and keeps released_not_qaed, reserved (FR-6, S-7)', () => {
     expect(schema.timelineResultEndReasons).toEqual([
       'timeline_closed',
       'released_qaed',
       'released_not_qaed',
       'returned',
+      'not_finished',
     ]);
   });
 
@@ -2905,13 +2908,24 @@ describe('round two schema (escalation/round-2 design 5)', () => {
   });
 
   it('appends the four audit actions', () => {
-    expect(schema.assessmentAuditActions.slice(-4)).toEqual([
+    // Migration 0019 appends eight more after these (round-one-shared-assessment).
+    expect(schema.assessmentAuditActions.slice(11, 15)).toEqual([
       'decision_set',
       'decision_clear',
       'comment_delete',
       'end_escalated',
     ]);
-    expect(schema.assessmentAuditActions).toHaveLength(15);
+    expect(schema.assessmentAuditActions).toHaveLength(23);
+    expect(schema.assessmentAuditActions.slice(15)).toEqual([
+      'signoff',
+      'close_quality_assessed',
+      'close_returned',
+      'release_as_is',
+      'flag_set',
+      'flag_clear',
+      'first_end',
+      'validate_first',
+    ]);
   });
 
   it('adds the soft-delete columns with a both-or-neither CHECK', () => {
@@ -3135,5 +3149,498 @@ describe('committed migration 0014 (admin_acts_as_reviewer)', () => {
       'ALTER TABLE `assessment_comments` DROP COLUMN `acted_as_admin`;',
       'ALTER TABLE `result_assessments` DROP COLUMN `finished_as_admin`;',
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// changes/round-one-shared-assessment (NFR-6, design 5 and 7.10): migration 0019.
+// Everything below reads the COMMITTED SQL, journal and snapshot, never a table
+// built by the spec: the CHECK expression is lifted out of the SQL file and
+// evaluated, and the backfill statement is run as written.
+// ---------------------------------------------------------------------------
+
+describe('committed migration 0019 (round-one shared assessment)', () => {
+  const read = (path: string) => readFileSync(path, 'utf8');
+  const up = read(`${migrationsDir}0019_round_one_shared_assessment.sql`);
+  const down = read(
+    `${migrationsDir}rollback/0019_round_one_shared_assessment.down.sql`,
+  );
+  const statementsOf = (text: string) =>
+    text
+      .split('--> statement-breakpoint')
+      .map((x) =>
+        x
+          .split('\n')
+          .filter((line) => !line.trimStart().startsWith('--'))
+          .join('\n')
+          .trim(),
+      )
+      .filter(Boolean);
+  const upStatements = statementsOf(up);
+  const indexOfStatement = (prefix: string) =>
+    upStatements.findIndex((s) => s.startsWith(prefix));
+  const journal = JSON.parse(read(`${migrationsDir}meta/_journal.json`)) as {
+    entries: { idx: number; when: number; tag: string }[];
+  };
+  // The superseded 0019 (round-one-second-assessment) applied on qatest (P-9).
+  const SUPERSEDED_0019_WHEN = 1796667429621;
+
+  type Row = {
+    status: string;
+    finished_at: string | null;
+    finished_by: number | null;
+    ended_by_system: number;
+  };
+  // The CHECK as the committed SQL states it, turned into a JS predicate.
+  const checkExpr = (() => {
+    const stmt = upStatements.find((s) =>
+      s.includes('ADD CONSTRAINT `chk_result_assessments_finished` CHECK'),
+    );
+    expect(stmt).toBeDefined();
+    const match = /CHECK \((.*)\);?$/s.exec(stmt!);
+    return match![1]!;
+  })();
+  // A small evaluator for the committed predicate: AND binds tighter than OR,
+  // atoms are `col` IS [NOT] NULL, `col` <> literal and `col` = literal.
+  const accepts = (row: Row) => {
+    const tokens =
+      checkExpr.match(
+        /\(|\)|\bAND\b|\bOR\b|`\w+` IS NOT NULL|`\w+` IS NULL|`\w+` <> (?:'[^']*'|\d+)|`\w+` = (?:'[^']*'|\d+)/g,
+      ) ?? [];
+    // Every character of the expression is a token or a space.
+    expect(tokens.join(' ').replace(/\s+/g, '')).toBe(
+      checkExpr.replace(/\s+/g, ''),
+    );
+    let at = 0;
+    const atom = (text: string): boolean => {
+      const [, col, op, lit] =
+        /^`(\w+)` (IS NOT NULL|IS NULL|<>|=)(?: ('[^']*'|\d+))?$/.exec(text)!;
+      const value = row[col as keyof Row];
+      if (op === 'IS NULL') return value === null;
+      if (op === 'IS NOT NULL') return value !== null;
+      const expected = lit!.startsWith("'") ? lit!.slice(1, -1) : Number(lit);
+      return op === '=' ? value === expected : value !== expected;
+    };
+    const primary = (): boolean => {
+      const token = tokens[at++]!;
+      if (token !== '(') return atom(token);
+      const inner = or();
+      expect(tokens[at++]).toBe(')');
+      return inner;
+    };
+    const and = (): boolean => {
+      let result = primary();
+      while (tokens[at] === 'AND') {
+        at++;
+        const next = primary();
+        result = result && next;
+      }
+      return result;
+    };
+    const or = (): boolean => {
+      let result = and();
+      while (tokens[at] === 'OR') {
+        at++;
+        const next = and();
+        result = result || next;
+      }
+      return result;
+    };
+    const result = or();
+    expect(at).toBe(tokens.length);
+    return result;
+  };
+  const when = '2026-07-10 12:00:00';
+
+  it('rejects an ended row with finished_by NULL and ended_by_system = 0', () => {
+    expect(
+      accepts({
+        status: 'quality_assessed',
+        finished_at: when,
+        finished_by: null,
+        ended_by_system: 0,
+      }),
+    ).toBe(false);
+  });
+
+  it('rejects a pending row with ended_by_system = 1', () => {
+    expect(
+      accepts({
+        status: 'pending',
+        finished_at: null,
+        finished_by: null,
+        ended_by_system: 1,
+      }),
+    ).toBe(false);
+  });
+
+  it('accepts a system end, an Admin end and an untouched pending row', () => {
+    expect(
+      accepts({
+        status: 'quality_assessed',
+        finished_at: when,
+        finished_by: null,
+        ended_by_system: 1,
+      }),
+    ).toBe(true);
+    expect(
+      accepts({
+        status: 'returned',
+        finished_at: when,
+        finished_by: 7,
+        ended_by_system: 0,
+      }),
+    ).toBe(true);
+    expect(
+      accepts({
+        status: 'pending',
+        finished_at: null,
+        finished_by: null,
+        ended_by_system: 0,
+      }),
+    ).toBe(true);
+  });
+
+  it('keeps the finished_at invariants and refuses a system end that names a person (judgment W-1)', () => {
+    expect(
+      accepts({
+        status: 'quality_assessed',
+        finished_at: null,
+        finished_by: null,
+        ended_by_system: 1,
+      }),
+    ).toBe(false);
+    expect(
+      accepts({
+        status: 'quality_assessed',
+        finished_at: when,
+        finished_by: 7,
+        ended_by_system: 1,
+      }),
+    ).toBe(false);
+    expect(
+      accepts({
+        status: 'pending',
+        finished_at: when,
+        finished_by: null,
+        ended_by_system: 0,
+      }),
+    ).toBe(false);
+  });
+
+  it('declares the same CHECK on the schema as the committed SQL', () => {
+    const check = getTableConfig(schema.resultAssessments).checks.find(
+      (c) => c.name === 'chk_result_assessments_finished',
+    );
+    expect(check).toBeDefined();
+    expect(render(check!.value)).toBe(checkExpr);
+  });
+
+  it('puts the last journal entry at the greatest when, strictly above the superseded 0019', () => {
+    const last = journal.entries[journal.entries.length - 1]!;
+    expect(last.tag).toBe('0019_round_one_shared_assessment');
+    expect(last.idx).toBe(19);
+    expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
+    // drizzle skips an equal value too: strictly greater.
+    expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
+  });
+
+  it('keeps the four legacy audit actions as never-written enum values (DD-9)', () => {
+    const legacy = ['flag_set', 'flag_clear', 'first_end', 'validate_first'];
+    const added = [
+      'signoff',
+      'close_quality_assessed',
+      'close_returned',
+      'release_as_is',
+    ];
+    const actions: readonly string[] = schema.assessmentAuditActions;
+    const modify = upStatements.find((s) =>
+      s.startsWith(
+        'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `action`',
+      ),
+    );
+    expect(modify).toBeDefined();
+    for (const value of [...legacy, ...added]) {
+      expect(actions).toContain(value);
+      expect(modify).toContain(`'${value}'`);
+    }
+  });
+
+  it('makes actor_id nullable and adds ended_by_system NOT NULL default false', () => {
+    expect(
+      upStatements.filter(
+        (s) =>
+          s ===
+          'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `actor_id` int unsigned;',
+      ),
+    ).toHaveLength(1);
+    const actor = getTableConfig(schema.assessmentAuditEvents).columns.find(
+      (c) => c.name === 'actor_id',
+    );
+    expect(actor?.notNull).toBe(false);
+    const ended = getTableConfig(schema.resultAssessments).columns.find(
+      (c) => c.name === 'ended_by_system',
+    );
+    expect(ended?.notNull).toBe(true);
+    expect(ended?.default).toBe(false);
+    expect(up).toContain(
+      'ALTER TABLE `result_assessments` ADD `ended_by_system` boolean DEFAULT false NOT NULL;',
+    );
+  });
+
+  it('adds not_finished and the two round-one columns to timeline_results', () => {
+    expect(up).toContain(
+      "ALTER TABLE `timeline_results` MODIFY COLUMN `end_reason` enum('timeline_closed','released_qaed','released_not_qaed','returned','not_finished');",
+    );
+    expect(up).toContain(
+      'ALTER TABLE `timeline_results` ADD `round_one_unfinished_at` datetime;',
+    );
+    expect(up).toContain(
+      'ALTER TABLE `timeline_results` ADD `round_one_unreviewed_keys` json;',
+    );
+  });
+
+  it('creates assessment_reviewers keyed by assessment and user, indexed for the first-reviewer order', () => {
+    const config = getTableConfig(schema.assessmentReviewers);
+    expect(config.primaryKeys).toHaveLength(1);
+    expect(config.primaryKeys[0]!.columns.map((c) => c.name)).toEqual([
+      'assessment_id',
+      'user_id',
+    ]);
+    expect(
+      config.indexes
+        .find(
+          (i) => i.config.name === 'idx_assessment_reviewers_assessment_first',
+        )
+        ?.config.columns.map((c) => ('name' in c ? c.name : '')),
+    ).toEqual(['assessment_id', 'first_at']);
+    expect(config.columns.find((c) => c.name === 'signed_at')?.notNull).toBe(
+      false,
+    );
+    // Amended 2026-12-09: the last write that is not a sign-off, NULL for a user who only signed.
+    expect(
+      config.columns.find((c) => c.name === 'last_change_at')?.notNull,
+    ).toBe(false);
+    expect(up).toContain('`last_change_at` datetime,');
+    expect(
+      config.foreignKeys.map((fk) => fk.reference().columns[0]!.name).sort(),
+    ).toEqual(['assessment_id', 'user_id']);
+    expect(up).toContain('CREATE TABLE `assessment_reviewers`');
+    expect(up).toContain(
+      'CREATE INDEX `idx_assessment_reviewers_assessment_first` ON `assessment_reviewers` (`assessment_id`,`first_at`)',
+    );
+  });
+
+  it('creates timeline_step_jobs with one row per timeline, step and job', () => {
+    const config = getTableConfig(schema.timelineStepJobs);
+    expect(
+      config.uniqueConstraints
+        .find((u) => u.name === 'uq_timeline_step_jobs_step_job')
+        ?.columns.map((c) => c.name),
+    ).toEqual(['timeline_id', 'step_position', 'job']);
+    expect(config.columns.find((c) => c.name === 'job')?.getSQLType()).toBe(
+      "enum('reminder','close')",
+    );
+    expect(up).toContain(
+      'CONSTRAINT `uq_timeline_step_jobs_step_job` UNIQUE(`timeline_id`,`step_position`,`job`)',
+    );
+  });
+
+  it('keeps every identifier within MySQL 64 characters', () => {
+    const identifiers = up.match(/`[A-Za-z0-9_]+`/g) ?? [];
+    expect(identifiers.length).toBeGreaterThan(0);
+    for (const identifier of identifiers) {
+      expect(identifier.length - 2).toBeLessThanOrEqual(64);
+    }
+  });
+
+  it('runs the enum and the nullable actor before the backfill (design 7.10)', () => {
+    const enumAt = indexOfStatement(
+      'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `action`',
+    );
+    const actorAt = indexOfStatement(
+      'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `actor_id`',
+    );
+    const backfillAt = indexOfStatement('INSERT INTO `assessment_reviewers`');
+    expect(enumAt).toBeGreaterThanOrEqual(0);
+    expect(actorAt).toBeGreaterThanOrEqual(0);
+    expect(backfillAt).toBeGreaterThan(enumAt);
+    expect(backfillAt).toBeGreaterThan(actorAt);
+    // Also after the table it fills.
+    expect(backfillAt).toBeGreaterThan(
+      indexOfStatement('CREATE TABLE `assessment_reviewers`'),
+    );
+  });
+
+  it('backfills from exactly the seven round-1 write actions', () => {
+    const insert =
+      upStatements[indexOfStatement('INSERT INTO `assessment_reviewers`')]!;
+    const list = /`e`\.`action` IN \(([^)]*)\)/.exec(insert)![1]!;
+    expect(list.split(',').map((x) => x.trim().replace(/'/g, ''))).toEqual([
+      'validate',
+      'unvalidate',
+      'check_all',
+      'uncheck_all',
+      'comment_add',
+      'comment_withdraw',
+      'quick_comment_save',
+    ]);
+  });
+
+  describe('backfill, run as written over seeded rows', () => {
+    // The committed INSERT ... SELECT, run on seeded source rows. node:sqlite
+    // takes the MySQL backticks and the CASE / MIN / MAX / GROUP BY unchanged;
+    // only the source tables are stubbed, with the columns the statement reads.
+    // Both committed statements run, in the committed order: the write-derived
+    // rows first, then the finisher statement (design 7.10).
+    const inserts = upStatements.filter((s) =>
+      s.startsWith('INSERT INTO `assessment_reviewers`'),
+    );
+
+    it('has the finisher statement second, after the seven-action statement', () => {
+      expect(inserts).toHaveLength(2);
+      expect(inserts[0]).toContain('`e`.`action` IN');
+      expect(inserts[1]).not.toContain('assessment_audit_events');
+      expect(inserts[1]).toContain('NOT EXISTS');
+    });
+
+    async function run() {
+      const { DatabaseSync } = await import('node:sqlite');
+      const db = new DatabaseSync(':memory:');
+      db.exec(`
+        CREATE TABLE timeline_results (id INTEGER PRIMARY KEY, entry_round INTEGER NOT NULL);
+        CREATE TABLE result_assessments (id INTEGER PRIMARY KEY, timeline_result_id INTEGER NOT NULL, step_position INTEGER NOT NULL, finished_by INTEGER, finished_at TEXT, finished_as_admin INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE assessment_audit_events (id INTEGER PRIMARY KEY, assessment_id INTEGER, actor_id INTEGER, action TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE TABLE assessment_reviewers (assessment_id INTEGER NOT NULL, user_id INTEGER NOT NULL, as_admin INTEGER NOT NULL DEFAULT 0, first_at TEXT NOT NULL, last_at TEXT NOT NULL, last_change_at TEXT, signed_at TEXT, PRIMARY KEY (assessment_id, user_id));
+      `);
+      // Memberships 1, 3 and 4 are round 1, membership 2 is a round-2 re-entry.
+      db.exec(`
+        INSERT INTO timeline_results VALUES (1, 1), (2, 2), (3, 1), (4, 1), (5, 1), (6, 1);
+        INSERT INTO result_assessments VALUES
+          (1, 1, 1, 10, '${when}', 0),
+          (2, 3, 1, 20, '${when}', 1),
+          (3, 2, 1, 30, '${when}', 0),
+          (4, 1, 2, 10, '${when}', 0),
+          (5, 4, 1, NULL, NULL, 0),
+          (6, 5, 1, 50, '${when}', 1),
+          (7, 5, 2, 51, '${when}', 0),
+          (8, 2, 1, 52, '${when}', 0),
+          (9, 6, 1, NULL, '${when}', 0);
+      `);
+      const event = db.prepare(
+        'INSERT INTO assessment_audit_events (assessment_id, actor_id, action, created_at) VALUES (?, ?, ?, ?)',
+      );
+      // Assessment 1: user 10 wrote twice then finished, user 11 wrote once,
+      // user 12 only released (not a write action), user 13 holds a legacy
+      // action, and the system close has no actor.
+      event.run(1, 10, 'validate', '2026-07-10 09:00:00');
+      event.run(1, 10, 'comment_add', '2026-07-10 10:00:00');
+      event.run(1, 11, 'unvalidate', '2026-07-10 09:30:00');
+      event.run(1, 10, 'end_quality_assessed', '2026-07-10 12:00:00');
+      event.run(1, 12, 'release_sent', '2026-07-10 12:05:00');
+      event.run(1, null, 'close_quality_assessed', '2026-07-10 12:06:00');
+      event.run(1, 13, 'first_end', '2026-07-10 12:07:00');
+      // Assessment 2: ended by an Admin acting as a reviewer.
+      event.run(2, 20, 'check_all', '2026-07-09 08:00:00');
+      // Assessment 3 sits on a round-2 membership, assessment 4 is step 2.
+      event.run(3, 30, 'validate', '2026-07-10 09:00:00');
+      event.run(4, 10, 'validate', '2026-07-10 09:00:00');
+      // Assessment 5 is still pending, with one write.
+      event.run(5, 40, 'quick_comment_save', '2026-07-11 07:00:00');
+      // Assessment 6 was ended by Admin 50 who wrote nothing, assessment 7 is
+      // an ended step 2 and assessment 8 an ended round-2 one (finishers 51
+      // and 52 wrote nothing), assessment 9 was ended by the system.
+      for (const statement of inserts) db.exec(statement);
+      const rows = db
+        .prepare(
+          'SELECT assessment_id, user_id, as_admin, first_at, last_at, last_change_at, signed_at FROM assessment_reviewers ORDER BY assessment_id, user_id',
+        )
+        .all();
+      db.close();
+      return rows.map((r) => ({ ...r }));
+    }
+
+    it('writes one row per assessment and actor with min, max and the finisher sign-off', async () => {
+      expect(await run()).toEqual([
+        {
+          assessment_id: 1,
+          user_id: 10,
+          as_admin: 0,
+          first_at: '2026-07-10 09:00:00',
+          last_at: '2026-07-10 10:00:00',
+          last_change_at: '2026-07-10 10:00:00',
+          signed_at: when,
+        },
+        {
+          assessment_id: 1,
+          user_id: 11,
+          as_admin: 0,
+          first_at: '2026-07-10 09:30:00',
+          last_at: '2026-07-10 09:30:00',
+          last_change_at: '2026-07-10 09:30:00',
+          signed_at: null,
+        },
+        {
+          assessment_id: 2,
+          user_id: 20,
+          as_admin: 1,
+          first_at: '2026-07-09 08:00:00',
+          last_at: '2026-07-09 08:00:00',
+          last_change_at: '2026-07-09 08:00:00',
+          signed_at: when,
+        },
+        {
+          assessment_id: 5,
+          user_id: 40,
+          as_admin: 0,
+          first_at: '2026-07-11 07:00:00',
+          last_at: '2026-07-11 07:00:00',
+          last_change_at: '2026-07-11 07:00:00',
+          signed_at: null,
+        },
+        // The finisher statement: Admin 50 wrote nothing, so the row is built
+        // from the assessment itself. Finishers 10 (assessment 1) and 20
+        // (assessment 2) wrote, keep one row each, and assessments 3, 4, 7, 8
+        // (out of scope), 5 (pending) and 9 (system end) add none.
+        {
+          assessment_id: 6,
+          user_id: 50,
+          as_admin: 1,
+          first_at: when,
+          last_at: when,
+          // They wrote nothing: a sign-off alone is not a change (FR-4, amended 2026-12-09).
+          last_change_at: null,
+          signed_at: when,
+        },
+      ]);
+    });
+  });
+
+  it('has a lossy manual down script with a guard first and the original CHECK restored last', () => {
+    expect(down).toMatch(/LOSSY/);
+    expect(down).toMatch(/__drizzle_migrations/);
+    const statements = statementsOf(down);
+    expect(statements[0]).toBe(
+      'ALTER TABLE `result_assessments` ADD CONSTRAINT `chk_result_assessments_no_system_end` CHECK (`ended_by_system` = 0);',
+    );
+    expect(statements).toContain('DROP TABLE `timeline_step_jobs`;');
+    expect(statements).toContain('DROP TABLE `assessment_reviewers`;');
+    expect(statements).toContain(
+      'ALTER TABLE `result_assessments` DROP COLUMN `ended_by_system`;',
+    );
+    expect(statements).toContain(
+      'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `actor_id` int unsigned NOT NULL;',
+    );
+    expect(statements[statements.length - 1]).toBe(
+      "ALTER TABLE `result_assessments` ADD CONSTRAINT `chk_result_assessments_finished` CHECK ((`status` = 'pending' AND `finished_at` IS NULL AND `finished_by` IS NULL) OR (`status` <> 'pending' AND `finished_at` IS NOT NULL AND `finished_by` IS NOT NULL));",
+    );
+    // The enum goes back to the 15 values before 0019.
+    const restored = statements.find((s) =>
+      s.includes('MODIFY COLUMN `action`'),
+    )!;
+    for (const value of ['signoff', 'flag_set', 'validate_first']) {
+      expect(restored).not.toContain(`'${value}'`);
+    }
+    expect(restored).toContain("'end_escalated'");
   });
 });

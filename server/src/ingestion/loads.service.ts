@@ -40,6 +40,7 @@ import {
   LoadAlreadyRunningError,
   LoadCatalogMissingError,
   LoadNotFoundError,
+  LoadRoundOneOpenError,
   LoadWindowClosedError,
 } from './loads.errors.js';
 import {
@@ -108,15 +109,27 @@ export interface LoadPreview {
   stepPosition: number;
   toLoad: {
     total: number;
-    /** `new + resubmitted = total` (FR-9). */
+    /** `new + resubmitted = total` (FR-9); a carried result counts under `new`. */
     new: number;
     resubmitted: number;
+    /**
+     * Of the `new` ones, how many are round-1 results the step-1 close marked
+     * not finished and this round-2 load carries to the Lead (round-one-shared-assessment
+     * FR-11). Left out when there are none.
+     */
+    carried?: number;
     byProgram: Array<{ programId: number; code: string; count: number }>;
     byResultType: Array<{ key: string; count: number }>;
   };
   returnedNotResubmitted: ReturnedNotResubmittedView;
   kpGroups: KpGroupsView;
   skipped: SkippedView[];
+  /**
+   * Round 2 only: the round-1 results the step-1 close has not reached yet. While
+   * it is above 0 the start is refused with 409 `LOAD_ROUND_ONE_OPEN` and the
+   * same count (FR-11). Left out when 0.
+   */
+  roundOneOpen?: number;
 }
 
 /** FR-2: the 202 answer. */
@@ -316,6 +329,9 @@ export class LoadsService {
       // The same three functions as the start (design 7.1), without a lock.
       const step = stepInForce(steps, nowMinute);
       const round = entryRound(steps, nowMinute);
+      // FR-11, design 7.7: what the start would refuse on, shown before it.
+      const roundOneOpen =
+        round > 1 ? await this.loads.countOpenRoundOne(timeline.id) : 0;
 
       const items = await this.reporting(cycle.year, () =>
         listEveryPage(this.feed, {
@@ -402,9 +418,10 @@ export class LoadsService {
           const take = takes.get(result.resultId);
           // The run's rule (design 7.3 step 4, S-9): a re-submission of the same
           // type keeps its round-1 KP group and is never re-classified; a new
-          // result, and a re-submission whose type changed, are classified.
+          // result, and a re-submission whose type changed, are classified. A
+          // carried result (FR-11) is handled as a same-type re-submission.
           const kpGroup =
-            take?.kind === 'resubmitted' &&
+            (take?.kind === 'resubmitted' || take?.kind === 'carried') &&
             take.previous?.resultTypeKey === result.resultTypeKey
               ? take.previous.kpGroup
               : this.kpRules.classify({
@@ -421,8 +438,11 @@ export class LoadsService {
       const byProgram = new Map<number, { code: string; count: number }>();
       const byResultType = new Map<string, number>();
       let resubmitted = 0;
+      let carried = 0;
       for (const item of toLoad) {
-        if (takes.get(item.resultId)?.kind === 'resubmitted') resubmitted++;
+        const kind = takes.get(item.resultId)?.kind;
+        if (kind === 'resubmitted') resubmitted++;
+        if (kind === 'carried') carried++;
         const program = byProgram.get(item.program.clarisaId);
         byProgram.set(item.program.clarisaId, {
           code: item.program.code,
@@ -475,6 +495,7 @@ export class LoadsService {
           total: toLoad.length,
           new: toLoad.length - resubmitted,
           resubmitted,
+          ...(carried > 0 ? { carried } : {}),
           byProgram: [...byProgram]
             .map(([programId, { code, count }]) => ({ programId, code, count }))
             .sort((a, b) => byNumber(a.programId, b.programId)),
@@ -485,6 +506,7 @@ export class LoadsService {
         returnedNotResubmitted: returnedView(returned, programCodes),
         kpGroups: kpGroupsView(groups),
         skipped: skippedView(skipped, otherTimelines),
+        ...(roundOneOpen > 0 ? { roundOneOpen } : {}),
       };
     });
   }
@@ -526,6 +548,9 @@ export class LoadsService {
       }
       if (result.kind === 'cycle_closed') throw new CycleClosedError();
       if (result.kind === 'window_closed') throw new LoadWindowClosedError();
+      if (result.kind === 'round_one_open') {
+        throw new LoadRoundOneOpenError(result.count);
+      }
       if (result.kind === 'already_running')
         throw new LoadAlreadyRunningError();
 

@@ -25,7 +25,7 @@ class FakeApi {
   timelines = vi.fn(() => of({ timelines: [], defaultTimelineId: 29, timeZone: 'Europe/Rome' as const }));
   decide = vi.fn<(t: number, c: number, id: number, d: DecisionKind, body: string | null) => Observable<DecisionResult>>(() => of(judgeDecisionResult()));
   clearDecision = vi.fn<(t: number, c: number, id: number) => Observable<DecisionResult>>(() => of(judgeDecisionResult({ decision: null })));
-  finish = vi.fn<(t: number, c: number) => Observable<ValidationSummary>>(() => of({ status: 'escalated', assessedBy: null, finishedAt: null, validations: [] }));
+  finish = vi.fn<(t: number, c: number) => Observable<ValidationSummary>>(() => of({ status: 'escalated', assessedBy: [], finishedAt: null, validations: [] }));
   quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([]));
   saveQuickComment = vi.fn<(role: string, body: string) => Observable<QuickComment>>((_role, body) =>
     of({ id: 900, body, createdAt: '2026-11-27T10:00:00.000Z' }),

@@ -752,6 +752,8 @@ describe('design 5: the lock order, and P-17: the idempotency mark inside the tr
       'insertComment',
       'insertCommentEvent',
       'insertAudit',
+      // Design 7.10: a round-1 comment records its writer, in the same transaction.
+      'upsertReviewer',
     ]);
     expect(world.transactions).toBe(1);
   });
@@ -768,6 +770,7 @@ describe('design 5: the lock order, and P-17: the idempotency mark inside the tr
       'insertComment',
       'insertCommentEvent',
       'insertAudit',
+      'upsertReviewer',
     ]);
   });
 
@@ -835,20 +838,20 @@ describe('design 5: the lock order, and P-17: the idempotency mark inside the tr
 });
 
 describe('NFR-2: statements per comment and per withdraw', () => {
-  it('a first comment runs 15 statements, a later one 10, and the key mark adds one', async () => {
+  it('a first comment runs 16 statements, a later one 11, and the key mark adds one', async () => {
     const { service, add, world } = setup();
     await add(5001, { [TITLE]: 'T' });
 
     world.resetStatements();
     await service.comment(assessorA(), 1, 5001, say(TITLE), RID);
     // timelines, membership, load probe (3) + `effectiveFor` (5) + in the
-    // transaction: timeline lock and steps (2), ensure, lock, comment, event, audit (5).
-    expect(world.statements).toBe(15);
+    // transaction: timeline lock and steps (2), ensure, lock, comment, event, audit, writer (6).
+    expect(world.statements).toBe(16);
 
     world.resetStatements();
     await service.comment(assessorA(), 1, 5001, say(OTHER), 'req-2');
-    // 3 reads + the pinned items (1) + lock and steps (2), lock, comment, event, audit (4).
-    expect(world.statements).toBe(10);
+    // 3 reads + the pinned items (1) + lock and steps (2), lock, comment, event, audit, writer (5).
+    expect(world.statements).toBe(11);
 
     world.resetStatements();
     await service.comment(
@@ -859,10 +862,10 @@ describe('NFR-2: statements per comment and per withdraw', () => {
       'req-3',
       handle('key-4'),
     );
-    expect(world.statements).toBe(11);
+    expect(world.statements).toBe(12);
   });
 
-  it('a withdraw runs 10 statements', async () => {
+  it('a withdraw runs 11 statements', async () => {
     const { service, add, world } = setup();
     await add(5001, { [TITLE]: 'T' });
     await service.comment(assessorA(), 1, 5001, say(TITLE), RID);
@@ -871,8 +874,8 @@ describe('NFR-2: statements per comment and per withdraw', () => {
     await service.withdraw(assessorA(), 7000, 'req-2');
     // the comment with its assessment and membership (1), timelines (1),
     // membership (1), load probe (1); timeline lock and steps (2), assessment
-    // lock (1), conditional update (1), event (1), audit (1).
-    expect(world.statements).toBe(10);
+    // lock (1), conditional update (1), event (1), audit (1), writer (1).
+    expect(world.statements).toBe(11);
   });
 });
 
@@ -1100,6 +1103,7 @@ describe('FR-13: withdraw your own comment', () => {
       'withdrawComment',
       'insertCommentEvent',
       'insertAudit',
+      'upsertReviewer',
     ]);
   });
 

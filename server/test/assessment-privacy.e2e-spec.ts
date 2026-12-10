@@ -100,7 +100,11 @@ describe('NFR-5 / FR-22: the assessment routes log ids and fixed words only', ()
     for (const snapshot of await real.snapshots.history(written.resultCode)) {
       await a.snapshots.put(snapshot);
     }
-    addMembership(a, { id: 1, resultCode: written.resultCode, title: PLANTED_TITLE });
+    addMembership(a, {
+      id: 1,
+      resultCode: written.resultCode,
+      title: PLANTED_TITLE,
+    });
     a.world.memberships[0]!.snapshotSk = written.snapshotSk;
     spy.attach();
     // stdout and stderr too: a `process.stdout.write` would bypass every logger.
@@ -151,7 +155,7 @@ describe('NFR-5 / FR-22: the assessment routes log ids and fixed words only', ()
     action: string,
     actorId: number,
     outcome: 'ok' | 'refused' | 'error',
-    ids: { timelineId?: number; membershipId?: number },
+    ids: Record<string, string | number | boolean | undefined>,
     reason?: string,
   ) {
     const lines = lineOf(res);
@@ -209,7 +213,14 @@ describe('NFR-5 / FR-22: the assessment routes log ids and fixed words only', ()
       body: { validated: true, fieldKeys: [`not.a.field.${PLANTED_ERROR}`] },
     });
     expect(badField.status).toBe(400);
-    expectDecisionLine(badField, 'validate', a.users.policy.id, 'refused', ROW, 'VALIDATION_FAILED');
+    expectDecisionLine(
+      badField,
+      'validate',
+      a.users.policy.id,
+      'refused',
+      ROW,
+      'VALIDATION_FAILED',
+    );
 
     const commented = await a.send('post', resultPath('/comments'), {
       token: policy(),
@@ -256,7 +267,13 @@ describe('NFR-5 / FR-22: the assessment routes log ids and fixed words only', ()
       body: { role: 'ASSESSOR', body: PLANTED_QUICK },
     });
     expect(quick.status).toBe(201);
-    expectDecisionLine(quick, 'quick_comment_save', a.users.policy.id, 'ok', {});
+    expectDecisionLine(
+      quick,
+      'quick_comment_save',
+      a.users.policy.id,
+      'ok',
+      {},
+    );
     // The saved text comes back in the list: its absence from the logs below is meaningful.
     const quickList = await a.send('get', '/quick-comments?role=ASSESSOR', {
       token: policy(),
@@ -278,22 +295,36 @@ describe('NFR-5 / FR-22: the assessment routes log ids and fixed words only', ()
       'AUTH_PERMISSION_DENIED',
     );
 
-    // CORE is grey with a comment: finish ends it `returned`.
+    // CORE is grey with a comment: the finish signs off (a round-1 Finish ends nothing, FR-2).
     const finished = await a.send('post', resultPath('/finish'), {
       token: policy(),
     });
     expect(finished.status).toBe(200);
     expectDecisionLine(finished, 'finish', a.users.policy.id, 'ok', ROW);
+    // Step 1 closes and the Admin acting as Assessor ends the result: the only round-1 end left (its release is dispatched below).
+    a.setClock(new Date('2026-11-21T10:00:00Z'));
+    const ACTING = { 'X-Acting-Role': 'ASSESSOR' };
+    const ended = await a.send('post', resultPath('/finish'), {
+      token: admin(),
+      headers: ACTING,
+    });
+    expect(ended.status).toBe(200);
+    expectDecisionLine(ended, 'finish', a.users.admin.id, 'ok', {
+      ...ROW,
+      actingRole: 'ASSESSOR',
+      asAdmin: true,
+    });
     const finishedAgain = await a.send('post', resultPath('/finish'), {
-      token: policy(),
+      token: admin(),
+      headers: ACTING,
     });
     expect(finishedAgain.status).toBe(409);
     expectDecisionLine(
       finishedAgain,
       'finish',
-      a.users.policy.id,
+      a.users.admin.id,
       'refused',
-      ROW,
+      { ...ROW, actingRole: 'ASSESSOR', asAdmin: true },
       'ASSESSMENT_FINISHED',
     );
     // A result that is not there: the line says so with the same word as the answer.
@@ -302,7 +333,14 @@ describe('NFR-5 / FR-22: the assessment routes log ids and fixed words only', ()
     });
     expect(missing.status).toBe(404);
     // No membership to name: only the timeline of the URL.
-    expectDecisionLine(missing, 'finish', a.users.policy.id, 'refused', { timelineId: 1 }, 'ASSESSMENT_NOT_FOUND');
+    expectDecisionLine(
+      missing,
+      'finish',
+      a.users.policy.id,
+      'refused',
+      { timelineId: 1 },
+      'ASSESSMENT_NOT_FOUND',
+    );
 
     // ---- the dispatcher: the end's own send failed (503 x3), the admin retry sends ----
     await vi.waitFor(() => expect(a.feed.callsOf('release')).toHaveLength(3));
@@ -332,7 +370,7 @@ describe('NFR-5 / FR-22: the assessment routes log ids and fixed words only', ()
     const decisionLines = spy.lines.filter((l) =>
       l.includes('"event":"assessment"'),
     );
-    expect(decisionLines).toHaveLength(11);
+    expect(decisionLines).toHaveLength(12);
   });
 
   it('a forced 5xx (the store rejects with a message that carries a secret) is logged as error with a fixed word, and neither the logs nor the answer carry the message', async () => {

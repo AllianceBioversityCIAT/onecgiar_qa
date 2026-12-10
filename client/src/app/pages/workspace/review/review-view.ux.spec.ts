@@ -18,7 +18,7 @@ const ME = 1053;
 const REVIEW_TITLE = 'Review · PRMS Quality Assurance';
 const RESULTS_TITLE = 'Results in QA · PRMS Quality Assurance';
 
-const summary = (over: Partial<ValidationSummary> = {}): ValidationSummary => ({ status: 'pending', assessedBy: null, finishedAt: null, validations: [], ...over });
+const summary = (over: Partial<ValidationSummary> = {}): ValidationSummary => ({ status: 'pending', assessedBy: [], finishedAt: null, validations: [], ...over });
 
 class FakeApi {
   view = vi.fn<(timelineId: number, code: number) => Observable<AssessmentView>>(() => of(viewFixture()));

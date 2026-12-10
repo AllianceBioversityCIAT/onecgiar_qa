@@ -10,7 +10,7 @@
 
 import type { ActingRole } from './acting-role';
 
-/** The 11 QA statuses (contract § 3.1). Closed set, in display order. */
+/** The 12 QA statuses (contract § 3.1 plus `not_finished`). Closed set, in display order. */
 export const QA_STATUSES = [
   'pending',
   // F-034: the assessor finished with comments; the program sees them once step 2 starts (then Returned to program).
@@ -24,6 +24,8 @@ export const QA_STATUSES = [
   'auto_validated',
   'removed',
   'removed_not_submitted',
+  // changes/round-one-shared-assessment FR-9: a round-1 result nobody finished before the step-1 close (Admin lists only).
+  'not_finished',
 ] as const;
 export type QaStatus = (typeof QA_STATUSES)[number];
 
@@ -139,7 +141,11 @@ export interface WorklistRow {
    * over the row's whole chain like `comments`. Sorted with `sort=answered`.
    */
   readonly answeredBySp: number;
-  readonly assessedBy: Person | null;
+  /**
+   * Every reviewer of a round-1 result who validated a field, commented or signed off, in order of first action; a
+   * round-2 row lists its finisher. Empty when nobody has written (FR-5).
+   */
+  readonly assessedBy: readonly Person[];
   readonly status: QaStatus;
   readonly canOpen: true;
   readonly readOnlyReason: WorklistReadOnlyReason | null;
@@ -321,6 +327,11 @@ export interface AssessmentField {
   // Round 2 (absent on a step-1 server; read absent as the round-1 value noted on each).
   /** The key changed since round 1. Round 1: `false`. */
   readonly updated?: boolean;
+  /**
+   * Round 2, Lead (FR-12): nobody reviewed the field in round 1 ("Not reviewed in round 1"), from the keys kept at the
+   * round-1 end. Only an actionable field carries it. Absent or `false` otherwise, and always in round 1.
+   */
+  readonly notReviewedInRoundOne?: boolean;
   /** Takes a validation, comment or decision. Round 2: an Assessed core field only. Round 1: any Assessed field. */
   readonly actionable?: boolean;
   /** The stored mark, else the green carried from round 1: draw the check from it. Round 1: equals `validated`. */
@@ -365,17 +376,35 @@ export interface AssessmentSection {
   readonly fields: readonly AssessmentField[];
 }
 
+/** A round-1 sign-off (FR-2, FR-4): who finished, when, and who changed the assessment after it. */
+export interface Signoff extends Person {
+  readonly signedAt: string;
+  readonly changedLaterBy: readonly Person[];
+}
+
 export interface AssessmentSummary {
   readonly status: AssessmentStatus;
-  readonly assessedBy: Person | null;
+  /** Every reviewer in order of first action (round 1), or the finisher (round 2); empty when nobody has written. */
+  readonly assessedBy: readonly Person[];
+  /** Round 1 only: the sign-offs, oldest first. Absent in round 2 and on an older server. */
+  readonly signoffs?: readonly Signoff[];
   readonly finishedAt: string | null;
 }
+
+/** How far the Lead's round-2 review reaches (FR-11): `all` for a result not finished in round 1, else `core`. */
+export type LeadScope = 'core' | 'all';
 
 export interface AssessmentView {
   /** The membership's round: 1 for an assessor, 2 for a Lead Assessor (an ADMIN reads the latest). Absent = 1. */
   readonly round?: 1 | 2;
   /** The membership this one replaced (round 2 only); the Round 1 / Round 2 switch is offered when it is set. */
   readonly previousMembershipId: number | null;
+  /**
+   * Round 2, Lead only: `all` = every Assessed field takes a validation and a comment (a result not finished in round
+   * 1, FR-11); `core` = core fields only. Absent in round 1, for a TPB or PPU reader and on an older server (= `core`).
+   * Escalation stays core-only whatever the scope (design § 7.7).
+   */
+  readonly leadScope?: LeadScope;
   readonly header: {
     readonly resultCode: number;
     readonly title: string | null;
@@ -535,4 +564,9 @@ export const ASSESSMENT_ERROR = {
   CORE_UNDECIDED: 'ASSESSMENT_CORE_UNDECIDED',
   /** The Lead's own comment (withdraw it), one already deleted or withdrawn, or one the program answered. */
   COMMENT_NOT_DELETABLE: 'ASSESSMENT_COMMENT_NOT_DELETABLE',
+  // Round 1, the Admin after the step-1 close (changes/round-one-shared-assessment), both 409.
+  /** Finish with Assessed fields still grey and uncommented; `ApiError.fieldKeys` names them (FR-10). */
+  FIELDS_UNREVIEWED: 'ASSESSMENT_FIELDS_UNREVIEWED',
+  /** "Release as is" on a result that is not "Not finished in round 1", or whose round-1 membership already ended. */
+  NOT_UNFINISHED: 'ASSESSMENT_NOT_UNFINISHED',
 } as const;

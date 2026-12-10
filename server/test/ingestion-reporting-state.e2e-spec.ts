@@ -56,6 +56,8 @@ const membership = (
   title: null,
   reportingState: null,
   reportingCheckedAt: null,
+  roundOneUnfinishedAt: null,
+  roundOneUnreviewedKeys: null,
   ...extra,
 });
 const returned = (

@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { type ConfigType } from '@nestjs/config';
 import { releaseConfig } from '../config/release.config.js';
-import { ReleaseService } from './release.service.js';
+import { RELEASE_BATCH, ReleaseService } from './release.service.js';
 
 /** Each pause is the interval spread this much up or down, so instances do not sweep in step. */
 const SWEEP_JITTER = 0.2;
@@ -53,12 +53,14 @@ export class ReleaseSweeper
 
   /**
    * Runs before every `onApplicationShutdown`, where the pool is closed, so a
-   * sweep never loses its pool. Stops re-arming, clears the timer and waits for
-   * the sweep in flight, which stops after the batch in hand (a sweep claims one
-   * batch at a time and checks `stopped` between batches): at most one send,
-   * shorter than the lease. Never rejects.
+   * sweep never loses its pool. Signals the release service first (design 7.8):
+   * a round queued at its send gate or waiting out the gap ends with no claim
+   * and no send, so the sweep in flight waits for at most the send in hand,
+   * shorter than the lease. Then stops re-arming, clears the timer and waits for
+   * the sweep. Never rejects.
    */
   async beforeApplicationShutdown(): Promise<void> {
+    this.releases.stop();
     this.stopped = true;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
@@ -92,10 +94,10 @@ export class ReleaseSweeper
 
   private async sweep(): Promise<void> {
     try {
-      // One batch per call, so shutdown never waits for more than one send.
+      // One batch per call; every call goes through the release service's send gate, so the drain is paced (FR-8, P-19). A claim of fewer than 50 rows ends the drain: no call, and so no gap, follows the last batch (design 7.8).
       for (let batch = 0; batch < MAX_BATCHES_PER_SWEEP; batch++) {
         const result = await this.releases.dispatch({ maxRounds: 1 });
-        if (this.stopped || !(result.attempted > 0)) break;
+        if (this.stopped || !(result.attempted >= RELEASE_BATCH)) break;
       }
       await this.releases.reportStuck();
     } catch (error) {

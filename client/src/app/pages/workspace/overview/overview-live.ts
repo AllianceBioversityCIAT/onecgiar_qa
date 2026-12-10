@@ -42,6 +42,7 @@ export interface OvRow {
   readonly status: QaStatus;
   readonly program: ProgramRef;
   readonly type: KeyLabel;
+  /** "A, B": every reviewer in order of first action (FR-5); null when nobody has written. */
   readonly assessedBy: string | null;
   /** The caller may write it now (no read-only reason). */
   readonly open: boolean;
@@ -86,6 +87,17 @@ export const ROLE_PENDING: Readonly<Record<ReviewRole, readonly QaStatus[]>> = {
   PPU: ['pending_ppu', 'unresolved'],
 };
 
+/**
+ * Does this row still need the role's work? The status list above, plus one case the status
+ * alone cannot tell (design 7.6): an Assessor's `assessed` from a round-1 sign-off is still
+ * pending work in step 1, while an F-034 `assessed` (the assessment ended, or the step closed)
+ * is not. A sign-off leaves the page writable (`open`); an ended one reads read-only.
+ */
+export function isPendingFor(role: ReviewRole, row: Pick<OvRow, 'status' | 'open'>): boolean {
+  if (ROLE_PENDING[role].includes(row.status)) return true;
+  return role === 'ASSESSOR' && row.status === 'assessed' && row.open;
+}
+
 const PAGE = 100;
 /** Safety stop: 50 pages of 100 results per timeline. */
 const MAX_PAGES = 50;
@@ -108,7 +120,7 @@ function toRow(timelineId: number, r: WorklistRow): OvRow {
     status: r.status,
     program: r.program,
     type: r.resultType,
-    assessedBy: r.assessedBy?.nickname ?? null,
+    assessedBy: r.assessedBy.length ? r.assessedBy.map((p) => p.nickname ?? '—').join(', ') : null,
     open: r.readOnlyReason === null,
   };
 }
@@ -244,6 +256,8 @@ export function heroCounts(rows: readonly OvRow[]) {
     pending: count('pending'),
     // F-034: finished by the assessor, step 2 not started.
     assessed: count('assessed'),
+    // FR-9: a round-1 result nobody finished before the step-1 close (the Admin's worklist only).
+    notFinished: count('not_finished'),
     withProgram: count('returned_to_program'),
     clarification: count('clarification_requested'),
     tpbPending: count('pending_tpb_review'),
@@ -260,7 +274,7 @@ export function typeRows(rows: readonly OvRow[]) {
   for (const r of inQa(rows)) {
     const row = by.get(r.type.key) ?? { key: r.type.key, type: r.type.label, r1: 0, r2: 0, qa: 0 };
     if (r.status === 'quality_assessed') row.qa++;
-    else if (r.status === 'pending' || r.status === 'assessed' || r.status === 'returned_to_program' || r.status === 'clarification_requested') row.r1++;
+    else if (r.status === 'pending' || r.status === 'assessed' || r.status === 'not_finished' || r.status === 'returned_to_program' || r.status === 'clarification_requested') row.r1++;
     else row.r2++;
     by.set(r.type.key, row);
   }

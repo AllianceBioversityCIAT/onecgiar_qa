@@ -288,6 +288,12 @@ export const ERROR_CATALOG = {
     message:
       'Another load in this cycle is still running. Wait for it to finish, then try again.',
   },
+  // @akili-spec changes/round-one-shared-assessment (FR-11, design 6, 7.7, judgment W-4)
+  LOAD_ROUND_ONE_OPEN: {
+    status: 409,
+    message:
+      'Step 1 is still closing some results of this timeline. Wait a minute, then try again.',
+  },
   LOADS_NOT_FOUND: { status: 404, message: 'This load does not exist.' },
   LOADS_CATALOG_MISSING: {
     status: 409,
@@ -341,6 +347,16 @@ export const ERROR_CATALOG = {
     status: 409,
     message:
       'Some core fields are not validated and have no comment. Validate them or comment on them before finishing.',
+  },
+  // @akili-spec changes/round-one-shared-assessment (FR-10, design 6, judgment W-4)
+  ASSESSMENT_FIELDS_UNREVIEWED: {
+    status: 409,
+    message:
+      'Some fields are still grey with no comment. Review them, or use Release as is.',
+  },
+  ASSESSMENT_NOT_UNFINISHED: {
+    status: 409,
+    message: 'This result is not waiting as not finished in round 1.',
   },
   ASSESSMENT_NOT_COMMENT_AUTHOR: {
     status: 403,

@@ -19,11 +19,12 @@ function setup(
 ) {
   const dispatch = vi.fn(options.dispatch ?? (() => Promise.resolve({})));
   const reportStuck = vi.fn(options.reportStuck ?? (() => Promise.resolve(0)));
+  const stop = vi.fn();
   const sweeper = new ReleaseSweeper(
-    { dispatch, reportStuck } as unknown as ReleaseService,
-    { sweepIntervalMs: options.intervalMs ?? INTERVAL },
+    { dispatch, reportStuck, stop } as unknown as ReleaseService,
+    { sweepIntervalMs: options.intervalMs ?? INTERVAL, batchPauseMs: 3000 },
   );
-  return { sweeper, dispatch, reportStuck };
+  return { sweeper, dispatch, reportStuck, stop };
 }
 
 describe('ReleaseSweeper', () => {
@@ -213,6 +214,32 @@ describe('ReleaseSweeper', () => {
     await sweeper.beforeApplicationShutdown();
   });
 
+  it('a claim of fewer than 50 rows ends the sweep after one dispatch call, so no gap follows the last batch (design 7.8)', async () => {
+    const { sweeper, dispatch, reportStuck } = setup({
+      dispatch: () => Promise.resolve({ attempted: 20 }),
+    });
+    sweeper.onApplicationBootstrap();
+
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(reportStuck).toHaveBeenCalledTimes(1);
+    await sweeper.beforeApplicationShutdown();
+  });
+
+  it('a full claim of 50 goes on to the next call, and the first short one ends the sweep', async () => {
+    const claims = [50, 50, 49, 50];
+    const { sweeper, dispatch } = setup({
+      dispatch: () => Promise.resolve({ attempted: claims.shift() }),
+    });
+    sweeper.onApplicationBootstrap();
+
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+
+    expect(dispatch).toHaveBeenCalledTimes(3);
+    await sweeper.beforeApplicationShutdown();
+  });
+
   it('shutdown during a multi-batch sweep waits for the batch in hand only', async () => {
     const releases: Array<() => void> = [];
     const { sweeper, dispatch, reportStuck } = setup({
@@ -238,5 +265,24 @@ describe('ReleaseSweeper', () => {
     expect(reportStuck).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(5 * INTERVAL);
     expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+  it('shutdown signals the release service first, while the sweep is still waiting on a send (design 7.8)', async () => {
+    const releases: Array<() => void> = [];
+    const { sweeper, stop } = setup({
+      dispatch: () =>
+        new Promise((resolve) => {
+          releases.push(() => resolve({ attempted: 50 }));
+        }),
+    });
+    sweeper.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+    expect(stop).not.toHaveBeenCalled();
+
+    const shutdown = sweeper.beforeApplicationShutdown();
+
+    // stop() ran before the wait: a round queued at the send gate ends instead of holding the shutdown.
+    expect(stop).toHaveBeenCalledTimes(1);
+    releases[0]!();
+    await shutdown;
   });
 });

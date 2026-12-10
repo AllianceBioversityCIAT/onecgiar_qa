@@ -10,7 +10,7 @@ describe('review.mapper: the Admin acting as a reviewer (admin/acts-as-reviewer)
 
   it('a review an Admin finished says so in the header and the banner', () => {
     const view = viewFixture({
-      assessment: { status: 'quality_assessed', assessedBy: { id: 9, nickname: 'jd', admin: true }, finishedAt: null },
+      assessment: { status: 'quality_assessed', assessedBy: [{ id: 9, nickname: 'jd', admin: true }], finishedAt: null },
       readOnlyReason: 'finished',
       writable: false,
     });

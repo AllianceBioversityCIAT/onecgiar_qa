@@ -70,6 +70,17 @@ import { DrizzleWorklistStore, WORKLIST_STORE } from './worklist.store.js';
 import { spAccessConfig } from '../config/sp-access.config.js';
 import { releaseConfig } from '../config/release.config.js';
 import { ReleaseSweeper } from './release-sweeper.js';
+import { stepCloseConfig } from '../config/step-close.config.js';
+import { notificationsConfig } from '../config/notifications.config.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
+import { StepCloseService } from './step-close.service.js';
+import { StepCloseSweeper } from './step-close-sweeper.js';
+import {
+  DrizzleStepCloseStore,
+  DrizzleStepCloseUnitOfWork,
+  STEP_CLOSE_STORE,
+  STEP_CLOSE_UNIT_OF_WORK,
+} from './step-close.store.js';
 import { AuthThrottlerModule } from '../auth/auth-throttle.js';
 import { SpAccessController } from './sp-view/sp-access.controller.js';
 import { SpAccessService } from './sp-view/sp-access.service.js';
@@ -117,6 +128,10 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
     ConfigModule.forFeature(catalogsConfig),
     ConfigModule.forFeature(spAccessConfig),
     ConfigModule.forFeature(releaseConfig),
+    ConfigModule.forFeature(stepCloseConfig),
+    // The step-1 reminder (T-10): `EmailClient` and the app origin of the links.
+    ConfigModule.forFeature(notificationsConfig),
+    NotificationsModule,
     // The per-IP limit of the SP code exchange (P2-3911): the same global throttler AuthModule uses.
     AuthThrottlerModule,
     UsersModule,
@@ -163,6 +178,14 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
     { provide: RELEASE_DISPATCHER, useExisting: ReleaseService },
     // The periodic sweep of the outbox (P2-3910 bug): the safety net when a post-end dispatch failed; `RELEASE_SWEEP_INTERVAL_MS=0` turns it off.
     ReleaseSweeper,
+    // The step-1 close (changes/round-one-shared-assessment T-5, DD-4, DD-5): its pool reads and run-once marker, one transaction per membership, the service and the timer; `STEP_CLOSE_SWEEP_INTERVAL_MS=0` turns the timer off.
+    { provide: STEP_CLOSE_STORE, useClass: DrizzleStepCloseStore },
+    {
+      provide: STEP_CLOSE_UNIT_OF_WORK,
+      useClass: DrizzleStepCloseUnitOfWork,
+    },
+    StepCloseService,
+    StepCloseSweeper,
     // The title backfill (T-13, FR-24): a bootstrap hook that is not awaited.
     { provide: TITLE_BACKFILL_STORE, useClass: DrizzleTitleBackfillStore },
     TitleBackfill,

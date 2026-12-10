@@ -122,7 +122,7 @@ describe('toReviewVm for the TPB (P2-3916, step 4)', () => {
         writable: false,
         readOnlyReason: 'finished',
         header: { ...tpbViewFixture().header, status: 'pending_ppu' },
-        assessment: { status: 'escalated', assessedBy: { id: 30, nickname: 'tom' }, finishedAt: '2026-11-30T12:00:00.000Z' },
+        assessment: { status: 'escalated', assessedBy: [{ id: 30, nickname: 'tom' }], finishedAt: '2026-11-30T12:00:00.000Z' },
       }),
     );
     expect(page.canFinish).toBe(false);

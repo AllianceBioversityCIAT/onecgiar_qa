@@ -201,6 +201,7 @@ describe('Worklist routes (e2e)', () => {
           auto_validated: 0,
           removed: 0,
           removed_not_submitted: 0,
+          not_finished: 0,
         },
       });
       expect(res.body.data.writable).toBe(true);
@@ -218,7 +219,7 @@ describe('Worklist routes (e2e)', () => {
         resultType: { key: 'KP', label: 'Knowledge product' },
         comments: 0,
         answeredBySp: 0,
-        assessedBy: null,
+        assessedBy: [],
         status: 'pending',
         canOpen: true,
         readOnlyReason: null,

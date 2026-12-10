@@ -16,6 +16,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { ReadAccess } from '../auth/decorators/read-access.decorator.js';
+import { RequirePermission } from '../auth/decorators/require-permission.decorator.js';
 import { ApiErrorResponses, ApiOkEnvelope } from '../common/api-response.js';
 import { idempotencyHandleOf } from '../common/idempotency/idempotency.context.js';
 import {
@@ -26,7 +27,7 @@ import { Idempotent } from '../common/idempotency/idempotent.decorator.js';
 import { ACCESS_TOKEN_SCHEME } from '../common/openapi.js';
 import { requestIdOf, type RequestWithId } from '../common/request-id.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
-import type { RoleCode } from '../users/permissions.js';
+import { Permission, type RoleCode } from '../users/permissions.js';
 import { ActingRole, ApiActingRole, asCaller } from './acting-role.js';
 import {
   AssessmentService,
@@ -101,7 +102,7 @@ export class AssessmentController {
   @ApiOperation({
     summary: 'Set Assessed fields green or grey, or check all',
     description:
-      'Send `validated` and exactly one of `fieldKeys` (1 to 200 Assessed fields of the pinned configuration) and `all: true` (every Assessed field). Setting a field to the state it already has succeeds and changes nothing. Only the fields that change are written, with one audit row. A View only, Hidden or unknown key is a 400 naming it. The assessment row is created at the first write. A write that leaves every core field green ends the assessment as `quality_assessed` in the same transaction, with the caller as "Assessed by" (an assessment with no core field never ends this way). Refused with 409 once the step is not open or the assessment ended. In round 2 only Assessed core fields take a write: a non-core key is 409 `ASSESSMENT_FIELD_NOT_CORE` (nothing written) and `all: true` acts on the core fields only; the answer also carries `effectiveValidated` for every core field (carried greens included). Round 2, `validated: true` only: a core field with a live round-1 comment (`disagreed`, `open` or `clarification_requested`) that has no Lead decision is 409 `ASSESSMENT_CORE_COMMENT_UNDECIDED` whose `error.fields` are those keys, sorted (the whole request is refused, nothing written; an escalated field is still 409 `ASSESSMENT_FIELD_ESCALATED` first, whose `error.fields` are the escalated keys the request named, sorted). Un-validating is never refused.',
+      'Send `validated` and exactly one of `fieldKeys` (1 to 200 Assessed fields of the pinned configuration) and `all: true` (every Assessed field). Setting a field to the state it already has succeeds and changes nothing. Only the fields that change are written, with one audit row. A View only, Hidden or unknown key is a 400 naming it. The assessment row is created at the first write. In round 1 no write ends the assessment (it ends at the step-1 close or by an Admin action) and the answer lists every reviewer who wrote or signed off as `assessedBy`, in order of first action, with the `signoffs` and who changed the result after each. In round 2 the write that leaves every core field green ends the assessment as `quality_assessed` in the same transaction, with the caller as the single `assessedBy` entry (an assessment with no core field never ends this way). Refused with 409 once the step is not open or the assessment ended. In round 2 only Assessed core fields take a write: a non-core key is 409 `ASSESSMENT_FIELD_NOT_CORE` (nothing written) and `all: true` acts on the core fields only; the answer also carries `effectiveValidated` for every core field (carried greens included). Round 2, `validated: true` only: a core field with a live round-1 comment (`disagreed`, `open` or `clarification_requested`) that has no Lead decision is 409 `ASSESSMENT_CORE_COMMENT_UNDECIDED` whose `error.fields` are those keys, sorted (the whole request is refused, nothing written; an escalated field is still 409 `ASSESSMENT_FIELD_ESCALATED` first, whose `error.fields` are the escalated keys the request named, sorted). Un-validating is never refused.',
   })
   @ApiOkEnvelope(ValidationSummaryModel)
   @ApiErrorResponses({
@@ -268,7 +269,7 @@ export class AssessmentController {
   @ApiOperation({
     summary: 'Finish the assessment',
     description:
-      'Ends a pending assessment with the caller as "Assessed by". With no grey core field (or no core field at all) it becomes `quality_assessed`; if every grey core field carries a non-withdrawn comment it becomes `returned`; otherwise it is a 409 `ASSESSMENT_CORE_UNCOMMENTED` whose `error.fields` are the core field keys still to validate or comment on. The end queues one release to Reporting and makes every non-withdrawn comment visible to the program. Round 2 (Lead Assessor) never returns: an effectively grey core field needs a live `escalate` decision, else 409 `ASSESSMENT_CORE_UNDECIDED` whose `error.fields` name the undecided core fields (nothing is written); with at least one grey core field the assessment ends `escalated` (Pending for TPB review), applies the Lead decisions to the comment states, queues no release and makes nothing visible to the program; with none it ends `quality_assessed` as in round 1. Of several concurrent finishes exactly one succeeds and the others get 409 `ASSESSMENT_FINISHED`. One audit row.',
+      'Round 1, step 1 in progress: records the sign-off of the caller (FR-2); the assessment stays `pending` for every reviewer, no release is queued and no comment becomes visible to the program. The answer lists `assessedBy` (every reviewer who wrote or signed off, in order of first action) and `signoffs` (each signer, the time, and the other reviewers who changed the result after it). A grey core field with no non-withdrawn comment is a 409 `ASSESSMENT_CORE_UNCOMMENTED` whose `error.fields` are the core field keys still to validate or comment on. Round 1 with step 1 closed (an Admin acting as Assessor): ends the assessment by the close table: a live comment ends it `returned`, no live comment and no field left grey and uncommented ends it `quality_assessed`; the end queues one release to Reporting and makes every non-withdrawn comment visible to the program. With no live comment and an Assessed field still grey and uncommented the finish is refused with 409 `ASSESSMENT_FIELDS_UNREVIEWED` whose `error.fields` name those fields, and nothing is written (the Admin reviews them or uses Release as is). The Admin end adds the Admin to `assessedBy`, and the answer carries `assessedBy` and `signoffs`. Round 2 (Lead Assessor) never returns: an effectively grey core field needs a live `escalate` decision, else 409 `ASSESSMENT_CORE_UNDECIDED` whose `error.fields` name the undecided core fields (nothing is written); with at least one grey core field the assessment ends `escalated` (Pending for TPB review), applies the Lead decisions to the comment states, queues no release and makes nothing visible to the program; with none it ends `quality_assessed` as in round 1. Of several concurrent finishes exactly one succeeds and the others get 409 `ASSESSMENT_FINISHED`. One audit row.',
   })
   @ApiOkEnvelope(ValidationSummaryModel)
   @ApiErrorResponses({
@@ -279,6 +280,7 @@ export class AssessmentController {
     409: [
       'ASSESSMENT_CORE_UNCOMMENTED',
       'ASSESSMENT_CORE_UNDECIDED',
+      'ASSESSMENT_FIELDS_UNREVIEWED',
       'ASSESSMENT_FINISHED',
       'ASSESSMENT_STEP_CLOSED',
       'ASSESSMENT_NO_FIELD_CONFIG',
@@ -295,6 +297,36 @@ export class AssessmentController {
   ): Promise<ValidationSummary> {
     return this.assessments.finish(
       asCaller(user, actingRole),
+      params.timelineId,
+      params.resultCode,
+      requestIdOf(request),
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Release a not-finished result as is',
+    description:
+      'ADMIN only (FR-10, FR-9, NFR-7): checked by the route guard AND again in the service, so any other role is 403 `AUTH_PERMISSION_DENIED`. Ends a round-1 result that is "Not finished in round 1" as `quality_assessed`, whatever Assessed fields are unreviewed, with the Admin as the one who ended it, and queues one `qaed` release to Reporting. The Admin joins `assessedBy`. A result nobody opened gets its assessment row here, pinned at the current field configuration of the timeline, with the Admin as creator. The audit row is `release_as_is`. The client asks for a confirmation before calling; the `X-Acting-Role` header is ignored. A result that is not not-finished in round 1, whose round-1 membership has ended (carried into round 2) or whose assessment already ended is 409 `ASSESSMENT_NOT_UNFINISHED`; a result outside the timeline is the same 404 as anywhere.',
+  })
+  @ApiOkEnvelope(ValidationSummaryModel)
+  @ApiErrorResponses({
+    400: ['VALIDATION_FAILED'],
+    401: ['AUTH_TOKEN_INVALID', 'AUTH_USER_NOT_ADMITTED'],
+    403: ['AUTH_PERMISSION_DENIED'],
+    404: ['ASSESSMENT_NOT_FOUND'],
+    409: ['ASSESSMENT_NOT_UNFINISHED', 'ASSESSMENT_NO_FIELD_CONFIG'],
+    503: ['SERVICE_UNAVAILABLE'],
+  })
+  @RequirePermission(Permission.ADMIN_ACCESS)
+  @HttpCode(200)
+  @Post('timelines/:timelineId/results/:resultCode/assessment/release-as-is')
+  releaseAsIs(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() request: RequestWithId,
+    @Param() params: AssessmentParams,
+  ): Promise<ValidationSummary> {
+    return this.assessments.releaseAsIs(
+      user,
       params.timelineId,
       params.resultCode,
       requestIdOf(request),

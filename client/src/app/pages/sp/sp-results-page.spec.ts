@@ -2,6 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { SP_API, meData, setupSpTesting, spOk, startSpSession, until } from '../../core/sp/sp-testing';
+import { SpResultRow } from '../../core/api/sp.models';
 import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
 import { spResults, spTimelines } from './sp-fixtures';
@@ -76,6 +77,19 @@ describe('SpResultsPage', () => {
     expect(el().querySelector('[data-testid=sp-step]')).not.toBeNull();
     expect(el().querySelector('[data-testid=sp-filters-loading]')).toBeNull();
     await flushResults(7);
+  });
+
+  // changes/round-one-shared-assessment — Tester suite: § 7.6 Program (SP) view row; FR-5 AND IT MUST (no assessor names).
+  it('FR-9 / § 7.6: a not_finished row reads Pending to the program, never "Not finished in round 1", and no assessor name shows (FR-5)', async () => {
+    await open();
+    const leaked = { ...spResults().rows[0], resultCode: 126, updated: false, status: 'not_finished', assessedBy: [{ id: 7, nickname: 'zz-assessor-ana' }] } as unknown as SpResultRow;
+    await flushResults(7, spResults({ rows: [leaked] }));
+    const page = el().textContent?.replace(/\s+/g, ' ') ?? '';
+    const badges = [...el().querySelectorAll('tbody qa-badge')].map((b) => b.textContent?.trim());
+    expect(badges.length).toBeGreaterThan(0);
+    expect(badges.every((b) => b === 'Pending')).toBe(true);
+    expect(page).not.toContain('Not finished in round 1');
+    expect(page).not.toContain('zz-assessor-ana');
   });
 
   it('while one row exports, the other rows cannot export', async () => {
