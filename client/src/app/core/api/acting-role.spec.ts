@@ -137,11 +137,11 @@ describe('reviewerLabel', () => {
     expect(reviewerLabel({ id: 2, nickname: 'mchen' })).toBe('mchen');
   });
 
-  // F-055: a person without a nickname is still a person: "Reviewer #<id>", never "—", never a name or an email (FR-11).
+  // F-055: a person without a nickname is still a person: "Assessor #<id>", never "—", never a name or an email (FR-11).
   it('names a reviewer without a nickname by id; the fallback is only for no person at all', () => {
-    expect(reviewerLabel({ id: 2, nickname: null })).toBe('Reviewer #2');
-    expect(reviewerLabel({ id: 2, nickname: '  ' })).toBe('Reviewer #2');
-    expect(reviewerLabel({ id: 2, nickname: null }, 'n/a')).toBe('Reviewer #2');
+    expect(reviewerLabel({ id: 2, nickname: null })).toBe('Assessor #2');
+    expect(reviewerLabel({ id: 2, nickname: '  ' })).toBe('Assessor #2');
+    expect(reviewerLabel({ id: 2, nickname: null }, 'n/a')).toBe('Assessor #2');
     expect(reviewerLabel({ id: 1, nickname: '', admin: true })).toBe('Admin');
     expect(reviewerLabel(null)).toBe('—');
     expect(reviewerLabel(undefined, 'n/a')).toBe('n/a');
@@ -150,8 +150,8 @@ describe('reviewerLabel', () => {
 
 describe('reviewersLabel', () => {
   it('F-055: every reviewer in order, the one without a nickname by id; "—" only when nobody', () => {
-    expect(reviewersLabel([{ id: 5, nickname: null }, { id: 1064, nickname: 'Assessor CA' }])).toBe('Reviewer #5, Assessor CA');
-    expect(reviewersLabel([{ id: 5, nickname: null }], 'n/a')).toBe('Reviewer #5');
+    expect(reviewersLabel([{ id: 5, nickname: null }, { id: 1064, nickname: 'Assessor CA' }])).toBe('Assessor #5, Assessor CA');
+    expect(reviewersLabel([{ id: 5, nickname: null }], 'n/a')).toBe('Assessor #5');
     expect(reviewersLabel([])).toBe('—');
     expect(reviewersLabel(null, 'n/a')).toBe('n/a');
   });

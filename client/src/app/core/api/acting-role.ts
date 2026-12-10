@@ -86,14 +86,14 @@ export const actingRoleInterceptor: HttpInterceptorFn = (req, next) => {
  * A reviewer as reviewers and admins see them: by nickname, and "Admin" when a QA Admin wrote it acting as a role
  * (`admin: true`). Never used on the program's pages, which carry no author.
  *
- * F-055: a reviewer without a nickname is still a person, so it reads "Reviewer #<id>" (the API sends only `id` and
+ * F-055 (Santi, 10-dic-2026): a reviewer without a nickname is still a person, so it reads "Assessor #<id>" (the API sends only `id` and
  * `nickname` between reviewers, FR-11: never a name or an email). `fallback` is for no person at all.
  */
 export function reviewerLabel(person: Person | null | undefined, fallback = '—'): string {
   if (!person) return fallback;
   const nickname = person.nickname?.trim();
   if (person.admin) return nickname ? `Admin · ${nickname}` : 'Admin';
-  return nickname || `Reviewer #${person.id}`;
+  return nickname || `Assessor #${person.id}`;
 }
 
 /** "A, B": every reviewer of a result in the order the server sends them (first action first); `fallback` when none. */

@@ -12,7 +12,7 @@ import type { ResultRowVm } from './results-table';
 
 export { STATUS_CLASSES, STATUS_LABELS };
 
-/** API row → table row. Program code always; "· nickname" once someone assessed it ("Reviewer #<id>" without one, F-055). */
+/** API row → table row. Program code always; "· nickname" once someone assessed it ("Assessor #<id>" without one, F-055). */
 export function toRowVm(row: WorklistRow): ResultRowVm {
   const assessor = row.assessedBy.length ? ` · ${reviewersLabel(row.assessedBy)}` : '';
   return {
