@@ -403,7 +403,7 @@ T-1..T-10 touch `server/src/assessment`, `server/src/ingestion` and `server/src/
 - **Status:** [x]
 - **Size:** M
 - **Depends on:** T-4
-- **Requirements:** FR-5 (Results meta, Overview row); FR-9 (status label, pill, filter, Overview count); FR-2 (Assessed after a sign-off in lists)
+- **Requirements:** FR-5 (Results meta; the Overview-row clause was dropped 2026-12-10); FR-9 (status label, pill, filter, Overview count); FR-2 (Assessed after a sign-off in lists)
 - **Design refs:** design.md § 8 (Results, Overview, aside meta), § 9, § 7.6 (client grep list); P-6 (client), P-14 (client)
 - **Scope:**
   - `core/api/assessment.models.ts`: `QaStatus` `not_finished`, `assessedBy: Person[]`, `Signoff`.

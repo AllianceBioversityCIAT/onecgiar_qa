@@ -382,7 +382,7 @@ The upsert sets `first_at` on insert, `last_at` on every write, and `last_change
 | **Review notice** | A `role="status"` notice lists "Finished by A on 9 Dec 2026 · changed later by B; B on 11 Dec 2026". After a sign-off the page stays writable | Hidden when there is no sign-off |
 | **Review, Admin on a not-finished result** | Banner: "Not finished in round 1 — review the remaining fields and finish, or release it as is." "Release as is" opens a `qa-dialog` confirm | 409 refresh path as today |
 | **Review, Lead round 2** | When `leadScope = all`, every Assessed field is actionable. Fields with `notReviewedInRoundOne` carry a tag "Not reviewed in round 1" | Unchanged otherwise |
-| **Review aside, Results meta, Overview row** | "Assessed by A, B" from the list | One name, or none, as before |
+| **Review aside, Results meta** (Overview row dropped 2026-12-10, Santi: no Overview list shows assessors; `OvRow.assessedBy` stays unrendered) | "Assessed by A, B" from the list | One name, or none, as before |
 | **Results** | `not_finished` pill and label. The filter option comes from the server list. The Admin row action "Release as is" uses `qa-dialog` | Same patterns as the existing row actions |
 | **Overview** | `not_finished` counted in the round-1 block for the Admin | — |
 

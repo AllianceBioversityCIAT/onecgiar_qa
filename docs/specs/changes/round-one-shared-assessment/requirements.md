@@ -155,11 +155,11 @@ Every reviewer of R SHALL see the sign-off list: each signer's nickname and date
 
 ### FR-5: "Assessed by" lists every reviewer
 
-Results, Review and Overview SHALL show "Assessed by" with every reviewer who validated a field, commented, or signed off on R in round 1, by nickname, in order of first action. An Admin acting as a reviewer SHALL be shown as "Admin".
+Results and Review SHALL show "Assessed by" with every reviewer who validated a field, commented, or signed off on R in round 1, by nickname, in order of first action. An Admin acting as a reviewer SHALL be shown as "Admin".
 
 #### Scenario: Two assessors
 - GIVEN A commented and B validated fields on R
-- THEN R shows "Assessed by A, B" in the Results row, the Review sidebar and the Overview list
+- THEN R shows "Assessed by A, B" in the Results row and the Review sidebar (the Overview list clause was dropped 2026-12-10, Santi: Overview has no result list showing assessors)
 - BUT it must NOT show a reviewer who only opened R
 - AND IT MUST show no assessor names to the PROGRAM role (the same rule as today's `assessedBy` visibility)
 

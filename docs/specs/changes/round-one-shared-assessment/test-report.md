@@ -1,6 +1,6 @@
 # Shared round-1 assessment — Test Report
 
-**Overall: PASS with one open spec gap.** Every automated suite is green, no product bug was found, and every FR-1 … FR-13 scenario has test evidence — except FR-5's "Overview list" clause, which has no screen to test (spec gap, decision for Santi). MySQL-only behaviour and the visual checks are owned by G-1.
+**Overall: PASS.** Every automated suite is green, no product bug was found, and every FR-1 … FR-13 scenario has test evidence. The one spec gap found (FR-5's "Overview list" clause, with no screen to test) was resolved on 2026-12-10 by Santi by dropping the clause (§ 8). MySQL-only behaviour and the visual checks are owned by G-1.
 
 ## 1. Document Control
 
@@ -67,7 +67,7 @@ Not run: the client has no browser test runner (no Playwright/Cypress), and choo
 | FR-4 | B changes after A's sign-off; a bare sign-off is not a change; nobody signed off | Integration + frontend | J1 "Two sign-offs"; tester spec "two bare sign-offs… never 'changed later by'" | PASS | |
 | FR-5 | Two assessors (first-action order); an opener / quick-comment / GET adds no row | Integration | J1 "FR-5 …", "[gap]" | PASS | |
 | FR-5 | Results meta "A, B"; Review header | Frontend | `results.mapper.spec.ts:40,72`; `review-view.round-one.spec.ts:189` | PASS | |
-| FR-5 | **"Assessed by A, B" in the Overview list** | — | — | **GAP** | **No Overview screen lists results with assessors** (`overview-live.ts:123` builds `OvRow.assessedBy`, no template reads it, also at `f09607d`). Spec gap — see § 8 |
+| FR-5 | ~~"Assessed by A, B" in the Overview list~~ | — | — | Dropped | No Overview screen lists results with assessors (`overview-live.ts:123` builds `OvRow.assessedBy`, no template reads it, also at `f09607d`). Clause dropped from FR-5 and design § 8 on 2026-12-10 (Santi) — see § 8 |
 | FR-5 / FR-9 | No assessor names / no `not_finished` to PROGRAM | Integration + frontend | J1, J2 "[gap]"; `sp-results-page.spec.ts` | PASS | |
 | FR-6 | Four outcomes; system end; complementary batch | Integration + unit | J1 "FR-6 …"; `step-close.service.spec.ts`; `assessment-rules.spec.ts` | PASS | |
 | FR-7 | Not twice; results ended before; interrupted close | Integration + unit | J1 "FR-7 …"; `step-close.service.spec.ts` "a restart after 3 of 8" | PASS | Two real concurrent closes → G-1 |
@@ -87,7 +87,7 @@ Not run: the client has no browser test runner (no Playwright/Cypress), and choo
 
 | # | Finding | Type | Remediation |
 |---|---|---|---|
-| 1 | FR-5 "Assessed by A, B" in the **Overview list** — no such list exists (and none existed before this spec; design § 8 "as before" rested on a false premise) | Spec gap | Santi decides: (a) amend FR-5 / § 8 to drop the Overview-list clause, or (b) add a task to build an Overview list showing it (with `reviewersLabel`) |
+| 1 | FR-5 "Assessed by A, B" in the **Overview list** — no such list exists (and none existed before this spec; design § 8 "as before" rested on a false premise) | Spec gap | **Resolved 2026-12-10 (Santi, option a):** the clause is dropped from `requirements.md` FR-5 (statement + "Two assessors" THEN) and `design.md` § 8 (Review aside / Results meta row); `tasks.md` T-11 requirement line updated. "Assessed by" stays in the Results row and the Review sidebar, both tested |
 
 No `PRODUCT_BUG` was reported by either Tester.
 
