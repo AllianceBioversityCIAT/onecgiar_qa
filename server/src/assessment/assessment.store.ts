@@ -141,6 +141,12 @@ export interface MembershipRecord {
    */
   previousTimelineId: number | null;
   previousRound: number | null;
+  /**
+   * F-064: the previous membership's `snapshot_sk` (with the `SNAP#` prefix),
+   * the snapshot `changedFields` was computed against; `null` with no previous
+   * membership. Joined in the membership statement (no new JOIN).
+   */
+  previousSnapshotSk: string | null;
   /** Keys whose value changed since the previous membership; `null` = none (round-2 FR-5). */
   changedFields: string[] | null;
   /** The previous membership's step-1 assessment, joined in the membership statement (round-2 DD-4); `null` when there is none. */
@@ -767,6 +773,8 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           cycleYear: cycles.year,
           reportingPhaseId: cycles.reportingPhaseId,
           previousMembershipId: t.previousMembershipId,
+          // F-064: the snapshot `changed_fields` was computed against, on the prevT JOIN below.
+          previousSnapshotSk: prevT.snapshotSk,
           changedFields: t.changedFields,
           previousAssessmentId: prevA.id,
           previousTimelineId: prevT.timelineId,
@@ -900,6 +908,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       cycleYear: row.cycleYear,
       reportingPhaseId: row.reportingPhaseId,
       previousMembershipId: row.previousMembershipId,
+      previousSnapshotSk: row.previousSnapshotSk,
       changedFields: row.changedFields,
       previousAssessmentId: row.previousAssessmentId,
       previousTimelineId: row.previousTimelineId,

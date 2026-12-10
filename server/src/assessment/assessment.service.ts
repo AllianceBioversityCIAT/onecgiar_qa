@@ -87,6 +87,7 @@ import type { ReviewerCaller } from './acting-role.js';
 import {
   annotateForRound,
   buildAssessmentView,
+  previousValuesOf,
   reportingNowOf,
   reviewerAuthor,
   type ReviewerAuthor,
@@ -3201,7 +3202,8 @@ export class AssessmentService {
    * (three of `listTimelineStarts`, `listVersions`, `listVersionItems`): eight
    * in all. With a row, the items of its pinned version are one statement and
    * the validations and comments two more: six in all, whatever the size of the
-   * result. One snapshot GetItem. A read never writes (DD-3). A round-1 view with
+   * result. One snapshot GetItem; two in parallel for a round-2 membership
+   * with changed fields (F-064, the previous load's). A read never writes (DD-3). A round-1 view with
    * an assessment row reads its reviewers in the same parallel read (one more
    * statement: "Assessed by" and the sign-offs, design 7.10).
    *
@@ -3234,7 +3236,11 @@ export class AssessmentService {
     // 409 and 503 come before any structure is built: never a guessed page (FR-8).
     const config = await this.configOf(timeline, membership);
     const catalog = await this.catalogOf(membership.cycleYear);
-    const snapshot = await this.snapshotOf(membership);
+    // F-064: the previous load's snapshot rides in parallel; it never fails the view.
+    const [snapshot, earlier] = await Promise.all([
+      this.snapshotOf(membership),
+      this.earlierSnapshotOf(membership),
+    ]);
 
     const facts = membershipFacts(membership);
     // DD-T11: the caller's effective reviewer role on this membership, whatever
@@ -3387,6 +3393,18 @@ export class AssessmentService {
         : {
             leadScope,
             roundOneUnreviewedKeys: membership.previousUnreviewedKeys ?? [],
+          }),
+      // F-064: the previous load's value of each changed key (round 2 only; annotateForRound keeps the updated ones).
+      ...(earlier === null
+        ? {}
+        : {
+            previousValues: previousValuesOf(
+              earlier,
+              membership.changedFields ?? [],
+              (key) =>
+                catalog.fields.find((field) => field.key === key)
+                  ?.controlLists ?? [],
+            ),
           }),
       userId: user.id,
       // T-17: whatever makes the view read-only (ended review, closed step) is a refusal of every decision.
@@ -3819,6 +3837,37 @@ export class AssessmentService {
     membership: MembershipRecord,
   ): Promise<Readonly<Record<string, unknown>>> {
     return (await this.snapshotOf(membership)).values;
+  }
+
+  /**
+   * F-064: the previous membership's snapshot, the one the loader computed
+   * `changed_fields` against. Read only for a round-2 membership with changed
+   * fields: `null` otherwise. A miss or a failed read logs ids only (NFR-5) and
+   * gives `null`: the view goes out without `previous`, never broken.
+   */
+  private async earlierSnapshotOf(
+    membership: MembershipRecord,
+  ): Promise<ResultSnapshotRecord | null> {
+    if (
+      membership.round === 1 ||
+      membership.previousSnapshotSk === null ||
+      (membership.changedFields?.length ?? 0) === 0
+    ) {
+      return null;
+    }
+    try {
+      const earlier = await this.snapshots.get(
+        membership.resultCode,
+        snapshotKeyOf(membership.previousSnapshotSk),
+      );
+      if (earlier !== null) return earlier;
+    } catch {
+      // Falls through to the warn below: the reason may hold values, so it is not logged.
+    }
+    this.logger.warn(
+      `assessment_previous_snapshot_missing membership=${membership.membershipId}`,
+    );
+    return null;
   }
 
   /** One GetItem through `snapshotKeyOf`, the strip the loader's key needs (DD-7, P-7). */

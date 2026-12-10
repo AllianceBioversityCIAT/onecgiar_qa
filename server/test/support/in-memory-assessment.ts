@@ -919,6 +919,11 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       cycleYear: timeline?.cycleYear ?? 2026,
       reportingPhaseId: timeline?.reportingPhaseId ?? null,
       previousMembershipId: found.previousMembershipId ?? null,
+      // F-064: the previous row's key, with the same default as `snapshotSk` above.
+      previousSnapshotSk:
+        previous === undefined
+          ? null
+          : (previous.snapshotSk ?? `SNAP#${previous.resultCode}`),
       changedFields: found.changedFields ?? null,
       previousAssessmentId:
         this.world.assessments.find(

@@ -321,6 +321,34 @@ export class AssessmentReportingChangeModel {
   labels?: Record<string, Record<string, string | null>>;
 }
 
+/** F-064: the value the previous load held for an updated round-2 field. */
+export class AssessmentPreviousValueModel {
+  @ApiProperty({
+    description:
+      "The raw value the previous membership's snapshot held (the snapshot `changed_fields` was computed against); `null` when that snapshot had no key for the field. The client formats it with `labels`",
+    nullable: true,
+  })
+  value!: unknown;
+
+  @ApiProperty({
+    type: 'object',
+    nullable: true,
+    additionalProperties: {
+      type: 'object',
+      additionalProperties: { type: 'string', nullable: true },
+    },
+    description:
+      "The labels of that earlier snapshot, as `{ control list: { id: label } }`, cut to the lists the field names; `null` when it has none. The client merges them over the field's `labels`",
+  })
+  labels!: Record<string, Record<string, string | null>> | null;
+
+  @ApiProperty({
+    type: Boolean,
+    description: 'The earlier snapshot had no key for the field',
+  })
+  notApplicable!: boolean;
+}
+
 /** The Lead's own round-2 comment (round 2, Lead only): the comment plus the members of a `thread[]` item (T-16). */
 export class AssessmentOwnCommentModel extends AssessmentCommentModel {
   @ApiProperty({
@@ -465,6 +493,13 @@ export class AssessmentFieldModel {
       "Round 2: the field's key is in the membership's `changed_fields`. Always false in round 1 and on a new round-2 membership",
   })
   updated!: boolean;
+
+  @ApiPropertyOptional({
+    type: AssessmentPreviousValueModel,
+    description:
+      'Round 2, only when `updated` is true: the value the previous load held (F-064). Absent otherwise, and when the earlier snapshot could not be read',
+  })
+  previous?: AssessmentPreviousValueModel;
 
   @ApiProperty({
     type: Boolean,

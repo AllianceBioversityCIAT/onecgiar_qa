@@ -198,6 +198,14 @@ describe('DrizzleAssessmentStore.buildMembershipQuery', () => {
     expect(text).toContain('`field_config_versions`.`id`');
   });
 
+  // F-064: the previous membership's snapshot key rides on the JOIN that already exists.
+  it('selects the previous membership snapshot_sk with no new JOIN (NFR-2)', () => {
+    const { sql: text } = membershipSql(criteria());
+    expect(text).toContain('`prev_membership`.`snapshot_sk`');
+    expect(count(text, ' join `timeline_results` `prev_membership`')).toBe(1);
+    expect(count(text, ' join ')).toBe(12);
+  });
+
   it('is one SELECT, which never writes', () => {
     const { sql: text } = membershipSql(criteria());
     expect(text.startsWith('select ')).toBe(true);
