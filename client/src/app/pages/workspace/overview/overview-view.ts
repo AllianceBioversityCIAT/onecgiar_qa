@@ -45,6 +45,7 @@ import {
   OvRow,
   OvTimeline,
   ROLE_AUDIENCE,
+  inRoleRound,
   isPendingFor,
   ReviewRole,
   currentStep,
@@ -518,7 +519,11 @@ export class OverviewView {
           },
         ]),
         round('r2', 'Round 2', 'Lead assessors, third-party brokers and PPU', [
-          // No "Pending lead assessor review" yet: the worklist row has no round (overview-live.ts, heroCounts).
+          // F-056: a round-2 pending waits for the lead assessor. Hidden at 0 (as Not finished); not a link, since
+          // Results cannot filter `pending` by round.
+          ...(c.leadPending
+            ? [{ n: 3, name: AUDIENCE_SHORT.lead_assessors, stages: [stage('lead-pending', 'Pending lead assessor review', c.leadPending, 'bg-(--surface-6)', null)] }]
+            : []),
           { n: 4, name: AUDIENCE_SHORT.tpb, stages: [stage('tpb-pending', 'Pending third-party review', c.tpbPending, 'bg-(--chart-1)', 'pending_tpb_review')] },
           {
             n: 5,
@@ -630,7 +635,8 @@ export class OverviewView {
   protected readonly yourWork = computed<YourWorkVm | null>(() => {
     const role = this.reviewRole();
     if (!role || this.loading()) return null;
-    const rows = inQa(this.loaded().rows);
+    // F-056: a Lead's worklist lists both rounds (F-036); each role counts only the rows of its own round.
+    const rows = inQa(this.loaded().rows).filter((r) => inRoleRound(role, r));
     const todo = rows.filter((r) => isPendingFor(role, r));
     const done = rows.length - todo.length;
     const copy = ROLE_COPY[role];
