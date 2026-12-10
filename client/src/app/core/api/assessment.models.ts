@@ -441,6 +441,13 @@ export interface QuickComment {
   readonly id: number;
   readonly body: string;
   readonly createdAt: string;
+  /** True only on a text the caller saved: it can be edited and deleted. False on a colleague's text and on every fixed text (F-006). */
+  readonly editable: boolean;
+}
+
+/** Answer of `DELETE /quick-comments/:id`: the id that went. */
+export interface QuickCommentDeleted {
+  readonly id: number;
 }
 
 // ── Release outbox (§ 8, admin) ─────────────────────────────────────────────
@@ -535,4 +542,13 @@ export const ASSESSMENT_ERROR = {
   CORE_UNDECIDED: 'ASSESSMENT_CORE_UNDECIDED',
   /** The Lead's own comment (withdraw it), one already deleted or withdrawn, or one the program answered. */
   COMMENT_NOT_DELETABLE: 'ASSESSMENT_COMMENT_NOT_DELETABLE',
+  // Quick comments, edit and delete (F-006).
+  /** 404: the entry is gone (deleted by its author meanwhile). */
+  QUICK_COMMENT_NOT_FOUND: 'ASSESSMENT_QUICK_COMMENT_NOT_FOUND',
+  /** 403: a text another user saved. */
+  QUICK_COMMENT_NOT_OWNER: 'ASSESSMENT_QUICK_COMMENT_NOT_OWNER',
+  /** 409: a fixed text of the old platform. */
+  QUICK_COMMENT_FIXED: 'ASSESSMENT_QUICK_COMMENT_FIXED',
+  /** 409: the new text is already another entry of the role. */
+  QUICK_COMMENT_DUPLICATE: 'ASSESSMENT_QUICK_COMMENT_DUPLICATE',
 } as const;

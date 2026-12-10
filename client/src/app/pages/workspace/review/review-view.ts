@@ -228,7 +228,6 @@ export class ReviewView {
       this.store.threads(),
     );
   });
-  protected readonly quickComments = computed(() => this.store.quickComments().map((q) => ({ id: q.id, text: q.body })));
   /** Add was tried with an empty box. */
   private readonly addTried = signal(false);
   protected readonly showCommentError = computed(() => this.addTried() && !this.commentModel().text.trim());
