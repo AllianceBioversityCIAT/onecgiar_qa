@@ -208,6 +208,15 @@ describe('review.mapper (API assessment view → Review view models)', () => {
         expect(text).toContain(`${label}: Some statement`);
       });
 
+      it('does not repeat "statement" when the level label already ends with it, whatever the case', () => {
+        const labels = { toc_levels: { '1': 'Outcome statement', '2': 'Output Statement', '3': 'High-level output STATEMENT ' } };
+        for (const [level, label] of [[1, 'Outcome statement'], [2, 'Output Statement'], [3, 'High-level output STATEMENT']] as const) {
+          const { cardLabels, text } = statementLabels({ level, toc_result: 801, hlo_statement: 'S' }, labels);
+          expect(cardLabels).toContain(label);
+          expect(text).toContain(`${label}: S`);
+        }
+      });
+
       it('keeps the old text when the level is unknown: no level, no labels, or a level id with no label', () => {
         for (const [entry, labels] of [
           [{ toc_result: 801, hlo_statement: 'S' }, LEVELS],
