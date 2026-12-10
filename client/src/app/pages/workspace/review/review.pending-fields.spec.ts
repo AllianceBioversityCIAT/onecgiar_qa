@@ -61,7 +61,7 @@ describe('pending fields (F-067): one predicate for the footer, the sections and
       const base = viewFixture();
       const toc = base.sections[1];
       const programs = { ...toc.fields[2], mode: 'assessed' as const };
-      const narrative = field({ key: 'toc.narrative', label: 'ToC narrative' });
+      const narrative = field({ key: 'toc.narrative', label: 'ToC narrative', core: true, value: 'How the result contributes' });
       const view: AssessmentView = { ...base, sections: [base.sections[0], { ...toc, fields: [toc.fields[0], programs, toc.fields[1], narrative] }, base.sections[2]] };
       const vm = toReviewVm(view, true, ME, 'assessor');
       expect(vm.pendingFields.map((p) => p.key)).toEqual(['toc.entries', 'toc.narrative', 'contributors.science_programs', 'geo.countries', 'geo.regions']);
