@@ -41,12 +41,6 @@ export class ReviewFieldCard {
   readonly aiShown = output();
   readonly aiCopy = output();
 
-  /** F-030: the value as text and links, so an evidence link opens (in a new tab). */
-  protected readonly valueParts = computed(() => textLinks(this.field().value));
-
-  /** F-028: an evidence field's rows, each text with its links, beside its tag chips. */
-  protected readonly rows = computed(() => this.field().evidenceRows?.map((r) => ({ parts: textLinks(r.text), tags: r.tags })) ?? null);
-
   /**
    * F-067: the field was pending and the reader has just validated it: for a moment its rail is green and its mark
    * lands, so the eye sees the card change. Not when the mark leaves for another reason (a comment, the page turning
@@ -54,6 +48,12 @@ export class ReviewFieldCard {
    */
   protected readonly settled = signal(false);
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** F-030: the value as text and links, so an evidence link opens (in a new tab). */
+  protected readonly valueParts = computed(() => textLinks(this.field().value));
+
+  /** F-028: an evidence field's rows, each text with its links, beside its tag chips. */
+  protected readonly rows = computed(() => this.field().evidenceRows?.map((r) => ({ parts: textLinks(r.text), tags: r.tags })) ?? null);
 
   protected readonly toneClass = computed(() => {
     const f = this.field();
