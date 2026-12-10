@@ -77,6 +77,21 @@ describe('Review mapper: evidence under a Principal tag (F-028)', () => {
   });
 });
 
+describe('Review mapper: no notice when Evidence cannot be read (F-028, second pass)', () => {
+  const ofGender = (e: AssessmentField) => byLabel(page([tag('gender', '3')], [e]), 'general_information').tagEvidence;
+
+  it('null, not an array or not applicable: no notice', () => {
+    expect(ofGender(evidenceField(null))).toBeNull();
+    expect(ofGender(evidenceField('a link'))).toBeNull();
+    expect(ofGender({ ...evidenceField([evidence()]), notApplicable: true })).toBeNull();
+  });
+
+  it('an empty Evidence Reporting does not require (hidden when empty): no notice; a required one: notice', () => {
+    expect(ofGender({ ...evidenceField([]), required: false })).toBeNull();
+    expect(ofGender({ ...evidenceField([]), required: true })?.items).toEqual([]);
+  });
+});
+
 describe('Review mapper: chips of an evidence (F-028)', () => {
   it('each evidence carries its tagged-for names, and its text still has no flags', () => {
     const vm = page([], [evidenceField([evidence(), evidence({ link: 'https://k', environment_related: false, innovation_development_related: false, knowledge_product_related_flag: true })])]);
@@ -93,6 +108,26 @@ describe('Review mapper: chips of an evidence (F-028)', () => {
 
   it('a field that is not an evidence has no rows', () => {
     expect(byLabel(page([field({ key: 'general.title', label: 'T', value: ['a', 'b'] })], null), 'general_information').evidenceRows).toBeNull();
+  });
+});
+
+describe('Review mapper: the Principal key comes from tag_levels (F-028, second pass)', () => {
+  const withLevels = (value: unknown, tagLevels: Record<string, string>) =>
+    byLabel(page([field({ key: 'general.gender_tag', label: 'Tag', value: value as string, labels: { tag_levels: tagLevels }, type: 'select' })], [evidenceField([evidence({ gender_related: true })])]), 'general_information').tagEvidence;
+
+  it('takes the key labelled Principal, whatever its number', () => {
+    expect(withLevels('7', { '1': 'Not targeted', '7': 'Principal' })?.items.length).toBe(1);
+    expect(withLevels('3', { '1': 'Not targeted', '3': 'Significant' })).toBeNull();
+  });
+
+  it('reads the number 3, and tag_levels with only "1" and "3"', () => {
+    expect(withLevels(3, { '1': 'Not targeted', '3': 'Principal' })?.items.length).toBe(1);
+    expect(withLevels('2', { '1': 'Not targeted', '3': 'Principal' })).toBeNull();
+  });
+
+  it('falls back to 3 when the labels do not say', () => {
+    const f = field({ key: 'general.gender_tag', label: 'Tag', value: 3 as unknown as string, labels: null, type: 'select' });
+    expect(byLabel(page([f], [evidenceField([evidence({ gender_related: true })])]), 'general_information').tagEvidence?.items.length).toBe(1);
   });
 });
 
@@ -114,6 +149,11 @@ describe('ReviewFieldCard: F-028', () => {
     expect(text).toContain('Evidence for this tag');
     expect(text).toContain('(Private)');
     expect(text).toContain('Where to find it: Table 3');
+  });
+
+  it('shows both the link and a different uploaded file', () => {
+    const el = render([tag('environment', '3')], [evidenceField([evidence({ file_url: 'https://files/x.pdf' })])], 'general_information');
+    expect(Array.from(el.querySelectorAll('[data-testid="tag-evidence"] a')).map((a) => a.getAttribute('href'))).toEqual([LINK, 'https://files/x.pdf']);
   });
 
   it('warns when a Principal tag has no evidence tagged', () => {
