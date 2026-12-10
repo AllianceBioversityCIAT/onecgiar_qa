@@ -5,7 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { AccessControl } from '../../../core/access/access-control';
 import { AssessmentApi } from '../../../core/api/assessment-api';
-import { WorklistOptions, WorklistPage, WorklistQuery, WorklistRow, WorklistTimelines } from '../../../core/api/assessment.models';
+import { QA_STATUSES, WorklistOptions, WorklistPage, WorklistQuery, WorklistRow, WorklistTimelines } from '../../../core/api/assessment.models';
 import { ApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { ResultsView } from './results-view';
@@ -910,6 +910,63 @@ describe('ResultsView on the worklist API', () => {
       expect(api.calls.length).toBe(before + 1);
       expect(statuses(harness)[0]).toContain('Quality Assessed');
       expect(toasts.error).toHaveBeenCalledWith('This result is no longer "Not finished in round 1". The page now shows it as it is.');
+    });
+  });
+
+  // changes/round-one-shared-assessment — Tester suite (frontend-unit): what the T-13 author tests leave open.
+  describe('FR-9 / FR-10: Release as is — Tester gaps', () => {
+    const menuButtons = (harness: RouterTestingHarness) =>
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('tbody button[aria-label^="Actions for result"]')];
+    const inDialog = (name: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button, [role="alertdialog"] button')].find((b) => b.textContent?.trim() === name);
+    const rowText = (harness: RouterTestingHarness, code: string) =>
+      [...harness.routeNativeElement!.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes(code))?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    afterEach(() => document.querySelectorAll('.cdk-overlay-container').forEach((c) => (c.innerHTML = '')));
+
+    it('FR-10 "Admin releases as is", non-409 refusal: the server message is shown, the list is read again, the row stays Not finished, no success toast', async () => {
+      admin.set(true);
+      api.pageAnswer = () => of(page([row('9890', { membershipId: 501, round: 1, status: 'not_finished' })]));
+      api.releaseAnswer = () => throwError(() => new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Try again in a moment.' }));
+      const harness = await open('/results');
+      menuButtons(harness)[0].click();
+      await settle(harness);
+      document.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click();
+      await settle(harness);
+      const before = api.calls.length;
+      inDialog('Release as is')!.click();
+      await settle(harness);
+      expect(api.released).toEqual([{ id: 29, code: 9890 }]);
+      expect(api.calls.length).toBe(before + 1);
+      expect(toasts.error).toHaveBeenCalledWith('Try again in a moment.');
+      expect(toasts.success).not.toHaveBeenCalled();
+      expect(rowText(harness, '9890')).toContain('Not finished in round 1');
+      // The action is still there for a retry.
+      expect(menuButtons(harness)).toHaveLength(1);
+    });
+
+    it('FR-10 AND IT MUST (carried into round 2): a round-2 Not finished row offers the Admin no action; its round-1 twin does', async () => {
+      admin.set(true);
+      api.pageAnswer = () => of(page([row('9890', { membershipId: 601, round: 2, status: 'not_finished' }), row('9891', { membershipId: 501, round: 1, status: 'not_finished' })]));
+      const harness = await open('/results');
+      expect(menuButtons(harness).map((b) => b.getAttribute('aria-label'))).toEqual(['Actions for result 9891']);
+    });
+
+    it('FR-9 AND IT MUST: the Admin gets no row action on a row of any other status', async () => {
+      admin.set(true);
+      const others = QA_STATUSES.filter((s) => s !== 'not_finished');
+      api.pageAnswer = () => of(page(others.map((status, i) => row(String(9000 + i), { round: 1, status }))));
+      const harness = await open('/results');
+      expect(harness.routeNativeElement!.querySelectorAll('tbody tr')).toHaveLength(others.length);
+      expect(menuButtons(harness)).toHaveLength(0);
+    });
+
+    it('FR-9 AND IT MUST: a non-Admin sees the Not finished rows the server lists, with no action and no Release call', async () => {
+      api.pageAnswer = () => of(page([row('9890', { round: 1, status: 'not_finished' }), row('9891', { round: 1, status: 'not_finished' })]));
+      const harness = await open('/results');
+      expect(rowText(harness, '9890')).toContain('Not finished in round 1');
+      expect(menuButtons(harness)).toHaveLength(0);
+      expect(text(harness)).not.toContain('Release as is');
+      expect(api.released).toEqual([]);
     });
   });
 });

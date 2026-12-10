@@ -239,6 +239,19 @@ describe('OverviewView (real data + Sample blocks)', () => {
       await render('assessor');
       expect(todo()).toMatchObject({ count: '2', progress: { done: 1, of: 3 } });
     });
+
+    // changes/round-one-shared-assessment — Tester suite: § 7.6 ROLE_PENDING row, `not_finished` "Pending for the Admin only".
+    it('§ 7.6 / FR-9 BUT NOT: a Not finished row is not an assessor\'s pending work, even when the server lists it', async () => {
+      rows = [row(1, 'pending'), row(2, 'not_finished'), row(3, 'not_finished')];
+      await render('assessor');
+      expect(todo()).toMatchObject({ count: '1' });
+    });
+
+    it('§ 7.6 / FR-9 BUT NOT: an assessor never sees the Admin\'s Not finished count', async () => {
+      rows = [row(1, 'pending'), row(2, 'not_finished')];
+      const el = await render(undefined, [{ role: 'ASSESSOR', resultTypeKey: 'policy_change' }]);
+      expect(el.textContent).not.toContain('Not finished in round 1');
+    });
   });
 
   it('F-036: a Lead assessor works step 1 too: opens on their Assessor Overview and can switch to Lead', async () => {
@@ -267,6 +280,13 @@ describe('overview-live', () => {
     expect(isPendingFor('LEAD_ASSESSOR', a('assessed', true))).toBe(false);
     expect(isPendingFor('TPB', a('assessed', true))).toBe(false);
     expect(isPendingFor('PPU', a('assessed', true))).toBe(false);
+  });
+
+  it('isPendingFor (§ 7.6, changes/round-one-shared-assessment Tester): not_finished is pending work for no review role, open or not', () => {
+    for (const role of ['ASSESSOR', 'LEAD_ASSESSOR', 'TPB', 'PPU'] as const) {
+      expect(isPendingFor(role, { status: 'not_finished', open: true })).toBe(false);
+      expect(isPendingFor(role, { status: 'not_finished', open: false })).toBe(false);
+    }
   });
 
   const ov = (status: OvRow['status'], type = 'policy_change'): OvRow => ({
