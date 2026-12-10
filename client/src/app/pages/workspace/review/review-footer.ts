@@ -1,12 +1,12 @@
 import { Component, ElementRef, Injector, afterNextRender, inject, input, output, viewChild } from '@angular/core';
-import { QaButtonImports } from '../../../ui';
+import { QaButtonImports, QaProgress } from '../../../ui';
 
 export type FooterMode = 'normal' | 'warn' | 'confirm';
 
 /** Sticky footer: Back / Next section, attention counter, Finish assessment (+ warn / confirm steps). */
 @Component({
   selector: 'qa-review-footer',
-  imports: [QaButtonImports],
+  imports: [QaButtonImports, QaProgress],
   templateUrl: './review-footer.html',
   host: {
     class:
@@ -52,6 +52,11 @@ export class ReviewFooter {
   readonly finishBlocked = input('');
   /** The fields named by `finishBlocked` or `finishError`, each a link to its card (P2-4138, round 2 tramo 5). */
   readonly blockedFields = input<readonly { readonly key: string; readonly label: string }[]>([]);
+  /**
+   * F-067: how far the reviewer is ("12 of 16 reviewed · 4 to go", a bar, "Next to validate"), from the same count as
+   * `openCount`. Null = not shown (read only, the TPB, the PPU, nothing to assess): the footer reads as before.
+   */
+  readonly progress = input<{ readonly resolved: number; readonly total: number } | null>(null);
 
   readonly back = output();
   readonly next = output();
@@ -62,6 +67,11 @@ export class ReviewFooter {
   readonly confirmFinish = output();
   /** Go to the card of a field named in the reason (its key). */
   readonly goField = output<string>();
+  /** F-067: "Next to validate": to the next field that still needs the reviewer. */
+  readonly nextPending = output();
+
+  /** What a screen reader says for the bar: "12 of 16 fields reviewed", not a percentage. */
+  protected readonly progressLabel = (value: number, max: number): string => `${value} of ${max} fields reviewed`;
 
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);

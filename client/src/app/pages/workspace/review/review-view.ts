@@ -6,6 +6,7 @@ import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { ASSESSMENT_ERROR } from '../../../core/api/assessment.models';
+import { fieldLabel } from '../../../core/domain/field-label';
 import { inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
@@ -24,7 +25,7 @@ import { ALL_FIELDS, ReviewStore } from './review-store';
 import { AiReasonDialog } from './ai/ai-reason-dialog';
 import { AiReasonAsk, REVIEW_AI_PROVIDERS, ReviewAiHook } from './ai/review-ai-hook';
 import { ReviewTocSection, TocCardAction } from './review-toc-section';
-import { PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, fieldsUndecidedMessage, fieldsUnreviewedMessage, findField, pendingAnswers, pendingAnswersBanner, PreviousCommentStep, previousAssessorSteps, returnsOnAnyComment, toDrawerVm, withPendingAnswers, withdrawOpen } from './review.mapper';
+import { PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, fieldsUndecidedMessage, fieldsUnreviewedMessage, findField, nextPending, pendingAnswers, pendingAnswersBanner, PreviousCommentStep, previousAssessorSteps, returnsOnAnyComment, toDrawerVm, withPendingAnswers, withdrawOpen } from './review.mapper';
 import { QA_GUIDANCE } from './qa-guidance';
 
 /** The review area stacks its navigator on top below this width (container). */
@@ -33,8 +34,12 @@ const NARROW_PX = 900;
 const MAX_COMMENT = 2000;
 /** Toasts sit above the footer of this page (72px; two rows on a phone), where "Finish assessment" is. */
 const TOAST_ABOVE_FOOTER = { desktop: '96px', phone: '148px' } as const;
+/** F-067: the footer is one line taller on a phone while it shows the reviewer's progress. */
+const TOAST_ABOVE_PROGRESS = { desktop: '96px', phone: '174px' } as const;
 /** Below this viewport width the navigator is a drawer (FR-23). */
 const COMPACT_QUERY = '(max-width: 767.98px)';
+/** F-067: how long the card "Next to validate" lands on keeps its ring. */
+const PENDING_LIT_MS = 4000;
 
 /**
  * "Result review" (/results/:code?timeline=:id): the assessor goes through each section of one result and marks
@@ -140,6 +145,10 @@ export class ReviewView {
   protected readonly sectionIdx = linkedSignal<string, number>({ source: this.routeKey, computation: () => sectionFromUrl(untracked(this.routeSection)) });
   protected readonly finishStep = linkedSignal<string, 'none' | 'warn' | 'confirm'>({ source: this.routeKey, computation: () => 'none' });
   private readonly skipped = linkedSignal<string, number>({ source: this.routeKey, computation: () => 0 });
+  /** F-067: the field "Next to validate" last took the reviewer to; the next jump goes on from there. */
+  private readonly pendingAt = linkedSignal<string, string | null>({ source: this.routeKey, computation: () => null });
+  /** F-067: what the last validation did ("Countries validated · 2 to go"), read out by a polite live region. */
+  protected readonly announcement = linkedSignal<string, string>({ source: this.routeKey, computation: () => '' });
 
   /** F-051: one step per live comment of the previous assessor, in page order (empty when there are none). */
   protected readonly previousSteps = computed(() => {
@@ -160,6 +169,11 @@ export class ReviewView {
   protected readonly resolvedCount = computed(() => this.vm()?.resolved ?? 0);
   protected readonly totalCount = computed(() => this.vm()?.total ?? 0);
   protected readonly openCount = computed(() => this.totalCount() - this.resolvedCount());
+  /** F-067: the footer's progress, only for the reader who validates and when there is something to review. */
+  protected readonly progress = computed(() => {
+    const page = this.vm();
+    return page?.canValidate && page.total > 0 ? { resolved: page.resolved, total: page.total } : null;
+  });
 
   // ---- Footer ----
   protected readonly footerMode = computed<FooterMode>(() => {
@@ -290,6 +304,7 @@ export class ReviewView {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => clearTimeout(this.litTimer));
     // An answer typed for a clarification never stays in the box as the draft of something else (the form left
     // because another tab answered, or the step closed): the box empties when the drawer leaves that mode.
     let lastMode: CommentsDrawerMode | null = null;
@@ -337,7 +352,7 @@ export class ReviewView {
     });
     this.destroyRef.onDestroy(() => this.title.setTitle(this.route.snapshot.title ?? DEFAULT_TITLE));
     // The footer with "Finish assessment" is at the bottom right, where the toasts land: lift them while here.
-    this.toasts.bottomOffset.set(TOAST_ABOVE_FOOTER);
+    effect(() => this.toasts.bottomOffset.set(this.progress() ? TOAST_ABOVE_PROGRESS : TOAST_ABOVE_FOOTER));
     this.destroyRef.onDestroy(() => this.toasts.bottomOffset.set(null));
     this.destroyRef.onDestroy(() => clearTimeout(this.flashTimer));
     afterNextRender(() => {
@@ -394,12 +409,12 @@ export class ReviewView {
     const key = id.split('#')[0];
     if (action === 'comment') this.openDrawer(key);
     else if (action === 'approve') this.setGreen(key);
-    else if (action === 'undo') void this.store.setValidated(key, false);
+    else if (action === 'undo') void this.writeGrey(key);
   }
 
   /** Check all, or Uncheck all once every Assessed field is green. */
   protected toggleAll(): void {
-    if (this.allGreen()) void this.store.setAllValidated(false);
+    if (this.allGreen()) void this.writeGrey(ALL_FIELDS);
     else this.setGreen(ALL_FIELDS);
   }
 
@@ -443,8 +458,36 @@ export class ReviewView {
     void this.writeGreen(key);
   }
 
-  private writeGreen(key: string): Promise<boolean> {
-    return key === ALL_FIELDS ? this.store.setAllValidated(true) : this.store.setValidated(key, true);
+  private async writeGreen(key: string): Promise<boolean> {
+    const route = this.routeKey();
+    const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(true) : this.store.setValidated(key, true));
+    if (saved && route === this.routeKey()) this.announce(key, 'validated');
+    return saved;
+  }
+
+  /** Undo, or Uncheck all. */
+  private async writeGrey(key: string): Promise<void> {
+    const route = this.routeKey();
+    const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(false) : this.store.setValidated(key, false));
+    if (saved && route === this.routeKey()) this.announce(key, 'no longer validated');
+  }
+
+  /**
+   * F-067: says what a saved validation did and how many fields are left, with the footer's own count. Only for the
+   * reader who validates; a write that did not go through says nothing here (its card shows why).
+   */
+  private announce(key: string, did: 'validated' | 'no longer validated'): void {
+    const view = this.store.view();
+    if (!view || !this.vm()?.canValidate) return;
+    const left = this.openCount();
+    const rest = left > 0 ? `${left} to go` : 'all fields reviewed';
+    if (key === ALL_FIELDS) {
+      // Check all / Uncheck all.
+      this.announcement.set(did === 'validated' ? (left > 0 ? `Fields validated · ${rest}` : 'All fields validated') : `All validations removed · ${rest}`);
+      return;
+    }
+    const field = findField(view, key)?.field;
+    this.announcement.set(`${field ? fieldLabel(field.key, field.label) : 'Field'} ${did} · ${rest}`);
   }
 
   protected confirmEnd(): void {
@@ -538,6 +581,39 @@ export class ReviewView {
   protected reviewThem(): void {
     this.goSection(Math.max(0, this.sectionNav().findIndex((s) => s.open > 0)));
   }
+
+  /**
+   * F-067 "Next to validate": to the next field the footer still counts as open, in page order (its section opens, the
+   * card scrolls into view and takes the focus) and a ring on it for a moment, so the eye finds it.
+   */
+  protected goNextPending(): void {
+    const page = this.vm();
+    const target = page && nextPending(page, this.pendingAt(), this.current()?.key ?? null);
+    if (!target) return;
+    this.pendingAt.set(target.key);
+    this.goField(target.key);
+    afterNextRender(
+      () => {
+        const card = document.getElementById(`review-field-${target.key}`);
+        if (card) this.lightCard(card);
+      },
+      { injector: this.injector },
+    );
+  }
+
+  /** One card lit at a time, read by `data-flash` in the card's classes. */
+  private lightCard(card: HTMLElement): void {
+    this.litCard?.removeAttribute('data-flash');
+    clearTimeout(this.litTimer);
+    card.setAttribute('data-flash', 'true');
+    this.litCard = card;
+    this.litTimer = setTimeout(() => {
+      card.removeAttribute('data-flash');
+      if (this.litCard === card) this.litCard = null;
+    }, PENDING_LIT_MS);
+  }
+  private litCard: HTMLElement | null = null;
+  private litTimer: ReturnType<typeof setTimeout> | undefined;
 
   protected keepWorking(): void {
     this.finishError.set('');

@@ -29,6 +29,11 @@ export class ReviewAside {
   readonly narrow = input(false);
   /** Collapsed to the 56px rail. */
   readonly rail = model(false);
+  /**
+   * F-067: the reader validates on this page, so each section's pending count stands out (amber); read only, as before.
+   * The page announces each validation with its own count then, so the count here is not read out a second time.
+   */
+  readonly attention = input(false);
 
   /** Link to the written guidance of the cycle; none until a real one exists (the mockup's was a placeholder). */
   readonly guidance = input<{ readonly url: string; readonly label: string } | null>(null);

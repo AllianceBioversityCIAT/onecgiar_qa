@@ -501,7 +501,12 @@ export class ReviewStore implements OnDestroy {
         }
       }
       if (this.fieldRefusal(busyKey, e)) return false;
-      await this.resync(e);
+      const outOfDate = await this.resync(e);
+      // F-067: one field's write that did not go through also says so on its card, where the reviewer is looking. Not
+      // when the page was out of date (the reload shows what changed), nor when the reload found it saved after all.
+      if (busyKey !== ALL_FIELDS && !outOfDate && this.still(at) && this.fieldOf(busyKey)?.validated !== body.validated) {
+        this.fieldErrors.update((map) => new Map(map).set(busyKey, `Not saved. ${e.message}`));
+      }
       this.toasts.error(e.message);
       return false;
     } finally {
@@ -875,6 +880,10 @@ export class ReviewStore implements OnDestroy {
       );
     }
     return true;
+  }
+
+  private fieldOf(key: string): AssessmentField | undefined {
+    return this.view()?.sections.flatMap((s) => s.fields).find((f) => f.key === key);
   }
 
   /** Drops the refusal shown on one field (`null` = on every field). */
