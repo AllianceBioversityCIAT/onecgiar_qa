@@ -90,13 +90,15 @@ describe('ExportCommentsDrawer (F-061)', () => {
     expect(fixture.componentInstance.open()).toBe(false);
   });
 
-  it('a failure shows the server message as a toast and in the drawer, which stays open', async () => {
+  it('a failure shows the server message in the drawer (role=alert, no toast hidden under it), which stays open', async () => {
     const fixture = await render();
     downloadButton().click();
     download.settle().reject(new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'The service is not available right now. Try again in a few minutes.' }));
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(toastErrors).toEqual(['The service is not available right now. Try again in a few minutes.']);
+    // No toast: the drawer is a CDK popover in the browser's top layer, so a toast would sit under it unseen
+    // (seen in the harness, f061_toast_skeleton.mjs). The inline alert is the one message.
+    expect(toastErrors).toEqual([]);
     expect(document.querySelector('[role="alert"]')?.textContent).toContain('Try again in a few minutes.');
     expect(fixture.componentInstance.open()).toBe(true);
     expect(downloadButton().getAttribute('aria-busy')).toBeNull();
