@@ -49,9 +49,48 @@
         </div>
       }
     </div>
+  } @else if (rows(); as rows) {
+    <!-- F-028: an evidence reads one by one, with chips for the tags it is marked for (as Reporting shows them). -->
+    <ul class="m-0 box-border flex w-full list-none flex-col gap-2 rounded-lg bg-(--surface-5) p-0 group-data-[view=true]/field:bg-transparent">
+      @for (row of rows; track $index) {
+        <li class="flex min-w-0 flex-col gap-1.5 px-3 py-2.5 group-data-[view=true]/field:px-0 group-data-[view=true]/field:py-1 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-(--border)">
+          <span class="text-(length:--fs-14) leading-[1.55] text-pretty wrap-anywhere whitespace-pre-line text-(--text) group-data-[view=true]/field:text-(--text-3)">@for (part of row.parts; track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</span>
+          @if (row.tags.length) {
+            <span class="flex flex-wrap gap-1.5" role="list" aria-label="Tagged for">
+              @for (tag of row.tags; track tag) {
+                <span role="listitem" data-testid="evidence-chip" class="qa-tag qa-tag--info max-w-full px-1.5 py-px text-left whitespace-normal">{{ tag }}</span>
+              }
+            </span>
+          }
+        </li>
+      }
+    </ul>
   } @else {
     <!-- A view-only field is context, not work: plain text without the fill, so the fields to assess stand out. -->
     <div class="box-border w-full rounded-lg bg-(--surface-5) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-pretty wrap-anywhere whitespace-pre-line text-(--text) group-data-[view=true]/field:bg-transparent group-data-[view=true]/field:px-0 group-data-[view=true]/field:py-0 group-data-[view=true]/field:text-(--text-3)">@for (part of valueParts(); track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</div>
+  }
+
+  @if (f.tagEvidence; as te) {
+    @if (te.items.length) {
+      <div data-testid="tag-evidence" class="box-border flex w-full min-w-0 flex-col gap-1.5 rounded-lg border border-(--border) bg-(--surface) px-3 py-2.5">
+        <span class="text-(length:--fs-12) font-medium text-(--text-muted)">Evidence for this tag</span>
+        <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+          @for (item of te.items; track $index) {
+            <li class="min-w-0 text-(length:--fs-13) leading-[1.5] text-pretty wrap-anywhere text-(--text-2)">
+              @if (item.href; as href) {
+                <a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ item.label }}<span class="sr-only"> (opens in a new tab)</span></a>
+              } @else {
+                <span>{{ item.label }}</span>
+              }
+              @if (item.isPrivate) {<span class="text-(--text-3)">&nbsp;(Private)</span>}
+              @if (item.where) {<span class="block text-(--text-3)">Where to find it: {{ item.where }}</span>}
+            </li>
+          }
+        </ul>
+      </div>
+    } @else {
+      <p data-testid="tag-evidence-missing" role="note" class="m-0 box-border w-full rounded-lg bg-(--st-editing-bg) px-3 py-2 text-(length:--fs-13) leading-[1.5] text-pretty text-(--st-editing-fg)">No evidence tagged for this Impact Area in Reporting.</p>
+    }
   }
 
   @if (f.nowInReporting) {

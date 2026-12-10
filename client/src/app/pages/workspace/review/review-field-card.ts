@@ -38,6 +38,9 @@ export class ReviewFieldCard {
   /** F-030: the value as text and links, so an evidence link opens (in a new tab). */
   protected readonly valueParts = computed(() => textLinks(this.field().value));
 
+  /** F-028: an evidence field's rows, each text with its links, beside its tag chips. */
+  protected readonly rows = computed(() => this.field().evidenceRows?.map((r) => ({ parts: textLinks(r.text), tags: r.tags })) ?? null);
+
   protected readonly toneClass = computed(() => {
     const f = this.field();
     if (f.highlighted) return 'border-l-[3px] border-l-(--danger) bg-(--danger-bg) pl-[21px] max-sm:pl-[13px]';
