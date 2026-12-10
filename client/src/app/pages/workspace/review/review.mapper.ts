@@ -28,7 +28,10 @@ import {
   isCase,
   isEscalated,
   isGreen,
+  PLANNED_RESULT_KEY,
+  isHiddenByPlannedResult,
   isHiddenWhenEmpty,
+  plannedBranch,
   inScope,
   isJudge,
   isTpbKind,
@@ -968,9 +971,15 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const fieldsOf = (fields: readonly AssessmentField[]): readonly AssessmentField[] =>
     auto ? fields.map(asContext) : roundTwo ? fields.map(leadContext) : fields;
   // F-033: the fields the page shows, before anything is counted (a hidden field never asks for attention).
+  // Santi, 10-dic-2026: the ToC's one Yes/No decides which of its questions apply; empty or unknown shows everything.
+  const planned = plannedBranch(view.sections.flatMap((s) => s.fields).find((f) => f.key === PLANNED_RESULT_KEY)?.value);
   const shownOf = (s: AssessmentSection): readonly AssessmentField[] =>
     // An `all`-scope Lead must reach every Assessed field (Finish waits for each), so none of them is hidden when empty.
-    s.key === TOC_SECTION_KEY ? fieldsOf(s.fields) : fieldsOf(s.fields).filter((f) => !quietlyEmpty(f) || (scope === 'all' && isAssessed(f)));
+    fieldsOf(s.fields).filter((f) =>
+      s.key === TOC_SECTION_KEY
+        ? !isHiddenByPlannedResult(f, planned) || (scope === 'all' && isAssessed(f))
+        : !quietlyEmpty(f) || (scope === 'all' && isAssessed(f)),
+    );
   const shownSections = view.sections
     .map((s) => ({ section: s, fields: shownOf(s) }))
     .filter(({ section, fields }) => fields.length > 0 || section.fields.length === 0);
