@@ -12,6 +12,7 @@ import {
   Decision,
   DecisionKind,
   LeadScope,
+  Person,
   ProgramResponseKind,
   TOC_SECTION_KEY,
   ThreadItem,
@@ -1107,22 +1108,55 @@ export interface PreviousCommentsField {
   readonly count: number;
 }
 
+/** One comment of the previous assessor, as an item of the finder menu (F-051). */
+export interface PreviousCommentStep {
+  readonly key: string;
+  readonly commentId: number;
+  readonly fieldLabel: string;
+  readonly section: string;
+  readonly who: string;
+  readonly date: string;
+  /** The first ~80 characters of the comment. */
+  readonly excerpt: string;
+}
+
+const EXCERPT_MAX = 80;
+const excerptOf = (body: string): string => {
+  const flat = body.replace(/\s+/g, ' ').trim();
+  return flat.length > EXCERPT_MAX ? `${flat.slice(0, EXCERPT_MAX).trimEnd()}…` : flat;
+};
+
 /**
- * F-051: the fields, in the order the page shows them, that carry live comments written by someone else in round 1:
- * the previous assessor's. Read from what the page already has: the round-1 `thread` a Lead / TPB / PPU reads, and the
- * round-1 `comments` of any other author (an Admin or a second assessor reading round 1). Never the reader's own
- * comments, a withdrawn one, nor a round-2 one (the Lead's escalations). The view does not name "the previous
- * assessor" apart from the comment's author, so authorship is the rule: another person than the reader.
+ * F-051: every live comment, in the order the page shows them, that someone else wrote in round 1: the previous
+ * assessor's. Read from what the page already has: the round-1 `thread` a Lead / TPB / PPU reads, and the round-1
+ * `comments` of any other author (an Admin or a second assessor reading round 1). Never the reader's own comments,
+ * a withdrawn one, nor a round-2 one (the Lead's escalations). The view does not name "the previous assessor" apart
+ * from the comment's author, so authorship is the rule: another person than the reader. A comment present in both the
+ * thread and `comments` counts once; inside a field they go oldest first.
  */
-export function previousAssessorComments(view: AssessmentView, me: number | null): readonly PreviousCommentsField[] {
-  const out: PreviousCommentsField[] = [];
+export function previousAssessorSteps(view: AssessmentView, me: number | null): readonly PreviousCommentStep[] {
+  const out: PreviousCommentStep[] = [];
   for (const section of view.sections) {
     for (const f of section.fields) {
-      const ids = new Set<number>();
-      for (const t of f.thread ?? []) if (t.author.id !== me && (t.round ?? 1) < 2) ids.add(t.commentId);
-      for (const c of f.comments) if (c.author.id !== me && c.round < 2 && !c.withdrawnAt) ids.add(c.id);
-      if (ids.size) out.push({ key: f.key, label: fieldLabel(f.key, f.label), count: ids.size });
+      const found = new Map<number, { author: Person; createdAt: string; body: string }>();
+      for (const t of f.thread ?? []) if (t.author.id !== me && (t.round ?? 1) < 2) found.set(t.commentId, t);
+      for (const c of f.comments) if (c.author.id !== me && c.round < 2 && !c.withdrawnAt) found.set(c.id, c);
+      const rows = [...found].sort(([, x], [, y]) => x.createdAt.localeCompare(y.createdAt));
+      for (const [commentId, c] of rows) {
+        out.push({ key: f.key, commentId, fieldLabel: fieldLabel(f.key, f.label), section: section.label, who: reviewerLabel(c.author), date: romeDay(c.createdAt), excerpt: excerptOf(c.body) });
+      }
     }
+  }
+  return out;
+}
+
+/** The same comments grouped by field, in page order, with how many each field holds (F-051). */
+export function previousAssessorComments(view: AssessmentView, me: number | null): readonly PreviousCommentsField[] {
+  const out: PreviousCommentsField[] = [];
+  for (const s of previousAssessorSteps(view, me)) {
+    const last = out[out.length - 1];
+    if (last?.key === s.key) out[out.length - 1] = { ...last, count: last.count + 1 };
+    else out.push({ key: s.key, label: s.fieldLabel, count: 1 });
   }
   return out;
 }

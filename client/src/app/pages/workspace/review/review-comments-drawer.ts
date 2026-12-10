@@ -80,6 +80,8 @@ export class ReviewCommentsDrawer {
   readonly serverError = input('');
   /** Longest text the API takes, counted by character (0: no counter). */
   readonly maxLength = input(0);
+  /** F-051: id of the comment the finder chose; it is marked and scrolled into view. */
+  readonly highlightId = input<number | null>(null);
 
   readonly add = output();
   readonly quickPick = output<string>();
@@ -157,10 +159,17 @@ export class ReviewCommentsDrawer {
       if (!this.open() || !this.focusTick()) return;
       // Wait for the sheet's own initial focus, then put the caret at the end of the draft.
       setTimeout(() => {
+        const hit = this.highlightId();
         const el = this.textarea()?.nativeElement;
-        if (!el) return;
-        el.focus();
-        el.setSelectionRange(el.value.length, el.value.length);
+        if (el) {
+          // The finder (F-051) wants the chosen comment in view, so the focus does not scroll to the box.
+          el.focus({ preventScroll: hit !== null });
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
+        if (hit !== null) {
+          const reduce = matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          document.getElementById(`review-comment-${hit}`)?.scrollIntoView?.({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+        }
       }, 80);
     });
   }
