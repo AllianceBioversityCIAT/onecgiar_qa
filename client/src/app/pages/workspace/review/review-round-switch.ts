@@ -60,8 +60,9 @@ export class ReviewRoundSwitch {
     if (next === null || next === this.round()) return;
     this.picked.set(String(next));
     this.roundChange.emit(next);
-    // A pick whose load never showed (refused or failed before the page drew it busy) goes back once drawn.
-    afterNextRender({ read: () => this.settle() }, { injector: this.injector });
+    // A pick whose load never showed (refused or failed before the page drew it busy) goes back once drawn. A signal
+    // write that redraws the control: the `write` phase (`read` is for DOM reads only).
+    afterNextRender({ write: () => this.settle() }, { injector: this.injector });
   }
 
   private settle(): void {

@@ -44,7 +44,8 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
       return { fixture, el: fixture.nativeElement as HTMLElement };
     };
 
-    it('moves with the round on screen: picked, loading, landed', async () => {
+    // Control: the happy path drew the same with the old binding; the next case is the one that failed without the fix.
+    it('moves with the round on screen: picked, loading, landed (control)', async () => {
       const { fixture, el } = mount();
       expect(picked(el)).toBe('Round 2');
       el.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
@@ -127,16 +128,18 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
         });
         const store = TestBed.inject(ReviewStore);
         await store.load('9890', '29', link);
-        expect(store.view()!.round).toBe(1);
+        expect(store.view()!.round).toBe(1); // control: the fixture's own round
+        // The fix: a round-1 view has no earlier round, whatever `previousMembershipId` names (failed before it).
         expect(store.canSwitchRound()).toBe(false);
         expect(store.shownRound()).toBe(1);
-        // The round on screen is not "the earlier round": the page is not forced read only by it.
+        // Control (held before the fix too: `load` never sets `viewingEarlier`): the page is not forced read only.
         expect(store.viewingEarlier()).toBe(false);
         expect(store.readOnly()).toBe(false);
       },
     );
 
-    it('the round it draws as picked is the round on screen: 2 on the latest, 1 once round 1 landed, 2 again', async () => {
+    // Control: on a result that does have round 1, `shownRound` gives what the old `viewingEarlier ? 1 : 2` gave.
+    it('the round it draws as picked is the round on screen: 2 on the latest, 1 once round 1 landed, 2 again (control)', async () => {
       const { store } = await setup('ADMIN', 77);
       expect(store.view()!.round).toBe(2);
       expect(store.shownRound()).toBe(2);
@@ -163,7 +166,9 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
     });
 
     it('after the Admin picks a round, a re-read stays on that round, not on the ?round of the link', async () => {
-      // The link names round 2 (a round-2 row): only a round-2 view offers the switch (a round-1 view has no earlier round).
+      // The link names round 2 (a round-2 row): only a round-2 view offers the switch, so the old scenario (a `?round=1`
+      // link, then the Admin picks round 2) can no longer happen. What tells the fix apart is the round the re-read asks
+      // (the latest, not the link's 2); the `round` checks are controls (both reads answer round 2).
       const api = {
         view: vi.fn<(t: number, c: number, round?: 1 | 2) => Observable<AssessmentView>>((_t, _c, round) => of(round === 1 ? earlier() : latest())),
         quickComments: vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([])),
@@ -182,10 +187,10 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
       expect(api.view).toHaveBeenLastCalledWith(29, 9890, 2);
       await store.selectRound(1);
       await store.selectRound(2);
-      expect(store.view()!.round).toBe(2);
+      expect(store.view()!.round).toBe(2); // control
       await store['reload']();
       expect(api.view).toHaveBeenLastCalledWith(29, 9890, undefined);
-      expect(store.view()!.round).toBe(2);
+      expect(store.view()!.round).toBe(2); // control
     });
   });
 

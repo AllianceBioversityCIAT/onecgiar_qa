@@ -2048,7 +2048,8 @@ describe('ReviewView on the assessment API', () => {
         expect(el.querySelector('[data-testid="admin-role-picker"]')).not.toBeNull();
       });
 
-      it('the switch draws as picked the round on screen: Round 2 on the latest, Round 1 once it landed', async () => {
+      // Control: the happy path drew the same with the old binding (`viewingEarlier ? 1 : 2`).
+      it('the switch draws as picked the round on screen: Round 2 on the latest, Round 1 once it landed (control)', async () => {
         asAdmin();
         api.view.mockImplementation((_t, _c, round) => of(round === 1 ? roundOne() : latest()));
         const el = await open();
