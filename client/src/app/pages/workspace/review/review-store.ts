@@ -1,5 +1,5 @@
 // @akili-spec assessment/step-1-assessment
-import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Injectable, OnDestroy, computed, inject, linkedSignal, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { ActingRole, ActingRoleState } from '../../../core/api/acting-role';
 import { AssessmentApi } from '../../../core/api/assessment-api';
@@ -28,6 +28,7 @@ import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
 import { ReviewerMode, isRemoved, reviewerModeOf, toReviewVm } from './review.mapper';
+import type { RoundSummaries } from './review-round-switch';
 
 export type ReviewLoadState = 'loading' | 'ready' | 'error';
 
@@ -227,6 +228,21 @@ export class ReviewStore implements OnDestroy {
    * label and the content can never disagree (qatest 10-dic: a round-1 page drew "Round 2" as picked).
    */
   readonly shownRound = computed<1 | 2>(() => (this.view()?.round === 2 ? 2 : 1));
+  /**
+   * How each round stands for the Round tabs: the assessment of every round view the page read for this result (the
+   * latest on load, round 1 once the Admin opened it), the newest read of a round winning. Another result starts over.
+   * Only views that landed count, so a failed switch adds nothing.
+   */
+  readonly roundSummaries = computed<RoundSummaries>(() => this.roundsRead().rounds);
+  private readonly roundsRead = linkedSignal<AssessmentView | null, { readonly result: string; readonly rounds: RoundSummaries }>({
+    source: this.view,
+    computation: (view, before) => {
+      if (!view) return { result: '', rounds: {} };
+      const result = `${view.header.timeline.id}:${view.header.resultCode}`;
+      const kept = before?.value.result === result ? before.value.rounds : {};
+      return { result, rounds: { ...kept, [view.round === 2 ? 2 : 1]: view.assessment } };
+    },
+  });
   private readonly isAdmin = inject(AccessControl).isAdmin;
   /**
    * One flag for every write control of the page (cards, finish, withdraw, clarification answer, role picker): round 1
