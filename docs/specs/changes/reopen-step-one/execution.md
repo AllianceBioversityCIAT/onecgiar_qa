@@ -57,3 +57,32 @@ Gate for every task: no failing test beyond this list.
 - **Issues encountered:** a `prettier --write` on the schema folder rewrote 33 untouched files (line endings); the Implementer restored them.
 - **Budget running totals:** tasks 1/10 · production LOC ≈ 292 / ≈ 1,230 · test LOC ≈ 374 / ≈ 1,800 · review rounds 1 / ≈ 16 → within budget.
 - **Final verification:** VERIFIED (above).
+
+### T-3: Add the pure reopen rules — PASS (2026-12-11)
+
+- **Attempt 1 — Reviewer FAIL**
+  - Files changed: new `server/src/assessment/step-reopen-rules.ts`, new `server/src/assessment/step-reopen-rules.spec.ts`, `server/src/admin-config/timelines/timeline-rules.ts` (6 `export` keywords).
+  - Implementer verification: lint 0, build 0, `Tests 6 failed | 5149 passed | 9 skipped` (6 = baseline). Evidence re-run (Leader inline): `Test Files 2 failed | 152 passed | 2 skipped (156)`, `Tests 6 failed | 5149 passed | 9 skipped (5164)` → VERIFIED.
+  - First TDD red: 36 failed / 12 passed against a wrong stub. Falsifier (`>= 0`): 3 failed / 45 passed on the closing-minute rows.
+  - Reviewer verdict: **FAIL** (verbatim):
+    > 1. **Discovered Issue:** The TZ pin runs too late for the data it is meant to cover. `process.env.TZ = 'America/Bogota'` is set in `beforeAll`. But every Date in the minute rows is built in a `describe` body, which vitest runs while collecting tests, before `beforeAll` (`rows` in `describe('endedAfterClose …')`, e.g. `new Date(2026, 10, 6, 17, 59, 0)`; `inClosingMinute`, `oneMinuteLater`, `beforeClose` and the `table` Dates in `describe('classifyCandidate …')`). So these Dates are local times in the machine's own zone. On a Bogota (UTC-5) machine they happen to land on the intended instants. On a UTC CI runner, `17:59:00` local is 18:59 Rome … The `the zone of this spec` test passes everywhere because it builds its Dates inside `it`. It proves the pin works, not that the rows use it.
+    > **Violated Rule:** tasks.md T-3 *Disqualifier*; design.md § 11 P-16; pattern `ingestion/load-runner.spec.ts:1451` "The zone is set BEFORE any date of the world is built."
+    > **Remediation Suggestion:** Build every row Date after the pin (factories called inside `it`; or set `process.env.TZ` at module top level before any row is built and restore in `afterAll`; or ISO `Z` instants with the Bogota pin kept). Prove it: run the spec under `TZ=UTC` and `TZ=Europe/Rome` and record both green. Re-record the falsifier red under the fixed fixture.
+  - ADVISORY: assumption 5 (`keptQaed` only for selected rows) conforms to FR-3 / § 7 *Selection*; assumptions 1, 3, 4, 6 consistent; `readMoment` duplicates `readBoundary`'s `At` branch (`''` → `INVALID` vs `REQUIRED`) — prefer exporting a thin `readAtBoundary`; field paths assume 1-based gapless positions; `Boundary`/`ReadBoundary` exported beyond the named check (types only); the "step 2 closed" matrix shape opens before step 1.
+  - Implementer assumptions (carried verbatim from the report): (1) added `checkReopenDates({steps, closesAt, stepTwoOpensAt?, now})` → `FieldIssue[]`; a close in the current minute is accepted. (2) Rome moments read locally with `isRomeMinute`/`isDstHour`. (3) `roundTwo` is a boolean computed by the store (P-20). (4) "Step 2 started" = any later step not `upcoming`; a hold reads `REOPEN_NOT_CLOSED`. (5) `keptQaed` only applies to selected rows. (6) Flat `ReopenCandidate`; T-4 maps store rows into it.
+  - runtime events: none.
+- **Attempt 2** — effort bumped high → xhigh; fresh Implementer with the verbatim FAIL.
+  - Files changed: `server/src/assessment/step-reopen-rules.spec.ts` only (TZ pin moved to module top level before any `describe` body; row instants as ISO `Z` strings; new test `is in force for the instants of the rows`).
+  - Implementer verification: spec `Tests 49 passed (49)` under machine zone, `TZ=UTC`, `TZ=Europe/Rome`, `TZ=Asia/Tokyo`; full command lint 0, build 0, `Tests 6 failed | 5150 passed | 9 skipped (5165)` (6 = baseline).
+  - Falsifier red (`>= 0`, `TZ=UTC`): `Tests 3 failed | 46 passed (49)` — `endedAfterClose … in the closing minute, first second -> false` / `last second -> false`: `expected true to be false`; `classifyCandidate … an Admin end in the closing minute is excluded`: `expected 'back' to be 'excluded'`. Reverted (rules file line `… oldClosesAt) > 0;`, no BOM — Leader checked).
+  - Evidence re-run (Leader inline): spec under `TZ=UTC` → `Tests 49 passed (49)`; full command → lint 0, build 0, `Test Files 2 failed | 152 passed | 2 skipped (156)`, `Tests 6 failed | 5150 passed | 9 skipped (5165)` → **VERIFIED**.
+  - Reviewer: **PASS** — the pin now covers the rows; a rule reading the process zone would still fail the "one minute later" rows; falsifier traced to behavioral assertions; 18-cell FR-1 matrix, `BEFORE_TODAY`, FR-3/DD-3/DD-11 rows all present with exact-value assertions; `endedAfterClose` matches design § 7; `timeline-rules.ts` export-only.
+  - ADVISORY: `reopenEligibility` with empty `steps` gives `Math.min()` = `Infinity` → `REOPEN_NOT_CLOSED` silently (guard or note that the store always passes ≥ 1 step); the matrix's "step 2 closed" shape is not a real timeline order (add a comment).
+  - runtime events: none.
+- **Final status:** PASS on attempt 2 · Review: checklist (Reviewer ran: `Review` field is `checklist`, override b — exported symbol).
+- **Requirements covered:** FR-1 *Mistaken close* (BUT `BEFORE_TODAY`), *Step 2 already open*; FR-3 *Admin ended after close*, *Not step-1 ends*, *Quality Assessed already in Reporting* (classification).
+- **spawns:** implementer 25 calls, 145,651 tokens, ended complete; reviewer 11 calls, 58,989 tokens, ended complete (FAIL); implementer 17 calls, 105,776 tokens, ended complete; reviewer — not reported by host at write time, ended complete (PASS).
+- **Decisions made:** skills `nestjs-testing`, `tdd` as listed; effort high → xhigh on attempt 2. Added `checkReopenDates` (date checks are not in § 7's `reopenEligibility` signature); `keptQaed` only for selected rows (Reviewer: conforms to FR-3 / § 7 *Selection*).
+- **Forward pointer → T-4:** the store must pass at least one step to `reopenEligibility`, compute `roundTwo` per P-20, and map rows into the flat `ReopenCandidate`.
+- **Budget running totals:** tasks 2/10 · production LOC ≈ 484 / ≈ 1,230 · test LOC ≈ 780 / ≈ 1,800 · review rounds 3 / ≈ 16 → within budget.
+- **Final verification:** VERIFIED (above).

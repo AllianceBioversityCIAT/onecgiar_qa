@@ -83,7 +83,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-3: Add the pure reopen rules (eligibility, selection, Rome minute)
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-2
 - **Requirements:**
