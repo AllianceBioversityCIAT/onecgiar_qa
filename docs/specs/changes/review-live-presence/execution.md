@@ -112,3 +112,58 @@ Running totals vs budget: tasks 1/7 closed · production LOC ≈ 47 client (T-4)
 - ADVISORY carried from attempt 1 (not gating, not new work): lint comparator at `schema.spec.ts:3701`; no tie-break on equal `arrivedAt` in `othersPresent`; FK `no action` means a future delete path must drop presence rows first; `othersPresent` relies on T-2's `live()` to filter liveness (doc comment only on `PresenceRow`).
 - Final verification: VERIFIED + Reviewer PASS (attempt 2).
 - Running totals vs budget: tasks 2/7 closed · production LOC ≈ 47 client + ~110 server (schema, SQL, down, rules; snapshot JSON excluded as generated) of ~650 · review rounds 3/10.
+
+### T-2: Add the presence store (Drizzle adapter) and the sweeper — PASS (attempt 2)
+
+**Attempt 1 — FAIL**
+- Skills / effort: nestjs-data, nestjs-testing · medium.
+- Files changed (all new): `server/src/assessment/presence.store.ts`, `presence-sweeper.ts`, `presence.store.spec.ts`, `presence-sweeper.spec.ts`. `assessment.module.ts` untouched (wiring narrowed to T-3 by the brief).
+- Implementer verification: `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` → lint 0 errors (1 warning `schema.spec.ts:3701`, T-1 advisory); build clean; `Test Files 2 failed | 154 passed | 2 skipped (158)`, `Tests 6 failed | 5097 passed | 9 skipped (5112)` — the 6 pre-existing failures only.
+- Falsifier 1 (swap assignment order): swapping the keys in the store's `set` object stayed green, because Drizzle emits the SET list in schema column order; reordering the schema columns temporarily gave `AssertionError: expected 55 to be less than 40`. Restored.
+- Falsifier 2 (`users.email` in `live`): `AssertionError: expected 'select \`review_presence\`.\`user_id\`, \`…' to be 'select \`review_presence\`.\`user_id\`, \`…' // Object.is equality`.
+- Falsifier 3 (`setInterval`): `AssertionError: expected 1 to be +0 // Object.is equality` ("is re-armed after a sweep ends, not on a fixed interval"); "unrefs the timer" also red.
+- Evidence re-run (Leader inline): identical counts → **VERIFIED**.
+- Reviewer (akili-reviewer, opus): **FAIL** — report verbatim:
+
+> STATUS: FAIL
+> SUMMARY: T-2's shape matches the spec. The upsert is one statement, `drop`, `live` and `deleteIdle` are one statement each, `live` selects no email or name, and the sweeper follows the release-sweeper pattern. All three falsifiers go red on behavioural assertions, and neither disqualifier applies. It fails on one thing: the two time values written by hand inside the upsert's `if(...)` go to the database in a different time format from every other time value in the same statement. The test converts them away, so it cannot catch this.
+>
+> Answers to your questions:
+> (1) Assignment order: design § 5 is met. The spec checks the real SQL that Drizzle generates, so whatever sets the order is covered. Reordering the schema columns turned it red (55 < 40), which tests what the falsifier is after. Swapping keys in the `set` object cannot change the output, because Drizzle 0.45 builds the SET list in schema column order. So the order does not depend on anything untested.
+> (2) The disqualifiers do not apply. `drizzle.mock()` plus `toSQL()` is the repo's own store-test style (as in `assessment.reviewer-store.spec.ts`), and it reads the real generated SQL. The sweeper spec moves the fake clock past the interval (`INTERVAL - 1`, then `+1`, then `3 * INTERVAL`).
+> (3) Yes. In `ON DUPLICATE KEY UPDATE`, `review_presence.seen_at` reads the row's current value, and because `arrived_at` is assigned first, that is still the old `seen_at`. Correct.
+> (4) The sweeper reads time only through `ADMIN_CONFIG_CLOCK`. Its log line carries fixed words plus `error.name`, never the message, and the test with `nick@example.org` proves it. NFR-3 is met.
+>
+> ISSUES:
+> 1.  **Discovered Issue:** In `server/src/assessment/presence.store.ts:57`, `sql\`if(${p.seenAt} > ${cutoff}, ${p.arrivedAt}, ${now})\`` passes `cutoff` and `now` as raw `Date` objects. Drizzle 0.45 (`sql/sql.js:190`) sends a raw template value to the driver unchanged. mysql2 (the pool in `drizzle.module.ts` sets no `timezone`, so it uses the `'local'` default) then writes it in the **server's local time**. Every other time value goes through the `datetime` column encoder (`mysql-core/columns/datetime.js:29-30`), which writes **UTC**. That covers `values(...)`, `seen_at = ?`, `live`'s `gt(seenAt, cutoff)` and `deleteIdle`. Nothing in the repo pins `TZ`. Because MySQL `DATETIME` stores no zone, on a server not running in UTC:
+>     *   the upsert's liveness test and the list's liveness test disagree;
+>     *   a reset writes `arrived_at` shifted by the zone offset.
+>     Ahead of UTC (for example Rome), every beat looks expired and `arrived_at` resets each time, so arrival order is lost. Behind UTC (for example Bogotá), a row never resets. The test hides this: `presence.store.spec.ts:35` converts `Date` params with `toISOString()` before comparing, and never checks the `now` param. The implementer's note "Datetime params asserted as strings" does not hold for these two values.
+>     *   **Violated Rule:** `design.md` § 5: "`arrived_at` | Kept on a live upsert; reset to now when the row had expired (> 45 s)" and "**Live** = `seen_at > now − 45 s` (one cut-off function …, used by the list and the upsert)". `requirements.md` FR-1 "Several reviewers": "in the order they arrived".
+>     *   **Remediation Suggestion:** Send both values through the column encoder: `sql\`if(${p.seenAt} > ${sql.param(cutoff, p.seenAt)}, ${p.arrivedAt}, ${sql.param(now, p.arrivedAt)})\``. Alternatively, convert them to strings the same way the column does, as `loads.store.ts:1126` does. Then remove the `instanceof Date` conversion in the spec and assert the exact string params, the way `deleteIdle` does: `'2026-12-11 09:59:15.000'` for the cut-off and `'2026-12-11 10:00:00.000'` for `now`. Also assert that no param is a `Date`.
+>
+> ADVISORY:
+> - READABILITY: The comment at `presence.store.ts:55` ("so it comes first") suggests that key order in the `set` object matters. It does not. Say that the order comes from the schema column order and is pinned by the upsert spec. A one-line note in `review-presence.ts` (a T-1 file, so for a later change) that the column order is load-bearing would also help.
+> - RISK: The clock rule in `assessment/AGENTS.md:149` literally counts any date-constructor hit outside the module as a defect. `presence-sweeper.ts:75` uses `new Date(clock().getTime() - …)`, the same arithmetic already used in `release.store.ts:345` and `presence-rules.ts:27`, so in practice the rule only targets the no-argument form. Rewriting the guide's wording is worth considering so the T-10-style grep does not flag it.
+> - RELIABILITY: The upsert spec does not check that `seen_at` and `as_admin` are in the update list, or what values they get (`as_admin` refresh, `seen_at = now`). A small assertion would close that gap.
+
+- runtime events: none.
+- spawns: implementer 20 calls, 114504 tokens, ended complete; reviewer 31 calls, 69635 tokens, ended complete (FAIL).
+
+**Attempt 2 — PASS**
+- Skills / effort: nestjs-data, nestjs-testing · high (rework bump from medium).
+- Files changed: `server/src/assessment/presence.store.ts` (line 57: `if(${p.seenAt} > ${sql.param(cutoff, p.seenAt)}, ${p.arrivedAt}, ${sql.param(now, p.arrivedAt)})`), `server/src/assessment/presence.store.spec.ts` (the `toISOString()` conversion removed; asserts no param is a `Date` and pins all nine params as exact strings, including the cut-off `'2026-12-11 09:59:15.000'` and both `now` values).
+- Red (raw `Date` restored, then the fix put back): `FAIL  src/assessment/presence.store.spec.ts > upsert > keeps arrived_at when the old seen_at is after the live cut-off, else now` — `AssertionError: expected true to be false // Object.is equality`.
+- Implementer verification: `presence.store.spec.ts` 6/6; lint exit 0 (1 warning `schema.spec.ts:3701`); build ok; `Test Files  2 failed | 154 passed | 2 skipped (158)`, `Tests  6 failed | 5097 passed | 9 skipped (5112)` — the 6 pre-existing failures only.
+- Evidence re-run (Leader inline): identical → **VERIFIED**.
+- Reviewer (akili-reviewer, opus): **PASS** — traced `sql.param(value, column)` to `column.mapToDriverValue` (`drizzle-orm/sql/sql.js:141`, `:325-328`) and `MySqlDateTime.mapToDriverValue` (`mysql-core/columns/datetime.js:29-31`, UTC string); the columns are date-mode `datetime`; the red is an assertion on the defect itself; the assignment order is unchanged.
+- runtime events: none.
+- spawns: implementer 11 calls, 83899 tokens, ended complete; reviewer not reported by host, ended complete.
+
+**T-2 summary**
+- Requirements covered: FR-1 Several reviewers (arrival order kept across live beats), Someone leaves (liveness filter in `live()`), FR-4 (`drop`), NFR-1 (one-statement upsert), NFR-2 (sweeper every 5 min deletes rows idle > 10 min), NFR-3 (no email/name selected; sweeper logs no message text).
+- Decisions: wiring into `assessment.module.ts` left to T-3 (brief narrowed scope); the sweeper takes `PRESENCE_STORE` and `ADMIN_CONFIG_CLOCK`, which T-3 must provide. Skills as listed, no deviation.
+- Implementer note (attempt 1, verbatim): "The upsert order depends on the schema column order, which currently has `arrived_at` before `seen_at`. The spec asserts the SQL Drizzle actually emits, so a schema reorder is caught. A swap in the store's object alone is not."
+- ADVISORY (not gating, not new work): the comment at `presence.store.ts:55` suggests `set` key order matters, but the order comes from the schema column order; `review-presence.ts` column order is load-bearing (worth a comment in a later change); the clock rule wording in `assessment/AGENTS.md:149` would flag `new Date(clock().getTime() - …)`, which is the same arithmetic `release.store.ts:345` already uses; no text assertion pins `as_admin =` in the update clause (the params array covers its value).
+- Final verification: VERIFIED + Reviewer PASS (attempt 2).
+- Running totals vs budget: tasks 3/7 closed · production LOC ≈ 47 client + ~306 server (T-1 ~110, T-2 ~196) of ~650 · review rounds 5/10.

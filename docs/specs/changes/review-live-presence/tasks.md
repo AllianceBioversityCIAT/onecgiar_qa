@@ -48,7 +48,7 @@ T-4 (client http/models) does not depend on the server tasks and may run in para
 
 ## T-2: Add the presence store (Drizzle adapter) and the sweeper
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** FR-1 (Several reviewers: arrival order; Someone leaves), FR-4 (leave = drop), NFR-1 (one-statement upsert), NFR-2 (idle rows deleted after 10 min)
