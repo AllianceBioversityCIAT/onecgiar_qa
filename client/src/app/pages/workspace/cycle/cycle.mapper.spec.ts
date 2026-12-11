@@ -246,6 +246,7 @@ describe('stepDateIssues (live checks while typing, to the minute)', () => {
       {},
       {
         start: 'Step 2 must open after step 1 closes (30 Oct 2026, 23:59). Choose a later opening date or time.',
+        startOrder: true,
         end: 'Step 2 must close after it opens (30 Oct 2026, 00:00). Choose a later closing date or time.',
       },
       { start: "Step 3 opening date isn't a real date. Type it like 06 Jul 2026." },
@@ -257,7 +258,7 @@ describe('stepDateIssues (live checks while typing, to the minute)', () => {
     expect(stepDateIssues([row('12 Nov 2026', '12 Nov 2026', '09:00', '12:00'), row('12 Nov 2026', '13 Nov 2026', '13:00')])).toEqual([{}, {}]);
     expect(stepDateIssues([row('12 Nov 2026', '12 Nov 2026', '09:00', '12:00'), row('12 Nov 2026', '13 Nov 2026', '12:00')])).toEqual([
       {},
-      { start: 'Step 2 must open after step 1 closes (12 Nov 2026, 12:00). Choose a later opening date or time.' },
+      { start: 'Step 2 must open after step 1 closes (12 Nov 2026, 12:00). Choose a later opening date or time.', startOrder: true },
     ]);
   });
 

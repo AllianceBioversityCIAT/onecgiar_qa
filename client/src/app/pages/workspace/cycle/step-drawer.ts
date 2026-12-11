@@ -13,6 +13,7 @@ import { VIEWER_TIME_ZONE, deadlinesToConfirm, romeMinuteInstant, stepDeadline }
 import { StepDeadlineNotice } from './step-deadline-notice';
 import { StepDeadlineConfirm } from './step-deadline-confirm';
 import type { TimelineSaveFeedback } from './timeline-drawer';
+import { StepCollision, clearRangeLabel, clearNextLabel, clearableAfter, closingCollision, collisionMessage, latestCloseMessage } from './step-collision';
 
 /** Which step the drawer edits (index) or which timeline gets a new step (index null). */
 export interface StepRequest {
@@ -28,6 +29,19 @@ export interface StepSaveEvent {
   step: Pick<CycleStep, 'name' | 'audience' | 'start' | 'end' | 'startTime' | 'endTime' | 'batch' | 'reopen' | 'access'>;
   /** The admin already agreed to change a step in progress (live data: sent up front). */
   confirmed: boolean;
+}
+
+/**
+ * "Clear step N dates" / "Clear dates of steps N–M": this drawer saves only its own step, so the clearing goes to the
+ * timeline editor with this step's edits (`row`) and the later steps (`clear`, 0-based) emptied. Nothing is saved.
+ */
+export interface StepClearEvent {
+  timelineId: string;
+  isOfficial: boolean;
+  /** 0-based index of the edited step. */
+  step: number;
+  row: Pick<StepDraft, 'name'> & { start: string; end: string; startTime: string; endTime: string };
+  clear: readonly number[];
 }
 
 interface AccessRow {
@@ -181,9 +195,32 @@ interface StepDraft {
               </span>
               </div>
             </div>
-            @if (opensError()) {
-              <span id="cycle-step-opens-err" class="text-(length:--fs-13) text-(--danger)">{{ opensError() }}</span>
-            }
+            <!-- A closing that runs into the next step (Ángel, 11-Dec): which step, when it opens, the latest valid closing,
+                 and a way out without leaving: clear the later dates for re-entry in the timeline editor. -->
+            <div aria-live="polite" class="flex flex-col">
+              @if (collision(); as c) {
+                <div id="cycle-step-opens-err" data-testid="cycle-step-collision" class="flex items-start gap-2 rounded-lg border border-(--danger)/30 bg-(--danger-bg) px-3 py-2.5 text-(length:--fs-13) leading-[1.5] text-pretty">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--danger-strong)"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+                  <div class="flex min-w-0 flex-col gap-1">
+                    <p class="m-0 font-semibold text-(--danger-strong)">{{ collisionText(c) }}</p>
+                    <p class="m-0 text-(--text-2) tabular-nums">{{ latestText(c) }}</p>
+                    @if (clearRange().length) {
+                      <p class="m-0 text-(--text-2)">Or clear the later dates: the timeline editor opens with them empty so you can enter them again. Nothing is saved until you save there.</p>
+                      <div class="mt-1 flex flex-wrap gap-2">
+                        <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="clearLaterDates(clearRange().slice(0, 1))">{{ clearNext() }}</button>
+                        @if (clearRange().length > 1) {
+                          <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="clearLaterDates(clearRange())">{{ clearAll() }}</button>
+                        }
+                      </div>
+                    } @else {
+                      <p class="m-0 text-(--text-2)">{{ nextOpenedText(c) }}</p>
+                    }
+                  </div>
+                </div>
+              } @else if (opensError()) {
+                <span id="cycle-step-opens-err" class="text-(length:--fs-13) text-(--danger)">{{ opensError() }}</span>
+              }
+            </div>
             @if (deadline(); as dl) {
               <qa-cycle-step-deadline-notice [deadline]="dl" noticeId="cycle-step-deadline" />
             }
@@ -325,6 +362,7 @@ export class StepDrawer {
     return fb.fields[0]?.message ?? fb.message ?? '';
   });
   readonly removeStep = output<void>();
+  readonly clearLater = output<StepClearEvent>();
   /** "Load results into this step" (sub-timeline steps that load results and have not run yet). */
   readonly loadIntoStep = output<void>();
 
@@ -455,21 +493,47 @@ export class StepDrawer {
    * Live data: the server's date rules against the steps around this one, checked as the admin types
    * (closing before opening, opening on or before the previous step closes, closing on or after the next one opens).
    */
-  private readonly liveIssues = computed((): { start?: string; end?: string } => {
+  /** Live data: the timeline's steps with this step's draft dates in place (what the server will judge). */
+  private readonly liveRows = computed(() => {
     const r = this.request();
-    if (!this.live() || r.index == null) return {};
+    if (!this.live() || r.index == null) return null;
     const d = this.draft();
-    const rows = r.timeline.steps.map((p, i) =>
+    return r.timeline.steps.map((p, i) =>
       i === r.index
         ? { start: d.opens, end: d.closes, startTime: d.opensTime, endTime: d.closesTime }
         : { start: p.start, end: p.end, startTime: p.startTime || DEFAULT_OPENS_TIME, endTime: p.endTime || DEFAULT_CLOSES_TIME },
     );
+  });
+  /** This step's closing runs into the next step's opening (said from the closing side, with the latest valid one). */
+  protected readonly collision = computed((): StepCollision | null => {
+    const rows = this.liveRows();
+    const i = this.request().index;
+    return rows && i != null ? closingCollision(rows, i) : null;
+  });
+  private readonly liveIssues = computed((): { start?: string; end?: string } => {
+    const r = this.request();
+    const rows = this.liveRows();
+    if (!rows || r.index == null) return {};
     const issues = stepDateIssues(rows);
     const own = issues[r.index];
     const after = rows[r.index + 1];
-    const next = issues[r.index + 1]?.start ? `Must close before step ${r.index + 2} opens (${after.start}, ${after.startTime}).` : undefined;
+    const c = this.collision();
+    const next = c ? collisionMessage(c) : issues[r.index + 1]?.start ? `Must close before step ${r.index + 2} opens (${after.start}, ${after.startTime}).` : undefined;
     return { start: own.start, end: own.end ?? next };
   });
+  /** Later steps whose dates can be cleared: the ones right after this one that have not opened (0-based). */
+  protected readonly clearRange = computed(() => {
+    const r = this.request();
+    if (r.index == null) return [];
+    return clearableAfter(r.index, r.timeline.steps.map((p) => stepState(p, r.timeline).kind === 'future'));
+  });
+  protected readonly clearNext = computed(() => clearNextLabel(this.clearRange()[0] ?? 0));
+  protected readonly clearAll = computed(() => clearRangeLabel(this.clearRange()));
+  protected readonly collisionText = collisionMessage;
+  protected readonly latestText = latestCloseMessage;
+  protected nextOpenedText(c: StepCollision): string {
+    return `Step ${c.next} already opened, so its dates can't be cleared. Close step ${c.step} by the latest valid closing.`;
+  }
   protected readonly liveDateIssue = computed(() => this.liveIssues().start ?? this.liveIssues().end ?? '');
 
   /** Inputs to outline: only the ones a problem points at (the day, the time, or both for an order rule). */
@@ -517,7 +581,8 @@ export class StepDrawer {
    */
   protected readonly deadline = computed(() => {
     const now = romeMinuteInstant(this.clock.minute());
-    if (this.locked() || now == null) return null;
+    // An invalid closing is not the plan: no "Closes in 3 days" under a value the save will refuse (Ángel, 11-Dec).
+    if (this.locked() || now == null || this.liveIssues().end) return null;
     const r = this.request();
     const p = this.existing();
     const d = this.draft();
@@ -625,6 +690,21 @@ export class StepDrawer {
       confirmed,
     });
     if (!this.live()) this.open.set(false);
+  }
+
+  /** Hands this step's edits and the later steps to clear to the timeline editor (the view opens it). Saves nothing. */
+  protected clearLaterDates(clear: readonly number[]): void {
+    const r = this.request();
+    const d = this.draft();
+    if (r.index == null || !clear.length) return;
+    this.clearLater.emit({
+      timelineId: r.timeline.id,
+      isOfficial: r.isOfficial,
+      step: r.index,
+      row: { name: d.name, start: d.opens, end: d.closes, startTime: d.opensTime, endTime: d.closesTime },
+      clear: [...clear],
+    });
+    this.open.set(false);
   }
 
   protected doRemove(): void {

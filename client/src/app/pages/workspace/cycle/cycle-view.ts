@@ -15,7 +15,7 @@ import { LoadSummaryDrawer } from './load-summary-drawer';
 import { PeopleDrawer } from './people-drawer';
 import { ExportCommentsDrawer, ExportCommentsPreset } from '../export/export-comments-drawer';
 import { ProgressDrawer, StepProgress } from './progress-drawer';
-import { StepDrawer, StepRequest, StepSaveEvent } from './step-drawer';
+import { StepClearEvent, StepDrawer, StepRequest, StepSaveEvent } from './step-drawer';
 import { TimelineActions } from './timeline-actions';
 import { TimelineCard } from './timeline-card';
 import { TimelineDrawer, TimelineRequest, TimelineSaveEvent, TimelineSaveFeedback } from './timeline-drawer';
@@ -197,6 +197,20 @@ export class CycleView implements OnInit {
     this.settle(outcome, asked === this.stepRequest() && this.stepOpen(), this.stepOpen, this.stepFeedback);
   }
 
+
+  /**
+   * "Clear step N dates" in the step editor: it saves only its own step, so the timeline editor (the one place that
+   * edits every step) opens with that step's edits and the later dates emptied, focused on the first one. Nothing is
+   * saved until the admin saves there.
+   */
+  protected clearLaterSteps(e: StepClearEvent): void {
+    const timeline = this.timelineById(e.timelineId);
+    if (!timeline) return;
+    this.stepOpen.set(false);
+    this.timelineRequest.set({ timeline, handoff: { step: e.step, row: e.row, clear: e.clear } });
+    this.timelineFeedback.set(null);
+    this.timelineOpen.set(true);
+  }
 
   protected loadIntoStep(): void {
     const r = this.stepRequest();
