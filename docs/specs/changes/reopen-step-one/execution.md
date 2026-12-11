@@ -116,3 +116,14 @@ Gate for every task: no failing test beyond this list.
 - **Decisions made:** skills `nestjs-data`, `nestjs-feature`, `nestjs-testing` as listed; effort xhigh.
 - **Budget running totals:** tasks 3/10 · production LOC ≈ 1,781 / ≈ 1,230 (T-4: service 454 + store 843) · test LOC ≈ 3,147 / ≈ 1,800 · review rounds 6 / ≈ 16 (T-4 counted as 2 parallel lens verdicts) → **BUDGET TRIPWIRE EXCEEDED** on production and test LOC at 3 of 10 tasks. Run stopped for Santi (not auto-approved). Cause: the store carries its own queries (Yeck owns `assessment.store.ts`, so nothing was reused from it), the SQL-shape builders, and the selection/lock/batch plumbing of § 7; design § 10.1 sized T-4 well below that.
 - **Final verification:** VERIFIED (above).
+
+### Gate after T-4 (2026-12-11) — budget tripwire and spec amendments
+
+- **Budget tripwire:** stopped after T-4 (production ≈ 1,781 / 1,230, test ≈ 3,147 / 1,800). **Santi (2026-12-11): raise the budget and continue** → production ≈ 3,000, test ≈ 5,000, review rounds unchanged ≈ 16. Not auto-approved.
+- **Spec amendments approved by Santi (2026-12-11), all four:**
+  1. `tasks.md` T-4 Falsifier 1 → leave `finished_at` or `ended_by_system` set (the CHECK at `0019:34` does not read `finished_as_admin`). Backward sweep: `design.md` § 5 row for `result_assessments` said all five resets were "because of" the CHECK → corrected (four for the CHECK, `finished_as_admin` for consistency).
+  2. `design.md` § 7 *StepReopenService* steps 5 and 7: the `timeline_reopens` row is inserted with zero counts before the writes (FK), counts set at step 7; idempotency target = reopen id.
+  3. `design.md` § 5 enum note: one `reopen` assessment audit row per result moved back **that has a step-1 assessment**; never-opened results are counted in the timeline audit row only.
+  4. `tasks.md` G-2 scope: the walk adds (a) a `returned` result with a sent release, (b) a result taken into another timeline of the cycle before the reopen (`activeElsewhere`, no 500), (c) 0022 applied and the down script tried on a copy.
+- **Correction Closure sweep:** forward grep of `finished_as_admin = 0`, `1,230`, `1,800` over the spec folder (excluding `execution.md`, which keeps history) → only the amended sites remain; backward grep of `finished_as_admin` in `requirements.md`, `proposal.md`, `judgment.md` → no hits. Next Reviewer brief (T-5) carries these sections as named conformance checks.
+- **Context from Yeck (Slack, 2026-12-11 13:03):** `dev` carries ~15 commits in `client/.../review/**` not yet on `staging` (F-051, F-055, F-067, round tabs), and F-064 changed the start of `open()` in `assessment.service.ts` on `dev`. Affects T-7 (`releaseAsIsAt` in `assessment.service.ts`) and T-10 (`review/**`): ask Yeck before each, and expect a merge with `dev`'s versions.

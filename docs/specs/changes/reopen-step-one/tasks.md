@@ -5,7 +5,7 @@
 | Spec path | docs/specs/changes/reopen-step-one |
 | Status | Approved — Santi, 2026-12-11 (Phase 3 "1") · PR strategy: 3 PRs (T-2..T-4 · T-5..T-8 · T-9..T-10) |
 | Requirements / Design | `requirements.md` (FR-1..FR-9, NFR-1..NFR-7, approved with the judgment amendments) · `design.md` (JUDGMENT: APPROVED ✅, `judgment.md`) |
-| Budget (design § 10.1) | 10 code tasks + 2 human gates · ≈ 1,230 production LOC + ≈ 1,800 test LOC · ≈ 16 review rounds. This is the tripwire for `/akili-execute` |
+| Budget (design § 10.1) | 10 code tasks + 2 human gates · ≈ 3,000 production LOC + ≈ 5,000 test LOC · ≈ 16 review rounds (LOC raised by Santi on 2026-12-11 after the T-4 tripwire; was 1,230 / 1,800). This is the tripwire for `/akili-execute` |
 | Branch | `feat/reopen-step-one`, from `origin/staging`. Not `fix/open-in-reporting-ipsr`: that branch carries other work |
 | Migration number | The next free number when T-2 starts. `0020` is used by `fix/open-in-reporting-ipsr`; if that branch is not on `staging` yet, coordinate the number with it |
 | Verification | server `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` · HTTP `cd server && pnpm test:e2e --reporter=dot` · client `cd client && npx ng build && npx ng test --watch=false` (`AGENTS.md` § Verification commands) |
@@ -140,7 +140,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
   - `step-reopen.mysql.spec.ts` (skip-gated): the CHECK accepts the revert, the guarded un-end on a collision, and the derived-table UPDATE.
 - **Verification:** the server command.
 - **Falsifier:**
-  - Drop `finished_as_admin = 0` from the revert → the MySQL CHECK rejects it (MySQL spec, in G-2).
+  - Leave `finished_at` or `ended_by_system` set in the revert → the MySQL CHECK `chk_result_assessments_finished` rejects it (MySQL spec). Amended 2026-12-11: the CHECK (0019:34) does not read `finished_as_admin`; dropping that reset is caught by the store spec's exact parameters.
   - Clear `visible_to_program_at` on every comment of the timeline instead of the assessment's → the fixture's second timeline row goes red.
 - **Red run:** predicted — greenfield artifact (observed in T-4).
 - **Disqualifier:** a fixture where every result is `returned` (selection by end kind untested); a "nothing written" test whose fake store has no transaction rollback.
@@ -355,7 +355,8 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Scope:**
   - The branch goes to `dev`; the qatest pipeline runs the migration.
   - Santi walks a test timeline: close → reopen → check Reporting TEST and the embed → close again.
-  - Record in `execution.md`: times, counts, and the `*.mysql.spec.ts` run if the qatest environment allows it.
+  - The walk includes (amended 2026-12-11, T-4: the `*.mysql.spec.ts` suites accept only a local host and this org has no local MySQL, so they never run): (a) a result ended `returned` with a sent release (exercises the revert under the CHECK and the derived-table un-end on MySQL); (b) a result taken into another timeline of the cycle before the reopen (counted `activeElsewhere`, no 500); (c) migration 0022 applied by the pipeline, and the down script tried on a copy before any reopen.
+  - Record in `execution.md`: times, counts, and the result of (a)–(c).
 - **Tests:** none (human).
 - **Verification:** the walk's observations quoted with result codes and times.
 - **Falsifier:** a result the walk shows ended after the reopen, or editable by the program in Reporting TEST → FAIL.

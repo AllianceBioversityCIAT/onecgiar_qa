@@ -138,7 +138,7 @@ Its header says it is only safe before the first reopen. It fails, on purpose, w
 - Written by the re-lock service in `settled_counts` when the reopen has no `pending` re-lock left: `relocked` (`taken`), `notRelocked` (`not_taken`), `relockSuperseded` (`superseded`). Their sum equals the number of re-lock rows of the reopen, which is `relockQueued` plus any queued later by a late ack.
 - The preview (§ 6) answers the same keys as `counts`, plus nothing else.
 
-**Enum values** (step 2 above): `timeline_audit_events.action` `reopen_step_one`; `assessment_audit_events.action` `reopen` (one row per result moved back, NULL field keys).
+**Enum values** (step 2 above): `timeline_audit_events.action` `reopen_step_one`; `assessment_audit_events.action` `reopen` (one row per result moved back that has a step-1 assessment, NULL field keys; a not-finished result that was never opened has no assessment, so it is counted in the timeline audit row only — amended 2026-12-11, T-4).
 
 `timeline_step_jobs`: no schema change. The reopen deletes the step-1 `close` row of the timeline. The `reminder` row stays unless Santi decides otherwise (Q-6, DD-8).
 
@@ -146,7 +146,7 @@ Its header says it is only safe before the first reopen. It fails, on purpose, w
 
 | Table | Write |
 |---|---|
-| `result_assessments` (step 1) | `status = 'pending'`, `finished_at` NULL, `finished_by` NULL, `ended_by_system = 0`, `finished_as_admin = 0` — all of them, because of `chk_result_assessments_finished` (P-5) |
+| `result_assessments` (step 1) | `status = 'pending'`, `finished_at` NULL, `finished_by` NULL, `ended_by_system = 0`, `finished_as_admin = 0` — the first four because of `chk_result_assessments_finished` (P-5); `finished_as_admin`, which the CHECK does not read, so a pending assessment carries no Admin finisher (amended 2026-12-11, T-4) |
 | `timeline_results` | When `end_reason = 'returned'`: `ended_at`, `end_reason`, `reporting_state`, `reporting_checked_at` NULL (guarded un-end, DD-12). Always: `round_one_unfinished_at`, `round_one_unreviewed_keys` NULL |
 | `assessment_comments` | `visible_to_program_at = NULL` for the assessment's comments |
 | `assessment_releases` | `pending` / `refused` → `cancelled` + `reopen_id`; a `sent` `not_qaed` row → `superseded_at` |
@@ -184,9 +184,9 @@ The controller is class-level `@RequirePermission(Permission.ADMIN_ACCESS)`, lik
 2. eligibility under the lock;
 3. update step 1 `closes_at` (and step 2 `opens_at`), bump the timeline version;
 4. select the memberships to move back (below), in id order;
-5. lock their step-1 assessments `FOR UPDATE`, sorted;
+5. insert the `timeline_reopens` row with zero counts (the `reopen_id` foreign keys of § 5 need it before any release or re-lock row is written); lock their step-1 assessments `FOR UPDATE`, sorted;
 6. apply the § 5 writes, in batches of 200;
-7. insert the `timeline_reopens` row, the timeline audit row, one assessment audit row per result, and the idempotency record;
+7. set the final `counts` on the `timeline_reopens` row, insert the timeline audit row, one assessment audit row per result that has a step-1 assessment, and the idempotency record (target: the reopen id);
 8. delete the step-1 `close` marker.
 
 Deadlocks are retried as in the step-close unit of work.
@@ -321,8 +321,8 @@ When Reporting is down, the tag shows without the value. Round-1 rows are keyed 
 | Measure | Estimate | How |
 |---|---|---|
 | Tasks | 10 | T-1 settle P-14a / P-14b with Reporting · T-2 migration + schema · T-3 rules (pure) · T-4 reopen service + store · T-5 release changes (cancel, late ack by outcome, claim ordering) · T-6 re-lock outbox + field changes · T-7 close walk stop, guarded marker, `releaseAsIs` re-check · T-8 controller, errors, idempotency, e2e · T-9 Cycle dialog · T-10 round-1 "Changed in Reporting" tag, server view branch + client (with Yeck) |
-| Production LOC | ~1,230 (server ~940, client ~290) | — |
-| Test LOC | ~1,800 | One suite per defect-class gate: lock and eligibility matrix, selection by end kind and Rome minute, release race fakes, re-lock outbox fakes, close-walk race and marker, second close, program view, round-1 changed-field view, e2e per route, client dialog states (KZ-auth--user-management--core-2) |
+| Production LOC | ~3,000 (raised 2026-12-11 by Santi from ~1,230 after T-4: the reopen store writes its own queries because `assessment.store.ts` is owned by Yeck) | — |
+| Test LOC | ~5,000 (raised 2026-12-11 by Santi from ~1,800) | One suite per defect-class gate: lock and eligibility matrix, selection by end kind and Rome minute, release race fakes, re-lock outbox fakes, close-walk race and marker, second close, program view, round-1 changed-field view, e2e per route, client dialog states (KZ-auth--user-management--core-2) |
 | Review rounds | 16 | One per task (10), plus one more for each of T-2, T-4, T-5, T-6, T-7 and T-10 (concurrency, migration, or two areas) |
 
 Depth stays **Full**.
