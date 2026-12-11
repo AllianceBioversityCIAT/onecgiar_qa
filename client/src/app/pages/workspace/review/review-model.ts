@@ -99,6 +99,16 @@ export interface EvidenceRowVm {
   readonly tags: readonly string[];
 }
 
+/**
+ * F-052: one subfield of a list entry that holds levels (Innovation Package complementary innovations), as the flat text
+ * reads it ("Readiness level: Semi-Controlled Testing"), with the level number to show before the value (null = none).
+ */
+export interface EntryPartVm {
+  readonly label: string;
+  readonly level: number | null;
+  readonly text: string;
+}
+
 export interface FieldVm extends CardStatusVm {
   readonly label: string;
   readonly tip: string;
@@ -110,10 +120,16 @@ export interface FieldVm extends CardStatusVm {
   readonly before: string | null;
   readonly scale: readonly ScaleCell[] | null;
   /**
-   * F-052: IRL / IUL only: the PRMS level number (0-9) the server reports, shown beside the level's name so the reviewer
-   * reads "Level 5" and not only the name. Absent / null = no number to show (any other field, or an older snapshot).
+   * F-052: level fields only (IRL, IUL, Innovation Package step 3 core levels): the PRMS level number (0-9), shown
+   * beside the level's name so the reviewer reads "Level 5" and not only the name (`displayLevelOf`). Absent / null = no
+   * number to show (any other field, or no number and a name that does not tell one).
    */
   readonly levelNumber?: number | null;
+  /**
+   * F-052: a list field whose entries hold levels (IP complementary innovations), one entry per row, each subfield with
+   * its level number. Absent / null = the field reads as its flat `value` text.
+   */
+  readonly levelEntries?: readonly (readonly EntryPartVm[])[] | null;
   readonly iaGroupStart: boolean;
   /** F-028: under an Impact Area tag set to Principal, the evidence Reporting tagged for it (empty items = none, warn). Null = nothing to show. */
   readonly tagEvidence: TagEvidence | null;

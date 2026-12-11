@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import type { AssessmentField } from '../../../core/api/assessment.models';
 import { ReviewFieldCard } from './review-field-card';
-import { toFieldVm } from './review.mapper';
-import { field } from './review.api-fixture';
+import { toFieldVm, toReviewVm } from './review.mapper';
+import { field, viewFixture } from './review.api-fixture';
 
 describe('ReviewFieldCard: "Now in Reporting" (FR-7)', () => {
   const render = (changedInReporting: { detectedAt: string; value?: unknown }): string => {
@@ -85,6 +85,106 @@ describe('ReviewFieldCard: level number (F-052)', () => {
     expect(render({ key: IUL, value: '2', labels: one }).querySelector('[data-testid="review-level-number"]')?.textContent).toContain('1');
     const two = { innovation_use_levels: { '5': 'Connected next-user' } };
     expect(render({ key: IUL, value: '5', labels: two }).querySelector('[data-testid="review-level-number"]')).toBeNull();
+  });
+});
+
+// F-052 on the Innovation Package (Ángel): the step-3 levels, with the shapes qatest 10212 sends.
+describe('ReviewFieldCard: Innovation Package level numbers (F-052)', () => {
+  const CORE = 'ipsr_step_3.core';
+  const KEY = 'ipsr_step_3.complementary_components';
+  const BADGE = '[data-testid="review-level-number"]';
+  const text = (el: Element | null | undefined): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const render = (f: AssessmentField, values: Readonly<Record<string, unknown>> = {}): HTMLElement => {
+    const fixture = TestBed.createComponent(ReviewFieldCard);
+    fixture.componentRef.setInput('field', toFieldVm(f, false, undefined, null, values));
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  };
+  const labels = {
+    readiness_levels: { '17': 'Semi-Controlled Testing', '16': 'Model/Early Prototype' },
+    use_levels: { '4': 'Partners' },
+    evidence_sources: { '0': 'Link' },
+  };
+  const subfieldLists = { current_readiness_level: 'readiness_levels', current_use_level: 'use_levels', readiness_level: 'readiness_levels', use_level: 'use_levels', evidence_source: 'evidence_sources' };
+  const evidence = (link: string) => ({ evidence_source: 0, link, is_public_file: null, file_name: null, file_url: link, gender_related: false, description: 'Where it sits' });
+  const complementary = (value: unknown, over: Partial<AssessmentField> = {}): AssessmentField =>
+    field({ key: KEY, label: 'Complementary innovations/ enablers/ solutions', type: 'list', value, labels, subfieldLists, ...over });
+
+  it('core readiness: "Level 6" beside the name, never the option id', () => {
+    const el = render(field({ key: `${CORE}.readiness_level`, label: 'Innovation Readiness level evidence-based', type: 'single_select', value: 17, labels: { readiness_levels: labels.readiness_levels } }));
+    expect(text(el.querySelector(BADGE))).toBe('Level 6');
+    expect(el.textContent).toContain('Semi-Controlled Testing');
+    expect(el.textContent).not.toContain('Level 17');
+  });
+
+  it('core use level: a paired name alone has no badge; the number PRMS sends beside it gives "Level 3"', () => {
+    const use = field({ key: `${CORE}.use_level`, label: 'Innovation use level evidence-based', type: 'single_select', value: '4', labels: { use_levels: labels.use_levels } });
+    expect(render(use).querySelector(BADGE)).toBeNull();
+    const el = render(use, { [`${CORE}.use_level_number`]: 3 });
+    expect(text(el.querySelector(BADGE))).toBe('Level 3');
+    expect(el.textContent).toContain('Partners');
+    expect(el.textContent).not.toContain('Level 4');
+  });
+
+  it('complementary innovations: each level subfield carries its badge, the "number" subfield is not repeated', () => {
+    const el = render(complementary([{ current_readiness_level: 16, current_use_level: '4', readiness_level: 17, readiness_level_number: 6, readiness_evidences: [evidence('https://hdl.handle.net/10568/185065')], use_level: '4', use_level_number: 3, use_evidences: [] }]));
+    const badges = [...el.querySelectorAll(BADGE)].map(text);
+    // current readiness "Model/Early Prototype" = 5, evidence-based readiness = 6 (its number), evidence-based use = 3 (its number);
+    // current use "Partners" has no number beside it and its name is paired: no badge.
+    expect(badges).toEqual(['Level 5', 'Level 6', 'Level 3']);
+    const t = text(el);
+    expect(t).toContain('Readiness level: Level 6 Semi-Controlled Testing');
+    expect(t).toContain('Use level: Level 3 Partners');
+    expect(t).toContain('Current use level: Partners');
+    expect(t).not.toContain('level number');
+    expect(t).not.toMatch(/Level (17|16|4)\b/);
+    // the evidence link still opens
+    expect(el.querySelector('a[href="https://hdl.handle.net/10568/185065"]')).not.toBeNull();
+  });
+
+  it('two complementary innovations: one row each, in order', () => {
+    const el = render(complementary([
+      { readiness_level: 17, readiness_level_number: 6, use_level: '4', use_level_number: 3 },
+      { readiness_level: 16, readiness_level_number: 5, use_level: null },
+    ]));
+    const rows = [...el.querySelectorAll('[data-testid="review-level-entry"]')];
+    expect(rows).toHaveLength(2);
+    expect([...rows[0].querySelectorAll(BADGE)].map(text)).toEqual(['Level 6', 'Level 3']);
+    expect([...rows[1].querySelectorAll(BADGE)].map(text)).toEqual(['Level 5']);
+  });
+
+  it('a list without labels: the number in the entry still shows, an id alone never becomes a level', () => {
+    const el = render(complementary([{ current_readiness_level: 16, readiness_level: 17, readiness_level_number: 6 }], { labels: null }));
+    expect([...el.querySelectorAll(BADGE)].map(text)).toEqual(['Level 6']);
+    expect(text(el)).toContain('Current readiness level: 16');
+    expect(text(el)).not.toContain('Level 16');
+  });
+
+  it('level 0 is a number too', () => {
+    const el = render(complementary([{ readiness_level: 11, readiness_level_number: 0 }], { labels: { readiness_levels: { '11': 'Idea' } } }));
+    expect([...el.querySelectorAll(BADGE)].map(text)).toEqual(['Level 0']);
+  });
+
+  it('the page reads the `_number` field the view sends beside a core level, in any section or in "Other fields"', () => {
+    const use = field({ key: `${CORE}.use_level`, label: 'Innovation use level evidence-based', type: 'single_select', value: '4', labels: { use_levels: labels.use_levels } });
+    const levelOf = (v: ReturnType<typeof viewFixture>) =>
+      toReviewVm(v).sections.flatMap((s) => s.fields).find((f) => f.id === use.key)?.levelNumber ?? null;
+    const sibling = field({ key: `${CORE}.use_level_number`, label: 'Use level number', type: 'number', mode: 'view', value: 3 });
+    const inSection = viewFixture({ sections: [{ key: 'ipsr_s3_core', label: 'Core innovation', fields: [use, sibling] }], other: [] });
+    expect(levelOf(inSection)).toBe(3);
+    const inOther = viewFixture({ sections: [{ key: 'ipsr_s3_core', label: 'Core innovation', fields: [use] }], other: [sibling] });
+    expect(levelOf(inOther)).toBe(3);
+    const hidden = viewFixture({ sections: [{ key: 'ipsr_s3_core', label: 'Core innovation', fields: [use] }], other: [] });
+    expect(levelOf(hidden)).toBeNull();
+  });
+
+  it('empty, not applicable or another list field: the plain text as before, no rows', () => {
+    expect(render(complementary([])).querySelector('[data-testid="review-level-entry"]')).toBeNull();
+    expect(render(complementary(null, { notApplicable: true })).textContent).toContain('Not applicable');
+    const actors = field({ key: `${CORE}.current_use.actors`, label: 'Actors', type: 'list', value: [{ readiness_level: 17, readiness_level_number: 6 }], labels });
+    const el = render(actors);
+    expect(el.querySelector('[data-testid="review-level-entry"]')).toBeNull();
+    expect(el.querySelector(BADGE)).toBeNull();
   });
 });
 
