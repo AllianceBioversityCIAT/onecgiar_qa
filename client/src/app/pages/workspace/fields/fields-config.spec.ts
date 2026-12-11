@@ -119,8 +119,27 @@ describe('fields-config', () => {
     expect(isException(h, a)).toBe(true);
     expect(isException(a, a)).toBe(false);
     expect(isException(h, null)).toBe(false);
+    // A field the type never classified reads hidden, but it follows the common setting.
+    expect(isException(h, a, true)).toBe(false);
     // The row shows the common setting and how many types keep their own.
-    expect(commonValue([a, a, h])).toEqual({ state: 'assessed', core: false, ai: false, varies: true });
+    expect(commonValue([a, a, h], a)).toEqual({ state: 'assessed', core: false, ai: false, varies: true });
+    // Two exceptions alike out of three: still the common setting it was given, not the one most types have now.
+    expect(commonValue([h, h, a], a)).toEqual({ state: 'assessed', core: false, ai: false, varies: true });
+    // A type that never classified it is no exception: the types that follow disagree, so no state is shown.
+    expect(commonValue([a, a, h], a, [false, false, true]).state).toBeNull();
+  });
+
+  it('F-069: on a tie the published setting is the common one, when it is one of the leaders', () => {
+    const a = { state: 'assessed' as const, core: false, ai: false };
+    const h = { state: 'hidden' as const, core: false, ai: false };
+    const v = { state: 'view_only' as const, core: false, ai: false };
+    expect(commonBaseline([a, a, h, h], [a, a, a, a])).toEqual(a);
+    expect(commonBaseline([a, a, h, h], [h, h, h, a])).toEqual(h);
+    // The published one is not among the leaders, or the published copy ties too: none.
+    expect(commonBaseline([a, a, h, h], [v, v, v, v])).toBeNull();
+    expect(commonBaseline([a, a, h, h], [a, a, h, h])).toBeNull();
+    // No tie: the published copy does not matter.
+    expect(commonBaseline([h, h, a], [a, a, a])).toEqual(h);
   });
 
   it('a common row says how many result types it reaches and, when they disagree, what each one has', () => {

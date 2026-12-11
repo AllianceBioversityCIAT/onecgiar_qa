@@ -474,5 +474,217 @@ describe('FieldsView — Common fields (F-004)', () => {
     expect(segmentedOf('title')!.value()).toBe('view_only');
     expect(text(host)).toContain('Varies by type: 1 exception kept');
   });
+
+  // ── F-069 review: the common setting must not move with the exceptions made in the session ──
+
+  const resetButtons = () => [...host.querySelectorAll<HTMLButtonElement>('[data-testid="fields-shared"] button')].filter((b) => text(b).startsWith('Reset to common'));
+  /** The shared title of `typeKey` set to `to` in its "Shared fields"; the server answers with `answer`. */
+  async function makeException(typeKey: string, to: string, answer: unknown): Promise<void> {
+    await pick(typeKey);
+    // Folded again on every result type (selectType closes it).
+    expect(sharedToggle()!.getAttribute('aria-expanded')).toBe('false');
+    sharedToggle()!.click();
+    await settle();
+    segmentedOf('title')!.value.set(to);
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: [item(typeKey, 'title', { visibility: to, isCore: false, isAiInput: false })] });
+    req.flush(ok(answer));
+    await settle();
+  }
+  /** `view()` with the title's published configuration kept at `published` in every type (the draft moves, the version does not). */
+  const drafted = (title: readonly [Options, Options, Options], published: Options = assessed) => {
+    const data = view(title);
+    data.resultTypes.forEach((t, i) => (t.sections[0].fields[0] = field('title', title[i], published)));
+    return data;
+  };
+
+  it('F-069: two exceptions alike do not turn the common setting over: the third type still follows it, Common fields keeps both', async () => {
+    await render(drafted([assessed, assessed, assessed]));
+    await makeException('policy_change', 'hidden', drafted([hidden, assessed, assessed]));
+    await makeException('innovation_use', 'hidden', drafted([hidden, hidden, assessed]));
+    // The bug: most types now read Hidden, so Hidden became the common setting and these two lost the mark.
+    expect(rowOf('title')!.row().exception).toBe(true);
+    expect(rowOf('title')!.row().commonLabel).toBe('Assessed');
+
+    await pick('capacity_sharing');
+    sharedToggle()!.click();
+    await settle();
+    // ...and Capacity sharing, which never changed, read "Exception · Common: Hidden" with a Reset that sent Hidden.
+    expect(rowOf('title')!.row().exception).toBeFalsy();
+    expect(resetButtons()).toEqual([]);
+
+    await pick(COMMON);
+    expect(segmentedOf('title')!.value()).toBe('assessed');
+    expect(text(host)).toContain('Varies by type: 2 exceptions kept');
+    segmentedOf('title')!.value.set('view_only');
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: [item('capacity_sharing', 'title', viewOnly)] });
+    req.flush(ok(drafted([hidden, hidden, viewOnly])));
+    await settle();
+    // The common setting moves with the change made in Common fields.
+    expect(segmentedOf('title')!.value()).toBe('view_only');
+    expect(text(host)).toContain('Varies by type: 2 exceptions kept');
+  });
+
+  it('F-069: exceptions that leave no setting ahead (a tie) are still kept by the next change in Common fields', async () => {
+    await render(drafted([assessed, assessed, assessed]));
+    await makeException('policy_change', 'hidden', drafted([hidden, assessed, assessed]));
+    await makeException('innovation_use', 'view_only', drafted([hidden, viewOnly, assessed]));
+    await pick(COMMON);
+    // The bug: Hidden, View only and Assessed once each, no common setting, so the click reached the three types.
+    expect(segmentedOf('title')!.value()).toBe('assessed');
+    segmentedOf('title')!.value.set('hidden');
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: [item('capacity_sharing', 'title', hidden)] });
+    req.flush(ok(drafted([hidden, viewOnly, hidden])));
+    await settle();
+  });
+
+  it('F-069: a draft opened with a tie takes the published setting as the common one', async () => {
+    const data = nine();
+    // a: 4 Hidden, 4 Assessed, 1 View only in the draft; Assessed in the published version.
+    data.resultTypes.forEach((t, i) => (t.sections[0].fields[0] = field('a', i < 4 ? hidden : i < 8 ? assessed : viewOnly, assessed)));
+    await render(data);
+    expect(segmentedOf('a')!.value()).toBe('assessed');
+    expect(rowOf('a')!.row().exceptions).toBe(5);
+    segmentedOf('a')!.value.set('view_only');
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: ['t5', 't6', 't7', 't8'].map((t) => item(t, 'a', viewOnly)) });
+    req.flush(ok(data));
+    await settle();
+  });
+
+  it('F-069: a result type that never classified a common field is not an exception: it follows the common setting', async () => {
+    const data = view([assessed, assessed, hidden]);
+    data.resultTypes[2].sections[0].fields[0] = { ...field('title', hidden, hidden), unclassified: true };
+    await render(data);
+    // Common fields: one click classifies it like the others (it read "Hidden" and the click on Assessed did nothing).
+    expect(rowOf('title')!.row().exceptions).toBeFalsy();
+    segmentedOf('title')!.value.set('assessed');
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: ['policy_change', 'innovation_use', 'capacity_sharing'].map((t) => item(t, 'title', assessed)) });
+    req.flush(ok(view([assessed, assessed, assessed])));
+    await settle();
+  });
+
+  it('F-069: an unclassified common field is not marked as an exception in its result type', async () => {
+    const data = view([assessed, assessed, hidden]);
+    data.resultTypes[2].sections[0].fields[0] = { ...field('title', hidden, hidden), unclassified: true };
+    await render(data);
+    await pick('capacity_sharing');
+    expect(text(sharedToggle()!)).not.toContain('exception');
+    sharedToggle()!.click();
+    await settle();
+    expect(rowOf('title')!.row().exception).toBeFalsy();
+    expect(rowOf('title')!.row().notSet).toBe(true);
+  });
+
+  it('F-069: the same exception in two result types is two changes, each undone alone, not one common change', async () => {
+    await render(drafted([assessed, assessed, assessed]));
+    await makeException('policy_change', 'hidden', drafted([hidden, assessed, assessed]));
+    await makeException('innovation_use', 'hidden', drafted([hidden, hidden, assessed]));
+    // The bug: grouped as "Common fields · 2 result types", one row, and its Undo reverted both.
+    expect(text(host.querySelector('[aria-label="Unpublished changes"] [role="status"]'))).toBe('2 unpublished changes across 2 result types');
+    reviewButton().click();
+    await settle();
+    const changes = ['policy_change', 'innovation_use'].map((t) => ({ resultTypeKey: t, fieldKey: 'title', before: assessed, after: hidden }));
+    http.expectOne(`${FC}/publish-preview`).flush(ok({ revision: 4, basedOn: 1, changes, timelines: { receive: [], keep: [] } }));
+    await settle();
+    const dialog = fixture.debugElement.query(By.directive(FieldsPublishConfirm)).componentInstance as FieldsPublishConfirm;
+    expect(dialog.groups().map((g) => [g.type, g.changes.map((c) => `${c.name} — ${c.description}`)])).toEqual([
+      ['Policy change', ['title — Hidden, was Assessed']],
+      ['Innovation use', ['title — Hidden, was Assessed']],
+    ]);
+    dialog.undo.emit({ type: 'innovation_use', id: 'title' });
+    await settle();
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: [item('innovation_use', 'title', assessed)] });
+    req.flush(ok(drafted([hidden, assessed, assessed])));
+    await settle();
+    http.expectOne(`${FC}/publish-preview`).flush(ok({ revision: 5, basedOn: 1, changes: changes.slice(0, 1), timelines: { receive: [], keep: [] } }));
+    await settle();
+  });
+
+  it('F-069: undoing a common change from the review puts the common setting back too: the exception is still kept', async () => {
+    await render(drafted([hidden, assessed, assessed]));
+    segmentedOf('title')!.value.set('view_only');
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: ['innovation_use', 'capacity_sharing'].map((t) => item(t, 'title', viewOnly)) });
+    req.flush(ok(drafted([hidden, viewOnly, viewOnly])));
+    await settle();
+    reviewButton().click();
+    await settle();
+    const changes = [
+      { resultTypeKey: 'policy_change', fieldKey: 'title', before: assessed, after: hidden },
+      ...['innovation_use', 'capacity_sharing'].map((t) => ({ resultTypeKey: t, fieldKey: 'title', before: assessed, after: viewOnly })),
+    ];
+    http.expectOne(`${FC}/publish-preview`).flush(ok({ revision: 4, basedOn: 1, changes, timelines: { receive: [], keep: [] } }));
+    await settle();
+    const dialog = fixture.debugElement.query(By.directive(FieldsPublishConfirm)).componentInstance as FieldsPublishConfirm;
+    expect(dialog.groups().map((g) => [g.type, g.changes.map((c) => `${c.name} — ${c.description}`)])).toEqual([
+      ['Common fields', ['title — View only, was Assessed · 2 result types']],
+      ['Policy change', ['title — Hidden, was Assessed']],
+    ]);
+    dialog.undo.emit({ type: COMMON, id: 'title' });
+    await settle();
+    const undo = http.expectOne(`${FC}/draft`);
+    expect(undo.request.body).toEqual({ items: ['innovation_use', 'capacity_sharing'].map((t) => item(t, 'title', assessed)) });
+    undo.flush(ok(drafted([hidden, assessed, assessed])));
+    await settle();
+    http.expectOne(`${FC}/publish-preview`).flush(ok({ revision: 5, basedOn: 1, changes: changes.slice(0, 1), timelines: { receive: [], keep: [] } }));
+    await settle();
+    // Without it the common setting still read View only, nobody followed it, and the next click reached Policy change.
+    expect(segmentedOf('title')!.value()).toBe('assessed');
+    segmentedOf('title')!.value.set('hidden');
+    const next = http.expectOne(`${FC}/draft`);
+    expect(next.request.body).toEqual({ items: ['innovation_use', 'capacity_sharing'].map((t) => item(t, 'title', hidden)) });
+    next.flush(ok(drafted([hidden, hidden, hidden])));
+    await settle();
+  });
+
+  it('F-069: a change in Common fields that does not save leaves the common setting where it was', async () => {
+    await render(drafted([hidden, assessed, assessed]));
+    segmentedOf('title')!.value.set('view_only');
+    http.expectOne(`${FC}/draft`).flush({ success: false, error: { code: 'SOMETHING', message: 'Boom' }, meta }, { status: 500, statusText: 'Error' });
+    await settle();
+    http.expectOne(FC).flush(ok(drafted([hidden, assessed, assessed])));
+    await settle();
+    expect(rowOf('title')!.row().config.state).toBe('assessed');
+    expect(rowOf('title')!.row().exceptions).toBe(1);
+    segmentedOf('title')!.value.set('hidden');
+    const next = http.expectOne(`${FC}/draft`);
+    expect(next.request.body).toEqual({ items: ['innovation_use', 'capacity_sharing'].map((t) => item(t, 'title', hidden)) });
+    next.flush(ok(drafted([hidden, hidden, hidden])));
+    await settle();
+  });
+
+  it('F-069: a closed cycle still marks the exception but offers no "Reset to common"', async () => {
+    await render(view([hidden, assessed, assessed]));
+    await pick('policy_change');
+    sharedToggle()!.click();
+    await settle();
+    expect(resetButtons().length).toBe(1);
+    const store = fixture.debugElement.injector.get(FieldsStore);
+    store.cycle.set({ ...store.cycle()!, status: 'closed' });
+    await settle();
+    expect(rowOf('title')!.row().exception).toBe(true);
+    expect(resetButtons()).toEqual([]);
+  });
+
+  it('F-069: a state chip filters the type\'s own fields only: "Shared fields" stays with its rows', async () => {
+    await render(view([assessed, assessed, assessed]));
+    await pick('policy_change');
+    sharedToggle()!.click();
+    await settle();
+    [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Show fields"] button')].find((b) => text(b).startsWith('Assessed'))!.click();
+    await settle();
+    // Its own field (stage) is Hidden: no own row matches...
+    expect(segmentedOf('stage')).toBeUndefined();
+    expect(host.textContent).toContain('No fields match this filter');
+    // ...and the shared block is still there, open, with all its rows.
+    expect(sharedToggle()!.getAttribute('aria-expanded')).toBe('true');
+    expect(segmentedOf('title')!.value()).toBe('assessed');
+    expect(segmentedOf('year')!.value()).toBe('hidden');
+  });
 });
 
