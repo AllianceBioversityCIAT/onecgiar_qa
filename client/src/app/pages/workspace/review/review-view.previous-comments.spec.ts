@@ -136,7 +136,7 @@ describe('ReviewView: jump to the comments of the result (F-051)', () => {
     await harness.fixture.whenStable();
     harness.detectChanges();
   };
-  /** Without `whenStable`: a read left on its way on purpose keeps the app unstable (a resource is a pending task). */
+  /** Without `whenStable`, for steps where the page itself is waiting on a read held back on purpose. */
   const tick = async () => {
     for (let i = 0; i < 6; i++) {
       await Promise.resolve();
@@ -263,6 +263,13 @@ describe('ReviewView: jump to the comments of the result (F-051)', () => {
       api.view.mockImplementation((_t, _c, round) => (round === 1 ? one() : of(roundTwo10182())));
     const roundOneCalls = () => api.view.mock.calls.filter(([, , round]) => round === 1).length;
     const itemOf = (id: number) => commentItems().find((b) => b.dataset['commentId'] === String(id))!;
+    /** "Round 1" in the Round switch, as radios (Round 2 | Round 1) or as round tabs (fix/review-round-switch-selected). */
+    const pickRoundOneInSwitch = (el: HTMLElement) => {
+      const sw = el.querySelector('[data-testid="review-round-switch"]')!;
+      const tab = [...sw.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => text(t.querySelector('[data-round-name]') ?? t) === 'Round 1');
+      // Radios are drawn Round 2, Round 1: the second one.
+      (tab ?? sw.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]).click();
+    };
     const openMenu = async (el: HTMLElement, stable = true) => {
       control(el)!.click();
       await (stable ? settle() : tick());
@@ -429,10 +436,9 @@ describe('ReviewView: jump to the comments of the result (F-051)', () => {
       const el = await open(URL_10182, false);
       const roundTwoReads = api.view.mock.calls.length - roundOneCalls();
       expect(el.querySelector('[data-testid="review-previous-count-pending"]')).not.toBeNull();
-      el.querySelectorAll<HTMLInputElement>('[data-testid="review-round-switch"] input[type="radio"]')[1].click();
-      // The menu's read of round 1 is still out (Angular lets it finish and drops its answer): no `whenStable` yet.
-      await tick();
-      await tick();
+      pickRoundOneInSwitch(el);
+      // The menu's read of round 1 is cancelled once the page shows round 1; its late answer must not count.
+      await settle();
       expect(el.querySelector('[data-testid="review-round-one-note"]')).not.toBeNull();
       expect(count(el)).toBe('8');
       late.next(roundTwo10182({ sections: [] }));

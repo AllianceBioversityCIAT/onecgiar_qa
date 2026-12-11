@@ -1,7 +1,7 @@
 // F-051 by round (Yeck with Ángel, 11-Dec-2026): what the "Previous assessor's comments" menu lists.
-import { Injectable, computed, inject, linkedSignal } from '@angular/core';
-import { rxResource } from '@angular/core/rxjs-interop';
-import { map } from 'rxjs';
+import { Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { AssessmentView } from '../../../core/api/assessment.models';
 import { toApiError } from '../../../core/http/api-envelope';
@@ -27,6 +27,12 @@ interface SeenRounds {
   readonly key: string | null;
   readonly byRound: Partial<Readonly<Record<FinderRound, AssessmentView>>>;
 }
+
+/** The finder's own read of the other round, for the key it was asked with. */
+type OtherRead =
+  | { readonly key: string | undefined; readonly status: 'idle' | 'loading' }
+  | { readonly key: string; readonly status: 'ready'; readonly view: AssessmentView }
+  | { readonly key: string; readonly status: 'error'; readonly error: unknown };
 
 /**
  * The finder's comments (provided by the Review view). The menu lists every comment of the result, by round, so its
@@ -70,14 +76,36 @@ export class ReviewCommentFinder {
     return other === null || key === null || this.seen().byRound[other] ? undefined : `${key}|${other}`;
   });
 
-  /** The other round, read once per result; switching result or round drops a read still on its way. */
-  private readonly fetched = rxResource({
-    params: () => this.fetchKey(),
-    stream: ({ params }) => {
-      const [timeline, code, round] = params.split('|').map(Number);
-      // The same call as the Round switch (`ReviewStore.selectRound`): round 1 by number, round 2 as the latest.
-      return this.api.view(timeline, code, round === 1 ? 1 : undefined).pipe(map((view) => ({ key: params, view })));
-    },
+  /** "Try again" asks the same key once more. */
+  private readonly attempt = signal(0);
+  private readonly request = computed(() => ({ key: this.fetchKey(), attempt: this.attempt() }));
+
+  /**
+   * The other round, read once per result; a new key (another result, the round now on screen) cancels a read still on
+   * its way. Not a `resource`: a resource holds the app's stability (`PendingTasks`) until its first answer, and this read
+   * only completes a menu, like the Round switch's own read (`ReviewStore.selectRound`, `firstValueFrom`), which holds
+   * none. A slow round 1 must not keep the page "busy" for whatever waits on it.
+   */
+  private readonly fetched = toSignal(
+    toObservable(this.request).pipe(
+      switchMap(({ key }) => {
+        if (key === undefined) return of<OtherRead>({ key, status: 'idle' });
+        const [timeline, code, round] = key.split('|').map(Number);
+        // The same call as the Round switch (`ReviewStore.selectRound`): round 1 by number, round 2 as the latest.
+        return this.api.view(timeline, code, round === 1 ? 1 : undefined).pipe(
+          map((view): OtherRead => ({ key, status: 'ready', view })),
+          catchError((error: unknown) => of<OtherRead>({ key, status: 'error', error })),
+          startWith<OtherRead>({ key, status: 'loading' }),
+        );
+      }),
+    ),
+    { initialValue: { key: undefined, status: 'idle' } as OtherRead },
+  );
+
+  /** The read for the key asked now; an answer for an older key never counts. */
+  private readonly current = computed<OtherRead | null>(() => {
+    const got = this.fetched();
+    return got.key !== undefined && got.key === this.fetchKey() ? got : null;
   });
 
   private readonly otherView = computed<AssessmentView | null>(() => {
@@ -85,24 +113,24 @@ export class ReviewCommentFinder {
     if (other === null) return null;
     const known = this.seen().byRound[other];
     if (known) return known;
-    if (!this.fetched.hasValue()) return null;
-    const got = this.fetched.value();
-    return got.key === this.fetchKey() && viewRound(got.view) === other ? got.view : null;
+    const got = this.current();
+    return got?.status === 'ready' && viewRound(got.view) === other ? got.view : null;
   });
 
   readonly state = computed<OtherRoundState>(() => {
     const other = this.otherRound();
     if (other === null) return 'none';
     if (this.seen().byRound[other]) return 'ready';
-    if (this.fetched.isLoading()) return 'loading';
-    const error = this.fetched.error();
-    if (error) {
-      const status = toApiError(error).status;
+    // No read is asked (no result on the page yet): nothing is on its way, so no endless skeleton.
+    if (this.fetchKey() === undefined) return 'none';
+    const got = this.current();
+    if (got?.status === 'error') {
+      const status = toApiError(got.error).status;
       return status === 403 || status === 404 ? 'unavailable' : 'error';
     }
-    if (this.fetched.hasValue()) return this.otherView() ? 'ready' : 'unavailable';
-    // No read is asked (no result on the page yet): nothing is on its way, so no endless skeleton.
-    return this.fetchKey() === undefined ? 'none' : 'loading';
+    if (got?.status === 'ready') return this.otherView() ? 'ready' : 'unavailable';
+    // Asked and not answered yet (the key just changed, or the answer is on its way).
+    return 'loading';
   });
 
   /** Every comment the menu lists, by round. While the other round loads, its comments wait (never part of them). */
@@ -146,6 +174,6 @@ export class ReviewCommentFinder {
 
   /** Reads the other round again after a failed read. */
   retry(): void {
-    if (this.state() === 'error') this.fetched.reload();
+    if (this.state() === 'error') this.attempt.update((n) => n + 1);
   }
 }
