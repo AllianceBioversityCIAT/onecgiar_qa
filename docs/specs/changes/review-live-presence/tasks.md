@@ -13,7 +13,7 @@ T-4 (client http/models) does not depend on the server tasks and may run in para
 
 ## T-1: Add the `review_presence` table, migration 0021 and the pure presence rules
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** FR-1 (Someone leaves: 70 s bound; Several reviewers: arrival order; "never the caller"), FR-2 (Own changes; BUT sign-off alone; Several changers order; Rounds without the change record), NFR-2 (bounded rows)

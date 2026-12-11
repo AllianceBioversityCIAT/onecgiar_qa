@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty SQL files', () => {
-    expect(files).toHaveLength(20);
+  it('are exactly twenty-one SQL files', () => {
+    expect(files).toHaveLength(21);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -3336,11 +3336,17 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(render(check!.value)).toBe(checkExpr);
   });
 
-  it('puts the last journal entry at the greatest when, strictly above the superseded 0019', () => {
-    const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0019_round_one_shared_assessment');
+  it('puts 0019 at the greatest when of the entries up to it, strictly above the superseded 0019', () => {
+    // Later migrations (0021) append after it, so 0019 is no longer the last entry.
+    const last = journal.entries.find(
+      (e) => e.tag === '0019_round_one_shared_assessment',
+    )!;
     expect(last.idx).toBe(19);
-    expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
+    expect(last.when).toBe(
+      Math.max(
+        ...journal.entries.filter((e) => e.idx <= 19).map((e) => e.when),
+      ),
+    );
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
   });
@@ -3642,5 +3648,109 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
       expect(restored).not.toContain(`'${value}'`);
     }
     expect(restored).toContain("'end_escalated'");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// changes/review-live-presence (design 5, DD-1, NFR-2): migration 0021. Reads the
+// COMMITTED SQL, journal and snapshot, never a table built by the spec.
+// ---------------------------------------------------------------------------
+
+describe('committed migration 0021 (review presence)', () => {
+  const read = (path: string) => readFileSync(path, 'utf8');
+  const up = read(`${migrationsDir}0021_review_presence.sql`);
+  const down = read(`${migrationsDir}rollback/0021_review_presence.down.sql`);
+  const journal = JSON.parse(read(`${migrationsDir}meta/_journal.json`)) as {
+    entries: { idx: number; when: number; tag: string }[];
+  };
+
+  it('creates review_presence and nothing else, in the shape of design 5', () => {
+    const tables = up.match(/CREATE TABLE/g) ?? [];
+    expect(tables).toHaveLength(1);
+    expect(up).toContain('CREATE TABLE `review_presence`');
+    expect(up).not.toMatch(/ALTER TABLE `(?!review_presence`)/);
+    expect(up).not.toMatch(/DROP |MODIFY |INSERT /);
+    for (const column of [
+      '`membership_id` bigint unsigned NOT NULL',
+      '`user_id` int unsigned NOT NULL',
+      '`as_admin` boolean NOT NULL',
+      '`arrived_at` datetime NOT NULL',
+      '`seen_at` datetime NOT NULL',
+    ]) {
+      expect(up).toContain(column);
+    }
+    expect(up).toContain('PRIMARY KEY(`membership_id`,`user_id`)');
+    expect(up).toContain(
+      'CREATE INDEX `idx_review_presence_seen` ON `review_presence` (`seen_at`)',
+    );
+  });
+
+  it('keys by membership and user, with FKs to timeline_results and users (no action) and an index on seen_at', () => {
+    const config = getTableConfig(schema.reviewPresence);
+    expect(config.primaryKeys).toHaveLength(1);
+    expect(config.primaryKeys[0]!.columns.map((c) => c.name)).toEqual([
+      'membership_id',
+      'user_id',
+    ]);
+    expect(
+      config.indexes
+        .find((i) => i.config.name === 'idx_review_presence_seen')
+        ?.config.columns.map((c) => ('name' in c ? c.name : '')),
+    ).toEqual(['seen_at']);
+    expect(
+      config.foreignKeys
+        .map((fk) => {
+          const ref = fk.reference();
+          return [ref.columns[0]!.name, getTableConfig(ref.foreignTable).name];
+        })
+        .sort(),
+    ).toEqual([
+      ['membership_id', 'timeline_results'],
+      ['user_id', 'users'],
+    ]);
+    // The default action on both keys, as every FK in the repo (database/AGENTS.md).
+    expect(up).toContain(
+      'FOREIGN KEY (`membership_id`) REFERENCES `timeline_results`(`id`) ON DELETE no action ON UPDATE no action',
+    );
+    expect(up).toContain(
+      'FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE no action ON UPDATE no action',
+    );
+    expect(config.columns.every((c) => c.notNull)).toBe(true);
+  });
+
+  it('adds the journal entry 0021_review_presence at the greatest when, after 0019', () => {
+    const entry = journal.entries.find((e) => e.tag === '0021_review_presence');
+    expect(entry).toBeDefined();
+    // drizzle numbers by journal position, so idx 20 holds the file named 0021 (0020 lives on dev).
+    expect(entry!.idx).toBe(20);
+    expect(entry!.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
+    expect(journal.entries.map((e) => e.tag)).not.toContain(
+      '0020_review_presence',
+    );
+  });
+
+  it('holds the table in the 0021 snapshot', () => {
+    const snapshot = JSON.parse(
+      read(`${migrationsDir}meta/0021_snapshot.json`),
+    ) as { tables: Record<string, { columns: Record<string, unknown> }> };
+    expect(Object.keys(snapshot.tables['review_presence']!.columns)).toEqual([
+      'membership_id',
+      'user_id',
+      'as_admin',
+      'arrived_at',
+      'seen_at',
+    ]);
+  });
+
+  it('has a down script that only drops review_presence', () => {
+    const statements = down
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    expect(statements).toEqual(['DROP TABLE `review_presence`']);
+    expect(down).toContain('__drizzle_migrations');
   });
 });
