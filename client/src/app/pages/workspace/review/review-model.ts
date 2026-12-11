@@ -214,6 +214,11 @@ export interface TocLinkVm {
   readonly label: string;
   readonly code: string;
   readonly value: string;
+  /**
+   * F-064, round 2: what the paired previous entry held for this subfield, when it reads differently ('—' = it was
+   * empty). Absent = unchanged, or nothing to compare with.
+   */
+  readonly before?: string;
 }
 
 export interface TocCardVm extends CardStatusVm {
@@ -228,11 +233,16 @@ export interface TocCardVm extends CardStatusVm {
    */
   readonly tip?: string;
   /**
-   * F-064, round 2: what the previous load held for the field, as text, on the field's first card only (the whole
-   * field: every previous contribution, one per line). Null or absent = no Before / Now (not updated, no previous
-   * snapshot, or it reads the same as now).
+   * F-064, round 2: what the previous load held for the field, as text, on an ANSWER card only (a Yes/No, a narrative:
+   * one value, shown as the field card's Before / Now block). Null or absent = none. A contribution card never carries
+   * it: its changes are marked per subfield (`TocLinkVm.before`, `targetBefore`, `contribBefore`, `isNew`).
    */
   readonly before?: string | null;
+  /** F-064: the paired previous entry's Indicator target / Contribution to target, when they read differently. */
+  readonly targetBefore?: string;
+  readonly contribBefore?: string;
+  /** F-064: the previous load had no entry matching this contribution ("New contribution" tag). */
+  readonly isNew?: boolean;
   /** Round 2 (Lead): on the field's first card only, its round-1 thread and the Lead's own comments (as `FieldVm`). */
   readonly leadThread?: readonly ThreadItemVm[];
   readonly leadOwn?: readonly ThreadItemVm[];

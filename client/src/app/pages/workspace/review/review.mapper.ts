@@ -159,6 +159,11 @@ export interface TocVm {
   readonly reviewed: number;
   /** ToC fields the configuration marks as Assessed (0 = the whole section is shown for context only). */
   readonly assessed: number;
+  /**
+   * F-064, round 2: the previous entries with no match now (their statement, or Output/Outcome), listed once at the end
+   * of the section as "Removed in Reporting Tool:". Empty = nothing removed, or nothing to compare with.
+   */
+  readonly removed: readonly string[];
 }
 
 export interface ReviewSectionVm {
@@ -786,7 +791,7 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
 
 // ---------- Theory of Change ----------
 
-/** A ToC card's status: the field's own, plus its Before (F-064) on its first card only. */
+/** A ToC card's status: the field's own, plus (F-064) the whole-value Before of an answer card. */
 type TocStatus = CardStatusVm & Pick<TocCardVm, 'before'>;
 
 const blankCard = (status: TocStatus): TocCardVm => ({
@@ -801,24 +806,61 @@ const blankCard = (status: TocStatus): TocCardVm => ({
 const asNumber = (v: Json): number | null =>
   typeof v === 'number' ? v : typeof v === 'string' && v.trim() && !isNaN(+v) ? +v : null;
 
-/** One ToC contribution: level chip, the chain of links, contribution and target (every element shown, FR-9). */
+type TocEntry = Readonly<Record<string, Json>>;
+
+/**
+ * F-064: what a contribution card compares against. `null` = nothing to compare (round 1, not updated, no `previous`):
+ * the card as it always was. `'new'` = the previous load had no matching entry. Otherwise the paired previous entry,
+ * read with the previous labels merged over the current ones.
+ */
+type PrevEntry = { readonly entry: TocEntry; readonly labels: FieldLabels | null } | 'new' | null;
+
+const NUMBER_SUBFIELDS: ReadonlySet<string> = new Set(['target', 'contribution_to_target']);
+
+/** The text of one ToC subfield, as its link shows it ('—' when empty). */
+const subfieldText = (k: string, v: Json, labels: FieldLabels | null): string =>
+  isEmpty(v)
+    ? '—'
+    : Array.isArray(v)
+      ? v.map((x) => entryText(x, labels)).join('; ')
+      : scalarText(v, labels, SUBFIELD_LISTS[k], k in SUBFIELD_LISTS);
+
+const numberText = (v: Json): string => {
+  const n = asNumber(v);
+  return n === null ? '—' : String(n);
+};
+
+/**
+ * One ToC contribution: level chip, the chain of links, contribution and target (every element shown, FR-9). With a
+ * paired previous entry (F-064), each subfield that reads differently gets its old text as `before`, the two numbers
+ * as `targetBefore` / `contribBefore`; a subfield empty now but filled before still shows, as "—" with its Before.
+ */
 function contributionCard(
-  entry: Readonly<Record<string, Json>>,
+  entry: TocEntry,
   n: number,
   labels: FieldLabels | null,
   status: TocStatus,
+  prev: PrevEntry = null,
 ): TocCardVm {
-  const links: TocLinkVm[] = Object.entries(entry)
-    .filter(([k, v]) => k !== 'target' && k !== 'contribution_to_target' && !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
-    .map(([k, v]) => ({
-      label: subfieldLabel(k, entry, labels),
-      code: '',
-      value: Array.isArray(v)
-        ? v.map((x) => entryText(x, labels)).join('; ')
-        : scalarText(v, labels, SUBFIELD_LISTS[k], k in SUBFIELD_LISTS),
-    }));
+  const old = prev !== null && prev !== 'new' ? prev : null;
+  const keys = [...Object.keys(entry), ...(old ? Object.keys(old.entry).filter((k) => !Object.hasOwn(entry, k)) : [])].filter(
+    (k) => !NUMBER_SUBFIELDS.has(k) && !HIDDEN_SUBFIELDS.has(k),
+  );
+  const links: TocLinkVm[] = keys.flatMap((k) => {
+    const value = subfieldText(k, entry[k], labels);
+    const before = old ? subfieldText(k, old.entry[k], old.labels) : value;
+    if (isEmpty(entry[k]) && before === value) return [];
+    return [{ label: subfieldLabel(k, entry, labels), code: '', value, ...(before !== value ? { before } : {}) }];
+  });
+  const numberBefore = (k: string): string | undefined => {
+    if (!old) return undefined;
+    const was = numberText(old.entry[k]);
+    return was === numberText(entry[k]) ? undefined : was;
+  };
+  const targetBefore = numberBefore('target');
+  const contribBefore = numberBefore('contribution_to_target');
   return {
-    ...blankCard(status),
+    ...blankCard({ ...status, before: null }),
     eyebrow: `Contribution ${n}`,
     levelChip: isEmpty(entry['level'])
       ? ''
@@ -826,6 +868,9 @@ function contributionCard(
     links,
     contrib: asNumber(entry['contribution_to_target']),
     target: asNumber(entry['target']),
+    ...(targetBefore !== undefined ? { targetBefore } : {}),
+    ...(contribBefore !== undefined ? { contribBefore } : {}),
+    ...(prev === 'new' ? { isNew: true } : {}),
   };
 }
 
@@ -838,6 +883,85 @@ function answerCard(f: AssessmentField, status: TocStatus): TocCardVm {
     links: [{ label: 'Answer', code: '', value: formatValue(f) }],
     tip: f.description ?? '',
   };
+}
+
+/** The entries of a ToC list value: objects only, blank ones out (Reporting's all-null placeholder). */
+const tocEntries = (value: Json, notApplicable: boolean): readonly TocEntry[] =>
+  !notApplicable && Array.isArray(value) ? value.filter(isObject).filter((e) => !isBlankEntry(e)) : [];
+
+/**
+ * F-064 pairing rule. The entries carry no id, so a current entry is matched to a previous one by what identifies a
+ * contribution in Reporting, most specific first: `ids(e)[0]` (ToC result + KPI), then `ids(e)[1]` (ToC result alone,
+ * so a KPI change still pairs and shows its Before), each previous entry used once, first match in the previous order.
+ * Entries that have no identity at all (no ToC result) pair by position among the identity-less ones. A current entry
+ * left unmatched is new; a previous one left unmatched was removed. Result: for each current entry, the index of its
+ * previous entry or null.
+ */
+function pairEntries(now: readonly TocEntry[], was: readonly TocEntry[], ids: (e: TocEntry) => readonly string[]): (number | null)[] {
+  const out: (number | null)[] = now.map(() => null);
+  const used = new Set<number>();
+  for (let tier = 0; tier < 2; tier++)
+    now.forEach((e, i) => {
+      const id = ids(e)[tier];
+      if (out[i] !== null || id === undefined) return;
+      const j = was.findIndex((w, wi) => !used.has(wi) && ids(w)[tier] === id);
+      if (j >= 0) {
+        out[i] = j;
+        used.add(j);
+      }
+    });
+  const bare = was.map((_, wi) => wi).filter((wi) => !used.has(wi) && !ids(was[wi]).length);
+  now.forEach((e, i) => {
+    if (out[i] !== null || ids(e).length || !bare.length) return;
+    out[i] = bare.shift()!;
+    used.add(out[i]!);
+  });
+  return out;
+}
+
+const tocIds = (e: TocEntry): readonly string[] =>
+  isEmpty(e['toc_result']) ? [] : [`${String(e['toc_result'])}|${isEmpty(e['kpi']) ? '' : String(e['kpi'])}`, String(e['toc_result'])];
+const programIds = (e: TocEntry): readonly string[] => (isEmpty(e['program']) ? [] : [String(e['program'])]);
+
+/** What a removed entry reads as in "Removed in Reporting Tool:": its statement, else its Output/Outcome, else all of it. */
+const removedText = (e: TocEntry, labels: FieldLabels | null): string =>
+  !isEmpty(e['hlo_statement'])
+    ? subfieldText('hlo_statement', e['hlo_statement'], labels)
+    : !isEmpty(e['toc_result'])
+      ? subfieldText('toc_result', e['toc_result'], labels)
+      : entryText(e, labels);
+
+/** The paired previous entries of `now` (`null` = nothing to compare) and the previous ones left over. */
+function compare(
+  now: readonly TocEntry[],
+  was: readonly TocEntry[] | null,
+  labels: FieldLabels | null,
+  ids: (e: TocEntry) => readonly string[],
+): { readonly prev: readonly PrevEntry[]; readonly gone: readonly TocEntry[] } {
+  if (!was) return { prev: now.map(() => null), gone: [] };
+  const pairs = pairEntries(now, was, ids);
+  return {
+    prev: pairs.map((j) => (j === null ? 'new' : { entry: was[j], labels })),
+    gone: was.filter((_, wi) => !pairs.includes(wi)),
+  };
+}
+
+const withoutNested = (e: TocEntry): TocEntry => {
+  const { toc_entries: _, ...rest } = e;
+  return rest;
+};
+
+/**
+ * F-064: the "Removed in Reporting Tool:" lines of the previous entries left unmatched. A removed program lists each of
+ * its contributions under its name (its name alone when it had none).
+ */
+function removedOf(key: string, gone: readonly TocEntry[], labels: FieldLabels | null): string[] {
+  if (key !== 'contributors.science_programs') return gone.map((e) => removedText(e, labels));
+  return gone.flatMap((program) => {
+    const name = isEmpty(program['program']) ? 'Program' : labelOf(program['program'], labels, SUBFIELD_LISTS['program']);
+    const nested = tocEntries(program['toc_entries'], false);
+    return nested.length ? nested.map((e) => `${name} · ${removedText(e, labels)}`) : [name];
+  });
 }
 
 /**
@@ -853,50 +977,60 @@ export function toTocVm(
 ): TocVm {
   const main: TocCardVm[] = [];
   const programGroups: TocGroupVm[] = [];
+  const removed: string[] = [];
   let count = 0;
   for (const f of fields) {
     // Round 2 (Lead): the field's round-1 thread and own comments go on its first card, as on a field card.
     const context = lead?.(f) ?? NO_LEAD;
     const leadThread = toThreadVm(f, context);
     const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending), threadTitle: threadTitleOf(f, context.mode ?? 'lead') };
-    // F-064: the whole field's previous value goes on its first card, next to its mark (`beforeOf`, as a field card).
-    const before = beforeOf(f);
     const status = (i: number): TocStatus =>
       i === 0
-        ? { ...cardStatus(f, writable), ...thread, before }
+        ? { ...cardStatus(f, writable), ...thread, before: null }
         : { ...cardStatus(f, false, `${f.key}#${i}`), states: [], nowInReporting: '', actions: null, before: null };
-    const listed =
-      !f.notApplicable && Array.isArray(f.value) && f.value.every(isObject)
-        ? (f.value as readonly Readonly<Record<string, Json>>[])
-        : [];
-    const entries = listed.filter((e) => !isBlankEntry(e));
+    const entries = tocEntries(f.value, f.notApplicable);
+    // F-064: what an updated round-2 field held before, entry by entry (null = nothing to compare with). The labels of
+    // the previous load win over the current ones, as on a field card's Before.
+    const p = f.updated ? f.previous : undefined;
+    const was = p ? tocEntries(p.value, p.notApplicable) : null;
+    const wasLabels = p ? withLabels(f.labels, p.labels) : null;
     if (!entries.length) {
-      main.push(answerCard(f, status(0)));
+      // Every contribution gone: the empty card plus "Removed in Reporting Tool:". A plain answer (Yes/No, a
+      // narrative) keeps the field card's whole-value Before / Now: one value, nothing to pair.
+      if (was?.length) {
+        removed.push(...removedOf(f.key, was, wasLabels));
+        main.push(answerCard(f, status(0)));
+      } else main.push(answerCard(f, { ...status(0), before: beforeOf(f) }));
       continue;
     }
     if (f.key === 'contributors.science_programs') {
       let card = 0;
-      entries.forEach((entry, p) => {
-        const nested = Array.isArray(entry['toc_entries'])
-          ? (entry['toc_entries'] as readonly Json[])
-              .filter(isObject)
-              .filter((e) => !isBlankEntry(e))
-          : [];
-        const { toc_entries: _, ...rest } = entry;
+      const programs = compare(entries, was, wasLabels, programIds);
+      removed.push(...removedOf(f.key, programs.gone, wasLabels));
+      entries.forEach((entry, pi) => {
+        const nested = tocEntries(entry['toc_entries'], false);
+        const rest = withoutNested(entry);
+        const wasProgram = programs.prev[pi];
+        // A new program: every one of its contributions is new. A paired one: its own subfields and its contributions
+        // compare with the previous program's.
+        const wasRest: PrevEntry = wasProgram === null || wasProgram === 'new' ? wasProgram : { entry: withoutNested(wasProgram.entry), labels: wasProgram.labels };
+        const wasNested = wasProgram === null ? null : wasProgram === 'new' ? [] : tocEntries(wasProgram.entry['toc_entries'], false);
+        const pairs = compare(nested, wasNested, wasLabels, tocIds);
+        const name = isEmpty(entry['program'])
+          ? `Program ${pi + 1}`
+          : labelOf(entry['program'], f.labels, SUBFIELD_LISTS['program']);
+        if (wasProgram !== null && wasProgram !== 'new') removed.push(...pairs.gone.map((e) => `${name} · ${removedText(e, wasLabels)}`));
         const items = nested.length
-          ? nested.map((e, i) => contributionCard(e, i + 1, f.labels, status(card++)))
-          : [{ ...contributionCard(rest, 1, f.labels, status(card++)), eyebrow: f.label }];
+          ? nested.map((e, i) => contributionCard(e, i + 1, f.labels, status(card++), pairs.prev[i]))
+          : [{ ...contributionCard(rest, 1, f.labels, status(card++), wasRest), eyebrow: f.label }];
         if (nested.length)
           items[0] = {
             ...items[0],
-            links: [...contributionCard(rest, 0, f.labels, status(0)).links, ...items[0].links],
+            links: [...contributionCard(rest, 0, f.labels, status(0), wasRest === 'new' ? null : wasRest).links, ...items[0].links],
           };
         count += nested.length;
-        const name = isEmpty(entry['program'])
-          ? `Program ${p + 1}`
-          : labelOf(entry['program'], f.labels, SUBFIELD_LISTS['program']);
         programGroups.push({
-          code: `${p + 1}`,
+          code: `${pi + 1}`,
           name,
           countText: nested.length + (nested.length === 1 ? ' contribution' : ' contributions'),
           showHead: true,
@@ -905,7 +1039,9 @@ export function toTocVm(
       });
       continue;
     }
-    entries.forEach((entry, i) => main.push(contributionCard(entry, i + 1, f.labels, status(i))));
+    const pairs = compare(entries, was, wasLabels, tocIds);
+    removed.push(...removedOf(f.key, pairs.gone, wasLabels));
+    entries.forEach((entry, i) => main.push(contributionCard(entry, i + 1, f.labels, status(i), pairs.prev[i])));
     count += entries.length;
   }
   const groups: TocGroupVm[] = [
@@ -918,6 +1054,7 @@ export function toTocVm(
     programs: Math.max(programGroups.length, count > 0 ? 1 : 0),
     reviewed: fields.filter((f) => isAssessed(f) && reviewed(f)).length,
     assessed: fields.filter(isAssessed).length,
+    removed,
   };
 }
 

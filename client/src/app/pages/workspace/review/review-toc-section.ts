@@ -35,6 +35,8 @@ export class ReviewTocSection {
   readonly busyKeys = input<ReadonlySet<string>>(new Set());
   /** Why the last green write on a field was refused, by field key (shown on the field's first card). */
   readonly errors = input<ReadonlyMap<string, string>>(new Map());
+  /** F-064: previous entries gone in Reporting (TocVm.removed), listed once at the end of the section. */
+  readonly removed = input<readonly string[]>([]);
   readonly act = output<TocCardAction>();
 
   protected readonly tip = TOC_TIP;
