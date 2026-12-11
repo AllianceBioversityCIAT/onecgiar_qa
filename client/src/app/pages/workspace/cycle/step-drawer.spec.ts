@@ -213,3 +213,48 @@ describe('StepDrawer', () => {
     });
   });
 });
+
+describe('StepDrawer — step times with the shared time picker (same field as the timeline editor)', () => {
+  const clock = (label: string) => document.querySelector<HTMLButtonElement>(`qa-time-picker button[aria-label="${label}, choose"]`);
+  const option = (part: 'hour' | 'minute', text: string) =>
+    [...document.querySelectorAll<HTMLElement>(`[data-testid="qa-time-picker-${part}s"] [role="option"]`)].find((o) => o.textContent?.trim() === text)!;
+  const settleLong = async (fixture: ComponentFixture<Host>) => {
+    await settle(fixture);
+    await new Promise((r) => setTimeout(r, 30));
+    await settle(fixture);
+  };
+  const newStep = async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: SUB, isOfficial: false, index: null });
+    await settle(fixture);
+    return fixture;
+  };
+
+  it('both time fields sit inside a qa-time-picker with a clock button named after the field', async () => {
+    await newStep();
+    for (const label of ['Opening time, 24-hour, Rome', 'Closing time, 24-hour, Rome']) {
+      const input = field(`input[aria-label="${label}"]`);
+      expect(input.hasAttribute('qaTimeMask') || input.getAttribute('maxlength') === '5', label).toBe(true);
+      expect(clock(label), label).not.toBeNull();
+      expect(input.closest('qa-time-picker'), label).toBe(clock(label)!.closest('qa-time-picker'));
+    }
+  });
+
+  it('picking the closing time fills the field and keeps the F-060 deadline notice wired to it', async () => {
+    const fixture = await newStep();
+    await type(fixture, field('input[aria-labelledby="cycle-step-closes"]'), '15 Dec 2030');
+
+    clock('Closing time, 24-hour, Rome')!.click();
+    await settleLong(fixture);
+    option('hour', '17').click();
+    await settleLong(fixture);
+    option('minute', '30').click();
+    await settleLong(fixture);
+
+    const closesTime = field('input[aria-label="Closing time, 24-hour, Rome"]');
+    expect(closesTime.value).toBe('17:30');
+    expect(document.querySelector('[data-testid="qa-time-picker-minutes"]')).toBeNull();
+    expect(closesTime.getAttribute('aria-describedby') ?? '').toContain('cycle-step-deadline');
+    expect(document.getElementById('cycle-step-deadline')).not.toBeNull();
+  });
+});

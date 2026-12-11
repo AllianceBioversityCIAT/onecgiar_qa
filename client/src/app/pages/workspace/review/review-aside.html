@@ -72,14 +72,10 @@
   <div class="pb-2 text-(length:--fs-12) font-medium text-(--text-muted)" [class]="narrow() ? 'px-0' : 'px-2.5'" id="review-sections-label">Sections</div>
 
   @if (narrow()) {
-    <!-- Narrow container under 42rem: a select instead of a row of section buttons -->
-    <div class="relative @2xl:hidden">
-      <select #sectionSelect aria-labelledby="review-sections-label" class="box-border min-h-11 w-full cursor-pointer appearance-none rounded-lg border border-(--border) bg-(--field-bg) py-2 pr-10 pl-3 text-(length:--fs-14) font-semibold text-(--text) hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) focus-visible:outline-none" (change)="go.emit(+sectionSelect.value)">
-        @for (s of sections(); track s.n; let i = $index) {
-          <option [value]="i" [selected]="s.active">{{ s.n }}. {{ s.name }} · {{ s.open > 0 ? s.open + ' pending' : 'complete' }}</option>
-        }
-      </select>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-4)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+    <!-- Narrow container under 42rem: the shared select instead of a row of section buttons (one component per kind of
+         field, client/CLAUDE.md § Form controls). -->
+    <div class="flex @2xl:hidden">
+      <qa-select appearance="field" [value]="activeSection()" [options]="sectionOptions()" label="Sections" data-testid="review-section-select" class="w-full" (valueChange)="$event !== null && go.emit(+$event)" />
     </div>
   }
 

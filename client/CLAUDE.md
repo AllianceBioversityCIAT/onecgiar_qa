@@ -48,6 +48,10 @@ Kit: `src/app/ui/loading/qa-loading.ts` + `qaBtn [loading]` (`src/app/ui/button/
 - A button that runs an action passes **`[loading]`** while it runs: it spins and is disabled, so a second tap does nothing. Keep `[disabled]` for the other reasons.
 - Screens still on mock data (`*.mock.ts`) adopt this the day they connect to the API.
 
+## Form controls: one shared component per kind (2026-12-11)
+
+One shared component per kind of field: time → `qa-time-picker` (wrapping the `<input qaTimeMask>`), date → `qa-date-picker`, select → `qa-select` / `qa-multi-select`, on/off → `qa-switch`, options → `qa-segmented`. A new field reuses it; never a native `<select>`, `type="date|time"`, checkbox or radio, and never the same kind built by hand. The ratchet spec `src/app/ui/form-controls.ratchet.spec.ts` guards it; a native control kept on purpose goes in its `ALLOWED` list with the reason.
+
 ## State Management
 
 - Use signals for local component state
