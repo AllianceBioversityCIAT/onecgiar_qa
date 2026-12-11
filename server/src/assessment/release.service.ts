@@ -26,6 +26,7 @@ import {
   type ReleaseListItem,
   type ReleaseListStatus,
   type ReleaseStore,
+  type ReleaseWriteStore,
 } from './release.store.js';
 
 export const RELEASE_DISPATCHER = Symbol('RELEASE_DISPATCHER');
@@ -479,8 +480,47 @@ export class ReleaseService implements ReleaseDispatcher {
             reason: decision.reason,
             at,
           });
-          // Another dispatcher acknowledged it first (a lease that ran out): nothing more to write.
-          if (!settled) continue;
+          if (!settled) {
+            // @akili-spec changes/reopen-step-one
+            // A reopen cancelled the row during the send (DD-6): Reporting released it, so it is locked again. Any other 0-row case is another dispatcher's ack (a lease that ran out): nothing more to write.
+            const late =
+              decision.status === 'sent'
+                ? await ackCancelled(releases, row, decision.reason, at, logs)
+                : undefined;
+            if (late === undefined) continue;
+            sent += 1;
+            // The reopen cleared `finished_by` and `ended_by_system`, so the actor is read from the assessment's latest end audit row (same rule as below).
+            const actor = await lateActor(releases, row.assessmentId, locked);
+            if (actor === undefined) {
+              logs.push({
+                outcome: 'sent',
+                releaseId: row.id,
+                assessmentId: row.assessmentId,
+                ...(decision.reason === null
+                  ? {}
+                  : { reason: decision.reason }),
+                note: `${late} no_actor`,
+              });
+              continue;
+            }
+            await assessments.insertAudit({
+              assessmentId: row.assessmentId,
+              actorId: actor.actorId,
+              action: 'release_sent',
+              fieldKeys: null,
+              commentId: null,
+              requestId: `release-${row.id}`,
+              at,
+            });
+            logs.push({
+              outcome: 'sent',
+              releaseId: row.id,
+              assessmentId: row.assessmentId,
+              ...(decision.reason === null ? {} : { reason: decision.reason }),
+              note: late,
+            });
+            continue;
+          }
           if (decision.status === 'sent') {
             // Both are conditional updates: an ended membership keeps its first instant and reason.
             const end =
@@ -546,6 +586,75 @@ export class ReleaseService implements ReleaseDispatcher {
     });
   }
 }
+
+/**
+ * The ack of a row a reopen cancelled while its send was in flight (design 7,
+ * *Ack on a cancelled row*; DD-6). The row is read once under the assessment
+ * lock the reopen also takes, so it cannot change between the read and the
+ * writes. Reporting released the result, so the row becomes `sent` and
+ * superseded and the membership stays open. `not_qaed` queues a re-lock; `qaed`
+ * is Quality Assessed in Reporting (DD-11): no intake, the re-lock is written
+ * as `not_taken`. The reopen's settled counts are cleared (N-1): its re-lock
+ * rows changed. Returns the log note, or `undefined` when the row was not
+ * `cancelled` (another dispatcher sent it).
+ */
+async function ackCancelled(
+  releases: ReleaseWriteStore,
+  row: DueRelease,
+  reason: string | null,
+  at: Date,
+  logs: Array<Record<string, string | number>>,
+): Promise<string | undefined> {
+  // @akili-spec changes/reopen-step-one
+  const state = await releases.readState(row.id);
+  // Another dispatcher's ack is not a cancelled row: nothing to write, nothing to warn about.
+  if (state?.status !== 'cancelled') return undefined;
+  if (
+    state.reopenId === null ||
+    !(await releases.settleCancelled({ id: row.id, reason, at }))
+  ) {
+    // A cancelled row we cannot settle (no reopen to re-lock for, or it moved under us): one warn line with ids only, instead of a silent drop.
+    logs.push({
+      outcome: 'late_ack_dropped',
+      releaseId: row.id,
+      assessmentId: row.assessmentId,
+    });
+    return undefined;
+  }
+  // Cleared first: it takes the `timeline_reopens` row X, so the re-lock insert (a foreign key, S lock) does not upgrade a lock it already holds.
+  await releases.clearSettled(state.reopenId);
+  const qaed = row.outcome === 'qaed';
+  await releases.queueRelock({
+    reopenId: state.reopenId,
+    timelineResultId: row.timelineResultId,
+    resultId: row.resultId,
+    phaseYear: row.phaseYear,
+    status: qaed ? 'not_taken' : 'pending',
+    reason: qaed ? QAED_IN_REPORTING : null,
+    at,
+  });
+  return qaed ? QAED_IN_REPORTING : 'relock_queued';
+}
+
+/**
+ * Who the release audit row of a late ack names, with the rule of the normal
+ * ack: whoever ended the assessment, NULL for a system end, and `undefined`
+ * (no row, a `no_actor` note) when it was ended by nobody we can name. The
+ * reopen cleared `finished_by` and `ended_by_system`, so when the locked row
+ * names no one the latest end audit row says who did (read under the lock).
+ */
+async function lateActor(
+  releases: ReleaseWriteStore,
+  assessmentId: number,
+  locked: { finishedBy: number | null; endedBySystem: boolean },
+): Promise<{ actorId: number | null } | undefined> {
+  if (locked.finishedBy !== null) return { actorId: locked.finishedBy };
+  if (locked.endedBySystem) return { actorId: null };
+  return releases.lastEndActor(assessmentId);
+}
+
+/** Why a `qaed` release a reopen cancelled is not locked again (DD-11): shown to the Admin in the "not locked again" list. */
+const QAED_IN_REPORTING = 'qaed_in_reporting';
 
 /**
  * What Reporting's answer means for each row (design 7.6 step 3, P-4):

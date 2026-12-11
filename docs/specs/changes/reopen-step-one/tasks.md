@@ -150,7 +150,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-data, nestjs-feature, nestjs-testing
 
 ## T-5: Change the release path (late ack by outcome, claim waits for re-locks)
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-4
 - **Requirements:**

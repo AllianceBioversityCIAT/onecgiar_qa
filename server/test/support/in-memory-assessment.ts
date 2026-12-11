@@ -74,13 +74,18 @@ import type {
   AssessmentUnitOfWork,
 } from '../../src/assessment/assessment.unit-of-work.js';
 import type { ReleaseDispatcher } from '../../src/assessment/release.service.js';
-import { IN_FLIGHT_TOLERANCE_MS } from '../../src/assessment/release.store.js';
+import {
+  END_AUDIT_ACTIONS,
+  IN_FLIGHT_TOLERANCE_MS,
+} from '../../src/assessment/release.store.js';
 import type {
   ClaimOptions,
   DueRelease,
+  LateRelock,
   LockedReleaseAssessment,
   ReleaseListItem,
   ReleaseListStatus,
+  ReleaseRowState,
   ReleaseSettle,
   ReleaseStore,
   ReleaseWriteStore,
@@ -226,6 +231,25 @@ export interface FakeRelease extends NewReleaseRow {
   reopenId?: number | null;
   /** reopen-step-one: set when a reopen superseded a sent row; it is then no longer live. */
   supersededAt?: Date | null;
+}
+
+/** One `assessment_relocks` row (reopen-step-one FR-5): the columns the release ack writes. */
+export interface FakeRelock {
+  reopenId: number;
+  timelineResultId: number;
+  resultId: number;
+  phaseYear: number;
+  status: 'pending' | 'taken' | 'not_taken' | 'superseded';
+  reason: string | null;
+  createdAt: Date;
+  answeredAt: Date | null;
+}
+
+/** One `timeline_reopens` row, reduced to what the late ack rewrites (N-1). */
+export interface FakeReopen {
+  id: number;
+  settledAt: Date | null;
+  settledCounts: Record<string, number> | null;
 }
 
 /**
@@ -430,6 +454,9 @@ export class InMemoryAssessmentWorld {
   /** The outbox columns of each release, by assessment id (T-12). */
   releaseMeta = new Map<number, FakeReleaseMeta>();
   nextReleaseId = 500;
+  /** The re-lock rows (reopen-step-one) and the reopens they belong to. */
+  relocks: FakeRelock[] = [];
+  reopens: FakeReopen[] = [];
   /** Release ids (outbox ids) another dispatcher holds `FOR UPDATE`: `SKIP LOCKED` leaves them out of a claim. */
   lockedReleaseIds = new Set<number>();
   /** The saved quick comments of every role. */
@@ -1940,6 +1967,12 @@ export class InMemoryReleaseStore implements ReleaseStore {
         const meta = this.world.metaOf(release);
         return (
           release.status === 'pending' &&
+          // reopen-step-one (DD-14): a result with a `pending` re-lock waits, as in the real claim.
+          !this.world.relocks.some(
+            (relock) =>
+              relock.timelineResultId === release.timelineResultId &&
+              relock.status === 'pending',
+          ) &&
           !(options.skipIds ?? []).includes(meta.id) &&
           (meta.leaseUntil === null ||
             meta.leaseUntil < now ||
@@ -2057,6 +2090,92 @@ export class InMemoryReleaseWriteStore implements ReleaseWriteStore {
       meta.sentAt = null;
     });
     return Promise.resolve(true);
+  }
+
+  lastEndActor(
+    assessmentId: number,
+  ): Promise<{ actorId: number | null } | undefined> {
+    this.world.writeLog.push('lastEndActor');
+    const ends = this.world.audits.filter(
+      (a) =>
+        a.assessmentId === assessmentId && END_AUDIT_ACTIONS.includes(a.action),
+    );
+    const last = ends[ends.length - 1];
+    return Promise.resolve(
+      last === undefined ? undefined : { actorId: last.actorId },
+    );
+  }
+
+  readState(id: number): Promise<ReleaseRowState | undefined> {
+    this.world.writeLog.push('readReleaseState');
+    const release = this.world.releases.find(
+      (r) => this.world.metaOf(r).id === id,
+    );
+    return Promise.resolve(
+      release === undefined
+        ? undefined
+        : { status: release.status, reopenId: release.reopenId ?? null },
+    );
+  }
+
+  settleCancelled(settle: {
+    id: number;
+    reason: string | null;
+    at: Date;
+  }): Promise<boolean> {
+    this.world.writeLog.push('settleCancelledRelease');
+    const release = this.world.releases.find(
+      (r) => this.world.metaOf(r).id === settle.id,
+    );
+    // The conditional UPDATE: it matches the row only while it is `cancelled`.
+    if (release === undefined || release.status !== 'cancelled') {
+      return Promise.resolve(false);
+    }
+    const meta = this.world.metaOf(release);
+    release.status = 'sent';
+    release.supersededAt = settle.at;
+    meta.reason = settle.reason;
+    meta.sentAt = settle.at;
+    this.undo.push(() => {
+      release.status = 'cancelled';
+      delete release.supersededAt;
+      meta.reason = null;
+      meta.sentAt = null;
+    });
+    return Promise.resolve(true);
+  }
+
+  queueRelock(relock: LateRelock): Promise<void> {
+    this.world.writeLog.push('queueRelock');
+    const row: FakeRelock = {
+      reopenId: relock.reopenId,
+      timelineResultId: relock.timelineResultId,
+      resultId: relock.resultId,
+      phaseYear: relock.phaseYear,
+      status: relock.status,
+      reason: relock.reason,
+      createdAt: relock.at,
+      answeredAt: relock.status === 'pending' ? null : relock.at,
+    };
+    this.world.relocks.push(row);
+    this.undo.push(() => {
+      this.world.relocks = this.world.relocks.filter((r) => r !== row);
+    });
+    return Promise.resolve();
+  }
+
+  clearSettled(reopenId: number): Promise<void> {
+    this.world.writeLog.push('clearSettled');
+    const reopen = this.world.reopens.find((r) => r.id === reopenId);
+    if (reopen === undefined) return Promise.resolve();
+    const { settledAt, settledCounts } = reopen;
+    reopen.settledAt = null;
+    reopen.settledCounts = null;
+    this.undo.push(() => {
+      reopen.settledAt = settledAt;
+      reopen.settledCounts = settledCounts;
+    });
+    return Promise.resolve();
   }
 }
 
