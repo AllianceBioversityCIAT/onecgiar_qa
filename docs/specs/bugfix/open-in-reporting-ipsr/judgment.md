@@ -40,6 +40,19 @@ P-1, P-2, P-4, P-5 confirmed by both · P-3 confirmed (source part) · P-7 confi
 
 None.
 
+## Round 1 decision
+
+Santi chose **Fix and Re-judge** (2026-12-11). Fix delta: commit `0be5da4d` — J-1 fixed (43), and J-2..J-6, S-1..S-8 folded into the design/proposal/requirements as completeness edits. S-9 left as is (0020 checked on this tree; re-checked against `origin/staging` at T-2).
+
+## Round 2 — scoped re-judgment (ledger + delta only)
+
+| Judge | Verdict | Ledger | New findings |
+|---|---|---|---|
+| A | PASS | all resolved except S-5 partly (A2-1, A2-2) and S-9 (suggestion, not addressed) | A2-1 warning (config property is required, not optional: `sp-access.config.ts:12-15` inferred type; literals at `assessment.service.spec.ts:158`, `sp-view.service.spec.ts:22`) · A2-2 suggestion (6 call sites, not 8) · A2-3 suggestion (proposal § 7 "front: Yeck") · A2-4 suggestion (client specs) |
+| B | PASS | all resolved | B2-1 suggestion (`cycles.unit-of-work.spec.ts:209` literal) · B2-2 suggestion (= A2-3) |
+
+No severe finding; no contradiction. Editorial follow-up after round 2 (info items, verified by the architect: `registerAs` inferred type → required property; `grep -c "reportingUrlFor(" reporting-link.spec.ts` → 6): A2-1, A2-2, A2-3/B2-2, A2-4, B2-1 applied to `design.md` / `proposal.md`. These edits change instructions only, not decisions.
+
 ## Status
 
-Round 1 complete. Awaiting the user's choice on J-1 (the only confirmed severe finding).
+JUDGMENT: APPROVED ✅ — round 2, both judges PASS, 2026-12-11.

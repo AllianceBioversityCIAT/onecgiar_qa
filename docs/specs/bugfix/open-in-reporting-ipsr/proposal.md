@@ -64,7 +64,7 @@ From the review page and the Science Program view, "Open in Reporting" must open
 | Admin (Cycle screen) | One more optional field: "PRMS IPSR phase" |
 | Cris (PROD/TEST env) | **One new env var**, set once: `SP_REPORTING_IPSR_RESULT_URL` |
 | Server: `reporting-link.ts`, `assessment.service.ts:3449`, `sp-view.service.ts:452,479`, `config/sp-access.config.ts`, `config/env.validation.ts`, `admin-config/cycles/*`, schema `cycles`, migration 0020 | Code |
-| Client: `core/api/cycles.models.ts`, `cycles-api.ts`, `pages/workspace/cycle/cycle-view.*`, `cycle-store.ts` | Cycle field (front: Yeck) |
+| Client: `core/api/cycles.models.ts`, `cycles-api.ts`, `pages/workspace/cycle/cycle-view.*`, `cycle-store.ts` | Cycle field (Santi builds it; Yeck told before the merge — see R-2 update) |
 | Specs | `changes/review-open-in-reporting`, `changes/cycle-reporting-phase` (FR deltas) |
 
 ## 8. Visual Reference
