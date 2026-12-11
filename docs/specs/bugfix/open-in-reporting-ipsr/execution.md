@@ -58,3 +58,8 @@
   - RISK: the SP-view case builds the service directly instead of extending `serviceWith`; reuse it in T-3 if `serviceWith` gains an IPSR template.
 - **Final verification:** red as required (2 service-level behavioral reds quoted above), 63 pre-existing green.
 - **Running totals vs budget (design § 12):** tasks 1/5 · LOC ~146/~520 · review rounds 1/5–6 — within budget.
+
+### T-2 pre-start (Leader, 2026-12-11)
+
+- **Spec tension resolved (amendment approved by Santi, 2026-12-11, "sí, agrega esa línea a T-2"):** T-2's Verification demanded `tsc --noEmit` and `pnpm test` green, but T-1's red-first cases stay red until T-3 and `tsc` already reports errors outside this spec. `tasks.md` T-2 gains a **Pass rule**: nothing new beyond the baseline captured at `7476fc61`, stored in `baseline/tsc-before-t2.txt` (34 errors: 5 from T-1 — `assessment.service.spec.ts:159`, `reporting-link.spec.ts:81,97`, `sp-view.service.spec.ts:22,140`; 29 pre-existing) and `baseline/unit-before-t2.txt` (`pnpm test`: 12 failed / 5068 passed / 9 skipped; 6 from T-1, 6 pre-existing in `ai-contract.spec.ts` (1) and `no-qa-tokens.spec.ts` (5)). Requirement meaning unchanged.
+- **Scope step 1 (P-12):** `git fetch origin`; `origin/staging` = `906b7ce6` = this branch's base — nothing new. F-064's store change (Yeck, `a6b03a3e`, `MembershipRecord` + `prevT` JOIN in `assessment.store.ts`) is on `origin/dev` only, not on `staging`. Expected: a small conflict in `MembershipRecord` / membership select when this branch reaches `dev`. Asking Yeck directly is Santi's (human) action — still owed, along with the "warn Yeck before pushing" note (design R-2). Migrations: `origin/staging` and `origin/dev` both end at `0019` → 0020 free (P-7 holds).
