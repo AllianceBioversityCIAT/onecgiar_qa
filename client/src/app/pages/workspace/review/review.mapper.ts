@@ -36,6 +36,7 @@ import {
   plannedBranch,
   inScope,
   isJudge,
+  isStanding,
   isTpbKind,
   openComments,
 } from '../../../core/domain/field-state';
@@ -57,6 +58,7 @@ import {
   ThreadItemVm,
   TocLinkVm,
 } from './review-model';
+import { reportedLevelOf } from './ai/ai-reason';
 import type { FieldComment } from './review.mock';
 
 /*
@@ -742,6 +744,7 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     value: formatValue(f),
     before: null,
     scale: null,
+    levelNumber: reportedLevelOf(f),
     iaGroupStart: false,
     tagEvidence: tagEvidence(f.key, f.value, evidence, f.labels?.['tag_levels']),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
@@ -1191,6 +1194,102 @@ export function fieldsUnreviewedMessage(names: readonly string[]): string {
 
 export function coreUncommentedMessage(names: readonly string[]): string {
   return names.length ? `Validate or comment ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
+}
+
+/** A round of the result as the finder names it: 1, or 2 for the later one. */
+export type FinderRound = 1 | 2;
+
+/** The round a view shows (absent = 1). */
+export const viewRound = (view: Pick<AssessmentView, 'round'> | null | undefined): FinderRound => (view?.round === 2 ? 2 : 1);
+const commentRound = (round: number | undefined): FinderRound => ((round ?? 1) >= 2 ? 2 : 1);
+
+/** One comment of the result, as an item of the finder menu (F-051). */
+export interface PreviousCommentStep {
+  readonly key: string;
+  readonly commentId: number;
+  /** The round the comment was written in. */
+  readonly round: FinderRound;
+  readonly fieldLabel: string;
+  readonly section: string;
+  /** The author, or "You" for the reader's own. */
+  readonly who: string;
+  readonly mine: boolean;
+  readonly date: string;
+  /**
+   * Where THIS page shows it: the comments drawer, or the Lead's round-1 block inside the card. `null`: only the other
+   * round's page shows it, so choosing it changes round first.
+   */
+  readonly via: 'drawer' | 'thread' | null;
+  /** The first ~80 characters of the comment. */
+  readonly excerpt: string;
+}
+
+/** The finder's items of one round, in that round's page order. */
+export interface CommentFinderGroup {
+  readonly round: FinderRound;
+  readonly items: readonly PreviousCommentStep[];
+}
+
+const EXCERPT_MAX = 80;
+const excerptOf = (body: string): string => {
+  const flat = body.replace(/\s+/g, ' ').trim();
+  return flat.length > EXCERPT_MAX ? `${flat.slice(0, EXCERPT_MAX).trimEnd()}…` : flat;
+};
+
+/**
+ * Every standing comment ONE page shows, in page order (sections, fields, oldest first inside a field), in its two
+ * places: the round-1 `thread` a Lead / TPB / PPU reads INSIDE the card (`qa-review-lead-thread`, via `thread`), and
+ * the field's `comments` the drawer draws (`openComments`, via `drawer`). A comment in both is listed once, as the
+ * card's. A withdrawn one is left out by the one shared rule (`isStanding`).
+ */
+function pageComments(view: AssessmentView, me: number | null): PreviousCommentStep[] {
+  const out: PreviousCommentStep[] = [];
+  for (const section of view.sections) {
+    for (const f of section.fields) {
+      // The card shows its thread only on an assessed field (`toThreadVm`).
+      const shown = isAssessed(f) ? (f.thread ?? []) : [];
+      const inCard = new Set(shown.map((t) => t.commentId));
+      const rows = [
+        ...shown.filter(isStanding).map((t) => ({ id: t.commentId, via: 'thread' as const, round: commentRound(t.round), c: t })),
+        ...openComments(f)
+          .filter((c) => !inCard.has(c.id))
+          .map((c) => ({ id: c.id, via: 'drawer' as const, round: commentRound(c.round), c })),
+      ].sort((x, y) => Date.parse(x.c.createdAt) - Date.parse(y.c.createdAt) || x.id - y.id);
+      for (const { id, via, round, c } of rows) {
+        const mine = me !== null && c.author.id === me;
+        out.push({ key: f.key, commentId: id, round, fieldLabel: fieldLabel(f.key, f.label), section: section.label, who: mine ? 'You' : reviewerLabel(c.author), mine, date: romeDay(c.createdAt), via, excerpt: excerptOf(c.body) });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * F-051 by round (Yeck with Ángel, 11-Dec-2026): every comment of the result, grouped by the round it was written in,
+ * so the total is the Results column «Comments» (the worklist counts every non-withdrawn, non-deleted comment of the
+ * row's chain, the reader's own and round 2 included). `current` is the page on screen; `other` the other round's view
+ * when the page knows it (`null` = not known, not loaded or not available: only what this page holds is listed).
+ * A comment both views carry is listed once, where this page shows it; one only the other view carries has `via: null`.
+ * Each group follows the page order of its own round; empty rounds give no group.
+ */
+export function commentFinderGroups(current: AssessmentView, other: AssessmentView | null, me: number | null): readonly CommentFinderGroup[] {
+  const here = pageComments(current, me);
+  const onPage = new Map(here.map((s) => [s.commentId, s]));
+  const there = other ? pageComments(other, me).map((s): PreviousCommentStep => onPage.get(s.commentId) ?? { ...s, via: null }) : [];
+  const groups: CommentFinderGroup[] = [];
+  for (const round of [1, 2] as const) {
+    // The page of that round gives the order; what only the other page holds comes after it.
+    const ordered = other && viewRound(other) === round && viewRound(current) !== round ? [...there, ...here] : [...here, ...there];
+    const listed = new Set<number>();
+    const items = ordered.filter((s) => s.round === round && !listed.has(s.commentId) && !!listed.add(s.commentId));
+    if (items.length) groups.push({ round, items });
+  }
+  return groups;
+}
+
+/** How many comments the finder lists: the number on its button. */
+export function commentFinderTotal(groups: readonly CommentFinderGroup[]): number {
+  return groups.reduce((n, g) => n + g.items.length, 0);
 }
 
 /** A field by key, with the name of its section (the drawer's subtitle). */

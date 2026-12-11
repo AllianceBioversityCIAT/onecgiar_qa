@@ -109,6 +109,11 @@ export interface FieldVm extends CardStatusVm {
   /** Previous value, when the field shows the Before / Now compare. */
   readonly before: string | null;
   readonly scale: readonly ScaleCell[] | null;
+  /**
+   * F-052: IRL / IUL only: the PRMS level number (0-9) the server reports, shown beside the level's name so the reviewer
+   * reads "Level 5" and not only the name. Absent / null = no number to show (any other field, or an older snapshot).
+   */
+  readonly levelNumber?: number | null;
   readonly iaGroupStart: boolean;
   /** F-028: under an Impact Area tag set to Principal, the evidence Reporting tagged for it (empty items = none, warn). Null = nothing to show. */
   readonly tagEvidence: TagEvidence | null;

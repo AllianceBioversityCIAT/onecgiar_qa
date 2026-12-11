@@ -1862,7 +1862,8 @@ describe('ReviewView on the assessment API', () => {
 
     it('a value keeps its line breaks (one line per entry of a list, the paragraphs of a narrative)', async () => {
       const el = await open();
-      const value = [...card(el, 'Description of Result').querySelectorAll('div')].find((d) => text(d) === 'A long description')!;
+      // F-011: the body wrapper holds the value alone too, so take the innermost div that reads as the value.
+      const value = [...card(el, 'Description of Result').querySelectorAll('div')].filter((d) => text(d) === 'A long description').at(-1)!;
       expect(value.classList.contains('whitespace-pre-line')).toBe(true);
     });
 

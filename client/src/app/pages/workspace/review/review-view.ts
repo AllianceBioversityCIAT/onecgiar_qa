@@ -10,10 +10,11 @@ import { fieldLabel } from '../../../core/domain/field-label';
 import { inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
-import { QaButtonImports, QaDialogImports, QaDrawerImports, QaReveal, QaStateCard } from '../../../ui';
+import { QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, skeletonRows } from '../../../ui';
 import { AdminRolePicker } from './admin-role-picker';
 import { ReviewRoundSwitch } from './review-round-switch';
 import { ReviewAside } from './review-aside';
+import { ReviewCommentFinder } from './review-comment-finder';
 import { ReviewCodeInfo } from './review-code-info';
 import { CommentsDrawerMode, CommentsDrawerVm, ReviewCommentsDrawer } from './review-comments-drawer';
 import { ReviewFieldCard } from './review-field-card';
@@ -25,7 +26,7 @@ import { ALL_FIELDS, ReviewStore } from './review-store';
 import { AiReasonDialog } from './ai/ai-reason-dialog';
 import { AiReasonAsk, REVIEW_AI_PROVIDERS, ReviewAiHook } from './ai/review-ai-hook';
 import { ReviewTocSection, TocCardAction } from './review-toc-section';
-import { PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, fieldsUndecidedMessage, fieldsUnreviewedMessage, findField, pendingAnswers, pendingAnswersBanner, returnsOnAnyComment, toDrawerVm, withPendingAnswers, withdrawOpen } from './review.mapper';
+import { FinderRound, PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, fieldsUndecidedMessage, fieldsUnreviewedMessage, findField, pendingAnswers, pendingAnswersBanner, PreviousCommentStep, returnsOnAnyComment, toDrawerVm, viewRound, withPendingAnswers, withdrawOpen } from './review.mapper';
 import { QA_GUIDANCE } from './qa-guidance';
 // F-067, on its own line: the long import above changes on other branches.
 import { nextPending } from './review.mapper';
@@ -53,6 +54,11 @@ const CARD_TOP_GAP_PX = 12;
 /** The banner's bottom margin (`mb-4`). */
 const BANNER_GAP_PX = 16;
 /** The route's title, if the route ever comes without one. */
+/** F-051: how long the card the reviewer jumped to keeps its ring. */
+const FLASH_MS = 4000;
+
+const prefersReducedMotion = (): boolean =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEFAULT_TITLE = 'Review · PRMS Quality Assurance';
 
 /** `?section=2` → index 1; missing, not a whole number or below 1 → the first section. */
@@ -68,7 +74,9 @@ function sectionFromUrl(raw: string | null): number {
     QaButtonImports,
     QaDialogImports,
     QaDrawerImports,
+    QaMenuImports,
     QaReveal,
+    QaSkeleton,
     RouterLink,
     ReviewAside,
     ReviewCodeInfo,
@@ -82,7 +90,7 @@ function sectionFromUrl(raw: string | null): number {
     AdminRolePicker,
     ReviewRoundSwitch,
   ],
-  providers: [ReviewStore, ...REVIEW_AI_PROVIDERS],
+  providers: [ReviewStore, ReviewCommentFinder, ...REVIEW_AI_PROVIDERS],
   // A block, so the host has the width of the area (it is what the layout measures).
   host: { class: 'block' },
 })
@@ -147,6 +155,25 @@ export class ReviewView {
   private readonly pendingAt = linkedSignal<string, string | null>({ source: this.routeKey, computation: () => null });
   /** F-067: what the last validation did ("Countries validated · 2 to go"), read out by a polite live region. */
   protected readonly announcement = linkedSignal<string, string>({ source: this.routeKey, computation: () => '' });
+
+  /** F-051: every comment of the result, by round (`ReviewCommentFinder`): the menu and its number. */
+  protected readonly finder = inject(ReviewCommentFinder);
+  /**
+   * F-051: placeholder rows of a round whose comments are on their way. 4, not the page lists' 10: the menu is 440 px
+   * high, and the menu focuses its first real item on open (the round below the skeleton), so 10 rows scrolled the
+   * menu past its own "Round 1" heading. With 4 the menu opens at its top with that item in view (qa-visual, 11-Dec).
+   */
+  protected readonly finderSkeleton = skeletonRows(4);
+  /** F-051: what the menu's button says to a screen reader after its name (the menu's own note included). */
+  protected readonly finderHint = computed(() => {
+    const note = this.finder.notice();
+    const pending = this.finder.pending() ? ` Round ${this.finder.otherRound()} comments are still loading.` : '';
+    return `: choose a comment to go to.${pending}${note ? ` ${note}` : ''}`;
+  });
+  /** F-051: the comment the finder took the reviewer to; the drawer marks it and scrolls to it. */
+  protected readonly previousHit = signal<number | null>(null);
+  /** F-051: a comment of the other round the finder goes to once that round is on screen (one at a time). */
+  private readonly pendingJump = signal<{ readonly commentId: number; readonly round: FinderRound; readonly route: string; readonly by: 'switch' | 'link' } | null>(null);
 
   protected readonly sections = computed(() => this.vm()?.sections ?? []);
   /** A section the result does not have (a stale or edited link) falls back to the first one. */
@@ -319,6 +346,7 @@ export class ReviewView {
         // Nothing typed or asked on the result left behind travels to the next one (the same field keys repeat).
         this.drawerOpen.set(false);
         this.drawerKey.set(null);
+        this.previousHit.set(null);
         this.commentModel.set({ text: '' });
         this.addTried.set(false);
         this.refusedText.set(null);
@@ -330,6 +358,30 @@ export class ReviewView {
         this.reasonOpen.set(false);
         this.reasonAsk.set(null);
         void this.store.load(code, timeline, round);
+      });
+    });
+    // F-051: once the round the finder asked for is on screen, go to the comment there (same as a pick on that page).
+    effect(() => {
+      const pending = this.pendingJump();
+      const state = this.store.state();
+      const view = this.store.view();
+      const switching = this.store.switchingRound();
+      if (!pending) return;
+      untracked(() => {
+        // Another result, or the round could not be opened: nothing to go to.
+        if (pending.route !== this.routeKey() || state === 'error') {
+          this.pendingJump.set(null);
+          return;
+        }
+        if (state !== 'ready' || switching || !view) return;
+        if (viewRound(view) !== pending.round) {
+          // By the link, the round asked for loaded and the server answered another one (the reader's scope): give up.
+          if (pending.by === 'link' && this.routeRound() === String(pending.round)) this.pendingJump.set(null);
+          return;
+        }
+        this.pendingJump.set(null);
+        const step = this.finder.groups().flatMap((g) => g.items).find((s) => s.commentId === pending.commentId && s.via !== null);
+        if (step) this.pickPrevious(step);
       });
     });
     // UX-23: the browser tab names the result ("8565 · Review · PRMS Quality Assurance"); the route's own title
@@ -344,6 +396,7 @@ export class ReviewView {
     // The footer with "Finish assessment" is at the bottom right, where the toasts land: lift them while here.
     effect(() => this.toasts.bottomOffset.set(this.progress() ? TOAST_ABOVE_PROGRESS : TOAST_ABOVE_FOOTER));
     this.destroyRef.onDestroy(() => this.toasts.bottomOffset.set(null));
+    this.destroyRef.onDestroy(() => clearTimeout(this.flashTimer));
     afterNextRender(() => {
       // The host itself: its first child is the skeleton on the first render, and that one leaves the page.
       const el = this.host.nativeElement;
@@ -543,6 +596,7 @@ export class ReviewView {
       this.refusedText.set(null);
       this.threadError.set('');
     }
+    this.previousHit.set(null);
     this.drawerKey.set(key);
     this.drawerOpen.set(true);
     this.focusTick.update((n) => n + 1);
@@ -648,8 +702,62 @@ export class ReviewView {
     this.finishError.set(outcome.message);
   }
 
+  /** F-051: an item of the finder menu: to its field (ring + lit comments button) and its comments drawer on that comment. */
+  protected pickPrevious(step: PreviousCommentStep): void {
+    if (step.via === null) {
+      this.openInRound(step);
+      return;
+    }
+    // The page may have changed under the open menu (reload, "Act as"): a field no longer there opens nothing.
+    const view = this.store.view();
+    if (!view || !findField(view, step.key)) return;
+    if (step.via === 'drawer') {
+      this.goField(step.key, true, false);
+      this.openDrawer(step.key);
+      this.previousHit.set(step.commentId);
+      return;
+    }
+    // The Lead's round-1 block sits inside the card, so the drawer stays out of it: open the block and mark the comment.
+    if (this.drawerOpen() && !this.commentModel().text.trim()) this.drawerOpen.set(false);
+    this.goField(step.key, true, false, (card) => this.showThreadComment(card, step.commentId));
+  }
+
+  /**
+   * F-051: a comment only the other round's page shows. The Admin changes round as the Round switch does; anyone else
+   * by the link (`?round=`, how each Results row opens its round). The jump waits for that round (`pendingJump`).
+   */
+  private openInRound(step: PreviousCommentStep): void {
+    // One round change at a time: a second pick while one is on its way does nothing.
+    if (this.pendingJump() || this.store.switchingRound()) return;
+    const by = this.store.canSwitchRound() ? 'switch' : 'link';
+    this.pendingJump.set({ commentId: step.commentId, round: step.round, route: this.routeKey(), by });
+    if (by === 'switch') {
+      void this.store.selectRound(step.round).then(() => {
+        // Refused or failed (the store says why): the round on screen did not change.
+        if (viewRound(this.store.view()) !== step.round) this.pendingJump.set(null);
+      });
+      return;
+    }
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { round: step.round }, queryParamsHandling: 'merge' }).then((ok) => {
+      if (!ok) this.pendingJump.set(null);
+    });
+  }
+
+  /** F-051: opens the card's round-1 block, rings the comment (same ring as the drawer's) and scrolls to it. */
+  private showThreadComment(card: HTMLElement, commentId: number): void {
+    this.hitRow?.removeAttribute('data-hit');
+    const row = card.querySelector<HTMLElement>(`[data-testid="lead-thread"] [data-comment-id="${commentId}"]`);
+    const block = row?.closest('details');
+    if (!row || !block) return;
+    block.open = true;
+    row.setAttribute('data-hit', 'true');
+    this.hitRow = row;
+    row.scrollIntoView?.({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  }
+  private hitRow: HTMLElement | null = null;
+
   /** A field named under the footer's reason: its section opens and the focus moves to its card. */
-  protected goField(key: string): void {
+  protected goField(key: string, flash = false, focus = true, after?: (card: HTMLElement) => void): void {
     const view = this.store.view();
     // By section key: the page may show fewer sections than the API sends (F-033 drops one left with no field).
     const sectionKey = view?.sections.find((s) => s.fields.some((f) => f.key === key))?.key;
@@ -660,12 +768,32 @@ export class ReviewView {
       () => {
         const card = document.getElementById(`review-field-${key}`);
         if (!card) return;
-        card.scrollIntoView?.({ block: 'center' });
-        card.focus({ preventScroll: true });
+        card.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+        if (focus) card.focus({ preventScroll: true });
+        if (flash) this.flashCard(card);
+        after?.(card);
       },
       { injector: this.injector },
     );
   }
+
+  /** F-051: the card the reviewer was taken to shows a ring for a moment, so the eye finds it (read by `data-flash`). */
+  private flashCard(card: HTMLElement): void {
+    this.flashing?.removeAttribute('data-flash');
+    this.flashing?.querySelector('[data-comments-button]')?.removeAttribute('data-lit');
+    clearTimeout(this.flashTimer);
+    card.setAttribute('data-flash', 'true');
+    // The card's "View comments" button glows too (pulse only without prefers-reduced-motion, in its classes).
+    card.querySelector('[data-comments-button]')?.setAttribute('data-lit', 'true');
+    this.flashing = card;
+    this.flashTimer = setTimeout(() => {
+      card.removeAttribute('data-flash');
+      card.querySelector('[data-comments-button]')?.removeAttribute('data-lit');
+      if (this.flashing === card) this.flashing = null;
+    }, FLASH_MS);
+  }
+  private flashing: HTMLElement | null = null;
+  private flashTimer: ReturnType<typeof setTimeout> | undefined;
 
   /**
    * A refused write can turn the page read only: the banner appears on top and the content under it moves down. The
