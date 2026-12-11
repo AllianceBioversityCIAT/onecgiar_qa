@@ -11,6 +11,7 @@ import {
   FieldConfig,
   FieldSectionVm,
   FieldState,
+  commonBaseline,
   commonRowVm,
   commonSections,
   commonValue,
@@ -22,7 +23,9 @@ import {
   fromOptions,
   groupChanges,
   isActive,
+  isException,
   rowVm,
+  typeValue,
   withTocSection,
 } from './fields-config';
 import { FieldsColumnHeader } from './fields-column-header';
@@ -66,6 +69,8 @@ export class FieldsView {
     },
   });
   private readonly collapsed = signal<Readonly<Record<string, boolean>>>({});
+  /** "Shared fields" of a result type (F-069): folded by default, so the type still lists its own fields first (P2-4254). */
+  protected readonly sharedOpen = signal(false);
   /** Table filters: the state chip and the "Core only" toggle. */
   private readonly stateChoice = signal<StateFilter>('all');
   protected readonly coreOnly = signal(false);
@@ -81,6 +86,7 @@ export class FieldsView {
   private readonly common = computed(() => commonSections(this.types()));
   private readonly commonFields = computed(() => this.common().flatMap((s) => s.fields));
   private readonly commonKeys = computed(() => new Set(this.commonFields().map((f) => f.key)));
+  private readonly commonByKey = computed(() => new Map(this.commonFields().map((f) => [f.key, f])));
   /**
    * A result type's view lists only its own fields: the common ones are set in Common fields, the
    * baseline (P2-4254 AC3). Only the rows change: the draft, the PATCH and the changes stay per type.
@@ -100,10 +106,60 @@ export class FieldsView {
     if (shared === 0) return null;
     const own = this.ownFields().length;
     const lead = own > 0 ? `Showing the ${own} ${own === 1 ? 'field' : 'fields'} specific to ${type.label}.` : `${type.label} has no fields of its own.`;
-    const rest = shared === 1 ? 'Its 1 field shared with other result types is set in Common fields.' : `Its ${shared} fields shared with other result types are set in Common fields.`;
+    const rest =
+      (shared === 1 ? 'Its 1 field shared with other result types is set in Common fields' : `Its ${shared} fields shared with other result types are set in Common fields`) +
+      '; open Shared fields below to make an exception.';
     return { own, shared, text: `${lead} ${rest}` };
   });
-  /** Configuring the common fields: every edit goes to each result type that has the field. */
+  /**
+   * A result type's common fields, in its own section order (F-069, MG: "common for every type, except where I choose
+   * otherwise"). Same rows and controls as its own fields: a change here is an exception for this type only (the same
+   * draft and PATCH). Each row says when it differs from the common setting and can go back to it. The chips and
+   * "Core only" do not reach this block: they count the type's own fields, and the block has its own count.
+   */
+  protected readonly sharedSections = computed<readonly FieldSectionVm[]>(() => {
+    const type = this.type();
+    if (this.isCommon() || !type) return [];
+    const collapsed = this.collapsed();
+    const common = this.commonByKey();
+    return type.sections
+      .map((s) => ({ ...s, fields: s.fields.filter((f) => common.has(f.key)) }))
+      .filter((s) => s.fields.length > 0)
+      .map((s) => {
+        const id = `shared:${s.key}`;
+        const open = !collapsed[id];
+        const rows = s.fields.map((f) => this.sharedRow(type.key, f, common.get(f.key)!));
+        return {
+          id,
+          // Its sticky bar can sit over an own section of the same name ("Contributors & partners"): it says it is shared.
+          name: `Shared · ${s.label}`,
+          open,
+          total: rows.length,
+          assessed: rows.filter((r) => r.active).length,
+          rows: open ? rows : [],
+          exceptions: rows.filter((r) => r.exception).length,
+        };
+      });
+  });
+  /** What the folded "Shared fields" bar says: how many there are, how many assessed, how many exceptions. */
+  protected readonly sharedSummary = computed(() => {
+    const sections = this.sharedSections();
+    return {
+      total: sections.reduce((n, s) => n + s.total, 0),
+      assessed: sections.reduce((n, s) => n + s.assessed, 0),
+      exceptions: sections.reduce((n, s) => n + (s.exceptions ?? 0), 0),
+    };
+  });
+  /** Each shared section's place in the entrance once the block opens: the block animates on its own. */
+  protected readonly sharedRevealFrom = computed(() => {
+    let next = 0;
+    return this.sharedSections().map((s) => {
+      const start = next;
+      next += 1 + s.rows.length;
+      return start;
+    });
+  });
+  /** Configuring the common fields: every edit goes to each result type that follows the common setting. */
   protected readonly isCommon = computed(() => this.resultType() === COMMON_FIELDS);
   /** The state chip in use; "Varies by type" only exists in Common fields. */
   protected readonly stateFilter = computed<StateFilter>(() => (this.stateChoice() === 'mixed' && !this.isCommon() ? 'all' : this.stateChoice()));
@@ -232,11 +288,11 @@ export class FieldsView {
     return this.passes(f.key, e.state, e.core);
   }
 
-  /** `state` null: a common field whose result types do not share one state. */
-  private passes(key: string, state: FieldState | null, core: boolean): boolean {
+  /** `state` null: a common field whose result types do not share one state. `varies`: its result types disagree. */
+  private passes(key: string, state: FieldState | null, core: boolean, varies = false): boolean {
     if (this.kept().has(key)) return true;
     const filter = this.stateFilter();
-    return (filter === 'all' || (filter === 'mixed' ? state === null : state === filter)) && (!this.coreOnly() || core);
+    return (filter === 'all' || (filter === 'mixed' ? varies : state === filter)) && (!this.coreOnly() || core);
   }
 
   /** Common fields: one row per shared field, with what its result types agree on. */
@@ -249,7 +305,7 @@ export class FieldsView {
           const configs = this.commonConfigs(f);
           return { f, configs, value: commonValue(configs) };
         });
-        const shown = items.filter((i) => this.passes(i.f.key, i.value.state, i.value.core));
+        const shown = items.filter((i) => this.passes(i.f.key, i.value.state, i.value.core, i.value.varies));
         const open = !collapsed[s.key];
         return {
           id: s.key,
@@ -365,6 +421,7 @@ export class FieldsView {
   protected selectType(type: string | null): void {
     if (!type || type === this.resultType()) return;
     this.resultType.set(type);
+    this.sharedOpen.set(false);
     this.lastAction.set(null);
     this.kept.set(new Set());
   }
@@ -383,6 +440,20 @@ export class FieldsView {
     this.stateChoice.set('all');
     this.coreOnly.set(false);
     this.kept.set(new Set());
+  }
+
+  protected toggleShared(): void {
+    this.sharedOpen.update((open) => !open);
+  }
+
+  /** "Reset to common": this result type takes the common setting again (its exception is gone). */
+  protected resetToCommon(id: string): void {
+    const type = this.type();
+    const common = this.commonByKey().get(id);
+    const baseline = common && commonBaseline(this.commonConfigs(common));
+    if (!type || !baseline || this.readOnly()) return;
+    this.lastAction.set(null);
+    this.store.edit(type.key, id, baseline);
   }
 
   protected toggleSection(id: string): void {
@@ -468,15 +539,31 @@ export class FieldsView {
     return common.types.map((t) => this.configOf(t.typeKey, t.field));
   }
 
-  /** Common fields: the same change in every result type that has the field, in one draft save. */
+  /** A result type's row in "Shared fields": its own value, marked when it differs from the common setting. */
+  private sharedRow(typeKey: string, f: FieldConfigField, common: CommonField) {
+    const cfg = this.configOf(typeKey, f);
+    const baseline = commonBaseline(this.commonConfigs(common));
+    return {
+      ...rowVm(f, cfg, f.unclassified && !this.store.hasOverride(typeKey, f.key)),
+      exception: isException(cfg, baseline),
+      commonLabel: baseline ? typeValue(baseline) : undefined,
+    };
+  }
+
+  /**
+   * Common fields: the same change in every result type that follows the common setting, in one draft save. A type
+   * with an exception keeps it (F-069); with no common setting (every type differs, or a tie) it reaches every type.
+   */
   private patchCommon(id: string, patch: Partial<FieldConfig>): void {
     const common = this.commonFields().find((f) => f.key === id);
     if (!common) return;
     this.lastAction.set(null);
     if (this.filtering()) this.kept.update((ids) => new Set(ids).add(id));
+    const baseline = commonBaseline(this.commonConfigs(common));
+    const following = common.types.filter((t) => !isException(this.configOf(t.typeKey, t.field), baseline));
     // Each type keeps what the click does not touch (its own Core / AI when only the state changes).
     this.store.editMany(
-      common.types.map((t) => ({ typeKey: t.typeKey, fieldKey: id, config: { ...effective(this.configOf(t.typeKey, t.field)), ...patch } })),
+      following.map((t) => ({ typeKey: t.typeKey, fieldKey: id, config: { ...effective(this.configOf(t.typeKey, t.field)), ...patch } })),
     );
   }
 
