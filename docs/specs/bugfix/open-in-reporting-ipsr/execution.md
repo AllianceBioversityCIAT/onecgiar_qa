@@ -161,3 +161,4 @@
 ### Budget tripwire after T-3/T-4 (Leader, 2026-12-11)
 
 - LOC ~1380 vs ~520 budget and ~1000 projected at the T-2 stop. Cause: T-4 tests (~200 lines; `cycle-view.spec.ts` alone 167, mirrors every PRMS-field case) and T-3 e2e fixtures (grant + field config for `innovation_package`). Production code stayed small (builder ~48, callers ~43, client ~115). Remaining work is T-5 (HITL, no code). Stop raised to Santi — not auto-approved.
+- **Decision (Santi, 2026-12-11, "Sí a ambas"):** continue past the budget to T-5; commit T-4 now. T-4 stays `[~]` until Santi checks the Cycle screen (desktop + 390 px) on qatest during the T-5 walk, then it is marked `[x]`. Yeck to be told before the merge (human action, still owed). Not auto-approved.

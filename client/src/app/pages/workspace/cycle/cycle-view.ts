@@ -355,6 +355,52 @@ export class CycleView implements OnInit {
     }
   }
 
+  // ---- PRMS IPSR phase (twin of the PRMS phase above; Innovation Package links use it) ----
+  // @akili-spec bugfix/open-in-reporting-ipsr
+  protected readonly ipsrEditing = signal(false);
+  protected readonly ipsrDraft = signal('');
+  protected readonly ipsrSaving = signal(false);
+  protected readonly ipsrError = signal('');
+  private readonly ipsrInput = viewChild<ElementRef<HTMLInputElement>>('ipsrInput');
+  private readonly ipsrEditBtn = viewChild<ElementRef<HTMLButtonElement>>('ipsrEditBtn');
+
+  protected editIpsr(): void {
+    this.ipsrDraft.set(String(this.store.reportingIpsrPhaseId() ?? ''));
+    this.ipsrError.set('');
+    this.ipsrEditing.set(true);
+    afterNextRender(() => this.ipsrInput()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected cancelIpsr(): void {
+    this.ipsrEditing.set(false);
+    afterNextRender(() => this.ipsrEditBtn()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** Whole numbers only: anything else typed or pasted is dropped before it shows. */
+  protected typeIpsr(input: HTMLInputElement): void {
+    input.value = input.value.replace(/\D/g, '');
+    this.ipsrDraft.set(input.value);
+  }
+
+  /** `clear` sends null. A 400 field error shows under the input (value kept); any other error is a toast and the form closes so the stored value shows. */
+  protected async saveIpsr(clear = false): Promise<void> {
+    if (this.ipsrSaving()) return;
+    if (!clear && !this.ipsrDraft()) {
+      this.ipsrError.set('Enter the PRMS IPSR phase number, or use Clear.');
+      return;
+    }
+    this.ipsrError.set('');
+    this.ipsrSaving.set(true);
+    const outcome = await this.store.setReportingIpsrPhase(clear ? null : Number(this.ipsrDraft()));
+    this.ipsrSaving.set(false);
+    if (outcome.ok) this.cancelIpsr();
+    else if (outcome.fields.length) this.ipsrError.set(outcome.fields[0].message);
+    else {
+      this.toasts.error(outcome.message);
+      this.cancelIpsr();
+    }
+  }
+
   protected closeTimeline(_id: string): void {
     // No API yet (closing early is out of scope of the timelines spec): the menu item is greyed out.
     this.closeConfirmId.set(null);
