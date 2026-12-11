@@ -341,6 +341,7 @@ describe('StepDrawer — a closing that runs into the next step (Ángel, 11-Dec)
 
   it('the collision also offers to move the later steps with the closing (MG via Ángel, 11-Dec), handing it over', async () => {
     const fixture = await collide();
+    expect(panel()!.textContent).toContain('Or move the later steps with this closing, or clear their dates');
     button('Move steps 2–4 too (+1 day)')!.click();
     await settle(fixture);
     const [e] = fixture.componentInstance.cleared;

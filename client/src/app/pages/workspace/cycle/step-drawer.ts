@@ -220,7 +220,11 @@ interface StepDraft {
                     <p class="m-0 font-semibold text-(--danger-strong)">{{ collisionText(c) }}</p>
                     <p class="m-0 text-(--text-2) tabular-nums">{{ latestText(c) }}</p>
                     @if (clearRange().length) {
-                      <p class="m-0 text-(--text-2)">Or clear the later dates: the timeline editor opens with them empty so you can enter them again. Nothing is saved until you save there.</p>
+                      @if (shift()) {
+                        <p class="m-0 text-(--text-2)">Or move the later steps with this closing, or clear their dates: the timeline editor opens with them moved or empty. Nothing is saved until you save there.</p>
+                      } @else {
+                        <p class="m-0 text-(--text-2)">Or clear the later dates: the timeline editor opens with them empty so you can enter them again. Nothing is saved until you save there.</p>
+                      }
                       <div class="mt-1 flex flex-wrap gap-2">
                         @if (shift(); as sh) {
                           <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-step-shift" (click)="shiftLaterDates(sh)">{{ shiftText(sh) }}</button>
