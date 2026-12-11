@@ -395,12 +395,12 @@ function entryText(
   if (single !== undefined) return scalarText(single, labels, lists['value'], Object.hasOwn(lists, 'value'));
   return Object.entries(entry)
     .filter(([k, v]) => !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
-    .map(([k, v]) => `${subfieldLabel(k, entry, labels, lists)}: ${subfieldText(k, v, labels, lists)}`)
+    .map(([k, v]) => `${subfieldLabel(k, entry, labels, lists)}: ${entrySubfieldText(k, v, labels, lists)}`)
     .join(' · ');
 }
 
 /** The text of one subfield of a list entry: a nested list entry by entry, else its value (labelled when `lists` names its list). */
-function subfieldText(k: string, v: Json, labels: FieldLabels | null, lists: Readonly<Record<string, string>>): string {
+function entrySubfieldText(k: string, v: Json, labels: FieldLabels | null, lists: Readonly<Record<string, string>>): string {
   return Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k));
 }
 
@@ -779,7 +779,7 @@ function levelEntriesOf(f: AssessmentField): readonly (readonly EntryPartVm[])[]
   return items.map((raw) => {
     const entry = raw as Readonly<Record<string, Json>>;
     const shown = Object.entries(entry).filter(([k, v]) => !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v));
-    const parts = shown.map(([k, v]) => ({ key: k, label: humanize(k), level: subfieldLevelOf(f.key, k, entry, f.labels, lists[k]), text: subfieldText(k, v, f.labels, lists) }));
+    const parts = shown.map(([k, v]) => ({ key: k, label: humanize(k), level: subfieldLevelOf(f.key, k, entry, f.labels, lists[k]), text: entrySubfieldText(k, v, f.labels, lists) }));
     const told = new Set(parts.filter((p) => p.level !== null && levelNumberOf(entry[`${p.key}_number`]) === p.level).map((p) => `${p.key}_number`));
     return parts.filter((p) => !told.has(p.key)).map(({ label, level, text }) => ({ label, level, text }));
   });
