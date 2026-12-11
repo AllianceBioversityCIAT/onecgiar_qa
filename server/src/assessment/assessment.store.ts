@@ -125,6 +125,8 @@ export interface MembershipRecord {
   cycleYear: number;
   /** The PRMS phase id of the membership's cycle; `null` = none set (cycle-reporting-phase FR-3). */
   reportingPhaseId: number | null;
+  /** The PRMS IPSR phase id of the membership's cycle, used for Innovation Packages; `null` = none set (bugfix/open-in-reporting-ipsr FR-3). */
+  reportingIpsrPhaseId: number | null;
   /** The returned round-1 membership a round-2 one follows; `null` for a new one (round-2 FR-4). */
   previousMembershipId: number | null;
   /** Keys whose value changed since the previous membership; `null` = none (round-2 FR-5). */
@@ -727,6 +729,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           snapshotSk: t.snapshotSk,
           cycleYear: cycles.year,
           reportingPhaseId: cycles.reportingPhaseId,
+          reportingIpsrPhaseId: cycles.reportingIpsrPhaseId,
           previousMembershipId: t.previousMembershipId,
           changedFields: t.changedFields,
           previousAssessmentId: prevA.id,
@@ -858,6 +861,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       snapshotSk: row.snapshotSk,
       cycleYear: row.cycleYear,
       reportingPhaseId: row.reportingPhaseId,
+      reportingIpsrPhaseId: row.reportingIpsrPhaseId,
       previousMembershipId: row.previousMembershipId,
       changedFields: row.changedFields,
       previousAssessmentId: row.previousAssessmentId,

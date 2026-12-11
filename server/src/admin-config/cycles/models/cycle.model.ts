@@ -54,4 +54,14 @@ export class CycleModel implements CycleView {
       'The PRMS phase this cycle belongs to (the `phase=` number in the PRMS address of a result), null when none is set',
   })
   reportingPhaseId!: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    minimum: 1,
+    example: 9,
+    description:
+      'The PRMS phase Innovation Packages use (the `phase=` number in the PRMS IPSR address of a package), null when none is set',
+  })
+  reportingIpsrPhaseId!: number | null;
 }

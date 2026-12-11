@@ -5,6 +5,7 @@ export type AdminConfigAction =
   | 'cycle_create'
   | 'cycle_activate'
   | 'cycle_reporting_phase_update'
+  | 'cycle_reporting_ipsr_phase_update'
   | 'timeline_create'
   | 'timeline_update'
   | 'timeline_user_assign'

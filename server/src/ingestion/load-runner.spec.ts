@@ -82,6 +82,7 @@ function cycleRow(): Cycle {
     closedAt: null,
     closedBy: null,
     reportingPhaseId: null,
+    reportingIpsrPhaseId: null,
   };
 }
 

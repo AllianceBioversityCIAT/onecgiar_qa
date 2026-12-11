@@ -1,0 +1,1 @@
+ALTER TABLE `cycles` ADD `reporting_ipsr_phase_id` int unsigned;

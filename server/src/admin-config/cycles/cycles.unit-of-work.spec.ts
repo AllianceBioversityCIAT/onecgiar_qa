@@ -23,11 +23,26 @@ interface Statement {
 }
 
 // `cycles` columns in table order: id, year, status, active_key, created_at,
-// created_by, activated_at, activated_by, closed_at, closed_by, reporting_phase_id.
-const draftRow = [3, 2027, 'draft', null, at, 1, null, null, null, null, null];
-const activeRow = [2, 2026, 'active', 1, at, 1, at, 1, null, null, null];
-// The summary select: id, year, status, created_at, reporting_phase_id, then the counts.
-const summaryRow = [3, 2027, 'draft', at, null, 0, null, null];
+// created_by, activated_at, activated_by, closed_at, closed_by, reporting_phase_id,
+// reporting_ipsr_phase_id.
+const draftRow = [
+  3,
+  2027,
+  'draft',
+  null,
+  at,
+  1,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+];
+const activeRow = [2, 2026, 'active', 1, at, 1, at, 1, null, null, null, null];
+// The summary select: id, year, status, created_at, reporting_phase_id,
+// reporting_ipsr_phase_id, then the counts.
+const summaryRow = [3, 2027, 'draft', at, null, null, 0, null, null];
 
 function stub(fenceRows = 1, summary: unknown[] = summaryRow) {
   const log: Statement[] = [];
@@ -207,6 +222,7 @@ describe('DrizzleCyclesUnitOfWork over a stub MySQL driver', () => {
         endsOn: null,
         createdAt: new Date('2026-10-19T10:00:00.000Z'),
         reportingPhaseId: null,
+        reportingIpsrPhaseId: null,
       },
     ]);
   });
@@ -217,6 +233,7 @@ describe('DrizzleCyclesUnitOfWork over a stub MySQL driver', () => {
       2027,
       'draft',
       at,
+      null,
       null,
       2,
       '2026-11-02 00:00:00',

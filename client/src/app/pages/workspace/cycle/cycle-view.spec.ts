@@ -12,6 +12,7 @@ class FakeStore {
   readonly state = signal<'ready' | 'no-cycle'>('ready');
   readonly cycle = signal<Cycle | null>(null);
   readonly reportingPhaseId = computed(() => this.cycle()?.reportingPhaseId ?? null);
+  readonly reportingIpsrPhaseId = computed(() => this.cycle()?.reportingIpsrPhaseId ?? null);
   readonly draft = signal<Cycle | null>(null);
   readonly canWrite = signal(true);
   readonly timelines = signal([]);
@@ -28,6 +29,7 @@ class FakeStore {
   readonly typeOptions = signal([]);
   load = vi.fn(async () => true);
   setReportingPhase = vi.fn(async (_v: number | null): Promise<TimelineSaveOutcome> => ({ ok: true }));
+  setReportingIpsrPhase = vi.fn(async (_v: number | null): Promise<TimelineSaveOutcome> => ({ ok: true }));
 }
 
 class FakeLoads {
@@ -188,5 +190,170 @@ describe('CycleView PRMS phase', () => {
   it('shows no phase row without an active cycle, even with a draft', async () => {
     await mount(null, { id: 2, name: '2027 cycle', status: 'draft', reportingPhaseId: 40 } as Cycle);
     expect(q('cycle-reporting-phase')).toBeNull();
+  });
+});
+
+// @akili-spec bugfix/open-in-reporting-ipsr
+const ipsrCycle = (reportingPhaseId: number | null, reportingIpsrPhaseId: number | null): Cycle =>
+  ({ id: 1, name: '2026 cycle', status: 'active', reportingPhaseId, reportingIpsrPhaseId }) as Cycle;
+
+describe('CycleView PRMS IPSR phase', () => {
+  let store: FakeStore;
+  let toast: { error: ReturnType<typeof vi.fn> };
+  let fixture: ComponentFixture<CycleView>;
+
+  const q = (id: string) => fixture.nativeElement.querySelector(`[data-testid=${id}]`) as HTMLElement | null;
+  const input = () => q('cycle-reporting-ipsr-phase-input') as HTMLInputElement;
+  const settle = async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+  async function mount(c: Cycle | null): Promise<void> {
+    store.cycle.set(c);
+    store.state.set(c ? 'ready' : 'no-cycle');
+    fixture = TestBed.createComponent(CycleView);
+    await settle();
+  }
+  async function type(value: string): Promise<void> {
+    input().value = value;
+    input().dispatchEvent(new Event('input'));
+    await settle();
+  }
+  async function press(id: string): Promise<void> {
+    q(id)!.click();
+    await settle();
+  }
+
+  beforeEach(() => {
+    store = new FakeStore();
+    toast = { error: vi.fn() };
+    TestBed.overrideComponent(CycleView, {
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }] },
+    });
+    TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: toast }] });
+  });
+
+  it('shows the IPSR phase beside the PRMS phase, each with its own value', async () => {
+    await mount(ipsrCycle(36, 9));
+    expect(q('cycle-reporting-phase-value')!.textContent).toContain('36');
+    expect(q('cycle-reporting-ipsr-phase-value')!.textContent).toContain('9');
+    expect(q('cycle-reporting-ipsr-phase-value')!.textContent).not.toContain('36');
+    expect(q('cycle-reporting-ipsr-phase-edit')!.textContent).toContain('Edit');
+  });
+
+  it('shows "Not set" when the cycle has no IPSR phase', async () => {
+    await mount(ipsrCycle(36, null));
+    expect(q('cycle-reporting-ipsr-phase-value')!.textContent).toContain('Not set');
+  });
+
+  it('Edit opens a labelled input described by the help text', async () => {
+    await mount(ipsrCycle(36, null));
+    await press('cycle-reporting-ipsr-phase-edit');
+    const label = fixture.nativeElement.querySelector('label[for=cycle-ipsr-phase-input]') as HTMLElement;
+    expect(label.textContent).toContain('PRMS IPSR phase');
+    const help = fixture.nativeElement.querySelector(`#${input().getAttribute('aria-describedby')!.split(' ')[0]}`) as HTMLElement;
+    expect(help.textContent).toContain('The phase= number of Innovation Packages in PRMS (IPSR)');
+  });
+
+  it('keeps only digits in the input', async () => {
+    await mount(ipsrCycle(null, null));
+    await press('cycle-reporting-ipsr-phase-edit');
+    await type('ab');
+    expect(input().value).toBe('');
+    await type('3x7');
+    expect(input().value).toBe('37');
+  });
+
+  it('an empty input is blocked with a message and sends nothing', async () => {
+    await mount(ipsrCycle(null, null));
+    await press('cycle-reporting-ipsr-phase-edit');
+    await press('cycle-reporting-ipsr-phase-save');
+    expect(store.setReportingIpsrPhase).not.toHaveBeenCalled();
+    expect(q('cycle-reporting-ipsr-phase-error')!.textContent).toContain('Enter the PRMS IPSR phase number');
+  });
+
+  it('Save sends the number, closes the form and shows the new value', async () => {
+    await mount(ipsrCycle(36, 9));
+    store.setReportingIpsrPhase.mockImplementation(async (v) => {
+      store.cycle.set(ipsrCycle(36, v));
+      return { ok: true };
+    });
+    await press('cycle-reporting-ipsr-phase-edit');
+    await type('12');
+    await press('cycle-reporting-ipsr-phase-save');
+    expect(store.setReportingIpsrPhase).toHaveBeenCalledExactlyOnceWith(12);
+    expect(q('cycle-reporting-ipsr-phase-input')).toBeNull();
+    expect(q('cycle-reporting-ipsr-phase-value')!.textContent).toContain('12');
+    expect(q('cycle-reporting-phase-value')!.textContent).toContain('36');
+  });
+
+  it('Save while pending is disabled and sends nothing twice', async () => {
+    await mount(ipsrCycle(null, null));
+    let release!: (o: TimelineSaveOutcome) => void;
+    store.setReportingIpsrPhase.mockImplementation(() => new Promise((r) => (release = r)));
+    await press('cycle-reporting-ipsr-phase-edit');
+    await type('12');
+    await press('cycle-reporting-ipsr-phase-save');
+    expect((q('cycle-reporting-ipsr-phase-save') as HTMLButtonElement).disabled).toBe(true);
+    await press('cycle-reporting-ipsr-phase-save');
+    expect(store.setReportingIpsrPhase).toHaveBeenCalledTimes(1);
+    release({ ok: true });
+    await settle();
+  });
+
+  it('Clear sends null and shows "Not set"', async () => {
+    await mount(ipsrCycle(36, 9));
+    store.setReportingIpsrPhase.mockImplementation(async (v) => {
+      store.cycle.set(ipsrCycle(36, v));
+      return { ok: true };
+    });
+    await press('cycle-reporting-ipsr-phase-edit');
+    await press('cycle-reporting-ipsr-phase-clear');
+    expect(store.setReportingIpsrPhase).toHaveBeenCalledExactlyOnceWith(null);
+    expect(q('cycle-reporting-ipsr-phase-value')!.textContent).toContain('Not set');
+  });
+
+  it('Cancel makes no call and keeps the previous value', async () => {
+    await mount(ipsrCycle(36, 9));
+    await press('cycle-reporting-ipsr-phase-edit');
+    await type('99');
+    await press('cycle-reporting-ipsr-phase-cancel');
+    expect(store.setReportingIpsrPhase).not.toHaveBeenCalled();
+    expect(q('cycle-reporting-ipsr-phase-value')!.textContent).toContain('9');
+  });
+
+  it('a field refusal shows under the input, keeps the typed value and raises no toast', async () => {
+    await mount(ipsrCycle(36, 9));
+    store.setReportingIpsrPhase.mockResolvedValue({
+      ok: false,
+      message: 'Validation failed.',
+      fields: [{ field: 'reportingIpsrPhaseId', code: 'INVALID', message: 'Enter a whole number above 0.' }],
+    });
+    await press('cycle-reporting-ipsr-phase-edit');
+    await type('0');
+    await press('cycle-reporting-ipsr-phase-save');
+    expect(q('cycle-reporting-ipsr-phase-error')!.textContent).toContain('Enter a whole number above 0.');
+    expect(input().value).toBe('0');
+    expect(input().getAttribute('aria-invalid')).toBe('true');
+    expect(input().getAttribute('aria-describedby')).toContain(q('cycle-reporting-ipsr-phase-error')!.id);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('a server error without fields raises the toast and keeps the stored value', async () => {
+    await mount(ipsrCycle(36, 9));
+    store.setReportingIpsrPhase.mockResolvedValue({ ok: false, message: 'Server down.', fields: [] });
+    await press('cycle-reporting-ipsr-phase-edit');
+    await type('12');
+    await press('cycle-reporting-ipsr-phase-save');
+    expect(toast.error).toHaveBeenCalledWith('Server down.');
+    expect(q('cycle-reporting-ipsr-phase-error')).toBeNull();
+    expect(q('cycle-reporting-ipsr-phase-value')!.textContent).toContain('9');
+    expect(q('cycle-reporting-ipsr-phase-input')).toBeNull();
+  });
+
+  it('shows no IPSR row without an active cycle', async () => {
+    await mount(null);
+    expect(q('cycle-reporting-ipsr-phase')).toBeNull();
   });
 });

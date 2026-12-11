@@ -163,6 +163,41 @@ describe('SP view reads (e2e)', () => {
       );
     });
 
+    // @akili-spec bugfix/open-in-reporting-ipsr (FR-1)
+    it('links an innovation package to the IPSR template with the IPSR phase', async () => {
+      a.world.timelines[0]!.reportingPhaseId = 36;
+      a.world.timelines[0]!.reportingIpsrPhaseId = 9;
+      // The package has no field config of its own in the fake: reuse the policy-change one.
+      const items = a.world.fieldConfigItems['policy_change']!.map((i) => ({
+        ...i,
+        resultTypeKey: 'innovation_package',
+      }));
+      a.world.fieldConfigItems['innovation_package'] = items;
+      a.world.versionItems[1] = {
+        ...a.world.versionItems[1],
+        innovation_package: items,
+      };
+      a.world.memberships[0]!.resultTypeKey = 'innovation_package';
+
+      const res = await get(`/sp/timelines/1/results/${w.codeA}`).expect(200);
+
+      expect(res.body.data.header.reportingUrl).toBe(
+        `https://reporting.test.invalid/ipsr/${w.codeA}/general-information?phase=9`,
+      );
+    });
+
+    // @akili-spec bugfix/open-in-reporting-ipsr (FR-2)
+    it('keeps the result-detail link and the PRMS phase for another type', async () => {
+      a.world.timelines[0]!.reportingPhaseId = 36;
+      a.world.timelines[0]!.reportingIpsrPhaseId = 9;
+
+      const res = await get(`/sp/timelines/1/results/${w.codeA}`).expect(200);
+
+      expect(res.body.data.header.reportingUrl).toBe(
+        `https://reporting.test.invalid/result/${w.codeA}/general-information?phase=36`,
+      );
+    });
+
     it('filters by status and result type on the server', async () => {
       const byStatus = await get(
         '/sp/timelines/1/results?status=pending',

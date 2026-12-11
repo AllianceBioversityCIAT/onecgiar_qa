@@ -178,6 +178,11 @@ describe('SP view settings (optional, P2-3911)', () => {
     ['SP_REPORTING_RESULT_URL', 'http://reporting.example.org/r/{resultCode}'],
     ['SP_REPORTING_RESULT_URL', 'https://reporting.example.org/r/123'],
     ['SP_REPORTING_RESULT_URL', 'not a url {resultCode}'],
+    [
+      'SP_REPORTING_IPSR_RESULT_URL',
+      'http://reporting.example.org/ipsr/{resultCode}',
+    ],
+    ['SP_REPORTING_IPSR_RESULT_URL', 'https://reporting.example.org/ipsr/123'],
   ])('rejects an invalid %s (%s)', (name, value) => {
     expect(() => validateEnv({ ...base(), [name]: value })).toThrow(name);
   });
@@ -189,6 +194,7 @@ describe('SP view settings (optional, P2-3911)', () => {
         ...base(),
         SP_ACCESS_API_KEY: '',
         SP_REPORTING_RESULT_URL: '',
+        SP_REPORTING_IPSR_RESULT_URL: '',
       }),
     ).not.toThrow();
     expect(() =>

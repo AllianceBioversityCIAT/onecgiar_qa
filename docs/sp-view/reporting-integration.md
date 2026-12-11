@@ -103,6 +103,7 @@ QA side:
 | --- | --- | --- |
 | QA server | `SP_ACCESS_API_KEY` | Optional; when unset, SP access is off and `/sp-access/codes` answers 503. A secret of at least 32 random characters, with the same value as Reporting's `QA_SP_ACCESS_API_KEY`. Keep it in the secret store or `.env` only. |
 | QA server | `SP_REPORTING_RESULT_URL` | Optional; when unset there is no "Open in Reporting" link. An `https://` template with `{resultCode}`, e.g. `https://reporting.cgiar.org/result/result-detail/{resultCode}/general-information`. Reporting opens the current phase. |
+| QA server | `SP_REPORTING_IPSR_RESULT_URL` | Optional; the same kind of template, used for Innovation Packages only (PRMS serves them under another route), e.g. `https://reporting.cgiar.org/ipsr/detail/{resultCode}/general-information`. Unset, packages use the `SP_REPORTING_RESULT_URL` link. |
 | QA web SSR | `SP_FRAME_ANCESTORS` | Space-separated exact Reporting origins. When unset it is `'none'`, so `/sp` cannot be framed. |
 
 Reporting side:

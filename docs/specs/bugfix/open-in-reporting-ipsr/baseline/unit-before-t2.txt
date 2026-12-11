@@ -1,0 +1,15 @@
+⎯⎯⎯⎯⎯⎯ Failed Tests 12 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/ai-suggestions/ai-contract.spec.ts > AI worker contract copy (T-2, NFR-4) > every copied file matches the manifest of the synced worker commit
+ FAIL  src/auth/no-qa-tokens.spec.ts > FR-17: no QA-issued tokens, client secret from env only (static) > the tree > scans the real source tree (a wrong path could pass vacuously)
+ FAIL  src/auth/no-qa-tokens.spec.ts > FR-17: no QA-issued tokens, client secret from env only (static) > the tree > signs no token in server/src
+ FAIL  src/auth/no-qa-tokens.spec.ts > FR-17: no QA-issued tokens, client secret from env only (static) > the tree > reads secrets only in their config file: COGNITO_CLIENT_SECRET (auth), DYNAMODB_SECRET_ACCESS_KEY (dynamodb), COGNITO_ADMIN_SECRET_ACCESS_KEY (cognito-admin)
+ FAIL  src/auth/no-qa-tokens.spec.ts > FR-17: no QA-issued tokens, client secret from env only (static) > the tree > reads CLARISA_API_KEY only in config/catalogs.config.ts, on the line `apiKey: process.env.CLARISA_API_KEY!,` (no fallback)
+ FAIL  src/auth/no-qa-tokens.spec.ts > FR-17: no QA-issued tokens, client secret from env only (static) > the tree > reads SP_ACCESS_API_KEY only in config/sp-access.config.ts, on the line `apiKey: process.env.SP_ACCESS_API_KEY || undefined,` (no fallback literal)
+ FAIL  src/assessment/assessment.service.spec.ts > FR-8: the view of an assessment > opens an innovation package on the IPSR link with the IPSR phase, not the result-detail link
+ FAIL  src/assessment/reporting-link.spec.ts > reportingUrlFor by result type > links an innovation package to the IPSR template with the IPSR phase
+ FAIL  src/assessment/reporting-link.spec.ts > reportingUrlFor by result type > keeps the result-detail link and the PRMS phase for knowledge_product
+ FAIL  src/assessment/reporting-link.spec.ts > reportingUrlFor by result type > keeps the result-detail link and the PRMS phase for innovation_development
+ FAIL  src/assessment/reporting-link.spec.ts > reportingUrlFor by result type > keeps the result-detail link and the PRMS phase for policy_change
+ FAIL  src/assessment/sp-view/sp-view.service.spec.ts > SpViewService.result: header.reportingUrl of an innovation package > is the IPSR link with the IPSR phase, not the result-detail link
+ Test Files  5 failed | 148 passed | 2 skipped (155)
+      Tests  12 failed | 5068 passed | 9 skipped (5089)

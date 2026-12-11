@@ -259,5 +259,17 @@ export function validateEnv(
       'Invalid SP_REPORTING_RESULT_URL: expected an https:// URL containing {resultCode}',
     );
   }
+  // @akili-spec bugfix/open-in-reporting-ipsr (NFR-1)
+  const spIpsrResultUrl = config.SP_REPORTING_IPSR_RESULT_URL;
+  if (
+    spIpsrResultUrl !== undefined &&
+    spIpsrResultUrl !== '' &&
+    (!isHttpsUrl(spIpsrResultUrl as string) ||
+      !(spIpsrResultUrl as string).includes('{resultCode}'))
+  ) {
+    throw new Error(
+      'Invalid SP_REPORTING_IPSR_RESULT_URL: expected an https:// URL containing {resultCode}',
+    );
+  }
   return config;
 }

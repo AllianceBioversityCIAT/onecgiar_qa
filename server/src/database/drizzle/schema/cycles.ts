@@ -54,6 +54,9 @@ export const cycles = mysqlTable(
     // The PRMS phase this cycle belongs to (changes/cycle-reporting-phase DD-1):
     // NULL until an admin sets it; no default, no index, no unique key.
     reportingPhaseId: int('reporting_phase_id', { unsigned: true }),
+    // The PRMS phase Innovation Packages use (bugfix/open-in-reporting-ipsr DD-3):
+    // NULL until an admin sets it; no default, no index, no unique key.
+    reportingIpsrPhaseId: int('reporting_ipsr_phase_id', { unsigned: true }),
   },
   (t) => [
     unique('uq_cycles_year').on(t.year),

@@ -134,7 +134,11 @@ export async function buildAssessmentApp(
       Record<'policy' | 'policy2' | 'admin', { first: string; last: string }>
     >;
     /** Replaces the `spAccess` config (P2-3911): unset fields are undefined. */
-    spAccess?: { apiKey?: string; reportingResultUrl?: string };
+    spAccess?: {
+      apiKey?: string;
+      reportingResultUrl?: string;
+      reportingIpsrResultUrl?: string;
+    };
     /** Turns the release sweeper on at this interval (P2-3910); unset, the e2e env keeps it off. */
     releaseSweepIntervalMs?: number;
   } = {},
@@ -299,6 +303,7 @@ export async function buildAssessmentApp(
     builder.overrideProvider(spAccessConfig.KEY).useValue({
       apiKey: undefined,
       reportingResultUrl: undefined,
+      reportingIpsrResultUrl: undefined,
       ...options.spAccess,
     });
   }

@@ -178,6 +178,7 @@ describe('create (FR-1)', () => {
       closedAt: null,
       closedBy: null,
       reportingPhaseId: null,
+      reportingIpsrPhaseId: null,
     });
     expect(await service.get(1)).toEqual({
       id: 1,
@@ -189,6 +190,7 @@ describe('create (FR-1)', () => {
       endsOn: null,
       createdAt: NOW,
       reportingPhaseId: null,
+      reportingIpsrPhaseId: null,
     });
   });
 
@@ -734,6 +736,122 @@ describe('setReportingPhase (cycle-reporting-phase FR-1)', () => {
         line: {
           event: 'admin_config',
           action: 'cycle_reporting_phase_update',
+          targetId: 999,
+          actorId: 7,
+          outcome: 'refused',
+          reason: 'CYCLES_NOT_FOUND',
+          requestId: 'req-1',
+          idempotency: 'none',
+        },
+      },
+    ]);
+  });
+});
+
+// @akili-spec bugfix/open-in-reporting-ipsr
+describe('setReportingIpsrPhase (open-in-reporting-ipsr FR-3)', () => {
+  const lines: Array<{ level: string; line: Record<string, unknown> }> = [];
+
+  beforeEach(() => {
+    lines.length = 0;
+    for (const level of ['log', 'warn', 'error'] as const) {
+      vi.spyOn(Logger.prototype, level).mockImplementation((message) => {
+        lines.push({
+          level,
+          line: JSON.parse(String(message)) as Record<string, unknown>,
+        });
+      });
+    }
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('sets the value, changes it, sets it again unchanged, and clears it', async () => {
+    const { service, ctx, seed } = world();
+    const id = await seed(2026, 'active');
+    expect((await service.get(id)).reportingIpsrPhaseId).toBeNull();
+
+    expect(await service.setReportingIpsrPhase(ctx(), id, 9)).toEqual({
+      cycleId: id,
+    });
+    expect((await service.get(id)).reportingIpsrPhaseId).toBe(9);
+
+    await service.setReportingIpsrPhase(ctx(), id, 9);
+    expect((await service.get(id)).reportingIpsrPhaseId).toBe(9);
+
+    await service.setReportingIpsrPhase(ctx(), id, 10);
+    expect((await service.get(id)).reportingIpsrPhaseId).toBe(10);
+
+    await service.setReportingIpsrPhase(ctx(), id, null);
+    expect((await service.get(id)).reportingIpsrPhaseId).toBeNull();
+  });
+
+  it('saves on a closed cycle and on a draft, and leaves the PRMS phase and every other column alone', async () => {
+    const { service, ctx, db, seed } = world();
+    const closed = await seed(2025, 'closed');
+    const draft = await seed(2027);
+    await service.setReportingPhase(ctx(), closed, 35);
+    await service.setReportingPhase(ctx(), draft, 36);
+    const before = structuredClone(db.cycles);
+
+    await service.setReportingIpsrPhase(ctx(), closed, 8);
+    await service.setReportingIpsrPhase(ctx(), draft, 9);
+
+    expect(db.cycles).toEqual(
+      before.map((row) => ({
+        ...row,
+        reportingIpsrPhaseId: row.id === closed ? 8 : 9,
+      })),
+    );
+    expect(db.cycles.map((c) => c.reportingPhaseId)).toEqual([35, 36]);
+    expect(db.cycles.find((c) => c.id === closed)!.status).toBe('closed');
+  });
+
+  it('an unknown cycle is CycleNotFoundError and writes nothing', async () => {
+    const { service, ctx, db, seed } = world();
+    await seed(2026);
+
+    const error = await refusal(service.setReportingIpsrPhase(ctx(), 999, 9));
+
+    expect(error).toBeInstanceOf(CycleNotFoundError);
+    expect(db.writeLog).toEqual([]);
+    expect(db.cycles.map((c) => c.reportingIpsrPhaseId)).toEqual([null]);
+  });
+
+  it('writes one decision line with the IPSR action and the ids only, never the value', async () => {
+    const { service, ctx, seed } = world();
+    const id = await seed(2026);
+
+    await service.setReportingIpsrPhase(ctx(7), id, 9);
+
+    expect(lines).toEqual([
+      {
+        level: 'log',
+        line: {
+          event: 'admin_config',
+          action: 'cycle_reporting_ipsr_phase_update',
+          targetId: id,
+          actorId: 7,
+          outcome: 'ok',
+          requestId: 'req-1',
+          idempotency: 'none',
+        },
+      },
+    ]);
+  });
+
+  it('an unknown cycle writes one warn line with the reason CYCLES_NOT_FOUND', async () => {
+    const { service, ctx } = world();
+
+    await refusal(service.setReportingIpsrPhase(ctx(7), 999, 9));
+
+    expect(lines).toEqual([
+      {
+        level: 'warn',
+        line: {
+          event: 'admin_config',
+          action: 'cycle_reporting_ipsr_phase_update',
           targetId: 999,
           actorId: 7,
           outcome: 'refused',

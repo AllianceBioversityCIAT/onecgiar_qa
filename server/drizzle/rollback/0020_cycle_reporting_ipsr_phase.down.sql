@@ -1,0 +1,14 @@
+-- Manual down script for 0020_cycle_reporting_ipsr_phase (bugfix/open-in-reporting-ipsr, NFR-2).
+-- Applied by a human, never by drizzle-kit or by an agent. Run it only on a
+-- database where 0020 was applied, take a backup first, and run it WITHOUT
+-- `--force` so the first failing statement stops the script.
+--
+-- LOSSY: it drops the IPSR phase id of every cycle that has one. Nothing else
+-- reads it; an admin sets it again after a re-apply. ROLL THE CODE BACK FIRST:
+-- the version that reads `reporting_ipsr_phase_id` in the membership select
+-- fails once the column is gone. The version before it does not select the
+-- column and keeps working.
+--
+-- AFTER a rollback, delete the `0020` row from drizzle's `__drizzle_migrations`
+-- table, or drizzle will not re-apply `0020`.
+ALTER TABLE `cycles` DROP COLUMN `reporting_ipsr_phase_id`;

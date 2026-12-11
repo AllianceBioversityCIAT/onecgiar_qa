@@ -198,6 +198,28 @@ export class CyclesService {
     );
   }
 
+  // @akili-spec bugfix/open-in-reporting-ipsr
+  /**
+   * FR-3: sets, changes or clears the cycle's IPSR phase id (the one Innovation
+   * Packages use), whatever its status. Same shape as `setReportingPhase` and
+   * it writes that one column only; logs its own action so the trail tells the
+   * two phases apart. Repeat-safe, so the route takes no `Idempotency-Key`.
+   */
+  setReportingIpsrPhase(
+    ctx: AdminConfigContext,
+    cycleId: number,
+    reportingIpsrPhaseId: number | null,
+  ): Promise<CycleChange> {
+    return this.logged('cycle_reporting_ipsr_phase_update', ctx, cycleId, () =>
+      this.unitOfWork.run(async ({ cycles }) => {
+        const target = await cycles.findById(cycleId, { forUpdate: true });
+        if (!target) throw new CycleNotFoundError(cycleId);
+        await cycles.setReportingIpsrPhase(target.id, reportingIpsrPhaseId);
+        return { cycleId: target.id };
+      }),
+    );
+  }
+
   // @akili-spec admin-config/cycle-timelines
   private activateOnce(
     ctx: AdminConfigContext,

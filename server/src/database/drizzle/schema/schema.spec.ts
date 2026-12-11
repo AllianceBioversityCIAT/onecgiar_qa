@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty SQL files', () => {
-    expect(files).toHaveLength(20);
+  it('are exactly twenty-one SQL files', () => {
+    expect(files).toHaveLength(21);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -401,6 +401,24 @@ describe('committed migrations', () => {
     );
     expect(down).toContain(
       'ALTER TABLE `cycles` DROP COLUMN `reporting_phase_id`',
+    );
+  });
+
+  // bugfix/open-in-reporting-ipsr NFR-2: 0020 is one additive ALTER, and its down script drops the column.
+  it('0020 only adds reporting_ipsr_phase_id to cycles, and its down script drops it', () => {
+    const up = readFileSync(
+      `${migrationsDir}0020_cycle_reporting_ipsr_phase.sql`,
+      'utf8',
+    ).trim();
+    expect(up).toBe(
+      'ALTER TABLE `cycles` ADD `reporting_ipsr_phase_id` int unsigned;',
+    );
+    const down = readFileSync(
+      `${migrationsDir}rollback/0020_cycle_reporting_ipsr_phase.down.sql`,
+      'utf8',
+    );
+    expect(down).toContain(
+      'ALTER TABLE `cycles` DROP COLUMN `reporting_ipsr_phase_id`',
     );
   });
 
@@ -724,6 +742,7 @@ describe('cycles schema (cycle-timelines design 5, FR-1, FR-3)', () => {
       closed_at: 'datetime',
       closed_by: 'int unsigned',
       reporting_phase_id: 'int unsigned',
+      reporting_ipsr_phase_id: 'int unsigned',
     });
   });
 
@@ -3336,10 +3355,10 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(render(check!.value)).toBe(checkExpr);
   });
 
-  it('puts the last journal entry at the greatest when, strictly above the superseded 0019', () => {
+  it('puts the last journal entry (0020) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0019_round_one_shared_assessment');
-    expect(last.idx).toBe(19);
+    expect(last.tag).toBe('0020_cycle_reporting_ipsr_phase');
+    expect(last.idx).toBe(20);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
