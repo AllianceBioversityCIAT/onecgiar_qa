@@ -1385,25 +1385,38 @@ export function coreUncommentedMessage(names: readonly string[]): string {
   return names.length ? `Validate or comment ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
 }
 
-/** A field that holds comments another reviewer wrote in an earlier round (F-051). */
-export interface PreviousCommentsField {
-  readonly key: string;
-  readonly label: string;
-  readonly count: number;
-}
+/** A round of the result as the finder names it: 1, or 2 for the later one. */
+export type FinderRound = 1 | 2;
 
-/** One comment of the previous assessor, as an item of the finder menu (F-051). */
+/** The round a view shows (absent = 1). */
+export const viewRound = (view: Pick<AssessmentView, 'round'> | null | undefined): FinderRound => (view?.round === 2 ? 2 : 1);
+const commentRound = (round: number | undefined): FinderRound => ((round ?? 1) >= 2 ? 2 : 1);
+
+/** One comment of the result, as an item of the finder menu (F-051). */
 export interface PreviousCommentStep {
   readonly key: string;
   readonly commentId: number;
+  /** The round the comment was written in. */
+  readonly round: FinderRound;
   readonly fieldLabel: string;
   readonly section: string;
+  /** The author, or "You" for the reader's own. */
   readonly who: string;
+  readonly mine: boolean;
   readonly date: string;
-  /** Where the page shows it: the comments drawer, or the Lead's round-1 block inside the card. */
-  readonly via: 'drawer' | 'thread';
+  /**
+   * Where THIS page shows it: the comments drawer, or the Lead's round-1 block inside the card. `null`: only the other
+   * round's page shows it, so choosing it changes round first.
+   */
+  readonly via: 'drawer' | 'thread' | null;
   /** The first ~80 characters of the comment. */
   readonly excerpt: string;
+}
+
+/** The finder's items of one round, in that round's page order. */
+export interface CommentFinderGroup {
+  readonly round: FinderRound;
+  readonly items: readonly PreviousCommentStep[];
 }
 
 const EXCERPT_MAX = 80;
@@ -1413,15 +1426,12 @@ const excerptOf = (body: string): string => {
 };
 
 /**
- * F-051: every comment, in the order the page shows them, that someone else wrote in round 1: the previous
- * assessor's. It lists what the page shows, in its two places: the round-1 `thread` a Lead / TPB / PPU reads INSIDE the
- * card (`qa-review-lead-thread`, via `thread`), and the field's `comments` the drawer draws (`openComments`, via
- * `drawer`). A comment in both is listed once, as the card's. A withdrawn one is left out by the one shared rule
- * (`isStanding`); never the reader's own comments nor a round-2 one (the Lead's escalations). The view does not name
- * "the previous assessor" apart from the comment's author, so authorship is the rule: another person than the reader.
- * Inside a field they go oldest first.
+ * Every standing comment ONE page shows, in page order (sections, fields, oldest first inside a field), in its two
+ * places: the round-1 `thread` a Lead / TPB / PPU reads INSIDE the card (`qa-review-lead-thread`, via `thread`), and
+ * the field's `comments` the drawer draws (`openComments`, via `drawer`). A comment in both is listed once, as the
+ * card's. A withdrawn one is left out by the one shared rule (`isStanding`).
  */
-export function previousAssessorSteps(view: AssessmentView, me: number | null): readonly PreviousCommentStep[] {
+function pageComments(view: AssessmentView, me: number | null): PreviousCommentStep[] {
   const out: PreviousCommentStep[] = [];
   for (const section of view.sections) {
     for (const f of section.fields) {
@@ -1429,28 +1439,46 @@ export function previousAssessorSteps(view: AssessmentView, me: number | null): 
       const shown = isAssessed(f) ? (f.thread ?? []) : [];
       const inCard = new Set(shown.map((t) => t.commentId));
       const rows = [
-        ...shown.filter((t) => isStanding(t) && t.author.id !== me && (t.round ?? 1) < 2).map((t) => ({ id: t.commentId, via: 'thread' as const, c: t })),
+        ...shown.filter(isStanding).map((t) => ({ id: t.commentId, via: 'thread' as const, round: commentRound(t.round), c: t })),
         ...openComments(f)
-          .filter((c) => c.author.id !== me && c.round < 2 && !inCard.has(c.id))
-          .map((c) => ({ id: c.id, via: 'drawer' as const, c })),
-      ].sort((x, y) => Date.parse(x.c.createdAt) - Date.parse(y.c.createdAt));
-      for (const { id, via, c } of rows) {
-        out.push({ key: f.key, commentId: id, fieldLabel: fieldLabel(f.key, f.label), section: section.label, who: reviewerLabel(c.author), date: romeDay(c.createdAt), via, excerpt: excerptOf(c.body) });
+          .filter((c) => !inCard.has(c.id))
+          .map((c) => ({ id: c.id, via: 'drawer' as const, round: commentRound(c.round), c })),
+      ].sort((x, y) => Date.parse(x.c.createdAt) - Date.parse(y.c.createdAt) || x.id - y.id);
+      for (const { id, via, round, c } of rows) {
+        const mine = me !== null && c.author.id === me;
+        out.push({ key: f.key, commentId: id, round, fieldLabel: fieldLabel(f.key, f.label), section: section.label, who: mine ? 'You' : reviewerLabel(c.author), mine, date: romeDay(c.createdAt), via, excerpt: excerptOf(c.body) });
       }
     }
   }
   return out;
 }
 
-/** The same comments grouped by field, in page order, with how many each field holds (F-051). */
-export function previousAssessorComments(view: AssessmentView, me: number | null): readonly PreviousCommentsField[] {
-  const out: PreviousCommentsField[] = [];
-  for (const s of previousAssessorSteps(view, me)) {
-    const last = out[out.length - 1];
-    if (last?.key === s.key) out[out.length - 1] = { ...last, count: last.count + 1 };
-    else out.push({ key: s.key, label: s.fieldLabel, count: 1 });
+/**
+ * F-051 by round (Yeck with Ángel, 11-Dec-2026): every comment of the result, grouped by the round it was written in,
+ * so the total is the Results column «Comments» (the worklist counts every non-withdrawn, non-deleted comment of the
+ * row's chain, the reader's own and round 2 included). `current` is the page on screen; `other` the other round's view
+ * when the page knows it (`null` = not known, not loaded or not available: only what this page holds is listed).
+ * A comment both views carry is listed once, where this page shows it; one only the other view carries has `via: null`.
+ * Each group follows the page order of its own round; empty rounds give no group.
+ */
+export function commentFinderGroups(current: AssessmentView, other: AssessmentView | null, me: number | null): readonly CommentFinderGroup[] {
+  const here = pageComments(current, me);
+  const onPage = new Map(here.map((s) => [s.commentId, s]));
+  const there = other ? pageComments(other, me).map((s): PreviousCommentStep => onPage.get(s.commentId) ?? { ...s, via: null }) : [];
+  const groups: CommentFinderGroup[] = [];
+  for (const round of [1, 2] as const) {
+    // The page of that round gives the order; what only the other page holds comes after it.
+    const ordered = other && viewRound(other) === round && viewRound(current) !== round ? [...there, ...here] : [...here, ...there];
+    const listed = new Set<number>();
+    const items = ordered.filter((s) => s.round === round && !listed.has(s.commentId) && !!listed.add(s.commentId));
+    if (items.length) groups.push({ round, items });
   }
-  return out;
+  return groups;
+}
+
+/** How many comments the finder lists: the number on its button. */
+export function commentFinderTotal(groups: readonly CommentFinderGroup[]): number {
+  return groups.reduce((n, g) => n + g.items.length, 0);
 }
 
 /** A field by key, with the name of its section (the drawer's subtitle). */
