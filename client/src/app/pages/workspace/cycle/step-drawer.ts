@@ -1,4 +1,4 @@
-import { Component, computed, effect, input, linkedSignal, model, output, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, linkedSignal, model, output, untracked } from '@angular/core';
 import { FormField, form, validate } from '@angular/forms/signals';
 import { errorVisible } from '../../../core/forms/field-error';
 import { requiredText } from '../../../core/forms/text-validators';
@@ -8,6 +8,10 @@ import { AUDIENCES, CORRECTION_AUDIENCE, CycleStep, PROGRAMS, ReopenMode, Timeli
 import { formatNumber, parseDate, stepState } from './cycle.logic';
 import { boundaryPart, stepDateIssues, toApiDay } from './cycle.mapper';
 import { DEFAULT_CLOSES_TIME, DEFAULT_OPENS_TIME, parseTime, zoneAt } from '../../../core/domain/rome-date';
+import { RomeClock } from '../../../core/domain/rome-clock';
+import { VIEWER_TIME_ZONE, deadlinesToConfirm, romeMinuteInstant, stepDeadline } from './step-deadline';
+import { StepDeadlineNotice } from './step-deadline-notice';
+import { StepDeadlineConfirm } from './step-deadline-confirm';
 import type { TimelineSaveFeedback } from './timeline-drawer';
 
 /** Which step the drawer edits (index) or which timeline gets a new step (index null). */
@@ -48,7 +52,7 @@ interface StepDraft {
 /** "Edit step" / "New step" drawer (every step card and every "Add step" button). */
 @Component({
   selector: 'qa-cycle-step-drawer',
-  imports: [FormField, QaButtonImports, HlmInput, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTooltipImports],
+  imports: [FormField, QaButtonImports, HlmInput, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTooltipImports, StepDeadlineNotice, StepDeadlineConfirm],
   template: `
     <qa-drawer [(open)]="open" [closeGuard]="discard.guard" [title]="title()" [subtitle]="request().timeline.name" width="720px">
       @if (open()) {
@@ -103,7 +107,11 @@ interface StepDraft {
             <div class="flex flex-col gap-1.5">
               <span id="cycle-step-dates" class="text-(length:--fs-13) font-medium text-(--text-2)">Opens – closes</span>
               <span aria-labelledby="cycle-step-dates" class="text-(length:--fs-14) text-(--text) tabular-nums">{{ d.opens }}, {{ d.opensTime }} – {{ d.closes ? d.closes + ', ' + d.closesTime : 'no closing date' }}</span>
-              <span class="text-(length:--fs-12) leading-[1.5] text-pretty text-(--text-muted)">Closed{{ d.closes ? ' on ' + d.closes + ' at ' + d.closesTime : '' }}. Its dates stay as the record of the cycle.</span>
+              <!-- Why the dates are locked, said where they are (F-060): a closed step already sent its results on. -->
+              <div data-testid="cycle-step-locked" class="mt-1 flex items-start gap-2 rounded-lg border border-(--border-soft) bg-(--surface-3) px-3 py-2.5 text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--text-3)"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                <p class="m-0"><span class="font-semibold text-(--text)">Dates locked.</span> {{ lockedReason() }}</p>
+              </div>
             </div>
           } @else {
             <div class="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
@@ -149,7 +157,7 @@ interface StepDraft {
                 <span id="cycle-step-closes" class="text-(length:--fs-13) font-medium text-(--text-2)">Closes</span>
               <span class="flex min-w-0 gap-1.5">
                 <span class="relative flex min-w-0 flex-1">
-                  <input hlmInput type="text" [formField]="stepForm.closes" aria-labelledby="cycle-step-closes" placeholder="Select date" [attr.aria-invalid]="bad().closes ? true : null" [attr.aria-describedby]="opensError() ? 'cycle-step-opens-err' : null" [attr.data-error]="bad().closes" class="h-9 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-10 pl-3 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)" />
+                  <input hlmInput type="text" [formField]="stepForm.closes" aria-labelledby="cycle-step-closes" placeholder="Select date" [attr.aria-invalid]="bad().closes ? true : null" [aria-describedby]="closesDescribedBy()" [attr.data-error]="bad().closes" class="h-9 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-10 pl-3 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)" />
                   <qa-date-picker [value]="stepForm.closes().value()" [openAt]="d.opens" (valueChange)="stepForm.closes().value.set($event)" label="Pick the closing date" class="absolute top-1/2 right-1 -translate-y-1/2" />
                 </span>
                 <input
@@ -162,7 +170,7 @@ interface StepDraft {
                   placeholder="23:59"
                   (blur)="tidyTime('closesTime')"
                   [attr.aria-invalid]="bad().closesTime ? true : null"
-                  [attr.aria-describedby]="opensError() ? 'cycle-step-opens-err' : null"
+                  [aria-describedby]="closesDescribedBy()"
                   [attr.data-error]="bad().closesTime"
                   class="h-9 w-[max(72px,calc(5ch+26px))] rounded-lg border-(--border) bg-(--field-bg) px-3 py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
                 />
@@ -171,6 +179,9 @@ interface StepDraft {
             </div>
             @if (opensError()) {
               <span id="cycle-step-opens-err" class="text-(length:--fs-13) text-(--danger)">{{ opensError() }}</span>
+            }
+            @if (deadline(); as dl) {
+              <qa-cycle-step-deadline-notice [deadline]="dl" noticeId="cycle-step-deadline" />
             }
           }
           @if (feedbackText(); as message) {
@@ -276,6 +287,8 @@ interface StepDraft {
       </div>
     </qa-drawer>
 
+    <qa-cycle-step-deadline-confirm [(open)]="askDeadline" [deadlines]="deadlineAsks()" [saving]="saving()" [note]="inProgress() && changed() ? activeNote() : ''" (confirm)="confirmDeadline()" />
+
     <qa-dialog [(open)]="confirmActive" title="Change a step in progress?" width="480px">
       <p class="m-0 text-(length:--fs-14) leading-[1.55] font-normal text-pretty text-(--text-2)">{{ activeNote() }}</p>
       <div qaDialogFooter class="contents">
@@ -286,6 +299,9 @@ interface StepDraft {
   `,
 })
 export class StepDrawer {
+  /** "Closes in 2 hours" follows the clock while the drawer stays open. */
+  private readonly clock = inject(RomeClock);
+  private readonly timeZone = inject(VIEWER_TIME_ZONE);
   readonly open = model(false);
   readonly request = input.required<StepRequest>();
 
@@ -340,7 +356,7 @@ export class StepDrawer {
     const progress = st && st.of ? ` (${formatNumber(st.done)} of ${formatNumber(st.of)} results reviewed so far)` : '';
     return `${who} are working in this step right now${progress}. Your changes apply as soon as you save.`;
   });
-  private readonly changed = computed(() => {
+  protected readonly changed = computed(() => {
     const p = this.existing();
     const d = this.draft();
     if (!p) return false;
@@ -491,6 +507,37 @@ export class StepDrawer {
 
   protected readonly title = computed(() => this.draft().name.trim() || 'New step');
 
+  /**
+   * When this step closes, on the admin's clock (F-060): shown under the dates of a step that has not closed, as soon
+   * as its closing day and time are readable. Null on a closed step (its dates are locked) or while unreadable.
+   */
+  protected readonly deadline = computed(() => {
+    const now = romeMinuteInstant(this.clock.minute());
+    if (this.locked() || now == null) return null;
+    const r = this.request();
+    const p = this.existing();
+    const d = this.draft();
+    const saved = p ? { day: p.end, time: p.endTime || DEFAULT_CLOSES_TIME } : null;
+    return stepDeadline({ step: (r.index ?? r.timeline.steps.length) + 1, day: d.closes, time: d.closesTime, saved }, now, this.timeZone);
+  });
+  /** A new closing moment under a day away (or past): saving asks first. */
+  protected readonly deadlineAsks = computed(() => deadlinesToConfirm([this.deadline()]));
+  /** Closed with the server's answer (feedback), when the drawer closes, or when another step opens. */
+  protected readonly askDeadline = linkedSignal({
+    source: () => ({ request: this.request(), feedback: this.feedback(), open: this.open() }),
+    computation: () => false,
+  });
+  protected readonly closesDescribedBy = computed(() => [this.opensError() ? 'cycle-step-opens-err' : '', this.deadline() ? 'cycle-step-deadline' : ''].filter(Boolean).join(' ') || null);
+
+  /** Why a closed step's dates cannot move (F-060). */
+  protected readonly lockedReason = computed(() => {
+    const d = this.draft();
+    const day = toApiDay(d.closes);
+    const time = parseTime(d.closesTime) ?? DEFAULT_CLOSES_TIME;
+    const when = day ? ` on ${d.closes} at ${time} ${zoneAt(day, time)} (Rome)` : '';
+    return `This step closed${when}. Its finished results went to Reporting then, so its dates can no longer be moved; they stay as the record of the cycle. You can still rename it.`;
+  });
+
   protected readonly round = computed(() => {
     const r = this.request();
     const upto = r.index ?? r.timeline.steps.length;
@@ -535,11 +582,20 @@ export class StepDrawer {
     this.tried.set(true);
     // A closed step shows no date inputs and sends no dates: only its name can stop the save.
     if (this.locked() ? this.stepForm.name().invalid() : this.stepForm().invalid() || !!this.liveDateIssue()) return;
+    if (this.deadlineAsks().length) {
+      this.askDeadline.set(true);
+      return;
+    }
     if (this.inProgress() && this.changed()) {
       this.confirmActive.set(true);
       return;
     }
     this.commit();
+  }
+
+  /** "Save this closing time": the dialog keeps spinning until the drawer's save answers (`askDeadline` resets). */
+  protected confirmDeadline(): void {
+    this.commit(this.inProgress() && this.changed());
   }
 
   protected commit(confirmed = false): void {

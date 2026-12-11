@@ -7,7 +7,9 @@ import { classes } from '@spartan/utils';
   selector: '[hlmInput]',
   hostDirectives: [
     { directive: BrnInput, inputs: ['id', 'forceInvalid'] },
-    BrnFieldControlDescribedBy,
+    // `[aria-describedby]` goes through the directive, which owns the attribute: an `[attr.aria-describedby]` that
+    // is already set on the first render is overwritten by its (empty) host binding.
+    { directive: BrnFieldControlDescribedBy, inputs: ['aria-describedby'] },
   ],
   host: { 'data-slot': 'input' },
 })
