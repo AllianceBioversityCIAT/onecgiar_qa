@@ -13,7 +13,7 @@ import { toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { isRetryLater } from '../../../core/http/unsent-queue';
 import { reloadAfterReplay } from '../../../core/http/write-events';
-import { FieldConfig, editKey, fromOptions, toEdit } from './fields-config';
+import { FieldConfig, commonBaseline, editKey, fromOptions, toEdit } from './fields-config';
 
 export type FieldsLoadState = 'loading' | 'ready' | 'no-cycle' | 'no-catalog' | 'error';
 
@@ -30,7 +30,10 @@ export interface FieldEdit {
   readonly config: FieldConfig;
 }
 
-type PendingEdit = FieldEdit;
+/** A pending edit; `common`: made in Common fields, so it moved the field's common setting (F-069). */
+interface PendingEdit extends FieldEdit {
+  readonly common?: boolean;
+}
 
 /**
  * State and actions of the Fields view (provided by the view). The draft lives on the server: every
@@ -50,6 +53,13 @@ export class FieldsStore {
   readonly cycles = signal<readonly Cycle[]>([]);
   readonly cycle = signal<Cycle | null>(null);
   readonly view = signal<FieldConfigView | null>(null);
+  /**
+   * The server copy as the screen opened it (load, cycle change, discard, publish). The common setting of each common
+   * field starts from it (F-069): draft saves do not move it, so the exceptions made meanwhile cannot turn it over.
+   */
+  readonly opened = signal<FieldConfigView | null>(null);
+  /** Common settings chosen in Common fields since `opened`, by field key (F-069). null: none stands out. */
+  readonly commonSettings = signal<ReadonlyMap<string, FieldConfig | null>>(new Map());
   /** Clicks not yet confirmed by the server, by `editKey`. */
   private readonly overrides = signal<ReadonlyMap<string, PendingEdit>>(new Map());
   /** Clicks not yet sent. */
@@ -116,7 +126,7 @@ export class FieldsStore {
     await this.settle();
     this.cycle.set(next);
     // Nothing of the previous cycle stays on screen (publish bar, counts) while this one loads.
-    this.view.set(null);
+    this.open(null);
     this.overrides.set(new Map());
     this.review.set(null);
     this.state.set('loading');
@@ -125,7 +135,7 @@ export class FieldsStore {
       await this.loadView(next.id, seq);
     } catch (error) {
       if (seq !== this.loadSeq) return;
-      this.view.set(null);
+      this.open(null);
       this.loadError.set(toApiError(error).message);
       this.state.set('error');
     }
@@ -141,8 +151,21 @@ export class FieldsStore {
    * has it). They are shown at once and travel together in one `PATCH`.
    */
   editMany(edits: readonly FieldEdit[]): void {
-    if (!this.canWrite() || !this.view() || edits.length === 0) return;
-    const items = edits.map((e): [string, PendingEdit] => [editKey(e.typeKey, e.fieldKey), { ...e }]);
+    this.write(edits);
+  }
+
+  /**
+   * A change made in Common fields (F-069): `edits` go to the result types that follow the field's common setting, and
+   * `setting` becomes that common setting. The exceptions are not in `edits`: they keep their own.
+   */
+  editCommon(fieldKey: string, edits: readonly FieldEdit[], setting: FieldConfig | null): void {
+    if (!this.write(edits, true)) return;
+    this.commonSettings.update((all) => new Map(all).set(fieldKey, setting));
+  }
+
+  private write(edits: readonly FieldEdit[], common = false): boolean {
+    if (!this.canWrite() || !this.view() || edits.length === 0) return false;
+    const items = edits.map((e): [string, PendingEdit] => [editKey(e.typeKey, e.fieldKey), common ? { ...e, common } : { ...e }]);
     this.overrides.update((all) => {
       const next = new Map(all);
       for (const [key, item] of items) next.set(key, item);
@@ -150,6 +173,7 @@ export class FieldsStore {
     });
     for (const [key, item] of items) this.pending.set(key, item);
     void this.flush();
+    return true;
   }
 
   /** Discards every unpublished change (back to the latest version). */
@@ -159,7 +183,7 @@ export class FieldsStore {
     this.discarding.set(true);
     try {
       await this.settle();
-      this.view.set(await firstValueFrom(this.api.discardDraft(cycle.id)));
+      this.open(await firstValueFrom(this.api.discardDraft(cycle.id)));
       this.overrides.set(new Map());
       this.review.set(null);
       return true;
@@ -195,8 +219,11 @@ export class FieldsStore {
     await this.undoMany([{ typeKey, fieldKey }]);
   }
 
-  /** Undo a common field's change in each result type it applies to, in one draft save, then reload the preview. */
-  async undoMany(items: readonly { readonly typeKey: string; readonly fieldKey: string }[]): Promise<void> {
+  /**
+   * Undo a common field's change in each result type it applies to, in one draft save, then reload the preview. Those
+   * types go back to what is published, and so does the field's common setting (F-069): its exceptions stay apart.
+   */
+  async undoMany(items: readonly { readonly typeKey: string; readonly fieldKey: string }[], common = false): Promise<void> {
     const types = this.view()?.resultTypes ?? [];
     const edits = items.flatMap(({ typeKey, fieldKey }): FieldEdit[] => {
       const field = types
@@ -206,7 +233,8 @@ export class FieldsStore {
       return field ? [{ typeKey, fieldKey, config: fromOptions(field.published) }] : [];
     });
     if (edits.length === 0) return;
-    this.editMany(edits);
+    if (common) this.editCommon(edits[0].fieldKey, edits, commonBaseline(edits.map((e) => e.config)));
+    else this.editMany(edits);
     await this.settle();
     await this.refreshReview('');
   }
@@ -224,6 +252,8 @@ export class FieldsStore {
       this.toasts.success(`Version ${result.version.number} published. ${timelines}.`);
       this.review.set(null);
       await this.reloadView();
+      // A new version: the common settings start again from it.
+      this.open(this.view());
       return true;
     } catch (error) {
       const code = toApiError(error).code;
@@ -252,19 +282,26 @@ export class FieldsStore {
     try {
       const view = await firstValueFrom(this.api.view(cycleId));
       if (seq !== this.loadSeq) return;
-      this.view.set(view);
+      this.open(view);
       this.overrides.set(new Map());
       this.pending.clear();
       this.state.set('ready');
     } catch (error) {
       if (seq !== this.loadSeq) return;
       if (toApiError(error).code === FIELD_CONFIG_ERROR.CATALOG_MISSING) {
-        this.view.set(null);
+        this.open(null);
         this.state.set('no-catalog');
         return;
       }
       throw error;
     }
+  }
+
+  /** A fresh copy the screen starts from: the common settings are read again from it (F-069). */
+  private open(view: FieldConfigView | null): void {
+    this.view.set(view);
+    this.opened.set(view);
+    this.commonSettings.set(new Map());
   }
 
   /** Quiet refresh of the server copy (keeps the screen; pending clicks stay on top). */
@@ -318,6 +355,7 @@ export class FieldsStore {
       } catch (error) {
         if (this.cycle()?.id !== cycle.id) return;
         this.dropOverrides(batch);
+        this.dropCommonSettings(batch);
         this.failed(error, 'The change could not be saved.');
         await this.reloadView();
       }
@@ -331,6 +369,13 @@ export class FieldsStore {
       for (const [key, sent] of batch) if (next.get(key) === sent) next.delete(key);
       return next;
     });
+  }
+
+  /** A change in Common fields that did not save: its field reads its common setting from the opened copy again. */
+  private dropCommonSettings(batch: readonly (readonly [string, PendingEdit])[]): void {
+    const keys = new Set(batch.filter(([, e]) => e.common).map(([, e]) => e.fieldKey));
+    if (keys.size === 0) return;
+    this.commonSettings.update((all) => new Map([...all].filter(([key]) => !keys.has(key))));
   }
 
   /**

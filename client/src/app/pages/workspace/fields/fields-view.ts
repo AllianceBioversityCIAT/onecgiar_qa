@@ -18,6 +18,7 @@ import {
   countCommon,
   countFields,
   describeChange,
+  editKey,
   effective,
   fieldsOf,
   fromOptions,
@@ -87,6 +88,21 @@ export class FieldsView {
   private readonly commonFields = computed(() => this.common().flatMap((s) => s.fields));
   private readonly commonKeys = computed(() => new Set(this.commonFields().map((f) => f.key)));
   private readonly commonByKey = computed(() => new Map(this.commonFields().map((f) => [f.key, f])));
+  /**
+   * The common setting of each common field when the draft opened (F-069): the one most of its result types follow,
+   * the published one on a tie. Read from the opened copy, so the exceptions made since do not move it; the changes made
+   * in Common fields do (`commonOf`). A type that never classified the field does not count.
+   */
+  private readonly openedBaselines = computed(() => {
+    const opened = new Map((this.store.opened()?.resultTypes ?? []).flatMap((t) => fieldsOf(t).map((f) => [editKey(t.key, f.key), f] as const)));
+    return new Map(
+      this.commonFields().map((c) => {
+        const at = c.types.map((t) => opened.get(editKey(t.typeKey, c.key))).filter((f): f is FieldConfigField => !!f && !f.unclassified);
+        const published = at.flatMap((f) => (f.published ? [fromOptions(f.published)] : []));
+        return [c.key, commonBaseline(at.map((f) => fromOptions(f.draft)), published)] as const;
+      }),
+    );
+  });
   /**
    * A result type's view lists only its own fields: the common ones are set in Common fields, the
    * baseline (P2-4254 AC3). Only the rows change: the draft, the PATCH and the changes stay per type.
@@ -164,7 +180,7 @@ export class FieldsView {
   /** The state chip in use; "Varies by type" only exists in Common fields. */
   protected readonly stateFilter = computed<StateFilter>(() => (this.stateChoice() === 'mixed' && !this.isCommon() ? 'all' : this.stateChoice()));
   private readonly counts = computed(() => {
-    if (this.isCommon()) return countCommon(this.commonFields().map((f) => commonValue(this.commonConfigs(f))));
+    if (this.isCommon()) return countCommon(this.commonFields().map((f) => this.commonValueOf(f)));
     const type = this.type();
     return countFields(type ? this.ownFields().map((f) => this.configOf(type.key, f)) : []);
   });
@@ -176,7 +192,7 @@ export class FieldsView {
       .filter((g) => g.changes.length > 0),
   );
   /** Changes as the admin made them: a common field changed alike in its result types counts once. */
-  private readonly changeGroups = computed(() => groupChanges(this.typeChanges(), this.commonFields()));
+  private readonly changeGroups = computed(() => groupChanges(this.typeChanges(), this.commonFields(), this.isTypeException));
   protected readonly changeCount = computed(() => this.changeGroups().reduce((n, g) => n + g.changes.length, 0));
   /** "in Innovation development" or "across 9 result types". */
   protected readonly changeScope = computed(() => {
@@ -203,7 +219,7 @@ export class FieldsView {
       }))
       .filter((g) => g.changes.length > 0);
     // Same grouping as the publish bar, so its number and the dialog's rows match.
-    return groupChanges(perType, this.commonFields());
+    return groupChanges(perType, this.commonFields(), this.isTypeException);
   });
   protected readonly noTimelines: PublishTimelines = { receive: [], keep: [] };
   protected readonly publishHelp = PUBLISH_HELP;
@@ -302,8 +318,8 @@ export class FieldsView {
     return this.common()
       .map((s) => {
         const items = s.fields.map((f) => {
-          const configs = this.commonConfigs(f);
-          return { f, configs, value: commonValue(configs) };
+          const of = this.commonOf(f);
+          return { f, ...of, value: commonValue(of.configs, of.baseline, of.unset) };
         });
         const shown = items.filter((i) => this.passes(i.f.key, i.value.state, i.value.core, i.value.varies));
         const open = !collapsed[s.key];
@@ -316,7 +332,7 @@ export class FieldsView {
           shown: shown.length,
           rows: open
             ? shown.map((i) =>
-                commonRowVm(i.f, i.configs, i.f.types.every((t) => t.field.unclassified && !this.store.hasOverride(t.typeKey, i.f.key)), totalTypes),
+                commonRowVm(i.f, i.configs, i.unset.every(Boolean), totalTypes, i.baseline, i.unset),
               )
             : [],
         };
@@ -450,7 +466,7 @@ export class FieldsView {
   protected resetToCommon(id: string): void {
     const type = this.type();
     const common = this.commonByKey().get(id);
-    const baseline = common && commonBaseline(this.commonConfigs(common));
+    const baseline = common && this.commonOf(common).baseline;
     if (!type || !baseline || this.readOnly()) return;
     this.lastAction.set(null);
     this.store.edit(type.key, id, baseline);
@@ -503,7 +519,10 @@ export class FieldsView {
     }
     // A common change: undone in every result type it applies to.
     const typeKeys = this.reviewGroups().find((g) => g.typeKey === COMMON_FIELDS)?.changes.find((c) => c.id === e.id)?.typeKeys ?? [];
-    void this.store.undoMany(typeKeys.map((typeKey) => ({ typeKey, fieldKey: e.id })));
+    void this.store.undoMany(
+      typeKeys.map((typeKey) => ({ typeKey, fieldKey: e.id })),
+      true,
+    );
   }
 
   protected async discard(): Promise<void> {
@@ -539,13 +558,42 @@ export class FieldsView {
     return common.types.map((t) => this.configOf(t.typeKey, t.field));
   }
 
+  /**
+   * A common field as its result types hold it now (F-069): each type's configuration (in `common.types` order), which
+   * of them never classified it, and its common setting: the opened one, or the last one chosen in Common fields. null
+   * when none stands out, or when every type is an exception to it: then a change in Common fields reaches every type.
+   */
+  private commonOf(common: CommonField): { configs: FieldConfig[]; unset: boolean[]; baseline: FieldConfig | null } {
+    const configs = this.commonConfigs(common);
+    const unset = common.types.map((t) => t.field.unclassified && !this.store.hasOverride(t.typeKey, common.key));
+    const chosen = this.store.commonSettings();
+    const setting = chosen.has(common.key) ? (chosen.get(common.key) ?? null) : (this.openedBaselines().get(common.key) ?? null);
+    const followed = !!setting && configs.some((cfg, i) => !isException(cfg, setting, unset[i]));
+    return { configs, unset, baseline: followed ? setting : null };
+  }
+
+  private commonValueOf(common: CommonField) {
+    const { configs, baseline, unset } = this.commonOf(common);
+    return commonValue(configs, baseline, unset);
+  }
+
+  /** Whether a result type's setting of a common field is an exception to its common setting (F-069). */
+  private readonly isTypeException = (typeKey: string, fieldKey: string): boolean => {
+    const common = this.commonByKey().get(fieldKey);
+    const i = common ? common.types.findIndex((t) => t.typeKey === typeKey) : -1;
+    if (!common || i < 0) return false;
+    const { configs, baseline, unset } = this.commonOf(common);
+    return isException(configs[i], baseline, unset[i]);
+  };
+
   /** A result type's row in "Shared fields": its own value, marked when it differs from the common setting. */
   private sharedRow(typeKey: string, f: FieldConfigField, common: CommonField) {
     const cfg = this.configOf(typeKey, f);
-    const baseline = commonBaseline(this.commonConfigs(common));
+    const { baseline } = this.commonOf(common);
+    const unset = f.unclassified && !this.store.hasOverride(typeKey, f.key);
     return {
-      ...rowVm(f, cfg, f.unclassified && !this.store.hasOverride(typeKey, f.key)),
-      exception: isException(cfg, baseline),
+      ...rowVm(f, cfg, unset),
+      exception: isException(cfg, baseline, unset),
       commonLabel: baseline ? typeValue(baseline) : undefined,
     };
   }
@@ -559,12 +607,14 @@ export class FieldsView {
     if (!common) return;
     this.lastAction.set(null);
     if (this.filtering()) this.kept.update((ids) => new Set(ids).add(id));
-    const baseline = commonBaseline(this.commonConfigs(common));
-    const following = common.types.filter((t) => !isException(this.configOf(t.typeKey, t.field), baseline));
-    // Each type keeps what the click does not touch (its own Core / AI when only the state changes).
-    this.store.editMany(
-      following.map((t) => ({ typeKey: t.typeKey, fieldKey: id, config: { ...effective(this.configOf(t.typeKey, t.field)), ...patch } })),
+    const { configs, baseline, unset } = this.commonOf(common);
+    // The types that follow the common setting take it with the change; with none, each type keeps what the click
+    // does not touch (its own Core / AI when only the state changes).
+    const target = baseline && effective({ ...baseline, ...patch });
+    const edits = common.types.flatMap((t, i) =>
+      isException(configs[i], baseline, unset[i]) ? [] : [{ typeKey: t.typeKey, fieldKey: id, config: target ?? { ...effective(configs[i]), ...patch } }],
     );
+    this.store.editCommon(id, edits, target ?? commonBaseline(edits.map((e) => e.config)));
   }
 
   private patch(id: string, patch: Partial<FieldConfig>): void {
