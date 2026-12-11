@@ -42,6 +42,7 @@
     "cookie-parser": "^1.4.7",
     "drizzle-orm": "^0.45.3",
     "electrodb": "^3.9.3",
+    "exceljs": "^4.4.0",
     "helmet": "^8.3.0",
     "mysql2": "^3.24.5",
     "reflect-metadata": "^0.2.2",

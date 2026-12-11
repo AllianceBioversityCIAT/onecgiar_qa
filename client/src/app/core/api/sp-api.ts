@@ -1,8 +1,9 @@
-import { HttpErrorResponse, HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
+import { HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
 import { Observable, catchError, defer, from, switchMap, throwError, timeout } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiEnvelope, ApiError, toApiError, unwrap } from '../http/api-envelope';
+import { blobError } from '../http/blob-error';
 import { SpSession } from '../sp/sp-session';
 import { SpHttp } from './sp-http';
 import {
@@ -118,19 +119,4 @@ export class SpApi {
 
 function programParams(programId: number | null): HttpParams {
   return programId === null ? new HttpParams() : new HttpParams().set('programId', String(programId));
-}
-
-/** A `blob` request gets its error body as a Blob: read it so the envelope (code, message) is kept. */
-async function blobError(error: unknown): Promise<ApiError> {
-  if (error instanceof HttpErrorResponse && error.error instanceof Blob) {
-    try {
-      const body: unknown = JSON.parse(await error.error.text());
-      return toApiError(
-        new HttpErrorResponse({ error: body, status: error.status, statusText: error.statusText, headers: error.headers, url: error.url ?? undefined }),
-      );
-    } catch {
-      return toApiError(error);
-    }
-  }
-  return toApiError(error);
 }

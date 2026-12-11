@@ -223,6 +223,18 @@ describe('cycle.logic', () => {
     });
   });
 
+  describe('timelineVM — "Export comments" in the menu (F-061)', () => {
+    it('is offered on a timeline of the API: the server exports it', () => {
+      const t = timeline('Live', [step('Assess', '10 Nov 2026', '12 Nov 2026')]);
+      expect(timelineVM(t).menu.find((m) => m.action === 'export')).toMatchObject({ label: 'Export comments', soon: false });
+    });
+
+    it('stays out on a sample timeline (no API id): there is nothing to export', () => {
+      const t: Timeline = { ...timeline('Live', [step('Assess', '10 Nov 2026', '12 Nov 2026')]), apiId: undefined };
+      expect(timelineVM(t).menu.find((m) => m.action === 'export')?.soon).toBe(true);
+    });
+  });
+
   describe('timelineVM — "Load results into QA round N" in the menu', () => {
     it('is offered only when the view says the timeline can load, named after the round in force', () => {
       const t = timeline('Live', [step('Assess', '10 Nov 2026', '12 Nov 2026')]);

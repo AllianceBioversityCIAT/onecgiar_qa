@@ -23,6 +23,7 @@ An assessor (or an ADMIN, read only unless it acts as a role with `X-Acting-Role
 | `title-backfill.ts` | Bootstrap hook (not awaited): fills `timeline_results.title` for memberships written before the column existed |
 | `assessment-log.ts` | The one decision log line of a write (*Logging*) |
 | `assessment.errors.ts`, `dto/`, `models/` | The 14 `ASSESSMENT_*` codes (all in the step-1 front contract § 9; the round-2 contract § 7 adds the 6 round-2 ones), pipe shapes, OpenAPI models |
+| `comments-export/` | F-061: `GET /timelines/:timelineId/comments.xlsx` (ADMIN only, guard + service). Walks `WorklistService.list` page by page (100, `sort=code`) so the rows and filters (`status`, `programId`, `resultTypeKey`) are the ones Results shows, plus ONE comments statement per page (`comments-export.store.ts`: latest response, the clarification answer to that response (by `response_id`), Lead/TPB/PPU decisions, field validation; never an email). `step` 1..5 = a step position (the Programs step, found by audience and never assumed at 2, = the assessors-step comments the program saw), `includeDeleted`. Pure rows in `comments-export.rows.ts` (28 columns, a result with no matching comment = one row); streamed .xlsx in `xlsx-writer.ts` (exceljs `WorkbookWriter`, text cells only, header frozen and filtered). Errors before the first byte keep the envelope; a failure after it cuts the connection |
 
 ## AI suggestions (spec `assessment/ai-suggestions`)
 

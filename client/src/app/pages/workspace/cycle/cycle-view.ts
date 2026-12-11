@@ -35,7 +35,7 @@ const EMPTY_TIMELINE: Timeline = { id: '', name: '', kind: 'Sub-timeline', statu
  * "Cycle" view: the active cycle's official timeline, its live / closed sub-timelines and their
  * drawers, on the cycles API (P2-3934 create and view, P2-3937 edit) and the loads API: step-1 loads (P2-4064),
  * then sync at any step into the round in force (P2-3906, contract timeline-sync).
- * Results, export, test timelines, close, reopen and extended access have no API yet: "Coming soon".
+ * Results, test timelines, close, reopen and extended access have no API yet: "Coming soon" (export has one, F-061).
  */
 @Component({
   selector: 'qa-cycle-view',
@@ -310,8 +310,9 @@ export class CycleView implements OnInit {
         this.openPeople(id);
         break;
       case 'export':
-        // TODO(api): the drawer's Download calls the P2-3914 endpoint.
-        this.exportPreset.set({ timelineId: t.id, timelineName: t.name });
+        // F-061: the server builds the .xlsx; a sample timeline (no API id) has nothing to export.
+        if (t.apiId == null) break;
+        this.exportPreset.set({ apiTimelineId: t.apiId, timelineName: t.name, steps: t.steps.map((s) => s.name) });
         this.exportOpen.set(true);
         break;
       case 'clear-test':
