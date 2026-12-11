@@ -166,7 +166,7 @@ describe('ReviewView: jump to the comments of the result (F-051)', () => {
 
   it('shows the control with the number of comments, and no control when there are none', async () => {
     const el = await open();
-    expect(text(control(el))).toContain('Previous assessor');
+    expect(text(control(el))).toContain('All comments');
     expect(count(el)).toBe('6');
     expect(control(el)!.getAttribute('aria-haspopup')).toBe('menu');
     TestBed.resetTestingModule();
@@ -185,6 +185,7 @@ describe('ReviewView: jump to the comments of the result (F-051)', () => {
     expect(text(control(el))).not.toContain('field 1 of');
     control(el)!.click();
     await settle();
+    expect(document.querySelector('[role="menu"]')?.getAttribute('aria-label')).toBe('All comments');
     const items = commentItems();
     expect(items.length).toBe(6);
     expect(text(items[0])).toContain('Description of Result');

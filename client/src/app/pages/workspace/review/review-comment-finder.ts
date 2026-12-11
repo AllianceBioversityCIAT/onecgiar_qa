@@ -1,4 +1,4 @@
-// F-051 by round (Yeck with Ángel, 11-Dec-2026): what the "Previous assessor's comments" menu lists.
+// F-051 by round (Yeck with Ángel, 11-Dec-2026): what the "All comments" menu lists (was "Previous assessor's comments").
 import { Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';

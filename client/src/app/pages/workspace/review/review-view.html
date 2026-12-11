@@ -129,7 +129,7 @@
                   <div class="flex flex-none flex-wrap items-center gap-2">
                     <button hlmBtn qaBtn tone="secondary" size="sm" type="button" [qaMenuTrigger]="previousMenu" qaMenuAlign="end" data-testid="review-previous-comments">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                      Previous assessor's comments
+                      All comments
                       @if (finder.pending()) {
                         <!-- The other round is on its way: no number yet rather than a short one (one digit wide, so the button keeps its width). -->
                         <qa-skeleton class="h-3 w-2 rounded-sm" data-testid="review-previous-count-pending" />
@@ -141,7 +141,7 @@
                     </button>
                   </div>
                   <ng-template #previousMenu>
-                    <qa-menu-panel width="380px" maxHeight="440px" aria-label="Previous assessor's comments">
+                    <qa-menu-panel width="380px" maxHeight="440px" aria-label="All comments">
                       @if (finder.notice(); as note) {
                         <!-- The other round is missing from the list: said once on top (and in the button's name). -->
                         <div role="presentation" class="flex items-start gap-2 px-2 pt-1.5 pb-1 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)" data-testid="review-previous-notice">
