@@ -1949,8 +1949,11 @@ describe('ReviewView on the assessment API', () => {
       const roundOne = (): AssessmentView => ({ ...askedOf(), round: 1, previousMembershipId: null, actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' });
       const asAdmin = () =>
         TestBed.overrideProvider(AuthSession, { useValue: { user: signal({ id: ME, assignments: [{ role: 'ADMIN' }] }) } });
+      /** The tabs of the Round switch, in the order drawn. */
+      const roundTabs = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>('[data-testid="review-round-switch"] [role="tablist"] > [role="tab"]')];
+      const roundName = (t: Element) => text(t.querySelector('[data-round-name]') ?? t);
       const pickRoundOne = async (el: HTMLElement) => {
-        el.querySelectorAll<HTMLInputElement>('[data-testid="review-round-switch"] input[type="radio"]')[1].click();
+        roundTabs(el).find((t) => roundName(t) === 'Round 1')!.click();
         await settle();
       };
 
@@ -1973,14 +1976,12 @@ describe('ReviewView on the assessment API', () => {
         expect(buttons(document.body).some((b) => text(b) === 'Withdraw comment')).toBe(false);
       });
 
-      /** The option the switch draws as picked: the checked radio, its label and its `aria-checked`. */
+      /** The round the switch draws as picked: the selected tab's name, when its Tab order agrees. */
       const picked = (el: HTMLElement) => {
-        const box = el.querySelector('[data-testid="review-round-switch"]');
-        if (!box) return null;
-        const radios = [...box.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-        const labels = [...box.querySelectorAll('label')].map((l) => text(l));
-        const checked = radios.flatMap((r, i) => (r.checked && r.getAttribute('aria-checked') === 'true' ? [labels[i]] : []));
-        return checked.join('|');
+        if (!el.querySelector('[data-testid="review-round-switch"]')) return null;
+        return roundTabs(el)
+          .flatMap((t) => (t.getAttribute('aria-selected') === 'true' && t.tabIndex === 0 ? [roundName(t)] : []))
+          .join('|');
       };
 
       it('a round-1 result whose view names a membership of an earlier timeline draws no "Round 2" (qatest 8575 TL51 with ?round=1)', async () => {
