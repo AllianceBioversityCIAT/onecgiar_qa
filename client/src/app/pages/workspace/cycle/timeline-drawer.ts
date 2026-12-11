@@ -327,17 +327,14 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
           </div>
         }
         @if (isNew() && !live()) {
-          <button type="button" role="checkbox" [attr.aria-checked]="d.runNow" (click)="patch({ runNow: !d.runNow })" class="flex w-full cursor-pointer items-start gap-[10px] rounded-lg border-0 bg-(--surface-3) p-[14px] text-left outline-none focus-visible:shadow-(--focus-ring)">
-            <span class="mt-[2px] flex size-4 flex-none items-center justify-center rounded-[4px] border-[1.5px]" [class]="d.runNow ? 'border-(--primary) bg-(--primary)' : 'border-(--border-strong) bg-transparent'">
-              @if (d.runNow) {
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5" /></svg>
-              }
-            </span>
-            <span class="flex flex-col gap-[2px]">
-              <span class="text-(length:--fs-14) font-medium text-(--text-2)">Load results into step 1 now</span>
-              <span class="text-(length:--fs-13) font-normal text-(--text-3)">Pulls in matching submitted results as soon as the timeline is created.</span>
-            </span>
-          </button>
+          <!-- On/off = the shared switch, same row as "Test timeline" (client/CLAUDE.md § Form controls). -->
+          <div class="flex items-start gap-4 rounded-lg bg-(--surface-3) p-[14px]">
+            <div class="flex min-w-0 flex-1 flex-col gap-[2px]">
+              <span id="cycle-tl-run-now" class="text-(length:--fs-14) font-medium text-(--text-2)">Load results into step 1 now</span>
+              <span id="cycle-tl-run-now-hint" class="text-(length:--fs-13) font-normal text-(--text-3)">Pulls in matching submitted results as soon as the timeline is created.</span>
+            </div>
+            <qa-switch [checked]="d.runNow" (checkedChange)="patch({ runNow: $event })" aria-labelledby="cycle-tl-run-now" aria-describedby="cycle-tl-run-now-hint" class="mt-[2px]" />
+          </div>
         }
       }
       <div qaDrawerFooter class="contents">

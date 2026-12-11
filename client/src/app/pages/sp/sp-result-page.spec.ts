@@ -462,7 +462,7 @@ describe('SpResultPage', () => {
 
   describe('"Only fields with comments"', () => {
     const toggle = async () => {
-      el().querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+      el().querySelector<HTMLElement>('[data-testid=sp-only-commented] [role=switch]')!.click();
       await settle();
     };
     const navLabels = () =>
@@ -500,7 +500,7 @@ describe('SpResultPage', () => {
       );
       expect(navLabels().length).toBe(0);
       // The filter stays reachable to undo it.
-      expect(el().querySelector('input[type=checkbox]')).not.toBeNull();
+      expect(el().querySelector('[data-testid=sp-only-commented] [role=switch]')).not.toBeNull();
     });
   });
 

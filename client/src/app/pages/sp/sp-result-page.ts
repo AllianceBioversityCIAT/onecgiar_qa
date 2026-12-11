@@ -7,7 +7,7 @@ import { SpApi } from '../../core/api/sp-api';
 import { SP_ERROR, SpComment, SpField, SpRespondAnswer, SpResult, SpSection } from '../../core/api/sp.models';
 import { formatMoment } from '../../core/domain/rome-date';
 import { ApiError, toApiError } from '../../core/http/api-envelope';
-import { QaBadge, QaButtonImports, QaLoadingImports } from '../../ui';
+import { QaBadge, QaButtonImports, QaLoadingImports, QaSwitch } from '../../ui';
 import { SpCommentThread } from './sp-comment-thread';
 import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
@@ -44,7 +44,7 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
  */
 @Component({
   selector: 'qa-sp-result-page',
-  imports: [RouterLink, QaBadge, QaButtonImports, QaLoadingImports, SpCommentThread, SpFieldValue, SpResultSkeleton],
+  imports: [RouterLink, QaBadge, QaButtonImports, QaLoadingImports, QaSwitch, SpCommentThread, SpFieldValue, SpResultSkeleton],
   host: { class: 'block' },
   template: `
     <main class="mx-auto flex max-w-[1280px] flex-col gap-5 px-4 pt-5 pb-10 sm:px-6 lg:px-8">
@@ -124,8 +124,9 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
                 </li>
               }
             </ul>
-            <label class="mt-3 flex cursor-pointer items-center gap-2 px-2 text-(length:--fs-13) text-(--text-3)">
-              <input type="checkbox" class="size-4 accent-(--primary)" [checked]="onlyCommented()" (change)="onlyCommented.set(!onlyCommented())" />
+            <!-- On/off filter = the shared switch (client/CLAUDE.md § Form controls); the wrapping label names it and toggles it. -->
+            <label data-testid="sp-only-commented" class="mt-3 flex cursor-pointer items-center gap-2 px-2 text-(length:--fs-13) text-(--text-3)">
+              <qa-switch [(checked)]="onlyCommented" />
               Only fields with comments
             </label>
           </nav>
