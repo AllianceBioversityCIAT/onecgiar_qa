@@ -762,6 +762,37 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
       });
     });
 
+    // The ToC cards (front) read it from the virtual Theory of Change section, like any other field.
+    it('an updated ToC field carries it inside the Theory of Change section', () => {
+      const old: PreviousValue = {
+        value: [{ level: 2, toc_result: 802 }],
+        labels: { toc_results: { '802': 'Seed sold' } },
+        notApplicable: false,
+      };
+      const out = annotateForRound(
+        roundView(),
+        input({
+          changedFields: ['toc.entries', 'contributors.science_programs'],
+          previousValues: new Map([
+            ['toc.entries', old],
+            [
+              'contributors.science_programs',
+              { value: null, labels: null, notApplicable: true },
+            ],
+          ]),
+        }),
+      );
+      const toc = out.sections.find((s) => s.key === TOC_SECTION_KEY)!;
+      const byKey = Object.fromEntries(toc.fields.map((f) => [f.key, f]));
+      expect(byKey['toc.entries']!.previous).toEqual(old);
+      expect(byKey['contributors.science_programs']!.previous).toEqual({
+        value: null,
+        labels: null,
+        notApplicable: true,
+      });
+      expect(Object.hasOwn(byKey['toc.narrative']!, 'previous')).toBe(false);
+    });
+
     it('BUT a Hidden updated field leaves nothing: no field, no previous value in the JSON', () => {
       const view = build({
         config: config({ [CORE]: 'hidden' }),
