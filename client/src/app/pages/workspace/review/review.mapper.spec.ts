@@ -176,12 +176,15 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect([first.contrib, first.target]).toEqual([4, 10]);
       // A null label shows the id (FR-20).
       expect(second.links.find((l) => l.label === 'Output/Outcome')?.value).toBe('802');
-      // The statement is named after the entry's own level (F-012 / F-059).
-      expect(second.links.find((l) => l.label === 'Output statement')?.value).toBe('More seed sold');
+      // The statement is named after the entry's own level, as Reporting writes it (F-012 / F-025 / F-059).
+      expect(second.links.find((l) => l.label === 'Output Statement')?.value).toBe('More seed sold');
     });
 
-    describe('the statement label follows the level of its entry (F-012 / F-059)', () => {
-      const LEVELS = { toc_levels: { '1': '2030 Outcome', '2': 'Intermediate outcome', '4': 'High-level output', '5': null } };
+    describe('the statement label follows the level of its entry (F-012 / F-025 / F-059)', () => {
+      // The level names qatest sends in `toc_levels` (timeline 57: 8565 level 1, 9587 level 2, 10169 level 3).
+      const LEVELS = {
+        toc_levels: { '1': 'High Level Output', '2': 'Intermediate Outcome', '3': '2030 Outcome', '5': null, '6': '  ' },
+      };
       const statementLabels = (entry: Record<string, unknown>, labels: unknown) => {
         const view = viewFixture();
         const withEntry = {
@@ -199,14 +202,22 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       };
 
       it.each([
-        [1, '2030 Outcome statement'],
-        [2, 'Intermediate outcome statement'],
-        [4, 'High-level output statement'],
-      ])('level %i reads "%s" on the card and in the entry text', (level, label) => {
+        [1, 'High Level Output Statement'],
+        [2, 'Intermediate Outcome Statement'],
+        [3, '2030 Outcome Statement'],
+        ['3', '2030 Outcome Statement'],
+      ])('level %s reads "%s" on the card and in the entry text, as Reporting names it', (level, label) => {
         const { cardLabels, text } = statementLabels({ level, toc_result: 801, hlo_statement: 'Some statement' }, LEVELS);
         expect(cardLabels).toContain(label);
-        expect(cardLabels).not.toContain('High Level Output Statement');
         expect(text).toContain(`${label}: Some statement`);
+      });
+
+      it('a 2030 Outcome or an Intermediate Outcome never reads "High Level Output Statement"', () => {
+        for (const level of [2, 3]) {
+          const { cardLabels, text } = statementLabels({ level, toc_result: 801, hlo_statement: 'S' }, LEVELS);
+          expect(cardLabels).not.toContain('High Level Output Statement');
+          expect(text).not.toContain('High Level Output Statement');
+        }
       });
 
       it('does not repeat "statement" when the level label already ends with it, whatever the case', () => {
@@ -215,20 +226,48 @@ describe('review.mapper (API assessment view → Review view models)', () => {
           const { cardLabels, text } = statementLabels({ level, toc_result: 801, hlo_statement: 'S' }, labels);
           expect(cardLabels).toContain(label);
           expect(text).toContain(`${label}: S`);
+          expect(text).not.toMatch(/statement statement/i);
         }
       });
 
-      it('keeps the old text when the level is unknown: no level, no labels, or a level id with no label', () => {
+      it('lower-case level names get a capital "Statement"; a word that only ends in "statement" is not the word', () => {
+        const labels = { toc_levels: { '1': '2030 outcome', '2': 'Misstatement' } };
+        expect(statementLabels({ level: 1, toc_result: 801, hlo_statement: 'S' }, labels).cardLabels).toContain('2030 outcome Statement');
+        expect(statementLabels({ level: 2, toc_result: 801, hlo_statement: 'S' }, labels).cardLabels).toContain('Misstatement Statement');
+      });
+
+      it('a level with no name (labels missing, a null, blank or unknown id) reads a neutral "Statement"', () => {
         for (const [entry, labels] of [
-          [{ toc_result: 801, hlo_statement: 'S' }, LEVELS],
-          [{ level: 1, toc_result: 801, hlo_statement: 'S' }, null],
+          [{ level: 3, toc_result: 801, hlo_statement: 'S' }, null],
+          [{ level: 3, toc_result: 801, hlo_statement: 'S' }, {}],
           [{ level: 5, toc_result: 801, hlo_statement: 'S' }, LEVELS],
+          [{ level: 6, toc_result: 801, hlo_statement: 'S' }, LEVELS],
           [{ level: 9, toc_result: 801, hlo_statement: 'S' }, LEVELS],
         ] as const) {
           const { cardLabels, text } = statementLabels({ ...entry }, labels);
+          expect(cardLabels).toContain('Statement');
+          expect(cardLabels).not.toContain('High Level Output Statement');
+          expect(text).toContain('Statement: S');
+          expect(text).not.toContain('High Level Output Statement');
+        }
+      });
+
+      it('no level on the entry keeps the catalog title', () => {
+        for (const level of [undefined, null, '']) {
+          const { cardLabels, text } = statementLabels({ level, toc_result: 801, hlo_statement: 'S' }, LEVELS);
           expect(cardLabels).toContain('High Level Output Statement');
           expect(text).toContain('High Level Output Statement: S');
         }
+      });
+
+      it('nested program entries are named after their own level, not the parent one', () => {
+        const text = formatValue({
+          value: [{ level: 1, hlo_statement: 'Parent', toc_entries: [{ level: 3, hlo_statement: 'Child' }] }],
+          labels: LEVELS as AssessmentField['labels'],
+          notApplicable: false,
+        });
+        expect(text).toContain('High Level Output Statement: Parent');
+        expect(text).toContain('2030 Outcome Statement: Child');
       });
     });
 
