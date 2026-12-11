@@ -99,6 +99,10 @@ import {
   SP_RESPONSE_UNIT_OF_WORK,
 } from './sp-view/sp-response.unit-of-work.js';
 import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
+import { PresenceController } from './presence.controller.js';
+import { PresenceService } from './presence.service.js';
+import { PresenceSweeper } from './presence-sweeper.js';
+import { DrizzlePresenceStore, PRESENCE_STORE } from './presence.store.js';
 
 /**
  * Step-1 assessment (spec assessment/step-1-assessment, DD-1). Imports
@@ -121,6 +125,8 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
     SpAccessController,
     SpViewController,
     SpAssessorController,
+    // The live presence of the review page (changes/review-live-presence).
+    PresenceController,
   ],
   imports: [
     DrizzleModule,
@@ -209,6 +215,10 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
       useClass: DrizzleSpResponseUnitOfWork,
     },
     SpResponseService,
+    // The live presence of the review page (changes/review-live-presence): its port, the service and the idle-row sweeper.
+    { provide: PRESENCE_STORE, useClass: DrizzlePresenceStore },
+    PresenceService,
+    PresenceSweeper,
   ],
 })
 export class AssessmentModule {}

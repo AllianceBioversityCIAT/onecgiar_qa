@@ -682,4 +682,13 @@ export class AssessmentViewModel {
       'ADMIN only: the role this view was built for (the `X-Acting-Role` header that was honored); null when the Admin reads without one, or the role does not fit this result. `writable`, `decidable` and `choices` follow it. Absent for any other caller',
   })
   actingRole?: string | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    example: '2026-12-11T15:04:05.000Z',
+    description:
+      'The clock read before the view was built, cut to the second, minus 2 seconds. The page sends it back as `since` to `PUT …/assessment/presence`, so a change made while this view was being read still counts as a change',
+  })
+  readAt!: string;
 }

@@ -75,7 +75,7 @@ T-4 (client http/models) does not depend on the server tasks and may run in para
 
 ## T-3: Serve the presence routes and `readAt` on the view
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-2
 - **Requirements:**

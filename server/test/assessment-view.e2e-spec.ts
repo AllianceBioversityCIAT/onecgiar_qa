@@ -436,6 +436,24 @@ describe('GET assessment view (e2e)', () => {
     });
   });
 
+  // @akili-spec changes/review-live-presence (FR-2, DD-4)
+  describe('readAt: the baseline of the change notice', () => {
+    it('carries readAt: the clock before the reads, floored to the second, minus 2 s, never later than the response time', async () => {
+      const code = await seed(1001, { 'general.title': 'T' });
+      const responseTime = new Date('2026-03-15T10:00:07.800Z');
+      a.setClock(responseTime);
+
+      const res = await a.send('get', path(code), { token: policy() });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.readAt).toBeDefined();
+      expect(res.body.data.readAt).toBe('2026-03-15T10:00:05.000Z');
+      expect(Date.parse(res.body.data.readAt)).toBeLessThanOrEqual(
+        responseTime.getTime(),
+      );
+    });
+  });
+
   describe('OpenAPI', () => {
     it('documents the route, its envelope and its error codes', () => {
       const document: OpenAPIObject = buildOpenApiDocument(a.app);

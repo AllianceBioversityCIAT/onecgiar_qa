@@ -167,3 +167,63 @@ Running totals vs budget: tasks 1/7 closed · production LOC ≈ 47 client (T-4)
 - ADVISORY (not gating, not new work): the comment at `presence.store.ts:55` suggests `set` key order matters, but the order comes from the schema column order; `review-presence.ts` column order is load-bearing (worth a comment in a later change); the clock rule wording in `assessment/AGENTS.md:149` would flag `new Date(clock().getTime() - …)`, which is the same arithmetic `release.store.ts:345` already uses; no text assertion pins `as_admin =` in the update clause (the params array covers its value).
 - Final verification: VERIFIED + Reviewer PASS (attempt 2).
 - Running totals vs budget: tasks 3/7 closed · production LOC ≈ 47 client + ~306 server (T-1 ~110, T-2 ~196) of ~650 · review rounds 5/10.
+
+### Leader note before T-3 (2026-12-11)
+
+- **Work split with Yeck (10-Dec map, still in force: F-064/F-061 not on `staging`).** T-3 adds to `assessment.service.ts` and `assessment.module.ts` ("warn before" files). Santi chose: go now, additions only, and Santi tells Yeck. The T-3 brief forbids edits to `assessment.store.ts`, `assessment-view.ts` and `assessment.controller.ts`, and forbids refactoring existing code in the two shared files. T-5/T-6 touch `client/src/app/pages/workspace/review/**` ("do not touch" on the map, Yeck changed it about 3 h earlier); to be raised with Santi before T-5.
+- **`0020` is now on `staging`** (`bb08f31b`, merge of `fix/open-in-reporting-ipsr`). Bringing `staging` into this branch will conflict on `server/drizzle/meta/_journal.json`; the merge must keep both entries in file order and update the `schema.spec.ts` assertions that pin 0021 at `idx` 20 and filter 0019 at `idx <= 19` (see T-1 merge note).
+
+### T-3: Serve the presence routes and `readAt` on the view — PASS (attempt 1)
+
+| Field | Value |
+|---|---|
+| Final status | PASS (attempt 1) |
+| Date | 2026-12-11 |
+| Attempts | 1 |
+| Skills / effort | nestjs-feature, nestjs-testing, nestjs-data · high (role / 404 / privacy surface and statement counting; raised from the medium default) |
+| Review mode | Parallel lens reviewers (security surface): risk/security + conformance, and reliability/readability + conformance |
+| Requirements covered | FR-1 Access, Who never appears, Different rounds, Hidden tab (server drop); FR-2 A approves everything, Several changers, Own changes, sign-off alone, round 2; FR-4 Switch result (DELETE); NFR-1; NFR-3 |
+
+**Attempt 1**
+- Files changed:
+  - Shared, additions only (per the Leader note above; `git diff --numstat` 58/0 and 10/0): `server/src/assessment/assessment.service.ts` — `readAt` on `AssessmentViewResponse` (lines 286-291), the stamp before the first statement of `open` (3208-3209), `readAt` in the return (3414), `resolvePresence()` (3672-3720); `server/src/assessment/assessment.module.ts` — imports (102-105), `PresenceController` (128-129), `PRESENCE_STORE`, `PresenceService`, `PresenceSweeper` (218-221). `assessment.store.ts`, `assessment-view.ts` and `assessment.controller.ts` untouched.
+  - New: `server/src/assessment/presence.service.ts`, `presence.controller.ts`, `dto/presence.dto.ts`, `models/presence.model.ts`, `presence.service.spec.ts`, `assessment-read-at.service.spec.ts`; `server/test/presence.e2e-spec.ts`, `server/test/support/in-memory-presence.ts`.
+  - Changed: `server/src/assessment/models/assessment.model.ts` (`readAt` on `AssessmentViewModel`), `server/test/support/assessment-app.ts` (overrides `PRESENCE_STORE`), `server/test/assessment-view.e2e-spec.ts` (the `readAt` case).
+- e2e baseline on the untouched tree: `Test Files  52 passed (52)` / `Tests  1559 passed (1559)`.
+- **U-1 (auth guard statements on a user-cache miss): 4 per the Implementer, read at source, not measured.** `AuthGuard` → `CurrentUserCache.getBySub` (`auth/guards/auth.guard.ts:54`); on a miss `findByCognitoSub`, `findActiveViewsByUserId`, `findScope`, `findActiveExclusions`; 0 on a hit; 60 s TTL. The reliability Reviewer counted 3 awaits in `current-user.cache.ts:141-144`, so 4 holds only if one call runs two statements. **U-1 stays open until T-7.** It does not gate: NFR-1 excludes the guard (design § 7).
+- **Statements per beat:** round 1 with an assessment row = 6 (timelines, membership, load probe, `findReviewers`, upsert or drop, live list); round 2 = 5. The unit spec pins `toBe(6)` for `pending` and `quality_assessed`; the e2e asserts `<= 6`. The reliability Reviewer checked each counted call against its Drizzle adapter (one query each). NFR-1 is met at the bound.
+- Red run (before the change): `AssertionError: expected undefined to be defined` (`assessment-view.e2e-spec.ts`, `readAt` case).
+- Falsifiers (each reverted, files byte-identical):
+  - F1 `decision.writable` without `!finished`: "drops the caller whose own review is finished…" — `AssertionError: expected [ 11, 10 ] to deeply equal [ 11 ]`.
+  - F2 skip the `drop` when not writable: 3 red, incl. "removes the row of a caller who turns Act-as to Read only" — `AssertionError: expected [ { membershipId: 1, …(4) } ] to deeply equal []`.
+  - F3 stamp `readAt` after the reads: `assessment-read-at.service.spec.ts` — `AssertionError: expected '2026-03-15T10:00:11.000Z' to be '2026-03-15T10:00:05.000Z'`.
+  - F4 resolve the membership without `round`: 5 red, incl. "keys the membership of the round the page shows, not the latest…" — `AssertionError: expected [] to deeply equal [ 99 ]`.
+- Implementer verification: lint 1 known warning; build green; unit `Test Files  2 failed | 156 passed | 2 skipped (160)` / `Tests  6 failed | 5120 passed | 9 skipped (5135)` (the 6 pre-existing); e2e `Test Files  53 passed (53)` / `Tests  1576 passed (1576)` (baseline 1559 + 16 presence + 1 `readAt`). Consumer suites (`sp-view`, `openapi`, `assessment-*`, `ai-suggestions` e2e; the four service specs) green inside the full runs.
+- Evidence re-run (Leader inline): lint, build, unit and e2e, identical counts → **VERIFIED**.
+- Reviewer, risk/security lens (akili-reviewer, opus): **PASS** — `beat`/`leave` resolve scope through `resolveMembership` before any presence read or write, so every out-of-scope case gets the same `AssessmentNotFoundError`; the e2e compares status + whole body (meta stripped) with `GET …/assessment` on PUT and DELETE over 5 cases and checks no row is written; `writable && !finished` equals `open`'s rule; `asAdmin` per P-6; the answer is built only from `reviewerAuthor`; decorators match `assessment.controller.ts:63-72`; `readAt` is the first line of `open`, whole second minus 2 s.
+- Reviewer, reliability/readability lens (akili-reviewer, opus): **PASS** — `resolvePresence` never stubbed (real `AssessmentService` + `AuthorizationService` over in-memory stores); the statement count is credible against Drizzle; the in-memory presence fake mirrors the T-2 store (live `>`, reset `<=`, idle `<`); module wiring and sweeper lifecycle correct (`ADMIN_CONFIG_CLOCK` already in the module); OpenAPI 200/204/400/401/404 declared and asserted; all four falsifier traces match the quoted reds.
+- runtime events: none.
+- Observation: the Implementer ran 73 tool calls, past the persona's 60-call checkpoint bound, without reporting a checkpoint. Recorded for the Kaizen retrospective; not a FAIL.
+
+spawns: implementer 73 calls, 217869 tokens, ended complete; reviewer (risk/security) 21 calls, 84636 tokens, ended complete; reviewer (reliability) 24 calls, 87539 tokens, ended complete.
+
+**Decisions**
+- **Accepted deviation (`round` optional on the server):** design § 6 says the page always sends `round`; the server also accepts it missing and resolves it as the view does (latest round in scope), inheriting the view's fallback for an out-of-scope round. Accepted: the server mirrors the view, and the requirement is held by the client. **T-5 must always send `view().round ?? 1`** (already design § 6 and § 8); the T-5 brief carries it.
+- `since` must be a full ISO date-time with a zone; anything else is a 400.
+
+**ADVISORY (not gating, not new work)**
+- Risk: presence does not run `configOf` / `catalogOf` / `snapshotOf`, so a result whose view answers 409/503 still answers presence 200 (in scope; reveals nothing).
+- Risk/readability: the `PresenceQuery` description "1 when the view leaves it out" describes the client, not the server.
+- Reliability: `leave` runs the full `resolvePresence` (4 reads incl. `withLoad` and `findReviewers`) before the `drop`; a lighter resolve would save reads on every page switch.
+- Reliability: `PresenceSweeper` has no off switch for e2e apps, unlike `ReleaseSweeper`'s interval token; the timer is unref'd and cleared on `app.close()`, so nothing leaks.
+- Readability: the `assessment-read-at.service.spec.ts` comment says the clock advances on every store call, but only the first two reads are patched; the e2e NFR-1 case (`<= 6`) could point to the unit pin; the pre-existing `resolveMembership` comment still says "Three statements" (P-5; left alone under additions-only).
+
+- Final verification: VERIFIED + both lens Reviewers PASS.
+- Running totals vs budget: tasks 4/7 closed · production LOC ≈ 47 client (T-4) + ~110 (T-1) + ~196 (T-2) + 278 new (T-3 presence service, controller, DTO, model) + 68 added in shared files ≈ **699 of ~650** · review rounds 7/10 (T-3 counted as 2 parallel verdicts).
+
+## BUDGET TRIPWIRE: after T-3 (2026-12-11)
+
+- **Production LOC:** ≈ 699 against a budget of ~650 (+8 %), with T-5 (store guard + `ReviewPresence` service) and T-6 (strip component) still to write. Projected finish ≈ 900–1,000.
+- **Review rounds:** 7 of 10, with T-5 and T-6 left (at least 2 more; a FAIL or a parallel-lens review on T-5 would reach or pass 10).
+- **Cause:** the server side came out larger than sized. T-3 alone added ~346 production lines (four new files plus the shared additions) where the design budget assumed the whole server part, schema and migration included, in ~650 with the client. The two rework rounds (T-1, T-2) and T-3's two parallel verdicts consumed the round budget faster than one round per task.
+- **Stop:** run halted for the user's decision, per `/akili-execute` § 2.4 Budget Tripwire. Not auto-approved.

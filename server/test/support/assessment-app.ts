@@ -41,6 +41,8 @@ import {
 } from '../../src/ai-suggestions/ai-run.store.js';
 import { createFakeDynamoClient } from './fake-dynamodb-client.js';
 import { InMemoryAiUsageStore } from './in-memory-ai-usage.js';
+import { InMemoryPresenceStore } from './in-memory-presence.js';
+import { PRESENCE_STORE } from '../../src/assessment/presence.store.js';
 import { FakeSnapshotStore } from './fake-snapshot-store.js';
 import {
   FakeClock,
@@ -178,6 +180,8 @@ export async function buildAssessmentApp(
   const aiRuns = new DynamoAiRunStore(aiDynamo.client, 'cgiar-qa-test');
   const aiUsage = new InMemoryAiUsageStore(world);
   const stepCloseStore = new InMemoryStepCloseStore(world);
+  // The live presence of the review page (changes/review-live-presence).
+  const presenceStore = new InMemoryPresenceStore(world);
   // The SP view (P2-3911): link codes and SP sessions.
   const spAccess = new InMemorySpAccessStore();
   const actor = async (
@@ -274,6 +278,8 @@ export async function buildAssessmentApp(
     .useValue(aiUsage)
     .overrideProvider(AI_RUN_STORE)
     .useValue(aiRuns)
+    .overrideProvider(PRESENCE_STORE)
+    .useValue(presenceStore)
     .overrideProvider(SP_ACCESS_STORE)
     .useValue(spAccess)
     .overrideProvider(SP_VIEW_STORE)
@@ -409,6 +415,7 @@ export async function buildAssessmentApp(
     /** The step-1 close: a test calls `stepClose.run(now)` (the timer stays off in the e2e env). */
     stepClose: app.get(StepCloseService),
     stepCloseStore,
+    presenceStore,
     users,
     send,
     programScope,
