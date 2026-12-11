@@ -72,14 +72,10 @@
   <div class="pb-2 text-(length:--fs-12) font-medium text-(--text-muted)" [class]="narrow() ? 'px-0' : 'px-2.5'" id="review-sections-label">Sections</div>
 
   @if (narrow()) {
-    <!-- Narrow container under 42rem: a select instead of a row of section buttons -->
-    <div class="relative @2xl:hidden">
-      <select #sectionSelect aria-labelledby="review-sections-label" class="box-border min-h-11 w-full cursor-pointer appearance-none rounded-lg border border-(--border) bg-(--field-bg) py-2 pr-10 pl-3 text-(length:--fs-14) font-semibold text-(--text) hover:border-(--border-strong) focus-visible:shadow-(--focus-ring) focus-visible:outline-none" (change)="go.emit(+sectionSelect.value)">
-        @for (s of sections(); track s.n; let i = $index) {
-          <option [value]="i" [selected]="s.active">{{ s.n }}. {{ s.name }} · {{ s.open > 0 ? s.open + ' pending' : 'complete' }}</option>
-        }
-      </select>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-4)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+    <!-- Narrow container under 42rem: the shared select instead of a row of section buttons (one component per kind of
+         field, client/CLAUDE.md § Form controls). -->
+    <div class="flex @2xl:hidden">
+      <qa-select appearance="field" [value]="activeSection()" [options]="sectionOptions()" label="Sections" data-testid="review-section-select" class="w-full" (valueChange)="$event !== null && go.emit(+$event)" />
     </div>
   }
 
@@ -93,7 +89,9 @@
         (click)="go.emit(i)"
       >
         <span class="min-w-0 leading-[1.3]">{{ s.name }}</span>
-        @if (s.open > 0) {
+        @if (s.open > 0 && attention()) {
+          <span data-testid="review-section-pending" class="ml-auto inline-flex min-w-[22px] flex-none items-center justify-center rounded-full bg-(--st-editing-bg) px-1.5 py-px font-(family-name:--qa-mono) text-(length:--fs-12) font-bold text-(--st-editing-fg) tabular-nums"><span class="sr-only">, </span>{{ s.open }}<span class="sr-only"> pending</span></span>
+        } @else if (s.open > 0) {
           <span class="ml-auto flex flex-none items-center gap-1.5"><span class="size-[7px] rounded-full bg-(--st-editing-fg)" aria-hidden="true"></span><span class="font-(family-name:--qa-mono) text-(length:--fs-12) font-semibold text-(--text-3) tabular-nums"><span class="sr-only">, </span>{{ s.open }}<span class="sr-only"> pending</span></span></span>
         } @else {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--st-approved-fg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-auto flex-none" role="img" aria-label="Resolved"><path d="M20 6L9 17l-5-5" /></svg>
@@ -104,7 +102,7 @@
 
   <div class="flex gap-3" [class]="narrow() ? 'mt-3 flex-row flex-wrap items-center gap-x-4 gap-y-2' : 'mt-4 flex-col border-t border-(--border-soft) pt-4'">
     @if (total() > 0) {
-      <div class="text-(length:--fs-13) font-normal text-(--text-3)" aria-live="polite"><span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ resolved() }}</span> of <span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ total() }}</span> fields resolved</div>
+      <div class="text-(length:--fs-13) font-normal text-(--text-3)" [attr.aria-live]="attention() ? null : 'polite'"><span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ resolved() }}</span> of <span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ total() }}</span> fields resolved</div>
     } @else {
       <div class="text-(length:--fs-13) font-normal text-(--text-3)">No fields to assess in this result</div>
     }

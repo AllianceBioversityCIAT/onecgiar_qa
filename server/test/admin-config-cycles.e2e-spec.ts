@@ -77,7 +77,7 @@ describe('Cycles routes (e2e)', () => {
 
   describe('FR-16: access', () => {
     type Route = [
-      'create' | 'list' | 'activate' | 'reporting-phase',
+      'create' | 'list' | 'activate' | 'reporting-phase' | 'reporting-ipsr-phase',
       'get' | 'post' | 'put',
       string,
       object?,
@@ -92,6 +92,13 @@ describe('Cycles routes (e2e)', () => {
         'put',
         '/cycles/1/reporting-phase',
         { reportingPhaseId: 36 },
+      ],
+      // @akili-spec bugfix/open-in-reporting-ipsr
+      [
+        'reporting-ipsr-phase',
+        'put',
+        '/cycles/1/reporting-ipsr-phase',
+        { reportingIpsrPhaseId: 9 },
       ],
     ];
 
@@ -154,15 +161,20 @@ describe('Cycles routes (e2e)', () => {
         body: { reportingPhaseId: 36 },
       });
 
+      const ipsrPhased = await w.send('put', '/cycles/1/reporting-ipsr-phase', {
+        body: { reportingIpsrPhaseId: 9 },
+      });
+
       expect([
         created.status,
         listed.status,
         activated.status,
         phased.status,
-      ]).toEqual([201, 200, 200, 200]);
+        ipsrPhased.status,
+      ]).toEqual([201, 200, 200, 200, 200]);
     });
 
-    it('declares ADMIN_ACCESS on each of its 4 routes and none as public', () => {
+    it('declares ADMIN_ACCESS on each of its 5 routes and none as public', () => {
       const reflector = new Reflector();
       const served = Object.getOwnPropertyNames(CyclesController.prototype)
         .map((name) => CyclesController.prototype[name as never] as unknown)
@@ -191,6 +203,11 @@ describe('Cycles routes (e2e)', () => {
         { route: 'POST ', permission: 'ADMIN_ACCESS', isPublic: undefined },
         {
           route: 'POST :id/activate',
+          permission: 'ADMIN_ACCESS',
+          isPublic: undefined,
+        },
+        {
+          route: 'PUT :id/reporting-ipsr-phase',
           permission: 'ADMIN_ACCESS',
           isPublic: undefined,
         },
@@ -229,6 +246,7 @@ describe('Cycles routes (e2e)', () => {
         endsOn: null,
         createdAt: ISO,
         reportingPhaseId: null,
+        reportingIpsrPhaseId: null,
       });
       expect(w.world.cycles).toHaveLength(1);
       expect(w.world.cycles[0]).toMatchObject({
@@ -338,6 +356,7 @@ describe('Cycles routes (e2e)', () => {
           endsOn: null,
           createdAt: ISO,
           reportingPhaseId: null,
+          reportingIpsrPhaseId: null,
         },
         {
           id: 1,
@@ -349,6 +368,7 @@ describe('Cycles routes (e2e)', () => {
           endsOn: null,
           createdAt: ISO,
           reportingPhaseId: null,
+          reportingIpsrPhaseId: null,
         },
         {
           id: 2,
@@ -360,6 +380,7 @@ describe('Cycles routes (e2e)', () => {
           endsOn: null,
           createdAt: ISO,
           reportingPhaseId: null,
+          reportingIpsrPhaseId: null,
         },
       ]);
     });
@@ -532,6 +553,7 @@ describe('Cycles routes (e2e)', () => {
         endsOn: null,
         createdAt: ISO,
         reportingPhaseId: 36,
+        reportingIpsrPhaseId: null,
       });
       expect(await phaseOf(id)).toBe(36);
     });
@@ -712,6 +734,225 @@ describe('Cycles routes (e2e)', () => {
       expect(lineOf(missing)).toMatchObject([
         {
           action: 'cycle_reporting_phase_update',
+          outcome: 'refused',
+          reason: 'CYCLES_NOT_FOUND',
+        },
+      ]);
+      expect(spy.lines.filter((l) => l.includes('3606'))).toEqual([]);
+    });
+  });
+
+  // --- open-in-reporting-ipsr FR-3: PUT /cycles/:id/reporting-ipsr-phase ---------
+
+  // @akili-spec bugfix/open-in-reporting-ipsr
+  describe('open-in-reporting-ipsr FR-3: PUT /cycles/:id/reporting-ipsr-phase', () => {
+    const put = (id: number, body: object, token?: string) =>
+      w.send('put', `/cycles/${id}/reporting-ipsr-phase`, {
+        body,
+        ...(token === undefined ? {} : { token }),
+      });
+    const putPrms = (id: number, body: object) =>
+      w.send('put', `/cycles/${id}/reporting-phase`, { body });
+    /** A fresh read of the list: the stored values, never what a request carried. */
+    const phasesOf = async (id: number) => {
+      const res = await w.send('get', '/cycles');
+      expect(res.status).toBe(200);
+      const cycle = (res.body.data as Array<Record<string, unknown>>).find(
+        (c) => c.id === id,
+      )!;
+      return {
+        prms: cycle.reportingPhaseId,
+        ipsr: cycle.reportingIpsrPhaseId,
+      };
+    };
+
+    it('a cycle starts without a value', async () => {
+      const id = await createCycle(2026);
+
+      expect(await phasesOf(id)).toEqual({ prms: null, ipsr: null });
+    });
+
+    it('sets the value: 200 with the cycle, the list reads it, and the PRMS phase is untouched', async () => {
+      const id = await createCycle(2026);
+      await activateCycle(id);
+      await putPrms(id, { reportingPhaseId: 36 });
+
+      const res = await put(id, { reportingIpsrPhaseId: 9 });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({
+        id,
+        year: 2026,
+        name: '2026 cycle',
+        status: 'active',
+        timelineCount: 0,
+        startsOn: null,
+        endsOn: null,
+        createdAt: ISO,
+        reportingPhaseId: 36,
+        reportingIpsrPhaseId: 9,
+      });
+      expect(await phasesOf(id)).toEqual({ prms: 36, ipsr: 9 });
+    });
+
+    it('writing the PRMS phase does not touch the IPSR phase', async () => {
+      const id = await createCycle(2026);
+      await put(id, { reportingIpsrPhaseId: 9 });
+
+      await putPrms(id, { reportingPhaseId: 36 });
+
+      expect(await phasesOf(id)).toEqual({ prms: 36, ipsr: 9 });
+    });
+
+    it('is repeat-safe, changes the value, then clears it with null', async () => {
+      const id = await createCycle(2026);
+
+      const first = await put(id, { reportingIpsrPhaseId: 9 });
+      const second = await put(id, { reportingIpsrPhaseId: 9 });
+      expect([first.status, second.status]).toEqual([200, 200]);
+      expect((await phasesOf(id)).ipsr).toBe(9);
+
+      expect((await put(id, { reportingIpsrPhaseId: 10 })).status).toBe(200);
+      expect((await phasesOf(id)).ipsr).toBe(10);
+
+      const cleared = await put(id, { reportingIpsrPhaseId: null });
+      expect(cleared.status).toBe(200);
+      expect(cleared.body.data.reportingIpsrPhaseId).toBeNull();
+      expect((await phasesOf(id)).ipsr).toBeNull();
+    });
+
+    it('accepts the ends of the range: 1 and 4294967295', async () => {
+      const id = await createCycle(2026);
+
+      for (const value of [1, 4_294_967_295]) {
+        expect((await put(id, { reportingIpsrPhaseId: value })).status).toBe(
+          200,
+        );
+        expect((await phasesOf(id)).ipsr).toBe(value);
+      }
+    });
+
+    it('saves on a closed cycle and changes neither its status nor any other field', async () => {
+      const closed = await createCycle(2025);
+      await activateCycle(closed);
+      await activateCycle(await createCycle(2026)); // closes 2025
+      const before = JSON.parse(rows()) as Array<Record<string, unknown>>;
+      expect(before.find((c) => c.id === closed)!.status).toBe('closed');
+
+      const res = await put(closed, { reportingIpsrPhaseId: 8 });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.status).toBe('closed');
+      const after = JSON.parse(rows()) as Array<Record<string, unknown>>;
+      expect(after).toEqual(
+        before.map((row) =>
+          row.id === closed ? { ...row, reportingIpsrPhaseId: 8 } : row,
+        ),
+      );
+    });
+
+    it('only touches the cycle it names', async () => {
+      const first = await createCycle(2026);
+      const second = await createCycle(2027);
+
+      await put(first, { reportingIpsrPhaseId: 9 });
+
+      expect((await phasesOf(first)).ipsr).toBe(9);
+      expect((await phasesOf(second)).ipsr).toBeNull();
+    });
+
+    it.each<[string, object, Array<[string, string]>]>([
+      ['0', { reportingIpsrPhaseId: 0 }, [['reportingIpsrPhaseId', 'INVALID']]],
+      [
+        '-1',
+        { reportingIpsrPhaseId: -1 },
+        [['reportingIpsrPhaseId', 'INVALID']],
+      ],
+      [
+        '1.5',
+        { reportingIpsrPhaseId: 1.5 },
+        [['reportingIpsrPhaseId', 'INVALID_TYPE']],
+      ],
+      [
+        'the text "9"',
+        { reportingIpsrPhaseId: '9' },
+        [['reportingIpsrPhaseId', 'INVALID_TYPE']],
+      ],
+      [
+        '4294967296',
+        { reportingIpsrPhaseId: 4_294_967_296 },
+        [['reportingIpsrPhaseId', 'INVALID']],
+      ],
+      ['a missing field', {}, [['reportingIpsrPhaseId', 'REQUIRED']]],
+      [
+        'an extra key',
+        { reportingIpsrPhaseId: 40, other: 1 },
+        [['other', 'UNKNOWN_FIELD']],
+      ],
+    ])(
+      'refuses %s with 400 VALIDATION_FAILED and leaves both stored values as they were',
+      async (_name, body, fields) => {
+        const id = await createCycle(2026);
+        await putPrms(id, { reportingPhaseId: 36 });
+        await put(id, { reportingIpsrPhaseId: 9 });
+        const begun = w.unitOfWork.begun;
+
+        const res = await put(id, body);
+
+        expectError(res, 400, 'VALIDATION_FAILED');
+        expect(fieldsOf(res)).toEqual(fields);
+        expect(await phasesOf(id)).toEqual({ prms: 36, ipsr: 9 });
+        // The pipe answers before any transaction opens.
+        expect(w.unitOfWork.begun).toBe(begun);
+      },
+    );
+
+    for (const role of NON_ADMINS) {
+      it(`${role} gets 403 AUTH_PERMISSION_DENIED and the stored value is unchanged`, async () => {
+        const id = await createCycle(2026);
+        await put(id, { reportingIpsrPhaseId: 9 });
+
+        const res = await put(
+          id,
+          { reportingIpsrPhaseId: 99 },
+          bearer(`sub-${role.toLowerCase()}`),
+        );
+
+        expectError(res, 403, 'AUTH_PERMISSION_DENIED');
+        expect((await phasesOf(id)).ipsr).toBe(9);
+      });
+    }
+
+    it('answers 404 CYCLES_NOT_FOUND for an unknown cycle', async () => {
+      await createCycle(2026);
+
+      const res = await put(999, { reportingIpsrPhaseId: 9 });
+
+      expectError(res, 404, 'CYCLES_NOT_FOUND');
+    });
+
+    it('logs one line with the IPSR action and the ids only, never the value', async () => {
+      const id = await createCycle(2026);
+
+      const ok = await put(id, { reportingIpsrPhaseId: 3606 });
+      const missing = await put(999, { reportingIpsrPhaseId: 3606 });
+
+      const lineOf = (res: request.Response) =>
+        spy.eventsOf('admin_config', res.headers['x-request-id'] as string);
+      expect(lineOf(ok)).toEqual([
+        {
+          event: 'admin_config',
+          actorId: w.admin.id,
+          action: 'cycle_reporting_ipsr_phase_update',
+          targetId: id,
+          outcome: 'ok',
+          requestId: ok.headers['x-request-id'],
+          idempotency: 'none',
+        },
+      ]);
+      expect(lineOf(missing)).toMatchObject([
+        {
+          action: 'cycle_reporting_ipsr_phase_update',
           outcome: 'refused',
           reason: 'CYCLES_NOT_FOUND',
         },
@@ -944,6 +1185,7 @@ describe('Cycles routes (e2e)', () => {
           'endsOn',
           'createdAt',
           'reportingPhaseId',
+          'reportingIpsrPhaseId',
         ]),
       );
       // @akili-spec changes/cycle-reporting-phase
@@ -969,6 +1211,31 @@ describe('Cycles routes (e2e)', () => {
       });
       expect(schemas.UpdateCycleReportingPhaseDto.required).toEqual([
         'reportingPhaseId',
+      ]);
+      // @akili-spec bugfix/open-in-reporting-ipsr
+      const ipsrPhase = paths['/api/v1/cycles/{id}/reporting-ipsr-phase']!.put;
+      expect(ipsrPhase.summary).toBeTruthy();
+      expect(Object.keys(ipsrPhase.responses)).toEqual(
+        expect.arrayContaining(['200', '400', '401', '403', '404']),
+      );
+      expect(
+        (ipsrPhase.parameters ?? []).map((p: { name: string }) => p.name),
+      ).not.toContain('Idempotency-Key');
+      expect(schemas.CycleModel.properties.reportingIpsrPhaseId).toMatchObject({
+        type: 'number',
+        nullable: true,
+      });
+      expect(
+        schemas.UpdateCycleReportingIpsrPhaseDto.properties
+          .reportingIpsrPhaseId,
+      ).toMatchObject({
+        type: 'number',
+        nullable: true,
+        minimum: 1,
+        maximum: 4294967295,
+      });
+      expect(schemas.UpdateCycleReportingIpsrPhaseDto.required).toEqual([
+        'reportingIpsrPhaseId',
       ]);
       expect(schemas.CreateCycleDto.properties.year).toMatchObject({
         type: 'number',

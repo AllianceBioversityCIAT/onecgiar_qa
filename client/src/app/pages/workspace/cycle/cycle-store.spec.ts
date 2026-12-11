@@ -234,6 +234,28 @@ describe('CycleStore', () => {
     expect(store.cycle()?.reportingPhaseId).toBe(36);
   });
 
+  it('PRMS IPSR phase: saves and clears from the answer, apart from the PRMS phase; a refusal keeps the value and returns the field', async () => {
+    await load([{ id: 2, status: 'active', reportingPhaseId: 36 }]);
+    expect(store.reportingIpsrPhaseId()).toBeNull();
+    for (const value of [9, null]) {
+      const saved = store.setReportingIpsrPhase(value);
+      const req = http.expectOne(`${API}/cycles/2/reporting-ipsr-phase`);
+      expect(req.request.body).toEqual({ reportingIpsrPhaseId: value });
+      req.flush(ok({ id: 2, status: 'active', reportingPhaseId: 36, reportingIpsrPhaseId: value }));
+      expect(await saved).toEqual({ ok: true });
+      expect(store.cycle()?.reportingIpsrPhaseId).toBe(value);
+      expect(store.reportingIpsrPhaseId()).toBe(value);
+      expect(store.reportingPhaseId()).toBe(36);
+    }
+    store.cycle.set({ ...store.cycle()!, reportingIpsrPhaseId: 9 });
+    const refused = store.setReportingIpsrPhase(0);
+    http
+      .expectOne(`${API}/cycles/2/reporting-ipsr-phase`)
+      .flush(fail(400, 'VALIDATION_FAILED', [{ field: 'reportingIpsrPhaseId', code: 'MIN', message: 'Too small' }]), { status: 400, statusText: 'Bad' });
+    expect(await refused).toMatchObject({ ok: false, fields: [{ field: 'reportingIpsrPhaseId' }] });
+    expect(store.cycle()?.reportingIpsrPhaseId).toBe(9);
+  });
+
   it('a quiet reload after a replay that fails keeps the screen instead of the error state', async () => {
     await load([{ id: 2, status: 'active' }]);
     TestBed.inject(WriteEvents).recordReplay('PATCH', `${API}/timelines/7`);

@@ -184,6 +184,16 @@ export interface WorklistPage extends Worklist {
   readonly nextCursor: string | null;
 }
 
+/** F-061: the filters of `GET /timelines/:id/comments.xlsx`; lists go as csv, empty ones are left out. */
+export interface CommentsExportQuery {
+  readonly status?: readonly QaStatus[];
+  readonly programId?: readonly number[];
+  readonly resultTypeKey?: readonly string[];
+  /** 1..5; 2 (Programs) = the step-1 comments the program saw. */
+  readonly step?: number;
+  readonly includeDeleted?: boolean;
+}
+
 export interface WorklistOptions {
   readonly programs: readonly ProgramRef[];
   readonly resultTypes: readonly KeyLabel[];
@@ -328,6 +338,16 @@ export interface AssessmentField {
   /** The key changed since round 1. Round 1: `false`. */
   readonly updated?: boolean;
   /**
+   * F-064, round 2, only with `updated: true`: what the previous load held for the field. `value` is raw (`null` with
+   * `notApplicable` when that load had no key); `labels` are that load's, in the field's own lists. Absent otherwise,
+   * when the server could not read the earlier load, and on an older server: read absent as "no previous value".
+   */
+  readonly previous?: {
+    readonly value: unknown;
+    readonly labels: FieldLabels | null;
+    readonly notApplicable: boolean;
+  };
+  /**
    * Round 2, Lead (FR-12): nobody reviewed the field in round 1 ("Not reviewed in round 1"), from the keys kept at the
    * round-1 end. Only an actionable field carries it. Absent or `false` otherwise, and always in round 1.
    */
@@ -470,6 +490,13 @@ export interface QuickComment {
   readonly id: number;
   readonly body: string;
   readonly createdAt: string;
+  /** True only on a text the caller saved: it can be edited and deleted. False on a colleague's text and on every fixed text (F-006). */
+  readonly editable: boolean;
+}
+
+/** Answer of `DELETE /quick-comments/:id`: the id that went. */
+export interface QuickCommentDeleted {
+  readonly id: number;
 }
 
 // ── Release outbox (§ 8, admin) ─────────────────────────────────────────────
@@ -569,4 +596,13 @@ export const ASSESSMENT_ERROR = {
   FIELDS_UNREVIEWED: 'ASSESSMENT_FIELDS_UNREVIEWED',
   /** "Release as is" on a result that is not "Not finished in round 1", or whose round-1 membership already ended. */
   NOT_UNFINISHED: 'ASSESSMENT_NOT_UNFINISHED',
+  // Quick comments, edit and delete (F-006).
+  /** 404: the entry is gone (deleted by its author meanwhile). */
+  QUICK_COMMENT_NOT_FOUND: 'ASSESSMENT_QUICK_COMMENT_NOT_FOUND',
+  /** 403: a text another user saved. */
+  QUICK_COMMENT_NOT_OWNER: 'ASSESSMENT_QUICK_COMMENT_NOT_OWNER',
+  /** 409: a fixed text of the old platform. */
+  QUICK_COMMENT_FIXED: 'ASSESSMENT_QUICK_COMMENT_FIXED',
+  /** 409: the new text is already another entry of the role. */
+  QUICK_COMMENT_DUPLICATE: 'ASSESSMENT_QUICK_COMMENT_DUPLICATE',
 } as const;

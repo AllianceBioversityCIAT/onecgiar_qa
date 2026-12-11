@@ -12,9 +12,10 @@ export class QaDialogFooter {}
 @Component({
   selector: 'qa-dialog',
   imports: [BrnDialogImports],
-  host: { class: 'contents', '[attr.title]': 'null' },
+  // The inputs below share their names with HTML attributes: the host never keeps them (its content lives in the overlay).
+  host: { class: 'contents', '[attr.title]': 'null', '[attr.role]': 'null', '[attr.autofocus]': 'null' },
   template: `
-    <brn-dialog #dialog="brnDialog" [state]="open() ? 'open' : 'closed'" (stateChanged)="onStateChanged($event)">
+    <brn-dialog #dialog="brnDialog" [state]="open() ? 'open' : 'closed'" [role]="role()" [autoFocus]="autoFocus()" (stateChanged)="onStateChanged($event)">
       <brn-dialog-overlay
         class="qa-tokens bg-(--overlay) data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
       />
@@ -61,6 +62,13 @@ export class QaDialog {
   /** CSS width, capped to the viewport. */
   readonly width = input('560px');
   readonly closeLabel = input('Close');
+  /** `alertdialog` for a confirmation that interrupts on purpose (e.g. a step that closes soon). */
+  readonly role = input<'dialog' | 'alertdialog'>('dialog');
+  /**
+   * Where the focus lands on open: the first focusable element (default), or a CSS selector inside the dialog,
+   * e.g. the safe action of a confirmation (`[data-qa-autofocus]`).
+   */
+  readonly autoFocus = input<string>('first-tabbable');
 
   private readonly footer = contentChild(QaDialogFooter);
   protected readonly hasFooter = computed(() => !!this.footer());

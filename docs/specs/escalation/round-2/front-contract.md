@@ -37,6 +37,7 @@ Per field (all present in both rounds, with the round-1 values in the last colum
 | `effectiveValidated` | The stored mark, else the carried green | equals `validated` |
 | `carried` | The green is the round-1 one, because the Lead stored nothing | `false` |
 | `thread` | The round-1 thread of a core field | `[]` |
+| `previous` (optional, F-064) | Only with `updated: true`: `{ value, labels, notApplicable }`, what the previous load held (the snapshot of `previous_membership_id`, the one `changed_fields` was computed against). `value` is raw (`null` + `notApplicable: true` when that snapshot had no key); `labels` are cut to the field's lists, `null` when it has none: merge them over the field's `labels` to format `value`. Absent when the earlier snapshot could not be read | absent |
 
 `validated` stays the stored mark. Draw the check from `effectiveValidated`, and the hint "Green in round 1, unchanged" when `carried`. A field is carried green only when it was green in round 1, had no round-1 comment and is not in the changed fields.
 

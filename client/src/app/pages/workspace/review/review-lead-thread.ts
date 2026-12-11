@@ -1,12 +1,12 @@
 // @akili-spec escalation/round-2
-import { Component, ElementRef, computed, inject, input, linkedSignal, signal, viewChild } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
 import { DecisionKind } from '../../../core/api/assessment.models';
-import { QaButtonImports, QaMenuImports } from '../../../ui';
+import { QaButtonImports } from '../../../ui';
 import { ReviewDeleteComment } from './review-delete-comment';
+import { ReviewQuickComments } from './review-quick-comments';
 import { ThreadItemVm } from './review-model';
 import { ReviewStore } from './review-store';
-import { matchesText } from '../../../core/list/text-match';
 
 /** The editor's question, by decision (Lead step 3, TPB step 4, PPU step 5). */
 const EDITOR_TITLES: Readonly<Record<DecisionKind, string>> = {
@@ -40,7 +40,7 @@ interface Editing {
  */
 @Component({
   selector: 'qa-review-lead-thread',
-  imports: [FormField, QaButtonImports, QaMenuImports, ReviewDeleteComment],
+  imports: [FormField, QaButtonImports, ReviewDeleteComment, ReviewQuickComments],
   templateUrl: './review-lead-thread.html',
   host: { class: 'block' },
 })
@@ -89,18 +89,12 @@ export class ReviewLeadThread {
   }
 
   protected readonly savingQuick = this.store.savingQuick;
-  protected readonly query = signal('');
-  protected readonly matches = computed(() => {
-    return this.store.quickComments().filter((c) => matchesText(this.query(), c.body));
-  });
-  protected readonly hasQuickList = computed(() => this.store.quickComments().length > 0);
   /** The last text this block saved as a quick comment; the link says "Saved" until the text changes. */
   private readonly quickSavedText = signal<string | null>(null);
   protected readonly quickSaved = computed(() => {
     const text = this.draft().text.trim();
     return !!text && (this.quickSavedText() === text || this.store.quickComments().some((q) => q.body === text));
   });
-  private readonly search = viewChild<ElementRef<HTMLInputElement>>('qcSearch');
 
   protected pickQuick(text: string): void {
     this.draft.update(({ text: cur }) => ({ text: cur.trim() ? cur.replace(/\s+$/, '') + '\n' + text : text }));
@@ -109,16 +103,6 @@ export class ReviewLeadThread {
   protected async saveQuick(): Promise<void> {
     const text = this.draft().text.trim();
     if (await this.store.saveQuickComment(text)) this.quickSavedText.set(text);
-  }
-
-  protected onQuickOpened(): void {
-    this.query.set('');
-    setTimeout(() => this.search()?.nativeElement.focus());
-  }
-
-  /** Keep typing in the search box from triggering the menu's typeahead / item navigation. */
-  protected onSearchKeydown(event: KeyboardEvent): void {
-    if (event.key !== 'Escape' && event.key !== 'Tab' && event.key !== 'ArrowDown') event.stopPropagation();
   }
 
   protected start(item: ThreadItemVm, kind: DecisionKind): void {

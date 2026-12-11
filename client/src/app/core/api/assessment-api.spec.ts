@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiError } from '../http/api-envelope';
-import { NO_QUEUE, SILENT_ERRORS, UNSENT_LABEL } from '../http/request-context';
+import { NO_QUEUE, SILENT_ERRORS, TIMEOUT_MS, UNSENT_LABEL } from '../http/request-context';
 import { AssessmentApi } from './assessment-api';
 import { ASSESSMENT_ERROR } from './assessment.models';
 import { decisionResultFixture, roundTwoViewFixture } from '../../pages/workspace/review/review.round2-fixture';
@@ -181,6 +181,24 @@ describe('AssessmentApi', () => {
     releases.flush({ success: true, data: [], meta: meta() });
   });
 
+  it('edit and delete of a quick comment are PATCH and DELETE on its id, silent and never queued (F-006)', () => {
+    api.editQuickComment(12, 'New text').subscribe();
+    const edit = http.expectOne(`${API}/quick-comments/12`);
+    expect(edit.request.method).toBe('PATCH');
+    expect(edit.request.body).toEqual({ body: 'New text' });
+    api.deleteQuickComment(12).subscribe();
+    const del = http.expectOne((r) => r.method === 'DELETE' && r.url === `${API}/quick-comments/12`);
+
+    for (const req of [edit, del]) {
+      // The page shows each refusal by `error.code`; a replay later would be 404 / 409, so the Unsent list never holds them.
+      expect(req.request.context.get(SILENT_ERRORS)).toBe(true);
+      expect(req.request.context.get(NO_QUEUE)).toBe(true);
+      expect(req.request.context.get(UNSENT_LABEL)).toBeTruthy();
+    }
+    edit.flush({ success: true, data: { id: 12, body: 'New text', createdAt: '2026-11-10T10:00:00.000Z', editable: true }, meta: meta() });
+    del.flush({ success: true, data: { id: 12 }, meta: meta() });
+  });
+
   it("reads the program's responses of a result as a list of threads (P2-3911)", async () => {
     const thread = { commentId: 5, fieldKey: 'general.title', state: 'accepted', response: null, history: [], clarifications: [] };
     const read = firstValueFrom(api.programResponses(29, 9890));
@@ -319,5 +337,32 @@ describe('AssessmentApi', () => {
       'ASSESSMENT_CORE_UNDECIDED',
       'ASSESSMENT_COMMENT_NOT_DELETABLE',
     ]);
+  });
+  describe('commentsExport (F-061)', () => {
+    it('GETs the .xlsx as a blob with the filters as csv, silent and with a long timeout', async () => {
+      const answer = firstValueFrom(api.commentsExport(29, { status: ['pending', 'returned_to_program'], programId: [3], resultTypeKey: [], step: 2, includeDeleted: true }));
+      const req = http.expectOne((r) => r.url === `${API}/timelines/29/comments.xlsx`);
+      expect(req.request.method).toBe('GET');
+      expect(req.request.responseType).toBe('blob');
+      expect(req.request.params.toString()).toBe('status=pending,returned_to_program&programId=3&step=2&includeDeleted=true');
+      expect(req.request.context.get(SILENT_ERRORS)).toBe(true);
+      expect(req.request.context.get(TIMEOUT_MS)).toBe(120_000);
+      req.flush(new Blob(['PK']), { headers: { 'Content-Disposition': 'attachment; filename="qa-comments-timeline-29-2026-12-10.xlsx"' } });
+      const res = await answer;
+      expect(res.headers.get('Content-Disposition')).toContain('qa-comments-timeline-29');
+      expect(res.body).toBeInstanceOf(Blob);
+    });
+
+    it('turns a JSON error that came as a Blob into the ApiError of its envelope', async () => {
+      const answer = firstValueFrom(api.commentsExport(29, {}));
+      const body = { success: false, error: { status: 404, code: 'TIMELINES_NOT_FOUND', message: 'That timeline does not exist.' }, meta: { requestId: 'r', timestamp: 't' } };
+      http
+        .expectOne((r) => r.url === `${API}/timelines/29/comments.xlsx`)
+        .flush(new Blob([JSON.stringify(body)], { type: 'application/json' }), { status: 404, statusText: 'Not Found' });
+      const error = await answer.catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).code).toBe('TIMELINES_NOT_FOUND');
+      expect((error as ApiError).message).toBe('That timeline does not exist.');
+    });
   });
 });

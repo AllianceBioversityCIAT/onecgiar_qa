@@ -49,6 +49,49 @@
           <button hlmBtn qaBtn tone="secondary" size="sm" type="button" #phaseEditBtn data-testid="cycle-reporting-phase-edit" (click)="editPhase()">Edit</button>
         }
       </div>
+      <div data-testid="cycle-reporting-ipsr-phase" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+        @if (ipsrEditing()) {
+          <form hlmField (submit)="$event.preventDefault(); saveIpsr()" class="min-w-0 gap-[6px] max-sm:w-full">
+            <label for="cycle-ipsr-phase-input" class="text-(length:--fs-13) font-medium text-(--text-2)">PRMS IPSR phase</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                hlmInput
+                #ipsrInput
+                id="cycle-ipsr-phase-input"
+                data-testid="cycle-reporting-ipsr-phase-input"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                maxlength="10"
+                [value]="ipsrDraft()"
+                (input)="typeIpsr(ipsrInput)"
+                [attr.data-error]="!!ipsrError()"
+                [attr.aria-invalid]="ipsrError() ? true : null"
+                class="h-9 w-32 rounded-lg border-(--border) bg-(--field-bg) px-3 py-0 font-(family-name:--qa-mono) text-(length:--fs-14) text-(--text) tabular-nums shadow-none focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) max-sm:w-full md:text-(length:--fs-14) dark:bg-(--field-bg)"
+              />
+              <button hlmBtn qaBtn tone="primary" size="sm" type="submit" data-testid="cycle-reporting-ipsr-phase-save" [loading]="ipsrSaving()">Save</button>
+              @if (store.reportingIpsrPhaseId() !== null) {
+                <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-reporting-ipsr-phase-clear" [disabled]="ipsrSaving()" (click)="saveIpsr(true)">Clear</button>
+              }
+              <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-reporting-ipsr-phase-cancel" [disabled]="ipsrSaving()" (click)="cancelIpsr()">Cancel</button>
+            </div>
+            <span hlmFieldDescription id="cycle-ipsr-phase-help" class="text-(length:--fs-13) text-(--text-3)">The <code class="font-(family-name:--qa-mono)">phase=</code> number of Innovation Packages in PRMS (IPSR)</span>
+            @if (ipsrError(); as err) {
+              <span hlmFieldDescription id="cycle-ipsr-phase-err" role="alert" data-testid="cycle-reporting-ipsr-phase-error" class="text-(length:--fs-13) text-(--danger)">{{ err }}</span>
+            }
+          </form>
+        } @else {
+          <span class="text-(length:--fs-14) font-medium text-(--text-2)">PRMS IPSR phase</span>
+          <span aria-live="polite" data-testid="cycle-reporting-ipsr-phase-value" class="text-(length:--fs-14) text-(--text)">
+            @if (store.reportingIpsrPhaseId() !== null) {
+              <span class="font-(family-name:--qa-mono) tabular-nums">{{ store.reportingIpsrPhaseId() }}</span>
+            } @else {
+              <span class="text-(--text-3)">Not set</span>
+            }
+          </span>
+          <button hlmBtn qaBtn tone="secondary" size="sm" type="button" #ipsrEditBtn data-testid="cycle-reporting-ipsr-phase-edit" (click)="editIpsr()">Edit</button>
+        }
+      </div>
     }
   </div>
   <div class="flex flex-none items-center gap-2 max-sm:w-full">
@@ -225,6 +268,7 @@
   (saveStep)="saveStep($event)"
   [loadable]="stepLoadable()"
   (loadIntoStep)="loadIntoStep()"
+  (clearLater)="clearLaterSteps($event)"
 />
 <qa-cycle-progress-drawer [(open)]="progressOpen" [progress]="progress()" />
 <qa-cycle-people-drawer [(open)]="peopleOpen" [timeline]="peopleTimeline()" [canWrite]="store.canWrite()" (changed)="refreshAfterPeople()" />

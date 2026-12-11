@@ -155,6 +155,47 @@ describe('GET assessment view (e2e)', () => {
       );
     });
 
+    // @akili-spec bugfix/open-in-reporting-ipsr (FR-1)
+    it('links an innovation package to the IPSR template with the IPSR phase', async () => {
+      a.world.timelines[0]!.reportingPhaseId = 36;
+      a.world.timelines[0]!.reportingIpsrPhaseId = 9;
+      // The package has no field config of its own in the fake: reuse the policy-change one.
+      const items = a.world.fieldConfigItems['policy_change']!.map((i) => ({
+        ...i,
+        resultTypeKey: 'innovation_package',
+      }));
+      a.world.fieldConfigItems['innovation_package'] = items;
+      a.world.versionItems[1] = {
+        ...a.world.versionItems[1],
+        innovation_package: items,
+      };
+      await a.grant(a.users.policy.id, 'ASSESSOR', 'innovation_package');
+      const code = await seed(
+        1001,
+        { 'general.title': 'T' },
+        { resultTypeKey: 'innovation_package' },
+      );
+
+      const res = await a.send('get', path(code), { token: policy() });
+
+      expect(res.body.data.header.reportingUrl).toBe(
+        'https://reporting.test.invalid/ipsr/5001/general-information?phase=9',
+      );
+    });
+
+    // @akili-spec bugfix/open-in-reporting-ipsr (FR-2)
+    it('keeps the result-detail link and the PRMS phase for another type', async () => {
+      a.world.timelines[0]!.reportingPhaseId = 36;
+      a.world.timelines[0]!.reportingIpsrPhaseId = 9;
+      const code = await seed(1001, { 'general.title': 'T' });
+
+      const res = await a.send('get', path(code), { token: policy() });
+
+      expect(res.body.data.header.reportingUrl).toBe(
+        'https://reporting.test.invalid/result/5001/general-information?phase=36',
+      );
+    });
+
     // @akili-spec changes/cycle-reporting-phase (FR-3)
     // The 2025 cycle is marked active in the fake because both views only serve active-cycle
     // timelines (one active cycle at most in production). The case proves the link uses the

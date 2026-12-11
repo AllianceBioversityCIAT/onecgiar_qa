@@ -59,9 +59,11 @@ import type {
   MembershipRecord,
   NewAssessmentRow,
   NewCommentRow,
+  LockedQuickComment,
   NewQuickCommentRow,
   NewReleaseRow,
   QuickCommentRecord,
+  QuickCommentUpdate,
   RoundOneThreadRow,
   EscalationThreadRow,
   ReportingChangeRecord,
@@ -114,6 +116,8 @@ export interface FakeTimeline {
   cycleYear?: number;
   /** PRMS phase id of the timeline's cycle. Default none (`null`). */
   reportingPhaseId?: number | null;
+  /** IPSR phase id of the timeline's cycle. Default none (`null`). */
+  reportingIpsrPhaseId?: number | null;
   name: string;
   kind: TimelineKind;
   steps: WorklistStep[];
@@ -147,7 +151,7 @@ export interface FakeMembership {
   /** `timeline_results.round_one_unreviewed_keys` (FR-12), kept by the step-1 close; absent = NULL. */
   roundOneUnreviewedKeys?: string[] | null;
   changedFields?: string[] | null;
-  /** `timeline_results.previous_membership_id`: the returned round-1 membership a round-2 one follows. */
+  /** `timeline_results.previous_membership_id`: the round-1 row a round-2 one follows, or (new) the cycle's latest of the code. */
   previousMembershipId?: number | null;
   /** `timeline_results.snapshot_sk`; default `SNAP#<code>` (a test of the real key passes the runner's own). */
   snapshotSk?: string;
@@ -916,7 +920,13 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       snapshotSk: found.snapshotSk ?? `SNAP#${found.resultCode}`,
       cycleYear: timeline?.cycleYear ?? 2026,
       reportingPhaseId: timeline?.reportingPhaseId ?? null,
+      reportingIpsrPhaseId: timeline?.reportingIpsrPhaseId ?? null,
       previousMembershipId: found.previousMembershipId ?? null,
+      // F-064: the previous row's key, with the same default as `snapshotSk` above.
+      previousSnapshotSk:
+        previous === undefined
+          ? null
+          : (previous.snapshotSk ?? `SNAP#${previous.resultCode}`),
       changedFields: found.changedFields ?? null,
       previousAssessmentId:
         this.world.assessments.find(
@@ -925,6 +935,9 @@ export class InMemoryAssessmentStore implements AssessmentStore {
             x.membershipId === found.previousMembershipId,
         )?.id ?? null,
       // changes/round-one-shared-assessment (FR-11, FR-12): the previous membership's own row, as the statement joins it.
+      // escalation/round-2-live-result-list (LRL-R-4): its timeline and round tell an earlier round of this one apart.
+      previousTimelineId: previous?.timelineId ?? null,
+      previousRound: previous === undefined ? null : (previous.round ?? 1),
       previousEndReason: previous?.endReason ?? null,
       previousUnreviewedKeys: previous?.roundOneUnreviewedKeys ?? null,
       leadAssessment:
@@ -1180,7 +1193,12 @@ export class InMemoryAssessmentStore implements AssessmentStore {
           (x, y) =>
             y.createdAt.getTime() - x.createdAt.getTime() || y.id - x.id,
         )
-        .map(({ id, body, createdAt }) => ({ id, body, createdAt })),
+        .map(({ id, body, createdAt, createdBy }) => ({
+          id,
+          body,
+          createdAt,
+          createdBy,
+        })),
     );
   }
 
@@ -1852,6 +1870,7 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
         id: existing.id,
         body: existing.body,
         createdAt: existing.createdAt,
+        createdBy: existing.createdBy,
         created: false,
       });
     }
@@ -1873,8 +1892,63 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
       id: created.id,
       body: created.body,
       createdAt: created.createdAt,
+      createdBy: created.createdBy,
       created: true,
     });
+  }
+
+  lockQuickComment(id: number): Promise<LockedQuickComment | undefined> {
+    this.world.statements += 1;
+    const row = this.world.quickComments.find((q) => q.id === id);
+    return Promise.resolve(
+      row === undefined
+        ? undefined
+        : {
+            id: row.id,
+            roleCode: row.roleCode,
+            body: row.body,
+            createdAt: row.createdAt,
+            createdBy: row.createdBy,
+          },
+    );
+  }
+
+  updateQuickComment(
+    id: number,
+    body: string,
+    bodyHash: string,
+  ): Promise<QuickCommentUpdate> {
+    this.world.statements += 1;
+    this.world.writeLog.push('updateQuickComment');
+    const row = this.world.quickComments.find((q) => q.id === id);
+    if (row === undefined) return Promise.resolve('updated');
+    if (
+      this.world.quickComments.some(
+        (q) =>
+          q.id !== id && q.roleCode === row.roleCode && q.bodyHash === bodyHash,
+      )
+    ) {
+      return Promise.resolve('duplicate');
+    }
+    const before = { body: row.body, bodyHash: row.bodyHash };
+    row.body = body;
+    row.bodyHash = bodyHash;
+    this.undo.push(() => {
+      row.body = before.body;
+      row.bodyHash = before.bodyHash;
+    });
+    return Promise.resolve('updated');
+  }
+
+  deleteQuickComment(id: number): Promise<void> {
+    this.world.statements += 1;
+    this.world.writeLog.push('deleteQuickComment');
+    const before = this.world.quickComments;
+    this.world.quickComments = before.filter((q) => q.id !== id);
+    this.undo.push(() => {
+      this.world.quickComments = before;
+    });
+    return Promise.resolve();
   }
 }
 

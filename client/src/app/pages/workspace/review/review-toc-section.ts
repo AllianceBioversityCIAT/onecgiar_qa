@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, input, output } from '@angular/core';
 import { QaTooltipImports } from '../../../ui';
 import { ReviewAiNote } from './review-ai-note';
@@ -16,7 +17,7 @@ export interface TocCardAction {
 /** "Theory of change" section: contributions grouped by science program (or the ToC mapping card). */
 @Component({
   selector: 'qa-review-toc-section',
-  imports: [QaTooltipImports, ReviewAiNote, ReviewCardActions, ReviewInstructionNote, ReviewLeadThread, ReviewStateChips],
+  imports: [NgTemplateOutlet, QaTooltipImports, ReviewAiNote, ReviewCardActions, ReviewInstructionNote, ReviewLeadThread, ReviewStateChips],
   templateUrl: './review-toc-section.html',
   host: { class: 'contents' },
 })
@@ -34,13 +35,19 @@ export class ReviewTocSection {
   readonly busyKeys = input<ReadonlySet<string>>(new Set());
   /** Why the last green write on a field was refused, by field key (shown on the field's first card). */
   readonly errors = input<ReadonlyMap<string, string>>(new Map());
+  /** F-064: previous entries gone in Reporting (TocVm.removed), listed once at the end of the section. */
+  readonly removed = input<readonly string[]>([]);
   readonly act = output<TocCardAction>();
 
   protected readonly tip = TOC_TIP;
 
   protected cardClass(card: TocCardVm): string {
-    return card.highlighted
-      ? 'border-l-[3px] border-l-(--danger) bg-(--danger-bg) pl-[13px] hover:border-l-(--danger)'
-      : 'bg-(--surface)';
+    if (card.highlighted) return 'border-l-[3px] border-l-(--danger) bg-(--danger-bg) pl-[13px] hover:border-l-(--danger) data-[flash=true]:shadow-[inset_0_0_0_2px_var(--accent)]';
+    // F-067: the same amber rail as a field card while the reader still has to review the field (an inset shadow, so
+    // the card keeps its size); the ring is where "Next to validate" lands (`data-flash`), over the rail.
+    const rail = card.pending
+      ? 'shadow-[inset_3px_0_0_var(--st-editing-fg)] data-[flash=true]:shadow-[inset_3px_0_0_var(--st-editing-fg),inset_0_0_0_2px_var(--accent)]'
+      : 'data-[flash=true]:shadow-[inset_0_0_0_2px_var(--accent)]';
+    return `${rail} bg-(--surface)`;
   }
 }

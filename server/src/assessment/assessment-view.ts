@@ -133,6 +133,46 @@ export function reportingNowOf(
   );
 }
 
+/**
+ * F-064: what the previous load held for a field, the snapshot its round-2
+ * `changed_fields` were computed against. `notApplicable` = that snapshot had
+ * no key for the field (`value` is `null` then).
+ */
+export interface PreviousValue {
+  value: unknown;
+  labels: ViewLabels | null;
+  notApplicable: boolean;
+}
+
+/**
+ * F-064: the earlier snapshot's value of each key, its labels cut to the
+ * field's own control lists with the same rule as the view (`labelsForField`).
+ * Pure: the caller reads the snapshot and names the keys (the changed ones).
+ */
+export function previousValuesOf(
+  earlier: {
+    values: Readonly<Record<string, unknown>>;
+    labels?: Readonly<ViewLabels>;
+  },
+  keys: readonly string[],
+  listsOf: (fieldKey: string) => readonly string[],
+): ReadonlyMap<string, PreviousValue> {
+  return new Map(
+    keys.map((key) => {
+      const present = Object.hasOwn(earlier.values, key);
+      return [
+        key,
+        {
+          value: present ? earlier.values[key] : null,
+          // No value, nothing to label (the view's own rule).
+          labels: present ? labelsForField(earlier.labels, listsOf(key)) : null,
+          notApplicable: !present,
+        },
+      ];
+    }),
+  );
+}
+
 export interface ViewField {
   key: string;
   label: string;
@@ -436,6 +476,11 @@ export interface RoundViewField extends Omit<ViewField, 'comments'> {
     value?: unknown;
     labels?: ViewLabels;
   };
+  /**
+   * F-064: round 2, only on an `updated` field: the value the previous load
+   * held. Absent when the earlier snapshot could not be read.
+   */
+  previous?: PreviousValue;
 }
 
 export interface RoundViewSection extends Omit<ViewSection, 'fields'> {
@@ -489,6 +534,11 @@ export interface RoundViewInput {
    * Absent or empty = no tag.
    */
   roundOneUnreviewedKeys?: readonly string[];
+  /**
+   * F-064: field key -> the value the previous membership's snapshot held, for
+   * the keys in `changed_fields`. Absent when that snapshot was not read.
+   */
+  previousValues?: ReadonlyMap<string, PreviousValue>;
 }
 
 /**
@@ -736,6 +786,10 @@ export function annotateForRound(
       ? isActionable(configured(field.key), scope)
       : assessed;
     const updated = changed.has(field.key);
+    // F-064: only a round-2 field marked updated carries the previous value.
+    const before =
+      roundTwo && updated ? input.previousValues?.get(field.key) : undefined;
+    const withBefore = before === undefined ? {} : { previous: before };
     if (!roundTwo || !actionable) {
       return {
         ...field,
@@ -746,6 +800,7 @@ export function annotateForRound(
         effectiveValidated: field.validated,
         carried: false,
         thread: [],
+        ...withBefore,
       };
     }
     const facts = {
@@ -782,6 +837,7 @@ export function annotateForRound(
               ...input.reportingNow?.get(field.key),
             },
           }),
+      ...withBefore,
     };
   };
 
