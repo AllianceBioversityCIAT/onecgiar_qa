@@ -3,7 +3,13 @@ import {
   AiUnavailableReason,
   AvailableSuggestionView,
 } from '../../../../core/api/ai-suggestions.models';
-import { AI_NOT_AVAILABLE, AI_PENDING, AI_UNAVAILABLE_REASONS, toAiChipVm } from './ai-chip.vm';
+import {
+  AI_NO_ACCESSIBLE_DOCUMENT,
+  AI_NOT_AVAILABLE,
+  AI_PENDING,
+  AI_UNAVAILABLE_REASONS,
+  toAiChipVm,
+} from './ai-chip.vm';
 
 const available = (over: Partial<AvailableSuggestionView> = {}): AvailableSuggestionView =>
   ({
@@ -90,7 +96,9 @@ describe('toAiChipVm (FR-6)', () => {
         unavailableReason: reason,
       };
       const vm = toAiChipVm(view);
-      expect(vm).toMatchObject({ kind: 'unavailable', label: AI_NOT_AVAILABLE });
+      // quick/ai-inaccessible-evidence-message: an unreachable document says so in the headline.
+      const noAccess = reason === 'no_readable_evidence' || reason === 'private_link';
+      expect(vm).toMatchObject({ kind: 'unavailable', label: noAccess ? AI_NO_ACCESSIBLE_DOCUMENT : AI_NOT_AVAILABLE });
       expect(vm.kind === 'unavailable' && vm.reason.length).toBeGreaterThan(5);
     },
   );
