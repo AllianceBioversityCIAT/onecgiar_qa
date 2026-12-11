@@ -225,6 +225,7 @@
   (saveStep)="saveStep($event)"
   [loadable]="stepLoadable()"
   (loadIntoStep)="loadIntoStep()"
+  (clearLater)="clearLaterSteps($event)"
 />
 <qa-cycle-progress-drawer [(open)]="progressOpen" [progress]="progress()" />
 <qa-cycle-people-drawer [(open)]="peopleOpen" [timeline]="peopleTimeline()" [canWrite]="store.canWrite()" (changed)="refreshAfterPeople()" />
