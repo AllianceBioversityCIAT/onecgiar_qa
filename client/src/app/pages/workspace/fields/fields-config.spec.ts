@@ -1,4 +1,4 @@
-import { commonRowVm, commonSections, commonValue, countCommon, describeChange, effective, rowVm, toEdit, withTocSection, groupChanges } from './fields-config';
+import { commonBaseline, commonRowVm, isException, commonSections, commonValue, countCommon, describeChange, effective, rowVm, toEdit, withTocSection, groupChanges } from './fields-config';
 
 describe('fields-config', () => {
   it('describes a state change with the flags it turns on', () => {
@@ -103,6 +103,24 @@ describe('fields-config', () => {
       view: 0,
       mixed: 1,
     });
+  });
+
+  it('F-069: the common setting is the one most result types follow; with a tie or no repeat there is none', () => {
+    const a = { state: 'assessed' as const, core: false, ai: false };
+    const h = { state: 'hidden' as const, core: false, ai: false };
+    const v = { state: 'view_only' as const, core: false, ai: false };
+    expect(commonBaseline([a, a, h])).toEqual(a);
+    expect(commonBaseline([a, a, a, h, h, v])).toEqual(a);
+    expect(commonBaseline([a, h])).toBeNull();
+    expect(commonBaseline([a, a, h, h])).toBeNull();
+    expect(commonBaseline([a, h, v])).toBeNull();
+    // Core left on under a state that cannot have it is the same setting.
+    expect(commonBaseline([{ ...v, core: true }, v, a])).toEqual(v);
+    expect(isException(h, a)).toBe(true);
+    expect(isException(a, a)).toBe(false);
+    expect(isException(h, null)).toBe(false);
+    // The row shows the common setting and how many types keep their own.
+    expect(commonValue([a, a, h])).toEqual({ state: 'assessed', core: false, ai: false, varies: true });
   });
 
   it('a common row says how many result types it reaches and, when they disagree, what each one has', () => {

@@ -33,7 +33,8 @@
           <span aria-hidden="true">·</span>
         }
         @if (r.varies) {
-          <span [qaTooltip]="variesTip" tabindex="0" (keydown.arrowDown)="scrollVaries($event, 1)" (keydown.arrowUp)="scrollVaries($event, -1)" class="font-medium text-(--text-2) underline decoration-dotted underline-offset-2 outline-none focus-visible:shadow-(--focus-ring)">Varies by type</span>
+          <!-- With a common setting, the types that differ are exceptions: a change here keeps them (F-069). -->
+          <span [qaTooltip]="variesTip" tabindex="0" (keydown.arrowDown)="scrollVaries($event, 1)" (keydown.arrowUp)="scrollVaries($event, -1)" class="font-medium text-(--text-2) underline decoration-dotted underline-offset-2 outline-none focus-visible:shadow-(--focus-ring)">Varies by type@if (r.exceptions) {: {{ r.exceptions }} {{ r.exceptions === 1 ? 'exception' : 'exceptions' }} kept}</span>
           <span aria-hidden="true">·</span>
         }
         <span>{{ r.reach }}</span>
@@ -44,6 +45,18 @@
       }
       @if (r.notSet) {
         <span class="text-(length:--fs-12) font-normal text-(--text-3)">Not set yet</span>
+      }
+      <!-- Shared fields of a result type (F-069): this type has its own setting; one click takes the common one back. -->
+      @if (r.exception) {
+        <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-(length:--fs-12) font-normal text-(--text-3)">
+          <span class="qa-tag qa-tag--indigo">Exception</span>
+          @if (r.commonLabel) {
+            <span>Common: {{ r.commonLabel }}</span>
+          }
+          @if (!readOnly()) {
+            <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" class="min-h-6" [attr.aria-label]="'Reset to common: ' + r.name + (r.commonLabel ? ' (' + r.commonLabel + ')' : '')" (click)="resetToCommon.emit()">Reset to common</button>
+          }
+        </span>
       }
     }
   </div>

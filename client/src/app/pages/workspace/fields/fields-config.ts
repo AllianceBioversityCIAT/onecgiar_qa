@@ -148,6 +148,12 @@ export interface FieldRowVm {
   readonly varies?: readonly FieldTypeValueVm[];
   /** Common fields only: the In QA state differs between result types (nothing is selected). */
   readonly mixedState?: boolean;
+  /** Common fields only (F-069): result types with their own setting, kept when the common one changes. */
+  readonly exceptions?: number;
+  /** Shared fields of a result type (F-069): its value differs from the common setting. */
+  readonly exception?: boolean;
+  /** Shared fields of a result type (F-069): the common setting ("Assessed, Core"), when there is one. */
+  readonly commonLabel?: string;
 }
 
 /** What one result type has for a common field ("Policy change: Assessed, Core"). */
@@ -183,6 +189,8 @@ export interface FieldSectionVm {
   readonly total: number;
   readonly assessed: number;
   readonly rows: readonly FieldRowVm[];
+  /** "Shared fields" of a result type (F-069): its rows that differ from the common setting. */
+  readonly exceptions?: number;
 }
 
 export interface FieldChangeVm {
@@ -254,6 +262,29 @@ export function commonSections(types: readonly FieldConfigResultType[]): readonl
     .filter((s) => s.fields.length > 0);
 }
 
+/**
+ * The common setting of a common field (F-069): the configuration most of its result types follow. There is no
+ * "common" in the server, so it is read from the types: the one most of them share, by at least two and with no
+ * tie. A type with another setting is an exception: a change in Common fields keeps it. null: no setting stands out
+ * (every type differs, or two settings tie), so the row reads "Varies by type" and a change reaches every type.
+ */
+export function commonBaseline(configs: readonly FieldConfig[]): FieldConfig | null {
+  const tally: { cfg: FieldConfig; n: number }[] = [];
+  for (const cfg of configs.map(effective)) {
+    const same = tally.find((t) => sameConfig(t.cfg, cfg));
+    if (same) same.n++;
+    else tally.push({ cfg, n: 1 });
+  }
+  const top = Math.max(0, ...tally.map((t) => t.n));
+  const leaders = tally.filter((t) => t.n === top);
+  return top >= 2 && leaders.length === 1 ? leaders[0].cfg : null;
+}
+
+/** Whether one result type's setting of a common field is an exception: it differs from the common setting. */
+export function isException(cfg: FieldConfig, baseline: FieldConfig | null): boolean {
+  return !!baseline && !sameConfig(effective(cfg), baseline);
+}
+
 /** A common field across its result types: what they agree on, and whether they agree. */
 export interface CommonValue {
   /** null: the result types do not share one In QA state. */
@@ -268,12 +299,15 @@ export interface CommonValue {
 export function commonValue(configs: readonly FieldConfig[]): CommonValue {
   const all = configs.map(effective);
   const first = all[0] ?? UNSET;
-  const state = all.every((c) => c.state === first.state) ? first.state : null;
+  const agreed = all.every((c) => c.state === first.state);
+  // With a common setting the row shows it (its exceptions are listed apart, F-069); without one, what every type agrees on.
+  const baseline = commonBaseline(all);
+  const state = agreed ? first.state : (baseline?.state ?? null);
   return {
     state,
-    core: all.length > 0 && all.every((c) => c.core),
-    ai: all.length > 0 && all.every((c) => c.ai),
-    varies: state === null || all.some((c) => c.core !== first.core || c.ai !== first.ai),
+    core: baseline ? baseline.core : all.length > 0 && all.every((c) => c.core),
+    ai: baseline ? baseline.ai : all.length > 0 && all.every((c) => c.ai),
+    varies: !agreed || all.some((c) => c.core !== first.core || c.ai !== first.ai),
   };
 }
 
@@ -284,7 +318,7 @@ export function countCommon(values: readonly CommonValue[]): FieldCounts {
     if (v.state === 'assessed') c.assessed++;
     if (v.state === 'hidden') c.hidden++;
     if (v.state === 'view_only') c.view++;
-    if (v.state === null) c.mixed++;
+    if (v.varies) c.mixed++;
     if (v.core) c.core++;
     if (v.ai) c.ai++;
   }
@@ -296,7 +330,7 @@ export function reachLabel(reached: number, total: number): string {
   return reached === total ? `All ${total} result types` : `${reached} of ${total} result types`;
 }
 
-function typeValue(cfg: FieldConfig): string {
+export function typeValue(cfg: FieldConfig): string {
   const e = effective(cfg);
   return [STATE_LABEL[e.state], e.core && 'Core', e.ai && 'AI'].filter(Boolean).join(', ');
 }
@@ -308,6 +342,7 @@ function typeValue(cfg: FieldConfig): string {
 export function commonRowVm(common: CommonField, configs: readonly FieldConfig[], notSet: boolean, totalTypes: number): FieldRowVm {
   const f = common.field;
   const value = commonValue(configs);
+  const baseline = commonBaseline(configs);
   const required = f.requirement === 'required';
   const shown: FieldConfig = { state: value.state ?? 'hidden', core: value.core, ai: value.ai };
   return {
@@ -327,6 +362,7 @@ export function commonRowVm(common: CommonField, configs: readonly FieldConfig[]
     reach: reachLabel(common.types.length, totalTypes),
     varies: value.varies ? common.types.map((t, i) => ({ type: t.type, value: typeValue(configs[i]) })) : undefined,
     mixedState: value.state === null,
+    exceptions: value.varies && baseline ? configs.filter((c) => isException(c, baseline)).length : undefined,
   };
 }
 

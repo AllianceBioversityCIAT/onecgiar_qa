@@ -113,7 +113,7 @@ describe('FieldsView — Common fields (F-004)', () => {
     expect(host.textContent).toContain('All 3 result types');
     expect(host.textContent).toContain('2 of 3 result types');
     expect(host.textContent).not.toContain('Varies by type · ');
-    expect(host.textContent).toContain('a change here applies to every result type that has the field');
+    expect(host.textContent).toContain('a change here applies to every result type that follows the common setting');
   });
 
   it('one click on a common field saves it in every result type that has it: one PATCH, one item per type', async () => {
@@ -169,7 +169,8 @@ describe('FieldsView — Common fields (F-004)', () => {
     await pick(COMMON);
     switchOf('Core: title')!.click();
     const core = http.expectOne(`${FC}/draft`);
-    expect(core.request.body.items).toEqual(['policy_change', 'innovation_use', 'capacity_sharing'].map((t) => item(t, 'title', assessedCore)));
+    // Policy change is the exception (it already has Core, F-069): only the two types that follow the common setting are sent.
+    expect(core.request.body.items).toEqual(['innovation_use', 'capacity_sharing'].map((t) => item(t, 'title', assessedCore)));
     core.flush(ok(view([assessedCore, assessedCore, assessedCore])));
     await settle();
     expect(switchOf('Core: title')!.getAttribute('aria-checked')).toBe('true');
@@ -240,7 +241,7 @@ describe('FieldsView — Common fields (F-004)', () => {
     await render(view([assessed, assessed, assessed]));
     await pick('policy_change');
     expect(text(note()!.querySelector('p'))).toBe(
-      'Showing the 1 field specific to Policy change. Its 2 fields shared with other result types are set in Common fields.',
+      'Showing the 1 field specific to Policy change. Its 2 fields shared with other result types are set in Common fields; open Shared fields below to make an exception.',
     );
     const go = [...note()!.querySelectorAll('button')].find((b) => text(b) === 'Go to Common fields')!;
     go.click();
@@ -254,7 +255,7 @@ describe('FieldsView — Common fields (F-004)', () => {
     await render(view([assessed, assessed, assessed]));
     await pick('innovation_use');
     expect(text(note()!.querySelector('p'))).toBe(
-      'Innovation use has no fields of its own. Its 2 fields shared with other result types are set in Common fields.',
+      'Innovation use has no fields of its own. Its 2 fields shared with other result types are set in Common fields; open Shared fields below to make an exception.',
     );
     expect(fixture.debugElement.queryAll(By.directive(QaSegmented)).length).toBe(0);
     expect(host.textContent).toContain('No fields specific to this result type.');
@@ -405,6 +406,73 @@ describe('FieldsView — Common fields (F-004)', () => {
     http.expectOne(`${FC}/publish-preview`).flush(ok({ revision: 3, basedOn: 1, changes: nineChanges.filter((c) => c.fieldKey !== 'a'), timelines: { receive: [], keep: [] } }));
     await settle();
     expect(text(host.querySelector('[aria-label="Unpublished changes"] [role="status"]'))).toBe('3 unpublished changes across 9 result types');
+  });
+  // ── F-069 (MG, KP): common fields for every result type, except where one type chooses otherwise ──
+
+  const sharedToggle = () => [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find((b) => text(b).startsWith('Shared fields'));
+
+  it('F-069: a result type keeps its common fields in a collapsed "Shared fields" section, and a change there is an exception for that type only', async () => {
+    await render(view([assessed, assessed, assessed]));
+    await pick('policy_change');
+    // Collapsed by default: the type's table still lists only its own fields (P2-4254).
+    const toggle = sharedToggle()!;
+    expect(toggle).toBeDefined();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(text(toggle)).toContain('set in Common fields');
+    expect(segmentedOf('title')).toBeUndefined();
+
+    toggle.click();
+    await settle();
+    expect(sharedToggle()!.getAttribute('aria-expanded')).toBe('true');
+    expect(segmentedOf('title')!.value()).toBe('assessed');
+    expect(rowOf('title')!.row().exception).toBeFalsy();
+
+    // The change goes to this result type only: the same draft PATCH, one item.
+    segmentedOf('title')!.value.set('hidden');
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: [item('policy_change', 'title', hidden)] });
+    req.flush(ok(view([hidden, assessed, assessed])));
+    await settle();
+    expect(rowOf('title')!.row().exception).toBe(true);
+    expect(text(host.querySelector('[data-testid="fields-shared"]'))).toContain('Exception');
+    expect(text(sharedToggle()!)).toContain('1 exception');
+    // Chips and the own sections keep counting the type's own fields only.
+    expect(chips()).toEqual(['All fields1', 'Hidden1', 'View only0', 'Assessed0', 'Core only0']);
+
+    // "Reset to common" sends the common value back for this type.
+    const reset = [...host.querySelectorAll<HTMLButtonElement>('[data-testid="fields-shared"] button')].find((b) => text(b).startsWith('Reset to common'))!;
+    reset.click();
+    const back = http.expectOne(`${FC}/draft`);
+    expect(back.request.body).toEqual({ items: [item('policy_change', 'title', assessed)] });
+    back.flush(ok(view([assessed, assessed, assessed])));
+    await settle();
+    expect(rowOf('title')!.row().exception).toBeFalsy();
+    expect(text(sharedToggle()!)).not.toContain('exception');
+  });
+
+  it('F-069: the collapsed "Shared fields" bar says how many exceptions the result type has', async () => {
+    const data = nine();
+    data.resultTypes[0].sections[0].fields[0] = field('a', hidden, hidden);
+    data.resultTypes[0].sections[0].fields[1] = field('b', viewOnly, hidden);
+    await render(data);
+    await pick('t1');
+    expect(sharedToggle()!.getAttribute('aria-expanded')).toBe('false');
+    expect(text(sharedToggle()!)).toContain('2 exceptions');
+  });
+
+  it('F-069: in Common fields a change keeps the exceptions: only the result types that follow the common setting change, and the row says so', async () => {
+    await render(view([assessed, assessed, hidden]));
+    await pick(COMMON);
+    // Two of three types follow Assessed: that is the common setting; Capacity sharing (Hidden) is its exception.
+    // The bug: the change went to the three types, Capacity sharing's exception included.
+    segmentedOf('title')!.value.set('view_only');
+    const req = http.expectOne(`${FC}/draft`);
+    expect(req.request.body).toEqual({ items: [item('policy_change', 'title', viewOnly), item('innovation_use', 'title', viewOnly)] });
+    req.flush(ok(view([viewOnly, viewOnly, hidden])));
+    await settle();
+    // The row shows the common setting and says the exception is kept.
+    expect(segmentedOf('title')!.value()).toBe('view_only');
+    expect(text(host)).toContain('Varies by type: 1 exception kept');
   });
 });
 
