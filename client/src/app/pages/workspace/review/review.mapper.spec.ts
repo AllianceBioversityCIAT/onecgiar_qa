@@ -176,9 +176,99 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect([first.contrib, first.target]).toEqual([4, 10]);
       // A null label shows the id (FR-20).
       expect(second.links.find((l) => l.label === 'Output/Outcome')?.value).toBe('802');
-      expect(second.links.find((l) => l.label === 'High Level Output Statement')?.value).toBe(
-        'More seed sold',
-      );
+      // The statement is named after the entry's own level, as Reporting writes it (F-012 / F-025 / F-059).
+      expect(second.links.find((l) => l.label === 'Output Statement')?.value).toBe('More seed sold');
+    });
+
+    describe('the statement label follows the level of its entry (F-012 / F-025 / F-059)', () => {
+      // The level names qatest sends in `toc_levels` (timeline 57: 8565 level 1, 9587 level 2, 10169 level 3).
+      const LEVELS = {
+        toc_levels: { '1': 'High Level Output', '2': 'Intermediate Outcome', '3': '2030 Outcome', '5': null, '6': '  ' },
+      };
+      const statementLabels = (entry: Record<string, unknown>, labels: unknown) => {
+        const view = viewFixture();
+        const withEntry = {
+          ...view,
+          sections: view.sections.map((s) => ({
+            ...s,
+            fields: s.fields.map((f) =>
+              f.key === 'toc.entries' ? { ...f, value: [entry], labels: labels as AssessmentField['labels'] } : f,
+            ),
+          })),
+        };
+        const card = toReviewVm(withEntry).sections[1].toc!.groups.flatMap((g) => g.items).find((c) => c.eyebrow === 'Contribution 1')!;
+        const text = formatValue({ value: [entry], labels: labels as AssessmentField['labels'], notApplicable: false });
+        return { cardLabels: card.links.map((l) => l.label), text };
+      };
+
+      it.each([
+        [1, 'High Level Output Statement'],
+        [2, 'Intermediate Outcome Statement'],
+        [3, '2030 Outcome Statement'],
+        ['3', '2030 Outcome Statement'],
+      ])('level %s reads "%s" on the card and in the entry text, as Reporting names it', (level, label) => {
+        const { cardLabels, text } = statementLabels({ level, toc_result: 801, hlo_statement: 'Some statement' }, LEVELS);
+        expect(cardLabels).toContain(label);
+        expect(text).toContain(`${label}: Some statement`);
+      });
+
+      it('a 2030 Outcome or an Intermediate Outcome never reads "High Level Output Statement"', () => {
+        for (const level of [2, 3]) {
+          const { cardLabels, text } = statementLabels({ level, toc_result: 801, hlo_statement: 'S' }, LEVELS);
+          expect(cardLabels).not.toContain('High Level Output Statement');
+          expect(text).not.toContain('High Level Output Statement');
+        }
+      });
+
+      it('does not repeat "statement" when the level label already ends with it, whatever the case', () => {
+        const labels = { toc_levels: { '1': 'Outcome statement', '2': 'Output Statement', '3': 'High-level output STATEMENT ' } };
+        for (const [level, label] of [[1, 'Outcome statement'], [2, 'Output Statement'], [3, 'High-level output STATEMENT']] as const) {
+          const { cardLabels, text } = statementLabels({ level, toc_result: 801, hlo_statement: 'S' }, labels);
+          expect(cardLabels).toContain(label);
+          expect(text).toContain(`${label}: S`);
+          expect(text).not.toMatch(/statement statement/i);
+        }
+      });
+
+      it('lower-case level names get a capital "Statement"; a word that only ends in "statement" is not the word', () => {
+        const labels = { toc_levels: { '1': '2030 outcome', '2': 'Misstatement' } };
+        expect(statementLabels({ level: 1, toc_result: 801, hlo_statement: 'S' }, labels).cardLabels).toContain('2030 outcome Statement');
+        expect(statementLabels({ level: 2, toc_result: 801, hlo_statement: 'S' }, labels).cardLabels).toContain('Misstatement Statement');
+      });
+
+      it('a level with no name (labels missing, a null, blank or unknown id) reads a neutral "Statement"', () => {
+        for (const [entry, labels] of [
+          [{ level: 3, toc_result: 801, hlo_statement: 'S' }, null],
+          [{ level: 3, toc_result: 801, hlo_statement: 'S' }, {}],
+          [{ level: 5, toc_result: 801, hlo_statement: 'S' }, LEVELS],
+          [{ level: 6, toc_result: 801, hlo_statement: 'S' }, LEVELS],
+          [{ level: 9, toc_result: 801, hlo_statement: 'S' }, LEVELS],
+        ] as const) {
+          const { cardLabels, text } = statementLabels({ ...entry }, labels);
+          expect(cardLabels).toContain('Statement');
+          expect(cardLabels).not.toContain('High Level Output Statement');
+          expect(text).toContain('Statement: S');
+          expect(text).not.toContain('High Level Output Statement');
+        }
+      });
+
+      it('no level on the entry keeps the catalog title', () => {
+        for (const level of [undefined, null, '']) {
+          const { cardLabels, text } = statementLabels({ level, toc_result: 801, hlo_statement: 'S' }, LEVELS);
+          expect(cardLabels).toContain('High Level Output Statement');
+          expect(text).toContain('High Level Output Statement: S');
+        }
+      });
+
+      it('nested program entries are named after their own level, not the parent one', () => {
+        const text = formatValue({
+          value: [{ level: 1, hlo_statement: 'Parent', toc_entries: [{ level: 3, hlo_statement: 'Child' }] }],
+          labels: LEVELS as AssessmentField['labels'],
+          notApplicable: false,
+        });
+        expect(text).toContain('High Level Output Statement: Parent');
+        expect(text).toContain('2030 Outcome Statement: Child');
+      });
     });
 
     it('counts the Assessed ToC fields (0 = the section is shown for context only)', () => {
@@ -353,13 +443,28 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(vm.sections.find((s) => s.key === 'policy_change_info')!.open).toBe(2);
     });
 
+    it('step 1 closed (the server then asks every Assessed field): an empty optional Assessed field is shown, a view-only one is still hidden', () => {
+      const v = withSection([
+        field({ key: 'assessed.empty', label: 'Assessed empty', required: false, value: null }),
+        field({ key: 'view.empty', label: 'View empty', mode: 'view', required: false, value: null }),
+      ]);
+      expect(shown(toReviewVm(v), 'policy_change_info')).toEqual([]);
+      const closed = toReviewVm(v, true, null, 'assessor', true);
+      expect(shown(closed, 'policy_change_info')).toEqual(['assessed.empty']);
+      // it is counted, so the page and the server's list agree
+      expect(closed.total).toBe(toReviewVm(v).total + 1);
+    });
+
     it('drops a section left with no field, and never hides a Theory of Change field (always complete, OQ-7)', () => {
       const v = withSection([field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null })]);
       const toc = v.sections.find((s) => s.key === 'theory_of_change')!;
       const vm = toReviewVm({
         ...v,
         sections: v.sections.map((s) =>
-          s === toc ? { ...s, fields: [...s.fields, field({ key: 'toc.narrative', label: 'Narrative', mode: 'view', required: false, value: null })] } : s,
+          // The fixture answers Yes to the ToC Yes/No, which drops the No-branch questions: leave it empty here.
+          s === toc
+            ? { ...s, fields: [...s.fields.map((f) => (f.key === 'toc.planned_result' ? { ...f, value: null } : f)), field({ key: 'toc.narrative', label: 'Narrative', mode: 'view', required: false, value: null })] }
+            : s,
         ),
       });
       expect(vm.sections.map((s) => s.key)).not.toContain('policy_change_info');

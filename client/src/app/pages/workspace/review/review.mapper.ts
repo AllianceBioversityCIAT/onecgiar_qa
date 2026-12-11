@@ -29,13 +29,17 @@ import {
   isCase,
   isEscalated,
   isGreen,
+  PLANNED_RESULT_KEY,
+  isHiddenByPlannedResult,
   isHiddenWhenEmpty,
+  plannedBranch,
   inScope,
   isJudge,
   isTpbKind,
   openComments,
 } from '../../../core/domain/field-state';
 import { fieldLabel } from '../../../core/domain/field-label';
+import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../../core/domain/toc-statement-label';
 import { formatDay, romeInstantLabel, todayInRome } from '../../../core/domain/rome-date';
 import { STATUS_LABELS, qaStatusPill } from '../results/qa-status';
 import type { CommentsDrawerMode, CommentsDrawerVm } from './review-comments-drawer';
@@ -297,6 +301,24 @@ const isBlankEntry = (v: Json): boolean =>
 const humanize = (key: string): string =>
   SUBFIELD_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replaceAll('_', ' ');
 
+/**
+ * The label of a subfield of one entry. The ToC statement is named after the entry's own level by the shared rule
+ * (`tocStatementLabel`, the same title the program view shows): "2030 Outcome Statement", a neutral "Statement"
+ * for a level with no name; with no level at all the catalog text stays.
+ */
+function subfieldLabel(
+  key: string,
+  entry: Readonly<Record<string, Json>>,
+  labels: FieldLabels | null,
+  lists: Readonly<Record<string, string>> = SUBFIELD_LISTS,
+): string {
+  if (key === TOC_STATEMENT_KEY) {
+    const title = tocStatementLabel(entry['level'], labels?.[lists['level'] ?? TOC_LEVELS_LIST]);
+    if (title) return title;
+  }
+  return humanize(key);
+}
+
 /** The label of an option id: from one list, or from any list the field carries; the id when there is none. */
 function labelOf(id: Json, labels: FieldLabels | null, list?: string): string {
   const key = String(id);
@@ -348,7 +370,7 @@ function entryText(
     .filter(([k, v]) => !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
     .map(
       ([k, v]) =>
-        `${humanize(k)}: ${Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k))}`,
+        `${subfieldLabel(k, entry, labels, lists)}: ${Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k))}`,
     )
     .join(' · ');
 }
@@ -424,7 +446,7 @@ const leadContext = (f: AssessmentField): AssessmentField =>
  * F-033 (QA Lead, 2-dic: "as before"): an empty field Reporting does not require for this result (`required: false`
  * from the server's catalog read, `required_when` included) is not shown. Never hidden: a field with a value, a
  * required one, one the server does not say about (`required` absent: `other`, an older server), a core Assessed field
- * (Finish needs it reachable), and one with any comment or round-1 thread. The ToC section is not filtered (OQ-7).
+ * (Finish needs it reachable), and one with any comment or round-1 thread. The ToC section is not filtered by this rule (OQ-7): only by the answer of its Yes/No (`isHiddenByPlannedResult`).
  */
 const quietlyEmpty = (f: AssessmentField): boolean =>
   isHiddenWhenEmpty(f) && (f.notApplicable || formatValue(f) === '—');
@@ -742,7 +764,7 @@ function contributionCard(
   const links: TocLinkVm[] = Object.entries(entry)
     .filter(([k, v]) => k !== 'target' && k !== 'contribution_to_target' && !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
     .map(([k, v]) => ({
-      label: humanize(k),
+      label: subfieldLabel(k, entry, labels),
       code: '',
       value: Array.isArray(v)
         ? v.map((x) => entryText(x, labels)).join('; ')
@@ -963,7 +985,17 @@ function tpbOutcome(fields: readonly AssessmentField[]): string {
  * `me`: the caller's user id. `leadCaller`: the caller reads this round-2 view as the Lead (the store tells it from the
  * Admin's acting role or the caller's Lead assignment); only then is a delete offered.
  */
-export function toReviewVm(view: AssessmentView, writes = true, me: number | null = null, reader: ReviewerMode | boolean = false): ReviewVm {
+export function toReviewVm(
+  view: AssessmentView,
+  writes = true,
+  me: number | null = null,
+  reader: ReviewerMode | boolean = false,
+  /**
+   * Round 1 with step 1 closed (or not known yet for an Admin acting): the server's Finish asks EVERY Assessed field
+   * (`unreviewedKeys`, FR-6), not only the core ones, so the Yes/No does not hide any of them.
+   */
+  allAssessedAsked = false,
+): ReviewVm {
   const mode: ReviewerMode = typeof reader === 'boolean' ? (reader ? 'lead' : 'assessor') : reader;
   const leadCaller = mode === 'lead';
   const writable = view.writable;
@@ -976,9 +1008,16 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const fieldsOf = (fields: readonly AssessmentField[]): readonly AssessmentField[] =>
     auto ? fields.map(asContext) : roundTwo ? fields.map(leadContext) : fields;
   // F-033: the fields the page shows, before anything is counted (a hidden field never asks for attention).
+  // Santi, 10-dic-2026: the ToC's one Yes/No decides which of its questions apply; empty or unknown shows everything.
+  const planned = allAssessedAsked ? null : plannedBranch(view.sections.flatMap((s) => s.fields).find((f) => f.key === PLANNED_RESULT_KEY)?.value);
   const shownOf = (s: AssessmentSection): readonly AssessmentField[] =>
     // An `all`-scope Lead must reach every Assessed field (Finish waits for each), so none of them is hidden when empty.
-    s.key === TOC_SECTION_KEY ? fieldsOf(s.fields) : fieldsOf(s.fields).filter((f) => !quietlyEmpty(f) || (scope === 'all' && isAssessed(f)));
+    fieldsOf(s.fields).filter((f) =>
+      s.key === TOC_SECTION_KEY
+        ? !isHiddenByPlannedResult(f, planned) || (scope === 'all' && isAssessed(f))
+        : // Step 1 closed: the server's Finish asks every Assessed field, so none of them is hidden when empty either.
+          !quietlyEmpty(f) || ((scope === 'all' || allAssessedAsked) && isAssessed(f)),
+    );
   const shownSections = view.sections
     .map((s) => ({ section: s, fields: shownOf(s) }))
     .filter(({ section, fields }) => fields.length > 0 || section.fields.length === 0);
