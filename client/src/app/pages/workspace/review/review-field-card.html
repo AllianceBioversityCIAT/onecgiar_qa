@@ -22,7 +22,7 @@
     @if (f.isView) {
       <span title="This field is shown for context and is not assessed." class="qa-tag qa-tag--view px-1.5 py-px">View only</span>
     }
-    <qa-review-state-chips [states]="f.states" [answeredDate]="f.answeredDate" />
+    <qa-review-state-chips [states]="f.states" [answeredDate]="f.answeredDate" [attention]="!!f.pending" [landed]="settled()" />
   </div>
 
   @if (f.before !== null) {

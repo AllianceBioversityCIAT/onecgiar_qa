@@ -169,6 +169,13 @@ export interface ReviewSectionVm {
   readonly open: number;
 }
 
+/** F-067: a field the reader still has to review, as "Next to validate" and the announcements name it. */
+export interface PendingFieldVm {
+  readonly key: string;
+  readonly label: string;
+  readonly sectionKey: string;
+}
+
 export interface ReviewVm {
   readonly header: ResultHeaderVm;
   readonly sections: readonly ReviewSectionVm[];
@@ -211,6 +218,12 @@ export interface ReviewVm {
    * off (the notice is hidden) and in round 2.
    */
   readonly signoffs: readonly string[];
+  /**
+   * F-067: the fields the footer still counts as open (`total - resolved`: the same `counted` and `handled` of
+   * `fieldState`), in the order the page shows their cards. Only for a reader who validates (`canValidate`): empty on a
+   * read-only page and for the TPB and the PPU, so nothing is marked there.
+   */
+  readonly pendingFields: readonly PendingFieldVm[];
 }
 
 const ASSESSOR_INSTRUCTIONS =
@@ -1069,9 +1082,15 @@ export function toReviewVm(
   const blocked = assessed.filter((f) => stateOf(f).blocksFinish);
   const finishBlockedBy = blocked.map((f) => f.label);
   const pending = (view.assessment?.status ?? 'pending') === 'pending';
+  const canValidate = cardAct && pending;
+  // F-067: what the footer still counts as open (`total - resolved` below: the same `counted` and `resolved`), marked
+  // on its card. Only for a reader who validates: read only, the TPB and the PPU, nothing is marked.
+  const openFields = canValidate ? counted.filter((f) => !resolved(f)) : [];
+  const marked = markPending(sections, new Set(openFields.map((f) => f.key)));
+  const openLabels = new Map(openFields.map((f) => [f.key, fieldLabel(f.key, f.label)] as const));
   return {
     header: toHeaderVm(view, canAct, mode),
-    sections,
+    sections: marked,
     writable,
     banner: auto ? AUTO_VALIDATED_BANNER : readOnlyBanner(view.readOnlyReason, view, mode),
     resolved: counted.filter(resolved).length,
@@ -1080,14 +1099,49 @@ export function toReviewVm(
     validated: assessed.filter(isGreen).length,
     canFinish: canAct && pending && mode !== 'ppu',
     mode,
-    canValidate: cardAct && pending,
+    canValidate,
     tracksOpen: canAct && pending,
     escalated: roundTwo && mode === 'lead' ? assessed.filter((f) => f.core && isEscalated(f)).length : null,
     finishTo: mode === 'ppu' || finishBlockedBy.length ? '' : judge ? tpbOutcome(counted) : finishOutcome(view, assessed),
     finishBlockedBy,
     finishBlockedFields: blocked.map((f) => ({ key: f.key, label: f.label })),
     signoffs: signoffLines(view),
+    // In the order of the cards on screen (the ToC draws its contributing programs last, whatever the field order).
+    pendingFields: marked.flatMap((s) => cardsOf(s).filter((c) => c.pending).map((c) => ({ key: c.id, label: openLabels.get(c.id) ?? c.id, sectionKey: s.key }))),
   };
+}
+
+/** Every card of a section, in the order the page draws them (a ToC field's extra cards read `key#n`). */
+const cardsOf = (s: ReviewSectionVm): readonly CardStatusVm[] => (s.toc ? s.toc.groups.flatMap((g) => g.items) : s.fields);
+
+/** F-067: the cards of the fields in `keys` carry `pending` (a ToC field on its first card, whose id is the field key). */
+function markPending(sections: readonly ReviewSectionVm[], keys: ReadonlySet<string>): readonly ReviewSectionVm[] {
+  if (!keys.size) return sections;
+  const mark = <T extends CardStatusVm>(card: T): T => (keys.has(card.id) ? { ...card, pending: true } : card);
+  return sections.map((s) => ({
+    ...s,
+    fields: s.fields.map(mark),
+    toc: s.toc && { ...s.toc, groups: s.toc.groups.map((g) => ({ ...g, items: g.items.map(mark) })) },
+  }));
+}
+
+/**
+ * F-067 "Next to validate": the pending field that follows the reviewer's place in page order; past the last one, the
+ * first of the page. The place is the card of the last jump (`after`) while its section is the one on screen
+ * (`sectionKey`), even once that field is no longer pending (it was just validated); otherwise the start of the section
+ * on screen. Null when nothing is pending.
+ */
+export function nextPending(page: ReviewVm, after: string | null, sectionKey: string | null): PendingFieldVm | null {
+  if (!page.pendingFields.length) return null;
+  const byKey = new Map(page.pendingFields.map((p) => [p.key, p] as const));
+  const order = page.sections.flatMap((s) => cardsOf(s).map((c) => ({ key: c.id, sectionKey: s.key })));
+  const last = after === null ? -1 : order.findIndex((c) => c.key === after && c.sectionKey === sectionKey);
+  const start = last >= 0 ? last + 1 : Math.max(0, order.findIndex((c) => c.sectionKey === sectionKey));
+  for (let i = 0; i < order.length; i++) {
+    const hit = byKey.get(order[(start + i) % order.length].key);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 /** FR-4: "Finished by A on 9 Dec 2026 · changed later by B; C" per sign-off, oldest first. Round 1 only. */
