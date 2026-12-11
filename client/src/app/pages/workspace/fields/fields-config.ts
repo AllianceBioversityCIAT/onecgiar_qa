@@ -148,6 +148,12 @@ export interface FieldRowVm {
   readonly varies?: readonly FieldTypeValueVm[];
   /** Common fields only: the In QA state differs between result types (nothing is selected). */
   readonly mixedState?: boolean;
+  /** Common fields only (F-069): result types with their own setting, kept when the common one changes. */
+  readonly exceptions?: number;
+  /** Shared fields of a result type (F-069): its value differs from the common setting. */
+  readonly exception?: boolean;
+  /** Shared fields of a result type (F-069): the common setting ("Assessed, Core"), when there is one. */
+  readonly commonLabel?: string;
 }
 
 /** What one result type has for a common field ("Policy change: Assessed, Core"). */
@@ -183,6 +189,8 @@ export interface FieldSectionVm {
   readonly total: number;
   readonly assessed: number;
   readonly rows: readonly FieldRowVm[];
+  /** "Shared fields" of a result type (F-069): its rows that differ from the common setting. */
+  readonly exceptions?: number;
 }
 
 export interface FieldChangeVm {
@@ -254,6 +262,38 @@ export function commonSections(types: readonly FieldConfigResultType[]): readonl
     .filter((s) => s.fields.length > 0);
 }
 
+/**
+ * The setting most of these configurations share (F-069), by at least two and with no tie; null when none stands out.
+ * `tieBreak` (the published configurations): on a tie, the leader that is also the published one wins.
+ *
+ * There is no "common" in the server, so the view reads it from the result types once, when the draft opens, and then
+ * moves it only with the changes made in Common fields (`FieldsStore.commonSettings`). Never from the draft as it is
+ * edited: two exceptions alike would turn it over (the third type would read as the exception) and a tie would drop it.
+ */
+export function commonBaseline(configs: readonly FieldConfig[], tieBreak: readonly FieldConfig[] = []): FieldConfig | null {
+  const tally: { cfg: FieldConfig; n: number }[] = [];
+  for (const cfg of configs.map(effective)) {
+    const same = tally.find((t) => sameConfig(t.cfg, cfg));
+    if (same) same.n++;
+    else tally.push({ cfg, n: 1 });
+  }
+  const top = Math.max(0, ...tally.map((t) => t.n));
+  if (top < 2) return null;
+  const leaders = tally.filter((t) => t.n === top);
+  if (leaders.length === 1) return leaders[0].cfg;
+  const published = tieBreak.length > 0 ? commonBaseline(tieBreak) : null;
+  return (published && leaders.find((t) => sameConfig(t.cfg, published))?.cfg) ?? null;
+}
+
+/**
+ * Whether one result type's setting of a common field is an exception: it differs from the common setting. A field
+ * the type never classified (`unset`, reads hidden) is not one: it follows the common setting and a change in Common
+ * fields classifies it.
+ */
+export function isException(cfg: FieldConfig, baseline: FieldConfig | null, unset = false): boolean {
+  return !!baseline && !unset && !sameConfig(effective(cfg), baseline);
+}
+
 /** A common field across its result types: what they agree on, and whether they agree. */
 export interface CommonValue {
   /** null: the result types do not share one In QA state. */
@@ -265,15 +305,21 @@ export interface CommonValue {
   readonly varies: boolean;
 }
 
-export function commonValue(configs: readonly FieldConfig[]): CommonValue {
+/**
+ * `baseline`: the field's common setting (F-069); `unset[i]`: `configs[i]` was never classified. The row shows what
+ * the types that follow the common setting agree on: its exceptions are listed apart. Without a common setting, what
+ * every type agrees on.
+ */
+export function commonValue(configs: readonly FieldConfig[], baseline: FieldConfig | null = null, unset: readonly boolean[] = []): CommonValue {
   const all = configs.map(effective);
   const first = all[0] ?? UNSET;
-  const state = all.every((c) => c.state === first.state) ? first.state : null;
+  const follow = all.filter((c, i) => !isException(c, baseline, unset[i]));
+  const lead = follow[0] ?? UNSET;
   return {
-    state,
-    core: all.length > 0 && all.every((c) => c.core),
-    ai: all.length > 0 && all.every((c) => c.ai),
-    varies: state === null || all.some((c) => c.core !== first.core || c.ai !== first.ai),
+    state: follow.length > 0 && follow.every((c) => c.state === lead.state) ? lead.state : null,
+    core: follow.length > 0 && follow.every((c) => c.core),
+    ai: follow.length > 0 && follow.every((c) => c.ai),
+    varies: all.some((c) => !sameConfig(c, first)),
   };
 }
 
@@ -284,7 +330,7 @@ export function countCommon(values: readonly CommonValue[]): FieldCounts {
     if (v.state === 'assessed') c.assessed++;
     if (v.state === 'hidden') c.hidden++;
     if (v.state === 'view_only') c.view++;
-    if (v.state === null) c.mixed++;
+    if (v.varies) c.mixed++;
     if (v.core) c.core++;
     if (v.ai) c.ai++;
   }
@@ -296,7 +342,7 @@ export function reachLabel(reached: number, total: number): string {
   return reached === total ? `All ${total} result types` : `${reached} of ${total} result types`;
 }
 
-function typeValue(cfg: FieldConfig): string {
+export function typeValue(cfg: FieldConfig): string {
   const e = effective(cfg);
   return [STATE_LABEL[e.state], e.core && 'Core', e.ai && 'AI'].filter(Boolean).join(', ');
 }
@@ -305,9 +351,16 @@ function typeValue(cfg: FieldConfig): string {
  * One row of the Common fields matrix. `configs` follow `common.types` (draft as shown, pending
  * edits included). Core and AI can only be set once every result type is Assessed.
  */
-export function commonRowVm(common: CommonField, configs: readonly FieldConfig[], notSet: boolean, totalTypes: number): FieldRowVm {
+export function commonRowVm(
+  common: CommonField,
+  configs: readonly FieldConfig[],
+  notSet: boolean,
+  totalTypes: number,
+  baseline: FieldConfig | null = null,
+  unset: readonly boolean[] = [],
+): FieldRowVm {
   const f = common.field;
-  const value = commonValue(configs);
+  const value = commonValue(configs, baseline, unset);
   const required = f.requirement === 'required';
   const shown: FieldConfig = { state: value.state ?? 'hidden', core: value.core, ai: value.ai };
   return {
@@ -327,23 +380,30 @@ export function commonRowVm(common: CommonField, configs: readonly FieldConfig[]
     reach: reachLabel(common.types.length, totalTypes),
     varies: value.varies ? common.types.map((t, i) => ({ type: t.type, value: typeValue(configs[i]) })) : undefined,
     mixedState: value.state === null,
+    exceptions: value.varies && baseline ? configs.filter((c, i) => isException(c, baseline, unset[i])).length : undefined,
   };
 }
 
 /**
  * Publish bar and review: a common field changed the same way in several result types is ONE change, listed first
  * under "Common fields" with the result types it applies to. Own fields stay under their result type, and so do the
- * types of a common field whose change differs from the one most of them share. Only how changes are counted and
+ * types of a common field whose change differs from the one most of them share, and the types that are an exception
+ * to its common setting (`isTypeException`, F-069). Only how changes are counted and
  * listed: the server still gets and publishes one item per result type. "218 unpublished changes" (QA Lead, 1-dic-2026).
  */
-export function groupChanges(perType: readonly FieldChangeGroupVm[], common: readonly CommonField[]): FieldChangeGroupVm[] {
+export function groupChanges(
+  perType: readonly FieldChangeGroupVm[],
+  common: readonly CommonField[],
+  isTypeException: (typeKey: string, fieldKey: string) => boolean = () => false,
+): FieldChangeGroupVm[] {
   const grouped = new Set<string>();
   const rows: FieldChangeVm[] = [];
   for (const f of common) {
     const byDescription = new Map<string, { change: FieldChangeVm; typeKeys: string[] }>();
     for (const g of perType) {
       const change = g.changes.find((c) => c.id === f.key);
-      if (!change) continue;
+      // An exception is that type's own change, even when another type made the same one (F-069): its Undo is its own.
+      if (!change || isTypeException(g.typeKey, f.key)) continue;
       const same = byDescription.get(change.description) ?? { change, typeKeys: [] };
       same.typeKeys.push(g.typeKey);
       byDescription.set(change.description, same);
