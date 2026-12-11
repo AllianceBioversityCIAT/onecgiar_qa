@@ -122,6 +122,7 @@ function setup(
   now: Date = MARCH,
   snapshots: FakeSnapshotStore = new FakeSnapshotStore(),
   reportingResultUrl?: string,
+  reportingIpsrResultUrl?: string,
 ) {
   const world = new InMemoryAssessmentWorld();
   world.timelines.push({
@@ -156,7 +157,7 @@ function setup(
     undefined,
     reportingResultUrl === undefined
       ? undefined
-      : { apiKey: undefined, reportingResultUrl },
+      : { apiKey: undefined, reportingResultUrl, reportingIpsrResultUrl },
   );
   /**
    * A membership in timeline 1 whose snapshot was written by the REAL
@@ -296,6 +297,34 @@ describe('FR-8: the view of an assessment', () => {
     expect(
       (await without.service.open(assessorA(), 1, 5001)).header.reportingUrl,
     ).toBe('https://reporting.example.org/result/5001/general-information');
+  });
+
+  // @akili-spec bugfix/open-in-reporting-ipsr (FR-1)
+  it('opens an innovation package on the IPSR link with the IPSR phase, not the result-detail link', async () => {
+    const { service, world, add } = setup(
+      MARCH,
+      new FakeSnapshotStore(),
+      'https://reporting.cgiar.org/result/result-detail/{resultCode}/general-information',
+      'https://reporting.cgiar.org/ipsr/detail/{resultCode}/general-information',
+    );
+    // The in-memory store reads the phases from the membership's timeline.
+    Object.assign(world.timelines[0]!, {
+      reportingPhaseId: 8,
+      reportingIpsrPhaseId: 9,
+    });
+    world.fieldConfigItems['innovation_package'] = [];
+    world.versionItems[1] = { ...world.versionItems[1], innovation_package: [] };
+    await add(28866, undefined, { resultTypeKey: 'innovation_package' });
+
+    const view = await service.open(
+      userOf(10, [assignment('ASSESSOR', 'innovation_package')], [1]),
+      1,
+      28866,
+    );
+
+    expect(view.header.reportingUrl).toBe(
+      'https://reporting.cgiar.org/ipsr/detail/28866/general-information?phase=9',
+    );
   });
 
   it('falls back to the snapshot title when the membership has none yet', async () => {

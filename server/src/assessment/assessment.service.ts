@@ -3487,11 +3487,17 @@ export class AssessmentService {
           ),
         }),
         reviewerRole: role,
-        reportingUrl: reportingUrlFor(
-          this.spAccess?.reportingResultUrl,
-          membership.resultCode,
-          membership.reportingPhaseId,
-        ),
+        // @akili-spec bugfix/open-in-reporting-ipsr (FR-1): a package takes the IPSR template and phase.
+        reportingUrl: reportingUrlFor({
+          templates: {
+            result: this.spAccess?.reportingResultUrl,
+            ipsr: this.spAccess?.reportingIpsrResultUrl,
+          },
+          resultCode: membership.resultCode,
+          resultTypeKey: membership.resultTypeKey,
+          phaseId: membership.reportingPhaseId,
+          ipsrPhaseId: membership.reportingIpsrPhaseId,
+        }),
         // @akili-spec bugfix/lead-round-one-delete (FR-3, DD-5): the route's own gates, read from the view.
         canDeleteComments:
           readOnlyReason === null &&
