@@ -20,6 +20,7 @@ import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/act
 import { evidenceEntry, isEvidence } from '../../../core/domain/evidence-entry';
 import { COMPLEMENTARY_KEY, complementaryEntries } from '../../../core/domain/complementary-innovations';
 import { evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
+import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../../core/domain/toc-statement-label';
 import {
   ReviewerMode,
   fieldMark,
@@ -322,8 +323,9 @@ const humanize = (key: string): string =>
   SUBFIELD_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replaceAll('_', ' ');
 
 /**
- * The label of a subfield of one entry. The ToC statement is named after the entry's own level ("2030 Outcome
- * statement", as Reporting shows it); with no level, no label for it, or labels missing, the catalog text stays.
+ * The label of a subfield of one entry. The ToC statement is named after the entry's own level by the shared rule
+ * (`tocStatementLabel`, the same title the program view shows): "2030 Outcome Statement", a neutral "Statement"
+ * for a level with no name; with no level at all the catalog text stays.
  */
 function subfieldLabel(
   key: string,
@@ -331,10 +333,9 @@ function subfieldLabel(
   labels: FieldLabels | null,
   lists: Readonly<Record<string, string>> = SUBFIELD_LISTS,
 ): string {
-  if (key === 'hlo_statement' && !isEmpty(entry['level'])) {
-    const level = labels?.[lists['level'] ?? 'toc_levels']?.[String(entry['level'])];
-    const named = typeof level === 'string' ? level.trim() : '';
-    if (named) return /statement$/i.test(named) ? named : `${named} statement`;
+  if (key === TOC_STATEMENT_KEY) {
+    const title = tocStatementLabel(entry['level'], labels?.[lists['level'] ?? TOC_LEVELS_LIST]);
+    if (title) return title;
   }
   return humanize(key);
 }
