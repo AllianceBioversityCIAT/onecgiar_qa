@@ -181,6 +181,24 @@ describe('AssessmentApi', () => {
     releases.flush({ success: true, data: [], meta: meta() });
   });
 
+  it('edit and delete of a quick comment are PATCH and DELETE on its id, silent and never queued (F-006)', () => {
+    api.editQuickComment(12, 'New text').subscribe();
+    const edit = http.expectOne(`${API}/quick-comments/12`);
+    expect(edit.request.method).toBe('PATCH');
+    expect(edit.request.body).toEqual({ body: 'New text' });
+    api.deleteQuickComment(12).subscribe();
+    const del = http.expectOne((r) => r.method === 'DELETE' && r.url === `${API}/quick-comments/12`);
+
+    for (const req of [edit, del]) {
+      // The page shows each refusal by `error.code`; a replay later would be 404 / 409, so the Unsent list never holds them.
+      expect(req.request.context.get(SILENT_ERRORS)).toBe(true);
+      expect(req.request.context.get(NO_QUEUE)).toBe(true);
+      expect(req.request.context.get(UNSENT_LABEL)).toBeTruthy();
+    }
+    edit.flush({ success: true, data: { id: 12, body: 'New text', createdAt: '2026-11-10T10:00:00.000Z', editable: true }, meta: meta() });
+    del.flush({ success: true, data: { id: 12 }, meta: meta() });
+  });
+
   it("reads the program's responses of a result as a list of threads (P2-3911)", async () => {
     const thread = { commentId: 5, fieldKey: 'general.title', state: 'accepted', response: null, history: [], clarifications: [] };
     const read = firstValueFrom(api.programResponses(29, 9890));

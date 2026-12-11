@@ -56,11 +56,15 @@ class FakeApi {
   );
   finish = vi.fn<(timelineId: number, code: number) => Observable<ValidationSummary>>(() => of(summary({ status: 'returned' })));
   quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() =>
-    of([{ id: 3, body: 'Please add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z' }]),
+    of([{ id: 3, body: 'Please add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z', editable: false }]),
   );
   saveQuickComment = vi.fn<(role: string, body: string) => Observable<QuickComment>>((_role, body) =>
-    of({ id: 9, body, createdAt: '2026-11-17T10:00:00.000Z' }),
+    of({ id: 9, body, createdAt: '2026-11-17T10:00:00.000Z', editable: true }),
   );
+  editQuickComment = vi.fn<(id: number, body: string) => Observable<QuickComment>>((id, body) =>
+    of({ id, body, createdAt: '2026-11-10T10:00:00.000Z', editable: true }),
+  );
+  deleteQuickComment = vi.fn<(id: number) => Observable<{ id: number }>>((id) => of({ id }));
   programResponses = vi.fn<(timelineId: number, code: number) => Observable<readonly CommentThread[]>>(() => of([]));
   answerClarification = vi.fn<(commentId: number, body: string) => Observable<CommentThread>>((commentId) =>
     of(clarificationThread({ commentId, state: 'open' })),
@@ -654,6 +658,52 @@ describe('ReviewView on the assessment API', () => {
         harness.detectChanges();
         expect(draftBox().value).toBe('Please add the evidence link.');
         expect(api.addComment).not.toHaveBeenCalled();
+      });
+
+      describe('F-006: edit and delete of the quick comments the assessor saved', () => {
+        const OWN = { id: 3, body: 'Please add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z', editable: true };
+        const COLLEAGUE = { id: 4, body: 'Name the partner.', createdAt: '2026-11-11T10:00:00.000Z', editable: false };
+        const openPicker = async () => {
+          api.quickComments.mockReturnValue(of([OWN, COLLEAGUE]));
+          const el = await open();
+          await openThread(el, 'Add comment for Title of Result');
+          anywhere('Quick comment')!.click();
+          await settle();
+        };
+        const editButtons = () => [...document.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.getAttribute('aria-label')?.startsWith('Edit quick comment:'));
+
+        it('the drawer\'s picker offers Edit and Delete on the own text only', async () => {
+          await openPicker();
+          expect(editButtons().map((b) => b.getAttribute('aria-label'))).toEqual(['Edit quick comment: Please add the evidence link.']);
+          expect(anywhere('Delete quick comment: Name the partner.')).toBeUndefined();
+        });
+
+        it('Edit saves the new text through the API, and the list shows it', async () => {
+          await openPicker();
+          editButtons()[0].click();
+          await settle();
+          const box = document.querySelector<HTMLTextAreaElement>('#quick-edit-3')!;
+          box.value = 'Please add the evidence link (DOI).';
+          box.dispatchEvent(new Event('input'));
+          harness.detectChanges();
+          anywhere('Save')!.click();
+          await settle();
+          expect(api.editQuickComment).toHaveBeenCalledWith(3, 'Please add the evidence link (DOI).');
+          expect(anywhere('Please add the evidence link (DOI).')).toBeDefined();
+        });
+
+        it('Delete asks, then removes the text from the list; the comment draft is untouched', async () => {
+          await openPicker();
+          type('A draft that stays.');
+          anywhere('Delete quick comment: Please add the evidence link.')!.click();
+          await settle();
+          anywhere('Delete quick comment')!.click();
+          await settle();
+          expect(api.deleteQuickComment).toHaveBeenCalledWith(3);
+          expect(anywhere('Please add the evidence link.')).toBeUndefined();
+          expect(anywhere('Name the partner.')).toBeDefined();
+          expect(draftBox().value).toBe('A draft that stays.');
+        });
       });
 
       it('"Save as quick comment" saves what is in the box for the role', async () => {

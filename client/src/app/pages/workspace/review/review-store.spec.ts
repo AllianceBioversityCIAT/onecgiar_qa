@@ -57,8 +57,12 @@ class FakeApi {
   );
   quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([]));
   saveQuickComment = vi.fn<(role: string, body: string) => Observable<QuickComment>>((_role, body) =>
-    of({ id: 9, body, createdAt: '2026-11-17T10:00:00.000Z' }),
+    of({ id: 9, body, createdAt: '2026-11-17T10:00:00.000Z', editable: true }),
   );
+  editQuickComment = vi.fn<(id: number, body: string) => Observable<QuickComment>>((id, body) =>
+    of({ id, body, createdAt: '2026-11-10T10:00:00.000Z', editable: true }),
+  );
+  deleteQuickComment = vi.fn<(id: number) => Observable<{ id: number }>>((id) => of({ id }));
   programResponses = vi.fn<(timelineId: number, code: number) => Observable<readonly CommentThread[]>>(() => of([]));
   answerClarification = vi.fn<(commentId: number, body: string) => Observable<CommentThread>>((commentId) =>
     of(clarificationThread({ commentId, state: 'open' })),
@@ -314,7 +318,7 @@ describe('ReviewStore actions (T-20)', () => {
 
   describe('quick comments (FR-12)', () => {
     it('reads the list of the assessor role once', async () => {
-      api.quickComments.mockReturnValue(of([{ id: 3, body: 'Add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z' }]));
+      api.quickComments.mockReturnValue(of([{ id: 3, body: 'Add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z', editable: false }]));
       await store.loadQuickComments();
       await store.loadQuickComments();
       expect(api.quickComments).toHaveBeenCalledTimes(1);
@@ -334,7 +338,7 @@ describe('ReviewStore actions (T-20)', () => {
       api.quickComments.mockReturnValueOnce(slow);
       const loading = store.loadQuickComments();
       await store.saveQuickComment('Name the partner.');
-      slow.next([{ id: 3, body: 'Add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z' }]);
+      slow.next([{ id: 3, body: 'Add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z', editable: false }]);
       slow.complete();
       await loading;
       expect(store.quickComments().map((q) => q.id)).toEqual([9, 3]);
@@ -346,6 +350,93 @@ describe('ReviewStore actions (T-20)', () => {
       expect(await store.saveQuickComment('Add the evidence link.')).toBe(true);
       expect(store.quickComments().map((q) => q.id)).toEqual([9]);
       expect(toasts.success).toHaveBeenCalledWith('Saved as a quick comment.');
+    });
+
+    describe('edit and delete of the texts the caller saved (F-006)', () => {
+      const mine = { id: 3, body: 'Add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z', editable: true };
+      const theirs = { id: 4, body: 'Name the partner.', createdAt: '2026-11-11T10:00:00.000Z', editable: false };
+      const load = async () => {
+        api.quickComments.mockReturnValue(of([theirs, mine]));
+        await store.loadQuickComments();
+      };
+
+      it('edit sends the trimmed text and replaces the entry where it stands', async () => {
+        await load();
+        expect(await store.editQuickComment(3, '  Add the DOI or URL.  ')).toEqual({ ok: true });
+        expect(api.editQuickComment).toHaveBeenCalledWith(3, 'Add the DOI or URL.');
+        expect(store.quickComments().map((q) => [q.id, q.body])).toEqual([
+          [4, 'Name the partner.'],
+          [3, 'Add the DOI or URL.'],
+        ]);
+        expect(store.quickBusy()).toBeNull();
+      });
+
+      it('an empty text sends nothing', async () => {
+        await load();
+        expect(await store.editQuickComment(3, '   ')).toEqual({ ok: false, message: '' });
+        expect(api.editQuickComment).not.toHaveBeenCalled();
+      });
+
+      it('a second tap while the first write is on its way sends nothing (edit and delete share the lock)', async () => {
+        await load();
+        const slow = new Subject<QuickComment>();
+        api.editQuickComment.mockReturnValueOnce(slow);
+        const first = store.editQuickComment(3, 'New text');
+        expect(store.quickBusy()).toEqual({ id: 3, kind: 'edit' });
+        expect(await store.editQuickComment(3, 'New text')).toEqual({ ok: false, message: '' });
+        expect(await store.deleteQuickComment(3)).toEqual({ ok: false, message: '' });
+        slow.next({ ...mine, body: 'New text' });
+        slow.complete();
+        await first;
+        expect(api.editQuickComment).toHaveBeenCalledTimes(1);
+        expect(api.deleteQuickComment).not.toHaveBeenCalled();
+      });
+
+      it('a duplicate text is refused with the server\'s message and the list stays as it was', async () => {
+        await load();
+        api.editQuickComment.mockReturnValueOnce(refusal(409, 'ASSESSMENT_QUICK_COMMENT_DUPLICATE', 'This text is already in the list.'));
+        expect(await store.editQuickComment(3, 'Name the partner.')).toEqual({ ok: false, message: 'This text is already in the list.' });
+        expect(store.quickComments()).toEqual([theirs, mine]);
+        expect(store.quickBusy()).toBeNull();
+      });
+
+      it('an entry that is gone (404) leaves the list and the edit says why', async () => {
+        await load();
+        api.editQuickComment.mockReturnValueOnce(refusal(404, 'ASSESSMENT_QUICK_COMMENT_NOT_FOUND', 'This quick comment no longer exists.'));
+        expect(await store.editQuickComment(3, 'New text')).toEqual({ ok: false, message: 'This quick comment no longer exists.' });
+        expect(store.quickComments()).toEqual([theirs]);
+      });
+
+      it('an entry that is not the caller\'s (403) stops being offered for editing', async () => {
+        await load();
+        api.editQuickComment.mockReturnValueOnce(refusal(403, 'ASSESSMENT_QUICK_COMMENT_NOT_OWNER', 'Only the person who saved a quick comment can change or delete it.'));
+        const outcome = await store.editQuickComment(3, 'New text');
+        expect(outcome.ok).toBe(false);
+        expect(store.quickComments().find((q) => q.id === 3)!.editable).toBe(false);
+      });
+
+      it('delete removes the entry from the list', async () => {
+        await load();
+        expect(await store.deleteQuickComment(3)).toEqual({ ok: true });
+        expect(api.deleteQuickComment).toHaveBeenCalledWith(3);
+        expect(store.quickComments()).toEqual([theirs]);
+        expect(store.quickBusy()).toBeNull();
+      });
+
+      it('delete of an entry that is already gone (404) counts as deleted: a double tap or a colleague\'s delete is not an error', async () => {
+        await load();
+        api.deleteQuickComment.mockReturnValueOnce(refusal(404, 'ASSESSMENT_QUICK_COMMENT_NOT_FOUND', 'This quick comment no longer exists.'));
+        expect(await store.deleteQuickComment(3)).toEqual({ ok: true });
+        expect(store.quickComments()).toEqual([theirs]);
+      });
+
+      it('a delete that fails (network) keeps the entry and says why', async () => {
+        await load();
+        api.deleteQuickComment.mockReturnValueOnce(refusal(503, 'SERVICE_UNAVAILABLE', 'Try again in a moment.'));
+        expect(await store.deleteQuickComment(3)).toEqual({ ok: false, message: 'Try again in a moment.' });
+        expect(store.quickComments()).toEqual([theirs, mine]);
+        expect(store.quickBusy()).toBeNull();
+      });
     });
   });
 

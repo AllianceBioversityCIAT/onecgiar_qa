@@ -59,9 +59,11 @@ import type {
   MembershipRecord,
   NewAssessmentRow,
   NewCommentRow,
+  LockedQuickComment,
   NewQuickCommentRow,
   NewReleaseRow,
   QuickCommentRecord,
+  QuickCommentUpdate,
   RoundOneThreadRow,
   EscalationThreadRow,
   ReportingChangeRecord,
@@ -1186,7 +1188,12 @@ export class InMemoryAssessmentStore implements AssessmentStore {
           (x, y) =>
             y.createdAt.getTime() - x.createdAt.getTime() || y.id - x.id,
         )
-        .map(({ id, body, createdAt }) => ({ id, body, createdAt })),
+        .map(({ id, body, createdAt, createdBy }) => ({
+          id,
+          body,
+          createdAt,
+          createdBy,
+        })),
     );
   }
 
@@ -1858,6 +1865,7 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
         id: existing.id,
         body: existing.body,
         createdAt: existing.createdAt,
+        createdBy: existing.createdBy,
         created: false,
       });
     }
@@ -1879,8 +1887,63 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
       id: created.id,
       body: created.body,
       createdAt: created.createdAt,
+      createdBy: created.createdBy,
       created: true,
     });
+  }
+
+  lockQuickComment(id: number): Promise<LockedQuickComment | undefined> {
+    this.world.statements += 1;
+    const row = this.world.quickComments.find((q) => q.id === id);
+    return Promise.resolve(
+      row === undefined
+        ? undefined
+        : {
+            id: row.id,
+            roleCode: row.roleCode,
+            body: row.body,
+            createdAt: row.createdAt,
+            createdBy: row.createdBy,
+          },
+    );
+  }
+
+  updateQuickComment(
+    id: number,
+    body: string,
+    bodyHash: string,
+  ): Promise<QuickCommentUpdate> {
+    this.world.statements += 1;
+    this.world.writeLog.push('updateQuickComment');
+    const row = this.world.quickComments.find((q) => q.id === id);
+    if (row === undefined) return Promise.resolve('updated');
+    if (
+      this.world.quickComments.some(
+        (q) =>
+          q.id !== id && q.roleCode === row.roleCode && q.bodyHash === bodyHash,
+      )
+    ) {
+      return Promise.resolve('duplicate');
+    }
+    const before = { body: row.body, bodyHash: row.bodyHash };
+    row.body = body;
+    row.bodyHash = bodyHash;
+    this.undo.push(() => {
+      row.body = before.body;
+      row.bodyHash = before.bodyHash;
+    });
+    return Promise.resolve('updated');
+  }
+
+  deleteQuickComment(id: number): Promise<void> {
+    this.world.statements += 1;
+    this.world.writeLog.push('deleteQuickComment');
+    const before = this.world.quickComments;
+    this.world.quickComments = before.filter((q) => q.id !== id);
+    this.undo.push(() => {
+      this.world.quickComments = before;
+    });
+    return Promise.resolve();
   }
 }
 

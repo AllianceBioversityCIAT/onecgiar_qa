@@ -57,6 +57,7 @@ export type FinishOutcome =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string; readonly code?: string; readonly coreKeys?: readonly string[] };
 /** Round 2 (Lead): a decision or its clear. A refusal's `message` is also in `decisionErrors`, next to the control. */
+export type QuickCommentOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
 export type DecisionOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
 /** The Lead's decision write on its way: which comment, and whether it decides or clears. */
 export interface DecidingState {
@@ -292,6 +293,8 @@ export class ReviewStore implements OnDestroy {
   readonly clarifyClosed = signal(false);
   readonly quickComments = signal<readonly QuickComment[]>([]);
   readonly savingQuick = signal(false);
+  /** The quick comment whose edit or delete is on its way (one at a time: a second tap, or another row, waits). */
+  readonly quickBusy = signal<{ readonly id: number; readonly kind: 'edit' | 'delete' } | null>(null);
   /**
    * The QA Admin acting as a reviewer (admin/acts-as-reviewer): the roles the server offers on this result (empty for
    * anyone else) and the one the view was built for (`null` = reading only).
@@ -950,6 +953,55 @@ export class ReviewStore implements OnDestroy {
     } finally {
       this.savingQuick.set(false);
     }
+  }
+
+  /**
+   * Edits a text the caller saved (F-006): the entry keeps its place, and the role sees the new text on its next read.
+   * A refusal comes back as `message` for the picker to show under the row; a gone entry (404) leaves the list and a
+   * colleague's (403) stops being offered for editing, so the list never keeps a control the server refuses.
+   */
+  async editQuickComment(id: number, body: string): Promise<QuickCommentOutcome> {
+    const text = body.trim();
+    if (!text || this.quickBusy() !== null) return { ok: false, message: '' };
+    this.quickBusy.set({ id, kind: 'edit' });
+    try {
+      const saved = await firstValueFrom(this.api.editQuickComment(id, text));
+      this.quickComments.update((list) => list.map((q) => (q.id === saved.id ? saved : q)));
+      return { ok: true };
+    } catch (error) {
+      const e = toApiError(error);
+      this.dropStaleQuickComment(id, e.code);
+      return { ok: false, message: e.message };
+    } finally {
+      this.quickBusy.set(null);
+    }
+  }
+
+  /** Deletes a text the caller saved, for the whole role. An entry that is already gone (404) counts as deleted. */
+  async deleteQuickComment(id: number): Promise<QuickCommentOutcome> {
+    if (this.quickBusy() !== null) return { ok: false, message: '' };
+    this.quickBusy.set({ id, kind: 'delete' });
+    try {
+      await firstValueFrom(this.api.deleteQuickComment(id));
+      this.quickComments.update((list) => list.filter((q) => q.id !== id));
+      return { ok: true };
+    } catch (error) {
+      const e = toApiError(error);
+      if (e.code === ASSESSMENT_ERROR.QUICK_COMMENT_NOT_FOUND) {
+        this.quickComments.update((list) => list.filter((q) => q.id !== id));
+        return { ok: true };
+      }
+      this.dropStaleQuickComment(id, e.code);
+      return { ok: false, message: e.message };
+    } finally {
+      this.quickBusy.set(null);
+    }
+  }
+
+  /** What a refusal says about the entry itself: gone (404) leaves the list; not the caller's (403) stops being editable. */
+  private dropStaleQuickComment(id: number, code: string): void {
+    if (code === ASSESSMENT_ERROR.QUICK_COMMENT_NOT_FOUND) this.quickComments.update((list) => list.filter((q) => q.id !== id));
+    else if (code === ASSESSMENT_ERROR.QUICK_COMMENT_NOT_OWNER) this.quickComments.update((list) => list.map((q) => (q.id === id ? { ...q, editable: false } : q)));
   }
 
   // ---------- Shared ----------
