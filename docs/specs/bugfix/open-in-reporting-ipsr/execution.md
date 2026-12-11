@@ -183,3 +183,4 @@
 
 - Yeck's OK relayed by Santi ("ya tengo el ok de Yeck"). `origin/staging` was still `906b7ce6` (this branch's base), so `git merge --no-ff origin/fix/open-in-reporting-ipsr` was clean (no F-064 on staging → no `assessment.store.ts` conflict). Pushed: `906b7ce6..bb08f31b` (`🔀 merge(review-page): merge fix/open-in-reporting-ipsr into staging`). Done in a temporary worktree so the running validation was not disturbed.
 - Santi: Cris has set `SP_REPORTING_IPSR_RESULT_URL` in PROD. Remaining: `staging → main` PR (Santi or Cris), then T-5 step 5 in PROD (IPSR phase 9, package 28866).
+- PR `staging → main` opened: #22 (https://github.com/AllianceBioversityCIAT/onecgiar_qa/pull/22), on Santi's request 2026-12-11. Merge is Santi/Cris's; T-5 step 5 follows the PROD deploy.
