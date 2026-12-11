@@ -35,8 +35,8 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Design refs:** design.md § 11 P-14a, P-14b, P-15, P-16; `judgment.md` N-2
 - **Scope:** no code. Santi asks and records the answers in `design.md` § 11 (each row becomes verified, or goes to the Pivot Protocol):
   - **Reporting team:**
-    - P-14a: does intake take back a result whose `not_qaed` release was accepted? Try one on Reporting TEST.
-    - P-14b: is a `qaed` release final?
+    - P-14a: does intake take back a result whose `not_qaed` release was accepted? Try one on Reporting TEST. **Answered yes (Reporting team via Santi, 2026-12-11); TEST call still owed.**
+    - P-14b: is a `qaed` release final? **Answered yes (Reporting team via Santi, 2026-12-11).**
     - Q-2: what does intake answer for an unsubmitted result?
     - N-2: what happens to a second release for a result already Quality Assessed?
   - **Mariagiulia:** P-15 (Admin ends go back; sign-offs stay).
