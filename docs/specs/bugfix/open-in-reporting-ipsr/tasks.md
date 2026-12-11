@@ -41,7 +41,7 @@ T-1 (regression tests, red) ──> T-2 (data + endpoint) ──> T-3 (builder +
 
 ## T-2: IPSR phase per cycle — column, migration 0020, endpoint, audit, membership read
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** FR-3 "Set and read" incl. AND IT MUST "only a whole number 1 to 4294967295, or `null`" and BUT "must NOT change the PRMS phase or anything else"; FR-3 "Not an Admin"; NFR-2; NFR-3

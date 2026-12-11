@@ -16,6 +16,8 @@ export interface CycleView {
   createdAt: Date;
   /** The PRMS phase this cycle belongs to, or null when none is set. */
   reportingPhaseId: number | null;
+  /** The PRMS phase Innovation Packages use, or null when none is set. */
+  reportingIpsrPhaseId: number | null;
 }
 
 /** The display name of a cycle (FR-1: year 2027 → "2027 cycle"). */
@@ -32,5 +34,6 @@ export function toCycleView(row: CycleSummaryRow): CycleView {
     endsOn: row.endsOn,
     createdAt: row.createdAt,
     reportingPhaseId: row.reportingPhaseId,
+    reportingIpsrPhaseId: row.reportingIpsrPhaseId,
   };
 }

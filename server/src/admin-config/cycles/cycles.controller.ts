@@ -34,6 +34,7 @@ import type { CycleView } from './cycle-view.js';
 import { CyclesService } from './cycles.service.js';
 import { CycleIdParams } from './dto/cycle-params.js';
 import { CreateCycleDto } from './dto/create-cycle.dto.js';
+import { UpdateCycleReportingIpsrPhaseDto } from './dto/update-cycle-reporting-ipsr-phase.dto.js';
 import { UpdateCycleReportingPhaseDto } from './dto/update-cycle-reporting-phase.dto.js';
 import { CycleModel } from './models/cycle.model.js';
 
@@ -169,6 +170,34 @@ export class CyclesController {
       this.context(actor, request),
       id,
       dto.reportingPhaseId,
+    );
+    return this.cycles.get(cycleId);
+  }
+
+  // @akili-spec bugfix/open-in-reporting-ipsr
+  @ApiOperation({
+    summary: "Set, change or clear a cycle's PRMS IPSR phase id",
+    description:
+      'Sends `reportingIpsrPhaseId` as a whole number (1 to 4294967295) or `null` to clear it. It is the `phase=` number of Innovation Packages in PRMS. Works on a draft, active or closed cycle and changes nothing else on it, the PRMS phase included. Sending the same value again succeeds; no `Idempotency-Key` is needed. Answers the cycle as read after the commit.',
+  })
+  @ApiOkEnvelope(CycleModel)
+  @ApiErrorResponses({
+    ...ACCESS,
+    400: ['VALIDATION_FAILED', 'MALFORMED_JSON'],
+    404: ['CYCLES_NOT_FOUND'],
+  })
+  @HttpCode(200)
+  @Put(':id/reporting-ipsr-phase')
+  async setReportingIpsrPhase(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() request: RequestWithId,
+    @Param() { id }: CycleIdParams,
+    @Body() dto: UpdateCycleReportingIpsrPhaseDto,
+  ): Promise<CycleView> {
+    const { cycleId } = await this.cycles.setReportingIpsrPhase(
+      this.context(actor, request),
+      id,
+      dto.reportingIpsrPhaseId,
     );
     return this.cycles.get(cycleId);
   }
