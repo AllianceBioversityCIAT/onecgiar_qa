@@ -3,7 +3,7 @@ import { FormField, form, validate } from '@angular/forms/signals';
 import { errorVisible } from '../../../core/forms/field-error';
 import { requiredText } from '../../../core/forms/text-validators';
 import { HlmInput } from '@spartan/input';
-import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTooltipImports, discardGuard } from '../../../ui';
+import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, discardGuard } from '../../../ui';
 import { AUDIENCES, CORRECTION_AUDIENCE, CycleStep, PROGRAMS, ReopenMode, Timeline } from './cycle.mock';
 import { formatNumber, parseDate, stepState } from './cycle.logic';
 import { boundaryPart, stepDateIssues, toApiDay } from './cycle.mapper';
@@ -52,7 +52,7 @@ interface StepDraft {
 /** "Edit step" / "New step" drawer (every step card and every "Add step" button). */
 @Component({
   selector: 'qa-cycle-step-drawer',
-  imports: [FormField, QaButtonImports, HlmInput, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTooltipImports, StepDeadlineNotice, StepDeadlineConfirm],
+  imports: [FormField, QaButtonImports, HlmInput, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, StepDeadlineNotice, StepDeadlineConfirm],
   template: `
     <qa-drawer [(open)]="open" [closeGuard]="discard.guard" [title]="title()" [subtitle]="request().timeline.name" width="720px">
       @if (open()) {
@@ -136,6 +136,7 @@ interface StepDraft {
                 />
                 <qa-date-picker [value]="stepForm.opens().value()" [openAt]="previousDay()" (valueChange)="stepForm.opens().value.set($event)" label="Pick the opening date" class="absolute top-1/2 right-1 -translate-y-1/2" />
               </span>
+              <qa-time-picker [value]="stepForm.opensTime().value()" (valueChange)="stepForm.opensTime().value.set($event); tidyTime('opensTime')" label="Opening time, 24-hour, Rome">
               <input
                 hlmInput
                 qaTimeMask
@@ -148,8 +149,9 @@ interface StepDraft {
                 [attr.aria-invalid]="bad().opensTime ? true : null"
                 [attr.aria-describedby]="opensError() ? 'cycle-step-opens-err' : null"
                 [attr.data-error]="bad().opensTime"
-                class="h-9 w-[max(72px,calc(5ch+26px))] rounded-lg border-(--border) bg-(--field-bg) px-3 py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
+                class="h-9 w-[calc(5ch+2.25rem+13px)] min-w-[calc(5ch+2.25rem+13px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
               />
+              </qa-time-picker>
               </span>
                 }
               </div>
@@ -160,6 +162,7 @@ interface StepDraft {
                   <input hlmInput type="text" [formField]="stepForm.closes" aria-labelledby="cycle-step-closes" placeholder="Select date" [attr.aria-invalid]="bad().closes ? true : null" [aria-describedby]="closesDescribedBy()" [attr.data-error]="bad().closes" class="h-9 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-10 pl-3 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)" />
                   <qa-date-picker [value]="stepForm.closes().value()" [openAt]="d.opens" (valueChange)="stepForm.closes().value.set($event)" label="Pick the closing date" class="absolute top-1/2 right-1 -translate-y-1/2" />
                 </span>
+                <qa-time-picker [value]="stepForm.closesTime().value()" (valueChange)="stepForm.closesTime().value.set($event); tidyTime('closesTime')" label="Closing time, 24-hour, Rome">
                 <input
                   hlmInput
                   qaTimeMask
@@ -172,8 +175,9 @@ interface StepDraft {
                   [attr.aria-invalid]="bad().closesTime ? true : null"
                   [aria-describedby]="closesDescribedBy()"
                   [attr.data-error]="bad().closesTime"
-                  class="h-9 w-[max(72px,calc(5ch+26px))] rounded-lg border-(--border) bg-(--field-bg) px-3 py-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
+                  class="h-9 w-[calc(5ch+2.25rem+13px)] min-w-[calc(5ch+2.25rem+13px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
                 />
+                </qa-time-picker>
               </span>
               </div>
             </div>

@@ -454,3 +454,30 @@ describe('TimelineDrawer — step times at large text (review 01-dec, 390 px at 
     }
   });
 });
+
+@Component({
+  imports: [TimelineDrawer],
+  template: `<qa-cycle-timeline-drawer [(open)]="open" [request]="{ timeline: null }" [official]="official" />`,
+})
+class MockHost {
+  readonly open = signal(true);
+  readonly official = OFFICIAL_TIMELINE;
+}
+
+describe('TimelineDrawer — "Load results into step 1 now" is the shared switch', () => {
+  it('renders qa-switch named by its label and described by its hint, and toggles', async () => {
+    const fixture = TestBed.createComponent(MockHost);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(document.querySelector('button[role="checkbox"]')).toBeNull();
+    const sw = document.querySelector<HTMLButtonElement>('qa-switch button[role="switch"][aria-labelledby="cycle-tl-run-now"]')!;
+    expect(sw).not.toBeNull();
+    expect(document.getElementById('cycle-tl-run-now')?.textContent?.trim()).toBe('Load results into step 1 now');
+    expect(sw.getAttribute('aria-describedby')).toBe('cycle-tl-run-now-hint');
+    const before = sw.getAttribute('aria-checked');
+    sw.click();
+    fixture.detectChanges();
+    expect(sw.getAttribute('aria-checked')).not.toBe(before);
+  });
+});
