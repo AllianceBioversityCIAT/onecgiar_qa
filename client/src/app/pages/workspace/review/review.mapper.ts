@@ -18,7 +18,6 @@ import {
 } from '../../../core/api/assessment.models';
 import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/acting-role';
 import { evidenceEntry } from '../../../core/domain/evidence-entry';
-import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../../core/domain/toc-statement-label';
 import {
   ReviewerMode,
   fieldMark,
@@ -39,6 +38,7 @@ import {
   openComments,
 } from '../../../core/domain/field-state';
 import { fieldLabel } from '../../../core/domain/field-label';
+import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../../core/domain/toc-statement-label';
 import { formatDay, romeInstantLabel, todayInRome } from '../../../core/domain/rome-date';
 import { STATUS_LABELS, qaStatusPill } from '../results/qa-status';
 import type { CommentsDrawerMode, CommentsDrawerVm } from './review-comments-drawer';
