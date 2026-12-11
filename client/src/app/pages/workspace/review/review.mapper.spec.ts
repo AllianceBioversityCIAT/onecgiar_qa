@@ -455,6 +455,23 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(closed.total).toBe(toReviewVm(v).total + 1);
     });
 
+    // F-064: a field that changed in round 2 and is now empty stays only when it has a real Before, so the Lead sees
+    // Before X / Now —. With no `previous` (older server, failed read) or a Before that reads the same as Now (a raw
+    // shape change such as null -> []), F-033 hides it as before: an empty "Updated" card has nothing to compare.
+    it('keeps an empty optional field marked updated only when its previous value reads differently', () => {
+      const opt = (key: string, over: Partial<AssessmentField> = {}) =>
+        field({ key, label: key, mode: 'view', required: false, value: null, updated: true, ...over });
+      const vm = toReviewVm(
+        withSection([
+          opt('opt.before', { previous: { value: 'Old text', labels: null, notApplicable: false } }),
+          opt('opt.no-previous'),
+          opt('opt.same-text', { value: [], previous: { value: null, labels: null, notApplicable: false } }),
+          field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null }),
+        ]),
+      );
+      expect(shown(vm, 'policy_change_info')).toEqual(['opt.before']);
+    });
+
     it('drops a section left with no field, and never hides a Theory of Change field (always complete, OQ-7)', () => {
       const v = withSection([field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null })]);
       const toc = v.sections.find((s) => s.key === 'theory_of_change')!;
@@ -469,6 +486,74 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       });
       expect(vm.sections.map((s) => s.key)).not.toContain('policy_change_info');
       expect(vm.sections.find((s) => s.key === 'theory_of_change')!.toc!.groups.flatMap((g) => g.items).some((c) => c.eyebrow === 'Narrative')).toBe(true);
+    });
+  });
+
+  // F-064: the value the previous load held, shown in the card's Before / Now block.
+  describe('F-064 Before / Now', () => {
+    const program = (over: Partial<AssessmentField> = {}): AssessmentField =>
+      field({
+        key: 'general.primary_program',
+        label: 'Primary program',
+        type: 'select',
+        value: 8,
+        labels: { initiatives: { '8': 'SP08 Gender' } },
+        updated: true,
+        ...over,
+      });
+
+    it('an updated field with `previous` reads the previous label as `before`', () => {
+      const vm = toFieldVm(
+        program({ previous: { value: 7, labels: { initiatives: { '7': 'SP07 Climate' } }, notApplicable: false } }),
+        true,
+      );
+      expect(vm.before).toBe('SP07 Climate');
+      expect(vm.value).toBe('SP08 Gender');
+    });
+
+    it('names an id the previous labels lack with the current labels (merged, the previous wins)', () => {
+      const vm = toFieldVm(
+        program({
+          value: [8, 9],
+          labels: { initiatives: { '8': 'SP08 Gender', '9': 'SP09 Now' } },
+          previous: { value: [8, 9], labels: { initiatives: { '9': 'SP09 Then' } }, notApplicable: false },
+        }),
+        true,
+      );
+      expect(vm.before).toBe('SP08 Gender, SP09 Then');
+    });
+
+    it('gives null when the previous text equals the current one', () => {
+      const vm = toFieldVm(program({ previous: { value: 8, labels: null, notApplicable: false } }), true);
+      expect(vm.before).toBeNull();
+    });
+
+    it('gives null on a field that is not updated, even with `previous`', () => {
+      const vm = toFieldVm(
+        program({ updated: false, previous: { value: 7, labels: { initiatives: { '7': 'SP07 Climate' } }, notApplicable: false } }),
+        true,
+      );
+      expect(vm.before).toBeNull();
+    });
+
+    it('gives null with no `previous` (older server), and the Updated chip stays', () => {
+      const vm = toFieldVm(program(), true);
+      expect(vm.before).toBeNull();
+      expect(vm.updated).toBe(true);
+      expect(chipLabels(vm)).toContain('Updated');
+    });
+
+    it('reads `previous.notApplicable` as Not applicable', () => {
+      const vm = toFieldVm(program({ previous: { value: null, labels: null, notApplicable: true } }), true);
+      expect(vm.before).toBe('Not applicable');
+    });
+
+    it('shows Before X / Now — on a field that is empty now', () => {
+      const vm = toFieldVm(
+        field({ key: 'general.description', label: 'Description', value: null, updated: true, previous: { value: 'Old text', labels: null, notApplicable: false } }),
+        true,
+      );
+      expect([vm.before, vm.value]).toEqual(['Old text', '—']);
     });
   });
 

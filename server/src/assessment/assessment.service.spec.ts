@@ -1,5 +1,6 @@
 // @akili-spec assessment/step-1-assessment
 import { readFileSync } from 'node:fs';
+import { Logger } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { FieldConfigCatalogMissingError } from '../admin-config/admin-config.errors.js';
 import type { FieldCatalogSource } from '../admin-config/field-config/field-catalog.ports.js';
@@ -847,6 +848,145 @@ describe('DD-7: the snapshot is read through the real writer key (KZ-ingestion--
       labels: { initiatives: { '3': 'SP03 Apple' } },
     });
     expect(fieldOf(view, 'general.title')).toMatchObject({ labels: null });
+  });
+});
+
+// F-064: an updated round-2 field carries the value of the previous load.
+describe('F-064: the previous value of an updated round-2 field', () => {
+  const twoRounds = async (
+    s: ReturnType<typeof setup>,
+    over: { changedFields?: string[] | null; firstSk?: string } = {},
+  ) => {
+    const first = await s.add(
+      5001,
+      { 'general.title': 'First title', 'general.description': 'Same' },
+      {
+        round: 1,
+        ended: true,
+        endReason: 'returned',
+        ...(over.firstSk === undefined ? {} : { snapshotSk: over.firstSk }),
+      },
+    );
+    await s.add(
+      5001,
+      { 'general.title': 'Second title', 'general.description': 'Same' },
+      {
+        round: 2,
+        previousMembershipId: first.id,
+        changedFields:
+          over.changedFields === undefined
+            ? ['general.title']
+            : over.changedFields,
+      },
+    );
+    return first;
+  };
+
+  it('gives the updated field `previous` from the earlier snapshot, and `value` from the current one', async () => {
+    const s = setup();
+    await twoRounds(s);
+
+    const view = await s.service.open(admin(), 1, 5001);
+
+    expect(fieldOf(view, 'general.title')).toMatchObject({
+      value: 'Second title',
+      updated: true,
+      previous: { value: 'First title', labels: null, notApplicable: false },
+    });
+    expect(
+      Object.hasOwn(fieldOf(view, 'general.description')!, 'previous'),
+    ).toBe(false);
+  });
+
+  it('reads the earlier snapshot in one more GetItem, and none on a new round-2 membership', async () => {
+    const s = setup();
+    await twoRounds(s);
+    const get = vi.spyOn(s.snapshots, 'get');
+    await s.service.open(admin(), 1, 5001);
+    expect(get).toHaveBeenCalledTimes(2);
+
+    const fresh = setup();
+    await fresh.add(
+      5002,
+      { 'general.title': 'New' },
+      { round: 2, previousMembershipId: null },
+    );
+    const freshGet = vi.spyOn(fresh.snapshots, 'get');
+    const view = await fresh.service.open(admin(), 1, 5002);
+    expect(freshGet).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(view)).not.toContain('"previous"');
+  });
+
+  it('reads nothing more when no field changed (changed_fields NULL or empty)', async () => {
+    const s = setup();
+    await twoRounds(s, { changedFields: [] });
+    const get = vi.spyOn(s.snapshots, 'get');
+    await s.service.open(admin(), 1, 5001);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('BUT round 1 never carries it', async () => {
+    const s = setup();
+    await twoRounds(s);
+    const view = await s.service.open(admin(), 1, 5001, 1);
+    expect(JSON.stringify(view)).not.toContain('"previous"');
+  });
+
+  it('a missing earlier snapshot leaves the view whole, with no `previous`, and one warn line with ids only', async () => {
+    const s = setup();
+    await twoRounds(s, { firstSk: 'SNAP#nowhere' });
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const view = await s.service.open(admin(), 1, 5001);
+      expect(fieldOf(view, 'general.title')).toMatchObject({
+        value: 'Second title',
+        updated: true,
+      });
+      expect(Object.hasOwn(fieldOf(view, 'general.title')!, 'previous')).toBe(
+        false,
+      );
+      const lines = warn.mock.calls.map((c) => String(c[0]));
+      const line = lines.find((l) =>
+        l.startsWith('assessment_previous_snapshot_missing'),
+      );
+      expect(line).toMatch(
+        /^assessment_previous_snapshot_missing membership=\d+$/,
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a failing earlier read never breaks the view', async () => {
+    const s = setup();
+    const first = await twoRounds(s);
+    const real = s.snapshots.get.bind(s.snapshots);
+    let refused = 0;
+    vi.spyOn(s.snapshots, 'get').mockImplementation((code, sk) => {
+      if (`SNAP#${sk}` !== first.snapshotSk) return real(code, sk);
+      refused++;
+      return Promise.reject(new Error('dynamo down'));
+    });
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const view = await s.service.open(admin(), 1, 5001);
+      expect(refused).toBe(1);
+      expect(fieldOf(view, 'general.title')).toMatchObject({
+        value: 'Second title',
+      });
+      expect(JSON.stringify(view)).not.toContain('"previous"');
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /^assessment_previous_snapshot_missing membership=\d+$/,
+        ),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

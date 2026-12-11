@@ -1,5 +1,6 @@
 // @akili-spec escalation/round-2
 import { PutItemCommand } from '@aws-sdk/client-dynamodb';
+import { Logger } from '@nestjs/common';
 import type { OpenAPIObject } from '@nestjs/swagger';
 import { vi } from 'vitest';
 import { buildOpenApiDocument } from '../src/common/openapi.js';
@@ -71,6 +72,8 @@ interface ViewField {
   actionable: boolean;
   updated: boolean;
   thread: ThreadItem[];
+  value?: unknown;
+  previous?: { value: unknown; labels: unknown; notApplicable: boolean };
 }
 
 const fieldsOf = (body: {
@@ -341,6 +344,83 @@ describe('Round-2 view of the Lead (e2e)', () => {
     });
   });
 
+  // F-064: the updated field carries the value of the previous load (the round-1 snapshot).
+  describe('F-064 previous value', () => {
+    it("the Lead's GET gives the changed field `previous.value` from the round-1 snapshot and `value` from round 2", async () => {
+      const changed = await addTwoRounds(
+        a,
+        { resultId: 2003, previous: true },
+        ['general.title'],
+      );
+
+      const res = await open(changed.code);
+
+      expect(res.status).toBe(200);
+      const fields = fieldsOf(res.body);
+      expect(fields['general.title']).toMatchObject({
+        value: 'Re-submitted',
+        updated: true,
+        previous: {
+          value: 'First submission',
+          labels: null,
+          notApplicable: false,
+        },
+      });
+      // Only the updated field carries it.
+      expect(
+        Object.values(fields)
+          .filter((f) => f.previous !== undefined)
+          .map((f) => f.key),
+      ).toEqual(['general.title']);
+    });
+
+    it('a changed key the earlier snapshot lacks reads `previous.notApplicable`', async () => {
+      const fields = fieldsOf((await open()).body);
+      expect(fields[CHANGED]!.previous).toEqual({
+        value: null,
+        labels: null,
+        notApplicable: true,
+      });
+    });
+
+    it('BUT a missing earlier snapshot still answers 200, with no `previous` and a warn line with ids only', async () => {
+      const changed = await addTwoRounds(
+        a,
+        { resultId: 2004, previous: true },
+        ['general.title'],
+      );
+      a.world.memberships.find((m) => m.id === changed.roundOneId)!.snapshotSk =
+        'SNAP#gone';
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      const res = await open(changed.code);
+
+      expect(res.status).toBe(200);
+      expect(fieldsOf(res.body)['general.title']).toMatchObject({
+        value: 'Re-submitted',
+        updated: true,
+      });
+      expect(JSON.stringify(res.body)).not.toContain('"previous"');
+      const lines = warn.mock.calls.map((c) => String(c[0]));
+      expect(lines).toContain(
+        `assessment_previous_snapshot_missing membership=${changed.roundTwoId}`,
+      );
+      expect(lines.join('\n')).not.toContain('First submission');
+    });
+
+    it('BUT a new round-2 membership carries no `previous`', async () => {
+      const fresh = await addTwoRounds(
+        a,
+        { resultId: 2002, previous: false },
+        null,
+      );
+      const res = await open(fresh.code);
+      expect(JSON.stringify(res.body)).not.toContain('"previous"');
+    });
+  });
+
   describe('FR-7 carried greens', () => {
     it('Carried green: green in round 1, uncommented, unchanged shows green before the Lead writes anything', async () => {
       comment(7001, { state: 'disagreed' }); // on COMMENTED only
@@ -525,6 +605,16 @@ describe('Round-2 view of the Lead (e2e)', () => {
           'carried',
           'thread',
         ]),
+      );
+      // F-064: optional, only on an updated round-2 field.
+      expect(
+        schemas['AssessmentFieldModel']!.properties!['previous'],
+      ).toBeDefined();
+      expect(schemas['AssessmentFieldModel']!.required).not.toContain(
+        'previous',
+      );
+      expect(schemas['AssessmentPreviousValueModel']!.required).toEqual(
+        expect.arrayContaining(['value', 'labels', 'notApplicable']),
       );
       const item = schemas['AssessmentThreadItemModel']!;
       expect(Object.keys(item.properties!).sort()).toEqual(

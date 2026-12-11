@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, input, output } from '@angular/core';
 import { QaTooltipImports } from '../../../ui';
 import { ReviewAiNote } from './review-ai-note';
@@ -16,7 +17,7 @@ export interface TocCardAction {
 /** "Theory of change" section: contributions grouped by science program (or the ToC mapping card). */
 @Component({
   selector: 'qa-review-toc-section',
-  imports: [QaTooltipImports, ReviewAiNote, ReviewCardActions, ReviewInstructionNote, ReviewLeadThread, ReviewStateChips],
+  imports: [NgTemplateOutlet, QaTooltipImports, ReviewAiNote, ReviewCardActions, ReviewInstructionNote, ReviewLeadThread, ReviewStateChips],
   templateUrl: './review-toc-section.html',
   host: { class: 'contents' },
 })
@@ -34,6 +35,8 @@ export class ReviewTocSection {
   readonly busyKeys = input<ReadonlySet<string>>(new Set());
   /** Why the last green write on a field was refused, by field key (shown on the field's first card). */
   readonly errors = input<ReadonlyMap<string, string>>(new Map());
+  /** F-064: previous entries gone in Reporting (TocVm.removed), listed once at the end of the section. */
+  readonly removed = input<readonly string[]>([]);
   readonly act = output<TocCardAction>();
 
   protected readonly tip = TOC_TIP;

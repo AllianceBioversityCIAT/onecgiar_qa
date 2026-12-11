@@ -338,6 +338,16 @@ export interface AssessmentField {
   /** The key changed since round 1. Round 1: `false`. */
   readonly updated?: boolean;
   /**
+   * F-064, round 2, only with `updated: true`: what the previous load held for the field. `value` is raw (`null` with
+   * `notApplicable` when that load had no key); `labels` are that load's, in the field's own lists. Absent otherwise,
+   * when the server could not read the earlier load, and on an older server: read absent as "no previous value".
+   */
+  readonly previous?: {
+    readonly value: unknown;
+    readonly labels: FieldLabels | null;
+    readonly notApplicable: boolean;
+  };
+  /**
    * Round 2, Lead (FR-12): nobody reviewed the field in round 1 ("Not reviewed in round 1"), from the keys kept at the
    * round-1 end. Only an actionable field carries it. Absent or `false` otherwise, and always in round 1.
    */
