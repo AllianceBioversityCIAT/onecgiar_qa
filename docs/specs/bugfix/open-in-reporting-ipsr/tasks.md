@@ -81,7 +81,7 @@ T-1 (regression tests, red) ──> T-2 (data + endpoint) ──> T-3 (builder +
   4. Docs/descriptions: `server/src/config/AGENTS.md:17,47`, `docs/sp-view/README.md:75`, `docs/sp-view/reporting-integration.md:105`, `models/assessment.model.ts:95`, `sp-view/models/sp-view.model.ts:292`.
   - Backend route: lead `nestjs-feature` · tests `nestjs-testing` · test-first (`tdd`).
 - **Tests:** `reporting-link.spec.ts` (every row of the § 3 table: package + IPSR set + phase; package + IPSR set + null phase → no `phase=`; package + IPSR unset → today's link; package + both unset → `null`; other types unchanged; `#` in a template keeps the rule); `env.validation.spec.ts` (invalid IPSR template stops startup, unset is fine); e2e `assessment-view.e2e-spec.ts` and `sp-view.e2e-spec.ts` (package → IPSR link; KP → today's link).
-- **Verification:** `cd server && pnpm run build && npx tsc --noEmit -p tsconfig.json && pnpm run lint && pnpm test && pnpm run test:e2e -- test/assessment-view.e2e-spec.ts test/sp-view.e2e-spec.ts` → T-1's red cases now green.
+- **Verification:** `cd server && pnpm run build && npx tsc --noEmit -p tsconfig.json && pnpm run lint && pnpm test && pnpm run test:e2e -- test/assessment-view.e2e-spec.ts test/sp-view.e2e-spec.ts` → T-1's red cases now green. **Pass rule (amended 2026-12-11, Santi):** `tsc` and `pnpm test` show only the pre-existing entries of `baseline/tsc-before-t2.txt` (29) and `baseline/unit-before-t2.txt` (6 in `ai-contract.spec.ts`, `no-qa-tokens.spec.ts`); T-1's 5 tsc errors and 6 reds are gone.
 - **Falsifier:**
   1. Drop the type branch (always the result template) → T-1's package cases red again.
   2. Use the PRMS phase for packages when the IPSR phase is null → the "null IPSR phase → no `phase=`" case red.

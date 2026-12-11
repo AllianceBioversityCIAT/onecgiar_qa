@@ -96,3 +96,12 @@
   - RELIABILITY: at T-5, confirm `/assessment` and `/sp-view` reads do not fail between deploy and migration.
 - **Final verification:** green under the amended Pass rule.
 - **Running totals vs budget (design § 12):** tasks 2/5 · LOC ~711 (146 + 565, incl. tests/fixtures; snapshot excluded) / ~520 · review rounds 2 verdict rounds (T-2 ran 2 parallel lens Reviewers in one round) / 5–6. **LOC over the ~520 budget** — see the gate note.
+
+### Budget tripwire after T-2 (Leader, 2026-12-11)
+
+- Running LOC ~711 vs budget ~520 (design § 12); cause: T-2 tests (~500 lines — endpoint e2e mirrors every 400/403/404 case of the PRMS-phase twin) — the budget under-sized tests. Projected close ~1000.
+- **Stop raised to Santi; decision: continue to T-3** (Santi, 2026-12-11, "sí, sigue con T-3"). Not auto-approved.
+
+### T-3 pre-start (Leader, 2026-12-11)
+
+- **Execute-time spec edit:** `tasks.md#T-3` Verification gains the same baseline Pass rule as T-2 (Santi's 2026-12-11 approval, same meaning): `tsc` and `pnpm test` show nothing beyond the **pre-existing** entries of the baseline — T-1's 5 tsc errors and 6 unit reds must now be gone (29 tsc errors / 6 unit failures remain, all pre-existing).
