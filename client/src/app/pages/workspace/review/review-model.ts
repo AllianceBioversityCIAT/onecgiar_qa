@@ -227,6 +227,12 @@ export interface TocCardVm extends CardStatusVm {
    * general note about contributions instead.
    */
   readonly tip?: string;
+  /**
+   * F-064, round 2: what the previous load held for the field, as text, on the field's first card only (the whole
+   * field: every previous contribution, one per line). Null or absent = no Before / Now (not updated, no previous
+   * snapshot, or it reads the same as now).
+   */
+  readonly before?: string | null;
   /** Round 2 (Lead): on the field's first card only, its round-1 thread and the Lead's own comments (as `FieldVm`). */
   readonly leadThread?: readonly ThreadItemVm[];
   readonly leadOwn?: readonly ThreadItemVm[];
