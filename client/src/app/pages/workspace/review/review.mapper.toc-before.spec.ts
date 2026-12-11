@@ -50,8 +50,8 @@ describe('toTocVm: Before per ToC subfield (F-064)', () => {
 
   it('the statement changed: Before under the statement only', () => {
     const [card] = cards(entries({ previous: was([entry(801, { hlo_statement: 'Policy drafted' })]) }));
-    expect(marks(card)).toEqual(['High Level Output Statement: Policy drafted']);
-    expect(card.links.find((l) => l.label === 'High Level Output Statement')?.value).toBe('Policy adopted by the ministry');
+    expect(marks(card)).toEqual(['Outcome Statement: Policy drafted']);
+    expect(card.links.find((l) => l.label === 'Outcome Statement')?.value).toBe('Policy adopted by the ministry');
   });
 
   it('a subfield emptied now still shows, as — with its Before', () => {

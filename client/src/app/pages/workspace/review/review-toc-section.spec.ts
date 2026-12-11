@@ -52,7 +52,7 @@ describe('ReviewTocSection: Before per ToC subfield (F-064)', () => {
     const el = render(entries({ previous: was([entry(801, { hlo_statement: 'Policy drafted' })]) }));
     expect(befores(el)).toEqual(['Before: Policy drafted']);
     const link = el.querySelector('[data-testid="before-value"]')!.closest('[data-testid="toc-link"]')!;
-    expect(link.textContent).toContain('High Level Output Statement');
+    expect(link.textContent).toContain('Outcome Statement');
     expect(link.textContent).toContain('Policy adopted by the ministry');
   });
 
