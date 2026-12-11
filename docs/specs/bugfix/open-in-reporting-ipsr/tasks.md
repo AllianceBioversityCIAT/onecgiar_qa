@@ -125,6 +125,7 @@ T-1 (regression tests, red) ──> T-2 (data + endpoint) ──> T-3 (builder +
   4. Open a package on the review page and in the SP view → "Open in Reporting" opens the package in PRMS (settles P-10). Open a KP → today's link still works.
   5. After `staging → main`: in PROD set IPSR phase 9, click package **28866** → opens `…/ipsr/detail/28866/general-information?phase=9`. Move F-063 to *Fixed* in the Excel log.
   - **Pass:** 3–5 hold. **Fail:** any link lands on "Not reported…" → stop; do not merge to `staging`.
+- **Falsifier:** a package link that lands on PRMS's "Not reported in …" page fails the check. **Red run:** observed 2026-12-11 in PROD by Santi on 28866 (`…/result/result-detail/28866/general-information?phase=8` → "Not reported in Reporting 2026"). **Disqualifier:** a click on a package whose PRMS phase happens to equal the IPSR phase cannot tell old and new apart; use 28866 (PROD) or a package whose two phases differ. **Consumers:** n/a — human check. **Review:** n/a — HITL gate. **Skills:** n/a.
 
 ## Coverage (scenario and clause)
 
