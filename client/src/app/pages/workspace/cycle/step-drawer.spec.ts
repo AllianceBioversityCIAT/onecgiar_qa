@@ -338,4 +338,40 @@ describe('StepDrawer — a closing that runs into the next step (Ángel, 11-Dec)
     expect(panel()!.textContent).toContain("Step 2 already opened, so its dates can't be cleared. Close step 1 by the latest valid closing.");
     expect(fixture.componentInstance.cleared).toEqual([]);
   });
+
+  it('the collision also offers to move the later steps with the closing (MG via Ángel, 11-Dec), handing it over', async () => {
+    const fixture = await collide();
+    button('Move steps 2–4 too (+1 day)')!.click();
+    await settle(fixture);
+    const [e] = fixture.componentInstance.cleared;
+    expect(e).toEqual({
+      timelineId: SUB.id,
+      isOfficial: false,
+      step: 0,
+      clear: [],
+      shift: { rows: [1, 2, 3], minutes: 1440 },
+      row: { name: 'One', start: '01 Dec 2030', end: '15 Dec 2030', startTime: '00:00', endTime: '23:59' },
+    });
+    expect(fixture.componentInstance.sent).toEqual([]);
+    expect(fixture.componentInstance.open()).toBe(false);
+  });
+
+  it('a closing moved without a collision offers the move too (earlier moves earlier); back to the saved one, no offer', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: timeline(), isOfficial: false, index: 0 });
+    await settle(fixture);
+    expect(document.querySelector('[data-testid="cycle-step-shift-offer"]')).toBeNull();
+    await type(fixture, closes(), '12 Dec 2030');
+    const offer = document.querySelector<HTMLElement>('[data-testid="cycle-step-shift-offer"]')!;
+    expect(offer.textContent).toContain('Step 1 now closes 2 days earlier. Move steps 2–4 by the same amount, keeping their lengths?');
+    button('Move steps 2–4 too (−2 days)')!.click();
+    await settle(fixture);
+    expect(fixture.componentInstance.cleared.map((e) => e.shift)).toEqual([{ rows: [1, 2, 3], minutes: -2880 }]);
+    expect(fixture.componentInstance.sent).toEqual([]);
+  });
+
+  it('only steps that have not opened move: an opened next step means no move offer', async () => {
+    await collide(['in_progress', 'in_progress', 'upcoming', 'upcoming']);
+    expect(document.querySelector('[data-testid="cycle-step-shift"]')).toBeNull();
+  });
 });

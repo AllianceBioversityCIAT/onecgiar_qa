@@ -567,4 +567,92 @@ describe('TimelineDrawer — a closing that runs into the next step: feedback an
     expect(document.querySelector('[data-testid="cycle-tl-cleared"]')?.textContent?.trim()).toBe('Steps 2–4 dates cleared. Enter them again, then save.');
     expect(fixture.componentInstance.saved).toEqual([]);
   });
+
+  it('the collision also offers "Move steps 2–4 too (+1 day)": each later step moves the same, keeping its length', async () => {
+    const fixture = await collide();
+    button('Move steps 2–4 too (+1 day)')!.click();
+    await settle(fixture);
+    expect([2, 3, 4].map(values)).toEqual([
+      ['16 Dec 2030', '21 Dec 2030'],
+      ['22 Dec 2030', '25 Dec 2030'],
+      ['27 Dec 2030', '31 Dec 2030'],
+    ]);
+    expect(notice(1)).toBeNull();
+    expect(document.querySelector('[data-testid="cycle-tl-shifted"]')?.textContent?.trim()).toBe('Steps 2–4 moved +1 day. Check them, then save.');
+    expect(document.querySelector('[data-testid="cycle-tl-shift"]')).toBeNull();
+    expect(fixture.componentInstance.saved).toEqual([]);
+  });
+
+  it('a closing moved without a collision offers the move (earlier moves earlier, across the month and the year)', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: timeline() });
+    await settle(fixture);
+    expect(document.querySelector('[data-testid="cycle-tl-shift-offer"]')).toBeNull();
+    await type(fixture, 'Step 3 closes', '25 Dec 2030');
+    const offer = document.querySelector<HTMLElement>('[data-testid="cycle-tl-shift-offer"]')!;
+    expect(offer.textContent).toContain('Step 3 now closes 1 day later. Move step 4 by the same amount, keeping its length?');
+    button('Move step 4 too (+1 day)')!.click();
+    await settle(fixture);
+    expect(values(4)).toEqual(['27 Dec 2030', '31 Dec 2030']);
+    expect(values(2)).toEqual(['15 Dec 2030', '20 Dec 2030']);
+    await type(fixture, 'Step 3 closes', '28 Dec 2030');
+    button('Move step 4 too (+3 days)')!.click();
+    await settle(fixture);
+    expect(values(4)).toEqual(['30 Dec 2030', '03 Jan 2031']);
+    await type(fixture, 'Step 1 closes', '12 Dec 2030');
+    button('Move steps 2–4 too (−2 days)')!.click();
+    await settle(fixture);
+    expect([2, 3, 4].map(values)).toEqual([
+      ['13 Dec 2030', '18 Dec 2030'],
+      ['19 Dec 2030', '26 Dec 2030'],
+      ['28 Dec 2030', '01 Jan 2031'],
+    ]);
+    expect(fixture.componentInstance.saved).toEqual([]);
+  });
+
+  it('a step that already opened never moves (no offer)', async () => {
+    await collide(['in_progress', 'in_progress', 'upcoming', 'upcoming']);
+    expect(document.querySelector('[data-testid="cycle-tl-shift"]')).toBeNull();
+  });
+
+  it('moving earlier never puts a later opening at or before now: no offer then', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2030-12-17T09:00:00Z')); // 17 Dec 2030, 10:00 in Rome
+      TestBed.inject(RomeClock).tick();
+      const fixture = TestBed.createComponent(Host);
+      fixture.componentInstance.request.set({ timeline: timeline() });
+      await settle(fixture);
+      await type(fixture, 'Step 2 closes', '17 Dec 2030'); // −3 days: step 3 would open 18 Dec, still ahead
+      expect(button('Move steps 3–4 too (−3 days)')).toBeDefined();
+      await type(fixture, 'Step 2 closes', '15 Dec 2030'); // −5 days: step 3 would open 16 Dec, already past
+      expect(document.querySelector('[data-testid="cycle-tl-shift"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+
+  it('a hand-off with a move opens with the later steps moved, the note, and nothing saved', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({
+      timeline: timeline(),
+      handoff: {
+        step: 0,
+        row: { name: 'One', start: '01 Dec 2030', end: '15 Dec 2030', startTime: '00:00', endTime: '23:59' },
+        clear: [],
+        shift: { rows: [1, 2, 3], minutes: 1440 },
+      },
+    });
+    await settle(fixture);
+    expect([2, 3, 4].map(values)).toEqual([
+      ['16 Dec 2030', '21 Dec 2030'],
+      ['22 Dec 2030', '25 Dec 2030'],
+      ['27 Dec 2030', '31 Dec 2030'],
+    ]);
+    expect(notice(1)).toBeNull();
+    expect(document.querySelector('[data-testid="cycle-tl-shifted"]')?.textContent?.trim()).toBe('Steps 2–4 moved +1 day. Check them, then save.');
+    expect(document.querySelector('[data-testid="cycle-tl-shift"]')).toBeNull();
+    expect(fixture.componentInstance.saved).toEqual([]);
+  });
 });

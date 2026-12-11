@@ -12,8 +12,21 @@ import { RomeClock } from '../../../core/domain/rome-clock';
 import { VIEWER_TIME_ZONE, deadlinesToConfirm, romeMinuteInstant, stepDeadline } from './step-deadline';
 import { StepDeadlineNotice } from './step-deadline-notice';
 import { StepDeadlineConfirm } from './step-deadline-confirm';
-import type { TimelineSaveFeedback } from './timeline-drawer';
-import { StepCollision, clearRangeLabel, clearNextLabel, clearableAfter, closingCollision, collisionMessage, latestCloseMessage } from './step-collision';
+import type { StepShift, TimelineSaveFeedback } from './timeline-drawer';
+import {
+  StepCollision,
+  canShift,
+  clearRangeLabel,
+  clearNextLabel,
+  clearableAfter,
+  closingCollision,
+  closingShift,
+  collisionMessage,
+  latestCloseMessage,
+  shiftLabel,
+  shiftPrompt,
+  shiftReachesPast,
+} from './step-collision';
 
 /** Which step the drawer edits (index) or which timeline gets a new step (index null). */
 export interface StepRequest {
@@ -42,6 +55,8 @@ export interface StepClearEvent {
   step: number;
   row: Pick<StepDraft, 'name'> & { start: string; end: string; startTime: string; endTime: string };
   clear: readonly number[];
+  /** "Move … too": the later steps move with this step's closing instead of being emptied. */
+  shift?: StepShift;
 }
 
 interface AccessRow {
@@ -207,6 +222,9 @@ interface StepDraft {
                     @if (clearRange().length) {
                       <p class="m-0 text-(--text-2)">Or clear the later dates: the timeline editor opens with them empty so you can enter them again. Nothing is saved until you save there.</p>
                       <div class="mt-1 flex flex-wrap gap-2">
+                        @if (shift(); as sh) {
+                          <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-step-shift" (click)="shiftLaterDates(sh)">{{ shiftText(sh) }}</button>
+                        }
                         <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="clearLaterDates(clearRange().slice(0, 1))">{{ clearNext() }}</button>
                         @if (clearRange().length > 1) {
                           <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="clearLaterDates(clearRange())">{{ clearAll() }}</button>
@@ -219,6 +237,12 @@ interface StepDraft {
                 </div>
               } @else if (opensError()) {
                 <span id="cycle-step-opens-err" class="text-(length:--fs-13) text-(--danger)">{{ opensError() }}</span>
+              } @else if (shift(); as sh) {
+                <!-- A closing moved (MG via Ángel, 11-Dec): the later steps can move the same, keeping their lengths. -->
+                <div data-testid="cycle-step-shift-offer" class="flex flex-col gap-2 rounded-lg border border-(--border-soft) bg-(--surface-3) px-3 py-2.5 text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)">
+                  <p class="m-0">{{ shiftPromptText(sh) }} The timeline editor opens with them moved. Nothing is saved until you save there.</p>
+                  <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-step-shift" class="self-start" (click)="shiftLaterDates(sh)">{{ shiftText(sh) }}</button>
+                </div>
               }
             </div>
             @if (deadline(); as dl) {
@@ -527,6 +551,26 @@ export class StepDrawer {
     if (r.index == null) return [];
     return clearableAfter(r.index, r.timeline.steps.map((p) => stepState(p, r.timeline).kind === 'future'));
   });
+  /**
+   * This step's closing moved from the saved one: the later steps that have not opened can move by the same amount
+   * (MG via Ángel, 11-Dec). Done in the timeline editor, since this drawer saves only its own step.
+   */
+  protected readonly shift = computed((): StepShift | null => {
+    const r = this.request();
+    const rows = this.liveRows();
+    if (!rows || r.index == null) return null;
+    const p = r.timeline.steps[r.index];
+    if (stepDateIssues(rows)[r.index]?.end) return null;
+    const minutes = closingShift({ end: p.end, endTime: p.endTime || DEFAULT_CLOSES_TIME }, rows[r.index]);
+    if (!minutes) return null;
+    const range = this.clearRange().filter((k) => canShift(rows[k]));
+    if (!range.length || shiftReachesPast(rows, range, minutes, this.clock.minute())) return null;
+    return { rows: range, minutes };
+  });
+  protected readonly shiftText = (s: StepShift) => shiftLabel(s.rows, s.minutes);
+  protected shiftPromptText(s: StepShift): string {
+    return shiftPrompt(this.request().index ?? 0, s.rows, s.minutes);
+  }
   protected readonly clearNext = computed(() => clearNextLabel(this.clearRange()[0] ?? 0));
   protected readonly clearAll = computed(() => clearRangeLabel(this.clearRange()));
   protected readonly collisionText = collisionMessage;
@@ -703,6 +747,22 @@ export class StepDrawer {
       step: r.index,
       row: { name: d.name, start: d.opens, end: d.closes, startTime: d.opensTime, endTime: d.closesTime },
       clear: [...clear],
+    });
+    this.open.set(false);
+  }
+
+  /** Hands this step's edits and the later steps to move to the timeline editor (the view opens it). Saves nothing. */
+  protected shiftLaterDates(shift: StepShift): void {
+    const r = this.request();
+    const d = this.draft();
+    if (r.index == null || !shift.rows.length) return;
+    this.clearLater.emit({
+      timelineId: r.timeline.id,
+      isOfficial: r.isOfficial,
+      step: r.index,
+      row: { name: d.name, start: d.opens, end: d.closes, startTime: d.opensTime, endTime: d.closesTime },
+      clear: [],
+      shift,
     });
     this.open.set(false);
   }
