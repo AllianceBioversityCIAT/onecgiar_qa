@@ -41,22 +41,26 @@
             }
             <qa-review-state-chips [states]="card.states" [answeredDate]="card.answeredDate" />
           </div>
-          <div class="flex flex-col gap-0 rounded-lg border border-(--border) bg-(--surface-3) px-4 py-[14px]">
-            @for (lk of card.links; track $index; let li = $index, last = $last) {
-              <div class="grid grid-cols-[14px_minmax(0,1fr)] items-start gap-2.5 py-2" [class]="last ? '' : 'border-b border-(--border-soft)'">
-                <div class="relative w-[14px] self-stretch" aria-hidden="true">
-                  <span class="absolute top-1.5 left-[3px] size-[7px] rounded-full bg-(--border-strong)"></span>
-                  @if (!last) {
-                    <span class="absolute top-[15px] -bottom-2 left-1.5 w-px bg-(--border)"></span>
-                  }
-                </div>
-                <div class="flex min-w-0 flex-col gap-[3px]">
-                  <span class="text-(length:--fs-12) font-medium text-(--text-muted)">{{ lk.label }}</span>
-                  <span class="text-(length:--fs-14) leading-[1.5] font-normal text-pretty wrap-anywhere text-(--text)">@if (lk.code) {<span class="font-(family-name:--qa-mono) font-semibold">{{ lk.code }}</span><span> · </span>}<span>{{ lk.value }}</span></span>
+          @if (card.before; as before) {
+            <!-- F-064: the field card's Before / Now block. Before = what the previous load held for the whole field (every
+                 contribution, one per line); Now = this card's chain. Only on the field's first card. -->
+            <div class="box-border flex w-full flex-col overflow-hidden rounded-lg bg-(--surface-5) p-0">
+              <div class="flex flex-col gap-[3px] px-3 py-2.5">
+                <span class="text-(length:--fs-12) font-medium text-(--text-4)">Before</span>
+                <span data-testid="before-value" class="text-(length:--fs-13) leading-[1.5] font-normal text-pretty wrap-anywhere whitespace-pre-line text-(--text-4) line-through decoration-(--border-strong)">{{ before }}</span>
+              </div>
+              <div class="flex flex-col gap-[3px] border-t border-(--border) bg-(--surface) px-3 py-2.5">
+                <span class="text-(length:--fs-12) font-medium text-(--st-submitted-fg)">Now</span>
+                <div data-testid="now-value" class="flex flex-col gap-0">
+                  <ng-container *ngTemplateOutlet="chain; context: { $implicit: card.links }" />
                 </div>
               </div>
-            }
-          </div>
+            </div>
+          } @else {
+            <div class="flex flex-col gap-0 rounded-lg border border-(--border) bg-(--surface-3) px-4 py-[14px]">
+              <ng-container *ngTemplateOutlet="chain; context: { $implicit: card.links }" />
+            </div>
+          }
           @if (card.contrib !== null || card.target !== null) {
             <div class="flex flex-wrap items-center gap-6 pt-0.5">
               <div class="flex flex-col gap-0.5"><span class="text-(length:--fs-12) font-medium text-(--text-muted)">Contribution to target</span><span class="font-(family-name:--qa-mono) text-(length:--fs-16) font-bold text-(--text) tabular-nums">{{ card.contrib ?? '—' }}</span></div>
@@ -106,3 +110,21 @@
     }
   </div>
 }
+
+<!-- The chain of a ToC card (label + value per link, dots joined by a line), in the plain box and under Now (F-064). -->
+<ng-template #chain let-links>
+  @for (lk of links; track $index; let li = $index, last = $last) {
+    <div class="grid grid-cols-[14px_minmax(0,1fr)] items-start gap-2.5 py-2" [class]="last ? '' : 'border-b border-(--border-soft)'">
+      <div class="relative w-[14px] self-stretch" aria-hidden="true">
+        <span class="absolute top-1.5 left-[3px] size-[7px] rounded-full bg-(--border-strong)"></span>
+        @if (!last) {
+          <span class="absolute top-[15px] -bottom-2 left-1.5 w-px bg-(--border)"></span>
+        }
+      </div>
+      <div class="flex min-w-0 flex-col gap-[3px]">
+        <span class="text-(length:--fs-12) font-medium text-(--text-muted)">{{ lk.label }}</span>
+        <span class="text-(length:--fs-14) leading-[1.5] font-normal text-pretty wrap-anywhere text-(--text)">@if (lk.code) {<span class="font-(family-name:--qa-mono) font-semibold">{{ lk.code }}</span><span> · </span>}<span>{{ lk.value }}</span></span>
+      </div>
+    </div>
+  }
+</ng-template>

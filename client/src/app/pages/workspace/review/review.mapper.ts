@@ -741,7 +741,10 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
 
 // ---------- Theory of Change ----------
 
-const blankCard = (status: CardStatusVm): TocCardVm => ({
+/** A ToC card's status: the field's own, plus its Before (F-064) on its first card only. */
+type TocStatus = CardStatusVm & Pick<TocCardVm, 'before'>;
+
+const blankCard = (status: TocStatus): TocCardVm => ({
   ...status,
   eyebrow: '',
   levelChip: '',
@@ -758,7 +761,7 @@ function contributionCard(
   entry: Readonly<Record<string, Json>>,
   n: number,
   labels: FieldLabels | null,
-  status: CardStatusVm,
+  status: TocStatus,
 ): TocCardVm {
   const links: TocLinkVm[] = Object.entries(entry)
     .filter(([k, v]) => k !== 'target' && k !== 'contribution_to_target' && !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
@@ -782,7 +785,7 @@ function contributionCard(
 }
 
 /** A ToC field shown as one card (a yes/no answer, a narrative, an empty list). */
-function answerCard(f: AssessmentField, status: CardStatusVm): TocCardVm {
+function answerCard(f: AssessmentField, status: TocStatus): TocCardVm {
   return {
     ...blankCard(status),
     eyebrow: f.label,
@@ -811,10 +814,12 @@ export function toTocVm(
     const context = lead?.(f) ?? NO_LEAD;
     const leadThread = toThreadVm(f, context);
     const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending), threadTitle: threadTitleOf(f, context.mode ?? 'lead') };
-    const status = (i: number) =>
+    // F-064: the whole field's previous value goes on its first card, next to its mark (`beforeOf`, as a field card).
+    const before = beforeOf(f);
+    const status = (i: number): TocStatus =>
       i === 0
-        ? { ...cardStatus(f, writable), ...thread }
-        : { ...cardStatus(f, false, `${f.key}#${i}`), states: [], nowInReporting: '', actions: null };
+        ? { ...cardStatus(f, writable), ...thread, before }
+        : { ...cardStatus(f, false, `${f.key}#${i}`), states: [], nowInReporting: '', actions: null, before: null };
     const listed =
       !f.notApplicable && Array.isArray(f.value) && f.value.every(isObject)
         ? (f.value as readonly Readonly<Record<string, Json>>[])
