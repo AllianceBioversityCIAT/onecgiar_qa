@@ -19,20 +19,31 @@ const serviceWith = (reportingResultUrl: string | undefined) =>
     {} as never,
     {} as never,
     (() => new Date()) as never,
-    { apiKey: undefined, reportingResultUrl, reportingIpsrResultUrl: undefined },
+    {
+      apiKey: undefined,
+      reportingResultUrl,
+      reportingIpsrResultUrl: undefined,
+    },
   );
 
 describe('SpViewService.reportingUrlOf', () => {
   it('adds the phase of the cycle to the address', () => {
-    expect(serviceWith(TEMPLATE).reportingUrlOf(5001, 36)).toBe(
+    expect(
+      serviceWith(TEMPLATE).reportingUrlOf(5001, 'knowledge_product', 36, null),
+    ).toBe(
       'https://reporting.example.org/result/5001/general-information?phase=36',
     );
   });
 
   it('returns the address as configured when the cycle has no phase', () => {
-    expect(serviceWith(TEMPLATE).reportingUrlOf(5001, null)).toBe(
-      'https://reporting.example.org/result/5001/general-information',
-    );
+    expect(
+      serviceWith(TEMPLATE).reportingUrlOf(
+        5001,
+        'knowledge_product',
+        null,
+        null,
+      ),
+    ).toBe('https://reporting.example.org/result/5001/general-information');
   });
 });
 
@@ -180,4 +191,3 @@ describe('SpViewService.result: header.reportingUrl of an innovation package', (
     );
   });
 });
-

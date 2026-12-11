@@ -105,3 +105,59 @@
 ### T-3 pre-start (Leader, 2026-12-11)
 
 - **Execute-time spec edit:** `tasks.md#T-3` Verification gains the same baseline Pass rule as T-2 (Santi's 2026-12-11 approval, same meaning): `tsc` and `pnpm test` show nothing beyond the **pre-existing** entries of the baseline — T-1's 5 tsc errors and 6 unit reds must now be gone (29 tsc errors / 6 unit failures remain, all pre-existing).
+
+### Resume note (Leader, 2026-12-11, new session)
+
+- The session that wrote "T-3 pre-start" ended without a T-3 or T-4 entry. The working tree holds uncommitted work matching **T-3** (server/docs: `reporting-link.ts/.spec.ts`, `assessment.service.ts`, `sp-view.service.ts/.spec.ts`, `sp-access.config.ts`, `env.validation.ts/.spec.ts`, `.env.example`, `vitest.config.e2e.ts`, `assessment-app.ts`, `assessment-view.e2e-spec.ts`, both model files, `config/AGENTS.md`, `docs/infrastructure.md`, `docs/sp-view/*`) and **T-4** (client: `cycles-api*`, `cycles.models.ts`, `cycle-store*`, `cycle-view*`) — 26 files, 541+/40-. No worker context survives.
+- Treated as a runtime event (session death, no surviving context) → Implementer ladder **rung 4**: a fresh worker per task audits the partial diff and continues. T-3 and T-4 are independent (server vs client) → run in parallel (width 2). Attempt counters unchanged (attempt 1 each).
+- `docs/specs/changes/reopen-step-one/` (untracked) belongs to another spec — unattributed to this one, not touched.
+- `akili doctor --agents` could not run this session (`node` not on the Bash PATH); drift as recorded in Document Control.
+
+### T-4: "PRMS IPSR phase" field on the Cycle screen (client) — Reviewer PASS · open: human check (task stays [~])
+
+- **Date:** 2026-12-11
+- **Attempts:** 1 (rung-4 resume of a partial diff left by the previous session)
+- **Skills:** angular-developer, tailwind-design-system (as listed). **Effort:** medium.
+- **Attempt 1**
+  - files changed (client only, 8 files, 316 insertions, line endings preserved): `client/src/app/core/api/cycles.models.ts`, `cycles-api.ts`, `cycles-api.spec.ts`, `client/src/app/pages/workspace/cycle/cycle-store.ts`, `cycle-store.spec.ts`, `cycle-view.ts`, `cycle-view.html`, `cycle-view.spec.ts`. The Implementer audited the partial diff, found it complete and correct, and kept it unchanged.
+  - Implementer verification: `npx ng test --watch=false --include="src/app/core/api/cycles-api.spec.ts" --include="src/app/pages/workspace/cycle/**/*.spec.ts"` → Test Files 15 passed, Tests 232 passed, exit 0 · `npx ng build` exit 0 (warnings: initial bundle budget and `qa-tokens.css` 4.16 kB budget, both pre-existing, files untouched).
+  - evidence re-run (Leader inline): **VERIFIED** — 15 files / 232 tests passed, exit 0; build exit 0, same two warnings.
+  - Reviewer (checklist, medium): **PASS**. The field mirrors the PRMS phase field one-for-one; label, helper text (word for word with design § 8), ids and testids are its own. The Disqualifier is met (PUT body and shown value asserted). The optional `reportingIpsrPhaseId?: number | null` conforms (the exemplar is optional too; NFR-3 is additive; consumers read it with `?? null`).
+  - runtime events: session death (previous session) ×1 → rung 4 (fresh worker audited the partial diff)
+- **spawns:** implementer 12 calls, 105171 tokens, ended partial (Not Done/Assumptions, no owed code); reviewer not reported by host, ended complete
+- **Falsifiers observed red, then reverted (Implementer, verbatim):**
+  1. `setReportingIpsrPhase` → `/reporting-phase`: `Error: Expected one matching request for criteria "Match URL: https://api.test/api/v1/cycles/3/reporting-ipsr-phase", found none. Requests received are: PUT https://api.test/api/v1/cycles/3/reporting-phase.` (3/7 failed)
+  2. IPSR value rendered from `store.reportingPhaseId()`: `AssertionError: expected '36' to contain '9'`, `AssertionError: expected '36' to contain '12'` (4/23 failed)
+- **Not Done / Assumptions (Implementer, verbatim gist):** (a) the greenfield red could not be observed because the implementation was already in the tree; the falsifiers stand in for it. (b) The client blocks non-digits and empty input exactly like the PRMS field but does not range-check `0` or values above 4294967295; the server's 400 shows as a field error, matching the exemplar. (c) No browser was launched; the desktop and 390 px layout check is a human item for Santi.
+- **Owed before [x] (task "Done when"):** the manual Cycle-screen check at desktop and 390 px (Santi). This needs an Admin login and a running API, and there is no local DB (qatest only), so it moves to the qatest walk unless Santi decides otherwise. Also owed: "Tell Yeck before the merge" (design § 8, human).
+- **Requirements covered:** FR-3 "Cycle screen"; FR-3 AND IT MUST (same input rules as the PRMS field).
+- **ADVISORY (non-gating):** RELIABILITY: the client accepts 0 and values above 4294967295 (server rejects them); if client range checks ever come, change both phase fields together. READABILITY: ~45 lines duplicate the PRMS phase block; a shared phase-field component would remove that (out of scope).
+
+### T-3: Type-aware link builder, both callers, IPSR template config, docs — PASS
+
+- **Date:** 2026-12-11
+- **Attempts:** 1 (rung-4 resume of a partial diff left by the previous session)
+- **Skills:** nestjs-feature, nestjs-testing, tdd (as listed). **Effort:** medium.
+- **Attempt 1**
+  - files changed (server + docs, 21 files, 309 insertions / 44 deletions): `server/src/assessment/reporting-link.ts`, `reporting-link.spec.ts`, `assessment.service.ts`, `models/assessment.model.ts`, `sp-view/sp-view.service.ts`, `sp-view/sp-view.service.spec.ts`, `sp-view/models/sp-view.model.ts`, `server/src/config/sp-access.config.ts`, `env.validation.ts`, `env.validation.spec.ts`, `config/AGENTS.md`, `server/.env.example`, `server/vitest.config.e2e.ts`, `server/test/support/assessment-app.ts`, `server/test/assessment-view.e2e-spec.ts`, `server/test/sp-view.e2e-spec.ts`, `docs/infrastructure.md`, `docs/sp-view/README.md`, `docs/sp-view/reporting-integration.md`. Implementer kept the partial diff, reverted a stray prettier reformat of `ownerOf` (`sp-view.service.ts`), fixed a comma in `config/AGENTS.md:17`, added the missing sp-view e2e cases, and fixed the assessment-view package e2e (ASSESSOR grant on `innovation_package` + field config copied from `policy_change`).
+  - Implementer verification: build pass · lint 0 · tsc 29 (all pre-existing; T-1's 5 gone) · `pnpm test` 6 failed (baseline pre-existing) / 5088 passed / 9 skipped · e2e two named suites 40 passed.
+  - evidence re-run (Leader inline): **VERIFIED** — build 0, lint 0; tsc 29, file+code set vs `baseline/tsc-before-t2.txt` gives no new entries; `pnpm test` 6 failed / 5088 passed / 9 skipped, failures = `ai-contract.spec.ts` ×1 + `no-qa-tokens.spec.ts` ×5 (baseline); `pnpm run test:e2e -- test/assessment-view.e2e-spec.ts test/sp-view.e2e-spec.ts` (the script runs every e2e file) → 52 files / 1592 passed.
+  - Reviewer (checklist, medium): **PASS** — options-object builder matches § 3 signature and every table row; a non-package type with only the IPSR template set returns `null` (row 4, FR-2); Disqualifier met; both callers pass the same membership fields (DD-1); env var validated, listed and documented; NFR-3 holds (`string | null` unchanged); e2e fixtures reproduce production state, not a bypass.
+  - runtime events: session death (previous session) ×1 → rung 4 (fresh worker audited the partial diff)
+- **spawns:** implementer 60 calls, 163876 tokens, ended complete; reviewer 10 calls, 68768 tokens, ended complete
+- **Falsifiers observed red, then reverted (Implementer, verbatim excerpts):**
+  1. Type branch dropped → 4 red, e.g. `links an innovation package to the IPSR template with the IPSR phase: AssertionError: expected 'https://reporting.cgiar.org/result/re…' to be 'https://reporting.cgiar.org/ipsr/deta…' // Object.is equality`.
+  2. `ipsrPhaseId ?? phaseId` → `adds no phase to a package link when the IPSR phase is null, and never the PRMS phase: AssertionError: expected 'https://reporting.cgiar.org/ipsr/deta…' to be 'https://reporting.cgiar.org/ipsr/deta…'` (full-string `toBe`; the `?phase=8` suffix differs).
+  3. Package → `null` when IPSR template unset → `falls back to the result-detail link and the PRMS phase when the IPSR template is unset: AssertionError: expected null to be 'https://reporting.cgiar.org/result/re…'`.
+  4. Env validation disabled → `rejects an invalid SP_REPORTING_IPSR_RESULT_URL (http://reporting.example.org/ipsr/{resultCode})` and `(https://reporting.example.org/ipsr/123)`: `AssertionError: expected [Function] to throw an error`.
+- **Red run:** T-1's observed red (quoted under T-1) is now green.
+- **Requirements covered:** FR-1 (all four scenarios), FR-2, NFR-1, NFR-3.
+- **Decisions made:** none beyond the T-3 pre-start Pass rule edit (already recorded).
+- **Assumptions (Implementer):** e2e reuse of `policy_change` field config for `innovation_package`; sp-view e2e flips `memberships[0].resultTypeKey` on the seeded result (per-test world, no leak).
+- **ADVISORY (non-gating):** READABILITY: the JSDoc in `reporting-link.ts` sits above `interface ReportingUrlInput`, so tooling attaches it to the interface, not `reportingUrlFor`. READABILITY: bare `'innovation_package'` string in the builder. RISK: P-10 (live PRMS IPSR route + phase 9) still UNVERIFIED, settled only at T-5. READABILITY: missing blank line after `it.each(...)` in `reporting-link.spec.ts`.
+- **Final verification:** green under the amended Pass rule.
+- **Running totals vs budget (design § 12):** tasks 4/5 run (T-3 [x], T-4 [~] owed human check) · LOC ~1380 (T-1 146 + T-2 565 + T-3 353 + T-4 316, incl. tests) / ~520 budget, ~1000 projected at the T-2 tripwire · review rounds 4 / 5–6. **Over the projection Santi approved → budget tripwire stop** (see below).
+
+### Budget tripwire after T-3/T-4 (Leader, 2026-12-11)
+
+- LOC ~1380 vs ~520 budget and ~1000 projected at the T-2 stop. Cause: T-4 tests (~200 lines; `cycle-view.spec.ts` alone 167, mirrors every PRMS-field case) and T-3 e2e fixtures (grant + field config for `innovation_package`). Production code stayed small (builder ~48, callers ~43, client ~115). Remaining work is T-5 (HITL, no code). Stop raised to Santi — not auto-approved.

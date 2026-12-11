@@ -2,10 +2,23 @@
 import { describe, expect, it } from 'vitest';
 import { reportingUrlFor } from './reporting-link.js';
 
+/** The single-template form every pre-IPSR case used: a plain result type, no IPSR template. */
+const legacy = (
+  template: string | undefined,
+  resultCode: number,
+  phaseId?: number | null,
+) =>
+  reportingUrlFor({
+    templates: { result: template, ipsr: undefined },
+    resultCode,
+    resultTypeKey: 'knowledge_product',
+    phaseId,
+  });
+
 describe('reportingUrlFor', () => {
   it('substitutes the result code into the template', () => {
     expect(
-      reportingUrlFor(
+      legacy(
         'https://reporting.example.org/result/{resultCode}/general-information',
         4021,
       ),
@@ -13,13 +26,13 @@ describe('reportingUrlFor', () => {
   });
 
   it('substitutes every occurrence of the placeholder', () => {
-    expect(
-      reportingUrlFor('https://r.example.org/{resultCode}?x={resultCode}', 7),
-    ).toBe('https://r.example.org/7?x=7');
+    expect(legacy('https://r.example.org/{resultCode}?x={resultCode}', 7)).toBe(
+      'https://r.example.org/7?x=7',
+    );
   });
 
   it('returns null when no template is configured', () => {
-    expect(reportingUrlFor(undefined, 4021)).toBeNull();
+    expect(legacy(undefined, 4021)).toBeNull();
   });
 
   // @akili-spec changes/cycle-reporting-phase (FR-3)
@@ -49,21 +62,17 @@ describe('reportingUrlFor', () => {
         'https://r.example.org/result/8561/general-information?tab=1&phase=36#top',
       ],
     ])('adds phase to %s', (_label, template, expected) => {
-      expect(reportingUrlFor(template, 8561, 36)).toBe(expected);
+      expect(legacy(template, 8561, 36)).toBe(expected);
     });
 
     it('changes nothing else in a template a URL parser would normalize', () => {
       expect(
-        reportingUrlFor(
-          'https://R.Example.ORG:443/a%20b/{resultCode}',
-          8561,
-          36,
-        ),
+        legacy('https://R.Example.ORG:443/a%20b/{resultCode}', 8561, 36),
       ).toBe('https://R.Example.ORG:443/a%20b/8561?phase=36');
     });
 
     it('stays null without a template', () => {
-      expect(reportingUrlFor(undefined, 8561, 36)).toBeNull();
+      expect(legacy(undefined, 8561, 36)).toBeNull();
     });
   });
 });
@@ -106,4 +115,67 @@ describe('reportingUrlFor by result type', () => {
       );
     },
   );
+  const pkg = (over: {
+    templates?: { result: string | undefined; ipsr: string | undefined };
+    phaseId?: number | null;
+    ipsrPhaseId?: number | null;
+  }) =>
+    reportingUrlFor({
+      templates,
+      resultCode: 28866,
+      resultTypeKey: 'innovation_package',
+      phaseId: 8,
+      ipsrPhaseId: 9,
+      ...over,
+    });
+
+  it('adds no phase to a package link when the IPSR phase is null, and never the PRMS phase', () => {
+    expect(pkg({ ipsrPhaseId: null })).toBe(
+      'https://reporting.cgiar.org/ipsr/detail/28866/general-information',
+    );
+  });
+
+  it('falls back to the result-detail link and the PRMS phase when the IPSR template is unset', () => {
+    expect(
+      pkg({ templates: { result: templates.result, ipsr: undefined } }),
+    ).toBe(
+      'https://reporting.cgiar.org/result/result-detail/28866/general-information?phase=8',
+    );
+  });
+
+  it('is null for a package when both templates are unset', () => {
+    expect(
+      pkg({ templates: { result: undefined, ipsr: undefined } }),
+    ).toBeNull();
+  });
+
+  it('uses the IPSR template for a package even when the result template is unset', () => {
+    expect(
+      pkg({ templates: { result: undefined, ipsr: templates.ipsr } }),
+    ).toBe(
+      'https://reporting.cgiar.org/ipsr/detail/28866/general-information?phase=9',
+    );
+  });
+
+  it('is null for another type when the result template is unset, whatever the IPSR template', () => {
+    expect(
+      reportingUrlFor({
+        templates: { result: undefined, ipsr: templates.ipsr },
+        resultCode: 5001,
+        resultTypeKey: 'knowledge_product',
+        phaseId: 8,
+        ipsrPhaseId: 9,
+      }),
+    ).toBeNull();
+  });
+
+  it('keeps the # rule on the IPSR template', () => {
+    expect(
+      pkg({
+        templates: { result: undefined, ipsr: templates.ipsr + '?tab=1#top' },
+      }),
+    ).toBe(
+      'https://reporting.cgiar.org/ipsr/detail/28866/general-information?tab=1&phase=9#top',
+    );
+  });
 });

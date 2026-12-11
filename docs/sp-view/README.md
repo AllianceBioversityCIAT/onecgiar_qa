@@ -73,6 +73,7 @@ Science Program users (Lead, Co-Lead, Coordinator, Member, and Reporting admins)
 | --- | --- | --- |
 | `SP_ACCESS_API_KEY` | QA server | Secret, at least 32 characters. Unset turns SP access off |
 | `SP_REPORTING_RESULT_URL` | QA server | Optional; `https://` with `{resultCode}` |
+| `SP_REPORTING_IPSR_RESULT_URL` | QA server | Optional; same rules, for Innovation Packages only |
 | `SP_FRAME_ANCESTORS` | QA web SSR | Space-separated exact Reporting origins. Unset means `'none'` |
 
 - `SP_ACCESS_API_KEY` is a plain environment variable in both QA and Reporting (no Secrets Manager). TEST has it in both services. PROD does not yet: set the same value in QA and Reporting on the release day, then redeploy QA, then Reporting.

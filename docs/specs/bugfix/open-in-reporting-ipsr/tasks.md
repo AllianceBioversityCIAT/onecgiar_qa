@@ -69,7 +69,7 @@ T-1 (regression tests, red) ──> T-2 (data + endpoint) ──> T-3 (builder +
 
 ## T-3: Type-aware link builder, both callers, IPSR template config, docs
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1, T-2
 - **Requirements:** FR-1 (all four scenarios, incl. BUT "must NOT borrow the PRMS phase" and AND IT MUST "still `null` when the result template is unset too"); FR-2; NFR-1; NFR-3
@@ -96,7 +96,7 @@ T-1 (regression tests, red) ──> T-2 (data + endpoint) ──> T-3 (builder +
 
 ## T-4: "PRMS IPSR phase" field on the Cycle screen (client)
 
-- **Status:** [ ]
+- **Status:** [~]
 - **Size:** S
 - **Depends on:** T-2 (endpoint and cycle model)
 - **Requirements:** FR-3 "Cycle screen"; FR-3 AND IT MUST (same input rules)
