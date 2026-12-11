@@ -158,7 +158,7 @@ States: no loading UI; error shows nothing; empty means the strip is absent. Rel
 
 **Reversion challenge (Step 2.3):** DD-7 changes delivered behavior: Check all used to write on the first tap. *What does removing it break?* Only the first tap while the notice shows. `outdated` is false on every page where nobody else changed the result, so the existing Check all tests and flows keep writing on the first tap. The round-2 escalated retry (`review-store.ts:426-434`, `:472-491`) is untouched, because round 2 never sets `outdated` (DD-6). DD-8 is not a reversion: no existing call sets the new token.
 
-**Budget (tripwire):** 7 tasks (6 code + 1 human check on qatest) · ~650 production LOC (incl. schema, migration, store port + adapter, sweeper) + ~700 test LOC (one suite per defect-class gate: rules + store with a fake clock, statement count, service, e2e scope/404/acting, interceptor token, client presence service with fake timers + visibility + stale answers, store FR-3 guard) · 10 review rounds.
+**Budget (tripwire):** 7 tasks (6 code + 1 human check on qatest) · ~1,000 production LOC (raised from ~650 by Santi on 2026-12-11 after the T-3 tripwire: the server side, T-1..T-3, came to ~700) · was ~650 production LOC (incl. schema, migration, store port + adapter, sweeper) + ~700 test LOC (one suite per defect-class gate: rules + store with a fake clock, statement count, service, e2e scope/404/acting, interceptor token, client presence service with fake timers + visibility + stale answers, store FR-3 guard) · 14 review rounds (raised from 10, same decision).
 
 ## 11. Premise Ledger
 
