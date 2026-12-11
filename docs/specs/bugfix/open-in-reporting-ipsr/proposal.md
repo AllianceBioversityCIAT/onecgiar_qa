@@ -16,7 +16,7 @@
 | Stack (detected) | NestJS (`server/package.json`) → `nestjs-feature`, `nestjs`, `nestjs-data`, `nestjs-testing` · Angular (`client/package.json`) → `angular-developer` · Tailwind CSS (`client/package.json`) → `tailwind-design-system` |
 | Related specs | `changes/review-open-in-reporting` (the link), `changes/cycle-reporting-phase` (the phase per cycle) |
 | Branch | `fix/open-in-reporting-ipsr` (from `origin/staging`) |
-| Depends on | none · Parallel-safe: yes (does not touch `assessment.store.ts` membership select or `assessment-view.ts`, Yeck's files for 2026-12-10/11; see R-2) |
+| Depends on | none · Parallel-safe: **no** — the design adds one field to the shared membership select in `assessment.store.ts`, which Yeck is also changing for F-064 (design DD-6, P-12); coordinate the merge order. Corrected after judgment day (J-4) |
 
 ## 2. Intent
 
@@ -118,7 +118,7 @@ Smallest safe correction: give the builder the result type; for `innovation_pack
 | OQ-1 | **Is "IPSR phase = Reporting phase + 1" a PRMS rule?** (P-8). Changes only the default, not the design → PRMS team / Santi |
 | OQ-2 | Do other results ever live under `/ipsr/` (e.g. innovations bundled in a package)? Assumed **no**: only `innovation_package` |
 | R-1 | Cris must add `SP_REPORTING_IPSR_RESULT_URL` on TEST and PROD before the deploy. Without it the package link falls back to today's link (no worse than now) |
-| R-2 | File split with Yeck (2026-12-10 map): `assessment.service.ts` needs a warning before editing (one line at `:3449`); the Cycle screen field is front (`cycle-view.*`, `cycle-store.ts`; `cycle.logic.ts` is on his list). Coordinate, or Yeck builds the field |
+| R-2 | File split with Yeck (2026-12-10 map): `assessment.service.ts` needs a warning before editing (one line at `:3449`); the Cycle screen field is front (`cycle-view.*`, `cycle-store.ts`; `cycle.logic.ts` is on his list). Coordinate, or Yeck builds the field. **Update (design, J-4):** Santi built the PRMS phase field and nobody touched it in 3 days, so Santi builds the twin and tells Yeck before the merge; the membership select is shared with F-064 (P-12) |
 | R-3 | Migration number: **0020** is the next free one on staging (0018, 0019 taken) |
 
 ## 13. Success Criteria

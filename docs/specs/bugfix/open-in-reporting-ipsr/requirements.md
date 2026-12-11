@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Spec Path | `bugfix/open-in-reporting-ipsr` |
-| Status | Draft — Phase 1 |
+| Status | Approved — Santi, 2026-12-11 (Phase 1 "1") |
 | Type | Bug |
 | Deliverable | software |
 | AI Agent | no — a link builder and a cycle setting; no model involved |
@@ -130,7 +130,7 @@ The system SHALL let an Admin set or clear a cycle's IPSR phase, and SHALL retur
 |---|---|
 | Wrong path or phase for a package / wrong link for another type | Unit tests of the builder (`reporting-link.spec.ts`) + the two callers' specs |
 | Endpoint accepts a bad value or touches other fields | Cycle endpoint unit + e2e tests |
-| Type mismatch in the new field (client ↔ server) | `ng build` and the server `tsc` build (stricter than the test runners) |
+| Type mismatch in the new field (client ↔ server, fixtures) | `ng build`, the server `nest build`, and `npx tsc --noEmit -p tsconfig.json` in `server/` (the only one that type-checks specs and `test/`; the build config excludes them) |
 | Migration wrong on MySQL | **No local MySQL** (org rule): the qatest deploy runs migration 0020; checked at the qatest walk (T-5) |
 | The live PRMS route or phase is not what Santi saw | **No automated check**: human check at the qatest/PROD walk (T-5), clicking the link of 28866 |
 

@@ -36,7 +36,11 @@ The link builder learns the result type: `innovation_package` takes the IPSR tem
 | any other type | — | today's link: result template + PRMS phase |
 | any | result template unset **and** (not a package or IPSR template unset) | `null`, as today |
 
-The `phase=` insertion keeps today's text rule (before the first `#`, `?` or `&`), for both templates.
+The `phase=` insertion keeps today's text rule for both templates: inserted before the first `#` (or at the end when there is none), joined with `?` when the part before it has no `?`, else with `&` (`reporting-link.ts:25-28`). (J-S-2)
+
+**Builder signature (J-S-5).** `reportingUrlFor` takes one options object — templates `{ result, ipsr }`, and `{ resultCode, resultTypeKey, phaseId, ipsrPhaseId }`. The 3-argument form is removed and its 8 positional calls in `reporting-link.spec.ts` migrate; `SpViewService.reportingUrlOf` takes the result type and both phases. The `spAccess` config type gains an optional `reportingIpsrResultUrl`, so existing config literals (`{ apiKey, reportingResultUrl }` in `assessment.service.spec.ts`, `sp-view.service.spec.ts`) still type-check. `assessment.service.ts` keeps reading the optional injection with `this.spAccess?.` (`:513-514`).
+
+**Deploy and rollback order (J-S-6).** The membership select reads the new column, so migration 0020 must run before the new code: the pipeline already applies migrations before the new API starts (`docs/infrastructure.md:45`; qatest pipeline runs drizzle migrate). Rollback: roll the code back first, then drop the column with the rollback script.
 
 ## 4. Extended Directory Structure
 
@@ -48,7 +52,11 @@ The `phase=` insertion keeps today's text rule (before the first `#`, `?` or `&`
 | `server/src/database/drizzle/schema/cycles.ts`, `server/drizzle/0020_cycle_reporting_ipsr_phase.sql`, `meta/` snapshot + journal, `server/drizzle/rollback/0020_cycle_reporting_ipsr_phase.down.sql` | Data |
 | `server/src/admin-config/cycles/` (`cycles.store.ts`, `cycles.service.ts`, `cycles.controller.ts`, `cycle-view.ts`, `models/cycle.model.ts`, new `dto/update-cycle-reporting-ipsr-phase.dto.ts`) | Endpoint |
 | `client/src/app/core/api/cycles.models.ts`, `cycles-api.ts`, `pages/workspace/cycle/cycle-store.ts`, `cycle-view.ts/.html` | Cycle field |
-| Test doubles: `server/test/support/in-memory-admin-config.ts`, `in-memory-assessment.ts` | Carry the new field |
+| `server/src/admin-config/admin-config.context.ts`, `server/src/admin-config/AGENTS.md` | New audit action `cycle_reporting_ipsr_phase_update` (J-2) |
+| Test doubles and e2e config (J-3): `server/test/support/in-memory-admin-config.ts`, `in-memory-assessment.ts` (`FakeTimeline` gains `reportingIpsrPhaseId`, read at `:116`, `:918`), `assessment-app.ts` (`spAccess` override type `:137`, `:299-303`), `ingestion-app.ts:105`, `real-load-writer.ts:85`, `server/vitest.config.e2e.ts:43` (IPSR template env) | Carry the new field / template |
+| `Cycle` literals in specs (J-3): `ingestion-reporting-state.e2e-spec.ts:88`, `ingestion/load-runner.spec.ts:84`, `loads.service.spec.ts:87`, `loads.unit-of-work.spec.ts:118`, `admin-config/timelines/timeline-loads.spec.ts:129`, `timelines.unit-of-work.spec.ts`, `field-config/field-config.service.spec.ts`, `field-config.unit-of-work.spec.ts` | `reportingIpsrPhaseId: null` |
+| Pinned schema and contract tests (J-S-1): `schema.spec.ts:309-310` (SQL file count 20 → 21), `:3339-3342` (last journal entry → 0020), `:713-727` (cycles column set); `cycles.unit-of-work.spec.ts:25-30` (positional rows); `admin-config-cycles.e2e-spec.ts:936-972` (OpenAPI `CycleModel.required` + DTO schema); `env.validation.spec.ts:178-198` (IPSR template cases) | Updated with the change |
+| Docs and descriptions (J-5): `server/src/config/AGENTS.md:17,47`, `docs/sp-view/README.md:75`, `docs/sp-view/reporting-integration.md:105`, `models/assessment.model.ts:95`, `sp-view/models/sp-view.model.ts:292`, `reporting-link.ts` header, `sp-access.config.ts:9-11` | Describe both templates |
 
 ## 5. Data Model
 
@@ -56,7 +64,7 @@ The `phase=` insertion keeps today's text rule (before the first `#`, `?` or `&`
 
 ## 6. API Design
 
-- `PUT /cycles/:id/reporting-ipsr-phase` — body `{ reportingIpsrPhaseId: number | null }`; whole number 1–4294967295 or `null`; Admin only; draft, active or closed cycle; idempotent; answers the cycle read after the commit. Same guards, validation and error codes as `PUT /cycles/:id/reporting-phase` (`cycles.controller.ts:152-175`).
+- `PUT /cycles/:id/reporting-ipsr-phase` — body `{ reportingIpsrPhaseId: number | null }`; whole number 1–4294967295 or `null`; Admin only; draft, active or closed cycle; idempotent; answers the cycle read after the commit. Same validation and error codes as `PUT /cycles/:id/reporting-phase` (handler `cycles.controller.ts:148-174`); the Admin guard is the class-level `@RequirePermission(Permission.ADMIN_ACCESS)` (`:60`), inherited by the new method. Audit: logs the new action `cycle_reporting_ipsr_phase_update`, added to the closed union `AdminConfigAction` (`admin-config.context.ts:4-14`), so the trail tells the two phases apart (J-2).
 - Cycle model gains `reportingIpsrPhaseId: number | null` everywhere `reportingPhaseId` is returned.
 - `reportingUrl` on the assessment view and the SP view keeps its type (`string | null`).
 
@@ -68,6 +76,7 @@ The `phase=` insertion keeps today's text rule (before the first `#`, `?` or `&`
 
 ## 8. Frontend / UX Component Architecture
 
+- Owner: Santi built the PRMS phase field and nobody touched those files in 3 days (P-9), so he builds the twin; Yeck is told before the merge (supersedes proposal R-2, J-4).
 - Mirror of Santi's own PRMS phase field (`8c1d4d11`, `14673ac7`): same input, same save path through `cycle-store`, label **"PRMS IPSR phase"**, helper text "The `phase=` number of Innovation Packages in PRMS (IPSR)". No new component, no new token.
 - Page mode / environment: unchanged Cycle screen (Admin, desktop-first, responsive like the PRMS phase field).
 - Design route: `impeccable-bridge` not needed — no new visual pattern; `angular-developer` + `tailwind-design-system`.
@@ -91,30 +100,32 @@ Reversion challenge (Step 2.3): no DD removes, disables or inverts delivered beh
 
 ## 11. Premise Ledger
 
-Verified 9 · UNVERIFIED 3 (High 1, Low 2).
+Verified 11 · UNVERIFIED 3 (High 1, Low 2). (Round 1 of judgment day: P-8 corrected to 43, P-3 split, P-13 and P-14 added.)
 Blast-radius triggers: `live-path` (names the "Open in Reporting" action) · `shared-state` (the membership select is read by more than one service) · `consumer` (changes the cycle model, a stored field, and an exported function).
 
 | # | Claim | Class | Citation (as run) | Verified at | If false | Settled by |
 |---|---|---|---|---|---|---|
 | P-1 | The link is built only in `reportingUrlFor`, from one template + code + phase, with no result-type input | location | `server/src/assessment/reporting-link.ts:14-29` | 39778503 | DD-1 moves elsewhere (High) | — |
 | P-2 | Review button: assessment view → `assessment.service.ts:3449` → `reportingUrlFor`; SP button: `sp-view.service.ts:452` → `reportingUrlOf` `:479` → `reportingUrlFor`. No result-type branch on either path | live-path | as cited | 39778503 | Fix would miss a path (High) | — |
-| P-3 | Both callers get `reportingPhaseId` from `buildMembershipQuery` (`assessment.store.ts:698-729`, record `:127`, mapping `:860`); Yeck is changing that select tonight for F-064 | shared-state | `assessment.store.ts:698,729,860`; Yeck's 2026-12-10 map | 39778503 | DD-6 conflicts on merge (Low: one-line additive conflict) | — |
+| P-3 | Both callers get `reportingPhaseId` from `buildMembershipQuery` (`assessment.store.ts:698-729`, record `:127`, mapping `:860`); the SP view reaches it through `findMembership` (`sp-view.service.ts:336`) | shared-state | `assessment.store.ts:698,729,860`; `sp-view.service.ts:336` | 39778503 | DD-6 must read elsewhere (High) | — |
 | P-4 | `resultTypeKey` is on the membership record | location | `assessment.store.ts:102,717,850` | 39778503 | Callers need another read (Low) | — |
 | P-5 | The package result type key is `innovation_package` | data-env | `grep -oE '"result_types":\[[^]]*\]' server/src/admin-config/field-config/fixtures/reporting-qa-catalog-2026.json` → keys include `innovation_package` | 39778503 | DD-1 matches nothing (High) | — |
 | P-6 | No branch already fixes this | existence | `git log --all -i -E --grep="ipsr\|F-063\|open in reporting\|reporting link"` → no IPSR fix; `git grep -i "ipsr/detail"` over `server/src client/src` on 40 latest remote branches → 0 hits | 39778503 | Spec unnecessary (High) | — |
 | P-7 | Next free migration is 0020 | data-env | `ls server/drizzle/` → last `0019_round_one_shared_assessment.sql`; rollback last `0019_…down.sql` | 39778503 | Renumber (Low) | — |
-| P-8 | Every reader of `reportingPhaseId` / `reportingUrlFor` / `reportingResultUrl` | consumer | `grep -rln "reportingPhaseId\|reporting_phase_id\|reportingUrlFor\|reportingUrlOf\|reportingResultUrl" server/src server/test client/src` → 44 files (server cycles module + specs, assessment service/store/specs, sp-view, config, schema + schema.spec, ingestion specs, 4 e2e suites, 5 test supports; client cycles api/models/store/view + specs) | 39778503 | A fixture or consumer missed → type or test break (Low) | — |
+| P-8 | Every reader of `reportingPhaseId` / `reportingUrlFor` / `reportingResultUrl` | consumer | `grep -rln "reportingPhaseId\|reporting_phase_id\|reportingUrlFor\|reportingUrlOf\|reportingResultUrl" server/src server/test client/src` → **43** files (server/src 26: cycles module + specs, field-config and timelines specs, assessment service/store/specs, sp-view, config, schema + schema.spec, ingestion specs, `database/AGENTS.md`; server/test 9: 4 e2e suites + 5 supports; client/src 8: cycles api/models/store/view + specs). Same 43 with `git grep -l` | 0769d8af | A fixture or consumer missed → type or test break (Low) | — |
 | P-9 | The Cycle screen's PRMS phase field was built by Santi and nobody touched those files in the last 3 days | other | `git log -S reportingPhaseId -- client/src` → `14673ac7`, `8c1d4d11` (SantiagoSC1999); `git log --all --since=3.days -- cycle-view.html cycle-store.ts cycles-api.ts cycles.models.ts` → none | 39778503 | Front belongs to Yeck (Low) | — |
 | P-10 | PRMS serves packages at `/ipsr/detail/{code}/general-information?phase=<IPSR phase>`, 9 for IPSR 2026 in PROD | data-env | UNVERIFIED — confirm at source before relying on it | — | DD-2 template value wrong (**High**) | user-stated (Santi, PROD screenshot 2026-12-11); settled at T-5 by clicking 28866's link on qatest/PROD |
 | P-11 | IPSR phase = PRMS phase + 1 as a PRMS rule | data-env | UNVERIFIED — confirm at source before relying on it | — | Only a possible default; no decision rests on it (Low) | PRMS team via Santi; not required to ship |
-| P-12 | Merge order with Yeck's F-064 on `assessment.store.ts` | other | UNVERIFIED — confirm at source before relying on it | — | One-line conflict to resolve (Low) | T-3 first step: ask Yeck, check `origin/staging` for F-064 |
+| P-12 | Yeck is changing the same membership select for F-064 (2026-12-10 map); merge order unknown | other | UNVERIFIED — confirm at source before relying on it | — | One-line conflict to resolve (Low) | T-2 first step (the task that edits `assessment.store.ts`): ask Yeck, check `origin/staging` for F-064 |
+| P-13 | The audit action is a closed union, already asserted by name in unit and e2e tests | consumer | `admin-config.context.ts:4-14`; `cycles.service.ts:191`; `cycles.service.spec.ts:715,736`; `admin-config-cycles.e2e-spec.ts:705,714` | 0769d8af | New action not typed → build red (Low) | — |
+| P-14 | `npx tsc --noEmit -p tsconfig.json` type-checks specs and `test/` (the build config excludes them) | data-env | `server/tsconfig.json` has no `include`/`exclude`; `server/tsconfig.build.json` excludes `test` and `**/*spec.ts` | 0769d8af | Fixture breaks go unseen (Low) | — |
 
 ## 12. Budget (Step 2.4)
 
 | Expected | Value |
 |---|---|
-| Tasks | 5 (regression test · builder + callers + config · data + endpoint · Cycle field · qatest/PROD walk) |
-| LOC | ~330 hand-written (tests ~170) + generated drizzle snapshot |
-| Review rounds | 1 per task (5) |
+| Tasks | 5, in compile order (J-S-3): T-1 regression test (red) · **T-2 data first**: column, migration 0020 + rollback, membership select, endpoint, audit action, pinned tests · T-3 builder + callers + config + docs · T-4 Cycle field · T-5 qatest/PROD walk |
+| LOC | ~520 hand-written (tests and fixtures ~280, Cycle field ~70) + generated drizzle snapshot (J-6) |
+| Review rounds | 1 per task (5); T-2 may take 2 (many pinned tests) |
 
-Matches Lite-plus-migration; no re-depth needed.
+Lite depth with a migration; the estimate grew after judgment day but stays one bounded bug — no re-depth.
