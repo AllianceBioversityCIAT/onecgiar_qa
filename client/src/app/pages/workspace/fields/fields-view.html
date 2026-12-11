@@ -129,6 +129,8 @@
         @if (!compact()) {
           <qa-fields-column-header [stuck]="headerStuck()" />
         }
+        <!-- F-069: a block of its own, so a stuck section bar lets go when its rows end and does not ride over "Shared fields". -->
+        <div data-testid="fields-own">
         @for (section of sections(); track section.id) {
           <qa-fields-section
             [section]="section"
@@ -159,6 +161,7 @@
           </div>
           }
         }
+        </div>
         <!-- F-069: the type's common fields, folded by default (P2-4254: the type lists its own fields). A change in here
              is an exception for this type only; the bar says how many it has, also folded. -->
         @if (sharedSections().length > 0) {
