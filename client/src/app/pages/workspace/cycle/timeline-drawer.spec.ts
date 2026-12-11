@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { OFFICIAL_TIMELINE, TIMELINES, Timeline } from './cycle.mock';
+import { CycleStep, OFFICIAL_TIMELINE, TIMELINES, Timeline } from './cycle.mock';
 import { RomeClock } from '../../../core/domain/rome-clock';
 import { TimelineDrawer, TimelineRequest, TimelineSaveEvent, TimelineSaveFeedback } from './timeline-drawer';
 
@@ -356,12 +356,10 @@ describe('TimelineDrawer — step row notice (cause and what to do)', () => {
     await type(fixture, 'Step 2 opens', '06 Feb 2030');
     await type(fixture, 'Step 2 closes', '05 Feb 2030');
 
-    const box = notice(2)!;
-    expect(document.querySelectorAll('[data-testid="cycle-step-row-error"]').length).toBe(1);
-    expect([...box.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual([
-      'Step 2 must open after step 1 closes (07 Feb 2030, 08:00). Choose a later opening date or time.',
-      'Step 2 must close after it opens (06 Feb 2030, 08:01). Choose a later closing date or time.',
-    ]);
+    // The order problem is told on the closing side (step 1, with its clear actions); step 2 keeps its own one.
+    expect(notice(1)?.textContent).toContain('Step 1 closes on or after step 2 opens (06 Feb 2030, 08:01 CET).');
+    expect(notice(2)?.querySelector('p')?.textContent?.trim()).toBe('Step 2 must close after it opens (06 Feb 2030, 08:01). Choose a later closing date or time.');
+    expect(field('Step 2 opens').getAttribute('aria-describedby')).toBe(notice(1)!.id);
   });
 
   it('a server refusal on a step date names the step and the field; other server text stays as sent, in the same notice', async () => {
@@ -479,5 +477,94 @@ describe('TimelineDrawer — "Load results into step 1 now" is the shared switch
     sw.click();
     fixture.detectChanges();
     expect(sw.getAttribute('aria-checked')).not.toBe(before);
+  });
+});
+
+describe('TimelineDrawer — a closing that runs into the next step: feedback and clearing (Ángel, 11-Dec)', () => {
+  const field = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const notice = (step: number) => document.getElementById(`cycle-tl-step-${step}-err`);
+  const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text);
+  const type = async (fixture: ComponentFixture<Host>, label: string, value: string) => {
+    const input = field(label);
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('blur'));
+    await settle(fixture);
+  };
+  const step = (name: string, start: string, end: string, state: CycleStep['state']): CycleStep => ({ name, audience: 'Assessors', start, end, startTime: '00:00', endTime: '23:59', batch: name === 'One', ran: '', state });
+  const timeline = (states: CycleStep['state'][] = ['in_progress', 'upcoming', 'upcoming', 'upcoming']): Timeline => ({
+    ...SUB,
+    steps: [
+      step('One', '01 Dec 2030', '14 Dec 2030', states[0]),
+      step('Two', '15 Dec 2030', '20 Dec 2030', states[1]),
+      step('Three', '21 Dec 2030', '24 Dec 2030', states[2]),
+      step('Four', '26 Dec 2030', '30 Dec 2030', states[3]),
+    ],
+  });
+  const collide = async (states?: CycleStep['state'][]) => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline: timeline(states) });
+    await settle(fixture);
+    await type(fixture, 'Step 1 closes', '15 Dec 2030');
+    return fixture;
+  };
+  const values = (n: number) => [`Step ${n} opens`, `Step ${n} closes`].map((l) => field(l).value);
+
+  it('tells the collision on the closing row: the step it hits, its opening (CET), the latest valid closing; no deadline line', async () => {
+    await collide();
+    const box = notice(1)!;
+    expect(box.textContent).toContain('Step 1 closes on or after step 2 opens (15 Dec 2030, 00:00 CET).');
+    expect(box.textContent).toContain('Latest valid closing: 14 Dec 2030, 23:59 CET.');
+    expect(document.getElementById('cycle-tl-step-1-deadline')).toBeNull();
+    expect(notice(2)).toBeNull();
+    expect(field('Step 1 closes').getAttribute('data-error')).toBe('true');
+    expect(field('Step 2 opens').getAttribute('data-error')).toBe('true');
+    expect(field('Step 2 opens').getAttribute('aria-describedby')).toBe(box.id);
+  });
+
+  it('"Clear step 2 dates" empties only step 2, focuses its opening and saves nothing', async () => {
+    const fixture = await collide();
+    button('Clear step 2 dates')!.click();
+    await settle(fixture);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(values(2)).toEqual(['', '']);
+    expect(values(3)).toEqual(['21 Dec 2030', '24 Dec 2030']);
+    expect(document.activeElement).toBe(field('Step 2 opens'));
+    expect(document.querySelector('[data-testid="cycle-tl-cleared"]')?.textContent?.trim()).toBe('Step 2 dates cleared. Enter them again, then save.');
+    expect(notice(1)).toBeNull();
+    expect(fixture.componentInstance.saved).toEqual([]);
+  });
+
+  it('"Clear dates of steps 2–4" empties every later step; Save then asks for those dates', async () => {
+    const fixture = await collide();
+    button('Clear dates of steps 2–4')!.click();
+    await settle(fixture);
+    expect([2, 3, 4].map(values)).toEqual([['', ''], ['', ''], ['', '']]);
+    expect(document.querySelector('[data-testid="cycle-tl-cleared"]')?.textContent?.trim()).toBe('Steps 2–4 dates cleared. Enter them again, then save.');
+    button('Save changes')!.click();
+    await settle(fixture);
+    expect(fixture.componentInstance.saved).toEqual([]);
+    expect(notice(2)?.textContent).toContain('Opening date is missing.');
+  });
+
+  it('a next step that already opened is never cleared: no action, and the reason', async () => {
+    await collide(['in_progress', 'in_progress', 'upcoming', 'upcoming']);
+    expect(button('Clear step 2 dates')).toBeUndefined();
+    expect(notice(1)?.textContent).toContain("Step 2 already opened, so its dates can't be cleared. Close step 1 by the latest valid closing.");
+  });
+
+  it('a hand-off from the step editor opens with its closing kept, the later steps empty and the first one focused', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({
+      timeline: timeline(),
+      handoff: { step: 0, row: { name: 'One', start: '01 Dec 2030', end: '15 Dec 2030', startTime: '00:00', endTime: '23:59' }, clear: [1, 2, 3] },
+    });
+    await settle(fixture);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(field('Step 1 closes').value).toBe('15 Dec 2030');
+    expect([2, 3, 4].map(values)).toEqual([['', ''], ['', ''], ['', '']]);
+    expect(document.activeElement).toBe(field('Step 2 opens'));
+    expect(document.querySelector('[data-testid="cycle-tl-cleared"]')?.textContent?.trim()).toBe('Steps 2–4 dates cleared. Enter them again, then save.');
+    expect(fixture.componentInstance.saved).toEqual([]);
   });
 });
