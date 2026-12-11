@@ -126,43 +126,46 @@ describe('ReviewFieldCard: Innovation Package level numbers (F-052)', () => {
     expect(el.textContent).not.toContain('Level 4');
   });
 
-  it('complementary innovations: each level subfield carries its badge, the "number" subfield is not repeated', () => {
-    const el = render(complementary([{ current_readiness_level: 16, current_use_level: '4', readiness_level: 17, readiness_level_number: 6, readiness_evidences: [evidence('https://hdl.handle.net/10568/185065')], use_level: '4', use_level_number: 3, use_evidences: [] }]));
-    const badges = [...el.querySelectorAll(BADGE)].map(text);
+  // dev integration: F-066 (feat/review-complementary-innovations-table) draws this field as its own numbered table,
+  // which wins over the F-052 rows in the card. The F-052 entry levels are checked on the view model here, and the
+  // card test below pins which of the two draws it.
+  const entries = (f: AssessmentField) => toFieldVm(f, false, undefined, null, {}).levelEntries ?? [];
+  const levels = (row: readonly { level: number | null }[]) => row.filter((p) => p.level !== null).map((p) => p.level);
+
+  it('complementary innovations: each level subfield carries its number, the "number" subfield is not repeated', () => {
+    const [row] = entries(complementary([{ current_readiness_level: 16, current_use_level: '4', readiness_level: 17, readiness_level_number: 6, readiness_evidences: [evidence('https://hdl.handle.net/10568/185065')], use_level: '4', use_level_number: 3, use_evidences: [] }]));
     // current readiness "Model/Early Prototype" = 5, evidence-based readiness = 6 (its number), evidence-based use = 3 (its number);
-    // current use "Partners" has no number beside it and its name is paired: no badge.
-    expect(badges).toEqual(['Level 5', 'Level 6', 'Level 3']);
-    const t = text(el);
-    expect(t).toContain('Readiness level: Level 6 Semi-Controlled Testing');
-    expect(t).toContain('Use level: Level 3 Partners');
-    expect(t).toContain('Current use level: Partners');
-    expect(t).not.toContain('level number');
-    expect(t).not.toMatch(/Level (17|16|4)\b/);
-    // the evidence link still opens
-    expect(el.querySelector('a[href="https://hdl.handle.net/10568/185065"]')).not.toBeNull();
+    // current use "Partners" has no number beside it and its name is paired: no number.
+    expect(levels(row)).toEqual([5, 6, 3]);
+    expect(row.find((p) => p.label === 'Current use level')).toMatchObject({ level: null, text: 'Partners' });
+    expect(row.some((p) => /level number/i.test(p.label))).toBe(false);
   });
 
-  it('two complementary innovations: one row each, in order', () => {
-    const el = render(complementary([
+  it('two complementary innovations: one entry each, in order', () => {
+    const rows = entries(complementary([
       { readiness_level: 17, readiness_level_number: 6, use_level: '4', use_level_number: 3 },
       { readiness_level: 16, readiness_level_number: 5, use_level: null },
     ]));
-    const rows = [...el.querySelectorAll('[data-testid="review-level-entry"]')];
     expect(rows).toHaveLength(2);
-    expect([...rows[0].querySelectorAll(BADGE)].map(text)).toEqual(['Level 6', 'Level 3']);
-    expect([...rows[1].querySelectorAll(BADGE)].map(text)).toEqual(['Level 5']);
+    expect(levels(rows[0])).toEqual([6, 3]);
+    expect(levels(rows[1])).toEqual([5]);
   });
 
-  it('a list without labels: the number in the entry still shows, an id alone never becomes a level', () => {
-    const el = render(complementary([{ current_readiness_level: 16, readiness_level: 17, readiness_level_number: 6 }], { labels: null }));
-    expect([...el.querySelectorAll(BADGE)].map(text)).toEqual(['Level 6']);
-    expect(text(el)).toContain('Current readiness level: 16');
-    expect(text(el)).not.toContain('Level 16');
+  it('a list without labels: the number in the entry still counts, an id alone never becomes a level', () => {
+    const [row] = entries(complementary([{ current_readiness_level: 16, readiness_level: 17, readiness_level_number: 6 }], { labels: null }));
+    expect(levels(row)).toEqual([6]);
+    expect(row.find((p) => p.label === 'Current readiness level')).toMatchObject({ level: null, text: '16' });
   });
 
   it('level 0 is a number too', () => {
-    const el = render(complementary([{ readiness_level: 11, readiness_level_number: 0 }], { labels: { readiness_levels: { '11': 'Idea' } } }));
-    expect([...el.querySelectorAll(BADGE)].map(text)).toEqual(['Level 0']);
+    const [row] = entries(complementary([{ readiness_level: 11, readiness_level_number: 0 }], { labels: { readiness_levels: { '11': 'Idea' } } }));
+    expect(levels(row)).toEqual([0]);
+  });
+
+  it('on the card the F-066 table draws the complementary innovations, not the F-052 rows', () => {
+    const el = render(complementary([{ readiness_level: 17, readiness_level_number: 6, use_level: '4', use_level_number: 3 }]));
+    expect(el.querySelector('[data-testid="complementary-row"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="review-level-entry"]')).toBeNull();
   });
 
   it('the page reads the `_number` field the view sends beside a core level, in any section or in "Other fields"', () => {
