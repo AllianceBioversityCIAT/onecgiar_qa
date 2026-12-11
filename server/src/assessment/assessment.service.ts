@@ -262,7 +262,11 @@ export interface AssessmentViewResponse {
   header: AssessmentHeader;
   /** The membership's round: 1 for the assessor, 2 for the Lead (round-2 design 6). */
   round: number;
-  /** The membership this one replaced (round 2 after a resubmission); null when there is none. */
+  /**
+   * LRL-R-4: the round-1 membership of this timeline a round-2 one follows (a
+   * re-submission or a carry): the Admin's switch reads it with `?round=1`.
+   * `null` on round 1 and on a new round 2 (`earlierRoundOf`).
+   */
   previousMembershipId: number | null;
   /**
    * @akili-spec changes/round-one-shared-assessment (FR-11, DD-8): how far the
@@ -484,6 +488,25 @@ function leadScopeFor(membership: MembershipRecord): LeadScope {
   return membership.round === 1
     ? 'core'
     : leadScopeOf(membership.previousEndReason);
+}
+
+/**
+ * @akili-spec escalation/round-2-live-result-list (LRL-R-4): the earlier round
+ * the view names (`previousMembershipId`): the round-1 membership of this same
+ * timeline that a re-submitted or carried round-2 membership follows. A round-1
+ * membership and a new round-2 one name none: their stored previous is the
+ * cycle's latest of the code (load-rules DD-6, the snapshot comparison), on
+ * another timeline, which `?round=1` on this one answers with a 404.
+ */
+function earlierRoundOf(
+  membership: MembershipRecord,
+  timelineId: number,
+): number | null {
+  return membership.round === 2 &&
+    membership.previousTimelineId === timelineId &&
+    membership.previousRound === 1
+    ? membership.previousMembershipId
+    : null;
 }
 
 @Injectable()
@@ -3466,7 +3489,7 @@ export class AssessmentService {
             : role === RoleCode.LEAD_ASSESSOR),
       },
       round: membership.round,
-      previousMembershipId: membership.previousMembershipId,
+      previousMembershipId: earlierRoundOf(membership, timeline.id),
       ...(leadScope === null ? {} : { leadScope }),
       sections: rounded.sections,
       other: rounded.other,

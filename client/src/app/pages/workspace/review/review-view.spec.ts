@@ -1950,8 +1950,11 @@ describe('ReviewView on the assessment API', () => {
       const roundOne = (): AssessmentView => ({ ...askedOf(), round: 1, previousMembershipId: null, actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' });
       const asAdmin = () =>
         TestBed.overrideProvider(AuthSession, { useValue: { user: signal({ id: ME, assignments: [{ role: 'ADMIN' }] }) } });
+      /** The tabs of the Round switch, in the order drawn. */
+      const roundTabs = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>('[data-testid="review-round-switch"] [role="tablist"] > [role="tab"]')];
+      const roundName = (t: Element) => text(t.querySelector('[data-round-name]') ?? t);
       const pickRoundOne = async (el: HTMLElement) => {
-        el.querySelectorAll<HTMLInputElement>('[data-testid="review-round-switch"] input[type="radio"]')[1].click();
+        roundTabs(el).find((t) => roundName(t) === 'Round 1')!.click();
         await settle();
       };
 
@@ -1974,6 +1977,54 @@ describe('ReviewView on the assessment API', () => {
         expect(buttons(document.body).some((b) => text(b) === 'Withdraw comment')).toBe(false);
       });
 
+      /** The round the switch draws as picked: the selected tab's name, when its Tab order agrees. */
+      const picked = (el: HTMLElement) => {
+        if (!el.querySelector('[data-testid="review-round-switch"]')) return null;
+        return roundTabs(el)
+          .flatMap((t) => (t.getAttribute('aria-selected') === 'true' && t.tabIndex === 0 ? [roundName(t)] : []))
+          .join('|');
+      };
+
+      it('a round-1 result whose view names a membership of an earlier timeline draws no "Round 2" (qatest 8575 TL51 with ?round=1)', async () => {
+        // The latest IS round 1 (no round 2 in this timeline), yet the view carries the earlier timeline's membership.
+        asAdmin();
+        const own = (): AssessmentView => ({ ...askedOf(), round: 1, previousMembershipId: 429, actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' });
+        api.view.mockImplementation(() => of(own()));
+        const el = await open('/results/9890?timeline=29&round=1');
+        await settle();
+        expect(picked(el)).toBeNull();
+        expect(el.querySelector('[data-testid="review-round-one-note"]')).toBeNull();
+        // Round 1 is the round on screen and the latest one: the Admin's tool row stays (the page is not forced read only).
+        expect(el.querySelector('[data-testid="admin-role-picker"]')).not.toBeNull();
+      });
+
+      // Control: the happy path drew the same with the old binding (`viewingEarlier ? 1 : 2`).
+      it('the switch draws as picked the round on screen: Round 2 on the latest, Round 1 once it landed (control)', async () => {
+        asAdmin();
+        api.view.mockImplementation((_t, _c, round) => of(round === 1 ? roundOne() : latest()));
+        const el = await open();
+        await settle();
+        expect(picked(el)).toBe('Round 2');
+        await pickRoundOne(el);
+        expect(picked(el)).toBe('Round 1');
+        expect(el.querySelector('[data-testid="review-round-one-note"]')).not.toBeNull();
+      });
+
+      it('a round-1 read that fails after the page drew it loading goes back to "Round 2" (the round still on screen)', async () => {
+        asAdmin();
+        const roundOneRead = new Subject<AssessmentView>();
+        api.view.mockImplementation((_t, _c, round) => (round === 1 ? roundOneRead : of(latest())));
+        const el = await open();
+        await settle();
+        await pickRoundOne(el);
+        expect(el.querySelector('[data-testid="review-round-switch"] [aria-busy="true"]')).not.toBeNull();
+        roundOneRead.error(new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Try again in a moment.' }));
+        await settle();
+        expect(toasts.error).toHaveBeenCalledWith('Try again in a moment.');
+        expect(picked(el)).toBe('Round 2');
+        expect(el.querySelector('[data-testid="review-round-one-note"]')).toBeNull();
+      });
+
       it('a failed switch keeps the label and the content of the round on screen', async () => {
         asAdmin();
         api.view.mockImplementation((_t, _c, round) => (round === 1 ? refusal(503, 'SERVICE_UNAVAILABLE', 'Try again in a moment.') : of(latest())));
@@ -1981,6 +2032,7 @@ describe('ReviewView on the assessment API', () => {
         await settle();
         await pickRoundOne(el);
         expect(toasts.error).toHaveBeenCalledWith('Try again in a moment.');
+        expect(picked(el)).toBe('Round 2');
         expect(el.querySelector('[data-testid="review-round-one-note"]')).toBeNull();
         expect(el.querySelector('[data-testid="admin-role-picker"]')).not.toBeNull();
       });

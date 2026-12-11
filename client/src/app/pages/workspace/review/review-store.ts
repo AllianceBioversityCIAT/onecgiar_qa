@@ -1,5 +1,5 @@
 // @akili-spec assessment/step-1-assessment
-import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Injectable, OnDestroy, computed, inject, linkedSignal, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { ActingRole, ActingRoleState } from '../../../core/api/acting-role';
 import { AssessmentApi } from '../../../core/api/assessment-api';
@@ -28,6 +28,7 @@ import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
 import { ReviewerMode, isRemoved, reviewerModeOf, toReviewVm } from './review.mapper';
+import type { RoundSummaries } from './review-round-switch';
 
 export type ReviewLoadState = 'loading' | 'ready' | 'error';
 
@@ -216,11 +217,31 @@ export class ReviewStore implements OnDestroy {
 
   /** An Admin reads the earlier round (`?round=1`): the page shows it read only, whatever the API says (LRL-R-4). */
   readonly viewingEarlier = signal(false);
-  /** The result has an earlier round (the latest view carried `previousMembershipId`); kept while round 1 is on screen. */
+  /** The result has an earlier round (`hasEarlierRound` of the latest view); kept while round 1 is on screen. */
   private readonly hasEarlier = signal(false);
   readonly switchingRound = signal(false);
   /** The Round 1 / Round 2 switch is offered to an Admin only, on a result that has an earlier round. */
   readonly canSwitchRound = computed(() => canSwitchRound(this.isAdmin(), this.hasEarlier()));
+  /**
+   * The round on screen, read from the view the page shows (absent = 1): the switch draws this one as picked, so its
+   * label and the content can never disagree (qatest 10-dic: a round-1 page drew "Round 2" as picked).
+   */
+  readonly shownRound = computed<1 | 2>(() => (this.view()?.round === 2 ? 2 : 1));
+  /**
+   * How each round stands for the Round tabs: the assessment of every round view the page read for this result (the
+   * latest on load, round 1 once the Admin opened it), the newest read of a round winning. Another result starts over.
+   * Only views that landed count, so a failed switch adds nothing.
+   */
+  readonly roundSummaries = computed<RoundSummaries>(() => this.roundsRead().rounds);
+  private readonly roundsRead = linkedSignal<AssessmentView | null, { readonly result: string; readonly rounds: RoundSummaries }>({
+    source: this.view,
+    computation: (view, before) => {
+      if (!view) return { result: '', rounds: {} };
+      const result = `${view.header.timeline.id}:${view.header.resultCode}`;
+      const kept = before?.value.result === result ? before.value.rounds : {};
+      return { result, rounds: { ...kept, [view.round === 2 ? 2 : 1]: view.assessment } };
+    },
+  });
   private readonly isAdmin = inject(AccessControl).isAdmin;
   /**
    * One flag for every write control of the page (cards, finish, withdraw, clarification answer, role picker): round 1
@@ -376,7 +397,7 @@ export class ReviewStore implements OnDestroy {
       }
       this.timelineId.set(timelineId);
       this.resultCode.set(resultCode);
-      this.hasEarlier.set(!!view.previousMembershipId);
+      this.hasEarlier.set(hasEarlierRound(view));
       this.view.set(view);
       this.state.set('ready');
       void this.loadThreads({ timelineId, resultCode }, view);
@@ -958,7 +979,7 @@ export class ReviewStore implements OnDestroy {
   /** The Admin opens round 1 (read only) or goes back to the latest round. */
   async selectRound(round: 1 | 2): Promise<void> {
     const at = this.target();
-    if (!at || !this.canSwitchRound() || this.switchingRound() || (round === 1) === this.viewingEarlier()) return;
+    if (!at || !this.canSwitchRound() || this.switchingRound() || round === this.shownRound()) return;
     this.switchingRound.set(true);
     try {
       // The label and the content move together: `viewingEarlier` changes only once that round's view has landed.
@@ -968,7 +989,7 @@ export class ReviewStore implements OnDestroy {
       this.askedRound = null;
       this.viewingEarlier.set(round === 1);
       this.view.set(view);
-      if (round === 2) this.hasEarlier.set(!!view.previousMembershipId);
+      if (round === 2) this.hasEarlier.set(hasEarlierRound(view));
       void this.loadThreads(at, view);
     } catch (error) {
       if (this.still(at)) this.toasts.error(toApiError(error).message);
@@ -1088,7 +1109,7 @@ export class ReviewStore implements OnDestroy {
       if (!this.still(at) || earlier !== this.viewingEarlier()) return true;
       if (!fresh()) return false;
       this.view.set(view);
-      if (!this.viewingEarlier()) this.hasEarlier.set(!!view.previousMembershipId);
+      if (!this.viewingEarlier()) this.hasEarlier.set(hasEarlierRound(view));
       void this.loadThreads(at, view);
       return true;
     } catch (error) {
@@ -1144,8 +1165,19 @@ function labelOf(view: AssessmentView, key: string): string | null {
 }
 
 /** The Round 1 / Round 2 switch (LRL-R-4): an Admin only, and only on a result that has an earlier round. */
-export function canSwitchRound(isAdmin: boolean, hasEarlierRound: boolean): boolean {
-  return isAdmin && hasEarlierRound;
+export function canSwitchRound(isAdmin: boolean, hasEarlier: boolean): boolean {
+  return isAdmin && hasEarlier;
+}
+
+/**
+ * LRL-R-4: the result has an earlier round to switch to. Only a round-2 view says so (`previousMembershipId`, the
+ * round-1 membership of this timeline it follows); the server names nothing else there (`earlierRoundOf`). An older
+ * server also sent a round-1 view the membership of an earlier timeline of the cycle (qatest 10-dic: 8575 TL51, 8565
+ * TL57, 9637 TL55, round 1 only): the round check stays as a guard against it. A new round-2 view carrying such a
+ * membership cannot be told apart here; only the server's check keeps the switch off it.
+ */
+export function hasEarlierRound(view: AssessmentView): boolean {
+  return view.round === 2 && !!view.previousMembershipId;
 }
 
 /** The reviewer roles an Admin opens a result as by default, in the order a round prefers them (TPB / PPU never). */
