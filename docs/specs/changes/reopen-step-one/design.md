@@ -229,6 +229,7 @@ A `qaed` release that is still unsent is cancelled like any other, and its resul
     - `qaed`: Reporting has made the result Quality Assessed (DD-11), so no intake is tried. A re-lock row is written directly as `not_taken` with reason `qaed_in_reporting`, so the Admin sees the result in the "not locked again" list. The result stays Pending in QA until the next close ends it.
 - **Ordering against a later release (S-1).** The release claim skips a release whose `timeline_result_id` has a `pending` re-lock. A second close's release therefore always goes after the re-lock is answered.
 - **A re-lock made useless (S-1).** When the re-lock service claims a row whose membership is ended again (a second close ended it), the row becomes `superseded`, with no intake.
+- **A late ack that never landed (added 2026-12-11, Santi, option A').** A late ack can be lost: its transaction fails (DB error, or a deadlock after the retries), and a `cancelled` row is never due again, so Reporting may hold a released result that QA shows as cancelled, with no re-lock (the state FR-4 forbids). To close that gap the reopen (or the re-lock dispatch, at implementation choice) queues a `pending` re-lock for every release it cancels that was **already attempted** (`attempts > 0`, status `pending` at cancel time). A `refused` release gets none: Reporting never released it. The re-lock dispatch handles it like any other re-lock (P-22: intake on a result Reporting still holds In QA answers `taken` with no side effect). A later late ack for that row finds the re-lock already queued and does not insert a second one (unique `reopen_id, timeline_result_id`); it still settles the release and, for `qaed`, turns the queued re-lock into `not_taken` with `qaed_in_reporting` if it is still `pending`. Side effect: the result's next release waits for that re-lock (DD-14); a re-lock Reporting refuses shows in the Admin's "not locked again" list.
 
 **`RelockService` (FR-5, FR-6).** Same shape as `ReleaseService`: claim with lease and back-off, batches of ≤ 50, the same `batchPauseMs` pause between calls (NFR-3).
 1. `taken` → `taken` + `answered_at`.
@@ -329,7 +330,7 @@ Depth stays **Full**.
 
 ## 11. Premise Ledger
 
-Count: 22 rows — 20 verified (P-14a and P-14b by the Reporting team, 2026-12-11; the TEST call is still owed), 2 `UNVERIFIED` (Low: P-15, P-16 in part).
+Count: 23 rows — 20 verified (P-14a and P-14b by the Reporting team, 2026-12-11; the TEST call is still owed), 3 `UNVERIFIED` (Medium: P-22; Low: P-15, P-16 in part).
 Blast-radius triggers: `live-path` (an Admin action in the Cycle drawer), `shared-state` (release rows, memberships, comment visibility, the close walk, `releaseAsIs`), `consumer` (release status enum, unique key, audit enums, error codes).
 
 | # | Claim | Class | Citation (as run) | Verified at | If false | Settled by |
@@ -356,6 +357,7 @@ Blast-radius triggers: `live-path` (an Admin action in the Cycle drawer), `share
 | P-19 | `@Idempotent()` writes call `markExecuted` inside their unit of work with a replay reader in the module | location | `timelines.service.ts:559-623`, `:825-830`; `idempotent.decorator.ts:19-25` | 2193564a | T-8 adjusts (Low) | — |
 | P-20 | The round-2 carry ends round-1 memberships `not_finished` and counts open round-1 results with `round_one_unfinished_at IS NULL`; `releaseAsIs` reads the not-finished mark before its lock and relies on it never being cleared | shared-state | `loads.store.ts:346-353`, `:934-940` (`endCarried`), `:586-610` (`countOpenRoundOne`); `loads.unit-of-work.ts:365`; `assessment.service.ts:925-931`, `:968-1010` | 2193564a | DD-2 and the `releaseAsIs` re-check change (High) | — |
 | P-21 | `reporting_field_changes` and `recordReportingChanges` exist (idempotent on `timeline_result_id, field_key`); the view reads the changes and builds `changedInReporting` only on the round-2 path; the field's current value comes from a view-time read, not from the table | existence | `server/drizzle/0015_reporting_field_changes.sql`; `assessment.store.ts:662`, `:1208-1213`, `:1805-1816`; `assessment.service.ts:3289-3301`, `:3590`; `assessment-view.ts:434`, `:779-783` | 2193564a | T-10's round-1 branch changes shape (Low) | — |
+| P-22 | Reporting intake on a result Reporting still holds In QA (the cancelled release never landed) answers `taken` and changes nothing | data-env | `UNVERIFIED — confirm at source before relying on it` (added 2026-12-11 with option A') | — | A' unsafe: fall back to option B, the lost-late-ack gap recorded as an accepted risk (Medium) | G-1: the Reporting team answers, and one intake on Reporting TEST on a result already In QA |
 
 Consumers carried to tasks: P-11 → T-4; P-13 and the audit enums → T-2 and T-5; P-18 → T-8; P-10 → T-9; P-21 → T-6 and T-10.
 

@@ -39,16 +39,17 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
     - P-14b: is a `qaed` release final? **Answered yes (Reporting team via Santi, 2026-12-11).**
     - Q-2: what does intake answer for an unsubmitted result?
     - N-2: what happens to a second release for a result already Quality Assessed?
+    - P-22 (added 2026-12-11, option A'): does intake on a result Reporting still holds In QA answer `taken` and change nothing? Try one on Reporting TEST.
   - **Mariagiulia:** P-15 (Admin ends go back; sign-offs stay).
   - **Cris:** P-16 (`TZ` of every QA server process).
 - **Tests:** none.
-- **Verification:** each of P-14a, P-14b, P-15, P-16 reads verified with a source (a Reporting TEST response quoted with result id and date, or a named person and date), or a Pivot is opened.
+- **Verification:** each of P-14a, P-14b, P-15, P-16, P-22 reads verified with a source (a Reporting TEST response quoted with result id and date, or a named person and date), or a Pivot is opened.
 - **Falsifier:** Reporting answers `not_taken` for a `not_qaed` result → P-14a is refuted and the Pivot to cancel-only (proposal option B + C) opens before T-6.
 - **Red run:** n/a (no test gate).
 - **Disqualifier:** an answer from memory or from a document, not from Reporting TEST or the named owner; a TEST call on a result that was never released.
 - **Consumers:** none (no shared symbol changed).
 - **Review:** skip-eligible — must prove at execute time that only `design.md` § 11 rows changed.
-- **Done when:** the four rows are settled in `design.md` and each answer has its source and date.
+- **Done when:** the five rows are settled in `design.md` and each answer has its source and date.
 - **Skills:** none
 
 ## T-2: Add the reopen schema and migration (release states, live key, re-lock outbox, reopen record)
@@ -184,7 +185,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 ## T-6: Add the re-lock outbox and the field-change check
 - **Status:** [ ]
 - **Size:** M
-- **Depends on:** T-5, G-1 (P-14a settled)
+- **Depends on:** T-5, G-1 (P-14a and P-22 settled)
 - **Requirements:**
   - FR-5: *Re-lock*; *Reporting refuses* (BUT no endless retry); *Reporting down* (AND no second intake).
   - FR-6: *Program edited before the re-lock* (AND retry without intake).
@@ -194,11 +195,13 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Design refs:** design.md § 7 *RelockService*, *Throughput*; DD-5, DD-9, DD-14; P-8, P-21
 - **Scope:**
   - New `relock.service.ts` and `relock.store.ts`: claim with lease and back-off, batches ≤ 50, `superseded` when the membership ended again, `changes_checked_at` retry, `changed = false` shortcut, `settled_counts`.
+  - Lost late ack (design § 7 *A late ack that never landed*, option A', added 2026-12-11): a `pending` re-lock for every cancelled release that was already attempted (`attempts > 0`, not `refused`); the T-5 late-ack path tolerates the re-lock already queued (no duplicate insert; a `qaed` ack turns a still-`pending` one into `not_taken` `qaed_in_reporting`). Needs P-22 settled.
   - `release-sweeper.ts` calls `relocks.dispatch({ maxRounds: 10 })` after releases, through the same send gate.
   - Backend route: lead `nestjs-data` · support `error-handling-patterns` · tests `nestjs-testing`.
 - **Tests:** `relock.service.spec.ts`, with a fake feed:
   - `taken`, `not_taken` (final, reason cut to 32), 5xx and timeout (back-off, no second intake once answered);
   - a membership ended again → `superseded`;
+  - a cancelled release with `attempts > 0` gets one `pending` re-lock, a `refused` one gets none; a later late ack on it inserts no second re-lock (`qaed` → the queued one becomes `not_taken`);
   - `taken` with `changed = true` → `details` and `recordReportingChanges` called; with `changed = false` → not called;
   - a details failure → `changes_checked_at` stays NULL and the next sweep retries with no intake;
   - the last answer → `settled_counts` written;

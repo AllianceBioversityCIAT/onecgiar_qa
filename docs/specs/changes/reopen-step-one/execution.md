@@ -157,3 +157,9 @@ Gate for every task: no failing test beyond this list.
 - **Decisions made:** effort ceiling held xhigh on attempt 2 (T2 `sonnet` at ceiling; Reviewer `opus`, distinct). Remediation (a), no spec amendment.
 - **Budget running totals:** tasks 4/10 · production LOC ≈ 2,049 / ≈ 3,000 · test LOC ≈ 3,702 / ≈ 5,000 · review rounds 10 / ≈ 16 (parallel lens verdicts counted one each) → within the raised LOC budget; review rounds on track to pass 16 (6 tasks left).
 - **Final verification:** VERIFIED (above).
+
+### Gate after T-5 (2026-12-11) — lost late ack: option A'
+
+- Santi chose option A (repair the lost late ack). The Leader showed the literal re-send was unsafe (re-sending a release that never landed would publish what the reopen cancelled) and proposed A': a `pending` re-lock for every release the reopen cancels that was already attempted (`attempts > 0`, not `refused`). **Santi approved A' (2026-12-11)** after asking whether it blocks QA (answer: no; only a ≤ 15 min wait of that result's next release and possible noise in the "not locked again" list).
+- Spec edits: `design.md` § 7 new bullet *A late ack that never landed*; § 11 new row **P-22** (`UNVERIFIED`, Medium; fallback option B as accepted risk), count 22 → 23; `tasks.md` G-1 gains P-22 (Reporting question + one TEST intake), Verification/Done when → five rows; T-6 depends on P-14a **and P-22**, scope and tests gain the lost-late-ack re-lock and the late ack tolerating an existing re-lock.
+- **Run state:** T-1..T-5 done. T-6 waits for G-1 (P-14a TEST call and P-22). T-7..T-10 depend on T-6. No eligible task.
