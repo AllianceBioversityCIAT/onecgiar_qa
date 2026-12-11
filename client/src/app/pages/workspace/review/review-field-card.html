@@ -49,6 +49,9 @@
         </div>
       }
     </div>
+  } @else if (f.complementary; as entries) {
+    <!-- F-066: the complementary innovations as a numbered readiness / use table (the flat text stays as the fallback below). -->
+    <qa-review-complementary-table [entries]="entries" />
   } @else if (rows(); as rows) {
     <!-- F-028: an evidence reads one by one, with chips for the tags it is marked for (as Reporting shows them). -->
     <ul class="m-0 box-border flex w-full list-none flex-col gap-2 rounded-lg bg-(--surface-5) p-0 group-data-[view=true]/field:bg-transparent">
