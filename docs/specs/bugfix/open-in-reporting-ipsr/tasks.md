@@ -96,7 +96,7 @@ T-1 (regression tests, red) ──> T-2 (data + endpoint) ──> T-3 (builder +
 
 ## T-4: "PRMS IPSR phase" field on the Cycle screen (client)
 
-- **Status:** [~]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-2 (endpoint and cycle model)
 - **Requirements:** FR-3 "Cycle screen"; FR-3 AND IT MUST (same input rules)

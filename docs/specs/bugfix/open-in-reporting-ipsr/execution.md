@@ -162,3 +162,19 @@
 
 - LOC ~1380 vs ~520 budget and ~1000 projected at the T-2 stop. Cause: T-4 tests (~200 lines; `cycle-view.spec.ts` alone 167, mirrors every PRMS-field case) and T-3 e2e fixtures (grant + field config for `innovation_package`). Production code stayed small (builder ~48, callers ~43, client ~115). Remaining work is T-5 (HITL, no code). Stop raised to Santi — not auto-approved.
 - **Decision (Santi, 2026-12-11, "Sí a ambas"):** continue past the budget to T-5; commit T-4 now. T-4 stays `[~]` until Santi checks the Cycle screen (desktop + 390 px) on qatest during the T-5 walk, then it is marked `[x]`. Yeck to be told before the merge (human action, still owed). Not auto-approved.
+
+### Merge to dev (Leader, 2026-12-11)
+
+- Branch pushed to `origin/fix/open-in-reporting-ipsr`. `git merge --no-ff` into `dev` conflicted in `server/src/assessment/assessment.store.ts` (expected: F-064 membership fields, design R-2) and 4 files under `client/src/app/pages/workspace/review/` (not this spec: F-028 reached `dev` by cherry-pick and `staging` by merge). Aborted twice, nothing pushed to `dev`.
+- Yeck (Slack, 2026-12-11 09:29) takes the merge: he merges the F-028 branch into `dev` first, then this one, keeping `reportingIpsrPhaseId` beside the F-064 field. He will report when it is on `dev`. Cris has set `SP_REPORTING_IPSR_RESULT_URL` on TEST (Santi, 2026-12-11).
+
+### T-5 qatest walk — partial (Santi, 2026-12-11)
+
+- `origin/dev` holds the fix (`100ef129`, Yeck's merge; `assessment.store.ts` carries both `reportingIpsrPhaseId` and F-064's `previousSnapshotSk`). Yeck: 0020 ran on TEST, `/cycles` and all timelines 200, Cycle shows "PRMS IPSR phase". Cris set `SP_REPORTING_IPSR_RESULT_URL` on TEST.
+- Santi (2026-12-11): "Ya funciona el open in reporting los IPSR" — packages open on their IPSR page in qatest (step 4, package half; settles P-10 on TEST).
+- Still to confirm for T-4 [x] / T-5: PRMS phase unchanged after the IPSR write (step 3), KP link unchanged (step 4), SP-view link, Cycle screen at desktop + 390 px (T-4). Step 5 (PROD 28866, phase 9) after `staging → main`.
+- **Confirmed (Santi, 2026-12-11, "sí a todo"):** PRMS phase unchanged after the IPSR write (step 3); KP link unchanged and SP-view package link correct (step 4); Cycle screen fine at desktop and 390 px. T-5 steps 1–4 **pass on qatest**. Step 5 (PROD: IPSR phase 9, package 28866 → `…/ipsr/detail/28866/general-information?phase=9`, then F-063 → *Fixed* in the Excel) is still owed after `staging → main`, with Yeck's OK and Cris setting the variable in PROD.
+
+### T-4 closure (Leader, 2026-12-11)
+
+- The owed human check is done (above): Cycle screen at desktop and 390 px, value saved and shown, PRMS phase untouched. Yeck knew before the merge (he merged it, Slack 09:59). Reviewer PASS stands (T-4 entry). **T-4 → [x].**
