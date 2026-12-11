@@ -20,7 +20,6 @@ import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/act
 import { evidenceEntry, isEvidence } from '../../../core/domain/evidence-entry';
 import { COMPLEMENTARY_KEY, complementaryEntries } from '../../../core/domain/complementary-innovations';
 import { evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
-import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../../core/domain/toc-statement-label';
 import {
   ReviewerMode,
   fieldMark,
@@ -42,6 +41,7 @@ import {
   openComments,
 } from '../../../core/domain/field-state';
 import { fieldLabel } from '../../../core/domain/field-label';
+import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../../core/domain/toc-statement-label';
 import { formatDay, romeInstantLabel, todayInRome } from '../../../core/domain/rome-date';
 import { STATUS_LABELS, qaStatusPill } from '../results/qa-status';
 import type { CommentsDrawerMode, CommentsDrawerVm } from './review-comments-drawer';
