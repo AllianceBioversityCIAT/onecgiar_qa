@@ -43,6 +43,9 @@ export const assessmentAuditActions = [
   'flag_clear',
   'first_end',
   'validate_first',
+  // changes/reopen-step-one (migration 0022): one row per result a reopen moved
+  // back to pending (FR-8), with NULL field keys.
+  'reopen',
 ] as const;
 export type AssessmentAuditAction = (typeof assessmentAuditActions)[number];
 

@@ -52,7 +52,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** none
 
 ## T-2: Add the reopen schema and migration (release states, live key, re-lock outbox, reopen record)
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** NFR-6; the data for FR-4, FR-5, FR-7, FR-8

@@ -13,11 +13,13 @@ import { timelines } from './timelines.js';
 import { users } from './users.js';
 
 // `update` is an applied edit (timeline-edit); `load_start` and `load_end` are
-// the two ends of a load (step-1-loads § 5.3).
+// the two ends of a load (step-1-loads § 5.3); `reopen_step_one` is an admin
+// reopening step 1 (changes/reopen-step-one FR-8).
 export const timelineAuditActions = [
   'update',
   'load_start',
   'load_end',
+  'reopen_step_one',
 ] as const;
 export type TimelineAuditAction = (typeof timelineAuditActions)[number];
 

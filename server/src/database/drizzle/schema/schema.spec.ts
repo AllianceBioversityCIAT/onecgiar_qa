@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty-one SQL files', () => {
-    expect(files).toHaveLength(21);
+  it('are exactly twenty-two SQL files', () => {
+    expect(files).toHaveLength(22);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -1091,7 +1091,8 @@ describe('timeline_audit_events schema (timeline-edit design 5, DD-10, FR-10, NF
       id: 'bigint unsigned NOT NULL',
       timeline_id: 'int unsigned NOT NULL',
       actor_id: 'int unsigned NOT NULL',
-      action: "enum('update','load_start','load_end') NOT NULL",
+      action:
+        "enum('update','load_start','load_end','reopen_step_one') NOT NULL",
       changes: 'json NOT NULL',
       request_id: 'varchar(64)',
       created_at: 'datetime NOT NULL',
@@ -1113,6 +1114,7 @@ describe('timeline_audit_events schema (timeline-edit design 5, DD-10, FR-10, NF
       'update',
       'load_start',
       'load_end',
+      'reopen_step_one',
     ]);
   });
 
@@ -2927,14 +2929,14 @@ describe('round two schema (escalation/round-2 design 5)', () => {
   });
 
   it('appends the four audit actions', () => {
-    // Migration 0019 appends eight more after these (round-one-shared-assessment).
+    // Migration 0019 appends eight more after these (round-one-shared-assessment); 0022 appends reopen.
     expect(schema.assessmentAuditActions.slice(11, 15)).toEqual([
       'decision_set',
       'decision_clear',
       'comment_delete',
       'end_escalated',
     ]);
-    expect(schema.assessmentAuditActions).toHaveLength(23);
+    expect(schema.assessmentAuditActions).toHaveLength(24);
     expect(schema.assessmentAuditActions.slice(15)).toEqual([
       'signoff',
       'close_quality_assessed',
@@ -2944,6 +2946,7 @@ describe('round two schema (escalation/round-2 design 5)', () => {
       'flag_clear',
       'first_end',
       'validate_first',
+      'reopen',
     ]);
   });
 
@@ -3355,10 +3358,10 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(render(check!.value)).toBe(checkExpr);
   });
 
-  it('puts the last journal entry (0020) at the greatest when, strictly above the superseded 0019', () => {
+  it('puts the last journal entry (0022) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0020_cycle_reporting_ipsr_phase');
-    expect(last.idx).toBe(20);
+    expect(last.tag).toBe('0022_reopen_step_one');
+    expect(last.idx).toBe(21);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
@@ -3661,5 +3664,360 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
       expect(restored).not.toContain(`'${value}'`);
     }
     expect(restored).toContain("'end_escalated'");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// @akili-spec changes/reopen-step-one (NFR-6, design 5, DD-7): migration 0022.
+// Everything below reads the COMMITTED SQL, journal and snapshot, never a table
+// built by the spec. The `live_key` expression is lifted out of the SQL file and
+// evaluated, and the unique key over it is simulated in process (no MySQL exists
+// in this org: the real engine is only reached by the qatest walk).
+// ---------------------------------------------------------------------------
+
+describe('committed migration 0022 (reopen step one)', () => {
+  const read = (path: string) => readFileSync(path, 'utf8');
+  const up = read(`${migrationsDir}0022_reopen_step_one.sql`);
+  const down = read(`${migrationsDir}rollback/0022_reopen_step_one.down.sql`);
+  const statementsOf = (text: string) =>
+    text
+      .split('--> statement-breakpoint')
+      .map((x) =>
+        x
+          .split('\n')
+          .filter((line) => !line.trimStart().startsWith('--'))
+          .join('\n')
+          .trim(),
+      )
+      .filter(Boolean);
+  const upStatements = statementsOf(up);
+  const downStatements = statementsOf(down);
+  const at = (list: string[], prefix: string) =>
+    list.findIndex((s) => s.startsWith(prefix));
+  const journal = JSON.parse(read(`${migrationsDir}meta/_journal.json`)) as {
+    entries: { idx: number; when: number; tag: string }[];
+  };
+
+  it('creates the plain index before the old unique key is dropped (P-17)', () => {
+    const plain = at(
+      upStatements,
+      'CREATE INDEX `ix_assessment_releases_assessment` ON `assessment_releases` (`assessment_id`)',
+    );
+    const drop = at(
+      upStatements,
+      'ALTER TABLE `assessment_releases` DROP INDEX `uq_assessment_releases_assessment`',
+    );
+    expect(plain).toBeGreaterThanOrEqual(0);
+    expect(drop).toBeGreaterThanOrEqual(0);
+    expect(plain).toBeLessThan(drop);
+    // The drop is the last statement of the migration (step 7).
+    expect(drop).toBe(upStatements.length - 1);
+  });
+
+  it('follows the seven-step order of design 5', () => {
+    const order = [
+      'CREATE TABLE `timeline_reopens`',
+      'CREATE TABLE `assessment_relocks`',
+      'ALTER TABLE `timeline_audit_events` MODIFY COLUMN `action`',
+      'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `action`',
+      'CREATE INDEX `ix_assessment_releases_assessment`',
+      'ALTER TABLE `assessment_releases` MODIFY COLUMN `status`',
+      'ALTER TABLE `assessment_releases` ADD `reopen_id`',
+      'ALTER TABLE `assessment_releases` ADD `superseded_at`',
+      'ALTER TABLE `assessment_releases` ADD CONSTRAINT `fk_assessment_releases_reopen`',
+      'ALTER TABLE `assessment_releases` ADD `live_key`',
+      'ALTER TABLE `assessment_releases` ADD CONSTRAINT `uq_assessment_releases_live`',
+      'ALTER TABLE `assessment_releases` DROP INDEX `uq_assessment_releases_assessment`',
+    ].map((prefix) => {
+      const index = at(upStatements, prefix);
+      expect(index, prefix).toBeGreaterThanOrEqual(0);
+      return index;
+    });
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // timeline_reopens is referenced by assessment_relocks and by the release FK.
+    expect(
+      at(
+        upStatements,
+        'ALTER TABLE `assessment_relocks` ADD CONSTRAINT `assessment_relocks_reopen_id',
+      ),
+    ).toBeGreaterThan(at(upStatements, 'CREATE TABLE `assessment_relocks`'));
+  });
+
+  // The generated expression as the committed SQL states it.
+  const liveKeyExpr = (() => {
+    const stmt = upStatements.find((s) =>
+      s.startsWith('ALTER TABLE `assessment_releases` ADD `live_key`'),
+    );
+    expect(stmt).toBeDefined();
+    expect(stmt).toMatch(
+      /bigint unsigned GENERATED ALWAYS AS \(.*\) STORED;?$/s,
+    );
+    const match = /GENERATED ALWAYS AS \((IF\(.*\))\) STORED/s.exec(stmt!);
+    return match![1]!;
+  })();
+
+  type ReleaseRow = {
+    assessment_id: number;
+    status: string;
+    superseded_at: string | null;
+  };
+  // Evaluates IF(<cond>, NULL, `assessment_id`) over a row, where <cond> is a
+  // chain of OR over `col` = 'literal' and `col` IS [NOT] NULL atoms.
+  const liveKeyOf = (row: ReleaseRow): number | null => {
+    const shape = /^IF\((.*), NULL, `assessment_id`\)$/s.exec(liveKeyExpr);
+    expect(
+      shape,
+      'live_key must be IF(<cond>, NULL, `assessment_id`)',
+    ).not.toBe(null);
+    const atoms = shape![1]!.split(' OR ');
+    const holds = (atom: string): boolean => {
+      const eq = /^`(\w+)` = '([^']*)'$/.exec(atom);
+      if (eq) return row[eq[1] as keyof ReleaseRow] === eq[2];
+      const isNull = /^`(\w+)` IS (NOT )?NULL$/.exec(atom);
+      expect(isNull, `unsupported atom ${atom}`).not.toBe(null);
+      const empty = row[isNull![1] as keyof ReleaseRow] === null;
+      return isNull![2] ? !empty : empty;
+    };
+    return atoms.some(holds) ? null : row.assessment_id;
+  };
+  // The committed unique key over live_key: the engine allows many NULLs and
+  // one of each other value, so an insert is refused on a repeated live_key.
+  const uniqueLive = upStatements.some((s) =>
+    s.endsWith(
+      'ADD CONSTRAINT `uq_assessment_releases_live` UNIQUE(`live_key`);',
+    ),
+  );
+  const insertAll = (rows: ReleaseRow[]): { ok: boolean; error?: string } => {
+    expect(uniqueLive).toBe(true);
+    const seen = new Set<number>();
+    for (const row of rows) {
+      const key = liveKeyOf(row);
+      if (key === null) continue;
+      if (seen.has(key)) {
+        return { ok: false, error: `duplicate live_key ${key}` };
+      }
+      seen.add(key);
+    }
+    return { ok: true };
+  };
+  const live = (assessment_id: number): ReleaseRow => ({
+    assessment_id,
+    status: 'sent',
+    superseded_at: null,
+  });
+
+  it('gives live_key NULL for a cancelled release', () => {
+    expect(
+      liveKeyOf({ assessment_id: 7, status: 'cancelled', superseded_at: null }),
+    ).toBeNull();
+  });
+
+  it('gives live_key NULL for a release with superseded_at set', () => {
+    expect(
+      liveKeyOf({
+        assessment_id: 7,
+        status: 'sent',
+        superseded_at: '2026-12-11 10:00:00',
+      }),
+    ).toBeNull();
+  });
+
+  it('gives live_key the assessment id for a live release (pending, sent, refused)', () => {
+    for (const status of ['pending', 'sent', 'refused']) {
+      expect(liveKeyOf({ assessment_id: 7, status, superseded_at: null })).toBe(
+        7,
+      );
+    }
+  });
+
+  it('rejects two live releases for one assessment', () => {
+    expect(insertAll([live(7), live(7)]).ok).toBe(false);
+    expect(
+      insertAll([
+        { assessment_id: 7, status: 'pending', superseded_at: null },
+        { assessment_id: 7, status: 'refused', superseded_at: null },
+      ]).ok,
+    ).toBe(false);
+  });
+
+  it('accepts a cancelled or superseded release plus a live one, and any number of dead rows', () => {
+    expect(
+      insertAll([
+        { assessment_id: 7, status: 'cancelled', superseded_at: null },
+        live(7),
+      ]).ok,
+    ).toBe(true);
+    expect(
+      insertAll([
+        {
+          assessment_id: 7,
+          status: 'sent',
+          superseded_at: '2026-12-11 10:00:00',
+        },
+        live(7),
+      ]).ok,
+    ).toBe(true);
+    expect(
+      insertAll([
+        { assessment_id: 7, status: 'cancelled', superseded_at: null },
+        {
+          assessment_id: 7,
+          status: 'sent',
+          superseded_at: '2026-12-11 10:00:00',
+        },
+        { assessment_id: 7, status: 'cancelled', superseded_at: null },
+        live(7),
+        live(8),
+      ]).ok,
+    ).toBe(true);
+  });
+
+  it('declares on the schema the same live_key expression, unique key and plain index as the committed SQL', () => {
+    const config = getTableConfig(schema.assessmentReleases);
+    const liveKey = config.columns.find((c) => c.name === 'live_key') as
+      { generated?: { as: SQL; type: string } } | undefined;
+    expect(liveKey?.generated?.type).toBe('always');
+    expect(render(liveKey!.generated!.as)).toBe(liveKeyExpr);
+    const unique = config.indexes.find(
+      (i) => i.config.name === 'uq_assessment_releases_live',
+    );
+    expect(unique?.config.unique).toBe(true);
+    expect(names(unique!.config.columns)).toEqual(['live_key']);
+    const plain = config.indexes.find(
+      (i) => i.config.name === 'ix_assessment_releases_assessment',
+    );
+    expect(plain?.config.unique).toBeFalsy();
+    expect(names(plain!.config.columns)).toEqual(['assessment_id']);
+    // The old unique key is gone from the schema too.
+    expect(config.uniqueConstraints.map((u) => u.name)).not.toContain(
+      'uq_assessment_releases_assessment',
+    );
+    expect(uniqueColumnSets(schema.assessmentReleases)).toEqual([['live_key']]);
+    expect(config.foreignKeys.map((f) => f.getName())).toContain(
+      'fk_assessment_releases_reopen',
+    );
+  });
+
+  it('holds the new enum values in the schema and in the committed SQL', () => {
+    expect(schema.releaseStatuses).toEqual([
+      'pending',
+      'sent',
+      'refused',
+      'cancelled',
+    ]);
+    expect(schema.timelineAuditActions).toContain('reopen_step_one');
+    expect(schema.assessmentAuditActions).toContain('reopen');
+    const status = upStatements.find((s) =>
+      s.startsWith('ALTER TABLE `assessment_releases` MODIFY COLUMN `status`'),
+    );
+    expect(status).toContain("enum('pending','sent','refused','cancelled')");
+    const timeline = upStatements.find((s) =>
+      s.startsWith(
+        'ALTER TABLE `timeline_audit_events` MODIFY COLUMN `action`',
+      ),
+    );
+    expect(timeline).toContain("'reopen_step_one'");
+    const assessment = upStatements.find((s) =>
+      s.startsWith(
+        'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `action`',
+      ),
+    );
+    for (const value of schema.assessmentAuditActions) {
+      expect(assessment).toContain(`'${value}'`);
+    }
+  });
+
+  it('creates the re-lock outbox and the reopen record with their keys', () => {
+    expect(up).toContain(
+      'CONSTRAINT `uq_assessment_relocks_reopen_result` UNIQUE(`reopen_id`,`timeline_result_id`)',
+    );
+    expect(up).toContain(
+      'CREATE INDEX `idx_assessment_relocks_result_status` ON `assessment_relocks` (`timeline_result_id`,`status`)',
+    );
+    expect(up).toContain(
+      'CREATE INDEX `idx_timeline_reopens_timeline` ON `timeline_reopens` (`timeline_id`,`id`)',
+    );
+    expect(schema.relockStatuses).toEqual([
+      'pending',
+      'taken',
+      'not_taken',
+      'superseded',
+    ]);
+    expect(
+      getTableConfig(schema.timelineReopens).columns.map((c) => c.name),
+    ).toEqual([
+      'id',
+      'timeline_id',
+      'actor_id',
+      'old_closes_at',
+      'new_closes_at',
+      'old_step2_opens_at',
+      'new_step2_opens_at',
+      'counts',
+      'settled_counts',
+      'settled_at',
+      'request_id',
+      'created_at',
+    ]);
+    expect(
+      getTableConfig(schema.assessmentRelocks).columns.map((c) => c.name),
+    ).toEqual([
+      'id',
+      'reopen_id',
+      'timeline_result_id',
+      'result_id',
+      'phase_year',
+      'status',
+      'attempts',
+      'lease_until',
+      'reason',
+      'created_at',
+      'answered_at',
+      'changes_checked_at',
+    ]);
+  });
+
+  it('keeps every identifier within 64 characters', () => {
+    const identifiers = [...up.matchAll(/`(\w+)`/g)].map((m) => m[1]!);
+    expect(identifiers.filter((i) => i.length > 64)).toEqual([]);
+  });
+
+  it('puts 0022 last in the journal and chains its snapshot to the 0020 one', () => {
+    const last = journal.entries[journal.entries.length - 1]!;
+    expect(last.tag).toBe('0022_reopen_step_one');
+    const snapshot = (n: string) =>
+      JSON.parse(read(`${migrationsDir}meta/${n}_snapshot.json`)) as {
+        id: string;
+        prevId: string;
+      };
+    expect(snapshot('0022').prevId).toBe(snapshot('0020').id);
+  });
+
+  it('has a down script that lists the seven reverse steps, flagged safe only before the first reopen', () => {
+    expect(down).toMatch(/SAFE ONLY BEFORE THE FIRST REOPEN/);
+    expect(down).toMatch(/__drizzle_migrations/);
+    const order = [
+      'ALTER TABLE `assessment_releases` ADD CONSTRAINT `uq_assessment_releases_assessment` UNIQUE(`assessment_id`)',
+      'ALTER TABLE `assessment_releases` DROP INDEX `uq_assessment_releases_live`',
+      'ALTER TABLE `assessment_releases` DROP COLUMN `live_key`',
+      'ALTER TABLE `assessment_releases` DROP FOREIGN KEY `fk_assessment_releases_reopen`',
+      'ALTER TABLE `assessment_releases` DROP COLUMN `reopen_id`',
+      'ALTER TABLE `assessment_releases` DROP COLUMN `superseded_at`',
+      "ALTER TABLE `assessment_releases` MODIFY COLUMN `status` enum('pending','sent','refused')",
+      'DROP INDEX `ix_assessment_releases_assessment` ON `assessment_releases`',
+      'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `action`',
+      'ALTER TABLE `timeline_audit_events` MODIFY COLUMN `action`',
+      'DROP TABLE `assessment_relocks`',
+      'DROP TABLE `timeline_reopens`',
+    ].map((prefix) => {
+      const index = at(downStatements, prefix);
+      expect(index, prefix).toBeGreaterThanOrEqual(0);
+      return index;
+    });
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    const restoredAudit = downStatements[order[8]!]!;
+    expect(restoredAudit).not.toContain("'reopen'");
+    expect(restoredAudit).toContain("'validate_first'");
+    expect(downStatements[order[9]!]!).not.toContain("'reopen_step_one'");
   });
 });
