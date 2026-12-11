@@ -56,6 +56,11 @@ export class ReviewFieldCard {
   /** F-028: an evidence field's rows, each text with its links, beside its tag chips. */
   protected readonly rows = computed(() => this.field().evidenceRows?.map((r) => ({ parts: textLinks(r.text), tags: r.tags })) ?? null);
 
+  /** F-052: a list whose entries hold levels, entry by entry, each subfield's text as text and links beside its level number. */
+  protected readonly levelRows = computed(
+    () => this.field().levelEntries?.map((row) => row.map((p) => ({ label: p.label, level: p.level, parts: textLinks(p.text) }))) ?? null,
+  );
+
   protected readonly toneClass = computed(() => {
     const f = this.field();
     if (f.highlighted) return 'border-l-[3px] border-l-(--danger) bg-(--danger-bg) pl-[21px] max-sm:pl-[13px] data-[flash=true]:shadow-[inset_0_0_0_2px_var(--accent)]';

@@ -49,6 +49,7 @@ import {
   CardStatusVm,
   DecisionNoteVm,
   FieldActions,
+  EntryPartVm,
   EvidenceRowVm,
   FieldVm,
   ResultHeaderVm,
@@ -58,7 +59,7 @@ import {
   ThreadItemVm,
   TocLinkVm,
 } from './review-model';
-import { reportedLevelOf } from './ai/ai-reason';
+import { displayLevelOf, hasLevelSubfields, levelNumberOf, subfieldLevelOf } from './level-number';
 import type { FieldComment } from './review.mock';
 
 /*
@@ -384,11 +385,25 @@ function entryText(
   if (single !== undefined) return scalarText(single, labels, lists['value'], Object.hasOwn(lists, 'value'));
   return Object.entries(entry)
     .filter(([k, v]) => !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
-    .map(
-      ([k, v]) =>
-        `${subfieldLabel(k, entry, labels, lists)}: ${Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k))}`,
-    )
+    .map(([k, v]) => `${subfieldLabel(k, entry, labels, lists)}: ${entrySubfieldText(k, v, labels, lists)}`)
     .join(' · ');
+}
+
+/** The text of one subfield of a list entry: a nested list entry by entry, else its value (labelled when `lists` names its list). */
+function entrySubfieldText(k: string, v: Json, labels: FieldLabels | null, lists: Readonly<Record<string, string>>): string {
+  return Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k));
+}
+
+/** The control lists that label a field's subfields, and the field's own list (`own`, see F-031 below). */
+function listsOf(field: Pick<AssessmentField, 'labels' | 'subfieldLists'>): { own: string | undefined; lists: Readonly<Record<string, string>> } {
+  const named = field.subfieldLists
+    ? { ...SUBFIELD_LISTS, ...field.subfieldLists }
+    : SUBFIELD_LISTS;
+  // F-031: the field's own list, read as the one list of `labels` no subfield names (Reporting puts the own id of a
+  // select with subfields in `value`: "Length of training" `{ value: 3, degree: null }`). It labels `value` and a plain
+  // id, so the id never shows raw and a subfield list holding the same id never wins.
+  const own = ownList(field.labels, named);
+  return { own, lists: own && !Object.hasOwn(named, 'value') ? { ...named, value: own } : named };
 }
 
 /** The text of a field value, with labels when the snapshot has them and the ids otherwise (FR-8, FR-20). */
@@ -397,14 +412,7 @@ export function formatValue(
 ): string {
   if (field.notApplicable) return 'Not applicable';
   const { value, labels } = field;
-  const named = field.subfieldLists
-    ? { ...SUBFIELD_LISTS, ...field.subfieldLists }
-    : SUBFIELD_LISTS;
-  // F-031: the field's own list, read as the one list of `labels` no subfield names (Reporting puts the own id of a
-  // select with subfields in `value`: "Length of training" `{ value: 3, degree: null }`). It labels `value` and a plain
-  // id, so the id never shows raw and a subfield list holding the same id never wins.
-  const own = ownList(labels, named);
-  const lists = own && !Object.hasOwn(named, 'value') ? { ...named, value: own } : named;
+  const { own, lists } = listsOf(field);
   if (isEmpty(value)) return '—';
   if (Array.isArray(value)) {
     const items = value.filter((v) => !isBlankEntry(v));
@@ -728,10 +736,40 @@ function evidenceRowsOf(f: AssessmentField): readonly EvidenceRowVm[] | null {
 }
 
 /**
- * `evidence` = the evidences of the result (null when it has no evidence section, e.g. an Innovation Package), for the
- * Impact Area tags to list theirs.
+ * F-052: a list field whose entries hold levels (IP complementary innovations), entry by entry, each subfield as the flat
+ * text reads it plus its level number. The `<level>_number` subfield is not repeated when its level shows that number.
+ * Null when the field takes no levels or holds no entry (the flat text stays).
  */
-export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadContext = NO_LEAD, evidence: readonly unknown[] | null = null): FieldVm {
+function levelEntriesOf(f: AssessmentField): readonly (readonly EntryPartVm[])[] | null {
+  if (f.notApplicable || !hasLevelSubfields(f.key) || !Array.isArray(f.value)) return null;
+  const items = (f.value as Json[]).filter((v) => !isBlankEntry(v));
+  if (!items.length || !items.every(isObject)) return null;
+  const { lists } = listsOf(f);
+  return items.map((raw) => {
+    const entry = raw as Readonly<Record<string, Json>>;
+    const shown = Object.entries(entry).filter(([k, v]) => !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v));
+    const parts = shown.map(([k, v]) => ({ key: k, label: humanize(k), level: subfieldLevelOf(f.key, k, entry, f.labels, lists[k]), text: entrySubfieldText(k, v, f.labels, lists) }));
+    const told = new Set(parts.filter((p) => p.level !== null && levelNumberOf(entry[`${p.key}_number`]) === p.level).map((p) => `${p.key}_number`));
+    return parts.filter((p) => !told.has(p.key)).map(({ label, level, text }) => ({ label, level, text }));
+  });
+}
+
+/** F-052: every value of the view by key (sections and "Other fields"), for a level to find its `_number` beside it. */
+function valuesOf(view: Pick<AssessmentView, 'sections' | 'other'>): Readonly<Record<string, unknown>> {
+  return Object.fromEntries([...view.sections.flatMap((s) => s.fields), ...view.other].map((f) => [f.key, f.value]));
+}
+
+/**
+ * `evidence` = the evidences of the result (null when it has no evidence section, e.g. an Innovation Package), for the
+ * Impact Area tags to list theirs. `values` = the view's values by key (F-052: a level reads the `_number` beside it).
+ */
+export function toFieldVm(
+  f: AssessmentField,
+  writable: boolean,
+  lead: LeadContext = NO_LEAD,
+  evidence: readonly unknown[] | null = null,
+  values: Readonly<Record<string, unknown>> = {},
+): FieldVm {
   const leadThread = toThreadVm(f, lead);
   return {
     ...cardStatus(f, writable),
@@ -744,7 +782,8 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     value: formatValue(f),
     before: null,
     scale: null,
-    levelNumber: reportedLevelOf(f),
+    levelNumber: displayLevelOf(f, values),
+    levelEntries: levelEntriesOf(f),
     iaGroupStart: false,
     tagEvidence: tagEvidence(f.key, f.value, evidence, f.labels?.['tag_levels']),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
@@ -1059,13 +1098,14 @@ export function toReviewVm(
     me,
   });
   const evidence = evidenceOf(view);
+  const values = valuesOf(view);
   const sections: ReviewSectionVm[] = shownSections.map(({ section: s, fields }) => {
     const isToc = s.key === TOC_SECTION_KEY;
     return {
       key: s.key,
       name: s.label,
       isToc,
-      fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f), evidence)),
+      fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f), evidence, values)),
       // F-009: in round 1 the ToC "N reviewed" counts a commented field too, like `open` and the footer.
       toc: isToc ? toTocVm(fields, cardAct, lead, (f) => stateOf(f).tocReviewed) : null,
       open: fields.filter((f) => isAssessed(f) && !resolved(f)).length,
@@ -1076,7 +1116,7 @@ export function toReviewVm(
       key: OTHER_SECTION_KEY,
       name: 'Other fields',
       isToc: false,
-      fields: view.other.map((f) => toFieldVm({ ...f, mode: 'view' }, false)),
+      fields: view.other.map((f) => toFieldVm({ ...f, mode: 'view' }, false, NO_LEAD, null, values)),
       toc: null,
       open: 0,
     });
