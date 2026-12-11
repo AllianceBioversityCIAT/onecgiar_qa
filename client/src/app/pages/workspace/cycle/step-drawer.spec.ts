@@ -155,7 +155,8 @@ describe('StepDrawer', () => {
 
     it('keeps its dates as text and saves a new name', async () => {
       const fixture = await openClosed();
-      expect(document.body.textContent).toContain('Its dates stay as the record of the cycle.');
+      // F-060: the locked dates say why they are locked.
+      expect(document.querySelector('[data-testid="cycle-step-locked"]')?.textContent).toContain('Its finished results went to Reporting then, so its dates can no longer be moved');
       expect(document.querySelector('input[aria-labelledby="cycle-step-opens"]')).toBeNull();
       expect(button('Save step')).toBeDefined();
 

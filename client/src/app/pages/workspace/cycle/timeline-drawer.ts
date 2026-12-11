@@ -10,7 +10,10 @@ import { DEFAULT_STEP_DATES, PROGRAMS, RESULT_TYPES, STEP_NAMES, Timeline } from
 import { StepDraftRow, formatNumber, nextOpening, officialRelative, stepOrderErrors, stepRow, stepState } from './cycle.logic';
 import { StepDateIssue, boundaryPart, nextAudience, roundsOf, stepDateIssues, toApiDay } from './cycle.mapper';
 import { RomeClock } from '../../../core/domain/rome-clock';
-import { DEFAULT_CLOSES_TIME, DEFAULT_OPENS_TIME, parseTime } from '../../../core/domain/rome-date';
+import { DEFAULT_CLOSES_TIME, DEFAULT_OPENS_TIME, parseTime, zoneAt } from '../../../core/domain/rome-date';
+import { StepDeadline, VIEWER_TIME_ZONE, deadlinesToConfirm, romeMinuteInstant, stepDeadline } from './step-deadline';
+import { StepDeadlineNotice } from './step-deadline-notice';
+import { StepDeadlineConfirm } from './step-deadline-confirm';
 
 /** Edit an existing timeline (official or not) or create a new sub-timeline (timeline null). */
 export interface TimelineRequest {
@@ -93,7 +96,7 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
 
 @Component({
   selector: 'qa-cycle-timeline-drawer',
-  imports: [FormField, QaButtonImports, HlmInput, QaDatePicker, QaDialogImports, QaDrawerImports, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, QaMultiSelect],
+  imports: [FormField, QaButtonImports, HlmInput, QaDatePicker, QaDialogImports, QaDrawerImports, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, QaMultiSelect, StepDeadlineNotice, StepDeadlineConfirm],
   template: `
     <qa-drawer [(open)]="open" [closeGuard]="discard.guard" [title]="title()" [subtitle]="subtitle()" width="880px">
       @if (open()) {
@@ -221,7 +224,7 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
                       @if (i < closedCount() || i === activeIndex()) {
                         <!-- A fixed date says why on hover or focus (Juanpa, 2026-11-25). -->
                         <span class="flex min-h-10 items-center gap-1.5 text-(length:--fs-13) text-(--text-3) tabular-nums @min-[56rem]:min-h-8">{{ row.start }}, {{ row.startTime }}
-                          <button type="button" [qaTooltip]="i < closedCount() ? 'This step has closed: its dates stay as the record of the cycle.' : 'This step is open, so its opening date and time cannot change. You can still move its closing date.'" [attr.aria-label]="'Why step ' + (i + 1) + ' opening date is fixed'" class="flex size-4 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-(--text-muted) outline-none hover:text-(--primary) focus-visible:shadow-(--focus-ring)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg></button>
+                          <button type="button" [qaTooltip]="i < closedCount() ? lockedReason(i) : 'This step is open, so its opening date and time cannot change. You can still move its closing date.'" [attr.aria-label]="(i < closedCount() ? 'Why step ' + (i + 1) + ' dates are locked' : 'Why step ' + (i + 1) + ' opening date is fixed')" class="flex size-4 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-(--text-muted) outline-none hover:text-(--primary) focus-visible:shadow-(--focus-ring)">@if (i < closedCount()) {<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>} @else {<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg>}</button>
                         </span>
                       } @else {
                       <span class="flex min-w-0 flex-wrap gap-1.5">
@@ -239,16 +242,16 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
                       <span aria-hidden="true" class="text-(length:--fs-12) font-medium text-(--text-muted) @min-[56rem]:hidden">Closes@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span>
                       @if (i < closedCount()) {
                         <span class="flex min-h-10 items-center gap-1.5 text-(length:--fs-13) text-(--text-3) tabular-nums @min-[56rem]:min-h-8">{{ row.end ? row.end + ', ' + row.endTime : '—' }}
-                          <button type="button" [qaTooltip]="'This step has closed: its dates stay as the record of the cycle.'" [attr.aria-label]="'Why step ' + (i + 1) + ' closing date is fixed'" class="flex size-4 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-(--text-muted) outline-none hover:text-(--primary) focus-visible:shadow-(--focus-ring)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg></button>
+                          <button type="button" [qaTooltip]="lockedReason(i)" [attr.aria-label]="'Why step ' + (i + 1) + ' closing date is locked'" class="flex size-4 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-(--text-muted) outline-none hover:text-(--primary) focus-visible:shadow-(--focus-ring)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg></button>
                         </span>
                       } @else {
                       <span class="flex min-w-0 flex-wrap gap-1.5">
                       <span class="relative flex min-w-[min(100%,calc(11ch+2.25rem+12px))] flex-1 font-(family-name:--qa-mono) text-(length:--fs-13)">
-                        <input hlmInput type="text" [formField]="rf.end" [attr.aria-label]="'Step ' + (i + 1) + ' closes'" (blur)="fillNextOpening(i)" [placeholder]="last && !live() ? 'Optional' : 'Select date'" [attr.data-error]="bad(i, 'end')" [attr.aria-invalid]="bad(i, 'end') || null" [attr.aria-describedby]="bad(i, 'end') ? rowErrorId(i) : null" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
+                        <input hlmInput type="text" [formField]="rf.end" [attr.aria-label]="'Step ' + (i + 1) + ' closes'" (blur)="fillNextOpening(i)" [placeholder]="last && !live() ? 'Optional' : 'Select date'" [attr.data-error]="bad(i, 'end')" [attr.aria-invalid]="bad(i, 'end') || null" [aria-describedby]="closesDescribedBy(i, 'end')" class="h-10 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
                         <qa-date-picker [value]="rf.end().value()" [openAt]="row.start" (valueChange)="rf.end().value.set($event); fillNextOpening(i)" [label]="'Pick step ' + (i + 1) + ' closing date'" class="absolute top-1/2 right-1 -translate-y-1/2" />
                       </span>
                       <qa-time-picker [value]="rf.endTime().value()" (valueChange)="rf.endTime().value.set($event); tidyTime(i, 'endTime')" [label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'">
-                        <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.endTime" [attr.aria-label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'" placeholder="23:59" (blur)="tidyTime(i, 'endTime')" [attr.data-error]="bad(i, 'endTime')" [attr.aria-invalid]="bad(i, 'endTime') || null" [attr.aria-describedby]="bad(i, 'endTime') ? rowErrorId(i) : null" class="h-10 w-[calc(5ch+2.25rem+13px)] min-w-[calc(5ch+2.25rem+13px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
+                        <input hlmInput qaTimeMask type="text" inputmode="numeric" [formField]="rf.endTime" [attr.aria-label]="'Step ' + (i + 1) + ' closing time, 24-hour, Rome'" placeholder="23:59" (blur)="tidyTime(i, 'endTime')" [attr.data-error]="bad(i, 'endTime')" [attr.aria-invalid]="bad(i, 'endTime') || null" [aria-describedby]="closesDescribedBy(i, 'endTime')" class="h-10 w-[calc(5ch+2.25rem+13px)] min-w-[calc(5ch+2.25rem+13px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
                       </qa-time-picker>
                       </span>
                       }
@@ -284,6 +287,10 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
                           }
                         </div>
                       </div>
+                    } @else if (deadlines()[i]; as dl) {
+                      <div class="pr-[14px] pb-3 pl-[50px] @min-[56rem]:pt-1">
+                        <qa-cycle-step-deadline-notice [deadline]="dl" compact [noticeId]="deadlineId(i)" />
+                      </div>
                     }
                   }
                 }
@@ -306,9 +313,8 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
             <span role="alert" class="text-(length:--fs-13) text-(--danger)">{{ stepsError() }}</span>
           }
           <span class="text-(length:--fs-12) leading-[1.5] font-normal text-pretty text-(--text-muted)">Loading is manual: use Load results when the step opens. Mark the steps where you will load results; step 1 always does, and each later one starts the next QA round.</span>
-          @if (closedCount()) {
-            <span class="text-(length:--fs-12) leading-[1.5] font-normal text-pretty text-(--text-muted)">Closed steps keep their dates as the record of the cycle.</span>
-          }
+          <!-- F-060: what a closing time means, before anyone saves one. -->
+          <span class="text-(length:--fs-12) leading-[1.5] font-normal text-pretty text-(--text-muted)">A step closes on its own when its closing time passes: its finished results go to Reporting and its dates can no longer be moved.@if (closedCount()) {&ngsp;Closed steps are locked for that reason; their dates stay as the record of the cycle.}</span>
         </div>
 
         @if (!isOfficialEdit() && !live()) {
@@ -348,6 +354,8 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
       </div>
     </qa-drawer>
 
+    <qa-cycle-step-deadline-confirm [(open)]="askDeadline" [deadlines]="deadlineAsks()" [saving]="saving()" [note]="activeChanged() ? activeNote() : ''" (confirm)="confirmDeadline()" />
+
     <qa-dialog [(open)]="confirmActive" title="Change a step in progress?" width="480px">
       <p class="m-0 text-(length:--fs-14) leading-[1.55] font-normal text-pretty text-(--text-2)">{{ activeNote() }}</p>
       <div qaDialogFooter class="contents">
@@ -360,6 +368,7 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
 export class TimelineDrawer {
   /** "Before now" checks follow the clock while the drawer stays open. */
   private readonly clock = inject(RomeClock);
+  private readonly timeZone = inject(VIEWER_TIME_ZONE);
   readonly open = model(false);
   readonly request = input.required<TimelineRequest>();
   /** Source of "Reset to official timeline" and of the default step names; null before the cycle has one. */
@@ -425,7 +434,7 @@ export class TimelineDrawer {
     const progress = st?.kind === 'active' && st.of ? ` (${formatNumber(st.done)} of ${formatNumber(st.of)} results reviewed so far)` : '';
     return `Step ${i + 1} is running right now${progress}. Your changes apply as soon as you save.`;
   });
-  private readonly activeChanged = computed(() => {
+  protected readonly activeChanged = computed(() => {
     const i = this.runningIndex();
     const p = this.request().timeline?.steps[i];
     const r = this.draft().steps[i];
@@ -614,6 +623,46 @@ export class TimelineDrawer {
     return `cycle-tl-step-${i + 1}-err`;
   }
 
+  /**
+   * When each step closes, on the admin's clock (F-060), against its saved closing moment. Null for a closed row
+   * (locked) or while its closing day or time is unreadable.
+   */
+  protected readonly deadlines = computed((): readonly (StepDeadline | null)[] => {
+    const now = romeMinuteInstant(this.clock.minute());
+    const saved = this.request().timeline?.steps ?? [];
+    return this.draft().steps.map((r, i) => {
+      if (now == null || i < this.closedCount()) return null;
+      const p = saved[i];
+      return stepDeadline({ step: i + 1, day: r.end, time: r.endTime, saved: p ? { day: p.end, time: p.endTime || DEFAULT_CLOSES_TIME } : null }, now, this.timeZone);
+    });
+  });
+  /** Steps whose new closing moment is under a day away (or past): saving asks first. Never an untouched step. */
+  protected readonly deadlineAsks = computed(() => deadlinesToConfirm(this.deadlines()));
+  /** Closed with the server's answer (feedback), when the drawer closes, or when another timeline opens. */
+  protected readonly askDeadline = linkedSignal({
+    source: () => ({ request: this.request(), feedback: this.feedback(), open: this.open() }),
+    computation: () => false,
+  });
+
+  protected deadlineId(i: number): string {
+    return `cycle-tl-step-${i + 1}-deadline`;
+  }
+
+  /** A closing input points at its row's error, else at its row's closing notice. */
+  protected closesDescribedBy(i: number, input: 'end' | 'endTime'): string | null {
+    if (this.bad(i, input)) return this.rowErrorId(i);
+    return this.deadlines()[i] && !this.rowErrors(i).length ? this.deadlineId(i) : null;
+  }
+
+  /** Why a closed row's dates cannot move (F-060). */
+  protected lockedReason(i: number): string {
+    const r = this.draft().steps[i];
+    const day = r ? toApiDay(r.end) : '';
+    const time = (r && parseTime(r.endTime)) ?? DEFAULT_CLOSES_TIME;
+    const when = day ? ` on ${r.end} at ${time} ${zoneAt(day, time)} (Rome)` : '';
+    return `Step ${i + 1} closed${when}. Its finished results went to Reporting then, so its dates can no longer be moved.`;
+  }
+
   protected rowErrors(i: number): readonly string[] {
     const unique = (list: readonly (string | undefined)[]) => [...new Set(list.filter((m): m is string => !!m))];
     const live = unique([this.issue(i, 'start'), this.issue(i, 'end')]);
@@ -708,11 +757,20 @@ export class TimelineDrawer {
     if (this.tlForm().invalid() || this.draft().steps.some((_, i) => this.issue(i, 'start') || this.issue(i, 'end'))) return;
     if (this.live() && this.draft().steps[0] && !this.draft().steps[0].batch) return;
     if (this.tooManyRounds()) return;
+    if (this.deadlineAsks().length) {
+      this.askDeadline.set(true);
+      return;
+    }
     if (this.activeChanged()) {
       this.confirmActive.set(true);
       return;
     }
     this.commit();
+  }
+
+  /** "Save this closing time": the dialog keeps spinning until the drawer's save answers (`askDeadline` resets). */
+  protected confirmDeadline(): void {
+    this.commit(this.activeChanged());
   }
 
   protected commit(confirmed = false): void {
