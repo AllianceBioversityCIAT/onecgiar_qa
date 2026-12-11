@@ -8,10 +8,11 @@ import { AuthSession } from '../auth/auth-session';
 import { API, err, ok, session, tick } from '../auth/auth-testing';
 import { authInterceptor } from '../auth/auth.interceptor';
 import { APP_CONFIG } from '../config/app-config';
-import { SILENT_ERRORS, TIMEOUT_MS } from './request-context';
+import { NOT_A_WRITE, SILENT_ERRORS, TIMEOUT_MS } from './request-context';
 import { requestSafetyInterceptor } from './request-safety.interceptor';
 import { Toasts } from './toasts';
 import { IDEMPOTENCY_HEADER, UnsentQueue } from './unsent-queue';
+import { WriteEvents } from './write-events';
 
 @Component({ selector: 'qa-safety-blank', template: '' })
 class Blank {}
@@ -153,5 +154,51 @@ describe('requestSafetyInterceptor', () => {
     expect(pending.cancelled).toBe(true);
     expect(queue.awaitingDecision().length).toBe(1);
     await tick();
+  });
+
+  // @akili-spec changes/review-live-presence
+  describe('NOT_A_WRITE (presence beat)', () => {
+    const SAVE = `${API}/timelines/7/results/1/assessment/validations`;
+    const BEAT = `${API}/timelines/7/results/1/assessment/presence`;
+    const beatContext = () => new HttpContext().set(NOT_A_WRITE, true);
+
+    it('adds no Idempotency-Key and leaves WriteEvents untouched', async () => {
+      const events = TestBed.inject(WriteEvents);
+      const mark = events.mark();
+      const call = firstValueFrom(client.put(BEAT, {}, { context: beatContext() }));
+      const req = http.expectOne(BEAT);
+      expect(req.request.headers.has(IDEMPOTENCY_HEADER)).toBe(false);
+      expect(events.inFlight()).toBe(0);
+      req.flush(ok({ present: [], changes: [] }));
+      await call;
+      expect(events.inFlight()).toBe(0);
+      expect(events.mark()).toBe(mark);
+    });
+
+    it('is sent while a write of the same timeline sits in the unsent queue, without draining it', async () => {
+      const queue = TestBed.inject(UnsentQueue);
+      const saved = firstValueFrom(client.put(SAVE, { validated: true, all: true })).catch(() => 'failed');
+      http.expectOne(SAVE).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      await saved;
+      expect(queue.awaitingDecision().length).toBe(1);
+
+      const call = firstValueFrom(client.put(BEAT, {}, { context: beatContext() }));
+      await tick();
+      const req = http.expectOne(BEAT);
+      http.expectNone(SAVE);
+      req.flush(ok({ present: [], changes: [] }));
+      await call;
+      expect(queue.awaitingDecision().length).toBe(1);
+      expect(queue.items().map((i) => i.url)).toEqual([SAVE]);
+    });
+
+    it('a failed beat shows no toast and is not queued', async () => {
+      const queue = TestBed.inject(UnsentQueue);
+      const call = firstValueFrom(client.put(BEAT, {}, { context: beatContext().set(SILENT_ERRORS, true) })).catch(() => 'failed');
+      http.expectOne(BEAT).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      expect(await call).toBe('failed');
+      expect(toasts.error).not.toHaveBeenCalled();
+      expect(queue.items().length).toBe(0);
+    });
   });
 });

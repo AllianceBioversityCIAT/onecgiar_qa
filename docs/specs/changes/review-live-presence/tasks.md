@@ -123,7 +123,7 @@ T-4 (client http/models) does not depend on the server tasks and may run in para
 
 ## T-4: Add the client presence API and the `NOT_A_WRITE` request token
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none (shape from design § 6)
 - **Requirements:** FR-5 (Offline write queue: BUT never queued or counted; Server error: no toast), FR-1 (acting header reaches the beat)

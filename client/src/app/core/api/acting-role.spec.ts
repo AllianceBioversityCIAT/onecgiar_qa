@@ -117,6 +117,22 @@ describe('actingRoleInterceptor', () => {
     await done;
   });
 
+  it('sends the picked role on the presence beat and leave of that result (changes/review-live-presence)', async () => {
+    state.set(3, 9890, 'ASSESSOR');
+    const beat = firstValueFrom(api.beat(3, 9890, 1));
+    const put = http.expectOne((r) => r.method === 'PUT' && r.url === `${API}/timelines/3/results/9890/assessment/presence`);
+    expect(put.request.params.get('round')).toBe('1');
+    expect(put.request.headers.get(ACTING_ROLE_HEADER)).toBe('ASSESSOR');
+    put.flush(ok({ present: [], changes: [] }));
+    await beat;
+
+    const left = firstValueFrom(api.leave(3, 9890, 1));
+    const del = http.expectOne((r) => r.method === 'DELETE' && r.url === `${API}/timelines/3/results/9890/assessment/presence`);
+    expect(del.request.headers.get(ACTING_ROLE_HEADER)).toBe('ASSESSOR');
+    del.flush(null, { status: 204, statusText: 'No Content' });
+    await left;
+  });
+
   it('leaves the program responses of the same result alone', async () => {
     state.set(3, 9890, 'ASSESSOR');
     const read = firstValueFrom(api.programResponses(3, 9890));

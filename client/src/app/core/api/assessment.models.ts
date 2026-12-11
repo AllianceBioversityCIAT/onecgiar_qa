@@ -394,7 +394,15 @@ export interface AssessmentSummary {
 /** How far the Lead's round-2 review reaches (FR-11): `all` for a result not finished in round 1, else `core`. */
 export type LeadScope = 'core' | 'all';
 
+/** Answer of a presence beat (review-live-presence design § 6): who is on the result now and who changed it since `since`. */
+export interface PresenceAnswer {
+  readonly present: readonly Person[];
+  readonly changes: readonly { readonly author: Person; readonly at: string }[];
+}
+
 export interface AssessmentView {
+  /** ISO time the server read this view, minus a 2 s margin; sent back as `since` by the presence beat. Absent on an older server. */
+  readonly readAt?: string;
   /** The membership's round: 1 for an assessor, 2 for a Lead Assessor (an ADMIN reads the latest). Absent = 1. */
   readonly round?: 1 | 2;
   /** The membership this one replaced (round 2 only); the Round 1 / Round 2 switch is offered when it is set. */

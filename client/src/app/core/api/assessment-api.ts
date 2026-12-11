@@ -3,7 +3,7 @@ import { Service, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiEnvelope, unwrap, unwrapWithCursor } from '../http/api-envelope';
-import { NO_QUEUE, SILENT_ERRORS, UNSENT_LABEL } from '../http/request-context';
+import { NOT_A_WRITE, NO_QUEUE, SILENT_ERRORS, UNSENT_LABEL } from '../http/request-context';
 import {
   AssessmentComment,
   AssessmentRelease,
@@ -12,6 +12,7 @@ import {
   DecisionBody,
   DecisionKind,
   DecisionResult,
+  PresenceAnswer,
   QuickComment,
   QuickCommentRole,
   ReleaseRetryResult,
@@ -251,6 +252,33 @@ export class AssessmentApi {
         context: this.silent('Send releases to Reporting').set(NO_QUEUE, true),
       })
       .pipe(unwrap<ReleaseRetryResult>());
+  }
+
+  // ── Presence (changes/review-live-presence) ──
+
+  /**
+   * "I am on this result" beat; answers who else is and what changed since `since` (the view's `readAt`).
+   * Not a write for the client (`NOT_A_WRITE`): never keyed, counted, ordered or queued. `round` is always sent.
+   */
+  beat(timelineId: number, resultCode: number, round: 1 | 2, since?: string): Observable<PresenceAnswer> {
+    return this.http
+      .put<ApiEnvelope<PresenceAnswer>>(this.presenceUrl(timelineId, resultCode), since ? { since } : {}, {
+        params: new HttpParams().set('round', round),
+        context: this.silent('Presence').set(NOT_A_WRITE, true),
+      })
+      .pipe(unwrap<PresenceAnswer>());
+  }
+
+  /** The reviewer leaves the page: drops the presence row (204). */
+  leave(timelineId: number, resultCode: number, round: 1 | 2): Observable<void> {
+    return this.http.delete<void>(this.presenceUrl(timelineId, resultCode), {
+      params: new HttpParams().set('round', round),
+      context: this.silent('Leave presence').set(NOT_A_WRITE, true),
+    });
+  }
+
+  private presenceUrl(timelineId: number, resultCode: number): string {
+    return `${this.assessmentUrl(timelineId, resultCode)}/presence`;
   }
 
   private assessmentUrl(timelineId: number, resultCode: number): string {
