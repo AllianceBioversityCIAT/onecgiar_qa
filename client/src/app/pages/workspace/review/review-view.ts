@@ -144,6 +144,16 @@ export class ReviewView {
   /** Viewport under 768px: the navigator opens as a drawer. */
   protected readonly compact = signal(false);
   protected readonly navOpen = signal(false);
+  /**
+   * F-055: the header line adds "· Assessed by …" only when the read-only notice lists the sign-off lines instead of its
+   * "Finished by <every assessor>" sentence (`signoffsInBanner`) AND no navigator shows "Assessed by": a phone (the
+   * navigator is a drawer) or desktop focus mode (the navigator is a rail; a stacked, narrow one still shows it).
+   */
+  protected readonly assessedByInHeader = computed(() => {
+    const page = this.vm();
+    if (!page?.signoffsInBanner || !page.header.showAssessedBy) return false;
+    return this.compact() || (this.layout.navigatorCollapsed() && !this.narrow());
+  });
 
   /** Another result, or the same result on another timeline: the page starts again from its first section. */
   private readonly routeKey = computed(() => `${this.routeCode()}|${this.routeTimeline()}`);
@@ -804,12 +814,15 @@ export class ReviewView {
     const box = this.narrow() ? el.closest('main') : this.scroller()?.nativeElement;
     const before = box?.scrollTop ?? 0;
     const hadBanner = !!el.querySelector('[data-testid="review-read-only"]');
+    const signoffsHeight = el.querySelector<HTMLElement>('[data-testid="review-signoffs"]')?.offsetHeight ?? 0;
     const result = await write();
     afterNextRender(
       () => {
         // Only the read-only switch moves the page; a saved comment leaves the scroll where the reviewer put it.
         const banner = hadBanner ? null : el.querySelector<HTMLElement>('[data-testid="review-read-only"]');
-        if (box && banner) box.scrollTop = before + banner.offsetHeight + BANNER_GAP_PX;
+        // F-055: the sign-off notice may have moved into the banner (one notice): the page grew only by the difference.
+        const merged = signoffsHeight && !el.querySelector('[data-testid="review-signoffs"]') ? signoffsHeight + BANNER_GAP_PX : 0;
+        if (box && banner) box.scrollTop = before + banner.offsetHeight + BANNER_GAP_PX - merged;
       },
       { injector: this.injector },
     );

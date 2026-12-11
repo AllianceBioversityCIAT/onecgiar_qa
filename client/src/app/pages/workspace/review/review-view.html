@@ -67,7 +67,16 @@
               } @else if (page.banner) {
                 <div role="status" class="mb-4 flex items-start gap-2 rounded-lg border border-(--border) bg-(--surface) px-[14px] py-3 text-(length:--fs-13) leading-[1.5] text-(--text-2)" data-testid="review-read-only">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 flex-none text-(--text-4)" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
-                  <span>{{ page.banner }}</span>
+                  @if (page.signoffsInBanner) {
+                    <!-- F-055: the end is a sign-off day: one notice, the sign-off lines (who, when, changed later by) under the lock. -->
+                    <ul class="m-0 flex min-w-0 list-none flex-col gap-0.5 p-0">
+                      @for (line of page.signoffs; track $index) {
+                        <li class="text-pretty wrap-anywhere">{{ line }}</li>
+                      }
+                    </ul>
+                  } @else {
+                    <span>{{ page.banner }}</span>
+                  }
                 </div>
               }
               @if (store.canRelease()) {
@@ -80,8 +89,9 @@
                   <button hlmBtn qaBtn tone="secondary" size="sm" type="button" aria-haspopup="dialog" class="flex-none max-sm:w-full" [loading]="store.releasing()" (click)="releaseOpen.set(true)">Release as is</button>
                 </div>
               }
-              @if (page.signoffs.length) {
-                <!-- FR-4: who finished, and who changed the result after. The page stays writable; a sign-off ends nothing. -->
+              @if (page.signoffs.length && !page.signoffsInBanner) {
+                <!-- FR-4: who finished, and who changed the result after. The page stays writable; a sign-off ends nothing.
+                     F-055: on an ended result whose end is a sign-off day the read-only notice above lists these lines instead. -->
                 <div role="status" class="mb-4 flex items-start gap-2 rounded-lg border border-(--border) bg-(--surface) px-[14px] py-3 text-(length:--fs-13) leading-[1.5] text-(--text-2)" data-testid="review-signoffs">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 flex-none text-(--st-approved-fg)" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" /></svg>
                   <ul class="m-0 flex min-w-0 list-none flex-col gap-0.5 p-0">
@@ -110,7 +120,8 @@
                       <qa-review-code-info [details]="h.details" />
                     </span>
                   </div>
-                  <p class="m-0 mt-1 text-(length:--fs-12) leading-[1.45] font-normal text-pretty wrap-anywhere text-(--text-4)" [title]="h.timeline + ' · ' + h.step" data-testid="review-header-context">{{ h.timeline }} · {{ h.step }}</p>
+                  <!-- F-055: when the one notice lists only the signers and no navigator shows "Assessed by" (phone drawer, focus rail), it is said here. -->
+                  <p class="m-0 mt-1 text-(length:--fs-12) leading-[1.45] font-normal text-pretty wrap-anywhere text-(--text-4)" [title]="h.timeline + ' · ' + h.step" data-testid="review-header-context">{{ h.timeline }} · {{ h.step }}@if (assessedByInHeader()) { · Assessed by {{ h.assessor }}}</p>
                 </div>
                 @if (finder.shown()) {
                   <!-- F-051: one item per comment of the result, by round; the number is the Results column «Comments». Choosing one goes to

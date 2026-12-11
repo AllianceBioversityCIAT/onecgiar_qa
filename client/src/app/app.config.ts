@@ -18,6 +18,7 @@ import { startSession } from './core/auth/session-start';
 import { provideErrorStateMatcher } from '@spartan-ng/brain/forms';
 import { QaErrorStateMatcher } from './core/forms/field-error';
 import { PageLoadRecovery, handlePageLoadError } from './core/navigation/page-load-recovery';
+import { provideReviewerNames } from './core/api/reviewer-names';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -28,6 +29,8 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes, withNavigationErrorHandler(handlePageLoadError)),
     // Starts the loop-guard reset listener with the app (the service is otherwise created on first error).
     provideEnvironmentInitializer(() => void inject(PageLoadRecovery)),
+    // F-055: a QA Admin sees the name beside each reviewer's alias; the names are read once per Admin session.
+    provideReviewerNames(),
     provideClientHydration(),
     provideHttpClient(withFetch(), withInterceptors([requestSafetyInterceptor, actingRoleInterceptor, authInterceptor])),
     // Recover the session from the refresh cookie before the first navigation (browser only; never on

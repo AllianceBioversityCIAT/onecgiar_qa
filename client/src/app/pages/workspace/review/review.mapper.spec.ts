@@ -611,14 +611,14 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(vm.header.assessor).toBe('mchen');
     });
 
-    it('an assessor with no nickname reads "—", never a name', () => {
+    it('an assessor with no nickname reads "Assessor #<id>", never "—", never a name (F-055)', () => {
       const view = viewFixture({
         assessment: { status: 'returned', assessedBy: [{ id: 7, nickname: null }], finishedAt: null },
         readOnlyReason: 'finished',
         writable: false,
       });
-      expect(toReviewVm(view).header.assessor).toBe('—');
-      expect(readOnlyBanner('finished', view)).toBe('Finished by —.');
+      expect(toReviewVm(view).header.assessor).toBe('Assessor #7');
+      expect(readOnlyBanner('finished', view)).toBe('Finished by Assessor #7.');
     });
 
     it('writable view: no banner', () => {
@@ -1426,7 +1426,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     expect(drawer.comments[0]).toMatchObject({ step: 'Step 1', valueCopy: 'Old', date: '12 Nov 2026, 11:15 CET' });
   });
 
-  it('a comment is shown by nickname only (or "—") with its date and time', () => {
+  it('a comment is shown by nickname only (or "Assessor #<id>", F-055) with its date and time', () => {
     expect(toCommentVm(comment())).toMatchObject({
       id: 1,
       authorId: 1053,
@@ -1436,7 +1436,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       text: 'Add the evidence link.',
       open: true,
     });
-    expect(toCommentVm(comment({ author: { id: 9, nickname: null } })).who).toBe('—');
+    expect(toCommentVm(comment({ author: { id: 9, nickname: null } })).who).toBe('Assessor #9');
   });
 
   describe('header reportingUrl (open-in-reporting, FR-1 / NFR-1)', () => {
