@@ -71,6 +71,18 @@ describe('CyclesApi', () => {
     }
   });
 
+  it('sets and clears the PRMS IPSR phase with a PUT on its own path, never queued', async () => {
+    for (const value of [9, null]) {
+      const saved = firstValueFrom(api.setReportingIpsrPhase({ id: 3 }, value));
+      const req = http.expectOne(`${API}/cycles/3/reporting-ipsr-phase`);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ reportingIpsrPhaseId: value });
+      expect(req.request.context.get(NO_QUEUE)).toBe(true);
+      req.flush({ success: true, data: { id: 3, reportingIpsrPhaseId: value }, meta });
+      expect((await saved).reportingIpsrPhaseId).toBe(value);
+    }
+  });
+
   it('assigns with userId + role and removes with a 204', async () => {
     void firstValueFrom(api.assign(9, 7, 'ASSESSOR', 'Ada'));
     const assign = http.expectOne(`${API}/timelines/9/users`);

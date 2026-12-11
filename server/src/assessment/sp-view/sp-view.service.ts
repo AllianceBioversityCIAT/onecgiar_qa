@@ -451,7 +451,9 @@ export class SpViewService {
         }),
         reportingUrl: this.reportingUrlOf(
           membership.resultCode,
+          membership.resultTypeKey,
           membership.reportingPhaseId,
+          membership.reportingIpsrPhaseId,
         ),
       },
       step: context.step,
@@ -475,9 +477,23 @@ export class SpViewService {
     };
   }
 
-  /** "Open in Reporting": the configured template with the result code, or null. */
-  reportingUrlOf(resultCode: number, phaseId: number | null): string | null {
-    return reportingUrlFor(this.config.reportingResultUrl, resultCode, phaseId);
+  /** "Open in Reporting": the configured template (by result type) with the result code, or null. */
+  reportingUrlOf(
+    resultCode: number,
+    resultTypeKey: string,
+    phaseId: number | null,
+    ipsrPhaseId: number | null,
+  ): string | null {
+    return reportingUrlFor({
+      templates: {
+        result: this.config.reportingResultUrl,
+        ipsr: this.config.reportingIpsrResultUrl,
+      },
+      resultCode,
+      resultTypeKey,
+      phaseId,
+      ipsrPhaseId,
+    });
   }
 }
 

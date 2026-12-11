@@ -255,6 +255,7 @@ export class InMemoryCyclesStore implements CyclesStore {
       closedAt: values.closedAt ?? null,
       closedBy: values.closedBy ?? null,
       reportingPhaseId: values.reportingPhaseId ?? null,
+      reportingIpsrPhaseId: values.reportingIpsrPhaseId ?? null,
     };
     assertCycleChecks(row);
     if (this.rows.some((r) => r.year === row.year)) {
@@ -301,10 +302,18 @@ export class InMemoryCyclesStore implements CyclesStore {
     this.apply(id, 'reporting_phase', { reportingPhaseId });
   }
 
+  // @akili-spec bugfix/open-in-reporting-ipsr
+  async setReportingIpsrPhase(
+    id: number,
+    reportingIpsrPhaseId: number | null,
+  ) {
+    this.apply(id, 'reporting_ipsr_phase', { reportingIpsrPhaseId });
+  }
+
   /** An UPDATE of one row: CHECKs on the new row, then the unique `active_key`. */
   private apply(
     id: number,
-    op: 'activate' | 'close' | 'reporting_phase',
+    op: 'activate' | 'close' | 'reporting_phase' | 'reporting_ipsr_phase',
     patch: Partial<Cycle>,
   ) {
     const row = this.rows.find((r) => r.id === id);
@@ -334,6 +343,7 @@ export class InMemoryCyclesStore implements CyclesStore {
       status: row.status,
       createdAt: row.createdAt,
       reportingPhaseId: row.reportingPhaseId,
+      reportingIpsrPhaseId: row.reportingIpsrPhaseId,
       timelineCount: own.length,
       // The span is in days: the date part of the earliest opening and the
       // latest closing moment (timeline-step-times FR-13).
@@ -446,6 +456,17 @@ export class TransactionalCyclesStore extends InMemoryCyclesStore {
     return this.statement(
       { current: true, locks: [[`cycles:${id}`, 'X']] },
       () => super.setReportingPhase(id, reportingPhaseId),
+    );
+  }
+
+  // @akili-spec bugfix/open-in-reporting-ipsr
+  override setReportingIpsrPhase(
+    id: number,
+    reportingIpsrPhaseId: number | null,
+  ) {
+    return this.statement(
+      { current: true, locks: [[`cycles:${id}`, 'X']] },
+      () => super.setReportingIpsrPhase(id, reportingIpsrPhaseId),
     );
   }
 }

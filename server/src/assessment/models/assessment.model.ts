@@ -92,7 +92,7 @@ export class AssessmentHeaderModel {
     nullable: true,
     example: 'https://reporting.example.org/result/4021/general-information',
     description:
-      'The "Open in Reporting" address of the result: the configured template (`SP_REPORTING_RESULT_URL`) with `{resultCode}` replaced, the same address as the Science Program view. `null` when no template is configured',
+      'The "Open in Reporting" address of the result: the configured template (`SP_REPORTING_RESULT_URL`, or `SP_REPORTING_IPSR_RESULT_URL` for an Innovation Package) with `{resultCode}` replaced, the same address as the Science Program view. `null` when no template applies',
   })
   reportingUrl!: string | null;
 

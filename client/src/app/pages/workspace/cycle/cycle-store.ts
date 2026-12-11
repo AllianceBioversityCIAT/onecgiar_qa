@@ -59,6 +59,8 @@ export class CycleStore {
   readonly canWrite = computed(() => this.cycle()?.status !== 'closed');
   /** PRMS phase id of the active cycle; null when not set or the server does not send it. */
   readonly reportingPhaseId = computed(() => this.cycle()?.reportingPhaseId ?? null);
+  /** PRMS IPSR phase id of the active cycle; null when not set or the server does not send it. */
+  readonly reportingIpsrPhaseId = computed(() => this.cycle()?.reportingIpsrPhaseId ?? null);
   /** Newest draft cycle (no active one): the admin activates it instead of creating another. */
   readonly draft = signal<Cycle | null>(null);
   /** Year a new cycle gets when there is neither an active nor a draft one: this year in Rome. */
@@ -158,6 +160,19 @@ export class CycleStore {
     if (!cycle) return { ok: false, message: 'There is no active cycle to set the PRMS phase on.', fields: [] };
     try {
       this.cycle.set(await firstValueFrom(this.api.setReportingPhase(cycle, value)));
+      return { ok: true };
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  /** Saves or clears the PRMS IPSR phase id of the active cycle; `cycle` changes only with the server's answer. */
+  // @akili-spec bugfix/open-in-reporting-ipsr
+  async setReportingIpsrPhase(value: number | null): Promise<TimelineSaveOutcome> {
+    const cycle = this.cycle();
+    if (!cycle) return { ok: false, message: 'There is no active cycle to set the PRMS IPSR phase on.', fields: [] };
+    try {
+      this.cycle.set(await firstValueFrom(this.api.setReportingIpsrPhase(cycle, value)));
       return { ok: true };
     } catch (error) {
       return failure(error);

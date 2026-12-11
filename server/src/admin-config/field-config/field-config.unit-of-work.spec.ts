@@ -700,6 +700,7 @@ describe('the field configuration over the in-memory world (FR-5, FR-8, FR-11, N
       closedAt: null,
       closedBy: null,
       reportingPhaseId: null,
+      reportingIpsrPhaseId: null,
     });
     if (withDraft) {
       db.drafts.push({

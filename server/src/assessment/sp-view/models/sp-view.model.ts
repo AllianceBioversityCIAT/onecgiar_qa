@@ -289,7 +289,7 @@ export class SpResultHeaderModel {
     type: String,
     nullable: true,
     description:
-      '"Open in Reporting" link (SP_REPORTING_RESULT_URL); null when not configured',
+      '"Open in Reporting" link (SP_REPORTING_RESULT_URL, or SP_REPORTING_IPSR_RESULT_URL for an Innovation Package); null when not configured',
   })
   reportingUrl!: string | null;
 }
