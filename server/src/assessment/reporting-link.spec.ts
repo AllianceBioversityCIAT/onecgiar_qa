@@ -67,3 +67,43 @@ describe('reportingUrlFor', () => {
     });
   });
 });
+
+// @akili-spec bugfix/open-in-reporting-ipsr (FR-1, FR-2; design 3 builder signature)
+describe('reportingUrlFor by result type', () => {
+  const templates = {
+    result:
+      'https://reporting.cgiar.org/result/result-detail/{resultCode}/general-information',
+    ipsr: 'https://reporting.cgiar.org/ipsr/detail/{resultCode}/general-information',
+  };
+
+  it('links an innovation package to the IPSR template with the IPSR phase', () => {
+    expect(
+      reportingUrlFor({
+        templates,
+        resultCode: 28866,
+        resultTypeKey: 'innovation_package',
+        phaseId: 8,
+        ipsrPhaseId: 9,
+      }),
+    ).toBe(
+      'https://reporting.cgiar.org/ipsr/detail/28866/general-information?phase=9',
+    );
+  });
+
+  it.each(['knowledge_product', 'innovation_development', 'policy_change'])(
+    'keeps the result-detail link and the PRMS phase for %s',
+    (resultTypeKey) => {
+      expect(
+        reportingUrlFor({
+          templates,
+          resultCode: 28866,
+          resultTypeKey,
+          phaseId: 8,
+          ipsrPhaseId: 9,
+        }),
+      ).toBe(
+        'https://reporting.cgiar.org/result/result-detail/28866/general-information?phase=8',
+      );
+    },
+  );
+});

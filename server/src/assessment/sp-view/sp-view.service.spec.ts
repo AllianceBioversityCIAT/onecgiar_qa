@@ -19,7 +19,7 @@ const serviceWith = (reportingResultUrl: string | undefined) =>
     {} as never,
     {} as never,
     (() => new Date()) as never,
-    { apiKey: undefined, reportingResultUrl },
+    { apiKey: undefined, reportingResultUrl, reportingIpsrResultUrl: undefined },
   );
 
 describe('SpViewService.reportingUrlOf', () => {
@@ -109,3 +109,75 @@ describe('SpViewService.result: the AI level fields (ai-reason-level-number FR-1
     expect(Object.hasOwn(title, 'reportedLevel')).toBe(false);
   });
 });
+
+// @akili-spec bugfix/open-in-reporting-ipsr (FR-1: the SP view gives the same link)
+describe('SpViewService.result: header.reportingUrl of an innovation package', () => {
+  const catalog = shapeCatalog(
+    JSON.parse(
+      readFileSync(
+        new URL(
+          '../../admin-config/field-config/fixtures/reporting-qa-catalog-2026.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ),
+  );
+  const TYPE = 'innovation_package';
+
+  async function headerUrl() {
+    const service = new SpViewService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      (() => new Date()) as never,
+      {
+        apiKey: undefined,
+        reportingResultUrl:
+          'https://reporting.cgiar.org/result/result-detail/{resultCode}/general-information',
+        reportingIpsrResultUrl:
+          'https://reporting.cgiar.org/ipsr/detail/{resultCode}/general-information',
+      },
+    );
+    const stub = service as unknown as Record<string, unknown>;
+    stub['assessment'] = {
+      viewInputsFor: async () => ({
+        config: [],
+        catalog,
+        snapshot: { values: { 'general.title': 'T' }, labels: undefined },
+      }),
+    };
+    stub['assessments'] = { findValidations: async () => [] };
+    stub['catalog'] = { listResultTypes: async () => [] };
+    service.resolveProgram = (async () => ({ program: { id: 1 } })) as never;
+    service.timelineFor = (async () => ({
+      timeline: { id: 1, name: 'T' },
+      step: null,
+      stepState: 'in_progress',
+      assessmentStepPosition: null,
+    })) as never;
+    service.ownerOf = (async () => null) as never;
+    service.membershipFor = (async () => ({
+      resultCode: 28866,
+      resultTypeKey: TYPE,
+      title: 'T',
+      assessment: null,
+      status: 'pending',
+      endReason: null,
+      reportingState: null,
+      reportingPhaseId: 8,
+      reportingIpsrPhaseId: 9,
+    })) as never;
+    service.commentsOf = (async () => []) as never;
+    return (await service.result({} as never, 1, 28866, 1)).header.reportingUrl;
+  }
+
+  it('is the IPSR link with the IPSR phase, not the result-detail link', async () => {
+    expect(await headerUrl()).toBe(
+      'https://reporting.cgiar.org/ipsr/detail/28866/general-information?phase=9',
+    );
+  });
+});
+

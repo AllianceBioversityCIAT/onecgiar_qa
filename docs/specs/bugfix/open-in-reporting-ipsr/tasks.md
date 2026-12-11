@@ -19,7 +19,7 @@ T-1 (regression tests, red) ──> T-2 (data + endpoint) ──> T-3 (builder +
 
 ## T-1: Regression tests for the package link (red first)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-1 "Package 28866 (the regression)" incl. BUT "must NOT be `…/result/result-detail/28866/…?phase=8`"; FR-1 "SP view gives the same link"; FR-2 (KP/innovation/policy keep today's link, incl. BUT "must NOT use the IPSR template or phase")
