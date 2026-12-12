@@ -87,6 +87,7 @@ import type { ReviewerCaller } from './acting-role.js';
 import {
   annotateForRound,
   buildAssessmentView,
+  previousValuesOf,
   reportingNowOf,
   reviewerAuthor,
   type ReviewerAuthor,
@@ -262,7 +263,11 @@ export interface AssessmentViewResponse {
   header: AssessmentHeader;
   /** The membership's round: 1 for the assessor, 2 for the Lead (round-2 design 6). */
   round: number;
-  /** The membership this one replaced (round 2 after a resubmission); null when there is none. */
+  /**
+   * LRL-R-4: the round-1 membership of this timeline a round-2 one follows (a
+   * re-submission or a carry): the Admin's switch reads it with `?round=1`.
+   * `null` on round 1 and on a new round 2 (`earlierRoundOf`).
+   */
   previousMembershipId: number | null;
   /**
    * @akili-spec changes/round-one-shared-assessment (FR-11, DD-8): how far the
@@ -490,6 +495,25 @@ function leadScopeFor(membership: MembershipRecord): LeadScope {
   return membership.round === 1
     ? 'core'
     : leadScopeOf(membership.previousEndReason);
+}
+
+/**
+ * @akili-spec escalation/round-2-live-result-list (LRL-R-4): the earlier round
+ * the view names (`previousMembershipId`): the round-1 membership of this same
+ * timeline that a re-submitted or carried round-2 membership follows. A round-1
+ * membership and a new round-2 one name none: their stored previous is the
+ * cycle's latest of the code (load-rules DD-6, the snapshot comparison), on
+ * another timeline, which `?round=1` on this one answers with a 404.
+ */
+function earlierRoundOf(
+  membership: MembershipRecord,
+  timelineId: number,
+): number | null {
+  return membership.round === 2 &&
+    membership.previousTimelineId === timelineId &&
+    membership.previousRound === 1
+    ? membership.previousMembershipId
+    : null;
 }
 
 @Injectable()
@@ -3184,7 +3208,8 @@ export class AssessmentService {
    * (three of `listTimelineStarts`, `listVersions`, `listVersionItems`): eight
    * in all. With a row, the items of its pinned version are one statement and
    * the validations and comments two more: six in all, whatever the size of the
-   * result. One snapshot GetItem. A read never writes (DD-3). A round-1 view with
+   * result. One snapshot GetItem; two in parallel for a round-2 membership
+   * with changed fields (F-064, the previous load's). A read never writes (DD-3). A round-1 view with
    * an assessment row reads its reviewers in the same parallel read (one more
    * statement: "Assessed by" and the sign-offs, design 7.10).
    *
@@ -3219,7 +3244,11 @@ export class AssessmentService {
     // 409 and 503 come before any structure is built: never a guessed page (FR-8).
     const config = await this.configOf(timeline, membership);
     const catalog = await this.catalogOf(membership.cycleYear);
-    const snapshot = await this.snapshotOf(membership);
+    // F-064: the previous load's snapshot rides in parallel; it never fails the view.
+    const [snapshot, earlier] = await Promise.all([
+      this.snapshotOf(membership),
+      this.earlierSnapshotOf(membership),
+    ]);
 
     const facts = membershipFacts(membership);
     // DD-T11: the caller's effective reviewer role on this membership, whatever
@@ -3373,6 +3402,18 @@ export class AssessmentService {
             leadScope,
             roundOneUnreviewedKeys: membership.previousUnreviewedKeys ?? [],
           }),
+      // F-064: the previous load's value of each changed key (round 2 only; annotateForRound keeps the updated ones).
+      ...(earlier === null
+        ? {}
+        : {
+            previousValues: previousValuesOf(
+              earlier,
+              membership.changedFields ?? [],
+              (key) =>
+                catalog.fields.find((field) => field.key === key)
+                  ?.controlLists ?? [],
+            ),
+          }),
       userId: user.id,
       // T-17: whatever makes the view read-only (ended review, closed step) is a refusal of every decision.
       ended: !decision.writable || finished,
@@ -3455,11 +3496,17 @@ export class AssessmentService {
           ),
         }),
         reviewerRole: role,
-        reportingUrl: reportingUrlFor(
-          this.spAccess?.reportingResultUrl,
-          membership.resultCode,
-          membership.reportingPhaseId,
-        ),
+        // @akili-spec bugfix/open-in-reporting-ipsr (FR-1): a package takes the IPSR template and phase.
+        reportingUrl: reportingUrlFor({
+          templates: {
+            result: this.spAccess?.reportingResultUrl,
+            ipsr: this.spAccess?.reportingIpsrResultUrl,
+          },
+          resultCode: membership.resultCode,
+          resultTypeKey: membership.resultTypeKey,
+          phaseId: membership.reportingPhaseId,
+          ipsrPhaseId: membership.reportingIpsrPhaseId,
+        }),
         // @akili-spec bugfix/lead-round-one-delete (FR-3, DD-5): the route's own gates, read from the view.
         canDeleteComments:
           readOnlyReason === null &&
@@ -3469,7 +3516,7 @@ export class AssessmentService {
             : role === RoleCode.LEAD_ASSESSOR),
       },
       round: membership.round,
-      previousMembershipId: membership.previousMembershipId,
+      previousMembershipId: earlierRoundOf(membership, timeline.id),
       ...(leadScope === null ? {} : { leadScope }),
       sections: rounded.sections,
       other: rounded.other,
@@ -3854,6 +3901,37 @@ export class AssessmentService {
     membership: MembershipRecord,
   ): Promise<Readonly<Record<string, unknown>>> {
     return (await this.snapshotOf(membership)).values;
+  }
+
+  /**
+   * F-064: the previous membership's snapshot, the one the loader computed
+   * `changed_fields` against. Read only for a round-2 membership with changed
+   * fields: `null` otherwise. A miss or a failed read logs ids only (NFR-5) and
+   * gives `null`: the view goes out without `previous`, never broken.
+   */
+  private async earlierSnapshotOf(
+    membership: MembershipRecord,
+  ): Promise<ResultSnapshotRecord | null> {
+    if (
+      membership.round === 1 ||
+      membership.previousSnapshotSk === null ||
+      (membership.changedFields?.length ?? 0) === 0
+    ) {
+      return null;
+    }
+    try {
+      const earlier = await this.snapshots.get(
+        membership.resultCode,
+        snapshotKeyOf(membership.previousSnapshotSk),
+      );
+      if (earlier !== null) return earlier;
+    } catch {
+      // Falls through to the warn below: the reason may hold values, so it is not logged.
+    }
+    this.logger.warn(
+      `assessment_previous_snapshot_missing membership=${membership.membershipId}`,
+    );
+    return null;
   }
 
   /** One GetItem through `snapshotKeyOf`, the strip the loader's key needs (DD-7, P-7). */

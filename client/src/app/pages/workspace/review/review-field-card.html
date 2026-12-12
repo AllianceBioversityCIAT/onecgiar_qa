@@ -1,6 +1,8 @@
 @let f = field();
-<div class="flex min-w-0 flex-col gap-2.5">
-  <div class="flex flex-wrap items-center gap-2">
+<!-- F-011: the label line and the card's actions share one row (actions on the right) so a long list of fields is shorter.
+     The row wraps: on a phone (max-sm) and under large text the actions drop below the label instead of squeezing it. -->
+<div data-testid="review-card-head" class="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2.5">
+  <div class="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-2 max-sm:basis-full">
     <span class="inline-flex items-center gap-[3px]">
       <span class="text-(length:--fs-13) font-semibold text-(--text-2) group-data-[view=true]/field:font-medium group-data-[view=true]/field:text-(--text-3)">{{ f.label }}</span>
       @if (f.tip) {
@@ -22,18 +24,41 @@
     @if (f.isView) {
       <span title="This field is shown for context and is not assessed." class="qa-tag qa-tag--view px-1.5 py-px">View only</span>
     }
-    <qa-review-state-chips [states]="f.states" [answeredDate]="f.answeredDate" />
+    <qa-review-state-chips [states]="f.states" [answeredDate]="f.answeredDate" [attention]="!!f.pending" [landed]="settled()" />
   </div>
+  @if (f.actions; as actions) {
+    <qa-review-card-actions
+      class="justify-end max-sm:justify-start"
+      [actions]="actions"
+      [label]="f.label"
+      [busy]="busy()"
+      (act)="act.emit($event)"
+    />
+  }
+</div>
+<div class="flex min-w-0 flex-col gap-2.5">
 
   @if (f.before !== null) {
-    <div class="box-border flex w-full flex-col overflow-hidden rounded-lg bg-(--surface-5) p-0">
-      <div class="flex flex-col gap-[3px] px-3 py-2.5">
-        <span class="text-(length:--fs-12) font-medium text-(--text-muted)">Before</span>
-        <span class="text-(length:--fs-13) leading-[1.5] font-normal text-pretty wrap-anywhere text-(--text-4) line-through decoration-(--border-strong)">{{ f.before }}</span>
+    <!-- F-064: what the previous load held, above what Reporting holds now. A view-only field drops the fill like the plain block. -->
+    <div class="box-border flex w-full flex-col overflow-hidden rounded-lg bg-(--surface-5) p-0 group-data-[view=true]/field:bg-transparent">
+      <div class="flex flex-col gap-[3px] px-3 py-2.5 group-data-[view=true]/field:px-0 group-data-[view=true]/field:pt-0 group-data-[view=true]/field:pb-2">
+        <span class="text-(length:--fs-12) font-medium text-(--text-4)">Before</span>
+        <span data-testid="before-value" class="text-(length:--fs-13) leading-[1.5] font-normal text-pretty wrap-anywhere whitespace-pre-line text-(--text-4) line-through decoration-(--border-strong)">{{ f.before }}</span>
       </div>
-      <div class="flex flex-col gap-[3px] border-t border-(--border) bg-(--surface) px-3 py-2.5">
+      <div class="flex flex-col gap-[3px] border-t border-(--border) bg-(--surface) px-3 py-2.5 group-data-[view=true]/field:bg-transparent group-data-[view=true]/field:px-0 group-data-[view=true]/field:pt-2 group-data-[view=true]/field:pb-0">
         <span class="text-(length:--fs-12) font-medium text-(--st-submitted-fg)">Now</span>
-        <span class="text-(length:--fs-14) leading-[1.55] font-normal text-pretty wrap-anywhere text-(--text)">@for (part of valueParts(); track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</span>
+        @if (rows(); as rows) {
+          <!-- F-028 under F-064: an updated Evidence keeps one row per evidence with its "Tagged for" chips. -->
+          <ul data-testid="now-value" class="m-0 flex list-none flex-col gap-1.5 p-0">
+            @for (row of rows; track $index) {
+              <li class="flex min-w-0 flex-col gap-1.5 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-(--border) [&:not(:first-child)]:pt-1.5">
+                <ng-container *ngTemplateOutlet="evidenceRow; context: { $implicit: row }" />
+              </li>
+            }
+          </ul>
+        } @else {
+          <span data-testid="now-value" class="text-(length:--fs-14) leading-[1.55] font-normal text-pretty wrap-anywhere whitespace-pre-line text-(--text) group-data-[view=true]/field:text-(--text-3)">@for (part of valueParts(); track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</span>
+        }
       </div>
     </div>
   } @else if (f.scale) {
@@ -49,25 +74,29 @@
         </div>
       }
     </div>
+  } @else if (f.complementary; as entries) {
+    <!-- F-066: the complementary innovations as a numbered readiness / use table (the flat text stays as the fallback below). -->
+    <qa-review-complementary-table [entries]="entries" />
   } @else if (rows(); as rows) {
     <!-- F-028: an evidence reads one by one, with chips for the tags it is marked for (as Reporting shows them). -->
     <ul class="m-0 box-border flex w-full list-none flex-col gap-2 rounded-lg bg-(--surface-5) p-0 group-data-[view=true]/field:bg-transparent">
       @for (row of rows; track $index) {
         <li class="flex min-w-0 flex-col gap-1.5 px-3 py-2.5 group-data-[view=true]/field:px-0 group-data-[view=true]/field:py-1 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-(--border)">
-          <span class="text-(length:--fs-14) leading-[1.55] text-pretty wrap-anywhere whitespace-pre-line text-(--text) group-data-[view=true]/field:text-(--text-3)">@for (part of row.parts; track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</span>
-          @if (row.tags.length) {
-            <span class="flex flex-wrap gap-1.5" role="list" aria-label="Tagged for">
-              @for (tag of row.tags; track tag) {
-                <span role="listitem" data-testid="evidence-chip" class="qa-tag qa-tag--info max-w-full px-1.5 py-px text-left whitespace-normal">{{ tag }}</span>
-              }
-            </span>
-          }
+          <ng-container *ngTemplateOutlet="evidenceRow; context: { $implicit: row }" />
         </li>
+      }
+    </ul>
+  } @else if (levelRows(); as entryRows) {
+    <!-- F-052: a list whose entries hold levels (Innovation Package complementary innovations): one entry per row, the same
+         words as the flat text, with the level number before each level's name (never the option id). -->
+    <ul class="m-0 box-border flex w-full list-none flex-col rounded-lg bg-(--surface-5) p-0 group-data-[view=true]/field:bg-transparent">
+      @for (row of entryRows; track $index) {
+        <li data-testid="review-level-entry" class="min-w-0 px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-pretty wrap-anywhere text-(--text) group-data-[view=true]/field:px-0 group-data-[view=true]/field:py-1 group-data-[view=true]/field:text-(--text-3) [&:not(:first-child)]:border-t [&:not(:first-child)]:border-(--border)">@for (part of row; track $index) {@if (!$first) {<span> · </span>}<span>{{ part.label }}: </span>@if (part.level !== null) {<span data-testid="review-level-number" class="mr-1 inline-flex items-baseline gap-1 rounded-md bg-(--surface) px-2 py-px align-baseline text-(length:--fs-12) font-semibold whitespace-nowrap text-(--text-2) shadow-[inset_0_0_0_1px_var(--border-strong)]">Level <span class="font-(family-name:--qa-mono) text-(length:--fs-14) font-bold tabular-nums text-(--text)">{{ part.level }}</span></span>&ngsp;}@for (seg of part.parts; track $index) {@if (seg.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ seg.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ seg.text }}</span>}}}</li>
       }
     </ul>
   } @else {
     <!-- A view-only field is context, not work: plain text without the fill, so the fields to assess stand out. -->
-    <div class="box-border w-full rounded-lg bg-(--surface-5) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-pretty wrap-anywhere whitespace-pre-line text-(--text) group-data-[view=true]/field:bg-transparent group-data-[view=true]/field:px-0 group-data-[view=true]/field:py-0 group-data-[view=true]/field:text-(--text-3)">@for (part of valueParts(); track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</div>
+    <div class="box-border w-full rounded-lg bg-(--surface-5) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-pretty wrap-anywhere whitespace-pre-line text-(--text) group-data-[view=true]/field:bg-transparent group-data-[view=true]/field:px-0 group-data-[view=true]/field:py-0 group-data-[view=true]/field:text-(--text-3)">@if ((f.levelNumber ?? null) !== null) {<span data-testid="review-level-number" class="mr-2 inline-flex items-baseline gap-1 rounded-md bg-(--surface) px-2 py-px align-baseline text-(length:--fs-12) font-semibold whitespace-nowrap text-(--text-2) shadow-[inset_0_0_0_1px_var(--border-strong)]">Level <span class="font-(family-name:--qa-mono) text-(length:--fs-14) font-bold tabular-nums text-(--text)">{{ f.levelNumber }}</span></span>}@for (part of valueParts(); track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</div>
   }
 
   @if (f.tagEvidence; as te) {
@@ -121,15 +150,19 @@
   }
   <!-- Round 2 (Lead): the round-1 thread of a core field, projected by the page (qa-review-lead-thread). -->
   <ng-content />
+
+  <!-- F-028: one evidence (text with its links, then the tags it is marked for), in the plain rows and under Now (F-064). -->
+  <ng-template #evidenceRow let-row>
+    <span class="text-(length:--fs-14) leading-[1.55] text-pretty wrap-anywhere whitespace-pre-line text-(--text) group-data-[view=true]/field:text-(--text-3)">@for (part of row.parts; track $index) {@if (part.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ part.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ part.text }}</span>}}</span>
+    @if (row.tags.length) {
+      <span class="flex flex-wrap gap-1.5" role="list" aria-label="Tagged for">
+        @for (tag of row.tags; track tag) {
+          <span role="listitem" data-testid="evidence-chip" class="qa-tag qa-tag--info max-w-full px-1.5 py-px text-left whitespace-normal">{{ tag }}</span>
+        }
+      </span>
+    }
+  </ng-template>
 </div>
-@if (f.actions; as actions) {
-  <qa-review-card-actions
-    [actions]="actions"
-    [label]="f.label"
-    [busy]="busy()"
-    (act)="act.emit($event)"
-  />
-}
 @if (error()) {
   <!-- Why the last green write on this field was refused (e.g. a round-1 comment still undecided). TODO(design): Juanpa -->
   <p role="alert" class="m-0 text-(length:--fs-12) leading-[1.45] text-(--danger)">{{ error() }}</p>

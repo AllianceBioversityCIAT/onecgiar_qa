@@ -1,8 +1,8 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "d1ecd69e-4645-42e6-ae8d-8514379747e0",
-  "prevId": "d58602d4-5fc6-4892-83b0-22796d90e0de",
+  "id": "b89fe66b-267b-4180-9a60-3f9e87697de7",
+  "prevId": "cb3bf096-4279-4acd-9127-0f65549a0201",
   "tables": {
     "users": {
       "name": "users",
@@ -937,6 +937,13 @@
         },
         "reporting_phase_id": {
           "name": "reporting_phase_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reporting_ipsr_phase_id": {
+          "name": "reporting_ipsr_phase_id",
           "type": "int unsigned",
           "primaryKey": false,
           "notNull": false,

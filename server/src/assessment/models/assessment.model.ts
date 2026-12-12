@@ -92,7 +92,7 @@ export class AssessmentHeaderModel {
     nullable: true,
     example: 'https://reporting.example.org/result/4021/general-information',
     description:
-      'The "Open in Reporting" address of the result: the configured template (`SP_REPORTING_RESULT_URL`) with `{resultCode}` replaced, the same address as the Science Program view. `null` when no template is configured',
+      'The "Open in Reporting" address of the result: the configured template (`SP_REPORTING_RESULT_URL`, or `SP_REPORTING_IPSR_RESULT_URL` for an Innovation Package) with `{resultCode}` replaced, the same address as the Science Program view. `null` when no template applies',
   })
   reportingUrl!: string | null;
 
@@ -321,6 +321,34 @@ export class AssessmentReportingChangeModel {
   labels?: Record<string, Record<string, string | null>>;
 }
 
+/** F-064: the value the previous load held for an updated round-2 field. */
+export class AssessmentPreviousValueModel {
+  @ApiProperty({
+    description:
+      "The raw value the previous membership's snapshot held (the snapshot `changed_fields` was computed against); `null` when that snapshot had no key for the field. The client formats it with `labels`",
+    nullable: true,
+  })
+  value!: unknown;
+
+  @ApiProperty({
+    type: 'object',
+    nullable: true,
+    additionalProperties: {
+      type: 'object',
+      additionalProperties: { type: 'string', nullable: true },
+    },
+    description:
+      "The labels of that earlier snapshot, as `{ control list: { id: label } }`, cut to the lists the field names; `null` when it has none. The client merges them over the field's `labels`",
+  })
+  labels!: Record<string, Record<string, string | null>> | null;
+
+  @ApiProperty({
+    type: Boolean,
+    description: 'The earlier snapshot had no key for the field',
+  })
+  notApplicable!: boolean;
+}
+
 /** The Lead's own round-2 comment (round 2, Lead only): the comment plus the members of a `thread[]` item (T-16). */
 export class AssessmentOwnCommentModel extends AssessmentCommentModel {
   @ApiProperty({
@@ -465,6 +493,13 @@ export class AssessmentFieldModel {
       "Round 2: the field's key is in the membership's `changed_fields`. Always false in round 1 and on a new round-2 membership",
   })
   updated!: boolean;
+
+  @ApiPropertyOptional({
+    type: AssessmentPreviousValueModel,
+    description:
+      'Round 2, only when `updated` is true: the value the previous load held (F-064). Absent otherwise, and when the earlier snapshot could not be read',
+  })
+  previous?: AssessmentPreviousValueModel;
 
   @ApiProperty({
     type: Boolean,
@@ -614,7 +649,7 @@ export class AssessmentViewModel {
     nullable: true,
     example: 4012,
     description:
-      "The id of the membership this one replaced: set on a round-2 membership that follows a round-1 membership of the same result, null on a round-1 membership or a new round-2 membership. The Admin's Round 1 / Round 2 switch is offered when it is set (read the earlier round with `?round=1`)",
+      "The id of the membership this one replaced: set on a round-2 membership that follows the round-1 membership of the same result in this timeline (a re-submission or a carry), null on a round-1 membership or a new round-2 membership (even when the load compared it with a membership of another timeline of the cycle). The Admin's Round 1 / Round 2 switch is offered when it is set (read the earlier round with `?round=1`)",
   })
   previousMembershipId!: number | null;
 

@@ -228,3 +228,22 @@ spawns: implementer 73 calls, 217869 tokens, ended complete; reviewer (risk/secu
 - **Cause:** the server side came out larger than sized. T-3 alone added ~346 production lines (four new files plus the shared additions) where the design budget assumed the whole server part, schema and migration included, in ~650 with the client. The two rework rounds (T-1, T-2) and T-3's two parallel verdicts consumed the round budget faster than one round per task.
 - **Stop:** run halted for the user's decision, per `/akili-execute` § 2.4 Budget Tripwire. Not auto-approved.
 - **Decision (Santi, 2026-12-11):** raise the budget to ~1,000 production LOC and 14 review rounds, recorded in `design.md` § 10 (execute-time spec edit: budget only, no requirement changes meaning; to be carried to the T-5 Reviewer brief as a named check). T-5 starts only when Yeck OKs changes in `client/src/app/pages/workspace/review/**`. Run paused at this gate.
+
+## Integration: merge of `origin/staging` (`a5045fd2`) — 2026-12-12
+
+- **Why:** Yeck moved the review batch (F-051, F-052 + IP, F-055, F-056, F-066, F-067, ToC, quick-comment edit/delete, round tabs) and F-061/F-064/F-069 to `staging`; `review-store.ts` and `review-view.ts` are now identical to `dev`, so T-5/T-6 can build on `staging` without collisions (Yeck, Slack 12-Dec 14:14–15:17).
+- **Conflicts (4), resolved by an Implementer keeping both sides:** `client/src/app/core/api/assessment-api.ts` (staging's methods + `beat()`/`leave()`), `server/src/assessment/assessment.module.ts` (`CommentsExportController` + presence controller/service/store/sweeper), `server/drizzle/meta/_journal.json`, `server/src/database/drizzle/schema/schema.spec.ts`.
+- **Migration regenerated (Yeck's review):** the old `0021` was generated on a pre-0020 base (`prevId` = 0019, no `reporting_ipsr_phase_id`). Took staging's journal (ends at `0020_cycle_reporting_ipsr_phase`, idx 20), deleted the old `0021` SQL and snapshot, ran `npx drizzle-kit generate --name review_presence`: `0021_review_presence.sql` byte-identical to before (only `review_presence`, 2 FKs, `idx_review_presence_seen`); `meta/0021_snapshot.json` `prevId` `cb3bf096-4279-4acd-9127-0f65549a0201` (0020); journal idx 21, `when` 1797077872211 (> 0020's 1796994413304). No rename needed any more; the run-level rename note is superseded. Down script unchanged.
+- **`schema.spec.ts`:** count 22; 0020 at idx 20 (greatest `when` among `idx <= 20`, above the superseded 0019); 0021 at idx 21, greatest `when`, after 0020. Closes the T-1 merge note.
+- **`readAt`:** the auto-merge kept the stamp first in `open()` (line 3234, before `resolveMembership`; F-064's `Promise.all` comes later). `resolvePresence()` now at line 3728.
+- **Environment:** `pnpm install --frozen-lockfile` re-run (staging added `exceljs`).
+- **Implementer verification:** lint 1 warning (`schema.spec.ts:3720`, the T-1 advisory); build ok; unit `Test Files 2 failed | 160 passed | 2 skipped (164)` / `Tests 6 failed | 5215 passed | 9 skipped (5230)` (the same 6 pre-existing); e2e `Test Files 54 passed (54)` / `Tests 1640 passed (1640)`; `ng build` ok (budget warning on `qa-tokens.css` only); `ng test` `Test Files 140 passed (140)` / `Tests 2092 passed | 1 skipped (2093)`.
+- **Evidence re-run (Leader inline):** all six identical → **VERIFIED**. No conflict markers left.
+- spawns: implementer 27 calls, 107646 tokens, ended complete.
+
+### Leader note: Yeck's review of the branch (12-Dec 14:18) and hardening decision
+
+- Yeck reviewed `feat/review-presence` (server + client): nothing blocking; security and `readAt` fine. Items 1 (schema.spec on merge) and 3 (module conflict with F-061) closed by the merge above.
+- **Two hardening changes accepted** (Santi delegated the choice to the Leader, 12-Dec; Leader chose both, the recommended option):
+  - **H-1 (T-4 rework):** `isWrite` honours `NOT_A_WRITE` only when the URL ends in `/assessment/presence`, plus a spec that a normal PUT carrying the token still gets its `Idempotency-Key` and is queued. Design DD-8 / § 8 amended. Reason: a copy of the token onto a real write would silently lose the idempotency key, the double-tap guard and the unsent queue.
+  - **H-2 (T-2 rework):** `PRESENCE_SWEEP_INTERVAL_MS` (0 = off, default 5 min, so no TEST/PROD env change) and ±20 % jitter, as the release sweeper. Design § 7 / § 9 amended.

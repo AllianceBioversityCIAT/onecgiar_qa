@@ -28,8 +28,12 @@ class FakeApi {
   finish = vi.fn<(t: number, c: number) => Observable<ValidationSummary>>(() => of({ status: 'escalated', assessedBy: [], finishedAt: null, validations: [] }));
   quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([]));
   saveQuickComment = vi.fn<(role: string, body: string) => Observable<QuickComment>>((_role, body) =>
-    of({ id: 900, body, createdAt: '2026-11-27T10:00:00.000Z' }),
+    of({ id: 900, body, createdAt: '2026-11-27T10:00:00.000Z', editable: true }),
   );
+  editQuickComment = vi.fn<(id: number, body: string) => Observable<QuickComment>>((id, body) =>
+    of({ id, body, createdAt: '2026-11-27T09:00:00.000Z', editable: true }),
+  );
+  deleteQuickComment = vi.fn<(id: number) => Observable<{ id: number }>>((id) => of({ id }));
   programResponses = vi.fn<(t: number, c: number) => Observable<readonly CommentThread[]>>(() => of([]));
   setValidations = vi.fn();
   addComment = vi.fn();
@@ -185,7 +189,7 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
     });
 
     it('P2-3916: the TPB\'s editor offers the TPB quick comments; one picked fills the box and goes with the decision', async () => {
-      api.quickComments.mockReturnValue(of([{ id: 7, body: 'The evidence supports the assessor.', createdAt: '2026-11-27T09:00:00.000Z' }]));
+      api.quickComments.mockReturnValue(of([{ id: 7, body: 'The evidence supports the assessor.', createdAt: '2026-11-27T09:00:00.000Z', editable: false }]));
       const el = await open();
       byName(thread(el), 'Agree with the assessor')!.click();
       await settle();
@@ -200,6 +204,40 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
       byName(thread(el), 'Save decision')!.click();
       await settle();
       expect(api.decide).toHaveBeenCalledWith(29, 9890, 41, 'tpb_agree_assessor', 'The evidence supports the assessor.');
+    });
+
+    it('F-006: the TPB\'s editor offers Edit and Delete on the TPB\'s own text only, and both go through the API', async () => {
+      api.quickComments.mockReturnValue(
+        of([
+          { id: 7, body: 'The evidence supports the assessor.', createdAt: '2026-11-27T09:00:00.000Z', editable: true },
+          { id: 8, body: 'A colleague\'s text.', createdAt: '2026-11-27T08:00:00.000Z', editable: false },
+        ]),
+      );
+      const el = await open();
+      byName(thread(el), 'Agree with the assessor')!.click();
+      await settle();
+      byName(thread(el), 'Quick comment')!.click();
+      await settle();
+      const labelled = (prefix: string) => [...document.querySelectorAll('button')].filter((b) => b.getAttribute('aria-label')?.startsWith(prefix));
+      expect(labelled('Edit quick comment:').map((b) => b.getAttribute('aria-label'))).toEqual(['Edit quick comment: The evidence supports the assessor.']);
+      expect(labelled('Delete quick comment:')).toHaveLength(1);
+
+      labelled('Edit quick comment:')[0].click();
+      await settle();
+      const box = document.querySelector<HTMLTextAreaElement>('#quick-edit-7')!;
+      box.value = 'The evidence fully supports the assessor.';
+      box.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+      [...document.querySelectorAll('button')].find((b) => text(b) === 'Save')!.click();
+      await settle();
+      expect(api.editQuickComment).toHaveBeenCalledWith(7, 'The evidence fully supports the assessor.');
+
+      labelled('Delete quick comment:')[0].click();
+      await settle();
+      [...document.querySelectorAll('button')].find((b) => text(b) === 'Delete quick comment')!.click();
+      await settle();
+      expect(api.deleteQuickComment).toHaveBeenCalledWith(7);
+      expect(labelled('Edit quick comment:')).toHaveLength(0);
     });
 
     it('P2-3916: "Save as quick comment" saves the TPB\'s reason to the TPB list (and only once)', async () => {

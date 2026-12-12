@@ -56,6 +56,15 @@ export class CyclesApi {
       .pipe(unwrap<Cycle>());
   }
 
+  /** Sets or clears (null) the PRMS IPSR phase id; 200 is the whole cycle. Not queued: the screen shows a refusal. */
+  // @akili-spec bugfix/open-in-reporting-ipsr
+  setReportingIpsrPhase(cycle: Pick<Cycle, 'id'>, value: number | null): Observable<Cycle> {
+    const context = this.silent(`Set the PRMS IPSR phase of cycle ${cycle.id}`).set(NO_QUEUE, true);
+    return this.http
+      .put<ApiEnvelope<Cycle>>(`${this.base}/cycles/${cycle.id}/reporting-ipsr-phase`, { reportingIpsrPhaseId: value }, { context })
+      .pipe(unwrap<Cycle>());
+  }
+
   /** Proposal to pre-fill a new timeline; the admin may rename, drop, re-date or regroup. */
   defaults(): Observable<readonly DefaultStep[]> {
     return this.http

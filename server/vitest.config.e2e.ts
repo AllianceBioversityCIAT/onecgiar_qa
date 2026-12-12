@@ -42,6 +42,8 @@ export default defineConfig({
       SP_ACCESS_API_KEY: 'test-sp-access-key-0000000000000000',
       SP_REPORTING_RESULT_URL:
         'https://reporting.test.invalid/result/{resultCode}/general-information',
+      SP_REPORTING_IPSR_RESULT_URL:
+        'https://reporting.test.invalid/ipsr/{resultCode}/general-information',
     },
   },
 });

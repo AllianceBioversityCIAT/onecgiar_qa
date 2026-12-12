@@ -30,10 +30,11 @@ export const isAssessed = (f: Pick<AssessmentField, 'mode'>): boolean => f.mode 
 export const isGreen = (f: Pick<AssessmentField, 'validated' | 'effectiveValidated'>): boolean => f.effectiveValidated ?? f.validated;
 
 /** The comments that still stand (a withdrawn one says nothing any more). */
-export const openComments = (f: Pick<AssessmentField, 'comments'>): readonly AssessmentComment[] =>
-  f.comments.filter((c) => c.state !== 'withdrawn');
+export const isStanding = (c: Pick<AssessmentComment, 'state'>): boolean => c.state !== 'withdrawn';
 
-export const hasOpenComment = (f: Pick<AssessmentField, 'comments'>): boolean => f.comments.some((c) => c.state !== 'withdrawn');
+export const openComments = (f: Pick<AssessmentField, 'comments'>): readonly AssessmentComment[] => f.comments.filter(isStanding);
+
+export const hasOpenComment = (f: Pick<AssessmentField, 'comments'>): boolean => f.comments.some(isStanding);
 
 /**
  * Round 2: a live `escalate` on the field, on a round-1 comment of its thread or on the Lead's own comment (a
@@ -142,6 +143,38 @@ export function fieldMark(f: AssessmentField): FieldMark | null {
 /** F-033: hidden when its value is empty (see `FieldState.hiddenWhenEmpty`); it does not depend on the reader. */
 export const isHiddenWhenEmpty = (f: AssessmentField): boolean =>
   f.required === false && !(isAssessed(f) && f.core) && f.comments.length === 0 && !f.thread?.length;
+
+/** The answer of the result's one `toc.planned_result` Yes/No: `null` when empty or not recognised (nothing is hidden). */
+export type PlannedBranch = 'yes' | 'no' | null;
+
+/** The key of the ToC Yes/No every other ToC question hangs from (Santi, 10-dic-2026: one answer per result). */
+export const PLANNED_RESULT_KEY = 'toc.planned_result';
+
+/**
+ * The ToC questions each answer drops: `Yes` drops the No-branch ones (financial resources, narrative), `No` drops the
+ * entries. `contributors.science_programs` carries its own Yes/No per program: never here.
+ */
+const HIDDEN_ON: Readonly<Record<'yes' | 'no', readonly string[]>> = {
+  yes: ['toc.program_invested_financial_resources', 'toc.narrative'],
+  no: ['toc.entries'],
+};
+
+/** Reads the raw `toc.planned_result` value (`true`, `"Yes"`, `1`, `"1"`, `"no"`, `false`, `0`…); anything else is `null`. */
+export function plannedBranch(value: unknown): PlannedBranch {
+  const v = typeof value === 'string' ? value.trim().toLowerCase() : value;
+  if (v === true || v === 1 || v === 'true' || v === 'yes' || v === '1') return 'yes';
+  if (v === false || v === 0 || v === 'false' || v === 'no' || v === '0') return 'no';
+  return null;
+}
+
+/**
+ * The field does not apply on the answer of `toc.planned_result` (`Yes` drops the No-branch questions, `No` drops the
+ * entries). Same exemptions as `isHiddenWhenEmpty`: never an Assessed core field (Finish needs it reachable: the server
+ * asks the configuration's core fields whatever this answer is), and never one carrying a comment (any, withdrawn too) or
+ * a round-1 thread. It does not look at the value.
+ */
+export const isHiddenByPlannedResult = (f: AssessmentField, branch: PlannedBranch): boolean =>
+  branch !== null && HIDDEN_ON[branch].includes(f.key) && !(isAssessed(f) && f.core) && f.comments.length === 0 && !f.thread?.length;
 
 /** The state of one field for one reader. The one rule every Review surface reads (T1). */
 export function fieldState(f: AssessmentField, reader: FieldReader): FieldState {

@@ -56,11 +56,15 @@ class FakeApi {
   );
   finish = vi.fn<(timelineId: number, code: number) => Observable<ValidationSummary>>(() => of(summary({ status: 'returned' })));
   quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() =>
-    of([{ id: 3, body: 'Please add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z' }]),
+    of([{ id: 3, body: 'Please add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z', editable: false }]),
   );
   saveQuickComment = vi.fn<(role: string, body: string) => Observable<QuickComment>>((_role, body) =>
-    of({ id: 9, body, createdAt: '2026-11-17T10:00:00.000Z' }),
+    of({ id: 9, body, createdAt: '2026-11-17T10:00:00.000Z', editable: true }),
   );
+  editQuickComment = vi.fn<(id: number, body: string) => Observable<QuickComment>>((id, body) =>
+    of({ id, body, createdAt: '2026-11-10T10:00:00.000Z', editable: true }),
+  );
+  deleteQuickComment = vi.fn<(id: number) => Observable<{ id: number }>>((id) => of({ id }));
   programResponses = vi.fn<(timelineId: number, code: number) => Observable<readonly CommentThread[]>>(() => of([]));
   answerClarification = vi.fn<(commentId: number, body: string) => Observable<CommentThread>>((commentId) =>
     of(clarificationThread({ commentId, state: 'open' })),
@@ -521,7 +525,8 @@ describe('ReviewView on the assessment API', () => {
 
     it('lifts the toasts above its footer while it is open (they land on "Finish assessment" otherwise), and puts them back when it leaves', async () => {
       await open();
-      expect(toasts.bottomOffset()).toEqual({ desktop: '96px', phone: '148px' });
+      // F-067: one line more on a phone while the footer shows the reviewer's progress.
+      expect(toasts.bottomOffset()).toEqual({ desktop: '96px', phone: '174px' });
       await harness.navigateByUrl('/results');
       expect(toasts.bottomOffset()).toBeNull();
     });
@@ -653,6 +658,52 @@ describe('ReviewView on the assessment API', () => {
         harness.detectChanges();
         expect(draftBox().value).toBe('Please add the evidence link.');
         expect(api.addComment).not.toHaveBeenCalled();
+      });
+
+      describe('F-006: edit and delete of the quick comments the assessor saved', () => {
+        const OWN = { id: 3, body: 'Please add the evidence link.', createdAt: '2026-11-10T10:00:00.000Z', editable: true };
+        const COLLEAGUE = { id: 4, body: 'Name the partner.', createdAt: '2026-11-11T10:00:00.000Z', editable: false };
+        const openPicker = async () => {
+          api.quickComments.mockReturnValue(of([OWN, COLLEAGUE]));
+          const el = await open();
+          await openThread(el, 'Add comment for Title of Result');
+          anywhere('Quick comment')!.click();
+          await settle();
+        };
+        const editButtons = () => [...document.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.getAttribute('aria-label')?.startsWith('Edit quick comment:'));
+
+        it('the drawer\'s picker offers Edit and Delete on the own text only', async () => {
+          await openPicker();
+          expect(editButtons().map((b) => b.getAttribute('aria-label'))).toEqual(['Edit quick comment: Please add the evidence link.']);
+          expect(anywhere('Delete quick comment: Name the partner.')).toBeUndefined();
+        });
+
+        it('Edit saves the new text through the API, and the list shows it', async () => {
+          await openPicker();
+          editButtons()[0].click();
+          await settle();
+          const box = document.querySelector<HTMLTextAreaElement>('#quick-edit-3')!;
+          box.value = 'Please add the evidence link (DOI).';
+          box.dispatchEvent(new Event('input'));
+          harness.detectChanges();
+          anywhere('Save')!.click();
+          await settle();
+          expect(api.editQuickComment).toHaveBeenCalledWith(3, 'Please add the evidence link (DOI).');
+          expect(anywhere('Please add the evidence link (DOI).')).toBeDefined();
+        });
+
+        it('Delete asks, then removes the text from the list; the comment draft is untouched', async () => {
+          await openPicker();
+          type('A draft that stays.');
+          anywhere('Delete quick comment: Please add the evidence link.')!.click();
+          await settle();
+          anywhere('Delete quick comment')!.click();
+          await settle();
+          expect(api.deleteQuickComment).toHaveBeenCalledWith(3);
+          expect(anywhere('Please add the evidence link.')).toBeUndefined();
+          expect(anywhere('Name the partner.')).toBeDefined();
+          expect(draftBox().value).toBe('A draft that stays.');
+        });
       });
 
       it('"Save as quick comment" saves what is in the box for the role', async () => {
@@ -1861,7 +1912,8 @@ describe('ReviewView on the assessment API', () => {
 
     it('a value keeps its line breaks (one line per entry of a list, the paragraphs of a narrative)', async () => {
       const el = await open();
-      const value = [...card(el, 'Description of Result').querySelectorAll('div')].find((d) => text(d) === 'A long description')!;
+      // F-011: the body wrapper holds the value alone too, so take the innermost div that reads as the value.
+      const value = [...card(el, 'Description of Result').querySelectorAll('div')].filter((d) => text(d) === 'A long description').at(-1)!;
       expect(value.classList.contains('whitespace-pre-line')).toBe(true);
     });
 
@@ -1949,8 +2001,11 @@ describe('ReviewView on the assessment API', () => {
       const roundOne = (): AssessmentView => ({ ...askedOf(), round: 1, previousMembershipId: null, actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' });
       const asAdmin = () =>
         TestBed.overrideProvider(AuthSession, { useValue: { user: signal({ id: ME, assignments: [{ role: 'ADMIN' }] }) } });
+      /** The tabs of the Round switch, in the order drawn. */
+      const roundTabs = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>('[data-testid="review-round-switch"] [role="tablist"] > [role="tab"]')];
+      const roundName = (t: Element) => text(t.querySelector('[data-round-name]') ?? t);
       const pickRoundOne = async (el: HTMLElement) => {
-        el.querySelectorAll<HTMLInputElement>('[data-testid="review-round-switch"] input[type="radio"]')[1].click();
+        roundTabs(el).find((t) => roundName(t) === 'Round 1')!.click();
         await settle();
       };
 
@@ -1973,6 +2028,54 @@ describe('ReviewView on the assessment API', () => {
         expect(buttons(document.body).some((b) => text(b) === 'Withdraw comment')).toBe(false);
       });
 
+      /** The round the switch draws as picked: the selected tab's name, when its Tab order agrees. */
+      const picked = (el: HTMLElement) => {
+        if (!el.querySelector('[data-testid="review-round-switch"]')) return null;
+        return roundTabs(el)
+          .flatMap((t) => (t.getAttribute('aria-selected') === 'true' && t.tabIndex === 0 ? [roundName(t)] : []))
+          .join('|');
+      };
+
+      it('a round-1 result whose view names a membership of an earlier timeline draws no "Round 2" (qatest 8575 TL51 with ?round=1)', async () => {
+        // The latest IS round 1 (no round 2 in this timeline), yet the view carries the earlier timeline's membership.
+        asAdmin();
+        const own = (): AssessmentView => ({ ...askedOf(), round: 1, previousMembershipId: 429, actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' });
+        api.view.mockImplementation(() => of(own()));
+        const el = await open('/results/9890?timeline=29&round=1');
+        await settle();
+        expect(picked(el)).toBeNull();
+        expect(el.querySelector('[data-testid="review-round-one-note"]')).toBeNull();
+        // Round 1 is the round on screen and the latest one: the Admin's tool row stays (the page is not forced read only).
+        expect(el.querySelector('[data-testid="admin-role-picker"]')).not.toBeNull();
+      });
+
+      // Control: the happy path drew the same with the old binding (`viewingEarlier ? 1 : 2`).
+      it('the switch draws as picked the round on screen: Round 2 on the latest, Round 1 once it landed (control)', async () => {
+        asAdmin();
+        api.view.mockImplementation((_t, _c, round) => of(round === 1 ? roundOne() : latest()));
+        const el = await open();
+        await settle();
+        expect(picked(el)).toBe('Round 2');
+        await pickRoundOne(el);
+        expect(picked(el)).toBe('Round 1');
+        expect(el.querySelector('[data-testid="review-round-one-note"]')).not.toBeNull();
+      });
+
+      it('a round-1 read that fails after the page drew it loading goes back to "Round 2" (the round still on screen)', async () => {
+        asAdmin();
+        const roundOneRead = new Subject<AssessmentView>();
+        api.view.mockImplementation((_t, _c, round) => (round === 1 ? roundOneRead : of(latest())));
+        const el = await open();
+        await settle();
+        await pickRoundOne(el);
+        expect(el.querySelector('[data-testid="review-round-switch"] [aria-busy="true"]')).not.toBeNull();
+        roundOneRead.error(new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Try again in a moment.' }));
+        await settle();
+        expect(toasts.error).toHaveBeenCalledWith('Try again in a moment.');
+        expect(picked(el)).toBe('Round 2');
+        expect(el.querySelector('[data-testid="review-round-one-note"]')).toBeNull();
+      });
+
       it('a failed switch keeps the label and the content of the round on screen', async () => {
         asAdmin();
         api.view.mockImplementation((_t, _c, round) => (round === 1 ? refusal(503, 'SERVICE_UNAVAILABLE', 'Try again in a moment.') : of(latest())));
@@ -1980,6 +2083,7 @@ describe('ReviewView on the assessment API', () => {
         await settle();
         await pickRoundOne(el);
         expect(toasts.error).toHaveBeenCalledWith('Try again in a moment.');
+        expect(picked(el)).toBe('Round 2');
         expect(el.querySelector('[data-testid="review-round-one-note"]')).toBeNull();
         expect(el.querySelector('[data-testid="admin-role-picker"]')).not.toBeNull();
       });

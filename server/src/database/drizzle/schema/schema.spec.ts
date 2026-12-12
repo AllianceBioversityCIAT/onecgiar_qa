@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty-one SQL files', () => {
-    expect(files).toHaveLength(21);
+  it('are exactly twenty-two SQL files', () => {
+    expect(files).toHaveLength(22);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -401,6 +401,24 @@ describe('committed migrations', () => {
     );
     expect(down).toContain(
       'ALTER TABLE `cycles` DROP COLUMN `reporting_phase_id`',
+    );
+  });
+
+  // bugfix/open-in-reporting-ipsr NFR-2: 0020 is one additive ALTER, and its down script drops the column.
+  it('0020 only adds reporting_ipsr_phase_id to cycles, and its down script drops it', () => {
+    const up = readFileSync(
+      `${migrationsDir}0020_cycle_reporting_ipsr_phase.sql`,
+      'utf8',
+    ).trim();
+    expect(up).toBe(
+      'ALTER TABLE `cycles` ADD `reporting_ipsr_phase_id` int unsigned;',
+    );
+    const down = readFileSync(
+      `${migrationsDir}rollback/0020_cycle_reporting_ipsr_phase.down.sql`,
+      'utf8',
+    );
+    expect(down).toContain(
+      'ALTER TABLE `cycles` DROP COLUMN `reporting_ipsr_phase_id`',
     );
   });
 
@@ -724,6 +742,7 @@ describe('cycles schema (cycle-timelines design 5, FR-1, FR-3)', () => {
       closed_at: 'datetime',
       closed_by: 'int unsigned',
       reporting_phase_id: 'int unsigned',
+      reporting_ipsr_phase_id: 'int unsigned',
     });
   });
 
@@ -3336,15 +3355,15 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(render(check!.value)).toBe(checkExpr);
   });
 
-  it('puts 0019 at the greatest when of the entries up to it, strictly above the superseded 0019', () => {
-    // Later migrations (0021) append after it, so 0019 is no longer the last entry.
+  it('puts 0020 at the greatest when of the entries up to it, strictly above the superseded 0019', () => {
+    // Later migrations (0021) append after it, so 0020 is no longer the last entry.
     const last = journal.entries.find(
-      (e) => e.tag === '0019_round_one_shared_assessment',
+      (e) => e.tag === '0020_cycle_reporting_ipsr_phase',
     )!;
-    expect(last.idx).toBe(19);
+    expect(last.idx).toBe(20);
     expect(last.when).toBe(
       Math.max(
-        ...journal.entries.filter((e) => e.idx <= 19).map((e) => e.when),
+        ...journal.entries.filter((e) => e.idx <= 20).map((e) => e.when),
       ),
     );
     // drizzle skips an equal value too: strictly greater.
@@ -3718,11 +3737,11 @@ describe('committed migration 0021 (review presence)', () => {
     expect(config.columns.every((c) => c.notNull)).toBe(true);
   });
 
-  it('adds the journal entry 0021_review_presence at the greatest when, after 0019', () => {
+  it('adds the journal entry 0021_review_presence at the greatest when, after 0020', () => {
     const entry = journal.entries.find((e) => e.tag === '0021_review_presence');
     expect(entry).toBeDefined();
-    // drizzle numbers by journal position, so idx 20 holds the file named 0021 (0020 lives on dev).
-    expect(entry!.idx).toBe(20);
+    // drizzle numbers by journal position, so idx 21 holds the file named 0021 (0020 is the cycle reporting phase).
+    expect(entry!.idx).toBe(21);
     expect(entry!.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     expect(journal.entries.map((e) => e.tag)).not.toContain(
       '0020_review_presence',

@@ -15,7 +15,7 @@ import { LoadSummaryDrawer } from './load-summary-drawer';
 import { PeopleDrawer } from './people-drawer';
 import { ExportCommentsDrawer, ExportCommentsPreset } from '../export/export-comments-drawer';
 import { ProgressDrawer, StepProgress } from './progress-drawer';
-import { StepDrawer, StepRequest, StepSaveEvent } from './step-drawer';
+import { StepClearEvent, StepDrawer, StepRequest, StepSaveEvent } from './step-drawer';
 import { TimelineActions } from './timeline-actions';
 import { TimelineCard } from './timeline-card';
 import { TimelineDrawer, TimelineRequest, TimelineSaveEvent, TimelineSaveFeedback } from './timeline-drawer';
@@ -35,7 +35,7 @@ const EMPTY_TIMELINE: Timeline = { id: '', name: '', kind: 'Sub-timeline', statu
  * "Cycle" view: the active cycle's official timeline, its live / closed sub-timelines and their
  * drawers, on the cycles API (P2-3934 create and view, P2-3937 edit) and the loads API: step-1 loads (P2-4064),
  * then sync at any step into the round in force (P2-3906, contract timeline-sync).
- * Results, export, test timelines, close, reopen and extended access have no API yet: "Coming soon".
+ * Results, test timelines, close, reopen and extended access have no API yet: "Coming soon" (export has one, F-061).
  */
 @Component({
   selector: 'qa-cycle-view',
@@ -198,6 +198,20 @@ export class CycleView implements OnInit {
   }
 
 
+  /**
+   * "Clear step N dates" in the step editor: it saves only its own step, so the timeline editor (the one place that
+   * edits every step) opens with that step's edits and the later dates emptied, focused on the first one. Nothing is
+   * saved until the admin saves there.
+   */
+  protected clearLaterSteps(e: StepClearEvent): void {
+    const timeline = this.timelineById(e.timelineId);
+    if (!timeline) return;
+    this.stepOpen.set(false);
+    this.timelineRequest.set({ timeline, handoff: { step: e.step, row: e.row, clear: e.clear } });
+    this.timelineFeedback.set(null);
+    this.timelineOpen.set(true);
+  }
+
   protected loadIntoStep(): void {
     const r = this.stepRequest();
     this.stepOpen.set(false);
@@ -296,8 +310,9 @@ export class CycleView implements OnInit {
         this.openPeople(id);
         break;
       case 'export':
-        // TODO(api): the drawer's Download calls the P2-3914 endpoint.
-        this.exportPreset.set({ timelineId: t.id, timelineName: t.name });
+        // F-061: the server builds the .xlsx; a sample timeline (no API id) has nothing to export.
+        if (t.apiId == null) break;
+        this.exportPreset.set({ apiTimelineId: t.apiId, timelineName: t.name, steps: t.steps.map((s) => s.name) });
         this.exportOpen.set(true);
         break;
       case 'clear-test':
@@ -352,6 +367,52 @@ export class CycleView implements OnInit {
     else {
       this.toasts.error(outcome.message);
       this.cancelPhase();
+    }
+  }
+
+  // ---- PRMS IPSR phase (twin of the PRMS phase above; Innovation Package links use it) ----
+  // @akili-spec bugfix/open-in-reporting-ipsr
+  protected readonly ipsrEditing = signal(false);
+  protected readonly ipsrDraft = signal('');
+  protected readonly ipsrSaving = signal(false);
+  protected readonly ipsrError = signal('');
+  private readonly ipsrInput = viewChild<ElementRef<HTMLInputElement>>('ipsrInput');
+  private readonly ipsrEditBtn = viewChild<ElementRef<HTMLButtonElement>>('ipsrEditBtn');
+
+  protected editIpsr(): void {
+    this.ipsrDraft.set(String(this.store.reportingIpsrPhaseId() ?? ''));
+    this.ipsrError.set('');
+    this.ipsrEditing.set(true);
+    afterNextRender(() => this.ipsrInput()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected cancelIpsr(): void {
+    this.ipsrEditing.set(false);
+    afterNextRender(() => this.ipsrEditBtn()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** Whole numbers only: anything else typed or pasted is dropped before it shows. */
+  protected typeIpsr(input: HTMLInputElement): void {
+    input.value = input.value.replace(/\D/g, '');
+    this.ipsrDraft.set(input.value);
+  }
+
+  /** `clear` sends null. A 400 field error shows under the input (value kept); any other error is a toast and the form closes so the stored value shows. */
+  protected async saveIpsr(clear = false): Promise<void> {
+    if (this.ipsrSaving()) return;
+    if (!clear && !this.ipsrDraft()) {
+      this.ipsrError.set('Enter the PRMS IPSR phase number, or use Clear.');
+      return;
+    }
+    this.ipsrError.set('');
+    this.ipsrSaving.set(true);
+    const outcome = await this.store.setReportingIpsrPhase(clear ? null : Number(this.ipsrDraft()));
+    this.ipsrSaving.set(false);
+    if (outcome.ok) this.cancelIpsr();
+    else if (outcome.fields.length) this.ipsrError.set(outcome.fields[0].message);
+    else {
+      this.toasts.error(outcome.message);
+      this.cancelIpsr();
     }
   }
 

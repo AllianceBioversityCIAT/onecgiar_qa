@@ -18,6 +18,7 @@ import {
 } from '../../../core/api/assessment.models';
 import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/acting-role';
 import { evidenceEntry, isEvidence } from '../../../core/domain/evidence-entry';
+import { COMPLEMENTARY_KEY, complementaryEntries } from '../../../core/domain/complementary-innovations';
 import { evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
 import {
   ReviewerMode,
@@ -29,13 +30,18 @@ import {
   isCase,
   isEscalated,
   isGreen,
+  PLANNED_RESULT_KEY,
+  isHiddenByPlannedResult,
   isHiddenWhenEmpty,
+  plannedBranch,
   inScope,
   isJudge,
+  isStanding,
   isTpbKind,
   openComments,
 } from '../../../core/domain/field-state';
 import { fieldLabel } from '../../../core/domain/field-label';
+import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../../core/domain/toc-statement-label';
 import { formatDay, romeInstantLabel, todayInRome } from '../../../core/domain/rome-date';
 import { STATUS_LABELS, qaStatusPill } from '../results/qa-status';
 import type { CommentsDrawerMode, CommentsDrawerVm } from './review-comments-drawer';
@@ -43,6 +49,7 @@ import {
   CardStatusVm,
   DecisionNoteVm,
   FieldActions,
+  EntryPartVm,
   EvidenceRowVm,
   FieldVm,
   ResultHeaderVm,
@@ -52,6 +59,7 @@ import {
   ThreadItemVm,
   TocLinkVm,
 } from './review-model';
+import { displayLevelOf, hasLevelSubfields, levelNumberOf, subfieldLevelOf } from './level-number';
 import type { FieldComment } from './review.mock';
 
 /*
@@ -152,6 +160,11 @@ export interface TocVm {
   readonly reviewed: number;
   /** ToC fields the configuration marks as Assessed (0 = the whole section is shown for context only). */
   readonly assessed: number;
+  /**
+   * F-064, round 2: the previous entries with no match now (their statement, or Output/Outcome), listed once at the end
+   * of the section as "Removed in Reporting Tool:". Empty = nothing removed, or nothing to compare with.
+   */
+  readonly removed: readonly string[];
 }
 
 export interface ReviewSectionVm {
@@ -163,6 +176,13 @@ export interface ReviewSectionVm {
   readonly toc: TocVm | null;
   /** Assessed fields of the section still neither green nor commented. */
   readonly open: number;
+}
+
+/** F-067: a field the reader still has to review, as "Next to validate" and the announcements name it. */
+export interface PendingFieldVm {
+  readonly key: string;
+  readonly label: string;
+  readonly sectionKey: string;
 }
 
 export interface ReviewVm {
@@ -207,6 +227,17 @@ export interface ReviewVm {
    * off (the notice is hidden) and in round 2.
    */
   readonly signoffs: readonly string[];
+  /**
+   * F-067: the fields the footer still counts as open (`total - resolved`: the same `counted` and `handled` of
+   * `fieldState`), in the order the page shows their cards. Only for a reader who validates (`canValidate`): empty on a
+   * read-only page and for the TPB and the PPU, so nothing is marked there.
+   */
+  readonly pendingFields: readonly PendingFieldVm[];
+  /**
+   * F-055: the read-only banner of an ended round-1 result repeats the sign-off lines (`signoffsTellTheEnd`), so the
+   * banner lists them under its lock instead of its own sentence, and the page draws no second notice.
+   */
+  readonly signoffsInBanner: boolean;
 }
 
 const ASSESSOR_INSTRUCTIONS =
@@ -297,6 +328,24 @@ const isBlankEntry = (v: Json): boolean =>
 const humanize = (key: string): string =>
   SUBFIELD_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replaceAll('_', ' ');
 
+/**
+ * The label of a subfield of one entry. The ToC statement is named after the entry's own level by the shared rule
+ * (`tocStatementLabel`, the same title the program view shows): "2030 Outcome Statement", a neutral "Statement"
+ * for a level with no name; with no level at all the catalog text stays.
+ */
+function subfieldLabel(
+  key: string,
+  entry: Readonly<Record<string, Json>>,
+  labels: FieldLabels | null,
+  lists: Readonly<Record<string, string>> = SUBFIELD_LISTS,
+): string {
+  if (key === TOC_STATEMENT_KEY) {
+    const title = tocStatementLabel(entry['level'], labels?.[lists['level'] ?? TOC_LEVELS_LIST]);
+    if (title) return title;
+  }
+  return humanize(key);
+}
+
 /** The label of an option id: from one list, or from any list the field carries; the id when there is none. */
 function labelOf(id: Json, labels: FieldLabels | null, list?: string): string {
   const key = String(id);
@@ -346,11 +395,25 @@ function entryText(
   if (single !== undefined) return scalarText(single, labels, lists['value'], Object.hasOwn(lists, 'value'));
   return Object.entries(entry)
     .filter(([k, v]) => !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
-    .map(
-      ([k, v]) =>
-        `${humanize(k)}: ${Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k))}`,
-    )
+    .map(([k, v]) => `${subfieldLabel(k, entry, labels, lists)}: ${entrySubfieldText(k, v, labels, lists)}`)
     .join(' · ');
+}
+
+/** The text of one subfield of a list entry: a nested list entry by entry, else its value (labelled when `lists` names its list). */
+function entrySubfieldText(k: string, v: Json, labels: FieldLabels | null, lists: Readonly<Record<string, string>>): string {
+  return Array.isArray(v) ? v.map((x) => entryText(x, labels, lists)).join('; ') : scalarText(v, labels, lists[k], Object.hasOwn(lists, k));
+}
+
+/** The control lists that label a field's subfields, and the field's own list (`own`, see F-031 below). */
+function listsOf(field: Pick<AssessmentField, 'labels' | 'subfieldLists'>): { own: string | undefined; lists: Readonly<Record<string, string>> } {
+  const named = field.subfieldLists
+    ? { ...SUBFIELD_LISTS, ...field.subfieldLists }
+    : SUBFIELD_LISTS;
+  // F-031: the field's own list, read as the one list of `labels` no subfield names (Reporting puts the own id of a
+  // select with subfields in `value`: "Length of training" `{ value: 3, degree: null }`). It labels `value` and a plain
+  // id, so the id never shows raw and a subfield list holding the same id never wins.
+  const own = ownList(field.labels, named);
+  return { own, lists: own && !Object.hasOwn(named, 'value') ? { ...named, value: own } : named };
 }
 
 /** The text of a field value, with labels when the snapshot has them and the ids otherwise (FR-8, FR-20). */
@@ -359,14 +422,7 @@ export function formatValue(
 ): string {
   if (field.notApplicable) return 'Not applicable';
   const { value, labels } = field;
-  const named = field.subfieldLists
-    ? { ...SUBFIELD_LISTS, ...field.subfieldLists }
-    : SUBFIELD_LISTS;
-  // F-031: the field's own list, read as the one list of `labels` no subfield names (Reporting puts the own id of a
-  // select with subfields in `value`: "Length of training" `{ value: 3, degree: null }`). It labels `value` and a plain
-  // id, so the id never shows raw and a subfield list holding the same id never wins.
-  const own = ownList(labels, named);
-  const lists = own && !Object.hasOwn(named, 'value') ? { ...named, value: own } : named;
+  const { own, lists } = listsOf(field);
   if (isEmpty(value)) return '—';
   if (Array.isArray(value)) {
     const items = value.filter((v) => !isBlankEntry(v));
@@ -388,6 +444,19 @@ function withLabels(own: FieldLabels | null, sent: FieldLabels | null | undefine
   const merged: Record<string, Readonly<Record<string, string | null>>> = { ...own };
   for (const [list, names] of Object.entries(sent)) merged[list] = { ...own?.[list], ...names };
   return merged;
+}
+
+/**
+ * F-064: the text of what the previous load held for an updated round-2 field, for the card's Before / Now block. Same
+ * formatter as the field's value, with the previous labels merged over the current ones (an id only the current labels
+ * name still gets its name). `null` with no `previous`, on a field that is not updated, or when the text equals the
+ * current one (Before X / Now X struck through would read as a change that is not there).
+ */
+function beforeOf(f: AssessmentField): string | null {
+  const p = f.previous;
+  if (!f.updated || !p) return null;
+  const text = formatValue({ ...f, value: p.value, labels: withLabels(f.labels, p.labels), notApplicable: p.notApplicable });
+  return text === formatValue(f) ? null : text;
 }
 
 /** The one list of `labels` that no subfield names (the field's own), or undefined when there is none or several. */
@@ -420,14 +489,21 @@ const asContext = (f: AssessmentField): AssessmentField => ({ ...f, mode: 'view'
 const leadContext = (f: AssessmentField): AssessmentField =>
   f.actionable === false ? { ...f, mode: 'view' } : f;
 
+/** F-033's own rule: empty and not required for this result, whatever changed since round 1. */
+const emptyAndOptional = (f: AssessmentField): boolean =>
+  isHiddenWhenEmpty(f) && (f.notApplicable || formatValue(f) === '—');
 /**
  * F-033 (QA Lead, 2-dic: "as before"): an empty field Reporting does not require for this result (`required: false`
  * from the server's catalog read, `required_when` included) is not shown. Never hidden: a field with a value, a
  * required one, one the server does not say about (`required` absent: `other`, an older server), a core Assessed field
- * (Finish needs it reachable), and one with any comment or round-1 thread. The ToC section is not filtered (OQ-7).
+ * (Finish needs it reachable), one with any comment or round-1 thread, and one with a Before to show in round 2
+ * (F-064). The ToC section is not filtered by this rule (OQ-7): only by the answer of its Yes/No (`isHiddenByPlannedResult`).
  */
 const quietlyEmpty = (f: AssessmentField): boolean =>
-  isHiddenWhenEmpty(f) && (f.notApplicable || formatValue(f) === '—');
+  // F-064: a field that changed in round 2 and is empty now stays only with a real Before (Before X / Now —). `updated`
+  // alone is not enough: with no `previous` (older server, failed read) or a raw change that reads the same (null -> [])
+  // the card would be an empty "Updated" with nothing to compare.
+  emptyAndOptional(f) && beforeOf(f) === null;
 /**
  * Step 1 with a comment that still stands, on any field (core or not, "Other fields" too): the result never
  * ends by itself and Finish returns it to the program (FR-14, FR-15; OQ-2, 2026-11-18). The server decides
@@ -675,8 +751,9 @@ function toOwnVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
 const EVIDENCE_KEY = 'evidence.items';
 function evidenceOf(view: Pick<AssessmentView, 'sections' | 'other'>): readonly unknown[] | null {
   const found = [...view.sections.flatMap((s) => s.fields), ...view.other].find((f) => f.key === EVIDENCE_KEY);
-  // Absent, not applicable, not a list or hidden for being empty and not required: nothing can be said to miss, so no notice.
-  if (!found || found.notApplicable || !Array.isArray(found.value) || quietlyEmpty(found)) return null;
+  // Absent, not applicable, not a list or empty and not required: nothing can be said to miss, so no notice. F-033's own
+  // rule, not `quietlyEmpty`: whether the key changed since round 1 (F-064) says nothing about what Reporting holds now.
+  if (!found || found.notApplicable || !Array.isArray(found.value) || emptyAndOptional(found)) return null;
   return found.value;
 }
 
@@ -690,10 +767,40 @@ function evidenceRowsOf(f: AssessmentField): readonly EvidenceRowVm[] | null {
 }
 
 /**
- * `evidence` = the evidences of the result (null when it has no evidence section, e.g. an Innovation Package), for the
- * Impact Area tags to list theirs.
+ * F-052: a list field whose entries hold levels (IP complementary innovations), entry by entry, each subfield as the flat
+ * text reads it plus its level number. The `<level>_number` subfield is not repeated when its level shows that number.
+ * Null when the field takes no levels or holds no entry (the flat text stays).
  */
-export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadContext = NO_LEAD, evidence: readonly unknown[] | null = null): FieldVm {
+function levelEntriesOf(f: AssessmentField): readonly (readonly EntryPartVm[])[] | null {
+  if (f.notApplicable || !hasLevelSubfields(f.key) || !Array.isArray(f.value)) return null;
+  const items = (f.value as Json[]).filter((v) => !isBlankEntry(v));
+  if (!items.length || !items.every(isObject)) return null;
+  const { lists } = listsOf(f);
+  return items.map((raw) => {
+    const entry = raw as Readonly<Record<string, Json>>;
+    const shown = Object.entries(entry).filter(([k, v]) => !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v));
+    const parts = shown.map(([k, v]) => ({ key: k, label: humanize(k), level: subfieldLevelOf(f.key, k, entry, f.labels, lists[k]), text: entrySubfieldText(k, v, f.labels, lists) }));
+    const told = new Set(parts.filter((p) => p.level !== null && levelNumberOf(entry[`${p.key}_number`]) === p.level).map((p) => `${p.key}_number`));
+    return parts.filter((p) => !told.has(p.key)).map(({ label, level, text }) => ({ label, level, text }));
+  });
+}
+
+/** F-052: every value of the view by key (sections and "Other fields"), for a level to find its `_number` beside it. */
+function valuesOf(view: Pick<AssessmentView, 'sections' | 'other'>): Readonly<Record<string, unknown>> {
+  return Object.fromEntries([...view.sections.flatMap((s) => s.fields), ...view.other].map((f) => [f.key, f.value]));
+}
+
+/**
+ * `evidence` = the evidences of the result (null when it has no evidence section, e.g. an Innovation Package), for the
+ * Impact Area tags to list theirs. `values` = the view's values by key (F-052: a level reads the `_number` beside it).
+ */
+export function toFieldVm(
+  f: AssessmentField,
+  writable: boolean,
+  lead: LeadContext = NO_LEAD,
+  evidence: readonly unknown[] | null = null,
+  values: Readonly<Record<string, unknown>> = {},
+): FieldVm {
   const leadThread = toThreadVm(f, lead);
   return {
     ...cardStatus(f, writable),
@@ -704,11 +811,14 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
     isHidden: false,
     isView: !isAssessed(f),
     value: formatValue(f),
-    before: null,
+    before: beforeOf(f),
     scale: null,
+    levelNumber: displayLevelOf(f, values),
+    levelEntries: levelEntriesOf(f),
     iaGroupStart: false,
     tagEvidence: tagEvidence(f.key, f.value, evidence, f.labels?.['tag_levels']),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
+    complementary: f.key === COMPLEMENTARY_KEY && !f.notApplicable ? complementaryEntries(f.value, f.labels) : null,
     carried: isCarried(f),
     updated: f.updated === true,
     leadThread,
@@ -720,7 +830,10 @@ export function toFieldVm(f: AssessmentField, writable: boolean, lead: LeadConte
 
 // ---------- Theory of Change ----------
 
-const blankCard = (status: CardStatusVm): TocCardVm => ({
+/** A ToC card's status: the field's own, plus (F-064) the whole-value Before of an answer card. */
+type TocStatus = CardStatusVm & Pick<TocCardVm, 'before'>;
+
+const blankCard = (status: TocStatus): TocCardVm => ({
   ...status,
   eyebrow: '',
   levelChip: '',
@@ -732,24 +845,61 @@ const blankCard = (status: CardStatusVm): TocCardVm => ({
 const asNumber = (v: Json): number | null =>
   typeof v === 'number' ? v : typeof v === 'string' && v.trim() && !isNaN(+v) ? +v : null;
 
-/** One ToC contribution: level chip, the chain of links, contribution and target (every element shown, FR-9). */
+type TocEntry = Readonly<Record<string, Json>>;
+
+/**
+ * F-064: what a contribution card compares against. `null` = nothing to compare (round 1, not updated, no `previous`):
+ * the card as it always was. `'new'` = the previous load had no matching entry. Otherwise the paired previous entry,
+ * read with the previous labels merged over the current ones.
+ */
+type PrevEntry = { readonly entry: TocEntry; readonly labels: FieldLabels | null } | 'new' | null;
+
+const NUMBER_SUBFIELDS: ReadonlySet<string> = new Set(['target', 'contribution_to_target']);
+
+/** The text of one ToC subfield, as its link shows it ('—' when empty). */
+const subfieldText = (k: string, v: Json, labels: FieldLabels | null): string =>
+  isEmpty(v)
+    ? '—'
+    : Array.isArray(v)
+      ? v.map((x) => entryText(x, labels)).join('; ')
+      : scalarText(v, labels, SUBFIELD_LISTS[k], k in SUBFIELD_LISTS);
+
+const numberText = (v: Json): string => {
+  const n = asNumber(v);
+  return n === null ? '—' : String(n);
+};
+
+/**
+ * One ToC contribution: level chip, the chain of links, contribution and target (every element shown, FR-9). With a
+ * paired previous entry (F-064), each subfield that reads differently gets its old text as `before`, the two numbers
+ * as `targetBefore` / `contribBefore`; a subfield empty now but filled before still shows, as "—" with its Before.
+ */
 function contributionCard(
-  entry: Readonly<Record<string, Json>>,
+  entry: TocEntry,
   n: number,
   labels: FieldLabels | null,
-  status: CardStatusVm,
+  status: TocStatus,
+  prev: PrevEntry = null,
 ): TocCardVm {
-  const links: TocLinkVm[] = Object.entries(entry)
-    .filter(([k, v]) => k !== 'target' && k !== 'contribution_to_target' && !HIDDEN_SUBFIELDS.has(k) && !isEmpty(v))
-    .map(([k, v]) => ({
-      label: humanize(k),
-      code: '',
-      value: Array.isArray(v)
-        ? v.map((x) => entryText(x, labels)).join('; ')
-        : scalarText(v, labels, SUBFIELD_LISTS[k], k in SUBFIELD_LISTS),
-    }));
+  const old = prev !== null && prev !== 'new' ? prev : null;
+  const keys = [...Object.keys(entry), ...(old ? Object.keys(old.entry).filter((k) => !Object.hasOwn(entry, k)) : [])].filter(
+    (k) => !NUMBER_SUBFIELDS.has(k) && !HIDDEN_SUBFIELDS.has(k),
+  );
+  const links: TocLinkVm[] = keys.flatMap((k) => {
+    const value = subfieldText(k, entry[k], labels);
+    const before = old ? subfieldText(k, old.entry[k], old.labels) : value;
+    if (isEmpty(entry[k]) && before === value) return [];
+    return [{ label: subfieldLabel(k, entry, labels), code: '', value, ...(before !== value ? { before } : {}) }];
+  });
+  const numberBefore = (k: string): string | undefined => {
+    if (!old) return undefined;
+    const was = numberText(old.entry[k]);
+    return was === numberText(entry[k]) ? undefined : was;
+  };
+  const targetBefore = numberBefore('target');
+  const contribBefore = numberBefore('contribution_to_target');
   return {
-    ...blankCard(status),
+    ...blankCard({ ...status, before: null }),
     eyebrow: `Contribution ${n}`,
     levelChip: isEmpty(entry['level'])
       ? ''
@@ -757,11 +907,14 @@ function contributionCard(
     links,
     contrib: asNumber(entry['contribution_to_target']),
     target: asNumber(entry['target']),
+    ...(targetBefore !== undefined ? { targetBefore } : {}),
+    ...(contribBefore !== undefined ? { contribBefore } : {}),
+    ...(prev === 'new' ? { isNew: true } : {}),
   };
 }
 
 /** A ToC field shown as one card (a yes/no answer, a narrative, an empty list). */
-function answerCard(f: AssessmentField, status: CardStatusVm): TocCardVm {
+function answerCard(f: AssessmentField, status: TocStatus): TocCardVm {
   return {
     ...blankCard(status),
     eyebrow: f.label,
@@ -769,6 +922,85 @@ function answerCard(f: AssessmentField, status: CardStatusVm): TocCardVm {
     links: [{ label: 'Answer', code: '', value: formatValue(f) }],
     tip: f.description ?? '',
   };
+}
+
+/** The entries of a ToC list value: objects only, blank ones out (Reporting's all-null placeholder). */
+const tocEntries = (value: Json, notApplicable: boolean): readonly TocEntry[] =>
+  !notApplicable && Array.isArray(value) ? value.filter(isObject).filter((e) => !isBlankEntry(e)) : [];
+
+/**
+ * F-064 pairing rule. The entries carry no id, so a current entry is matched to a previous one by what identifies a
+ * contribution in Reporting, most specific first: `ids(e)[0]` (ToC result + KPI), then `ids(e)[1]` (ToC result alone,
+ * so a KPI change still pairs and shows its Before), each previous entry used once, first match in the previous order.
+ * Entries that have no identity at all (no ToC result) pair by position among the identity-less ones. A current entry
+ * left unmatched is new; a previous one left unmatched was removed. Result: for each current entry, the index of its
+ * previous entry or null.
+ */
+function pairEntries(now: readonly TocEntry[], was: readonly TocEntry[], ids: (e: TocEntry) => readonly string[]): (number | null)[] {
+  const out: (number | null)[] = now.map(() => null);
+  const used = new Set<number>();
+  for (let tier = 0; tier < 2; tier++)
+    now.forEach((e, i) => {
+      const id = ids(e)[tier];
+      if (out[i] !== null || id === undefined) return;
+      const j = was.findIndex((w, wi) => !used.has(wi) && ids(w)[tier] === id);
+      if (j >= 0) {
+        out[i] = j;
+        used.add(j);
+      }
+    });
+  const bare = was.map((_, wi) => wi).filter((wi) => !used.has(wi) && !ids(was[wi]).length);
+  now.forEach((e, i) => {
+    if (out[i] !== null || ids(e).length || !bare.length) return;
+    out[i] = bare.shift()!;
+    used.add(out[i]!);
+  });
+  return out;
+}
+
+const tocIds = (e: TocEntry): readonly string[] =>
+  isEmpty(e['toc_result']) ? [] : [`${String(e['toc_result'])}|${isEmpty(e['kpi']) ? '' : String(e['kpi'])}`, String(e['toc_result'])];
+const programIds = (e: TocEntry): readonly string[] => (isEmpty(e['program']) ? [] : [String(e['program'])]);
+
+/** What a removed entry reads as in "Removed in Reporting Tool:": its statement, else its Output/Outcome, else all of it. */
+const removedText = (e: TocEntry, labels: FieldLabels | null): string =>
+  !isEmpty(e['hlo_statement'])
+    ? subfieldText('hlo_statement', e['hlo_statement'], labels)
+    : !isEmpty(e['toc_result'])
+      ? subfieldText('toc_result', e['toc_result'], labels)
+      : entryText(e, labels);
+
+/** The paired previous entries of `now` (`null` = nothing to compare) and the previous ones left over. */
+function compare(
+  now: readonly TocEntry[],
+  was: readonly TocEntry[] | null,
+  labels: FieldLabels | null,
+  ids: (e: TocEntry) => readonly string[],
+): { readonly prev: readonly PrevEntry[]; readonly gone: readonly TocEntry[] } {
+  if (!was) return { prev: now.map(() => null), gone: [] };
+  const pairs = pairEntries(now, was, ids);
+  return {
+    prev: pairs.map((j) => (j === null ? 'new' : { entry: was[j], labels })),
+    gone: was.filter((_, wi) => !pairs.includes(wi)),
+  };
+}
+
+const withoutNested = (e: TocEntry): TocEntry => {
+  const { toc_entries: _, ...rest } = e;
+  return rest;
+};
+
+/**
+ * F-064: the "Removed in Reporting Tool:" lines of the previous entries left unmatched. A removed program lists each of
+ * its contributions under its name (its name alone when it had none).
+ */
+function removedOf(key: string, gone: readonly TocEntry[], labels: FieldLabels | null): string[] {
+  if (key !== 'contributors.science_programs') return gone.map((e) => removedText(e, labels));
+  return gone.flatMap((program) => {
+    const name = isEmpty(program['program']) ? 'Program' : labelOf(program['program'], labels, SUBFIELD_LISTS['program']);
+    const nested = tocEntries(program['toc_entries'], false);
+    return nested.length ? nested.map((e) => `${name} · ${removedText(e, labels)}`) : [name];
+  });
 }
 
 /**
@@ -784,48 +1016,60 @@ export function toTocVm(
 ): TocVm {
   const main: TocCardVm[] = [];
   const programGroups: TocGroupVm[] = [];
+  const removed: string[] = [];
   let count = 0;
   for (const f of fields) {
     // Round 2 (Lead): the field's round-1 thread and own comments go on its first card, as on a field card.
     const context = lead?.(f) ?? NO_LEAD;
     const leadThread = toThreadVm(f, context);
     const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending), threadTitle: threadTitleOf(f, context.mode ?? 'lead') };
-    const status = (i: number) =>
+    const status = (i: number): TocStatus =>
       i === 0
-        ? { ...cardStatus(f, writable), ...thread }
-        : { ...cardStatus(f, false, `${f.key}#${i}`), states: [], nowInReporting: '', actions: null };
-    const listed =
-      !f.notApplicable && Array.isArray(f.value) && f.value.every(isObject)
-        ? (f.value as readonly Readonly<Record<string, Json>>[])
-        : [];
-    const entries = listed.filter((e) => !isBlankEntry(e));
+        ? { ...cardStatus(f, writable), ...thread, before: null }
+        : { ...cardStatus(f, false, `${f.key}#${i}`), states: [], nowInReporting: '', actions: null, before: null };
+    const entries = tocEntries(f.value, f.notApplicable);
+    // F-064: what an updated round-2 field held before, entry by entry (null = nothing to compare with). The labels of
+    // the previous load win over the current ones, as on a field card's Before.
+    const p = f.updated ? f.previous : undefined;
+    const was = p ? tocEntries(p.value, p.notApplicable) : null;
+    const wasLabels = p ? withLabels(f.labels, p.labels) : null;
     if (!entries.length) {
-      main.push(answerCard(f, status(0)));
+      // Every contribution gone: the empty card plus "Removed in Reporting Tool:". A plain answer (Yes/No, a
+      // narrative) keeps the field card's whole-value Before / Now: one value, nothing to pair.
+      if (was?.length) {
+        removed.push(...removedOf(f.key, was, wasLabels));
+        main.push(answerCard(f, status(0)));
+      } else main.push(answerCard(f, { ...status(0), before: beforeOf(f) }));
       continue;
     }
     if (f.key === 'contributors.science_programs') {
       let card = 0;
-      entries.forEach((entry, p) => {
-        const nested = Array.isArray(entry['toc_entries'])
-          ? (entry['toc_entries'] as readonly Json[])
-              .filter(isObject)
-              .filter((e) => !isBlankEntry(e))
-          : [];
-        const { toc_entries: _, ...rest } = entry;
+      const programs = compare(entries, was, wasLabels, programIds);
+      removed.push(...removedOf(f.key, programs.gone, wasLabels));
+      entries.forEach((entry, pi) => {
+        const nested = tocEntries(entry['toc_entries'], false);
+        const rest = withoutNested(entry);
+        const wasProgram = programs.prev[pi];
+        // A new program: every one of its contributions is new. A paired one: its own subfields and its contributions
+        // compare with the previous program's.
+        const wasRest: PrevEntry = wasProgram === null || wasProgram === 'new' ? wasProgram : { entry: withoutNested(wasProgram.entry), labels: wasProgram.labels };
+        const wasNested = wasProgram === null ? null : wasProgram === 'new' ? [] : tocEntries(wasProgram.entry['toc_entries'], false);
+        const pairs = compare(nested, wasNested, wasLabels, tocIds);
+        const name = isEmpty(entry['program'])
+          ? `Program ${pi + 1}`
+          : labelOf(entry['program'], f.labels, SUBFIELD_LISTS['program']);
+        if (wasProgram !== null && wasProgram !== 'new') removed.push(...pairs.gone.map((e) => `${name} · ${removedText(e, wasLabels)}`));
         const items = nested.length
-          ? nested.map((e, i) => contributionCard(e, i + 1, f.labels, status(card++)))
-          : [{ ...contributionCard(rest, 1, f.labels, status(card++)), eyebrow: f.label }];
+          ? nested.map((e, i) => contributionCard(e, i + 1, f.labels, status(card++), pairs.prev[i]))
+          : [{ ...contributionCard(rest, 1, f.labels, status(card++), wasRest), eyebrow: f.label }];
         if (nested.length)
           items[0] = {
             ...items[0],
-            links: [...contributionCard(rest, 0, f.labels, status(0)).links, ...items[0].links],
+            links: [...contributionCard(rest, 0, f.labels, status(0), wasRest === 'new' ? null : wasRest).links, ...items[0].links],
           };
         count += nested.length;
-        const name = isEmpty(entry['program'])
-          ? `Program ${p + 1}`
-          : labelOf(entry['program'], f.labels, SUBFIELD_LISTS['program']);
         programGroups.push({
-          code: `${p + 1}`,
+          code: `${pi + 1}`,
           name,
           countText: nested.length + (nested.length === 1 ? ' contribution' : ' contributions'),
           showHead: true,
@@ -834,7 +1078,9 @@ export function toTocVm(
       });
       continue;
     }
-    entries.forEach((entry, i) => main.push(contributionCard(entry, i + 1, f.labels, status(i))));
+    const pairs = compare(entries, was, wasLabels, tocIds);
+    removed.push(...removedOf(f.key, pairs.gone, wasLabels));
+    entries.forEach((entry, i) => main.push(contributionCard(entry, i + 1, f.labels, status(i), pairs.prev[i])));
     count += entries.length;
   }
   const groups: TocGroupVm[] = [
@@ -847,6 +1093,7 @@ export function toTocVm(
     programs: Math.max(programGroups.length, count > 0 ? 1 : 0),
     reviewed: fields.filter((f) => isAssessed(f) && reviewed(f)).length,
     assessed: fields.filter(isAssessed).length,
+    removed,
   };
 }
 
@@ -963,7 +1210,17 @@ function tpbOutcome(fields: readonly AssessmentField[]): string {
  * `me`: the caller's user id. `leadCaller`: the caller reads this round-2 view as the Lead (the store tells it from the
  * Admin's acting role or the caller's Lead assignment); only then is a delete offered.
  */
-export function toReviewVm(view: AssessmentView, writes = true, me: number | null = null, reader: ReviewerMode | boolean = false): ReviewVm {
+export function toReviewVm(
+  view: AssessmentView,
+  writes = true,
+  me: number | null = null,
+  reader: ReviewerMode | boolean = false,
+  /**
+   * Round 1 with step 1 closed (or not known yet for an Admin acting): the server's Finish asks EVERY Assessed field
+   * (`unreviewedKeys`, FR-6), not only the core ones, so the Yes/No does not hide any of them.
+   */
+  allAssessedAsked = false,
+): ReviewVm {
   const mode: ReviewerMode = typeof reader === 'boolean' ? (reader ? 'lead' : 'assessor') : reader;
   const leadCaller = mode === 'lead';
   const writable = view.writable;
@@ -976,9 +1233,16 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const fieldsOf = (fields: readonly AssessmentField[]): readonly AssessmentField[] =>
     auto ? fields.map(asContext) : roundTwo ? fields.map(leadContext) : fields;
   // F-033: the fields the page shows, before anything is counted (a hidden field never asks for attention).
+  // Santi, 10-dic-2026: the ToC's one Yes/No decides which of its questions apply; empty or unknown shows everything.
+  const planned = allAssessedAsked ? null : plannedBranch(view.sections.flatMap((s) => s.fields).find((f) => f.key === PLANNED_RESULT_KEY)?.value);
   const shownOf = (s: AssessmentSection): readonly AssessmentField[] =>
     // An `all`-scope Lead must reach every Assessed field (Finish waits for each), so none of them is hidden when empty.
-    s.key === TOC_SECTION_KEY ? fieldsOf(s.fields) : fieldsOf(s.fields).filter((f) => !quietlyEmpty(f) || (scope === 'all' && isAssessed(f)));
+    fieldsOf(s.fields).filter((f) =>
+      s.key === TOC_SECTION_KEY
+        ? !isHiddenByPlannedResult(f, planned) || (scope === 'all' && isAssessed(f))
+        : // Step 1 closed: the server's Finish asks every Assessed field, so none of them is hidden when empty either.
+          !quietlyEmpty(f) || ((scope === 'all' || allAssessedAsked) && isAssessed(f)),
+    );
   const shownSections = view.sections
     .map((s) => ({ section: s, fields: shownOf(s) }))
     .filter(({ section, fields }) => fields.length > 0 || section.fields.length === 0);
@@ -1002,13 +1266,14 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     me,
   });
   const evidence = evidenceOf(view);
+  const values = valuesOf(view);
   const sections: ReviewSectionVm[] = shownSections.map(({ section: s, fields }) => {
     const isToc = s.key === TOC_SECTION_KEY;
     return {
       key: s.key,
       name: s.label,
       isToc,
-      fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f), evidence)),
+      fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f), evidence, values)),
       // F-009: in round 1 the ToC "N reviewed" counts a commented field too, like `open` and the footer.
       toc: isToc ? toTocVm(fields, cardAct, lead, (f) => stateOf(f).tocReviewed) : null,
       open: fields.filter((f) => isAssessed(f) && !resolved(f)).length,
@@ -1019,7 +1284,7 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
       key: OTHER_SECTION_KEY,
       name: 'Other fields',
       isToc: false,
-      fields: view.other.map((f) => toFieldVm({ ...f, mode: 'view' }, false)),
+      fields: view.other.map((f) => toFieldVm({ ...f, mode: 'view' }, false, NO_LEAD, null, values)),
       toc: null,
       open: 0,
     });
@@ -1030,9 +1295,16 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
   const blocked = assessed.filter((f) => stateOf(f).blocksFinish);
   const finishBlockedBy = blocked.map((f) => f.label);
   const pending = (view.assessment?.status ?? 'pending') === 'pending';
+  const canValidate = cardAct && pending;
+  // F-067: what the footer still counts as open (`total - resolved` below: the same `counted` and `resolved`), marked
+  // on its card. Only for a reader who validates: read only, the TPB and the PPU, nothing is marked.
+  const openFields = canValidate ? counted.filter((f) => !resolved(f)) : [];
+  const marked = markPending(sections, new Set(openFields.map((f) => f.key)));
+  const openLabels = new Map(openFields.map((f) => [f.key, fieldLabel(f.key, f.label)] as const));
+  const signoffs = signoffLines(view);
   return {
     header: toHeaderVm(view, canAct, mode),
-    sections,
+    sections: marked,
     writable,
     banner: auto ? AUTO_VALIDATED_BANNER : readOnlyBanner(view.readOnlyReason, view, mode),
     resolved: counted.filter(resolved).length,
@@ -1041,14 +1313,69 @@ export function toReviewVm(view: AssessmentView, writes = true, me: number | nul
     validated: assessed.filter(isGreen).length,
     canFinish: canAct && pending && mode !== 'ppu',
     mode,
-    canValidate: cardAct && pending,
+    canValidate,
     tracksOpen: canAct && pending,
     escalated: roundTwo && mode === 'lead' ? assessed.filter((f) => f.core && isEscalated(f)).length : null,
     finishTo: mode === 'ppu' || finishBlockedBy.length ? '' : judge ? tpbOutcome(counted) : finishOutcome(view, assessed),
     finishBlockedBy,
     finishBlockedFields: blocked.map((f) => ({ key: f.key, label: f.label })),
-    signoffs: signoffLines(view),
+    signoffs,
+    signoffsInBanner: !auto && signoffs.length > 0 && signoffsTellTheEnd(view, mode),
+    // In the order of the cards on screen (the ToC draws its contributing programs last, whatever the field order).
+    pendingFields: marked.flatMap((s) => cardsOf(s).filter((c) => c.pending).map((c) => ({ key: c.id, label: openLabels.get(c.id) ?? c.id, sectionKey: s.key }))),
   };
+}
+
+/** Every card of a section, in the order the page draws them (a ToC field's extra cards read `key#n`). */
+const cardsOf = (s: ReviewSectionVm): readonly CardStatusVm[] => (s.toc ? s.toc.groups.flatMap((g) => g.items) : s.fields);
+
+/** F-067: the cards of the fields in `keys` carry `pending` (a ToC field on its first card, whose id is the field key). */
+function markPending(sections: readonly ReviewSectionVm[], keys: ReadonlySet<string>): readonly ReviewSectionVm[] {
+  if (!keys.size) return sections;
+  const mark = <T extends CardStatusVm>(card: T): T => (keys.has(card.id) ? { ...card, pending: true } : card);
+  return sections.map((s) => ({
+    ...s,
+    fields: s.fields.map(mark),
+    toc: s.toc && { ...s.toc, groups: s.toc.groups.map((g) => ({ ...g, items: g.items.map(mark) })) },
+  }));
+}
+
+/**
+ * F-067 "Next to validate": the pending field that follows the reviewer's place in page order; past the last one, the
+ * first of the page. The place is the card of the last jump (`after`) while its section is the one on screen
+ * (`sectionKey`), even once that field is no longer pending (it was just validated); otherwise the start of the section
+ * on screen. Null when nothing is pending.
+ */
+export function nextPending(page: ReviewVm, after: string | null, sectionKey: string | null): PendingFieldVm | null {
+  if (!page.pendingFields.length) return null;
+  const byKey = new Map(page.pendingFields.map((p) => [p.key, p] as const));
+  const order = page.sections.flatMap((s) => cardsOf(s).map((c) => ({ key: c.id, sectionKey: s.key })));
+  const last = after === null ? -1 : order.findIndex((c) => c.key === after && c.sectionKey === sectionKey);
+  const start = last >= 0 ? last + 1 : Math.max(0, order.findIndex((c) => c.sectionKey === sectionKey));
+  for (let i = 0; i < order.length; i++) {
+    const hit = byKey.get(order[(start + i) % order.length].key);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
+ * F-055: an ended round-1 result reads "Finished by <every reviewer> on <end day>." (the banner) and "Finished by
+ * <signer> on <day>" (a sign-off line) about the same end. The banner's "who" is the header's "Assessed by" word for
+ * word, so it only adds its day: when that day is a sign-off day (or there is no end day), the sign-off lines say
+ * everything it says and more (who signed, "changed later by"). An end on another day (the step-1 close, an Admin's
+ * end later) and the PPU's "Every case is done" keep their own sentence. So does an Admin's end on a sign-off day: the
+ * server's Admin end (`endAsAdmin`) adds the Admin to `assessedBy` with no sign-off, and only the end sentence names
+ * them. An Admin who only wrote (no sign-off) also keeps both notices: the safe side, nobody drops out of sight.
+ */
+function signoffsTellTheEnd(view: AssessmentView, mode: ReviewerMode): boolean {
+  const a = view.assessment;
+  if (view.readOnlyReason !== 'finished' || !a?.signoffs?.length) return false;
+  if (mode === 'ppu' && a.status === 'quality_assessed') return false;
+  const signers = a.signoffs;
+  if (a.assessedBy.some((p) => p.admin && !signers.some((s) => s.id === p.id))) return false;
+  const end = a.finishedAt;
+  return end === null || a.signoffs.some((s) => romeDay(s.signedAt) === romeDay(end));
 }
 
 /** FR-4: "Finished by A on 9 Dec 2026 · changed later by B; C" per sign-off, oldest first. Round 1 only. */
@@ -1096,6 +1423,102 @@ export function fieldsUnreviewedMessage(names: readonly string[]): string {
 
 export function coreUncommentedMessage(names: readonly string[]): string {
   return names.length ? `Validate or comment ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
+}
+
+/** A round of the result as the finder names it: 1, or 2 for the later one. */
+export type FinderRound = 1 | 2;
+
+/** The round a view shows (absent = 1). */
+export const viewRound = (view: Pick<AssessmentView, 'round'> | null | undefined): FinderRound => (view?.round === 2 ? 2 : 1);
+const commentRound = (round: number | undefined): FinderRound => ((round ?? 1) >= 2 ? 2 : 1);
+
+/** One comment of the result, as an item of the finder menu (F-051). */
+export interface PreviousCommentStep {
+  readonly key: string;
+  readonly commentId: number;
+  /** The round the comment was written in. */
+  readonly round: FinderRound;
+  readonly fieldLabel: string;
+  readonly section: string;
+  /** The author, or "You" for the reader's own. */
+  readonly who: string;
+  readonly mine: boolean;
+  readonly date: string;
+  /**
+   * Where THIS page shows it: the comments drawer, or the Lead's round-1 block inside the card. `null`: only the other
+   * round's page shows it, so choosing it changes round first.
+   */
+  readonly via: 'drawer' | 'thread' | null;
+  /** The first ~80 characters of the comment. */
+  readonly excerpt: string;
+}
+
+/** The finder's items of one round, in that round's page order. */
+export interface CommentFinderGroup {
+  readonly round: FinderRound;
+  readonly items: readonly PreviousCommentStep[];
+}
+
+const EXCERPT_MAX = 80;
+const excerptOf = (body: string): string => {
+  const flat = body.replace(/\s+/g, ' ').trim();
+  return flat.length > EXCERPT_MAX ? `${flat.slice(0, EXCERPT_MAX).trimEnd()}…` : flat;
+};
+
+/**
+ * Every standing comment ONE page shows, in page order (sections, fields, oldest first inside a field), in its two
+ * places: the round-1 `thread` a Lead / TPB / PPU reads INSIDE the card (`qa-review-lead-thread`, via `thread`), and
+ * the field's `comments` the drawer draws (`openComments`, via `drawer`). A comment in both is listed once, as the
+ * card's. A withdrawn one is left out by the one shared rule (`isStanding`).
+ */
+function pageComments(view: AssessmentView, me: number | null): PreviousCommentStep[] {
+  const out: PreviousCommentStep[] = [];
+  for (const section of view.sections) {
+    for (const f of section.fields) {
+      // The card shows its thread only on an assessed field (`toThreadVm`).
+      const shown = isAssessed(f) ? (f.thread ?? []) : [];
+      const inCard = new Set(shown.map((t) => t.commentId));
+      const rows = [
+        ...shown.filter(isStanding).map((t) => ({ id: t.commentId, via: 'thread' as const, round: commentRound(t.round), c: t })),
+        ...openComments(f)
+          .filter((c) => !inCard.has(c.id))
+          .map((c) => ({ id: c.id, via: 'drawer' as const, round: commentRound(c.round), c })),
+      ].sort((x, y) => Date.parse(x.c.createdAt) - Date.parse(y.c.createdAt) || x.id - y.id);
+      for (const { id, via, round, c } of rows) {
+        const mine = me !== null && c.author.id === me;
+        out.push({ key: f.key, commentId: id, round, fieldLabel: fieldLabel(f.key, f.label), section: section.label, who: mine ? 'You' : reviewerLabel(c.author), mine, date: romeDay(c.createdAt), via, excerpt: excerptOf(c.body) });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * F-051 by round (Yeck with Ángel, 11-Dec-2026): every comment of the result, grouped by the round it was written in,
+ * so the total is the Results column «Comments» (the worklist counts every non-withdrawn, non-deleted comment of the
+ * row's chain, the reader's own and round 2 included). `current` is the page on screen; `other` the other round's view
+ * when the page knows it (`null` = not known, not loaded or not available: only what this page holds is listed).
+ * A comment both views carry is listed once, where this page shows it; one only the other view carries has `via: null`.
+ * Each group follows the page order of its own round; empty rounds give no group.
+ */
+export function commentFinderGroups(current: AssessmentView, other: AssessmentView | null, me: number | null): readonly CommentFinderGroup[] {
+  const here = pageComments(current, me);
+  const onPage = new Map(here.map((s) => [s.commentId, s]));
+  const there = other ? pageComments(other, me).map((s): PreviousCommentStep => onPage.get(s.commentId) ?? { ...s, via: null }) : [];
+  const groups: CommentFinderGroup[] = [];
+  for (const round of [1, 2] as const) {
+    // The page of that round gives the order; what only the other page holds comes after it.
+    const ordered = other && viewRound(other) === round && viewRound(current) !== round ? [...there, ...here] : [...here, ...there];
+    const listed = new Set<number>();
+    const items = ordered.filter((s) => s.round === round && !listed.has(s.commentId) && !!listed.add(s.commentId));
+    if (items.length) groups.push({ round, items });
+  }
+  return groups;
+}
+
+/** How many comments the finder lists: the number on its button. */
+export function commentFinderTotal(groups: readonly CommentFinderGroup[]): number {
+  return groups.reduce((n, g) => n + g.items.length, 0);
 }
 
 /** A field by key, with the name of its section (the drawer's subtitle). */
@@ -1242,6 +1665,8 @@ export function withPendingAnswers(page: ReviewVm, pending: readonly PendingAnsw
     card.actions?.secondary && keys.has(card.id) ? { ...card, actions: { ...card.actions, secondaryLabel: ANSWER_LABEL } } : card;
   return {
     ...page,
+    // The clarification cue takes the read-only notice's place, so the sign-offs keep their own (F-055).
+    signoffsInBanner: false,
     header:
       page.header.instructions === READ_ONLY_INSTRUCTIONS
         ? { ...page.header, instructions: READ_ONLY_CLARIFY_INSTRUCTIONS }

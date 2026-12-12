@@ -1,5 +1,5 @@
 import { Component, computed, input, model, output } from '@angular/core';
-import { QaButtonImports } from '../../../ui';
+import { QaButtonImports, QaSelect, QaSelectOption } from '../../../ui';
 import { ReviewCodeInfo } from './review-code-info';
 import { ResultHeaderVm, SectionNavVm } from './review-model';
 
@@ -9,7 +9,7 @@ import { ResultHeaderVm, SectionNavVm } from './review-model';
  */
 @Component({
   selector: 'qa-review-aside',
-  imports: [QaButtonImports, ReviewCodeInfo],
+  imports: [QaButtonImports, QaSelect, ReviewCodeInfo],
   templateUrl: './review-aside.html',
   host: {
     class:
@@ -29,6 +29,11 @@ export class ReviewAside {
   readonly narrow = input(false);
   /** Collapsed to the 56px rail. */
   readonly rail = model(false);
+  /**
+   * F-067: the reader validates on this page, so each section's pending count stands out (amber); read only, as before.
+   * The page announces each validation with its own count then, so the count here is not read out a second time.
+   */
+  readonly attention = input(false);
 
   /** Link to the written guidance of the cycle; none until a real one exists (the mockup's was a placeholder). */
   readonly guidance = input<{ readonly url: string; readonly label: string } | null>(null);
@@ -44,6 +49,15 @@ export class ReviewAside {
     if (this.narrow()) return '@container w-auto items-stretch gap-0.5 border-b border-(--border) px-6 py-4 max-sm:px-4 overflow-y-visible';
     if (this.railOn()) return 'w-14 items-center gap-1 overflow-y-auto border-r border-(--border) px-0 py-4';
     return 'w-[240px] items-stretch gap-0.5 overflow-y-auto border-r border-(--border) px-5 py-6';
+  });
+
+  /** Narrow layout: the sections as select options ("3. Evidence", "2 pending" under it), value = section index. */
+  protected readonly sectionOptions = computed((): QaSelectOption[] =>
+    this.sections().map((s, i) => ({ value: String(i), label: `${s.n}. ${s.name}`, description: s.open > 0 ? `${s.open} pending` : 'Complete' })),
+  );
+  protected readonly activeSection = computed(() => {
+    const i = this.sections().findIndex((s) => s.active);
+    return i < 0 ? null : String(i);
   });
 
   protected sectionTitle(s: SectionNavVm): string {

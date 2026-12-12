@@ -1,6 +1,6 @@
 // @akili-spec admin/acts-as-reviewer
 import { HttpInterceptorFn } from '@angular/common/http';
-import { Service, inject, signal } from '@angular/core';
+import { Service, Signal, inject, signal } from '@angular/core';
 import type { Person } from './assessment.models';
 
 /**
@@ -82,17 +82,50 @@ export const actingRoleInterceptor: HttpInterceptorFn = (req, next) => {
     : next(req.clone({ setHeaders: { [ACTING_ROLE_HEADER]: role } }));
 };
 
+const NO_NAMES: ReadonlyMap<number, string> = new Map();
+
+/**
+ * Where the labels read the reviewers' names from (F-055): the names of the one `ReviewerNames` service, which sets
+ * itself here when the app starts. Null = no names, every label as before. Kept here, and not as an argument of every
+ * mapper, so each page's `computed` that builds a label also follows the names when they arrive.
+ */
+const namesSource = signal<Signal<ReadonlyMap<number, string>> | null>(null);
+
+/** Called by `ReviewerNames` only: the names the signed-in user may see (empty for anyone but a QA Admin), or `null`. */
+export function setReviewerNamesSource(names: Signal<ReadonlyMap<number, string>> | null): void {
+  namesSource.set(names);
+}
+
+/** The names the signed-in user may see beside the aliases, by user id; empty for anyone but a QA Admin. */
+export function reviewerNames(): ReadonlyMap<number, string> {
+  return namesSource()?.() ?? NO_NAMES;
+}
+
 /**
  * A reviewer as reviewers and admins see them: by nickname, and "Admin" when a QA Admin wrote it acting as a role
  * (`admin: true`). Never used on the program's pages, which carry no author.
+ *
+ * F-055 (Santi, 10-dic-2026): a reviewer without a nickname is still a person, so it reads "Assessor #<id>" (the API sends only `id` and
+ * `nickname` between reviewers, FR-11: never a name or an email). `fallback` is for no person at all.
+ *
+ * F-055 (Yeck, 11-dic-2026): the QA Admin also sees the name, "First Last (alias)", or the name alone without an alias.
+ * `names` are the ones the viewer may see (`reviewerNames()`: empty for anyone but an Admin, and until the Admin's
+ * users list has loaded), so everyone else, and the Admin before the list lands, reads the label of before.
  */
-export function reviewerLabel(person: Person | null | undefined, fallback = '—'): string {
+export function reviewerLabel(person: Person | null | undefined, fallback = '—', names: ReadonlyMap<number, string> = reviewerNames()): string {
   if (!person) return fallback;
-  if (person.admin) return person.nickname ? `Admin · ${person.nickname}` : 'Admin';
-  return person.nickname ?? fallback;
+  const nickname = person.nickname?.trim() || null;
+  const name = names.get(person.id)?.trim() || null;
+  const who = name && nickname && nickname.toLowerCase() !== name.toLowerCase() ? `${name} (${nickname})` : name ?? nickname;
+  if (person.admin) return who ? `Admin · ${who}` : 'Admin';
+  return who ?? `Assessor #${person.id}`;
 }
 
 /** "A, B": every reviewer of a result in the order the server sends them (first action first); `fallback` when none. */
-export function reviewersLabel(people: readonly Person[] | null | undefined, fallback = '—'): string {
-  return people?.length ? people.map((p) => reviewerLabel(p, fallback)).join(', ') : fallback;
+export function reviewersLabel(
+  people: readonly Person[] | null | undefined,
+  fallback = '—',
+  names: ReadonlyMap<number, string> = reviewerNames(),
+): string {
+  return people?.length ? people.map((p) => reviewerLabel(p, fallback, names)).join(', ') : fallback;
 }

@@ -103,6 +103,12 @@ import { PresenceController } from './presence.controller.js';
 import { PresenceService } from './presence.service.js';
 import { PresenceSweeper } from './presence-sweeper.js';
 import { DrizzlePresenceStore, PRESENCE_STORE } from './presence.store.js';
+import { CommentsExportController } from './comments-export/comments-export.controller.js';
+import { CommentsExportService } from './comments-export/comments-export.service.js';
+import {
+  COMMENTS_EXPORT_STORE,
+  DrizzleCommentsExportStore,
+} from './comments-export/comments-export.store.js';
 
 /**
  * Step-1 assessment (spec assessment/step-1-assessment, DD-1). Imports
@@ -127,6 +133,8 @@ import { DrizzlePresenceStore, PRESENCE_STORE } from './presence.store.js';
     SpAssessorController,
     // The live presence of the review page (changes/review-live-presence).
     PresenceController,
+    // F-061: the Admin's .xlsx of a timeline's comments.
+    CommentsExportController,
   ],
   imports: [
     DrizzleModule,
@@ -156,6 +164,9 @@ import { DrizzlePresenceStore, PRESENCE_STORE } from './presence.store.js';
     { provide: WORKLIST_STORE, useClass: DrizzleWorklistStore },
     { provide: TIMELINE_LOADS, useClass: DrizzleTimelineLoads },
     WorklistService,
+    // F-061: the comments export reads the worklist page by page plus one statement of comments per page.
+    { provide: COMMENTS_EXPORT_STORE, useClass: DrizzleCommentsExportStore },
+    CommentsExportService,
     // The assessment view (T-9): its read port, and the service. The write side (T-10) is the unit of work below.
     { provide: ASSESSMENT_STORE, useClass: DrizzleAssessmentStore },
     // The write side (T-10): one READ COMMITTED transaction per write, in the lock order of design 5.

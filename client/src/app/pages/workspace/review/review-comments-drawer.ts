@@ -1,11 +1,11 @@
 import { Component, DestroyRef, ElementRef, computed, effect, inject, input, model, output, signal, untracked, viewChild } from '@angular/core';
 import { FieldTree, FormField } from '@angular/forms/signals';
 import { UnsavedChanges } from '../../../core/forms/unsaved-changes';
-import { QaButtonImports, QaDrawerCloseGuard, QaDrawerImports, QaMenuImports } from '../../../ui';
+import { QaButtonImports, QaDrawerCloseGuard, QaDrawerImports } from '../../../ui';
 import { ReviewDeleteComment } from './review-delete-comment';
 import { ReviewInstructionNote } from './review-instruction-note';
+import { ReviewQuickComments } from './review-quick-comments';
 import { FieldComment } from './review.mock';
-import { matchesText } from '../../../core/list/text-match';
 
 /**
  * What the form at the bottom does: the assessor adds a comment, the lead assessor writes the instruction for the
@@ -43,16 +43,10 @@ const REPLY_LABELS: Readonly<Record<NonNullable<FieldComment['reply']>, string>>
 /** The character counter shows from this share of the limit (UX-19). */
 const COUNTER_FROM = 0.8;
 
-/** A text saved for the whole role (FR-12). */
-export interface QuickCommentVm {
-  readonly id: number;
-  readonly text: string;
-}
-
 /** 480px drawer with the comment thread of one field, quick comments and the comment form. */
 @Component({
   selector: 'qa-review-comments-drawer',
-  imports: [FormField, QaButtonImports, QaDrawerImports, QaMenuImports, ReviewDeleteComment, ReviewInstructionNote],
+  imports: [FormField, QaButtonImports, QaDrawerImports, ReviewDeleteComment, ReviewInstructionNote, ReviewQuickComments],
   templateUrl: './review-comments-drawer.html',
   host: { class: 'contents' },
 })
@@ -65,8 +59,6 @@ export class ReviewCommentsDrawer {
   readonly showError = input(false);
   /** Bumped by the view to move focus back to the textarea (open, quick comment, failed submit). */
   readonly focusTick = input(0);
-  /** Texts the role saved, newest first. */
-  readonly quickComments = input<readonly QuickCommentVm[]>([]);
   /** The comment is on its way: the button spins and a second tap does nothing. */
   readonly adding = input(false);
   /** Id of the comment being withdrawn. */
@@ -80,6 +72,8 @@ export class ReviewCommentsDrawer {
   readonly serverError = input('');
   /** Longest text the API takes, counted by character (0: no counter). */
   readonly maxLength = input(0);
+  /** F-051: id of the comment the finder chose; it is marked and scrolled into view. */
+  readonly highlightId = input<number | null>(null);
 
   readonly add = output();
   readonly quickPick = output<string>();
@@ -90,7 +84,6 @@ export class ReviewCommentsDrawer {
   /** Id of the comment the author withdraws. */
   readonly withdrawId = output<number>();
 
-  protected readonly query = signal('');
   /** "Discard what you wrote?" step, asked before Esc / overlay / X close a drawer with a draft. */
   protected readonly confirmDiscard = signal(false);
   // Tab close / reload / leaving the view ask first while a comment draft is open.
@@ -106,9 +99,6 @@ export class ReviewCommentsDrawer {
     this.confirmDiscard.set(true);
     return false;
   };
-  protected readonly matches = computed(() => {
-    return this.quickComments().filter((c) => matchesText(this.query(), c.text));
-  });
   protected readonly hasDraft = computed(() => !!this.text()().value().trim());
   /** Characters of the draft as the API counts them (trimmed, by code point). */
   private readonly draftLength = computed(() => [...this.text()().value().trim()].length);
@@ -143,7 +133,6 @@ export class ReviewCommentsDrawer {
   }
 
   private readonly textarea = viewChild<ElementRef<HTMLTextAreaElement>>('draftBox');
-  private readonly search = viewChild<ElementRef<HTMLInputElement>>('qcSearch');
 
   constructor() {
     // Typing again, or another open / field, hides the discard question.
@@ -157,10 +146,17 @@ export class ReviewCommentsDrawer {
       if (!this.open() || !this.focusTick()) return;
       // Wait for the sheet's own initial focus, then put the caret at the end of the draft.
       setTimeout(() => {
+        const hit = this.highlightId();
         const el = this.textarea()?.nativeElement;
-        if (!el) return;
-        el.focus();
-        el.setSelectionRange(el.value.length, el.value.length);
+        if (el) {
+          // The finder (F-051) wants the chosen comment in view, so the focus does not scroll to the box.
+          el.focus({ preventScroll: hit !== null });
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
+        if (hit !== null) {
+          const reduce = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          document.getElementById(`review-comment-${hit}`)?.scrollIntoView?.({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+        }
       }, 80);
     });
   }
@@ -173,16 +169,6 @@ export class ReviewCommentsDrawer {
   private discardDraft(): void {
     this.text()().value.set('');
     this.confirmDiscard.set(false);
-  }
-
-  protected onQuickOpened(): void {
-    this.query.set('');
-    setTimeout(() => this.search()?.nativeElement.focus());
-  }
-
-  /** Keep typing in the search box from triggering the menu's typeahead / item navigation. */
-  protected onSearchKeydown(event: KeyboardEvent): void {
-    if (event.key !== 'Escape' && event.key !== 'Tab' && event.key !== 'ArrowDown') event.stopPropagation();
   }
 
   protected onSubmit(event: Event): void {
