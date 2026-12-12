@@ -299,3 +299,4 @@ spawns: implementer 73 calls, 217869 tokens, ended complete; reviewer (risk/secu
 - ADVISORY (not gating, not new work): `RESULT_CHANGED` sits under the doc comment of `NOTHING_TO_CHECK` (`review-store.ts:520-522`); no direct assertion that presence never calls `refresh()` (stub lacks it); in-flight beat subscriptions not unsubscribed on destroy (guarded by `destroyed`); rapid tab toggling can beat more than once per 5 s (within the design exemption); `failures` resets on a key change, not on a new `readAt`.
 - runtime events: none · spawns: implementer 32 calls, 134834 tokens, ended complete; reviewer not reported by host, ended complete.
 - Running totals vs budget (~1,000 LOC, 14 rounds): tasks 5/7 closed · production LOC ≈ 760 + 166 (review-presence.ts) + 27 (review-store.ts) ≈ 953 · review rounds 10/14.
+- **Decision (Santi, 2026-12-12, before T-6):** budget raised to ~1,100 production LOC (rounds stay 14), recorded in `design.md` § 10; T-6 approved to run.
