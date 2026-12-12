@@ -273,3 +273,29 @@ spawns: implementer 73 calls, 217869 tokens, ended complete; reviewer (risk/secu
 - ADVISORY (not gating, not new work): other e2e apps that build the full `AppModule` (`ingestion-app.ts`, `admin-config-app.ts`, `users-admin-app.ts`, auth and users-admin e2e specs, `openapi`, `catalogs`, `app`, the perf measure) still arm the presence sweeper at the default (unref'd, cleared on `app.close()`); true parity would set `PRESENCE_SWEEP_INTERVAL_MS: '0'` in `server/vitest.config.e2e.ts`. The jitter-range test resets a private field through a cast. `MIN_/MAX_` interval constants duplicate the release ones.
 - runtime events: none · spawns: implementer 35 calls, 117798 tokens, ended complete; reviewer not reported by host, ended complete.
 - Running totals vs budget (raised: ~1,000 LOC, 14 rounds): tasks 4/7 closed · production LOC ≈ 760 · review rounds 9/14 (merge not reviewed; H-1 and H-2 one each).
+
+### T-5: Run the presence beat and the Check-all guard in the review store — PASS (attempt 1)
+
+| Field | Value |
+|---|---|
+| Final status | PASS (attempt 1) |
+| Date | 2026-12-12 |
+| Skills / effort | angular-developer, tdd · high (timers, race, visibility; raised from the medium default) |
+| Requirements covered | FR-1 Hidden tab, Different rounds; FR-2 no self re-read, notice stays after a single-field tap, the 2 s edge; FR-3 all; FR-4 Switch result, leave on another round; FR-5 two failed beats clear, no toast; NFR-2 |
+
+- **S-1 (settled at T-5):** readers of `ReviewStore.view()` (non-spec): `review-store.ts` 18 (`this.view()`), `review-view.ts` 12 (`store.view()`), `review-comment-finder.ts` 3, `ai/review-ai-hook.ts` 5 (`this.review.view()`) — **38 in 4 files** (design said 24 in 2 at `906b7ce6`; staging added readers). `readAt` is additive and optional, so no reader is affected; `outdated` is read only by `setAllValidated` (and the T-6 strip). `fields-store.ts` and `sp-result-page.ts` read their own stores' `view()`, not this one. **Execute-time spec edit:** `design.md` Premise Ledger S-1 row corrected to these counts (factual correction; no requirement meaning changes).
+- Files changed: new `client/src/app/pages/workspace/review/review-presence.ts` (component-scoped service) and `review-presence.spec.ts` (18 tests); `review-store.ts` (public `outdated`, `refreshing`, public `refresh()`, the guard at the top of `setAllValidated`: `refresh()`, info toast "This result changed. Look at the fields again, then try again.", returns false, no write); `review-store.spec.ts` (one describe appended, 5 tests; existing cases unedited). `review-view.ts/.html` untouched (T-6).
+- Behaviour: beats at 0/20/40 s; none while hidden; immediate on visible (exempt from the 5 s spacing); other immediate beats ≥ 5 s apart (deferred to the 5 s mark, not dropped); `round` always sent (`view.round === 2 ? 2 : 1`, tested for a view without `round`); `readAt` sent as `since`; key change → `leave()` old key, clear, beat; new `readAt` → clear `changes`/`outdated`, beat; stale answers dropped against the live key and `readAt`; two failed beats in a row clear with no toast; destroy stops the timer, removes the listener, calls `leave()`.
+- Implementer verification: build ok (budget warning `qa-tokens.css` only); `Test Files  141 passed (141)`, `Tests  2117 passed | 1 skipped (2118)`.
+- Falsifiers (each restored and diffed against a backup):
+  - F1 stale guard removed: 3 red, e.g. "drops an answer for 8605 that lands after switching to 8568" — `AssertionError: expected [ { id: 2, nickname: 'bea' } ] to deeply equal []`; "a new read ... answer for the previous read is dropped" — `AssertionError: expected true to be false // Object.is equality`.
+  - F2 `outdated` guard removed: "Check all with the notice showing reads the result again and writes nothing" and its Uncheck-all twin — `AssertionError: expected true to be false // Object.is equality`.
+  - F3 beat while hidden: `AssertionError: expected "vi.fn()" to not be called at all, but actually been called 7 times`.
+  - F4 no `leave()` on key change: 4 red, e.g. `AssertionError: expected "vi.fn()" to be called with arguments: [ 29, 8605, 1 ]`.
+- Red run: no first-run red for the new tests (code written before them); the falsifier reds are the red evidence, all at assertion level (none a timeout).
+- Evidence re-run (Leader inline): identical → **VERIFIED**.
+- Reviewer (akili-reviewer, opus): **PASS** — all clauses met; FR-3 second tap traced (`refresh()` → `reload()` sets a new `readAt`, `review-store.ts:1190`; presence clears `outdated`; a failed reload keeps `outdated`, the safe direction); FR-2 no self re-read; H-1 respected; T-3 forward pointer (`round` always sent) held; Disqualifier avoided (hand-resolved `Subject`s, public `outdated` signal). Named checks H-1/H-2 conform.
+- Implementer assumptions (verbatim): "Spacing: a key-change or re-read beat inside the 5 s window is deferred to the 5 s mark rather than dropped." · "Hiding the tab does not call `leave()`; presence expires by TTL, per design." · "`refresh()` ignores a second call while one is on its way. The `setAllValidated` guard fires `refresh()` without awaiting it." · "`load()` does not reset `outdated`; presence clears it on a key change."
+- ADVISORY (not gating, not new work): `RESULT_CHANGED` sits under the doc comment of `NOTHING_TO_CHECK` (`review-store.ts:520-522`); no direct assertion that presence never calls `refresh()` (stub lacks it); in-flight beat subscriptions not unsubscribed on destroy (guarded by `destroyed`); rapid tab toggling can beat more than once per 5 s (within the design exemption); `failures` resets on a key change, not on a new `readAt`.
+- runtime events: none · spawns: implementer 32 calls, 134834 tokens, ended complete; reviewer not reported by host, ended complete.
+- Running totals vs budget (~1,000 LOC, 14 rounds): tasks 5/7 closed · production LOC ≈ 760 + 166 (review-presence.ts) + 27 (review-store.ts) ≈ 953 · review rounds 10/14.

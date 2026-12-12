@@ -150,7 +150,7 @@ T-4 (client http/models) does not depend on the server tasks and may run in para
 
 ## T-5: Run the presence beat and the Check-all guard in the review store
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-3, T-4
 - **Requirements:**
