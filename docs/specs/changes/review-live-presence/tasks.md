@@ -202,7 +202,7 @@ T-4 (client http/models) does not depend on the server tasks and may run in para
 
 ## T-6: Show "Also here" and the change notice on the review page
 
-- **Status:** [ ]
+- **Status:** [~]
 - **Size:** S
 - **Depends on:** T-5
 - **Requirements:**
@@ -217,7 +217,7 @@ T-4 (client http/models) does not depend on the server tasks and may run in para
   - Design route: existing surface · page mode unchanged · lead frontend conventions of `client/CLAUDE.md` + sign-off strip pattern · platform web.
 - **Tests:** `review-presence-strip.spec.ts`:
   - absent with empty lists;
-  - "Also here: A, Admin · N" with 'Assessor' for a null nickname;
+  - "Also here: A, Admin · N" with "Assessor #<id>" for a null nickname (the page label; amended 12-Dec);
   - round 1 notice "A, C changed this result 1 min ago." with Refresh;
   - no notice in round 2;
   - Refresh calls `store.refresh()` and shows loading;
@@ -225,7 +225,7 @@ T-4 (client http/models) does not depend on the server tasks and may run in para
 - **Verification:** `cd client && npx ng build && npx ng test --watch=false`; then a manual look in the browser at 390 / 768 / 1440 px against the sign-off strip.
 - **Falsifier:**
   - Render the notice in round 2 → the round-2 case goes red.
-  - Use `reviewersLabel` without the 'Assessor' fallback → the null-nickname case reads "—" and goes red.
+  - Build the label from `nickname` directly instead of `reviewerLabel`/`reviewersLabel` → the null-nickname case no longer reads "Assessor #3" and goes red (amended 12-Dec: the 'Assessor' fallback argument only applies to an empty list, so the original falsifier could not go red).
 - **Red run:** predicted — greenfield artifact (observed in T-6).
 - **Disqualifier:** asserting class names instead of rendered text and attributes. Layout at 390 px is not measured by jsdom; it is checked by eye at T-6 and T-7.
 - **Consumers:** `client/src/app/pages/workspace/review/review-view*.spec.ts` (render `ReviewView`; must stay green with the new provider).

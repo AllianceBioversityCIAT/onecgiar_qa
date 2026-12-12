@@ -12,6 +12,8 @@ import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, skeletonRows } from '../../../ui';
 import { AdminRolePicker } from './admin-role-picker';
+import { ReviewPresence } from './review-presence';
+import { ReviewPresenceStrip } from './review-presence-strip';
 import { ReviewRoundSwitch } from './review-round-switch';
 import { ReviewAside } from './review-aside';
 import { ReviewCommentFinder } from './review-comment-finder';
@@ -89,8 +91,9 @@ function sectionFromUrl(raw: string | null): number {
     AiReasonDialog,
     AdminRolePicker,
     ReviewRoundSwitch,
+    ReviewPresenceStrip,
   ],
-  providers: [ReviewStore, ReviewCommentFinder, ...REVIEW_AI_PROVIDERS],
+  providers: [ReviewStore, ReviewCommentFinder, ReviewPresence, ...REVIEW_AI_PROVIDERS],
   // A block, so the host has the width of the area (it is what the layout measures).
   host: { class: 'block' },
 })

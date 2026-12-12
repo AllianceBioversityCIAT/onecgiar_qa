@@ -43,6 +43,9 @@ const finishedView = (): AssessmentView =>
 
 /** A fake transport: each test says what a call answers (the writes too, refusals included). */
 class FakeApi {
+  // review-live-presence: the page beats and leaves; no one else is here in these specs.
+  beat = vi.fn(() => of({ present: [], changes: [] }));
+  leave = vi.fn(() => of(undefined));
   view = vi.fn<(timelineId: number, code: number, round?: 1 | 2) => Observable<AssessmentView>>(() => of(viewFixture()));
   timelines = vi.fn<() => Observable<WorklistTimelines>>(() =>
     of({ timelines: [], defaultTimelineId: 31, timeZone: 'Europe/Rome' }),

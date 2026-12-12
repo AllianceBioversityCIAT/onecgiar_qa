@@ -25,7 +25,7 @@ Two or more reviewers can work on the same result at once (shared round-1 assess
 | Term | Meaning |
 |---|---|
 | Present reviewer | A user who has the review page of a result open, visible, and **can write** on it (assessor, Lead, TPB, PPU or an Admin acting as one of them) |
-| Presence label | The way the review page already names a reviewer: the nickname, "Admin · <nickname>" (or "Admin") for an Admin acting as a reviewer, and "Assessor" when there is no nickname. Never an email or real name |
+| Presence label | The way the review page already names a reviewer: the nickname, "Admin · <nickname>" (or "Admin") for an Admin acting as a reviewer, and "Assessor #<id>" when there is no nickname; a QA Admin viewer also sees the real name beside the alias ("First Last (alias)"), as on the rest of the page since F-055 (Santi, 12-Dec: the page rule wins). The server never sends a name or email; nobody but a QA Admin viewer ever sees a real name |
 | Page read | The moment the review page last read the result from the server (opening it, Refresh, or one of the re-reads the page already does) |
 | Change by another reviewer | A round-1 validation, Check all / Uncheck all, or a comment added or withdrawn by another user after the page read. A Lead's deletion of a round-1 comment does not count: the server does not record it as a reviewer change (accepted gap, `judgment.md` A-13) |
 
@@ -63,7 +63,7 @@ While a user has a result's review page open and visible, the page SHALL show th
 - THEN within 25 s A's page shows "Also here: <B's label>"
 - AND within 25 s B's page shows "Also here: <A's label>"
 - BUT it must NOT show the user their own label
-- AND IT MUST use the same label the page uses for that reviewer elsewhere (nickname or the default), never an email or real name
+- AND IT MUST use the same label the page uses for that reviewer elsewhere (nickname, "Assessor #<id>", or for a QA Admin viewer the real name beside the alias, as since F-055 — amended by Santi on 12-Dec), never an email, and never a real name for anyone but a QA Admin viewer; the presence answer itself carries labels only
 
 #### Scenario: Several reviewers
 - GIVEN A, B and C are present on the same result and round

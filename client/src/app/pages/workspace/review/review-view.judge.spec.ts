@@ -21,6 +21,9 @@ import { ReviewView } from './review-view';
 import { judgeDecisionResult, ppuItem, ppuViewFixture, tpbItem, tpbLeadOwnItem, tpbViewFixture } from './review.round2-judge-fixture';
 
 class FakeApi {
+  // review-live-presence: the page beats and leaves; no one else is here in these specs.
+  beat = vi.fn(() => of({ present: [], changes: [] }));
+  leave = vi.fn(() => of(undefined));
   view = vi.fn<(t: number, c: number) => Observable<AssessmentView>>(() => of(tpbViewFixture()));
   timelines = vi.fn(() => of({ timelines: [], defaultTimelineId: 29, timeZone: 'Europe/Rome' as const }));
   decide = vi.fn<(t: number, c: number, id: number, d: DecisionKind, body: string | null) => Observable<DecisionResult>>(() => of(judgeDecisionResult()));
