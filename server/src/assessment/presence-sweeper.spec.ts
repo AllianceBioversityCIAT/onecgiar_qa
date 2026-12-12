@@ -1,22 +1,20 @@
-// @akili-spec changes/review-live-presence
+// @akili-spec changes/review-live-presence H-2
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  PRESENCE_IDLE_MS,
-  PRESENCE_SWEEP_INTERVAL_MS as INTERVAL,
-  PresenceSweeper,
-} from './presence-sweeper.js';
+import { PRESENCE_IDLE_MS, PresenceSweeper } from './presence-sweeper.js';
 import type { PresenceStore } from './presence.store.js';
 
 // The sweeper's timer over a fake store, a fixed clock and fake timers.
 
 const NOW = new Date('2026-12-11T10:00:00Z');
+const INTERVAL = 300_000;
 
-function setup(deleteIdle?: () => Promise<number>) {
+function setup(deleteIdle?: () => Promise<number>, sweepIntervalMs = INTERVAL) {
   const fn = vi.fn(deleteIdle ?? (() => Promise.resolve(0)));
   const sweeper = new PresenceSweeper(
     { deleteIdle: fn } as unknown as PresenceStore,
     () => NOW,
+    { sweepIntervalMs },
   );
   return { sweeper, deleteIdle: fn };
 }
@@ -24,6 +22,8 @@ function setup(deleteIdle?: () => Promise<number>) {
 describe('PresenceSweeper', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    // 0.5 gives a spread of exactly 1: the cases below run on the plain interval.
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -138,5 +138,61 @@ describe('PresenceSweeper', () => {
     await vi.advanceTimersByTimeAsync(5 * INTERVAL);
     expect(deleteIdle).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('interval 0 never arms a timer', async () => {
+    const { sweeper, deleteIdle } = setup(undefined, 0);
+    sweeper.onApplicationBootstrap();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(10 * INTERVAL);
+    expect(deleteIdle).not.toHaveBeenCalled();
+    await sweeper.beforeApplicationShutdown();
+  });
+
+  it.each([
+    [0, 0.8 * INTERVAL],
+    [0.5, INTERVAL],
+    [0.999999, 1.2 * INTERVAL],
+  ])(
+    'spreads each arm by up to 20 %% (random %s)',
+    async (random, expected) => {
+      vi.spyOn(Math, 'random').mockReturnValue(random);
+      const { sweeper, deleteIdle } = setup();
+      sweeper.onApplicationBootstrap();
+      const delay = Math.round(expected);
+      await vi.advanceTimersByTimeAsync(delay - 2);
+      expect(deleteIdle).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2);
+      expect(deleteIdle).toHaveBeenCalledTimes(1);
+      // The re-arm after the sweep is spread the same way.
+      await vi.advanceTimersByTimeAsync(delay);
+      expect(deleteIdle).toHaveBeenCalledTimes(2);
+      await sweeper.beforeApplicationShutdown();
+    },
+  );
+
+  it('keeps every arm within +-20 % of the interval for random draws', async () => {
+    const delays: number[] = [];
+    const real = globalThis.setTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      fn: () => void,
+      ms: number,
+    ) => {
+      delays.push(ms);
+      return Object.assign(real(fn, ms), { unref: () => undefined });
+    }) as never);
+    vi.spyOn(Math, 'random').mockRestore();
+    const { sweeper } = setup();
+    for (let i = 0; i < 20; i++) {
+      sweeper.onApplicationBootstrap();
+      await sweeper.beforeApplicationShutdown();
+      (sweeper as unknown as { stopped: boolean }).stopped = false;
+    }
+    expect(delays).toHaveLength(20);
+    for (const ms of delays) {
+      expect(ms).toBeGreaterThanOrEqual(0.8 * INTERVAL);
+      expect(ms).toBeLessThanOrEqual(1.2 * INTERVAL);
+    }
+    expect(new Set(delays).size).toBeGreaterThan(1);
   });
 });

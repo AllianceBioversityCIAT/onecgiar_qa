@@ -20,6 +20,7 @@ import { WORKLIST_STORE } from '../../src/assessment/worklist.store.js';
 import { UpstreamUnavailableError } from '../../src/users/catalogs/catalogs.errors.js';
 import { SNAPSHOT_STORE } from '../../src/ingestion/snapshot-store.port.js';
 import { RESULTS_FEED } from '../../src/ingestion/results-feed.port.js';
+import { presenceConfig } from '../../src/config/presence.config.js';
 import { releaseConfig } from '../../src/config/release.config.js';
 import { RELEASE_PAUSE } from '../../src/assessment/release.service.js';
 import { RELEASE_STORE } from '../../src/assessment/release.store.js';
@@ -324,6 +325,8 @@ export async function buildAssessmentApp(
       .overrideProvider(releaseConfig.KEY)
       .useValue({ sweepIntervalMs: options.releaseSweepIntervalMs });
   }
+  // The presence sweeper runs no timer in the e2e app, like the release one (changes/review-live-presence H-2).
+  builder.overrideProvider(presenceConfig.KEY).useValue({ sweepIntervalMs: 0 });
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   configureApp(app);

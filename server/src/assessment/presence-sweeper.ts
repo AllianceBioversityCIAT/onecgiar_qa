@@ -1,4 +1,4 @@
-// @akili-spec changes/review-live-presence
+// @akili-spec changes/review-live-presence H-2
 import {
   BeforeApplicationShutdown,
   Inject,
@@ -6,20 +6,23 @@ import {
   Logger,
   OnApplicationBootstrap,
 } from '@nestjs/common';
+import { type ConfigType } from '@nestjs/config';
+import { presenceConfig } from '../config/presence.config.js';
 import {
   ADMIN_CONFIG_CLOCK,
   type AdminConfigClock,
 } from '../admin-config/admin-config.clock.js';
 import { PRESENCE_STORE, type PresenceStore } from './presence.store.js';
 
-/** The pause between two sweeps (design 5). */
-export const PRESENCE_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+/** Each pause is the interval spread this much up or down, so instances do not sweep in step (H-2). */
+const SWEEP_JITTER = 0.2;
 
 /** A row idle for longer than this is deleted (design 5, NFR-2). */
 export const PRESENCE_IDLE_MS = 10 * 60 * 1000;
 
 /**
- * Keeps `review_presence` small (NFR-2): every 5 minutes, deletes the rows last
+ * Keeps `review_presence` small (NFR-2): every `PRESENCE_SWEEP_INTERVAL_MS`
+ * (default 5 minutes, `0` = off, each pause spread ±20 %, H-2), deletes the rows last
  * seen more than 10 minutes ago. Liveness never depends on it (the list filters
  * by `seen_at`). Same shape as the release sweeper: a self-rescheduling
  * `setTimeout`, never a `setInterval`, `unref`ed, re-armed after an error and
@@ -37,10 +40,13 @@ export class PresenceSweeper
   constructor(
     @Inject(PRESENCE_STORE) private readonly store: PresenceStore,
     @Inject(ADMIN_CONFIG_CLOCK) private readonly clock: AdminConfigClock,
+    @Inject(presenceConfig.KEY)
+    private readonly config: ConfigType<typeof presenceConfig>,
   ) {}
 
-  /** Arms the first sweep and returns at once. */
+  /** Arms the first sweep and returns at once; an interval of 0 arms nothing. */
   onApplicationBootstrap(): void {
+    if (this.config.sweepIntervalMs <= 0) return;
     this.arm();
   }
 
@@ -62,10 +68,14 @@ export class PresenceSweeper
 
   private arm(): void {
     if (this.stopped) return;
-    const timer = setTimeout(() => {
-      this.timer = undefined;
-      void this.sweepOnce().finally(() => this.arm());
-    }, PRESENCE_SWEEP_INTERVAL_MS);
+    const spread = 1 + (Math.random() * 2 - 1) * SWEEP_JITTER;
+    const timer = setTimeout(
+      () => {
+        this.timer = undefined;
+        void this.sweepOnce().finally(() => this.arm());
+      },
+      Math.round(this.config.sweepIntervalMs * spread),
+    );
     timer.unref();
     this.timer = timer;
   }

@@ -102,6 +102,7 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
 import { PresenceController } from './presence.controller.js';
 import { PresenceService } from './presence.service.js';
 import { PresenceSweeper } from './presence-sweeper.js';
+import { presenceConfig } from '../config/presence.config.js';
 import { DrizzlePresenceStore, PRESENCE_STORE } from './presence.store.js';
 import { CommentsExportController } from './comments-export/comments-export.controller.js';
 import { CommentsExportService } from './comments-export/comments-export.service.js';
@@ -142,6 +143,7 @@ import {
     ConfigModule.forFeature(catalogsConfig),
     ConfigModule.forFeature(spAccessConfig),
     ConfigModule.forFeature(releaseConfig),
+    ConfigModule.forFeature(presenceConfig),
     ConfigModule.forFeature(stepCloseConfig),
     // The step-1 reminder (T-10): `EmailClient` and the app origin of the links.
     ConfigModule.forFeature(notificationsConfig),
@@ -226,7 +228,7 @@ import {
       useClass: DrizzleSpResponseUnitOfWork,
     },
     SpResponseService,
-    // The live presence of the review page (changes/review-live-presence): its port, the service and the idle-row sweeper.
+    // The live presence of the review page (changes/review-live-presence): its port, the service and the idle-row sweeper (`PRESENCE_SWEEP_INTERVAL_MS=0` turns its timer off, H-2).
     { provide: PRESENCE_STORE, useClass: DrizzlePresenceStore },
     PresenceService,
     PresenceSweeper,
