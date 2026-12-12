@@ -121,7 +121,7 @@ Table `review_presence` (migration `0021_review_presence`; 0019 is on `staging`,
   - `changes = rules.changesSince(reviewers, user.id, since, round)`.
 - **`PresenceService.leave(user, …, round)`**: resolve (scope/404) → `store.drop`.
 - **Statements per beat:** `resolveMembership` + `withLoad` + `findReviewers` (round 1) + upsert/drop + live list. The exact number is pinned by a statement-counting test (W-5); NFR-1 bounds it at ≤ 6, excluding the auth guard's cached user read.
-- **Sweeper** `PresenceSweeper`: release-sweeper pattern (`release-sweeper.ts:22-31`) — a self-rescheduling `setTimeout` that is `unref`ed, re-armed after an error, and cleared on `beforeApplicationShutdown`. Time comes only through the module clock (`server/src/assessment/AGENTS.md` clock rule) (W-6).
+- **Sweeper** `PresenceSweeper`: release-sweeper pattern (`release-sweeper.ts:22-31`), including its interval token and ±20 % jitter (**Hardening H-2, 12-Dec, Yeck review:** `PRESENCE_SWEEP_INTERVAL_MS`, `0` = off, default 5 min) — a self-rescheduling `setTimeout` that is `unref`ed, re-armed after an error, and cleared on `beforeApplicationShutdown`. Time comes only through the module clock (`server/src/assessment/AGENTS.md` clock rule) (W-6).
 - **Controller:** class-level `@ReadAccess()` and per-route `@ApiActingRole()`, as `assessment.controller.ts:65-72` (W-6).
 - **Logging:** none per beat; errors through the existing filter; never a nickname or email (NFR-3).
 
@@ -129,7 +129,7 @@ Table `review_presence` (migration `0021_review_presence`; 0019 is on `staging`,
 
 | Piece | Responsibility |
 |---|---|
-| `NOT_A_WRITE` (request-context) | `isWrite(req)` returns false when the token is set, so the request-safety interceptor neither orders, counts in `WriteEvents`, waits behind queued writes, replays the queue, nor adds an `Idempotency-Key` (P-8, C-2). Only the presence calls set it |
+| `NOT_A_WRITE` (request-context) | `isWrite(req)` returns false when the token is set, so the request-safety interceptor neither orders, counts in `WriteEvents`, waits behind queued writes, replays the queue, nor adds an `Idempotency-Key` (P-8, C-2). Only the presence calls set it. **Hardening H-1 (12-Dec, Yeck review):** `isWrite` honours the token only when the URL path ends in `/assessment/presence`; a real write carrying the token by mistake keeps its `Idempotency-Key`, ordering and unsent queue |
 | `AssessmentApi.beat/leave` | `silent(...)` + `NOT_A_WRITE`; path under `/assessment/` so the acting-role interceptor adds `X-Acting-Role` (P-2) |
 | `ReviewPresence` (provided in `ReviewView`) | **Key** = (`store.timelineId()`, `store.resultCode()`, `store.view()?.round ?? 1`) — public signals (W-1). On a key change, it `leave()`s the previous key, clears `present`, `changes` and `outdated`, and beats at once (C-4). On a new `readAt` under the same key it clears `changes` and beats at once. Every 20 s it beats while `document.visibilityState === 'visible'`; it stops when hidden and beats at once when visible again. Immediate beats are at least 5 s apart (W-5), except the beat on becoming visible, which always goes at once (FR-1 Hidden tab, 5 s). **Stale-answer guard**: every beat carries its key + `readAt`, and an answer whose key or `readAt` is no longer current is dropped (C-5). Two failed beats in a row clear `present` and `changes` (FR-5). On destroy, it stops the timer and calls `leave()` (best effort; tab close and sign-out rely on the 45 s expiry — B-12 accepted) |
 | `ReviewPresenceStrip` (inline template) | After the sign-off strip (`review-view.html:81-91`), same frame classes and tokens. Line 1: "Also here: A, B" (`reviewersLabel(people, 'Assessor')`, so an acting Admin reads "Admin · nick" as everywhere on the page — W-3). Line 2, round 1 only: "A, C changed this result 1 min ago." (most recent first, time of the most recent), plus a `qaBtn tone="secondary" size="sm"` **Refresh** with `[loading]="store.refreshing()"`. `role="status"`, `aria-live="polite"`. Absent when both lists are empty |
@@ -141,7 +141,7 @@ States: no loading UI; error shows nothing; empty means the strip is absent. Rel
 
 - `AssessmentView.readAt?: string` (optional on the client: with no `readAt` the page shows no change notice).
 - `PresenceAnswer` mirrored in `assessment.models.ts`.
-- No env var. TTL 45 s, beat 20 s, minimum 5 s between immediate beats, sweep every 5 min / idle 10 min, and the 2 s `readAt` margin are constants.
+- One optional env var, `PRESENCE_SWEEP_INTERVAL_MS` (H-2; `0` = sweeper off; default 300000, so no server needs it set). TTL 45 s, beat 20 s, minimum 5 s between immediate beats, sweep every 5 min / idle 10 min, and the 2 s `readAt` margin are constants.
 
 ## 10. Design Decisions
 
@@ -154,7 +154,7 @@ States: no loading UI; error shows nothing; empty means the strip is absent. Rel
 | DD-5 | Present = `writeDecision` writable **and** not finished; a non-writable beat removes the row | `writeDecision` alone (shows finished reviewers — C-1) | Read-only Admin, closed step and finished reviews never appear (Q-2) | FR-1 |
 | DD-6 | Change notice from `assessment_reviewers.last_change_at`, round 1 only | Tracking writes separately (duplicates the shared-assessment rule) | Round 2 shows presence only; a round-1 Lead delete raises no notice (accepted) | FR-2 |
 | DD-7 | Check all / Uncheck all re-read instead of writing while `outdated` | A confirm dialog | One extra tap after a re-read; nothing overwritten unseen | FR-3 |
-| DD-8 | Beats are reads for the client write machinery (`NOT_A_WRITE`) | `NO_QUEUE` alone (still ordered, counted and idempotency-keyed — C-2) | One token; `isWrite` has one non-test caller (P-8) | FR-5 |
+| DD-8 | Beats are reads for the client write machinery (`NOT_A_WRITE`) | `NO_QUEUE` alone (still ordered, counted and idempotency-keyed — C-2) | One token; `isWrite` has one non-test caller (P-8); honoured only on `/assessment/presence` URLs (H-1) | FR-5 |
 
 **Reversion challenge (Step 2.3):** DD-7 changes delivered behavior: Check all used to write on the first tap. *What does removing it break?* Only the first tap while the notice shows. `outdated` is false on every page where nobody else changed the result, so the existing Check all tests and flows keep writing on the first tap. The round-2 escalated retry (`review-store.ts:426-434`, `:472-491`) is untouched, because round 2 never sets `outdated` (DD-6). DD-8 is not a reversion: no existing call sets the new token.
 
