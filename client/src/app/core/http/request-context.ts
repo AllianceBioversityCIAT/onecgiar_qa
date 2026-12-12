@@ -32,5 +32,9 @@ export function silentErrors(context = new HttpContext()): HttpContext {
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export function isWrite(req: HttpRequest<unknown>): boolean {
-  return WRITE_METHODS.has(req.method) && !req.context.get(NOT_A_WRITE);
+  if (!WRITE_METHODS.has(req.method)) return false;
+  // @akili-spec changes/review-live-presence H-1
+  // The token is honoured only on a presence URL; any other write carrying it is still a write.
+  const path = req.url.split(/[?#]/, 1)[0];
+  return !(req.context.get(NOT_A_WRITE) && path.endsWith('/assessment/presence'));
 }

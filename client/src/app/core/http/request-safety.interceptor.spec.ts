@@ -200,5 +200,23 @@ describe('requestSafetyInterceptor', () => {
       expect(toasts.error).not.toHaveBeenCalled();
       expect(queue.items().length).toBe(0);
     });
+
+    // @akili-spec changes/review-live-presence H-1
+    it('H-1: a normal write carrying the token is still a write (key, queued when unsent)', async () => {
+      const queue = TestBed.inject(UnsentQueue);
+      const call = firstValueFrom(client.put(SAVE, { validated: true }, { context: beatContext() })).catch(() => 'failed');
+      const req = http.expectOne(SAVE);
+      expect(req.request.headers.get(IDEMPOTENCY_HEADER)).toBeTruthy();
+      req.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      expect(await call).toBe('failed');
+      expect(queue.awaitingDecision().length).toBe(1);
+    });
+
+    it('H-1: the presence URL is matched ignoring the query string, for DELETE too', () => {
+      void firstValueFrom(client.delete(`${BEAT}?x=1`, { context: beatContext() }));
+      const req = http.expectOne(`${BEAT}?x=1`);
+      expect(req.request.headers.has(IDEMPOTENCY_HEADER)).toBe(false);
+      req.flush(ok({}));
+    });
   });
 });

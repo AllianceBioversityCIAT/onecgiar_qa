@@ -247,3 +247,15 @@ spawns: implementer 73 calls, 217869 tokens, ended complete; reviewer (risk/secu
 - **Two hardening changes accepted** (Santi delegated the choice to the Leader, 12-Dec; Leader chose both, the recommended option):
   - **H-1 (T-4 rework):** `isWrite` honours `NOT_A_WRITE` only when the URL ends in `/assessment/presence`, plus a spec that a normal PUT carrying the token still gets its `Idempotency-Key` and is queued. Design DD-8 / § 8 amended. Reason: a copy of the token onto a real write would silently lose the idempotency key, the double-tap guard and the unsent queue.
   - **H-2 (T-2 rework):** `PRESENCE_SWEEP_INTERVAL_MS` (0 = off, default 5 min, so no TEST/PROD env change) and ±20 % jitter, as the release sweeper. Design § 7 / § 9 amended.
+
+### T-4 rework for H-1: `NOT_A_WRITE` honoured only on presence URLs — PASS (attempt 2)
+
+- Date 2026-12-12 · Skills / effort: angular-developer · medium · Override (e) rework → Reviewer owed.
+- Files changed: `client/src/app/core/http/request-context.ts` (`isWrite` returns false only when `NOT_A_WRITE` is set **and** the URL path, query and hash stripped, ends in `/assessment/presence`), `client/src/app/core/http/request-safety.interceptor.spec.ts` (2 appended cases: a PUT to `…/assessment/validations` with the token gets an `Idempotency-Key` and on status 0 enters the unsent queue; a DELETE to `…/assessment/presence?x=1` with the token gets no key). Interceptor, `beat()`/`leave()` untouched.
+- Implementer verification: build ok; `Test Files 140 passed (140)`, `Tests 2094 passed | 1 skipped (2095)`.
+- Falsifier 1 (token honoured everywhere): `× H-1: a normal write carrying the token is still a write (key, queued when unsent)` — `AssertionError: expected null to be truthy` (14 passed, 1 failed). Restored.
+- Falsifier 2 (token ignored everywhere): 5 failed, incl. the existing T-4 case `AssertionError: expected true to be false // Object.is equality` and `Expected one matching request … assessment/presence, found none`. Restored.
+- Evidence re-run (Leader inline): identical → **VERIFIED**.
+- Reviewer (akili-reviewer, opus): **PASS** — conformance to `design.md` § 8 `NOT_A_WRITE` and DD-8 as amended 2026-12-12 (named check); the URL check matches `assessment-api.ts:328-334` (no trailing slash, `round` via `HttpParams`); the queued case reaches `queue().offer`; no other client path ends in `/assessment/presence`. ISSUES: none.
+- Implementer assumption (verbatim): "The path match is a plain `endsWith('/assessment/presence')` on `req.url` after stripping `?` and `#`. A trailing slash on the URL would not match." (Reviewer: harmless, no call site produces one.)
+- runtime events: none · spawns: implementer 11 calls, 80594 tokens, ended complete; reviewer not reported by host, ended complete.
