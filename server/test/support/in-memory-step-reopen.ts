@@ -13,6 +13,7 @@ import type {
   NewReopen,
   ReopenAuditRow,
   ReopenMembershipRow,
+  ReopenRelease,
   RecordedReopen,
   ReopenTimelineHead,
   StepReopenRepositories,
@@ -196,7 +197,11 @@ export class InMemoryStepReopenStore implements StepReopenStore {
         release:
           release === undefined || release.status === 'cancelled'
             ? null
-            : { status: release.status, outcome: release.outcome },
+            : {
+                status: release.status,
+                outcome: release.outcome,
+                attempts: this.world.metaOf(release).attempts,
+              },
       });
     }
     return Promise.resolve(rows);
@@ -313,6 +318,28 @@ export class InMemoryStepReopenWriteStore
     this.log('lockAssessments');
     this.world.writeLog.push(`reopen:lockAssessments:${assessmentIds.length}`);
     return Promise.resolve();
+  }
+
+  /** The LIVE releases of the assessments as they are now (a claim of another instance may have changed them since the candidate read). */
+  lockReleases(
+    assessmentIds: readonly number[],
+  ): Promise<Map<number, ReopenRelease>> {
+    this.log('lockReleases');
+    const locked = new Map<number, ReopenRelease>();
+    for (const release of this.world.releases) {
+      if (
+        assessmentIds.includes(release.assessmentId) &&
+        release.status !== 'cancelled' &&
+        (release.supersededAt ?? null) === null
+      ) {
+        locked.set(release.assessmentId, {
+          status: release.status,
+          outcome: release.outcome,
+          attempts: this.world.metaOf(release).attempts,
+        });
+      }
+    }
+    return Promise.resolve(locked);
   }
 
   updateDates(change: {

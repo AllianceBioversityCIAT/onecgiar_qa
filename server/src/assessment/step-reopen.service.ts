@@ -32,6 +32,7 @@ import {
   STEP_REOPEN_UNIT_OF_WORK,
   type RecordedReopen,
   type ReopenMembershipRow,
+  type ReopenRelease,
   type StepReopenReads,
   type StepReopenStore,
   type StepReopenUnitOfWork,
@@ -149,7 +150,7 @@ function countsOf(
       (row) =>
         row.release?.status === 'pending' || row.release?.status === 'refused',
     ).length,
-    relockQueued: moved.filter(isSentNotQaed).length,
+    relockQueued: moved.filter(queuesRelock).length,
     keptQaed,
     activeElsewhere,
   };
@@ -157,6 +158,19 @@ function countsOf(
 
 function isSentNotQaed(row: ReopenMembershipRow): boolean {
   return row.release?.status === 'sent' && row.release.outcome === 'not_qaed';
+}
+
+/**
+ * A re-lock is queued for every release Reporting may hold released (design 7,
+ * option A', 2026-12-11): a `sent` `not_qaed` one, and a `pending` one that was
+ * already attempted, because its late ack can be lost and a cancelled row is
+ * never due again. A `refused` release never reached Reporting: none.
+ */
+function queuesRelock(row: ReopenMembershipRow): boolean {
+  return (
+    isSentNotQaed(row) ||
+    (row.release?.status === 'pending' && row.release.attempts > 0)
+  );
 }
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
@@ -172,9 +186,9 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
  * FR-7, FR-8, FR-9). `reopen` is ONE READ COMMITTED transaction with the lock
  * order of the close and of the release ack (P-4): the cycle `FOR SHARE`, the
  * timeline `FOR UPDATE`, the version check, eligibility under the lock, the new
- * dates, the selection, the step-1 assessments `FOR UPDATE` in id order, the
- * writes of design 5 in batches of 200, the records, and the close marker's
- * deletion. Everything is judged again under the lock, so the numbers are those
+ * dates, the selection, the step-1 assessments and their live releases
+ * `FOR UPDATE` in id order, the writes of design 5 in batches of 200, the
+ * records, and the close marker's deletion. Everything is judged again under the lock, so the numbers are those
  * of save time (FR-2). A failure anywhere rolls the whole transaction back
  * (FR-9). Calls to Reporting are not made here: the re-locks are queued.
  */
@@ -331,20 +345,33 @@ export class StepReopenService {
           at: savedAt,
         });
 
-        // 5. The step-1 assessments FOR UPDATE, sorted, before any write to them.
+        // 5. The step-1 assessments FOR UPDATE, sorted, before any write to them; then their live releases FOR UPDATE.
         const assessmentIds = selected.back
           .flatMap((row) =>
             row.assessment === null ? [] : [row.assessment.id],
           )
           .sort((x, y) => x - y);
+        const lockedReleases = new Map<number, ReopenRelease>();
         for (const batch of chunks(assessmentIds, REOPEN_BATCH_SIZE)) {
           await tx.lockAssessments(batch);
+          for (const [id, release] of await tx.lockReleases(batch)) {
+            lockedReleases.set(id, release);
+          }
         }
+        // A claim takes neither lock, so the release read at step 4 can be stale (attempts, status): step 6 decides from the locked row (design 7, option A').
+        const back = selected.back.map((row) =>
+          row.assessment === null
+            ? row
+            : {
+                ...row,
+                release: lockedReleases.get(row.assessment.id) ?? null,
+              },
+        );
 
         // 6. The writes of design 5, in batches of 200 memberships.
         const moved: ReopenMembershipRow[] = [];
         let activeElsewhere = 0;
-        for (const batch of chunks(selected.back, REOPEN_BATCH_SIZE)) {
+        for (const batch of chunks(back, REOPEN_BATCH_SIZE)) {
           const going: ReopenMembershipRow[] = [];
           for (const row of batch) {
             if (!row.ended) {
@@ -386,10 +413,12 @@ export class StepReopenService {
             reopenId,
           );
           const relock = going.filter(
-            (row) => row.assessment !== null && isSentNotQaed(row),
+            (row) => row.assessment !== null && queuesRelock(row),
           );
           await tx.supersedeReleases(
-            relock.map((row) => row.assessment!.id),
+            going
+              .filter((row) => row.assessment !== null && isSentNotQaed(row))
+              .map((row) => row.assessment!.id),
             reopenId,
             savedAt,
           );

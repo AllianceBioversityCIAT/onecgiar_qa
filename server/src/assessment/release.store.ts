@@ -228,7 +228,12 @@ export interface ReleaseWriteStore {
     reason: string | null;
     at: Date;
   }): Promise<boolean>;
-  /** One INSERT into `assessment_relocks`. */
+  /**
+   * One INSERT into `assessment_relocks` that tolerates the row already being
+   * there (the reopen queued it for a release it cancelled in flight, option A'):
+   * no second row. A `not_taken` request also turns a still-`pending` row into
+   * `not_taken` with the reason (a `qaed` ack); an answered row is left alone.
+   */
   queueRelock(relock: LateRelock): Promise<void>;
   /** One UPDATE: `settled_counts` and `settled_at` of the reopen back to NULL, because a re-lock row was added after they were written (N-1). */
   clearSettled(reopenId: number): Promise<void>;
@@ -554,17 +559,39 @@ export class DrizzleReleaseWriteStore implements ReleaseWriteStore {
       .where(and(eq(r.id, id), eq(r.status, 'cancelled')));
   }
 
+  /** One INSERT; a duplicate (the reopen queued this re-lock for a release it cancelled while it was in flight, option A') changes nothing. */
   buildRelockInsert(relock: LateRelock) {
-    return this.db.insert(assessmentRelocks).values({
-      reopenId: relock.reopenId,
-      timelineResultId: relock.timelineResultId,
-      resultId: relock.resultId,
-      phaseYear: relock.phaseYear,
-      status: relock.status,
-      reason: relock.reason,
-      createdAt: relock.at,
-      answeredAt: relock.status === 'pending' ? null : relock.at,
-    });
+    return this.db
+      .insert(assessmentRelocks)
+      .values({
+        reopenId: relock.reopenId,
+        timelineResultId: relock.timelineResultId,
+        resultId: relock.resultId,
+        phaseYear: relock.phaseYear,
+        status: relock.status,
+        reason: relock.reason,
+        createdAt: relock.at,
+        answeredAt: relock.status === 'pending' ? null : relock.at,
+      })
+      .onDuplicateKeyUpdate({ set: { id: sql`${sql.identifier('id')}` } });
+  }
+
+  /** A `qaed` ack on a re-lock queued earlier and still `pending`: it is not locked again (DD-11). An answered one stays as it is. */
+  buildRelockQaed(relock: LateRelock) {
+    return this.db
+      .update(assessmentRelocks)
+      .set({
+        status: 'not_taken',
+        reason: relock.reason,
+        answeredAt: relock.at,
+      })
+      .where(
+        and(
+          eq(assessmentRelocks.reopenId, relock.reopenId),
+          eq(assessmentRelocks.timelineResultId, relock.timelineResultId),
+          eq(assessmentRelocks.status, 'pending'),
+        ),
+      );
   }
 
   buildLastEndActor(assessmentId: number) {
@@ -618,6 +645,7 @@ export class DrizzleReleaseWriteStore implements ReleaseWriteStore {
 
   async queueRelock(relock: LateRelock): Promise<void> {
     await this.buildRelockInsert(relock);
+    if (relock.status === 'not_taken') await this.buildRelockQaed(relock);
   }
 
   async clearSettled(reopenId: number): Promise<void> {

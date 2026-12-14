@@ -93,10 +93,15 @@ export interface ReopenMembershipRow {
     finishedAsAdmin: boolean;
   } | null;
   /** The LIVE release of the assessment (not `cancelled`, not superseded); `null` when none. */
-  release: {
-    status: 'pending' | 'sent' | 'refused';
-    outcome: 'qaed' | 'not_qaed';
-  } | null;
+  release: ReopenRelease | null;
+}
+
+/** What the reopen decides a release by (FR-4, design 7). */
+export interface ReopenRelease {
+  status: 'pending' | 'sent' | 'refused';
+  outcome: 'qaed' | 'not_qaed';
+  /** Claims so far: a `pending` release with some may have reached Reporting (design 7, option A'). */
+  attempts: number;
 }
 
 /** The reads of a reopen: the preview runs them on the pool, the reopen on its transaction. */
@@ -203,6 +208,10 @@ export interface StepReopenWriteStore extends StepReopenReads {
   lockTimeline(timelineId: number): Promise<ReopenTimelineHead | undefined>;
   /** The step-1 assessment rows `FOR UPDATE`, in id order (the one order every transaction takes them). */
   lockAssessments(assessmentIds: readonly number[]): Promise<void>;
+  /** The LIVE releases of those assessments `FOR UPDATE`, by assessment id: a release claim takes neither the timeline nor the assessment lock, so the reopen decides from this read, not the candidate one (design 7, option A'). */
+  lockReleases(
+    assessmentIds: readonly number[],
+  ): Promise<Map<number, ReopenRelease>>;
   /**
    * The new dates: the conditional timeline update that raises the version
    * (`false` when the version moved), step 1's close and, when given, step 2's
@@ -390,6 +399,7 @@ export class DrizzleStepReopenStore implements StepReopenStore {
         finishedAsAdmin: a.finishedAsAdmin,
         releaseStatus: r.status,
         releaseOutcome: r.outcome,
+        releaseAttempts: r.attempts,
       })
       .from(t)
       .leftJoin(
@@ -452,7 +462,11 @@ export class DrizzleStepReopenStore implements StepReopenStore {
         row.releaseOutcome === null ||
         row.releaseStatus === 'cancelled'
           ? null
-          : { status: row.releaseStatus, outcome: row.releaseOutcome },
+          : {
+              status: row.releaseStatus,
+              outcome: row.releaseOutcome,
+              attempts: row.releaseAttempts ?? 0,
+            },
     }));
   }
 
@@ -608,6 +622,40 @@ export class DrizzleStepReopenWriteStore
   async lockAssessments(assessmentIds: readonly number[]): Promise<void> {
     if (assessmentIds.length === 0) return;
     await this.buildAssessmentLock(assessmentIds);
+  }
+
+  buildReleaseLock(assessmentIds: readonly number[]) {
+    return this.db
+      .select({
+        assessmentId: r.assessmentId,
+        status: r.status,
+        outcome: r.outcome,
+        attempts: r.attempts,
+      })
+      .from(r)
+      .where(
+        and(
+          inArray(r.assessmentId, [...assessmentIds]),
+          isNull(r.supersededAt),
+          ne(r.status, 'cancelled'),
+        ),
+      )
+      .orderBy(asc(r.id))
+      .for('update');
+  }
+
+  async lockReleases(
+    assessmentIds: readonly number[],
+  ): Promise<Map<number, ReopenRelease>> {
+    if (assessmentIds.length === 0) return new Map();
+    const rows = await this.buildReleaseLock(assessmentIds);
+    // The statement leaves out `cancelled` rows, so each status fits `ReopenRelease`.
+    return new Map(
+      rows.map(({ assessmentId, ...row }) => [
+        assessmentId,
+        row as ReopenRelease,
+      ]),
+    );
   }
 
   async updateDates(change: {

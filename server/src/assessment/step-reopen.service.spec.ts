@@ -762,6 +762,113 @@ describe('Close a minute ago (FR-4)', () => {
   });
 });
 
+describe('A late ack that never landed (design 7, option A-prime)', () => {
+  it('queues a pending re-lock for every cancelled release that was already attempted, none for a refused or a never-attempted one', async () => {
+    const fixture = new Fixture();
+    const kinds: Array<
+      [number, 'qaed' | 'not_qaed', 'pending' | 'refused', number]
+    > = [
+      [1, 'not_qaed', 'pending', 2],
+      [2, 'qaed', 'pending', 1],
+      [3, 'not_qaed', 'pending', 0],
+      [4, 'not_qaed', 'refused', 3],
+    ];
+    for (const [id, outcome, status, attempts] of kinds) {
+      fixture.add({
+        id,
+        assessment: {
+          status: outcome === 'qaed' ? 'quality_assessed' : 'returned',
+          by: 'system',
+        },
+        release: { outcome, status },
+      });
+      fixture.world.metaOf(fixture.releaseOf(id)).attempts = attempts;
+    }
+
+    const outcome = await fixture.service().reopen(ctx(), 1, request());
+
+    expect(outcome.counts).toMatchObject({ cancelled: 4, relockQueued: 2 });
+    expect(fixture.world.releases.map((r) => r.status)).toEqual([
+      'cancelled',
+      'cancelled',
+      'cancelled',
+      'cancelled',
+    ]);
+    expect(
+      fixture.state.relocks.map((r) => [
+        r.reopenId,
+        r.timelineResultId,
+        r.status,
+      ]),
+    ).toEqual([
+      [outcome.reopenId, 1, 'pending'],
+      [outcome.reopenId, 2, 'pending'],
+    ]);
+  });
+});
+
+/** A unit of work where `commit` lands right after the transaction's candidate read: the release claim takes no timeline or assessment lock, so it can commit there. */
+function withCommitAfterCandidateRead(
+  fixture: Fixture,
+  commit: () => void,
+): StepReopenUnitOfWork {
+  const inner = new InMemoryStepReopenUnitOfWork(fixture.world, fixture.state);
+  return {
+    run: (work) =>
+      inner.run((repositories) => {
+        const tx = repositories.reopen;
+        const read = tx.findCandidates.bind(tx);
+        tx.findCandidates = async (timelineId) => {
+          const rows = await read(timelineId);
+          commit();
+          return rows;
+        };
+        return work(repositories);
+      }),
+  };
+}
+
+describe('The release is decided under its lock (design 7, option A-prime; FR-4 Release in flight)', () => {
+  it.each([
+    ['a claim commits (attempts 0 to 1)', false],
+    // MySQL cannot do this one (the ack waits on the timeline lock the reopen holds); the decision is still taken from the locked row.
+    ['a claim and its ack commit (pending to sent)', true],
+  ])(
+    '%s between the candidate read and the cancel: the result still gets its re-lock and no release stays live',
+    async (_name, acked) => {
+      const fixture = new Fixture();
+      fixture.add({
+        id: 1,
+        assessment: { status: 'returned', by: 'system' },
+        release: { outcome: 'not_qaed', status: 'pending' },
+      });
+      const release = fixture.releaseOf(1);
+      const commit = () => {
+        fixture.world.metaOf(release).attempts = 1;
+        if (acked) release.status = 'sent';
+      };
+
+      const outcome = await fixture
+        .service(withCommitAfterCandidateRead(fixture, commit))
+        .reopen(ctx(), 1, request());
+
+      expect(outcome.counts).toMatchObject({ back: 1, relockQueued: 1 });
+      expect(
+        fixture.state.relocks.map((r) => [
+          r.reopenId,
+          r.timelineResultId,
+          r.status,
+        ]),
+      ).toEqual([[outcome.reopenId, 1, 'pending']]);
+      expect(
+        fixture.world.releases.filter(
+          (r) => r.status !== 'cancelled' && (r.supersededAt ?? null) === null,
+        ),
+      ).toEqual([]);
+    },
+  );
+});
+
 describe('batches of 200', () => {
   it('writes 450 results in three batches, locking the assessments in id order', async () => {
     const fixture = new Fixture();

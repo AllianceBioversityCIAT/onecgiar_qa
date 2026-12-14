@@ -522,11 +522,14 @@ describe('ReleaseService.dispatch (design 7.6)', () => {
       s: Scenario,
       membership: FakeMembership,
       answer: (q: FeedReleaseQuery) => FeedRelease = releasedAll,
+      /** What else the reopen's transaction commits at that moment. */
+      alsoQueued?: () => void,
     ) =>
       s.feed.script('release', (q: FeedReleaseQuery) => {
         const cancelled = s.row(membership);
         cancelled.status = 'cancelled';
         cancelled.reopenId = REOPEN;
+        alsoQueued?.();
         return answer(q);
       });
 
@@ -734,6 +737,77 @@ describe('ReleaseService.dispatch (design 7.6)', () => {
       expect(s.row(membership).status).toBe('sent');
       expect(s.world.metaOf(s.row(membership)).reason).toBe('not_in_qa');
       expect(s.world.relocks.map((r) => r.status)).toEqual(['pending']);
+    });
+
+    /** The re-lock the reopen queued itself for a release it cancelled while it was attempted (design 7, option A-prime). */
+    const queuedByReopen = (
+      s: Scenario,
+      membership: FakeMembership,
+      status: 'pending' | 'taken' = 'pending',
+    ) =>
+      s.world.relocks.push({
+        reopenId: REOPEN,
+        timelineResultId: membership.id,
+        resultId: membership.resultId!,
+        phaseYear: 2026,
+        status,
+        reason: null,
+        createdAt: new Date('2026-11-10T08:00:00Z'),
+        answeredAt: status === 'pending' ? null : START,
+      });
+
+    it('a late not_qaed ack finds the re-lock the reopen already queued: no second row, the release is still settled (option A-prime)', async () => {
+      const s = setup();
+      const membership = s.queue('not_qaed');
+      settledReopen(s.world);
+      reopened(s, membership, { action: 'end_returned', actorId: 77 });
+      cancelDuringSend(s, membership, releasedAll, () =>
+        queuedByReopen(s, membership),
+      );
+
+      await s.service.dispatch();
+
+      expect(s.row(membership).status).toBe('sent');
+      expect(s.row(membership).supersededAt).toEqual(START);
+      expect(s.world.relocks).toHaveLength(1);
+      expect(s.world.relocks[0]).toMatchObject({
+        status: 'pending',
+        reason: null,
+        answeredAt: null,
+      });
+    });
+
+    it('a late qaed ack turns the still-pending queued re-lock into not_taken with qaed_in_reporting, and leaves an answered one alone', async () => {
+      const pending = setup();
+      const first = pending.queue('qaed');
+      settledReopen(pending.world);
+      cancelDuringSend(pending, first, releasedAll, () =>
+        queuedByReopen(pending, first),
+      );
+
+      await pending.service.dispatch();
+
+      expect(pending.world.relocks).toHaveLength(1);
+      expect(pending.world.relocks[0]).toMatchObject({
+        status: 'not_taken',
+        reason: 'qaed_in_reporting',
+        answeredAt: START,
+      });
+
+      const answered = setup();
+      const second = answered.queue('qaed');
+      settledReopen(answered.world);
+      cancelDuringSend(answered, second, releasedAll, () =>
+        queuedByReopen(answered, second, 'taken'),
+      );
+
+      await answered.service.dispatch();
+
+      expect(answered.world.relocks).toHaveLength(1);
+      expect(answered.world.relocks[0]).toMatchObject({
+        status: 'taken',
+        reason: null,
+      });
     });
 
     it('a refusal on a cancelled row writes nothing: Reporting did not release it', async () => {

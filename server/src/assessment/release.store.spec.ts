@@ -311,6 +311,31 @@ describe('the ack (design 7.6 step 3, design 5)', () => {
   });
 
   // @akili-spec changes/reopen-step-one
+  it('a re-lock the reopen already queued is not inserted twice (option A-prime), and a qaed ack turns only a still-pending one into not_taken', () => {
+    const relock = {
+      reopenId: 3,
+      timelineResultId: 11,
+      resultId: 9011,
+      phaseYear: 2026,
+      status: 'not_taken' as const,
+      reason: 'qaed_in_reporting',
+      at: NOW,
+    };
+    expect(writes.buildRelockInsert(relock).toSQL().sql).toContain(
+      'on duplicate key update `id` = `id`',
+    );
+    const { sql: text, params } = writes.buildRelockQaed(relock).toSQL();
+    expect(text).toMatch(/^update `assessment_relocks` set /);
+    expect(text).toContain('`assessment_relocks`.`reopen_id` = ?');
+    expect(text).toContain('`assessment_relocks`.`timeline_result_id` = ?');
+    expect(text).toContain('`assessment_relocks`.`status` = ?');
+    expect(params.slice(-3)).toEqual([3, 11, 'pending']);
+    expect(params).toEqual(
+      expect.arrayContaining(['not_taken', 'qaed_in_reporting']),
+    );
+  });
+
+  // @akili-spec changes/reopen-step-one
   it('clears settled_counts and settled_at of one reopen by id', () => {
     const { sql: text, params } = writes.buildClearSettled(3).toSQL();
     expect(text).toMatch(

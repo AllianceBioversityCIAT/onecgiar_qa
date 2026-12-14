@@ -186,7 +186,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-6: Add the re-lock outbox and the field-change check
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-5, G-1 (P-14a and P-22 settled)
 - **Requirements:**

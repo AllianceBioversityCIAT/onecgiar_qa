@@ -9,12 +9,16 @@ import {
 import { type ConfigType } from '@nestjs/config';
 import { releaseConfig } from '../config/release.config.js';
 import { RELEASE_BATCH, ReleaseService } from './release.service.js';
+import { RelockService } from './relock.service.js';
 
 /** Each pause is the interval spread this much up or down, so instances do not sweep in step. */
 const SWEEP_JITTER = 0.2;
 
 /** The most batches one sweep sends: the guard `dispatch()` has on its own rounds. */
 const MAX_BATCHES_PER_SWEEP = 50;
+
+/** @akili-spec changes/reopen-step-one (DD-5, S-2): the most re-lock calls one sweep sends, about 500 re-locks. */
+const RELOCK_ROUNDS_PER_SWEEP = 10;
 
 /**
  * The safety net of the release outbox (P2-3910 bug). An end dispatches its row
@@ -41,6 +45,8 @@ export class ReleaseSweeper
 
   constructor(
     @Inject(ReleaseService) private readonly releases: ReleaseService,
+    // @akili-spec changes/reopen-step-one
+    @Inject(RelockService) private readonly relocks: RelockService,
     @Inject(releaseConfig.KEY)
     private readonly config: ConfigType<typeof releaseConfig>,
   ) {}
@@ -98,6 +104,10 @@ export class ReleaseSweeper
       for (let batch = 0; batch < MAX_BATCHES_PER_SWEEP; batch++) {
         const result = await this.releases.dispatch({ maxRounds: 1 });
         if (this.stopped || !(result.attempted >= RELEASE_BATCH)) break;
+      }
+      // @akili-spec changes/reopen-step-one (DD-5, S-2, judgment N-5): the re-locks go after the releases, through the same send gate. Right after a mass close the release drain runs first, so the 5 to 7 minutes estimated for 2,000 re-locks assume a quiet outbox.
+      if (!this.stopped) {
+        await this.relocks.dispatch({ maxRounds: RELOCK_ROUNDS_PER_SWEEP });
       }
       await this.releases.reportStuck();
     } catch (error) {
