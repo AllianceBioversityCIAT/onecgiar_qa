@@ -212,3 +212,10 @@ Gate for every task: no failing test beyond this list.
 - **Contract for T-9 (Yeck):** see the Reviewer PASS above and the report to Santi; error field path `steps[0].closesAt` for `BEFORE_TODAY`.
 - **Budget running totals:** tasks 6/10 · production LOC ≈ 2,652 / ≈ 3,000 · test LOC ≈ 4,551 / ≈ 5,000 · review rounds 12 / ≈ 16.
 - **Final verification:** VERIFIED (above).
+
+### 2026-12-14 · Santi's decisions after T-8
+
+- **T-8 module registration — accepted.** Santi accepts the separate `StepReopenModule`, the 2-line `TimelinesService` export and the `admin-config-app.ts` `extend` hook (Leader adjudication above). No revert.
+- **G-1 test candidates on Reporting TEST** (prepared for Santi's Postman calls; answers still owed):
+  - P-14a: result code 10220 (Reporting id 12688), `returned` in QA timeline 58 *Full Test with Cami*, SUBMITTED and unlocked on prtest. Its description was edited on prtest on 2026-12-14 (appended "Edited for QA reopen test (F-060).", saved as draft, still SUBMITTED) so the intake answer can show `changed: true`.
+  - P-22: result code 9130 (Reporting id 11598), `pending` in QA timeline 55 *Round-1 second assessment test* (closes 2026-12-14 23:59 Rome), In QA on prtest ("Under QA review" note shown to admins).
