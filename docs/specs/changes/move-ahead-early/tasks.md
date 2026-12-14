@@ -69,7 +69,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 
 ## T-2: Readiness matrix read
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** MAE-R-1 (all four scenarios, incl. AND IT MUST round-1 cell; BUT must NOT fail), MAE-NFR-2

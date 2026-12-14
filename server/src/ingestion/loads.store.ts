@@ -135,6 +135,12 @@ export interface AiJobMembership {
   pinnedVersionId: number | null;
 }
 
+/** The cell (program and result type of the round-1 membership) of one membership moved early. */
+export interface MovedEarlyCell {
+  programClarisaId: number;
+  resultTypeKey: string;
+}
+
 /** A load and who started it (the list and the detail of FR-10). The status is as stored: the lease is applied by the reader. */
 export interface LoadRow {
   load: TimelineLoad;
@@ -245,6 +251,21 @@ export interface LoadsStore {
    * can be missing while the close is done (T-5).
    */
   countOpenRoundOne(timelineId: number): Promise<number>;
+  /**
+   * Move-ahead-early design 7.1 step 1: the result codes an early move could
+   * take from the timeline. One scoped read over the timeline's round-1 rows:
+   * ended `returned` with no round-2 row of the code here, or still open with
+   * `round_one_unfinished_at` set. It only picks codes; whether a code stays a
+   * candidate is decided after `findMemberships` (which drops a mark whose
+   * step-1 assessment ended, P-18). One statement.
+   */
+  findEarlyCandidateCodes(timelineId: number): Promise<number[]>;
+  /**
+   * Move-ahead-early design 7.1 step 4: the round-2 memberships of the timeline
+   * an early move created (`moved_early_at` set), each as the cell of its
+   * previous membership (the round-1 row, DD-2). One statement.
+   */
+  findMovedEarlyCells(timelineId: number): Promise<MovedEarlyCell[]>;
   /** The loads of a timeline, newest first, with who started each (FR-10). One statement. */
   listByTimeline(timelineId: number): Promise<LoadRow[]>;
   /**
@@ -608,6 +629,73 @@ export class DrizzleLoadsStore implements LoadsStore {
         ),
       );
     return Number(row?.open ?? 0);
+  }
+
+  buildEarlyCandidateCodes(timelineId: number) {
+    const later = alias(timelineResults, 'round_two');
+    return this.db
+      .select({ resultCode: timelineResults.resultCode })
+      .from(timelineResults)
+      .where(
+        and(
+          eq(timelineResults.timelineId, timelineId),
+          eq(timelineResults.entryRound, 1),
+          or(
+            and(
+              eq(timelineResults.endReason, 'returned'),
+              notExists(
+                this.db
+                  .select({ one: sql`1` })
+                  .from(later)
+                  .where(
+                    and(
+                      eq(later.timelineId, timelineResults.timelineId),
+                      eq(later.resultCode, timelineResults.resultCode),
+                      eq(later.entryRound, 2),
+                    ),
+                  ),
+              ),
+            ),
+            and(
+              isNull(timelineResults.endedAt),
+              isNotNull(timelineResults.roundOneUnfinishedAt),
+            ),
+          ),
+        ),
+      )
+      .groupBy(timelineResults.resultCode)
+      .orderBy(timelineResults.resultCode);
+  }
+
+  async findEarlyCandidateCodes(timelineId: number): Promise<number[]> {
+    const rows = await this.buildEarlyCandidateCodes(timelineId).execute();
+    return rows.map((row) => row.resultCode);
+  }
+
+  buildMovedEarlyCells(timelineId: number) {
+    const previous = alias(timelineResults, 'previous');
+    return this.db
+      .select({
+        // The round-1 row's cell (DD-2); the row's own only if no previous is stored.
+        programClarisaId:
+          sql<number>`coalesce(${previous.programClarisaId}, ${timelineResults.programClarisaId})`.mapWith(
+            Number,
+          ),
+        resultTypeKey: sql<string>`coalesce(${previous.resultTypeKey}, ${timelineResults.resultTypeKey})`,
+      })
+      .from(timelineResults)
+      .leftJoin(previous, eq(previous.id, timelineResults.previousMembershipId))
+      .where(
+        and(
+          eq(timelineResults.timelineId, timelineId),
+          eq(timelineResults.entryRound, 2),
+          isNotNull(timelineResults.movedEarlyAt),
+        ),
+      );
+  }
+
+  async findMovedEarlyCells(timelineId: number): Promise<MovedEarlyCell[]> {
+    return this.buildMovedEarlyCells(timelineId).execute();
   }
 
   async listByTimeline(timelineId: number): Promise<LoadRow[]> {

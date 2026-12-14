@@ -46,6 +46,7 @@ import {
 } from './ai-enqueue.service.js';
 import { LoadParams } from './dto/load-params.js';
 import { AiRequeueModel, AiRunStatusModel } from './models/ai-jobs.model.js';
+import { EarlyReadinessModel } from './models/early-readiness.model.js';
 import { StartLoadDto } from './dto/start-load.dto.js';
 import {
   LoadDetailModel,
@@ -55,6 +56,7 @@ import {
 } from './models/load.model.js';
 import {
   LoadsService,
+  type EarlyReadinessView,
   type LoadDetail,
   type LoadItem,
   type LoadPreview,
@@ -153,6 +155,29 @@ export class LoadsController {
     @Param() { id }: TimelineIdParams,
   ): Promise<LoadPreview> {
     return this.loads.preview(this.context(actor, request), id);
+  }
+
+  // Declared before `:loadId`, like `preview`, so the literal wins the route (P-2).
+  @ApiOperation({
+    summary: 'Read the readiness matrix of an early move',
+    description:
+      "For one timeline, the candidates of each cell (a science program by a result type, by the lead program and type of the round-1 result): `resubmitted` (returned and submitted again in Reporting), `carried` (marked not finished by the step-1 close), `waiting` (the load would not take it yet) and `moved` (already taken early), with `ready` when a cell has candidates and none waits. `available` says whether an early move may start now; if not, `reason` is one of `STEP_NOT_PROGRAMS` (the step in force is not the in-progress programs step), `ROUND_ONE_OPEN` (with `roundOneOpen`: the step-1 close has not reached every round-1 result), `NO_LEAD_STEP`, `WINDOW_CLOSED` or `CYCLE_CLOSED`. A closed gate is not an error: the matrix is still returned for reading. `target` is the Lead assessors step the moved results enter (round 2). Reads QA's memberships and one listing of Reporting; writes nothing.",
+  })
+  @ApiOkEnvelope(EarlyReadinessModel)
+  @ApiErrorResponses({
+    ...ACCESS,
+    400: ['VALIDATION_FAILED'],
+    404: ['TIMELINES_NOT_FOUND'],
+    409: ['LOADS_CATALOG_MISSING'],
+    503: ['SERVICE_UNAVAILABLE'],
+  })
+  @Get('timelines/:id/loads/early-readiness')
+  earlyReadiness(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() request: RequestWithId,
+    @Param() { id }: TimelineIdParams,
+  ): Promise<EarlyReadinessView> {
+    return this.loads.earlyReadiness(this.context(actor, request), id);
   }
 
   @ApiOperation({

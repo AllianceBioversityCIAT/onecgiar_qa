@@ -27,6 +27,7 @@ import type {
   LoadsStore,
   LockedCycle,
   MembershipInsertOutcome,
+  MovedEarlyCell,
   NewLoadValues,
   NewMembershipValues,
   ReportingCheckable,
@@ -232,6 +233,43 @@ export class InMemoryLoadsStore implements LoadsStore {
         (r.roundOneUnfinishedAt ?? null) === null &&
         !assessmentEnded(r),
     ).length;
+  }
+
+  /** Move-ahead-early 7.1 step 1: round-1 rows ended `returned` with no round-2 row of the code here, or open and marked; distinct codes. */
+  async findEarlyCandidateCodes(timelineId: number): Promise<number[]> {
+    const here = this.t.results.filter((r) => r.timelineId === timelineId);
+    const codes = new Set<number>();
+    for (const row of here) {
+      if ((row.entryRound ?? 1) !== 1) continue;
+      const returned =
+        row.endReason === 'returned' &&
+        !here.some(
+          (r) => r.resultCode === row.resultCode && (r.entryRound ?? 1) === 2,
+        );
+      const marked = row.endedAt === null && !!row.roundOneUnfinishedAt;
+      if (returned || marked) codes.add(row.resultCode);
+    }
+    return [...codes].sort((a, b) => a - b);
+  }
+
+  /** Move-ahead-early 7.1 step 4: round-2 rows stamped `movedEarlyAt`, as the cell of their previous membership. */
+  async findMovedEarlyCells(timelineId: number): Promise<MovedEarlyCell[]> {
+    return this.t.results
+      .filter(
+        (r) =>
+          r.timelineId === timelineId &&
+          (r.entryRound ?? 1) === 2 &&
+          r.movedEarlyAt != null,
+      )
+      .map((r) => {
+        const previous = this.t.results.find(
+          (p) => p.id === r.previousMembershipId,
+        );
+        return {
+          programClarisaId: (previous ?? r).programClarisaId,
+          resultTypeKey: (previous ?? r).resultTypeKey,
+        };
+      });
   }
 
   private starter(load: TimelineLoad): LoadRow {

@@ -1,6 +1,12 @@
 // @akili-spec ingestion/step-1-loads
 // @akili-spec ingestion/timeline-sync
-import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  HttpException,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import {
   ADMIN_CONFIG_CLOCK,
   type AdminConfigClock,
@@ -18,6 +24,17 @@ import {
 import type { Timeline } from '../database/drizzle/schema/timelines.js';
 import type { TimelineLoad } from '../database/drizzle/schema/timeline-loads.js';
 import { UpstreamUnavailableError } from '../users/catalogs/catalogs.errors.js';
+import {
+  SCIENCE_PROGRAM_SOURCE,
+  type ScienceProgramSource,
+} from '../users/catalogs/catalogs.ports.js';
+import {
+  earlyReadiness,
+  earlyTimeGate,
+  earlyTotals,
+  type EarlyTarget,
+  type EarlyUnavailableReason,
+} from './early-readiness.js';
 import { listEveryPage } from './feed-paging.js';
 import {
   KP_RULE_KEYS,
@@ -170,7 +187,46 @@ export interface LoadDetail extends LoadItem {
   summary: LoadSummaryView;
 }
 
-type LoadRoute = 'preview' | 'start' | 'list' | 'get';
+/**
+ * Move-ahead-early MAE-R-1, design 6.1: one cell of the readiness matrix, a
+ * science program (the round-1 lead) by a result type.
+ */
+export interface EarlyReadinessCellView {
+  /** The CLARISA id of the round-1 lead program. */
+  programId: number;
+  /** From the feed when it lists a result of the program, else the catalog; `null` when neither knows it. */
+  programCode: string | null;
+  resultTypeKey: string;
+  resubmitted: number;
+  carried: number;
+  waiting: number;
+  moved: number;
+  ready: boolean;
+}
+
+/**
+ * Move-ahead-early MAE-R-1, design 6.1: whether an early move may start now and
+ * the candidates of each cell. The matrix is returned also when no move is
+ * possible, so the admin can read it.
+ */
+export interface EarlyReadinessView {
+  available: boolean;
+  /** Left out when `available`. */
+  reason?: EarlyUnavailableReason;
+  /** Only with `ROUND_ONE_OPEN`. */
+  roundOneOpen?: number;
+  /** The Lead's step; `null` with `NO_LEAD_STEP`. */
+  target: EarlyTarget | null;
+  cells: EarlyReadinessCellView[];
+  totals: {
+    resubmitted: number;
+    carried: number;
+    waiting: number;
+    moved: number;
+  };
+}
+
+type LoadRoute = 'preview' | 'start' | 'list' | 'get' | 'early_readiness';
 
 const byNumber = (a: number, b: number) => a - b;
 
@@ -305,6 +361,10 @@ export class LoadsService {
     @Inject(KP_RULES) private readonly kpRules: KpRules,
     @Inject(LOAD_RUNNER) private readonly runner: LoadRunnerPort,
     @Inject(ADMIN_CONFIG_CLOCK) private readonly clock: AdminConfigClock,
+    // Only to name the program of a cell the feed does not list (early readiness).
+    @Optional()
+    @Inject(SCIENCE_PROGRAM_SOURCE)
+    private readonly programCatalog?: ScienceProgramSource,
   ) {}
 
   /**
@@ -509,6 +569,97 @@ export class LoadsService {
         ...(roundOneOpen > 0 ? { roundOneOpen } : {}),
       };
     });
+  }
+
+  /**
+   * Move-ahead-early MAE-R-1, design 6.1, 7.1. Never refuses for a time reason:
+   * the matrix is always read (one feed read, the candidates through the load's
+   * own `findMemberships` and `skipVerdict` of round 2) and `available` /
+   * `reason` say whether a move may start. Writes nothing.
+   */
+  earlyReadiness(
+    ctx: AdminConfigContext,
+    timelineId: number,
+  ): Promise<EarlyReadinessView> {
+    return this.logged('early_readiness', ctx, timelineId, async () => {
+      const nowMinute = nowInRome(this.clock());
+      const bundle = await this.timelines.findBundle(timelineId);
+      if (!bundle) throw new TimelineNotFoundError(timelineId);
+      const { timeline, steps } = bundle;
+      const cycle = await this.cycleOf(timeline);
+
+      const gate = earlyTimeGate({
+        cycleStatus: cycle.status,
+        steps,
+        now: nowMinute,
+      });
+      let reason: EarlyUnavailableReason | null = gate.reason;
+      let roundOneOpen = 0;
+      // The step-1 close matters only once the time gate is open (LOAD_ROUND_ONE_OPEN).
+      if (reason === null) {
+        roundOneOpen = await this.loads.countOpenRoundOne(timeline.id);
+        if (roundOneOpen > 0) reason = 'ROUND_ONE_OPEN';
+      }
+
+      // The same scope and the same paging as the preview and the run.
+      const items = await this.reporting(cycle.year, () =>
+        listEveryPage(this.feed, {
+          phaseYear: cycle.year,
+          ...(timeline.allPrograms ? {} : { programIds: bundle.programIds }),
+          ...(timeline.allResultTypes
+            ? {}
+            : { resultTypeKeys: bundle.resultTypeKeys }),
+        }),
+      );
+
+      const candidateCodes = await this.loads.findEarlyCandidateCodes(
+        timeline.id,
+      );
+      const memberships =
+        candidateCodes.length === 0
+          ? []
+          : await this.loads.findMemberships(timeline.cycleId, candidateCodes);
+      const moved = await this.loads.findMovedEarlyCells(timeline.id);
+
+      const counted = earlyReadiness({
+        timelineId: timeline.id,
+        now: nowMinute,
+        candidateCodes,
+        memberships,
+        feed: items,
+        moved,
+      });
+
+      const codes = new Map(
+        items.map((item) => [item.program.clarisaId, item.program.code]),
+      );
+      if (counted.some((cell) => !codes.has(cell.programId))) {
+        for (const program of await this.catalogPrograms()) {
+          if (!codes.has(program.id)) codes.set(program.id, program.code);
+        }
+      }
+
+      return {
+        available: reason === null,
+        ...(reason === null ? {} : { reason }),
+        ...(reason === 'ROUND_ONE_OPEN' ? { roundOneOpen } : {}),
+        target: gate.target,
+        cells: counted.map((cell) => ({
+          ...cell,
+          programCode: codes.get(cell.programId) ?? null,
+        })),
+        totals: earlyTotals(counted),
+      };
+    });
+  }
+
+  /** The program catalog, only to name a cell's program; an outage never fails the read. */
+  private async catalogPrograms() {
+    try {
+      return (await this.programCatalog?.list()) ?? [];
+    } catch {
+      return [];
+    }
   }
 
   /**
