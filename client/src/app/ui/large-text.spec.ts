@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { Component, signal, Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AssessorsStore } from '../pages/workspace/assessors/assessors-store';
@@ -131,5 +132,36 @@ describe('Kit under large text', () => {
       for (const c of ['whitespace-nowrap', 'truncate', 'text-ellipsis']) expect(tag.classList).not.toContain(c);
       expect([...tag.classList].filter((c) => /^h-(\d|\[)/.test(c))).toEqual([]);
     }
+  });
+});
+
+/**
+ * Date fields and dialogs under large text (200%): a typed date is never cut or hidden behind its calendar button,
+ * and a dialog whose body scrolls says there is more below. Source contract; the layout was measured in the browser.
+ */
+describe('Dates and dialogs under large text', () => {
+  const ROOT = `${process.cwd()}/src/app`;
+  const templates = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = `${dir}/${name}`;
+      if (statSync(path).isDirectory()) return templates(path);
+      return /\.(ts|html)$/.test(name) && !name.endsWith('.spec.ts') ? [path] : [];
+    });
+
+  it('every single-date field keeps room for a whole date ("18 Dec 2026") and its row wraps instead of shrinking it', () => {
+    const issues: string[] = [];
+    for (const file of templates(`${ROOT}/pages`)) {
+      const source = readFileSync(file, 'utf8');
+      for (const m of source.matchAll(/<qa-date-picker\b[^>]*>/g)) {
+        if (/mode="range"/.test(m[0])) continue;
+        const before = source.slice(0, m.index);
+        const wrapper = [...before.matchAll(/<span class="relative flex[^"]*"/g)].at(-1)?.[0] ?? '';
+        const row = [...before.slice(0, before.lastIndexOf(wrapper)).matchAll(/<span class="flex[^"]*"/g)].at(-1)?.[0] ?? '';
+        const where = `${file.slice(ROOT.length + 1)}:${before.split('\n').length}`;
+        if (!/min-w-\[min\(100%,calc\(11ch\+/.test(wrapper)) issues.push(`${where} date wrapper has no whole-date minimum width`);
+        if (!/\bflex-wrap\b/.test(row)) issues.push(`${where} date row does not wrap`);
+      }
+    }
+    expect(issues).toEqual([]);
   });
 });

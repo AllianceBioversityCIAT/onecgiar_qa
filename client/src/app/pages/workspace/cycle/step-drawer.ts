@@ -169,8 +169,8 @@ interface StepDraft {
                   <span class="flex h-9 items-center text-(length:--fs-14) text-(--text) tabular-nums">{{ d.opens }}, {{ d.opensTime }}</span>
                   <span class="text-(length:--fs-12) leading-[1.5] text-pretty text-(--text-muted)">Fixed: the step is open. You can still move its closing date.</span>
                 } @else {
-              <span class="flex min-w-0 gap-1.5">
-              <span class="relative flex min-w-0 flex-1">
+              <span class="flex min-w-0 flex-wrap gap-1.5">
+              <span class="relative flex min-w-[min(100%,calc(11ch+3.25rem+2px))] flex-1 font-(family-name:--qa-mono) text-(length:--fs-13)">
                 <input
                   hlmInput
                   type="text"
@@ -205,8 +205,8 @@ interface StepDraft {
               </div>
               <div class="flex min-w-0 flex-col gap-1.5">
                 <span id="cycle-step-closes" class="text-(length:--fs-13) font-medium text-(--text-2)">Closes</span>
-              <span class="flex min-w-0 gap-1.5">
-                <span class="relative flex min-w-0 flex-1">
+              <span class="flex min-w-0 flex-wrap gap-1.5">
+                <span class="relative flex min-w-[min(100%,calc(11ch+3.25rem+2px))] flex-1 font-(family-name:--qa-mono) text-(length:--fs-13)">
                   <input hlmInput type="text" [formField]="stepForm.closes" aria-labelledby="cycle-step-closes" placeholder="Select date" [attr.aria-invalid]="bad().closes ? true : null" [aria-describedby]="closesDescribedBy()" [attr.data-error]="bad().closes" class="h-9 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-10 pl-3 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)" />
                   <qa-date-picker [value]="stepForm.closes().value()" [openAt]="d.opens" (valueChange)="stepForm.closes().value.set($event)" label="Pick the closing date" class="absolute top-1/2 right-1 -translate-y-1/2" />
                 </span>
