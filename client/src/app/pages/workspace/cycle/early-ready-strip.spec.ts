@@ -66,7 +66,8 @@ describe('EarlyReadyStrip', () => {
     expect(text()).toContain('1 group ready');
     expect(text()).not.toContain('2 groups ready');
     expect(squashText(el().querySelector('[data-testid="early-strip-whole"]'))).toBe('1 whole program · 1 whole result type');
-    expect(text()).toContain('1 not resubmitted');
+    // The strip's "not resubmitted" is the whole timeline's; per group it is in the drawer (Santi, 14-dic).
+    expect(text()).toContain('1 not resubmitted in this timeline');
     const move = button(/move ahead early/i)!;
     expect(move.disabled).toBe(false);
     move.click();
@@ -104,6 +105,7 @@ describe('EarlyReadyStrip', () => {
     const notReady = readiness({ cells: [readiness().cells[0]], totals: { resubmitted: 1, carried: 0, waiting: 1, moved: 0 } });
     await render({ status: 'ready', readiness: notReady });
     expect(text()).toMatch(/no group is fully resubmitted yet/i);
+    expect(text()).toContain('1 not resubmitted in this timeline');
     expect(button(/move ahead early/i)).toBeNull();
   });
 

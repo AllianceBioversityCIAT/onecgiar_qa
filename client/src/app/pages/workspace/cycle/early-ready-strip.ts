@@ -48,10 +48,11 @@ import { earlyReasonText } from './load.copy';
                 @if (whole(); as w) {
                   <span class="text-(--text-3)"> · <span data-testid="early-strip-whole">{{ w }}</span></span>
                 }
-                @if (r.totals.waiting) {
-                  <span class="text-(--text-3)"> · <span class="font-(family-name:--qa-mono) tabular-nums">{{ fmt(r.totals.waiting) }}</span> not resubmitted</span>
-                }
               </p>
+              <!-- The groups count what can move; "not resubmitted" is the whole timeline's (per group: in the drawer). -->
+              @if (r.totals.waiting) {
+                <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)"><span class="font-(family-name:--qa-mono) tabular-nums">{{ fmt(r.totals.waiting) }}</span> not resubmitted in this timeline</p>
+              }
               <!-- aria-disabled, never disabled: an accepted move starts a load (no move while it runs) and the drawer then
                    hands the focus back to this button; a disabled button cannot take it and the focus fell to <body>. -->
               <button hlmBtn qaBtn tone="tonal" size="sm" type="button" [attr.aria-disabled]="!early.canMove() || null" (click)="open()" class="gap-1.5 aria-disabled:pointer-events-none aria-disabled:opacity-50">
@@ -64,7 +65,7 @@ import { earlyReasonText } from './load.copy';
             <ng-container [ngTemplateOutlet]="refresh" />
           } @else {
             <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">
-              No group is fully resubmitted yet@if (r.totals.waiting) { · <span class="font-(family-name:--qa-mono) tabular-nums">{{ fmt(r.totals.waiting) }}</span> not resubmitted}
+              No group is fully resubmitted yet@if (r.totals.waiting) { · <span class="font-(family-name:--qa-mono) tabular-nums">{{ fmt(r.totals.waiting) }}</span> not resubmitted in this timeline}
             </p>
             <ng-container [ngTemplateOutlet]="refresh" />
           }

@@ -111,7 +111,7 @@ Writes: the Lead and the TPB may write on moved results before their step opens 
 |---|---|
 | Ready strip on the step-2 card ("N groups ready") | `early-readiness` cells, groups computed in the front (not ready when all its cells are `moved`). N counts ready program x type groups, so a result counts once; whole programs and result types are secondary text (Santi, 14-dic) |
 | Drawer rows (program, type, program x type) | `cells[]` |
-| "N to answer" | Becomes "N not resubmitted" (`waiting`) |
+| "N to answer" | Becomes "N not resubmitted" (`waiting`): on the strip "N not resubmitted in this timeline" (timeline total), in the drawer per group. Results carried from round 1 count as resubmitted (Santi, 14-dic) |
 | Hero count and target | Sum of chosen cells' `resubmitted + carried`; `target` |
 | Confirmation and move | `POST loads` with `earlyCells` and a fresh `Idempotency-Key` |
 | Step 3 "Open early" | Timeline option `earlyOpen`, or an `early` load in `GET loads` |
