@@ -1,18 +1,23 @@
-import { Component, computed, effect, inject, input, linkedSignal, model, output, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, linkedSignal, model, output, signal, untracked } from '@angular/core';
+import { rxResource } from '@angular/core/rxjs-interop';
+import { CyclesApi } from '../../../core/api/cycles-api';
+import { Timeline as ApiTimeline } from '../../../core/api/cycles.models';
 import { FormField, form, validate } from '@angular/forms/signals';
 import { errorVisible } from '../../../core/forms/field-error';
 import { requiredText } from '../../../core/forms/text-validators';
 import { HlmInput } from '@spartan/input';
-import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, discardGuard } from '../../../ui';
+import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaLoadingImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, discardGuard } from '../../../ui';
 import { AUDIENCES, CORRECTION_AUDIENCE, CycleStep, PROGRAMS, ReopenMode, Timeline } from './cycle.mock';
 import { formatNumber, parseDate, stepState } from './cycle.logic';
 import { boundaryPart, stepDateIssues, toApiDay } from './cycle.mapper';
-import { DEFAULT_CLOSES_TIME, DEFAULT_OPENS_TIME, parseTime, zoneAt } from '../../../core/domain/rome-date';
+import { DEFAULT_CLOSES_TIME, DEFAULT_OPENS_TIME, parseTime, romeInstantLabel, zoneAt } from '../../../core/domain/rome-date';
 import { RomeClock } from '../../../core/domain/rome-clock';
 import { VIEWER_TIME_ZONE, deadlinesToConfirm, romeMinuteInstant, stepDeadline } from './step-deadline';
 import { StepDeadlineNotice } from './step-deadline-notice';
 import { StepDeadlineConfirm } from './step-deadline-confirm';
 import type { TimelineSaveFeedback } from './timeline-drawer';
+import { StepReopenDialog } from './step-reopen-dialog';
+import { latestReopenLine, reopenReasonText } from './step-reopen.logic';
 import { StepCollision, clearRangeLabel, clearNextLabel, clearableAfter, closingCollision, collisionMessage, latestCloseMessage } from './step-collision';
 
 /** Which step the drawer edits (index) or which timeline gets a new step (index null). */
@@ -66,7 +71,7 @@ interface StepDraft {
 /** "Edit step" / "New step" drawer (every step card and every "Add step" button). */
 @Component({
   selector: 'qa-cycle-step-drawer',
-  imports: [FormField, QaButtonImports, HlmInput, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, StepDeadlineNotice, StepDeadlineConfirm],
+  imports: [FormField, QaButtonImports, HlmInput, QaDatePicker, QaDialogImports, QaDrawerImports, QaLoadingImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, StepDeadlineNotice, StepDeadlineConfirm, StepReopenDialog],
   template: `
     <qa-drawer [(open)]="open" [closeGuard]="discard.guard" [title]="title()" [subtitle]="request().timeline.name" width="720px">
       @if (open()) {
@@ -126,6 +131,35 @@ interface StepDraft {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--text-3)"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
                 <p class="m-0"><span class="font-semibold text-(--text)">Dates locked.</span> {{ lockedReason() }}</p>
               </div>
+              <!-- Reopen step 1 (F-060, reopen-step-one T-9): only a closed step 1 asks; the action shows only when the
+                   server says it can be reopened, otherwise the reason does. -->
+              @if (reopenAsked()) {
+                <div aria-live="polite" class="mt-1 flex flex-col">
+                  @switch (reopenCheck()) {
+                    @case ('loading') {
+                      <qa-loading label="Checking whether step 1 can be reopened" class="flex items-center gap-3">
+                        <qa-skeleton class="h-3.5 w-64 max-w-[60%] rounded-full" />
+                        <qa-skeleton class="ml-auto h-8 w-32 rounded-lg" />
+                      </qa-loading>
+                    }
+                    @case ('eligible') {
+                      <div data-testid="cycle-step-reopen" class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <p class="m-0 min-w-0 flex-[1_1_260px] text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)">Step 2 hasn't opened yet, so step 1 can still be reopened: the results its close ended go back to step 1 until the new closing.</p>
+                        <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="openReopen('reopen')" [disabled]="dirty()" [attr.aria-describedby]="dirty() ? 'cycle-step-reopen-hint' : null" class="gap-[7px]"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-none text-(--text-3)" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>Reopen step 1</button>
+                        @if (dirty()) {
+                          <span id="cycle-step-reopen-hint" class="basis-full text-right text-(length:--fs-12) text-(--text-3)">Save or cancel your changes to reopen step 1.</span>
+                        }
+                      </div>
+                    }
+                    @case ('refused') {
+                      <p data-testid="cycle-step-reopen-reason" class="m-0 text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-3)"><span class="font-semibold text-(--text-2)">Can't be reopened.</span> {{ reopenReason() }}</p>
+                    }
+                    @case ('error') {
+                      <p class="m-0 flex flex-wrap items-center gap-x-2 text-(length:--fs-13) leading-[1.5] text-(--text-3)">We couldn't check whether step 1 can be reopened.<button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="reopenPreview.reload()">Try again</button></p>
+                    }
+                  }
+                </div>
+              }
             </div>
           } @else {
             <div class="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
@@ -223,6 +257,17 @@ interface StepDraft {
             </div>
             @if (deadline(); as dl) {
               <qa-cycle-step-deadline-notice [deadline]="dl" noticeId="cycle-step-deadline" />
+            }
+            <!-- FR-8: the latest reopen of step 1, until it closes again (the server answers null after that). -->
+            @if (lastReopen(); as last) {
+              <div data-testid="cycle-step-last-reopen" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-(--border-soft) bg-(--surface-3) px-3 py-2.5 text-(length:--fs-13) leading-[1.5]">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none self-start mt-0.5 text-(--text-3)"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+                <div class="flex min-w-0 flex-[1_1_220px] flex-col gap-0.5 text-pretty">
+                  <p class="m-0 font-semibold text-(--text)">Step 1 was reopened on {{ last.when }}</p>
+                  <p class="m-0 text-(--text-2)">{{ last.line }}</p>
+                </div>
+                <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="openReopen('summary')">View reopen summary</button>
+              </div>
             }
           }
           @if (feedbackText(); as message) {
@@ -328,6 +373,8 @@ interface StepDraft {
       </div>
     </qa-drawer>
 
+    <qa-cycle-step-reopen-dialog [(open)]="reopenOpen" [mode]="reopenMode()" [timeline]="request().timeline" (reopened)="reopened.emit($event)" (changed)="onReopenChanged()" />
+
     <qa-cycle-step-deadline-confirm [(open)]="askDeadline" [deadlines]="deadlineAsks()" [saving]="saving()" [note]="inProgress() && changed() ? activeNote() : ''" (confirm)="confirmDeadline()" />
 
     <qa-dialog [(open)]="confirmActive" title="Change a step in progress?" width="480px">
@@ -365,6 +412,10 @@ export class StepDrawer {
   readonly clearLater = output<StepClearEvent>();
   /** "Load results into this step" (sub-timeline steps that load results and have not run yet). */
   readonly loadIntoStep = output<void>();
+  /** Step 1 was reopened (F-060): the whole timeline the server answered, to replace the card. */
+  readonly reopened = output<ApiTimeline>();
+  /** A reopen was refused because the timeline changed under the admin: the view reads it again. */
+  readonly timelineChanged = output<void>();
 
   protected readonly correctionAudience = CORRECTION_AUDIENCE;
   protected readonly audienceOptions = AUDIENCES.filter((a) => a !== CORRECTION_AUDIENCE).map((a) => ({ value: a, label: a }));
@@ -606,6 +657,57 @@ export class StepDrawer {
     const when = day ? ` on ${d.closes} at ${time} ${zoneAt(day, time)} (Rome)` : '';
     return `This step closed${when}. Its finished results went to Reporting then, so its dates can no longer be moved; they stay as the record of the cycle. You can still rename it.`;
   });
+
+  // ---- Reopen step 1 (F-060, reopen-step-one T-9; design § 8) ----
+  private readonly cycles = inject(CyclesApi);
+  /** Server id of a live step 1 being edited (null on mock data, another step or a new one). */
+  private readonly stepOneApiId = computed(() => {
+    const r = this.request();
+    return this.live() && r.index === 0 && this.isEdit() ? (r.timeline.apiId ?? null) : null;
+  });
+  /** A closed step 1 asks the server whether it can be reopened (every step can be closed; only step 1 reopens). */
+  protected readonly reopenAsked = computed(() => this.open() && this.locked() && this.stepOneApiId() != null);
+  protected readonly reopenPreview = rxResource({
+    params: () => (this.reopenAsked() ? this.stepOneApiId() ?? undefined : undefined),
+    stream: ({ params }) => this.cycles.reopenPreview(params),
+  });
+  protected readonly reopenCheck = computed((): 'loading' | 'eligible' | 'refused' | 'error' => {
+    const res = this.reopenPreview;
+    if (res.status() === 'error') return 'error';
+    const p = res.hasValue() ? res.value() : undefined;
+    if (!p || res.isLoading()) return 'loading';
+    return p.eligible ? 'eligible' : 'refused';
+  });
+  protected readonly reopenReason = computed(() => {
+    const res = this.reopenPreview;
+    return reopenReasonText(res.hasValue() ? res.value()?.reason : undefined);
+  });
+  /** Step 1 open now (maybe reopened): its latest reopen, shown until the next close (FR-8). */
+  private readonly latestReopen = rxResource({
+    params: () => {
+      const id = this.stepOneApiId();
+      return this.open() && id != null && this.existing()?.state === 'in_progress' ? id : undefined;
+    },
+    stream: ({ params }) => this.cycles.latestReopen(params),
+  });
+  protected readonly lastReopen = computed(() => {
+    const res = this.latestReopen;
+    const l = res.hasValue() ? res.value() : null;
+    return l ? { when: romeInstantLabel(l.createdAt) ?? l.createdAt, line: latestReopenLine(l) } : null;
+  });
+  protected readonly reopenOpen = signal(false);
+  protected readonly reopenMode = signal<'reopen' | 'summary'>('reopen');
+
+  protected openReopen(mode: 'reopen' | 'summary'): void {
+    this.reopenMode.set(mode);
+    this.reopenOpen.set(true);
+  }
+
+  /** A refusal said the timeline changed: ask again whether step 1 can be reopened, and let the view refresh. */
+  protected onReopenChanged(): void {
+    this.reopenPreview.reload();
+    this.timelineChanged.emit();
+  }
 
   protected readonly round = computed(() => {
     const r = this.request();

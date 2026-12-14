@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, catchError, firstValueFrom, forkJoin, of } from 'rxjs';
 import { CatalogsApi } from '../../../core/api/catalogs-api';
 import { CyclesApi } from '../../../core/api/cycles-api';
-import { CYCLE_ERROR, Cycle, DefaultStep } from '../../../core/api/cycles.models';
+import { CYCLE_ERROR, Cycle, DefaultStep, Timeline as ApiTimeline } from '../../../core/api/cycles.models';
 import { ApiFieldError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
@@ -196,6 +196,13 @@ export class CycleStore {
     } catch (error) {
       return failure(error);
     }
+  }
+
+  /** A write elsewhere (reopen step 1) answered the whole timeline: replace its card with it, as an edit does. */
+  applySaved(saved: ApiTimeline): Timeline {
+    const view = toViewTimeline(saved, this.catalogState());
+    this.all.update((list) => list.map((t) => (t.apiId === saved.id ? view : t)));
+    return view;
   }
 
   /** `confirm`: the admin already agreed to change a step in progress (sent up front, no 409 round trip). */
