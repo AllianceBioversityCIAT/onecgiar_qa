@@ -70,6 +70,12 @@ const section = (key: string, fields: AssessmentField[]): AssessmentSection => (
 const page = (sections: AssessmentSection[], other: AssessmentField[] = []) => toReviewVm(viewFixture({ sections, other }));
 const cardOf = (vm: ReturnType<typeof page>, key: string) => vm.sections.flatMap((s) => s.fields).find((f) => f.id === key)!;
 const text = (el: Element | null | undefined): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+/** What the eye reads: the text without the screen-reader-only words ("opens in a new tab"), runs of space as one. */
+const seen = (el: Element | null | undefined): string => {
+  const copy = el?.cloneNode(true) as Element | undefined;
+  copy?.querySelectorAll('.sr-only').forEach((n) => n.remove());
+  return text(copy);
+};
 const render = (vm: ReturnType<typeof page>, key: string): HTMLElement => {
   const fixture = TestBed.createComponent(ReviewFieldCard);
   fixture.componentRef.setInput('field', cardOf(vm, key));
@@ -393,6 +399,19 @@ describe('ReviewFieldCard: current use rows of an Innovation Package', () => {
     expect(anchors.map((a) => a.getAttribute('href'))).toEqual([LINK]);
     expect(text(line)).toContain('Report:');
     expect(text(line)).toContain('page 4');
+  });
+
+  // Visual review of QA-15 (ev3 shots, 14-dic-2026): "…/185065 , page 4", a space the value does not hold.
+  it('reads the text around an address exactly as Reporting holds it: no space added before the comma', () => {
+    const el = render(organizations([row({ evidence_link: `Report: ${LINK}, page 4` })]), KEY);
+    expect(seen(el.querySelector('[data-testid="row-evidence"] qa-review-evidence-link'))).toBe(`Report: ${LINK}, page 4`);
+  });
+
+  // Visual review of QA-15 (ev3 shots, 390 px): beside "Evidence link:" the address was squeezed until its last
+  // character sat alone on a line. The line wraps as a whole first: the link drops under its label at full width.
+  it('the evidence line of a row wraps under its label before the link breaks', () => {
+    const line = render(organizations([row()]), KEY).querySelector('[data-testid="row-evidence"]')!;
+    expect(line.classList).toContain('flex-wrap');
   });
 });
 
