@@ -89,7 +89,7 @@ Backend route: `nestjs-feature`; suites `nestjs-testing`.
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | S (≈5 prod LOC, ≈40 test LOC) |
 | Depends on | T2 (serial only: shared OpenAPI e2e) |
 | Requirements | LRM-R-5 (both scenarios, incl. BUT "no migration, no stored row change") |

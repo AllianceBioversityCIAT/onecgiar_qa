@@ -85,3 +85,34 @@ spawns: implementer not reported by host (33 tool calls, ~112k tokens, 331 s), e
 - Risk: keep the 7 known unit failures named (done above).
 
 **Running totals:** tasks 2 / 5 · LOC ≈ +587 (≈50 prod) vs ~900 raised tripwire · review rounds 2 / 6.
+
+### T3 — Programs can no longer send *Request clarification*
+
+| Field | Value |
+|---|---|
+| Status | **PASS** |
+| Date | 2026-12-14 |
+| Attempts | 1 |
+| Requirements | LRM-R-5 |
+| Skills / effort | nestjs-feature, nestjs-testing · medium |
+
+**Attempt 1**
+- Files changed (server/): `src/assessment/sp-view/dto/sp-response.body.ts`, `src/assessment/sp-view/sp-view.controller.ts`, `test/sp-respond.e2e-spec.ts`.
+- Implementation: local `sendableKinds` (accept, accept_with_comment, disagree) in `@IsIn`; OpenAPI enum / descriptions updated; schema enum, `STATE_OF_KIND`, `programSideState`, thread builder, CSV, clarification-answer route untouched; no migration.
+- Red run (new cases, old DTO): `Error: expected 400 "Bad Request", got 200 "OK"` ×2 with a valid body — `Tests 2 failed | 26 passed (28)`.
+- Falsifier: `request_clarification` re-added to `sendableKinds` → same 2 reds; restored → 28 / 28.
+- Implementer verification: lint 0; build 0; e2e 54 / 1643; unit 5288 / 7 known failures.
+- Evidence re-run (Leader inline): **VERIFIED** — build 0; unit 5288 passed / 7 failed (known Windows set); e2e 54 / 1643; lint 0 errors.
+- Reviewer: **PASS** — R-5 both scenarios incl. BUT; reversion challenge items (1)–(3) hold; P-7, P-14 hold.
+- runtime events: none.
+
+spawns: implementer not reported by host (24 tool calls, ~106k tokens, 264 s), ended complete; reviewer not reported by host, ended complete.
+
+**Consumers:** `sp-respond.e2e-spec.ts` route senders (67, 129–130, 299, 334, 397, 499) converted to 400 checks or store planting (`plantClarification`). Others unchanged and green.
+
+**ADVISORY (4R, not gating)**
+- Reliability: `expect(res.text).toContain('kind')` is loose; match `/kind must be one of/` in the validation messages.
+- Readability: `kind!: SpResponseKind` still types `request_clarification`; a `SendableSpResponseKind` from `as const` would align type and rule.
+- Readability: `plantClarification` writes the in-memory row shape directly; switch to a seeding helper if one appears.
+
+**Running totals:** tasks 3 / 5 · LOC ≈ +670 (≈55 prod) vs ~900 tripwire · review rounds 3 / 6.
