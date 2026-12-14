@@ -76,6 +76,15 @@ const render = (vm: ReturnType<typeof page>, key: string): HTMLElement => {
   fixture.detectChanges();
   return fixture.nativeElement as HTMLElement;
 };
+/**
+ * An evidence address is read whole at every width (visual review at 390 px, 14-dic-2026: a current-use row cut the
+ * handle with an ellipsis): it wraps, never cut on one line, and its box may shrink inside a flex row.
+ */
+const expectWraps = (el: Element): void => {
+  for (const cut of ['truncate', 'whitespace-nowrap', 'text-ellipsis']) expect(el.classList).not.toContain(cut);
+  expect(el.classList).toContain('wrap-anywhere');
+  expect(el.classList).toContain('min-w-0');
+};
 
 // ---------- Impact Area tags (score 2 = Principal) ----------
 
@@ -253,11 +262,11 @@ describe('ReviewFieldCard: evidence of a level beside the field', () => {
     expect(el.querySelector('[data-testid="level-evidence-missing"]')).toBeNull();
   });
 
-  it('a long address is cut on one line and keeps the whole address in its title', () => {
+  it('a long address wraps in full (never cut with an ellipsis) and keeps the whole address in its title', () => {
     const long = `https://cgspace.cgiar.org/server/api/core/bitstreams/${'a1b2c3d4-'.repeat(12)}content`;
     const a = render(dev([ev({ link: long, innovation_readiness_related: true })]), IRL).querySelector<HTMLAnchorElement>('[data-testid="level-evidence"] a')!;
     expect(a.getAttribute('title')).toBe(long);
-    expect(a.classList.contains('truncate')).toBe(true);
+    expectWraps(a);
     expect(a.textContent).toContain(long);
   });
 
@@ -366,5 +375,39 @@ describe('ReviewFieldCard: current use rows of an Innovation Package', () => {
     expect(text(rows[0])).not.toContain('Evidence');
     expect(rows[1].querySelector('a')).toBeNull();
     expect(text(rows[1].querySelector('[data-testid="row-evidence"]'))).toContain('javascript:alert(1)');
+  });
+});
+
+// ---------- Every evidence address reads whole ----------
+
+describe('ReviewFieldCard: an evidence address is never cut, in any block', () => {
+  // The handle of the visual review (390 px, 14-dic-2026), long enough to overflow a phone row.
+  const LONG = `https://hdl.handle.net/10568/${'183207'.repeat(12)}`;
+  const FILE = `https://cgspace.cgiar.org/server/api/core/bitstreams/${'a1b2c3d4-'.repeat(8)}content`;
+
+  it('a current-use row: the link wraps in full beside a label that never shrinks', () => {
+    const KEY = `${CORE}.current_use.actors`;
+    const actors = field({ key: KEY, label: 'Actors', type: 'list', value: [{ actor_type: 3, how_many: 82, evidence_link: LONG }] });
+    const line = render(page([section('ipsr_s3_core', [actors])]), KEY).querySelector('[data-testid="row-evidence"]')!;
+    const a = line.querySelector<HTMLAnchorElement>('a')!;
+    expectWraps(a);
+    expect(a.textContent).toContain(LONG);
+    expect(line.querySelector('qa-review-evidence-link')!.classList).toContain('min-w-0');
+    const label = line.firstElementChild!;
+    expect(text(label)).toBe('Evidence link:');
+    expect(label.classList).toContain('flex-none');
+  });
+
+  it('the tag block, the level block and the complementary table: every address (link, file, text) wraps', () => {
+    const tagCard = render(page([section('general_information', [tag('gender')]), section('evidence', [evidenceField([ev({ link: LONG, file_url: FILE, gender_related: true }), ev({ link: `www.${LONG.slice(8)}`, gender_related: true })])])]), 'general.gender_tag');
+    const levelCard = render(page([section('innovation_development', [irl()]), section('evidence', [evidenceField([ev({ link: LONG, innovation_readiness_related: true })])])]), IRL);
+    const tableCard = render(page([section('ipsr_s3_complementary', [complementary([enabler({ readiness_evidences: [packageEv({ link: LONG, file_url: LONG })] })])])]), COMPLEMENTARY);
+    const addresses = [
+      ...Array.from(tagCard.querySelectorAll('[data-testid="tag-evidence"] qa-review-evidence-link > *')),
+      ...Array.from(levelCard.querySelectorAll('[data-testid="level-evidence"] qa-review-evidence-link > *')),
+      ...Array.from(tableCard.querySelectorAll(`a[href="${LONG}"]`)),
+    ];
+    expect(addresses.map((el) => el.tagName)).toEqual(['A', 'A', 'SPAN', 'A', 'A']);
+    for (const el of addresses) expectWraps(el);
   });
 });

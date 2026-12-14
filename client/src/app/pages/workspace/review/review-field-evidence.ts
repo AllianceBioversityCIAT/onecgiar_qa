@@ -2,9 +2,10 @@ import { Component, booleanAttribute, input } from '@angular/core';
 import type { EvidenceLink, TagEvidenceItem } from '../../../core/domain/tag-evidence';
 
 /**
- * One evidence address. An http(s) one is an anchor that opens in a new tab, cut on one line when it is long, with the
- * whole address in its `title`; any other text (`javascript:…`, `www.…`, plain words) is shown as text, whole. The
- * domain decides which is which (`href`), in one place (`evidenceLinkOf`).
+ * One evidence address, always read whole: it wraps at any character when it is long, never cut with an ellipsis (a
+ * handle's end is what tells two evidences apart; visual review at 390 px, 14-dic-2026). An http(s) one is an anchor
+ * that opens in a new tab, with the address in its `title`; any other text (`javascript:…`, `www.…`, plain words) is
+ * shown as text. The domain decides which is which (`href`), in one place (`evidenceLinkOf`).
  */
 @Component({
   selector: 'qa-review-evidence-link',
@@ -12,7 +13,7 @@ import type { EvidenceLink, TagEvidenceItem } from '../../../core/domain/tag-evi
   template: `
     @let l = link();
     @if (l.href; as href) {
-      <a [href]="href" [attr.title]="href" target="_blank" rel="noopener noreferrer" class="min-w-0 truncate text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ l.label }}<span class="sr-only"> (opens in a new tab)</span></a>
+      <a [href]="href" [attr.title]="href" target="_blank" rel="noopener noreferrer" class="min-w-0 wrap-anywhere text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ l.label }}<span class="sr-only"> (opens in a new tab)</span></a>
     } @else {
       <span class="min-w-0 wrap-anywhere">{{ l.label }}</span>
     }
