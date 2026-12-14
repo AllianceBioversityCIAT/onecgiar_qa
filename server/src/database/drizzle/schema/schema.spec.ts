@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty-three SQL files', () => {
-    expect(files).toHaveLength(23);
+  it('are exactly twenty-four SQL files', () => {
+    expect(files).toHaveLength(24);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -467,6 +467,111 @@ describe('committed migrations', () => {
       expect(c!.notNull).toBe(false);
       expect(c!.hasDefault).toBe(false);
     }
+  });
+
+  // changes/move-ahead-early-step-two MAS-NFR-3 (design 5, P-15): 0024 adds the
+  // step_two_moves table and two nullable marks on timeline_results. Reads the
+  // generated SQL files, not only the Drizzle objects.
+  describe('0024 move_ahead_early_step_two', () => {
+    const upRaw = readFileSync(
+      `${migrationsDir}0024_move_ahead_early_step_two.sql`,
+      'utf8',
+    );
+    const up = upRaw
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    const down = readFileSync(
+      `${migrationsDir}rollback/0024_move_ahead_early_step_two.down.sql`,
+      'utf8',
+    );
+
+    it('creates step_two_moves with the audit columns and both foreign keys in the SQL', () => {
+      const create = up.find((s) => s.startsWith('CREATE TABLE'))!;
+      expect(create).toContain('CREATE TABLE `step_two_moves`');
+      expect(create).toContain('`cells` json NOT NULL');
+      expect(create).toContain('`counts` json NOT NULL');
+      expect(create).toContain('`moved_by` int unsigned NOT NULL');
+      expect(create).toContain('`moved_at` datetime NOT NULL');
+      expect(create).toContain('`request_id` varchar(64),');
+      expect(upRaw).toContain(
+        'FOREIGN KEY (`timeline_id`) REFERENCES `timelines`(`id`)',
+      );
+      expect(upRaw).toContain(
+        'FOREIGN KEY (`moved_by`) REFERENCES `users`(`id`)',
+      );
+      expect(upRaw).toContain(
+        'FOREIGN KEY (`step_two_move_id`) REFERENCES `step_two_moves`(`id`)',
+      );
+    });
+
+    it('adds moved_to_step_two_at and step_two_move_id as nullable columns with no default in the SQL', () => {
+      const adds = up.filter((s) =>
+        s.startsWith('ALTER TABLE `timeline_results` ADD `'),
+      );
+      expect(adds).toEqual([
+        'ALTER TABLE `timeline_results` ADD `moved_to_step_two_at` datetime;',
+        'ALTER TABLE `timeline_results` ADD `step_two_move_id` int unsigned;',
+      ]);
+      for (const s of adds) {
+        expect(s).not.toMatch(/NOT NULL/i);
+        expect(s).not.toMatch(/DEFAULT/i);
+      }
+    });
+
+    it('declares the same shape on the schema, both new columns nullable with no default', () => {
+      const cols = getTableConfig(schema.timelineResults).columns;
+      for (const name of ['moved_to_step_two_at', 'step_two_move_id']) {
+        const c = cols.find((col) => col.name === name);
+        expect(c).toBeDefined();
+        expect(c!.notNull).toBe(false);
+        expect(c!.hasDefault).toBe(false);
+      }
+      const moves = getTableConfig(schema.stepTwoMoves);
+      expect(moves.columns.map((c) => c.name)).toEqual([
+        'id',
+        'timeline_id',
+        'cells',
+        'counts',
+        'moved_by',
+        'moved_at',
+        'request_id',
+      ]);
+      expect(
+        moves.foreignKeys.map((fk) => fk.reference().columns[0].name).sort(),
+      ).toEqual(['moved_by', 'timeline_id']);
+      expect(
+        getTableConfig(schema.timelineResults).foreignKeys.map(
+          (fk) => fk.reference().columns[0].name,
+        ),
+      ).toContain('step_two_move_id');
+    });
+
+    it('rolls back by dropping the foreign key and the columns, then the table', () => {
+      const lines = down
+        .split('\n')
+        .filter((l) => !l.startsWith('--') && l.trim() !== '');
+      expect(lines).toEqual([
+        'ALTER TABLE `timeline_results` DROP FOREIGN KEY `timeline_results_step_two_move_id_step_two_moves_id_fk`;',
+        'ALTER TABLE `timeline_results` DROP COLUMN `step_two_move_id`;',
+        'ALTER TABLE `timeline_results` DROP COLUMN `moved_to_step_two_at`;',
+        'DROP TABLE `step_two_moves`;',
+      ]);
+    });
+
+    it('keeps every identifier within MySQL 64 characters and ends the journal on 0024', () => {
+      for (const id of upRaw.match(/`[^`]+`/g) ?? []) {
+        expect(id.length - 2).toBeLessThanOrEqual(64);
+      }
+      const journal = JSON.parse(
+        readFileSync(`${migrationsDir}meta/_journal.json`, 'utf8'),
+      ) as { entries: { tag: string }[] };
+      const tags = journal.entries.map((e) => e.tag);
+      expect(tags.filter((t) => t.startsWith('0024'))).toHaveLength(1);
+      expect(tags[tags.indexOf('0024_move_ahead_early_step_two') - 1]).toBe(
+        '0023_move_ahead_early',
+      );
+    });
   });
 
   // P2-3917 AC6 (DD-P6): 0015 adds one table, keyed once per (membership, field).
@@ -2130,6 +2235,8 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       round_one_unfinished_at: 'datetime',
       round_one_unreviewed_keys: 'json',
       moved_early_at: 'datetime',
+      moved_to_step_two_at: 'datetime',
+      step_two_move_id: 'int unsigned',
     });
   });
 
@@ -2209,6 +2316,7 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       'cycle_id -> cycles.id',
       'load_id -> timeline_loads.id',
       'previous_membership_id -> timeline_results.id',
+      'step_two_move_id -> step_two_moves.id',
       'timeline_id -> timelines.id',
     ]);
   });
@@ -3420,10 +3528,10 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
   });
 
-  it('puts the last journal entry (0023) at the greatest when, strictly above the superseded 0019', () => {
+  it('puts the last journal entry (0024) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0023_move_ahead_early');
-    expect(last.idx).toBe(23);
+    expect(last.tag).toBe('0024_move_ahead_early_step_two');
+    expect(last.idx).toBe(24);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);

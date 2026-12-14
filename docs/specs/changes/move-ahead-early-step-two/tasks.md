@@ -54,12 +54,12 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 
 ## T-1: Add the migration and schema
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S · **Depends on:** none
 - **Requirements:** MAS-NFR-3; prerequisite of MAS-R-2, R-4, R-6, R-7
 - **Design refs:** § 5, P-15
 - **Scope:** `server/drizzle/0024_move_ahead_early_step_two.sql` + `meta/` snapshot + journal + `rollback/0024_*.down.sql`; new `schema/step-two-moves.ts`; `schema/timeline-results.ts` (`movedToStepTwoAt` datetime NULL, `stepTwoMoveId` int NULL FK); `schema/index.ts`. Backend route: nestjs-data (migration).
-- **Tests:** `schema.spec.ts`: new table columns and FKs; both new columns nullable, no default; SQL reads the generated file; rollback drops columns then table.
+- **Tests:** `schema.spec.ts`: new table columns and FKs; both new columns nullable, no default; SQL reads the generated file; rollback drops the FK, the columns, then the table.
 - **Verification:** server command; `grep -c 0024 server/drizzle/meta/_journal.json` = 1; journal tag before it is `0023_move_ahead_early` on staging.
 - **Falsifier:** declare `moved_to_step_two_at NOT NULL DEFAULT now` → the nullable/no-default test reading the SQL file goes red.
 - **Red run:** predicted — greenfield artifact (observed in T-1)

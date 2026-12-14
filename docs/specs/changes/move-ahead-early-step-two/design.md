@@ -62,11 +62,11 @@ flowchart LR
 
 | Table | Column | Type | Meaning |
 |---|---|---|---|
-| `step_two_moves` (new) | `id`, `timeline_id` (FK), `cells` json NOT NULL, `counts` json NOT NULL (`{ returned, qualityAssessed }`), `moved_by` (FK users), `moved_at` datetime, `request_id` varchar(64) NULL | One row per move. Append-only |
+| `step_two_moves` (new) | `id`, `timeline_id` (FK), `cells` json NOT NULL, `counts` json NOT NULL (`{ returned, qualityAssessed }`), `moved_by` (FK users), `moved_at` datetime NOT NULL DEFAULT now, `request_id` varchar(64) NULL; index (`timeline_id`, `moved_at`) for the MAS-R-7 history listing | One row per move. Append-only |
 | `timeline_results` | `moved_to_step_two_at` | datetime NULL | When a move ended this round-1 membership. NULL = not moved |
 | `timeline_results` | `step_two_move_id` | int NULL FK → `step_two_moves.id` | Which move (who: `moved_by`) |
 
-- Migration **0024** (staging ends at 0023, dev at 0023 with 0022 reopen, P-15). Additive; rollback drops the columns then the table.
+- Migration **0024** (staging ends at 0023, dev at 0023 with 0022 reopen, P-15). Additive; rollback drops the FK, the columns, then the table (MySQL refuses to drop a column that still has an FK).
 - No index on the stamp: it is read with rows already selected by key; the listing expression reads it per row.
 
 ## 6. API Design
