@@ -28,3 +28,27 @@
 - **Decisions made:** the existing contract-example `toEqual` test (`reporting-results-feed.client.spec.ts:97`) gained `isReplicated: null` — key-only addition forced by ROU-R-1 (absent → `null`); Reviewer judged it compliant with ROU-NFR-2. Execute-time spec edit: `tasks.md` T-1 *Done when* amended from "no existing ingestion test edited" to "no existing ingestion assertion changed beyond key-only additions the spec forces" (meaning of no requirement changed).
 - **Issues encountered:** `server/node_modules` was missing in the worktree; the Implementer ran `pnpm install --frozen-lockfile` (no tracked file changed). Lint and e2e not run here (T-4 runs full suites).
 - **Running totals vs budget:** tasks 1/4 · LOC ~10 prod + ~45 test · review rounds 1 — within budget
+
+### T-2: Store the flag on each membership a load creates (migration 0024) — PASS (2026-12-14)
+
+- **Attempts:** 2
+- **Attempt 1:** files changed: `server/src/database/drizzle/schema/timeline-results.ts`, `server/drizzle/0024_result_origin.sql`, `server/drizzle/meta/0024_snapshot.json`, `server/drizzle/meta/_journal.json`, `server/drizzle/rollback/0024_result_origin.down.sql`, `server/src/ingestion/{load-runner.ts,loads.store.ts,loads.unit-of-work.ts,loads.unit-of-work.spec.ts}`, `server/test/support/in-memory-loads.ts`, `server/test/ingestion-loads.e2e-spec.ts`, `server/test/ingestion-early-start.e2e-spec.ts`
+  - P-4 settle (Leader, before spawn): `git ls-tree --name-only origin/staging server/drizzle/ | grep 0024` → empty at `35ac639d`
+  - DD-5 check: drizzle-kit numbered it 0024 directly; SQL exactly ``ALTER TABLE `timeline_results` ADD `is_replicated` boolean;``; journal idx 24, when 1797288017046 > 1797251569792; snapshot `prevId` = 0023 `id` (`1dd7a548-…`)
+  - Red: `expected [ [ 1001, undefined ], …(2) ] to deeply equal [ [ 1001, true ], …(2) ]` (round 1); round 2 and early likewise (early's first run was a setup error — fixture fixed, then the behavioural red)
+  - Falsifiers: (a) runner line removed → 3 e2e red (`[ [ 1003, null ], [ 1004, null ] ]` vs `true/false`); (b) fake insert line removed → same 3 red (`undefined`); both reverted
+  - Implementer verification: e2e 93 passed; `src/ingestion` 742 passed; build green
+  - Evidence re-run (Leader inline): same commands VERIFIED, but `npx vitest run src/database` → 4 failed: `schema.spec.ts` migration count (`expected … length of 23 but got 24`), column map (`{…29}` vs `{…28}`), last journal entry (`expected '0024_result_origin' to be '0023_move_ahead_early'`), plus environmental `No such built-in module: node:sqlite` → **MISMATCH → implicit FAIL** (missed consumer suite)
+  - runtime events: none
+- **Attempt 2** (effort xhigh): files changed: `server/src/database/drizzle/schema/schema.spec.ts` (count 24, `is_replicated: 'boolean'` in the column map, last entry `0024_result_origin` keeping max-`when` and above-0019 checks, new 0024 block reading the real SQL and down script)
+  - Falsifier: column removed from the spec map → `{…29}` vs `{…28}` red; reverted
+  - Evidence re-run (Leader inline): `src/database` 1 failed (the environmental `node:sqlite` only); full `npx vitest run` 7 failed / 5483 passed — all 7 environmental and outside the diff (`no-qa-tokens.spec.ts` Windows `config\x` paths ×5, `ai-contract.spec.ts` manifest, `node:sqlite`); e2e 93 passed; build green; lint one pre-existing warning — **VERIFIED**
+  - Reviewer (full, migration/data lenses): **PASS** — one shared literal for all load kinds, null stays null, no UPDATE path, snapshot/hash untouched, migration additive without default, down script safe; fixture edits key-only or inside new tests
+  - runtime events: none
+- **Review intensity:** not skipped — overrides (b) stored field, (e) rework, (f) data surface
+- spawns: implementer#1 not reported by host (51 tool calls, ~159k tokens, ended fail via re-run MISMATCH); implementer#2 not reported by host (18 calls, ~92k tokens, ended complete); reviewer not reported by host (ended complete)
+- **ADVISORY (4R, not gating):** RELIABILITY — `loads.unit-of-work.spec.ts` positional `params.slice(-3)`/`at(-1)` checks rely on drizzle writing `default` for an undefined `isReplicated`; RISK — MySQL `tinyint(1)` false-vs-NULL round-trip only checked on qatest (accepted, NFR gate table); READABILITY — early test's `snapshotHash` override could become a helper
+- **Requirements covered:** ROU-R-2 (all scenarios and clauses), ROU-NFR-1, NFR-3, NFR-4; NFR-2 for the ingestion and database suites
+- **Decisions made:** key-only forced edits accepted under the T-1 amended reading: `loads.unit-of-work.spec.ts` INSERT column regexes gained `is_replicated`; `schema.spec.ts` count/column/last-entry updated (not weakened). Round-2 e2e makes 1004 re-submitted so two round-2 memberships exist.
+- **Issues encountered:** the T-2 *Consumers* field missed `schema.spec.ts` (pins migration count, column set and last journal tag) — cost one attempt. Seven environmental unit failures on this Windows worktree (paths, `node:sqlite`, AI manifest) exist outside the diff.
+- **Running totals vs budget:** tasks 2/4 · LOC ~35 prod + ~150 test (+ generated migration) · review rounds 2 (+1 implicit FAIL) — within budget

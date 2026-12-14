@@ -37,7 +37,7 @@ Serial: T-2 touches the shared boundary `server/src/database/**`; T-3 reads the 
 
 ## T-2: Store the flag on each membership a load creates (migration 0024)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** ROU-R-2 (Scenario: any kind of load — AND `null` stores `null`, never `false`; Scenario: existing memberships — BUT must NOT default them, AND IT MUST NOT change other columns/snapshots/hash; Scenario: fixed at load), ROU-NFR-1, ROU-NFR-3, ROU-NFR-4
