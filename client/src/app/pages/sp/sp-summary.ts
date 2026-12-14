@@ -120,3 +120,24 @@ export function donutSegments(shares: readonly number[], r: number, gap: number)
     return segment;
   });
 }
+
+/** The QA status keys of a slice: Pending also holds `not_finished`; Not started has none (no status to filter by). */
+function sliceStatuses(key: string): readonly string[] {
+  if (key === 'none') return [];
+  return key === 'pending' ? ['pending', 'not_finished'] : [key];
+}
+
+/** The keys of a slice the list's QA status filter offers; empty when the slice cannot filter the table. */
+export function offeredStatuses(key: string, offered: readonly string[]): readonly string[] {
+  return sliceStatuses(key).filter((status) => offered.includes(status));
+}
+
+/**
+ * A slice picked in the overview (MG, 14-Dec: "filter results that need their action"): the table shows only its
+ * results; picked again (any of its statuses on), it lets them go and keeps the rest. Same `status` filter as the chip.
+ */
+export function toggleSlice(key: string, offered: readonly string[], current: readonly string[]): readonly string[] {
+  const keys = offeredStatuses(key, offered);
+  if (!keys.length) return current;
+  return keys.some((status) => current.includes(status)) ? current.filter((status) => !keys.includes(status)) : keys;
+}

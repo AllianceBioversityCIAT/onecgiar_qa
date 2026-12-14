@@ -18,6 +18,7 @@ import { SpCsvDownload } from './sp-csv-download';
 import { STEP_STATE_LABEL, statusLabel, statusTone, stepTone, stepWindow } from './sp-format';
 import { SpResultsRowsSkeleton, SpResultsSkeleton } from './sp-results-skeleton';
 import { SpResultsSummary, SpResultsSummarySkeleton } from './sp-results-summary';
+import { toggleSlice } from './sp-summary';
 
 interface LoadedResults {
   readonly timelineId: number | null;
@@ -115,7 +116,13 @@ const EXTRA_FILTERS: readonly { readonly key: SpExtraFilter; readonly label: str
         <!-- QA-23: the overview of every result of the timeline (filters do not change it). -->
         @if (summaryRows(); as all) {
           @if (all.length) {
-            <qa-sp-results-summary [rows]="all" [filtered]="filtersOn()" />
+            <qa-sp-results-summary
+              [rows]="all"
+              [filtered]="filtersOn()"
+              [offered]="statusKeys()"
+              [active]="ctx.statuses()"
+              (pick)="pickStatus($event)"
+            />
           }
         } @else if (overviewError(); as error) {
           <div data-testid="sp-summary-error" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-(--border) bg-(--surface) px-4 py-3" role="alert">
@@ -432,6 +439,8 @@ export class SpResultsPage {
   protected readonly statusOptions = computed<readonly QaMultiSelectOption[]>(() =>
     (this.current()?.options.statuses ?? []).map((o) => ({ value: o.key, label: o.label })),
   );
+  /** The QA status keys the status filter offers: the overview can pick only these. */
+  protected readonly statusKeys = computed(() => this.statusOptions().map((o) => o.value));
   protected readonly typeOptions = computed<readonly QaMultiSelectOption[]>(() =>
     (this.current()?.options.resultTypes ?? []).map((o) => ({ value: o.key, label: o.label })),
   );
@@ -484,6 +493,11 @@ export class SpResultsPage {
     this.ctx.statuses.set([]);
     this.ctx.resultTypes.set([]);
     this.ctx.extraFilters.set({});
+  }
+
+  /** A status picked in the overview: the table shows only its results; picked again, it lets it go. */
+  protected pickStatus(slice: string): void {
+    this.ctx.statuses.set(toggleSlice(slice, this.statusKeys(), this.ctx.statuses()));
   }
 
   protected setExtra(key: SpExtraFilter, values: readonly string[]): void {

@@ -1,5 +1,5 @@
 import { SpResultRow } from '../../core/api/sp.models';
-import { donutSegments, summarizeResults } from './sp-summary';
+import { donutSegments, summarizeResults, toggleSlice } from './sp-summary';
 
 const row = (over: Partial<SpResultRow> = {}): SpResultRow => ({
   resultCode: 1,
@@ -68,6 +68,19 @@ describe('summarizeResults', () => {
     const colorOf = (status: SpResultRow['status']): string => summarizeResults([row({ status })]).slices[0].color;
     for (const status of ['auto_validated', 'removed', 'removed_not_submitted', null] as const) expect(colorOf(status)).toBe(neutral);
     expect(colorOf('pending')).toBe('var(--st-pending-fg)');
+  });
+
+  it('a slice picked in the overview: only its statuses, picked again it lets them go; Pending also holds not_finished', () => {
+    const offered = ['pending', 'not_finished', 'quality_assessed', 'returned_to_program'];
+    expect(toggleSlice('returned_to_program', offered, [])).toEqual(['returned_to_program']);
+    expect(toggleSlice('quality_assessed', offered, ['returned_to_program'])).toEqual(['quality_assessed']);
+    expect(toggleSlice('returned_to_program', offered, ['quality_assessed', 'returned_to_program'])).toEqual(['quality_assessed']);
+    expect(toggleSlice('pending', offered, [])).toEqual(['pending', 'not_finished']);
+    expect(toggleSlice('pending', offered, ['not_finished'])).toEqual([]);
+    expect(toggleSlice('pending', ['pending'], [])).toEqual(['pending']);
+    // Nothing the filter offers: the pick changes nothing (Not started has no status to send).
+    expect(toggleSlice('none', offered, ['quality_assessed'])).toEqual(['quality_assessed']);
+    expect(toggleSlice('unresolved', offered, [])).toEqual([]);
   });
 
   it('a share under 1% still reads "<1%", never "0%"', () => {

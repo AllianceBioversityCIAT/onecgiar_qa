@@ -1,23 +1,29 @@
-import { Component, booleanAttribute, computed, input } from '@angular/core';
+import { Component, booleanAttribute, computed, input, output } from '@angular/core';
 import type { SpResultRow } from '../../core/api/sp.models';
 import { QaLoadingImports } from '../../ui';
-import { donutSegments, summarizeResults } from './sp-summary';
+import { donutSegments, offeredStatuses, summarizeResults } from './sp-summary';
 
 /** Radius and stroke of the QA status ring, in viewBox units (120 × 120). */
 const RING_R = 50;
 const RING_STROKE = 14;
 const RING_GAP = 2;
+/** The mark around a picked part: a thin arc outside the ring with a gap (ring edge 57, arc 59.5 → 62.5, past the box). */
+const MARK_R = 61;
+const MARK_STROKE = 3;
 
 /**
  * QA-23 (Ángel's list, approved 14-Dec), like the old platform's dashboard: how many results have comments, how
  * many comments there are and how many the program answered, and its results by QA status as a ring with a legend.
  * Fed every result of the timeline (filters ignored). The ring is drawing only (`aria-hidden`): the legend list
  * names every status with its count and share, so nothing is read from colour alone.
+ * A status the QA status filter offers is a toggle button in the legend (and a click target on the ring): it filters
+ * the table to that status with the same `status` filter as the chip (MG's mail, 14-Dec). The ring is pointer only;
+ * the keyboard goes through the legend buttons, so there is one tab stop per status.
  */
 @Component({
   selector: 'qa-sp-results-summary',
   imports: [QaLoadingImports],
-  host: { class: 'block' },
+  host: { class: 'block', '(click)': 'onRingClick($event)' },
   template: `
     <section
       data-testid="sp-summary"
@@ -29,6 +35,8 @@ const RING_GAP = 2;
         <p class="m-0 text-pretty text-(length:--fs-12) text-(--text-3)">
           Every result of this timeline.@if (filtered()) {
             Filters do not change these numbers.
+          } @else if (canPick()) {
+            Choose a status to filter the table.
           }
         </p>
       </div>
@@ -52,7 +60,7 @@ const RING_GAP = 2;
         <!-- The legend goes under the ring when the row is too narrow for both (phones with large text). -->
         <div class="flex min-w-0 flex-[1_1_20rem] flex-wrap items-center gap-4">
           <div class="relative size-[6.5rem] flex-none">
-            <svg aria-hidden="true" viewBox="0 0 120 120" class="block size-full">
+            <svg aria-hidden="true" viewBox="0 0 120 120" class="block size-full overflow-visible">
               <g [attr.transform]="'rotate(-90 60 60)'">
                 @for (s of ring(); track s.key) {
                   <circle
@@ -64,9 +72,25 @@ const RING_GAP = 2;
                     [attr.stroke-width]="ringStroke"
                     [attr.stroke-dasharray]="s.dash + ' ' + s.gap"
                     [attr.stroke-dashoffset]="s.offset"
+                    [attr.data-slice]="s.pickable ? s.key : null"
+                    [class.cursor-pointer]="s.pickable"
                   >
                     <title>{{ s.label }}: {{ s.count }} ({{ s.percent }})</title>
                   </circle>
+                  @if (s.pressed) {
+                    <circle
+                      data-testid="sp-summary-mark"
+                      cx="60"
+                      cy="60"
+                      [attr.r]="markR"
+                      fill="none"
+                      stroke="var(--text)"
+                      [attr.stroke-width]="markStroke"
+                      [attr.stroke-dasharray]="s.mark.dash + ' ' + s.mark.gap"
+                      [attr.stroke-dashoffset]="s.mark.offset"
+                      class="pointer-events-none"
+                    />
+                  }
                 }
               </g>
             </svg>
@@ -76,13 +100,30 @@ const RING_GAP = 2;
             </div>
           </div>
           <ul data-testid="sp-summary-legend" aria-label="Results by QA status" class="m-0 flex min-w-0 max-w-[24rem] flex-[1_1_10rem] list-none flex-col gap-1.5 p-0">
-            @for (s of summary().slices; track s.key) {
-              <li [qaReveal]="$index + 2" class="flex min-w-0 items-baseline gap-2 text-(length:--fs-13)">
-                <!-- The swatch sits on the first line of a label that wraps (large text, phones). -->
-                <span aria-hidden="true" class="size-[0.77em] flex-none self-start rounded-[3px] mt-[0.3em]" [style.background]="s.color"></span>
-                <span class="min-w-0 flex-1 text-pretty text-(--text-2)">{{ s.label }}</span>
-                <span class="font-semibold text-(--text) tabular-nums">{{ s.count }}</span>
-                <span class="min-w-[3ch] text-right text-(--text-3) tabular-nums">{{ s.percent }}</span>
+            @for (s of ring(); track s.key) {
+              <li [qaReveal]="$index + 2" class="min-w-0 text-(length:--fs-13)">
+                <!-- The swatch sits on the first line of a label that wraps (large text, phones). The button's padding
+                     is paid back by its negative margin, so a toggle line is as tall as a plain one. -->
+                @if (s.pickable) {
+                  <button
+                    type="button"
+                    [attr.aria-pressed]="s.pressed"
+                    (click)="pick.emit(s.key)"
+                    class="group -mx-1.5 -my-0.5 flex w-[calc(100%+0.75rem)] min-w-0 cursor-pointer items-baseline gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-(--surface-3) focus-visible:outline-2 focus-visible:outline-offset-1 aria-pressed:bg-(--surface-3) aria-pressed:shadow-[inset_0_0_0_1px_var(--border-strong)]"
+                  >
+                    <span aria-hidden="true" class="size-[0.77em] flex-none self-start rounded-[3px] mt-[0.3em]" [style.background]="s.color"></span>
+                    <span class="min-w-0 flex-1 text-pretty text-(--text-2) group-aria-pressed:font-semibold group-aria-pressed:text-(--text)">{{ s.label }}</span>
+                    <span class="font-semibold text-(--text) tabular-nums">{{ s.count }}</span>
+                    <span class="min-w-[3ch] text-right text-(--text-3) tabular-nums">{{ s.percent }}</span>
+                  </button>
+                } @else {
+                  <div class="flex min-w-0 items-baseline gap-2">
+                    <span aria-hidden="true" class="size-[0.77em] flex-none self-start rounded-[3px] mt-[0.3em]" [style.background]="s.color"></span>
+                    <span class="min-w-0 flex-1 text-pretty text-(--text-2)">{{ s.label }}</span>
+                    <span class="font-semibold text-(--text) tabular-nums">{{ s.count }}</span>
+                    <span class="min-w-[3ch] text-right text-(--text-3) tabular-nums">{{ s.percent }}</span>
+                  </div>
+                }
               </li>
             }
           </ul>
@@ -96,19 +137,39 @@ export class SpResultsSummary {
   readonly rows = input.required<readonly SpResultRow[]>();
   /** A filter is on: the band says it does not follow them. */
   readonly filtered = input(false, { transform: booleanAttribute });
+  /** The QA status keys the list's status filter offers: only their parts can be picked. */
+  readonly offered = input<readonly string[]>([]);
+  /** The QA statuses the status filter has on: their parts read pressed. */
+  readonly active = input<readonly string[]>([]);
+  /** A part was picked (its slice key): the page toggles it in the status filter. */
+  readonly pick = output<string>();
 
   protected readonly ringR = RING_R;
   protected readonly ringStroke = RING_STROKE;
+  protected readonly markR = MARK_R;
+  protected readonly markStroke = MARK_STROKE;
   protected readonly summary = computed(() => summarizeResults(this.rows()));
   protected readonly ring = computed(() => {
     const slices = this.summary().slices;
-    const segments = donutSegments(
-      slices.map((s) => s.share),
-      RING_R,
-      RING_GAP,
-    );
-    return slices.map((s, i) => ({ ...s, ...segments[i] }));
+    const shares = slices.map((s) => s.share);
+    const segments = donutSegments(shares, RING_R, RING_GAP);
+    const marks = donutSegments(shares, MARK_R, (RING_GAP * MARK_R) / RING_R);
+    const offered = this.offered();
+    const active = this.active();
+    return slices.map((s, i) => {
+      const keys = offeredStatuses(s.key, offered);
+      return { ...s, ...segments[i], mark: marks[i], pickable: keys.length > 0, pressed: keys.some((k) => active.includes(k)) };
+    });
   });
+  protected readonly canPick = computed(() => this.ring().some((s) => s.pickable));
+
+  /** Pointer on the ring: a part with a `data-slice` picks it, like its legend button (the keyboard path). */
+  protected onRingClick(event: MouseEvent): void {
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest('button')) return;
+    const key = target.closest('circle[data-slice]')?.getAttribute('data-slice');
+    if (key) this.pick.emit(key);
+  }
 }
 
 /** The overview band while the results load: same card, two tiles, the ring with its hole and four legend lines. */

@@ -285,6 +285,111 @@ describe('SpResultsPage', () => {
       expect(text(band()!.querySelector('[data-testid=sp-summary-with-comments]'))).toBe('Results with comments 0 of 1 result');
     });
 
+    // MG's mail (14-Dec): "so submitters can follow their progress and filter results that need their action".
+    describe('a status of the overview filters the table', () => {
+      const pick = (label: string): HTMLButtonElement | undefined =>
+        [...(band()?.querySelectorAll<HTMLButtonElement>('[data-testid=sp-summary-legend] button') ?? [])].find((b) => text(b).startsWith(label));
+      const clearFilters = (): HTMLButtonElement | undefined =>
+        [...el().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear filters');
+
+      it('a status of the legend filters the table with the status param, shows it pressed, and a second click lets it go; the band keeps counting the timeline', async () => {
+        await open();
+        await flushResults(7);
+        expect(pick('Returned to program')?.type).toBe('button');
+        expect(pick('Returned to program')!.getAttribute('aria-pressed')).toBe('false');
+        expect(text(band())).toContain('Choose a status to filter the table.');
+
+        pick('Returned to program')!.click();
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual(['returned_to_program']);
+        const [filtered, ...others] = resultsCalls();
+        expect(others.length).toBe(0);
+        expect(filtered.request.params.get('status')).toBe('returned_to_program');
+        filtered.flush(spOk(spResults({ rows: [spResults().rows[0]] })));
+        await settle();
+        expect(el().querySelectorAll('tbody tr').length).toBe(1);
+        expect(pick('Returned to program')!.getAttribute('aria-pressed')).toBe('true');
+        expect(pick('Quality Assessed')!.getAttribute('aria-pressed')).toBe('false');
+        expect(band()!.querySelectorAll('[data-testid=sp-summary-mark]').length).toBe(1);
+        expect(legend()).toEqual(['Quality Assessed 1 50%', 'Returned to program 1 50%']);
+        expect(text(band()!.querySelector('[data-testid=sp-summary-with-comments]'))).toBe('Results with comments 1 of 2 results');
+
+        pick('Returned to program')!.click();
+        await settle();
+        const all = resultsCalls();
+        expect(all.length).toBe(1);
+        expect(all[0].request.params.has('status')).toBe(false);
+        all[0].flush(spOk(spResults()));
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual([]);
+        expect(pick('Returned to program')!.getAttribute('aria-pressed')).toBe('false');
+        expect(band()!.querySelectorAll('[data-testid=sp-summary-mark]').length).toBe(0);
+        expect(el().querySelectorAll('tbody tr').length).toBe(2);
+      });
+
+      it('another status replaces the one picked, and the same status picked in the QA status filter reads pressed', async () => {
+        await open();
+        await flushResults(7);
+        pick('Returned to program')!.click();
+        await settle();
+        resultsCalls().forEach((c) => c.flush(spOk(spResults({ rows: [spResults().rows[0]] }))));
+        await settle();
+        pick('Quality Assessed')!.click();
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual(['quality_assessed']);
+        resultsCalls().forEach((c) => c.flush(spOk(spResults({ rows: [spResults().rows[1]] }))));
+        await settle();
+        expect(pick('Quality Assessed')!.getAttribute('aria-pressed')).toBe('true');
+        expect(pick('Returned to program')!.getAttribute('aria-pressed')).toBe('false');
+
+        TestBed.inject(SpContext).statuses.set(['quality_assessed', 'returned_to_program']);
+        await settle();
+        resultsCalls().forEach((c) => c.flush(spOk(spResults())));
+        await settle();
+        expect(pick('Quality Assessed')!.getAttribute('aria-pressed')).toBe('true');
+        expect(pick('Returned to program')!.getAttribute('aria-pressed')).toBe('true');
+        pick('Returned to program')!.click();
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual(['quality_assessed']);
+        resultsCalls().forEach((c) => c.flush(spOk(spResults({ rows: [spResults().rows[1]] }))));
+        await settle();
+      });
+
+      it('Clear filters lets the picked status go', async () => {
+        await open();
+        await flushResults(7);
+        pick('Quality Assessed')!.click();
+        await settle();
+        resultsCalls().forEach((c) => c.flush(spOk(spResults({ rows: [spResults().rows[1]] }))));
+        await settle();
+        clearFilters()!.click();
+        await settle();
+        resultsCalls().forEach((c) => c.flush(spOk(spResults())));
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual([]);
+        expect(pick('Quality Assessed')!.getAttribute('aria-pressed')).toBe('false');
+      });
+
+      it('a click on a part of the ring does what its legend line does', async () => {
+        await open();
+        await flushResults(7);
+        band()!.querySelector<SVGCircleElement>('circle[data-slice=quality_assessed]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual(['quality_assessed']);
+        resultsCalls().forEach((c) => c.flush(spOk(spResults({ rows: [spResults().rows[1]] }))));
+        await settle();
+        expect(pick('Quality Assessed')!.getAttribute('aria-pressed')).toBe('true');
+      });
+
+      it('a status the QA status filter does not offer (Not started) is a plain line, not a button', async () => {
+        await open();
+        await flushResults(7, spResults({ rows: [...spResults().rows, { ...spResults().rows[1], resultCode: 125, status: null }] }));
+        expect(legend()).toContain('Not started 1 33%');
+        expect(pick('Not started')).toBeUndefined();
+        expect(band()!.querySelector('circle[data-slice=none]')).toBeNull();
+      });
+    });
+
     it('no band for a timeline without results', async () => {
       await open();
       await flushResults(7, spResults({ rows: [] }));
