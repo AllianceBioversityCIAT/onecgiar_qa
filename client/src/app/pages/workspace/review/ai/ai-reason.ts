@@ -8,8 +8,7 @@ export const AI_REASON_MAX = 200;
 
 /**
  * FR-10: validating IRL / IUL with a reported level 2 or more above the AI's asks for a one-line reason first.
- * Only an available suggestion counts; a pending or unavailable one never asks. QA-14: only a level the chip shows
- * (verified, non-blank quote, `shownQuoteOf`); a chip drawn "Suggestion not available" never asks.
+ * Only an available suggestion counts; a pending or unavailable one never asks.
  */
 export function needsReason(
   fieldKey: string,
@@ -18,6 +17,7 @@ export function needsReason(
 ): boolean {
   // IRL / IUL only: an indicative field (category, use numbers) never asks for a reason.
   if (!isLevelField(fieldKey) || ai === null || reportedLevel === null) return false;
+  // QA-14: only a level the chip shows (verified, non-blank quote); a chip drawn "Suggestion not available" never asks.
   if (ai.valueKind !== 'level' || shownQuoteOf(ai) === null) return false;
   return reportedLevel - ai.suggestedValue >= 2;
 }
