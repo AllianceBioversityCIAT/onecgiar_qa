@@ -463,7 +463,7 @@ export class ReviewView {
     else if (action === 'undo') void this.writeGrey(key);
   }
 
-  /** Check all, or Uncheck all once every Assessed field is green. */
+  /** Approve all (F-068; was "Check all"), or Uncheck all once every Assessed field is green. */
   protected toggleAll(): void {
     if (this.allGreen()) void this.writeGrey(ALL_FIELDS);
     else this.setGreen(ALL_FIELDS);

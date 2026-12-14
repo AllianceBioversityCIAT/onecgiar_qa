@@ -896,7 +896,7 @@ export class ReviewStore implements OnDestroy {
             : message
           : // Check all by keys still refused (another escalate landed meanwhile, contract § 4.2): one by one.
             names.length
-            ? `Escalated to TPB: ${names.join(', ')}. Check all cannot run; validate the other fields one by one.`
+            ? `Escalated to TPB: ${names.join(', ')}. Approve all cannot run; validate the other fields one by one.`
             : 'A core field is escalated to TPB, so Check all cannot run. Validate the other fields one by one.',
       );
     }

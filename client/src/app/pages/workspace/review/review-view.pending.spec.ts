@@ -60,6 +60,8 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
   const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const buttons = (el: Element) => [...el.querySelectorAll('button')];
   const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
+  /** F-068: "Approve all" (was "Check all") carries the pending count in its name. */
+  const approveAll = (el: Element) => buttons(el).find((b) => /^Approve all( \(\d+\))?$/.test(text(b)));
   const footer = (el: Element) => el.querySelector('qa-review-footer')!;
   const progress = (el: Element) => el.querySelector('[data-testid="review-progress"]');
   const announcer = (el: Element) => el.querySelector('[data-testid="review-announcer"]');
@@ -244,7 +246,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       const el = await open();
       const all = ['general.title', 'general.description', 'toc.entries', 'geo.countries', 'geo.regions'];
       api.setValidations.mockReturnValueOnce(of(summary({ validations: all.map((fieldKey) => ({ fieldKey, validated: true })) })));
-      byName(el, 'Check all')!.click();
+      approveAll(el)!.click();
       await settle();
       expect(text(announcer(el))).toBe('All fields validated');
       expect(text(progress(el))).toContain('All fields reviewed');
@@ -277,6 +279,36 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       await settle();
       expect(card(el, 'geo.countries')!.querySelector('[role="alert"]')).toBeNull();
       expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+    });
+  });
+
+  describe('F-068: "Approve all", the one-click validation, is easy to spot', () => {
+    it('says "Approve all" with the pending count, in the tonal tone, and still validates every field in one request', async () => {
+      const el = await open();
+      expect(byName(el, 'Check all')).toBeUndefined();
+      const all = byName(el, 'Approve all (3)')!;
+      expect(all).toBeDefined();
+      // Same tone as the per-field Approve: the soft green fill, not the grey secondary.
+      expect(all.className).toContain('bg-(--tint-2)');
+      const keys = ['general.title', 'general.description', 'toc.entries', 'geo.countries', 'geo.regions'];
+      api.setValidations.mockReturnValueOnce(of(summary({ validations: keys.map((fieldKey) => ({ fieldKey, validated: true })) })));
+      all.click();
+      await settle();
+      expect(api.setValidations).toHaveBeenCalledTimes(1);
+      expect(api.setValidations.mock.calls[0][2]).toEqual({ all: true, validated: true });
+      // Everything green: the button turns back into the quiet "Uncheck all".
+      const undo = byName(el, 'Uncheck all')!;
+      expect(undo.className).not.toContain('bg-(--tint-2)');
+    });
+
+    it('the count follows the footer: one field approved, one less', async () => {
+      const el = await open();
+      byName(el, 'Geographic location, 2 pending')!.click();
+      await settle();
+      api.setValidations.mockReturnValueOnce(of(greens('geo.countries')));
+      byName(el, 'Approve Countries')!.click();
+      await settle();
+      expect(byName(el, 'Approve all (2)')).toBeDefined();
     });
   });
 

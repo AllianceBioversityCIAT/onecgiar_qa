@@ -108,6 +108,8 @@ describe('ReviewView on the assessment API', () => {
   const text = (el: Element) => el.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const buttons = (el: Element) => [...el.querySelectorAll('button')];
   const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
+  /** F-068: "Approve all" (was "Check all") carries the pending count in its name. */
+  const approveAll = (el: Element) => buttons(el).find((b) => /^Approve all( \(\d+\))?$/.test(text(b)));
   const cards = (el: Element) => [...el.querySelectorAll('qa-review-field-card')];
   const card = (el: Element, label: string) => cards(el).find((c) => text(c).startsWith(label))!;
 
@@ -282,7 +284,7 @@ describe('ReviewView on the assessment API', () => {
         expect(a.getAttribute('rel')).toBe('noopener noreferrer');
         expect(text(a)).toBe('Open in Reporting (opens in a new tab)');
         expect(a.querySelector('.sr-only')!.textContent).toBe(' (opens in a new tab)');
-        expect(byName(el, 'Check all')).toBeDefined();
+        expect(approveAll(el)).toBeDefined();
       });
 
       it('reportingUrl null: no link, Check all unchanged', async () => {
@@ -290,7 +292,7 @@ describe('ReviewView on the assessment API', () => {
         api.view.mockReturnValue(of({ ...v, header: { ...v.header, reportingUrl: null } }));
         const el = await open();
         expect(link(el)).toBeNull();
-        expect(byName(el, 'Check all')).toBeDefined();
+        expect(approveAll(el)).toBeDefined();
       });
 
       it('field absent: no link and no error', async () => {
@@ -302,7 +304,7 @@ describe('ReviewView on the assessment API', () => {
         api.view.mockReturnValue(of(withUrl({ writable: false, readOnlyReason: 'step_closed' })));
         const el = await open();
         expect(link(el)?.getAttribute('href')).toBe(URL);
-        expect(byName(el, 'Check all')).toBeUndefined();
+        expect(approveAll(el)).toBeUndefined();
       });
     });
 
@@ -493,7 +495,7 @@ describe('ReviewView on the assessment API', () => {
       it('Check all is one request for every Assessed field (round 1 never ends on it, so nothing is asked first)', async () => {
         api.view.mockImplementation(() => of(uncommented(viewFixture())));
         const el = await open();
-        byName(el, 'Check all')!.click();
+        approveAll(el)!.click();
         await settle();
         expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
         expect(api.setValidations).toHaveBeenCalledTimes(1);
@@ -1603,7 +1605,7 @@ describe('ReviewView on the assessment API', () => {
       it('Check all with an escalated core field never asks "Finish as Quality Assessed?" (it cannot end the review)', async () => {
         api.view.mockReturnValue(of(withThread({ decision: escalate }, [], withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false })))));
         const el = await open();
-        byName(el, 'Check all')!.click();
+        approveAll(el)!.click();
         await settle();
         expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
@@ -1896,7 +1898,7 @@ describe('ReviewView on the assessment API', () => {
       expect(text(el)).not.toMatch(/\d+ pending/);
       expect(text(el)).not.toContain('Not validated');
       const names = buttons(el).map((b) => b.getAttribute('aria-label') ?? text(b));
-      expect(names.filter((n) => /^(Approve|Undo|Add comment|Check all|Uncheck all|Finish assessment)/.test(n))).toEqual([]);
+      expect(names.filter((n) => /^(Approve|Undo|Add comment|Uncheck all|Finish assessment)/.test(n))).toEqual([]);
     });
 
     it('nothing to assess: the navigator says so instead of "0 of 0 fields resolved"', async () => {
