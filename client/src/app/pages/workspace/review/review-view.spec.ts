@@ -1836,6 +1836,25 @@ describe('ReviewView on the assessment API', () => {
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
       });
 
+      it('a decidable item that is not pending (already decided, escalate still offered) lets the field in: counted and sent', async () => {
+        // Still decidable (escalate stays offered) but decided: not pending, so the server does not block it.
+        api.view.mockReturnValue(
+          of(withThread({ decidable: true, choices: ['escalate'], decision: { decision: 'agree_program', body: 'Fine.', decidedAt: '2026-11-25T11:00:00.000Z' } })),
+        );
+        const el = await open();
+        const all = approveAll(el)!;
+        expect(text(all)).toBe('Approve all (1)');
+        expect(all.disabled).toBe(false);
+        all.click();
+        await settle();
+        // Every core field would be green after it, so the end is confirmed first (and only then sent).
+        expect(document.body.textContent).toContain('Finish as Quality Assessed?');
+        expect(api.setValidations).not.toHaveBeenCalled();
+        (harness.routeDebugElement!.componentInstance as { confirmEnd(): void }).confirmEnd();
+        await settle();
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, all: true });
+      });
+
       it('only undecided fields left: no number, disabled, the reason in its title, and nothing is sent', async () => {
         api.view.mockReturnValue(of(roundTwoViewFixture()));
         const el = await open();

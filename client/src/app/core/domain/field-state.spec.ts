@@ -2,7 +2,7 @@
 import { FIELD_STATE_CASES } from '../../pages/workspace/review/review.field-state-fixture';
 import { field } from '../../pages/workspace/review/review.api-fixture';
 import { threadItem } from '../../pages/workspace/review/review.round2-fixture';
-import { awaitsLeadDecision, fieldState, isGreen } from './field-state';
+import { awaitsLeadDecision, fieldState, isGreen, isPendingItem } from './field-state';
 
 describe('fieldState (T1): one rule for what a field is, per reader and round', () => {
   for (const c of FIELD_STATE_CASES) {
@@ -39,5 +39,16 @@ describe('fieldState (T1): one rule for what a field is, per reader and round', 
     expect(awaitsLeadDecision({ thread: [threadItem({ decidable: false, choices: [] })] })).toBe(false);
     expect(awaitsLeadDecision({ thread: [] })).toBe(false);
     expect(awaitsLeadDecision({})).toBe(false);
+  });
+
+  it('F-068: "pending" is one mark per item (isPendingItem): decidable alone is not pending once decided', () => {
+    const agree = { decision: 'agree_program' as const, body: 'Fine.', decidedAt: '2026-11-25T11:00:00.000Z' };
+    expect(isPendingItem(threadItem())).toBe(true);
+    expect(isPendingItem(threadItem({ choices: ['escalate'], decision: agree }))).toBe(false);
+    expect(isPendingItem(threadItem({ decidable: false, choices: [] }))).toBe(false);
+    // The field follows the item mark, nothing else.
+    for (const t of [threadItem(), threadItem({ decision: agree }), threadItem({ decidable: false, choices: [] })]) {
+      expect(awaitsLeadDecision({ thread: [t] })).toBe(isPendingItem(t));
+    }
   });
 });

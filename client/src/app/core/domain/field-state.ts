@@ -45,11 +45,19 @@ export const isEscalated = (f: Pick<AssessmentField, 'thread' | 'comments'>): bo
   f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate');
 
 /**
- * Round 2 (Lead): a round-1 comment of the field's thread still waits for the Lead's decision (decidable, none taken:
- * the item that offers "Agree with the program" / "Escalate to TPB"). The server refuses a green write naming such a
- * field, the whole request (409 `ASSESSMENT_CORE_COMMENT_UNDECIDED`, FR-8 *none*), so no green write may send it.
+ * The ONE mark of a thread item still waiting for the reader's decision: the mapper's `pending` (the "to decide"
+ * counters and the card) and, for the Lead, the green that the server refuses (`awaitsLeadDecision`) both read it, so a
+ * change of the rule (e.g. the server's `decisionRequired` for optional decisions on accepted comments) goes here only.
+ * Never read `decidable` / `choices` for "undecided" elsewhere: an item may be decidable without its decision being due.
  */
-export const awaitsLeadDecision = (f: Pick<AssessmentField, 'thread'>): boolean => (f.thread ?? []).some((t) => t.decidable && !t.decision);
+export const isPendingItem = (t: Pick<ThreadItem, 'decidable' | 'decision'>): boolean => t.decidable && !t.decision;
+
+/**
+ * Round 2 (Lead): a round-1 comment of the field's thread is still pending (`isPendingItem`). The server refuses a
+ * green write naming such a field, the whole request (409 `ASSESSMENT_CORE_COMMENT_UNDECIDED`, FR-8 *none*), so no
+ * green write may send it.
+ */
+export const awaitsLeadDecision = (f: Pick<AssessmentField, 'thread'>): boolean => (f.thread ?? []).some(isPendingItem);
 
 /** Round 2 (Lead): the green is round 1's, unchanged, because the Lead stored nothing. */
 export const isCarried = (f: Pick<AssessmentField, 'mode' | 'validated' | 'effectiveValidated' | 'carried'>): boolean =>

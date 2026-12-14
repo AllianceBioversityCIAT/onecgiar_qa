@@ -36,6 +36,7 @@ import {
   plannedBranch,
   inScope,
   isJudge,
+  isPendingItem,
   isStanding,
   isTpbKind,
   openComments,
@@ -696,7 +697,8 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
         : null,
       choices,
       // Counters (to decide / open) are the caller's cases only: a TPB / PPU item that is not a case never counts.
-      pending: t.decidable && !t.decision && (!isJudge(mode) || isCase(t, mode)),
+      // `isPendingItem`: the one rule for "waits for a decision"; F-068's Approve all reads the same one.
+      pending: isPendingItem(t) && (!isJudge(mode) || isCase(t, mode)),
       // The TPB and the PPU read the Lead's own escalated comment as a round-2 item.
       own: mode !== 'lead' && t.round === 2,
       mode,
