@@ -52,6 +52,7 @@ describe('CycleLoads', () => {
   let startCalls: number;
   let listAnswer: () => Observable<readonly LoadItem[]>;
   let detail: LoadDetail;
+  let getAnswer: () => Observable<LoadDetail>;
   let reloads: number;
   let errors: string[];
   let loads: CycleLoads;
@@ -63,6 +64,7 @@ describe('CycleLoads', () => {
     startCalls = 0;
     listAnswer = () => of([item()]);
     detail = { ...item({ status: 'completed', total: 33, processed: 33 }), summary };
+    getAnswer = () => of(detail);
     reloads = 0;
     errors = [];
     TestBed.configureTestingModule({
@@ -73,7 +75,7 @@ describe('CycleLoads', () => {
           useValue: {
             start: () => (startCalls++, starts),
             list: () => listAnswer(),
-            get: () => of(detail),
+            get: () => getAnswer(),
           },
         },
         { provide: CycleStore, useValue: { timelines, load: () => (reloads++, Promise.resolve(true)) } },
@@ -161,6 +163,49 @@ describe('CycleLoads', () => {
     await loads.resume(timelines());
     expect([...loads.earlyTimelines()]).toEqual([28]);
     expect(loads.active()).toMatchObject({ timelineId: 't28', loadId: 6 });
+  });
+
+  // Review 14-dic: in-session the badge hung on the matrix read (movedTimelines); a later 503 replaced it and the badge went.
+  describe('an early move followed in this session (track)', () => {
+    const early = { cells: [{ programId: 3, resultTypeKey: 'policy_change' }] };
+    const endWith = async (row: LoadItem) => {
+      loads.track(timelines()[0], { id: 9, status: 'running' });
+      listAnswer = () => of([row]);
+      await vi.advanceTimersByTimeAsync(LOAD_POLL_MS);
+      await flush();
+    };
+
+    it('that ends marks its timeline as holding an early move (step 3 "Open early"), with no later read needed', async () => {
+      await endWith(item({ status: 'completed', total: 2, processed: 2, early }));
+      expect(loads.active()).toBeNull();
+      expect([...loads.earlyTimelines()]).toEqual([27]);
+    });
+
+    it('marks it even when its summary cannot be read', async () => {
+      getAnswer = () => throwError(() => new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'down' }));
+      await endWith(item({ status: 'completed', total: 2, processed: 2, early }));
+      expect([...loads.earlyTimelines()]).toEqual([27]);
+    });
+
+    it('keeps the timelines already marked', async () => {
+      loads.earlyTimelines.set(new Set([28]));
+      await endWith(item({ status: 'completed', total: 2, processed: 2, early }));
+      expect([...loads.earlyTimelines()].sort()).toEqual([27, 28]);
+    });
+
+    it('a failed early move or a normal load marks nothing', async () => {
+      await endWith(item({ status: 'failed', failureReason: 'ABANDONED', early }));
+      await endWith(item({ id: 9, status: 'completed' }));
+      expect([...loads.earlyTimelines()]).toEqual([]);
+    });
+  });
+
+  it('resume keeps the mark of a timeline whose loads could not be read (a failed read never erases a good one)', async () => {
+    loads.earlyTimelines.set(new Set([27]));
+    let calls = 0;
+    listAnswer = () => (++calls === 1 ? throwError(() => new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'down' })) : of([item({ status: 'completed' })]));
+    await loads.resume(timelines());
+    expect([...loads.earlyTimelines()]).toEqual([27]);
   });
 
   it('resume with nothing running leaves the button free', async () => {

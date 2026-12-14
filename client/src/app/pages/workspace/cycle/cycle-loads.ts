@@ -91,7 +91,12 @@ export class CycleLoads {
     );
     if (this.destroyed) return;
     const early = new Set<number>();
-    for (const entry of lists) if (entry?.items.some((i) => isEarlyLoad(i) && i.status !== 'failed')) early.add(entry.t.apiId);
+    const before = this.earlyTimelines();
+    lists.forEach((entry, i) => {
+      const apiId = withId[i].apiId;
+      // A timeline whose loads could not be read keeps the mark it had: a failed read never erases a good one.
+      if (entry ? entry.items.some((x) => isEarlyLoad(x) && x.status !== 'failed') : before.has(apiId)) early.add(apiId);
+    });
     this.earlyTimelines.set(early);
     if (this.active()) return;
     for (const entry of lists) {
@@ -139,7 +144,7 @@ export class CycleLoads {
         this.active.set({ ...a, status: 'running', processed: item.processed, total: item.total });
         return this.schedule();
       }
-      await this.end(a, item.id);
+      await this.end(a, item);
     } catch {
       if (++this.failures >= MAX_POLL_FAILURES) {
         this.active.set(null);
@@ -151,15 +156,18 @@ export class CycleLoads {
   }
 
   /** Read the summary once, close the counter and refresh the timelines. */
-  private async end(a: ActiveLoad, loadId: number): Promise<void> {
+  private async end(a: ActiveLoad, item: LoadItem): Promise<void> {
     let detail: LoadDetail | null = null;
     try {
-      detail = await firstValueFrom(this.api.get(a.apiId, loadId));
+      detail = await firstValueFrom(this.api.get(a.apiId, item.id));
     } catch {
       this.toasts.error(`The load into ${a.name} ended, but we could not read its summary.`);
     }
     if (this.destroyed) return;
     this.active.set(null);
+    // An early move that did not fail opens the Lead step early, as `resume` reads it from GET loads: marked from the
+    // polled row (not the summary, which may be unreadable), so the step-3 badge never hangs on a later matrix read.
+    if (isEarlyLoad(item) && item.status !== 'failed') this.earlyTimelines.update((s) => new Set(s).add(a.apiId));
     if (detail) this.finished.set({ timelineName: a.name, apiId: a.apiId, detail });
     void this.store.load(true);
   }
