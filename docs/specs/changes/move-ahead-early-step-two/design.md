@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Spec path | `docs/specs/changes/move-ahead-early-step-two` |
-| Status | Draft — Phase 2 |
+| Status | Approved (Santi, 2026-12-14); `JUDGMENT: APPROVED` (2 rounds), I-1 applied |
 | Depth | Standard |
 | Verified at | `origin/staging` `7632e68e` (worktree HEAD `8b3dc5a9` differs only in this spec's docs) |
 | Requirements | `requirements.md` (Phase 1 approved by Santi, 2026-12-14; *Assessed* corrected here, P-3) |

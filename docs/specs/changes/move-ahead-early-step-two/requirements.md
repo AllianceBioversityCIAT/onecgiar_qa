@@ -4,7 +4,7 @@
 
 | Spec path | Status | Ticket | Depth | Last updated |
 |---|---|---|---|---|
-| `docs/specs/changes/move-ahead-early-step-two` | Draft — Phase 1 | none yet | Standard (one migration, two routes, SP gates, one widened gate) | 2026-12-14 |
+| `docs/specs/changes/move-ahead-early-step-two` | Approved (Santi, 2026-12-14) | none yet | Standard (one migration, two routes, SP gates, one widened gate) | 2026-12-14 |
 
 | Field | Value |
 |---|---|

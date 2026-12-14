@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Spec | `docs/specs/changes/move-ahead-early-step-two` (requirements approved; design `JUDGMENT: APPROVED`, I-1 applied) |
+| Spec | `docs/specs/changes/move-ahead-early-step-two` (requirements, design and tasks approved by Santi, 2026-12-14; design `JUDGMENT: APPROVED`, I-1 applied) |
 | Branch | `feat/move-ahead-early-step-two` (worktree `D:\PRMS\onecgiar_qa-step-two`, from `origin/staging` `7632e68e`) |
 | Budget | 10 tasks · ~6,000 LOC (≈1,500 production, ≈4,500 tests) · ~16 review rounds (design § 10) |
 | Verification (server) | `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot`; routes also `pnpm test:e2e --reporter=dot` |
