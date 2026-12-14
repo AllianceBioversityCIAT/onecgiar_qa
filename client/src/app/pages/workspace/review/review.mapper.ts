@@ -18,8 +18,9 @@ import {
 } from '../../../core/api/assessment.models';
 import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/acting-role';
 import { evidenceEntry, isEvidence } from '../../../core/domain/evidence-entry';
-import { COMPLEMENTARY_KEY, complementaryEntries } from '../../../core/domain/complementary-innovations';
-import { evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
+import { COMPLEMENTARY_KEY, complementaryEntries, complementaryEvidenceEntries } from '../../../core/domain/complementary-innovations';
+import { EVIDENCE_KEY, EvidenceLists, PACKAGE_CORE_EVIDENCE_KEYS, ROW_EVIDENCE_KEY, hasRowEvidence, levelEvidence, rowEvidence, useNumbersEvidence } from '../../../core/domain/field-evidence';
+import { TagEvidenceItem, evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
 import {
   ReviewerMode,
   fieldMark,
@@ -51,6 +52,7 @@ import {
   DecisionNoteVm,
   FieldActions,
   EntryPartVm,
+  EvidenceLinkRowVm,
   EvidenceRowVm,
   FieldVm,
   ResponseTone,
@@ -765,14 +767,87 @@ function toOwnVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
     }));
 }
 
-/** F-028: the key of the evidence field, and the evidences it holds (null = the result has no evidence section). */
-const EVIDENCE_KEY = 'evidence.items';
-function evidenceOf(view: Pick<AssessmentView, 'sections' | 'other'>): readonly unknown[] | null {
-  const found = [...view.sections.flatMap((s) => s.fields), ...view.other].find((f) => f.key === EVIDENCE_KEY);
-  // Absent, not applicable, not a list or empty and not required: nothing can be said to miss, so no notice. F-033's own
-  // rule, not `quietlyEmpty`: whether the key changed since round 1 (F-064) says nothing about what Reporting holds now.
-  if (!found || found.notApplicable || !Array.isArray(found.value) || emptyAndOptional(found)) return null;
-  return found.value;
+type FieldsOfView = Pick<AssessmentView, 'sections' | 'other'>;
+const fieldsOfView = (view: FieldsOfView): readonly AssessmentField[] => [...view.sections.flatMap((s) => s.fields), ...view.other];
+
+/** The list a field of the view holds, as sent: null when the view has no such field, it does not apply or it is not a list. */
+function heldList(fields: readonly AssessmentField[], key: string): readonly unknown[] | null {
+  const found = fields.find((f) => f.key === key);
+  return found && !found.notApplicable && Array.isArray(found.value) ? found.value : null;
+}
+
+/**
+ * F-028: the list a field holds, for another field to say what it has there (the evidences of the Evidence section,
+ * a step 3 evidence list of an Innovation Package). Null = nothing can be said: absent, not applicable, not a list, or
+ * empty and not required. F-033's own rule, not `quietlyEmpty`: whether the key changed since round 1 (F-064) says
+ * nothing about what Reporting holds now.
+ */
+function readableList(fields: readonly AssessmentField[], key: string): readonly unknown[] | null {
+  const found = fields.find((f) => f.key === key);
+  return found && !emptyAndOptional(found) ? heldList(fields, key) : null;
+}
+
+/**
+ * The evidences an Innovation Package keeps for its Impact Area tags. It has no Evidence section: Reporting flags them
+ * on the step 3 evidence (core innovation and every enabler, either level) and warns the program when an area scored
+ * Principal has none there. `complete` = the three sources are in the view; when one is missing (hidden by the
+ * configuration, a snapshot older than the lists) the flagged evidence may sit there, so a missing one is not claimed.
+ * Null = the view has none of them (not a package, or nothing to read).
+ */
+function packageTagEvidence(fields: readonly AssessmentField[]): { readonly items: readonly unknown[]; readonly complete: boolean } | null {
+  const core = PACKAGE_CORE_EVIDENCE_KEYS.map((key) => heldList(fields, key));
+  const enablers = heldList(fields, COMPLEMENTARY_KEY);
+  const sources = [...core, enablers];
+  if (sources.every((list) => list === null)) return null;
+  return { items: [...core.flatMap((list) => list ?? []), ...complementaryEvidenceEntries(enablers)], complete: sources.every((list) => list !== null) };
+}
+
+/** Where the fields of one result read their evidence: the Evidence section, or for an Innovation Package its step 3 lists. */
+function evidenceContextOf(view: FieldsOfView): EvidenceContext {
+  const fields = fieldsOfView(view);
+  const lists: EvidenceLists = (key) => readableList(fields, key);
+  const own = lists(EVIDENCE_KEY);
+  if (own !== null) return { tags: own, tagsComplete: true, lists };
+  const pack = packageTagEvidence(fields);
+  return { tags: pack?.items ?? null, tagsComplete: pack?.complete ?? true, lists };
+}
+
+/**
+ * The evidence of a readiness / use level, for the card to list under it (`levelEvidence`). Null (nothing on the card)
+ * also for a level with no value and for a level 0 with no evidence: Reporting asks for none there (its rule is "a
+ * readiness level other than 0 has an evidence flagged for it"), so "none flagged" would read as a gap that is not one.
+ */
+function levelEvidenceOf(f: AssessmentField, lists: EvidenceLists, level: number | null): readonly TagEvidenceItem[] | null {
+  if (f.notApplicable || isEmpty(f.value)) return null;
+  const items = levelEvidence(f.key, lists);
+  return items && !items.length && level === 0 ? null : items;
+}
+
+/**
+ * The evidence of an Innovation Use result's user numbers, for the card to list under each number field
+ * (`useNumbersEvidence`). Null when the field holds no numbers (not applicable, empty, only blank rows), as a level
+ * with no value has no block.
+ */
+function useNumbersEvidenceOf(f: AssessmentField, lists: EvidenceLists): readonly TagEvidenceItem[] | null {
+  const noNumbers = isEmpty(f.value) || (Array.isArray(f.value) && f.value.every(isBlankEntry));
+  return f.notApplicable || noNumbers ? null : useNumbersEvidence(f.key, lists);
+}
+
+/**
+ * A list whose rows carry their own evidence link (the current use of the core innovation of an Innovation Package:
+ * actors, organizations, measures), row by row: the same text as the flat value without the link, and the link beside
+ * it. Null when the field has no such rows (the flat text stays).
+ */
+function linkRowsOf(f: AssessmentField): readonly EvidenceLinkRowVm[] | null {
+  if (f.notApplicable || !Array.isArray(f.value)) return null;
+  const items = (f.value as Json[]).filter((v) => !isBlankEntry(v));
+  if (!items.length || !items.every(isObject) || !hasRowEvidence(items)) return null;
+  const { lists } = listsOf(f);
+  return items.map((raw) => {
+    const entry = raw as Readonly<Record<string, Json>>;
+    const rest = Object.fromEntries(Object.entries(entry).filter(([k]) => k !== ROW_EVIDENCE_KEY));
+    return { text: isBlankEntry(rest) ? '' : entryText(rest, f.labels, lists), evidence: rowEvidence(entry) };
+  });
 }
 
 /** F-028: an evidence field read as one row per evidence, text beside the names it is tagged for. */
@@ -804,22 +879,37 @@ function levelEntriesOf(f: AssessmentField): readonly (readonly EntryPartVm[])[]
 }
 
 /** F-052: every value of the view by key (sections and "Other fields"), for a level to find its `_number` beside it. */
-function valuesOf(view: Pick<AssessmentView, 'sections' | 'other'>): Readonly<Record<string, unknown>> {
-  return Object.fromEntries([...view.sections.flatMap((s) => s.fields), ...view.other].map((f) => [f.key, f.value]));
+function valuesOf(view: FieldsOfView): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(fieldsOfView(view).map((f) => [f.key, f.value]));
 }
 
+/** What the fields of one result read their evidence from (built once per view, `evidenceContextOf`). */
+export interface EvidenceContext {
+  /** The evidences a Principal Impact Area tag picks its own from; null = the result has none to read. */
+  readonly tags: readonly unknown[] | null;
+  /** False when part of those evidences is not in the view: a tag with none is then not said to miss it. */
+  readonly tagsComplete: boolean;
+  /** The list a field holds, by key (a level reads its evidence there). */
+  readonly lists: EvidenceLists;
+}
+const NO_EVIDENCE: EvidenceContext = { tags: null, tagsComplete: true, lists: () => null };
+
 /**
- * `evidence` = the evidences of the result (null when it has no evidence section, e.g. an Innovation Package), for the
- * Impact Area tags to list theirs. `values` = the view's values by key (F-052: a level reads the `_number` beside it).
+ * `evidence` = where the fields of the result read their evidence (null = nowhere: no block on any card), for the
+ * Impact Area tags and the levels to list theirs. `values` = the view's values by key (F-052: a level reads the
+ * `_number` beside it).
  */
 export function toFieldVm(
   f: AssessmentField,
   writable: boolean,
   lead: LeadContext = NO_LEAD,
-  evidence: readonly unknown[] | null = null,
+  evidence: EvidenceContext | null = null,
   values: Readonly<Record<string, unknown>> = {},
 ): FieldVm {
   const leadThread = toThreadVm(f, lead);
+  const ev = evidence ?? NO_EVIDENCE;
+  const levelNumber = displayLevelOf(f, values);
+  const tags = tagEvidence(f.key, f.value, ev.tags, f.labels?.['tag_levels']);
   return {
     ...cardStatus(f, writable),
     label: fieldLabel(f.key, f.label),
@@ -831,10 +921,13 @@ export function toFieldVm(
     value: formatValue(f),
     before: beforeOf(f),
     scale: null,
-    levelNumber: displayLevelOf(f, values),
+    levelNumber,
     levelEntries: levelEntriesOf(f),
     iaGroupStart: false,
-    tagEvidence: tagEvidence(f.key, f.value, evidence, f.labels?.['tag_levels']),
+    tagEvidence: tags && !tags.items.length && !ev.tagsComplete ? null : tags,
+    levelEvidence: levelEvidenceOf(f, ev.lists, levelNumber),
+    useNumbersEvidence: useNumbersEvidenceOf(f, ev.lists),
+    linkRows: linkRowsOf(f),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
     complementary: f.key === COMPLEMENTARY_KEY && !f.notApplicable ? complementaryEntries(f.value, f.labels) : null,
     carried: isCarried(f),
@@ -1284,7 +1377,7 @@ export function toReviewVm(
     remove,
     me,
   });
-  const evidence = evidenceOf(view);
+  const evidence = evidenceContextOf(view);
   const values = valuesOf(view);
   const sections: ReviewSectionVm[] = shownSections.map(({ section: s, fields }) => {
     const isToc = s.key === TOC_SECTION_KEY;

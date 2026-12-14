@@ -103,3 +103,12 @@ export function complementaryEntries(value: unknown, labels: Labels): readonly C
   const held = sides.filter((s) => holds(s.readiness) || holds(s.use));
   return held.length ? held.map((s, i) => ({ n: i + 1, ...s })) : null;
 }
+
+/**
+ * Every evidence entry of the complementary innovations, both levels, as Reporting sent them (raw: their Impact Area
+ * flags are read by the tags of the package). Empty when the value is not a list of entries.
+ */
+export function complementaryEvidenceEntries(value: unknown): readonly unknown[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isObject).flatMap((e) => (['readiness', 'use'] as const).flatMap((kind) => (Array.isArray(e[`${kind}_evidences`]) ? (e[`${kind}_evidences`] as unknown[]) : [])));
+}
