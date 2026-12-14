@@ -943,6 +943,7 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       reportingState: found.reportingState ?? null,
       roundOneUnfinished: (found.roundOneUnfinishedAt ?? null) !== null,
       movedEarly: (found.movedEarlyAt ?? null) !== null,
+      movedToStepTwo: (found.movedToStepTwoAt ?? null) !== null,
       signedOff: this.world.signedOff(assessment?.id),
       snapshotSk: found.snapshotSk ?? `SNAP#${found.resultCode}`,
       cycleYear: timeline?.cycleYear ?? 2026,
@@ -1437,6 +1438,9 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
           membershipEnded:
             this.world.memberships.find((m) => m.id === timelineResultId)
               ?.ended ?? false,
+          membershipMovedToStepTwo:
+            (this.world.memberships.find((m) => m.id === timelineResultId)
+              ?.movedToStepTwoAt ?? null) !== null,
         };
   }
 

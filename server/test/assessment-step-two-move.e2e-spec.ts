@@ -521,6 +521,77 @@ describe('POST /timelines/:id/step-two-moves (e2e)', () => {
       expect(done.status, JSON.stringify(done.body.error)).toBe(200);
     });
 
+    // MAS-R-3 withdraw (DD-9): the stamp comes from the real move, never set by hand.
+    const withdraw = (commentId: number, token = policy()) =>
+      a.send('post', `/assessment-comments/${commentId}/withdraw`, { token });
+    const assessmentOf = (membershipId: number) =>
+      a.world.assessments.find((x) => x.membershipId === membershipId)!;
+    const stateOf = (commentId: number) =>
+      a.world.comments.find((c) => c.id === commentId)!.state;
+
+    it('an assessor withdrawing an open round-1 comment of a moved result is refused 409 ASSESSMENT_STEP_CLOSED while step 1 is in progress; the comment stays open', async () => {
+      const moved = a.world.comments.find(
+        (c) => c.authorId === a.users.policy.id,
+      )!;
+      await move().expect(200);
+      const after = written();
+
+      const res = await withdraw(moved.id);
+
+      expectError(res, 409, 'ASSESSMENT_STEP_CLOSED');
+      expect(stateOf(moved.id)).toBe('open');
+      expect(written()).toEqual(after);
+    });
+
+    it('an Admin acting as an Assessor withdrawing their own comment on a moved result is refused 409 ASSESSMENT_STEP_CLOSED; the same withdraw on an unmoved result is accepted', async () => {
+      plantRoundOneComment(a, assessmentOf(1).id, 7101, {
+        authorId: a.users.admin.id,
+      });
+      plantRoundOneComment(a, assessmentOf(4).id, 7104, {
+        authorId: a.users.admin.id,
+      });
+      await move().expect(200);
+      const control = await asAdmin(
+        '/assessment-comments/7104/withdraw',
+        'post',
+      );
+      expect(control.status, JSON.stringify(control.body.error)).toBe(200);
+      expect(stateOf(7104)).toBe('withdrawn');
+      const after = written();
+
+      const res = await asAdmin('/assessment-comments/7101/withdraw', 'post');
+
+      expectError(res, 409, 'ASSESSMENT_STEP_CLOSED');
+      expect(stateOf(7101)).toBe('open');
+      expect(written()).toEqual(after);
+    });
+
+    it('OQ-8 stays: a round-1 withdraw on a membership ended by the close and NOT moved is accepted while step 2 is in progress', async () => {
+      await move().expect(200);
+      plantRoundOneComment(a, assessmentOf(3).id, 7103);
+      a.setClock(AFTER_CLOSE);
+      await a.stepClose.run(AFTER_CLOSE);
+      expect(assessmentOf(3).status).not.toBe('pending');
+      expect(
+        a.world.memberships.find((m) => m.id === 3)!.movedToStepTwoAt ?? null,
+      ).toBeNull();
+
+      const ended = await withdraw(7103);
+
+      expect(ended.status, JSON.stringify(ended.body.error)).toBe(200);
+      expect(stateOf(7103)).toBe('withdrawn');
+    });
+
+    it('a round-1 withdraw on a pending result of a cell NOT moved is accepted', async () => {
+      await move().expect(200);
+      plantRoundOneComment(a, assessmentOf(4).id, 7104);
+
+      const pending = await withdraw(7104);
+
+      expect(pending.status, JSON.stringify(pending.body.error)).toBe(200);
+      expect(stateOf(7104)).toBe('withdrawn');
+    });
+
     it('a result of a cell NOT moved stays writable for its assessors', async () => {
       await move().expect(200);
 

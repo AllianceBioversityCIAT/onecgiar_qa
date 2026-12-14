@@ -2769,6 +2769,10 @@ export class AssessmentService {
       throw new AssessmentNotCommentAuthorError();
     }
     if (context.state !== 'open') throw new AssessmentCommentNotOpenError();
+    // DD-9: a moved result refuses its round-1 withdraw, for an acting Admin too (rechecked under the lock).
+    if (context.round === 1 && membership.movedToStepTwo === true) {
+      throw new AssessmentStepClosedError();
+    }
     const hasLoad = (await this.loads.withLoad([timeline.id])).has(timeline.id);
     // admin/acts-as-reviewer R2: an Admin acting as a role withdraws whatever the step dates.
     const anyTime = actsAsAdmin(access);
@@ -2805,6 +2809,10 @@ export class AssessmentService {
         context.stepPosition,
       );
       if (locked === undefined) throw new Error('assessment_row_missing');
+      // DD-9: the stamp read under the lock (a move that committed since the first read).
+      if (context.round === 1 && locked.membershipMovedToStepTwo) {
+        throw new AssessmentStepClosedError();
+      }
       // Round 2 (FR-11): the end freezes the Lead's review, so a withdraw after it is refused.
       if (
         context.round !== 1 &&

@@ -122,7 +122,7 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 
 ## T-5: Refuse the round-1 withdraw on moved results
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S · **Depends on:** T-1
 - **Requirements:** MAS-R-3 (withdraw part, both scenarios)
 - **Design refs:** § 7.4, DD-9, P-14
