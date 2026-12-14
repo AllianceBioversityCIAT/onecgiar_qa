@@ -107,7 +107,7 @@ export const timelineLoads = mysqlTable(
     stepPosition: tinyint('step_position', { unsigned: true })
       .notNull()
       .default(1),
-    // Added by migration 0022 (move-ahead-early MAE-NFR-4): the cells an early
+    // Added by migration 0023 (move-ahead-early MAE-NFR-4): the cells an early
     // move was started for. NULL = a normal load.
     earlyCells: json('early_cells').$type<TimelineLoadEarlyCell[]>(),
   },

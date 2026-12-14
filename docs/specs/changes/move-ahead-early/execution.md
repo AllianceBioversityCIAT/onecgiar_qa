@@ -105,7 +105,7 @@
   - Evidence re-run (Leader, inline): **VERIFIED.** lint 0, build 0, unit `Tests 6 failed | 5260 passed | 9 skipped` (only the 2 baseline files), e2e `Tests 1646 passed (1646)`.
   - Reviewer: **PASS**. Conforms to design § 7.3, DD-4, DD-8, DD-9, P-14..P-17, MAE-R-2/5/6/7, MAE-NFR-4. MAE-R-6: the normal load after the early one skips the 4 moved results as `ALREADY_IN_THIS_TIMELINE` and the check then runs once. A normal load's key set is pinned exactly.
   - runtime events: none
-- **spawns:** implementer 85 calls, 259280 tokens, ended complete; reviewer not reported by host, ended complete
+- **spawns:** implementer 85 calls, 259280 tokens, ended complete; reviewer 13 calls, 71206 tokens, ended complete
 - **ADVISORY (Reviewer, advisory only):**
   - Reliability: `movedEarlyAt` takes the lot-start `now` (`load-runner.ts:389`) while `createdAt` takes the later `this.clock()` (`:567`), so the stamp can precede `createdAt` by seconds.
   - Risk: the real sweep predicate is proven only as SQL text (no DB). Keep it on the T-8 qatest walk: SP01 must not be marked `not_submitted` after the SP03/SP09 move.
@@ -116,3 +116,16 @@
 - **Issues encountered:** **Spec tension, second instance.** `loads.store.reporting-state.spec.ts:87` pins the sweep's SQL predicate. DD-9 / P-15 require the new `early_cells IS NULL`, so the old substring cannot stay true. By the letter of the 2026-12-14 amendment (schema-shape pins only), this is a behaviour-assertion edit. The edit only adds a condition, params are unchanged, and nothing is weakened. Proposed amendment for Santi: also allow "a pinned predicate that the design explicitly changes (DD-9)". Pending Santi's sign-off before T-6.
 - **Running totals vs budget (~5000 LOC):** tasks 4/8 · LOC ≈ 4720 (T-4 ≈ +1170) · review rounds 4/~12. Within budget; T-5 (M) is expected to push it near or past 5000.
 - **Final verification:** VERIFIED.
+
+### T-1 correction: renumber the migration 0022 → 0023 — PASS
+
+- **Date:** 2026-12-14
+- **Why:** `origin/dev` already holds `0021_review_presence` and `0022_reopen_step_one`, and 0022 is already applied on TEST (reported by a parallel Santi session; confirmed with `git ls-tree origin/dev server/drizzle/`). design.md § 5, P-20 and tasks.md T-1/T-8 corrected in this same commit (Correction Closure sweep: `grep 0022` across the spec folder and `server/`).
+- **Attempt 1:** files renamed with `git mv`: `server/drizzle/0023_move_ahead_early.sql`, `meta/0023_snapshot.json` (`prevId` = 0020's id), `rollback/0023_move_ahead_early.down.sql`. `_journal.json` now has idx 23 and tag `0023_move_ahead_early`; `when` 1797251569792 is kept (greater than dev's 0022 `when`, 1797077932211). `schema.spec.ts` pins and titles updated. Comments updated in `timeline-loads.ts`, `timeline-results.ts`, and in `loads.unit-of-work.spec.ts:617,1851` (the last two by the Leader inline, comment-only).
+  - Implementer verification: `schema.spec` 259 passed; lint/build clean; unit `6 failed | 5260 passed` (baseline Windows-only).
+  - Falsifier (executed, red observed): `idx: 22` → `expected 22 to be 23`, reverted.
+  - Evidence re-run (Leader): **VERIFIED.** `vitest run schema.spec.ts loads.unit-of-work.spec.ts` → 457 passed.
+  - Reviewer: **PASS**. Names, tag, idx and `when` are consistent; no `0022` reference remains in `server/`; only journal and file-name pins changed. The design § 5 merge-order text matches drizzle's MySQL migrator.
+  - runtime events: none
+- **spawns:** implementer 8 calls, 72143 tokens, ended complete; reviewer not reported by host, ended complete
+- **Merge-order note for T-8 and the staging merge:** drizzle applies only migrations whose `when` is greater than the last one applied. If this branch reaches staging/PROD before `feat/review-presence` (0021) and `feat/reopen-step-one` (0022), those two must be regenerated (new numbers, e.g. 0024/0025, and a greater `when`). Reopen's SQL must also be safe to run twice, because TEST already ran it. Question put to Santi.

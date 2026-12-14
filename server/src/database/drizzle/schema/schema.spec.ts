@@ -422,11 +422,11 @@ describe('committed migrations', () => {
     );
   });
 
-  // changes/move-ahead-early MAE-NFR-4: 0022 adds two nullable columns; the
+  // changes/move-ahead-early MAE-NFR-4: 0023 adds two nullable columns; the
   // down script drops both. Reads the generated SQL files, not only the schema.
-  it('0022 adds early_cells and moved_early_at as nullable columns with no default, and its down script drops both', () => {
+  it('0023 adds early_cells and moved_early_at as nullable columns with no default, and its down script drops both', () => {
     const upRaw = readFileSync(
-      `${migrationsDir}0022_move_ahead_early.sql`,
+      `${migrationsDir}0023_move_ahead_early.sql`,
       'utf8',
     );
     const statements = upRaw
@@ -444,7 +444,7 @@ describe('committed migrations', () => {
       expect(s).not.toMatch(/DEFAULT/i);
     }
     const down = readFileSync(
-      `${migrationsDir}rollback/0022_move_ahead_early.down.sql`,
+      `${migrationsDir}rollback/0023_move_ahead_early.down.sql`,
       'utf8',
     );
     expect(down).toContain(
@@ -3405,10 +3405,10 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(render(check!.value)).toBe(checkExpr);
   });
 
-  it('puts the last journal entry (0022) at the greatest when, strictly above the superseded 0019', () => {
+  it('puts the last journal entry (0023) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0022_move_ahead_early');
-    expect(last.idx).toBe(22);
+    expect(last.tag).toBe('0023_move_ahead_early');
+    expect(last.idx).toBe(23);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);

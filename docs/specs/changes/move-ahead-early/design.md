@@ -48,7 +48,7 @@ flowchart LR
 
 | Path | Change |
 |---|---|
-| `server/drizzle/0022_move_ahead_early.sql` + `meta/` + `rollback/` | New migration: two nullable columns |
+| `server/drizzle/0023_move_ahead_early.sql` + `meta/` + `rollback/` | New migration: two nullable columns |
 | `server/src/database/drizzle/schema/timeline-loads.ts` | `early_cells` json NULL |
 | `server/src/database/drizzle/schema/timeline-results.ts` | `moved_early_at` datetime NULL |
 | `server/src/ingestion/early-readiness.ts` (new) | Pure: candidate rows + feed items + verdicts → cells, ready flags, moved counts |
@@ -73,7 +73,7 @@ flowchart LR
 | `timeline_results` | `moved_early_at` | datetime NULL | When an early move created this round-2 membership. Who: `load_id` → `timeline_loads.started_by` | NULL |
 
 - No index: both are read with rows already selected by key.
-- Migration `0022`, additive only; rollback drops the two columns. `0021_review_presence` is on `origin/feat/review-presence`, not on staging yet (P-20): whichever of the two branches reaches `dev`/`staging` second regenerates its journal entry on top of the other.
+- Migration `0023`, additive only; rollback drops the two columns. `0021_review_presence` and `0022_reopen_step_one` are on `origin/dev` (0022 is already applied on TEST) but not on staging (P-20, corrected 2026-12-14). Drizzle's MySQL migrator runs only migrations whose `when` is greater than the last one applied. So whichever of these branches reaches `staging`/PROD later regenerates its number and `when` on top of the others, and its SQL must be safe to run twice if TEST already ran it.
 
 ## 6. API Design
 
@@ -220,7 +220,7 @@ Blast-radius triggers: `live-path` (the admin's start, the run, the Lead's write
 | P-17 | The end of every load stores `returnedNotResubmitted` counted over the whole timeline | other | `loads.unit-of-work.ts:684-690` | a5045fd2 | 6.3 note wrong (Low) | — |
 | P-18 | The load's membership read drops the not-finished mark when the step-1 assessment has ended | data-env | `loads.store.ts:573-579` | a5045fd2 | Readiness could call a cell ready that the load would not take (High; 7.1 reuses this read) | — |
 | P-19 | The exception filter forwards extra error keys only for listed codes | consumer | `server/src/common/http-exception.filter.ts:195-215`; `server/src/common/error-codes.ts:292` | a5045fd2 | `error.cells` never reaches the front (High; §4 adds both files) | — |
-| P-20 | Staging's last migration is `0020`; `0021_review_presence` is only on `origin/feat/review-presence` | data-env | `ls server/drizzle` → ends at `0020_cycle_reporting_ipsr_phase.sql`; `git ls-tree --name-only origin/feat/review-presence server/drizzle/` → `0021_review_presence.sql` | a5045fd2 | Journal collision on merge (High; § 5 sets the merge rule) | — |
+| P-20 | Staging's last migration is `0020`; `0021_review_presence` and `0022_reopen_step_one` are on `origin/dev` only, so this spec takes `0023` (corrected 2026-12-14) | data-env | `ls server/drizzle` → ends at `0020_cycle_reporting_ipsr_phase.sql`; `git ls-tree --name-only origin/dev server/drizzle/` → `0021_review_presence.sql`, `0022_reopen_step_one.sql` | a5045fd2; re-run 2026-12-14 | Journal collision on merge (High; § 5 sets the merge rule) | — |
 | P-21 | The idempotency fingerprint includes the body and a stored refusal is replayed for the same key | other | `server/src/common/idempotency/idempotency.interceptor.ts:184-189,296`; `fingerprint.ts:35-46` (both judges) | a5045fd2 | Front contract note wrong (Low) | — |
 
 Consumers of the changed contracts (copied into task `Consumers`): `client/src/app/core/api/loads-api.ts`, `client/src/app/core/api/loads.models.ts`, `client/src/app/pages/workspace/cycle/load-drawer.ts`, `cycle-loads.ts` (front, unchanged by this spec: no-cells path); server suites `server/src/ingestion/*.spec.ts`, `server/src/assessment/scope*.spec.ts`, `role-steps.spec.ts`, `worklist*.spec.ts`, `server/src/common/http-exception.filter*.spec.ts`.

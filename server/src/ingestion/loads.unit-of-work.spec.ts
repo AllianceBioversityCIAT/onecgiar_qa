@@ -614,7 +614,7 @@ function loadValues(o: {
     // round, step_position: the last two columns of `timeline_loads`
     o.round ?? 1,
     o.stepPosition ?? 1,
-    // early_cells (0022): NULL for a normal load
+    // early_cells (0023): NULL for a normal load
     null,
   ];
 }
@@ -1848,7 +1848,7 @@ describe('start over the in-memory world (FR-2, DD-7)', () => {
         heartbeatAt: NOW,
         finishedAt: null,
         requestId: 'req-1',
-        // Column-map pin (0022): a normal load leaves the column NULL.
+        // Column-map pin (0023): a normal load leaves the column NULL.
         earlyCells: null,
       },
     ]);
