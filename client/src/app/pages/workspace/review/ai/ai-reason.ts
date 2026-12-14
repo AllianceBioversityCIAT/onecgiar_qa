@@ -3,11 +3,11 @@ import type { AssessmentField } from '../../../../core/api/assessment.models';
 import { isLevelField } from './ai-chip.vm';
 import type { AiSuggestionsStore } from './ai-suggestions-store';
 
-/** A reason is one line of at most this many characters (server `ai-suggestion-event.schema.json`). */
+/** A stored reason is one line of at most this many characters (server `ai-suggestion-event.schema.json`). */
 export const AI_REASON_MAX = 200;
 
 /**
- * FR-10: validating IRL / IUL with a reported level 2 or more above the AI's asks for a one-line reason first.
+ * FR-10: validating IRL / IUL with a reported level 2 or more above the AI's asks for an optional reason first.
  * Only an available suggestion counts; a pending or unavailable one never asks.
  */
 export function needsReason(
@@ -21,13 +21,13 @@ export function needsReason(
   return reportedLevel - ai.suggestedValue >= 2;
 }
 
-/** The problem with a typed reason, or null when it can be saved. */
-export function reasonError(reason: string): string | null {
-  const text = reason.trim();
-  if (text === '') return 'Write why the reported level holds.';
-  if (/[\r\n]/.test(reason)) return 'Keep the reason on one line.';
-  if (text.length > AI_REASON_MAX) return `Keep the reason under ${AI_REASON_MAX + 1} characters.`;
-  return null;
+/**
+ * A typed reason as the server takes it (`checkAboveAi`: one line of 1-200 characters): line breaks and runs of
+ * spaces collapse to one space, trimmed, cut at the limit. Empty means "no reason": nothing is posted.
+ * Assessor feedback 14-Dec-2026: the reason is optional and never blocks the validation.
+ */
+export function normalizeReason(reason: string): string {
+  return reason.replace(/\s+/g, ' ').trim().slice(0, AI_REASON_MAX).trim();
 }
 
 /** A level as Reporting sends it (a number, or a numeric string); null for anything else. */
@@ -49,8 +49,8 @@ export function reportedLevelOf(field: Pick<AssessmentField, 'reportedLevel'>): 
 }
 
 /**
- * Event first, then the validation (FR-10 order). The validation runs only when the server stored the reason:
- * a failed POST validates nothing and returns null, so the caller keeps the reason and lets the reviewer retry.
+ * Event first, then the validation (FR-10 order). The reason is optional and never blocks: an empty one posts
+ * nothing, and a failed POST still validates. `noteSaved` says whether the server stored the reason.
  */
 export async function validateWithReason<T>(
   store: Pick<AiSuggestionsStore, 'validatedAbove'>,
@@ -58,7 +58,8 @@ export async function validateWithReason<T>(
   validatedLevel: number,
   reason: string,
   validate: () => Promise<T>,
-): Promise<T | null> {
-  if (!(await store.validatedAbove(fieldKey, validatedLevel, reason.trim()))) return null;
-  return validate();
+): Promise<{ readonly result: T; readonly noteSaved: boolean }> {
+  const text = normalizeReason(reason);
+  const noteSaved = text !== '' && (await store.validatedAbove(fieldKey, validatedLevel, text));
+  return { result: await validate(), noteSaved };
 }
