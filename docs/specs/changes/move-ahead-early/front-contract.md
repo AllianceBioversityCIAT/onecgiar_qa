@@ -109,7 +109,7 @@ Writes: the Lead and the TPB may write on moved results before their step opens 
 
 | Mockup element | Source |
 |---|---|
-| Ready strip on the step-2 card ("N groups ready") | `early-readiness` cells, groups computed in the front (not ready when all its cells are `moved`) |
+| Ready strip on the step-2 card ("N groups ready") | `early-readiness` cells, groups computed in the front (not ready when all its cells are `moved`). N counts ready program x type groups, so a result counts once; whole programs and result types are secondary text (Santi, 14-dic) |
 | Drawer rows (program, type, program x type) | `cells[]` |
 | "N to answer" | Becomes "N not resubmitted" (`waiting`) |
 | Hero count and target | Sum of chosen cells' `resubmitted + carried`; `target` |

@@ -30,6 +30,7 @@ describe('EarlyReadyStrip', () => {
   let fixture: ComponentFixture<EarlyReadyStrip>;
   const el = () => fixture.nativeElement as HTMLElement;
   const text = () => el().textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const squashText = (n: Element | null) => n?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
   const button = (name: RegExp) => [...el().querySelectorAll('button')].find((b) => name.test(b.textContent ?? '')) ?? null;
 
   async function render(state: EarlyReadState | null): Promise<void> {
@@ -61,7 +62,10 @@ describe('EarlyReadyStrip', () => {
 
   it('says how many groups are ready and how many are not resubmitted, and opens the drawer', async () => {
     await render({ status: 'ready', readiness: readiness() });
-    expect(text()).toContain('2 groups ready');
+    // SP03 x innovation is the only ready cell, and it is SP03 whole and innovation whole: one group, not two (Santi 14-dic).
+    expect(text()).toContain('1 group ready');
+    expect(text()).not.toContain('2 groups ready');
+    expect(squashText(el().querySelector('[data-testid="early-strip-whole"]'))).toBe('1 whole program · 1 whole result type');
     expect(text()).toContain('1 not resubmitted');
     const move = button(/move ahead early/i)!;
     expect(move.disabled).toBe(false);

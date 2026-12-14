@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, input, untracked } from '@angular/core';
 import { QaButtonImports, QaLoadingImports } from '../../../ui';
 import { formatNumber } from './cycle.logic';
-import { earlyStripLabel, readyCounts } from './early-groups';
+import { earlyStripLabel, earlyStripWhole, readyCounts } from './early-groups';
 import { EarlyMove } from './early-move';
 import { earlyReasonText } from './load.copy';
 
@@ -45,6 +45,9 @@ import { earlyReasonText } from './load.copy';
             <div data-testid="early-strip" class="flex w-full flex-col items-start gap-1.5 rounded-lg border border-(--tint-border) bg-(--tint) px-2.5 py-2">
               <p class="m-0 text-(length:--fs-12) leading-[1.45] text-(--text-2)">
                 <span class="font-bold text-(--accent)">{{ l }}</span>
+                @if (whole(); as w) {
+                  <span class="text-(--text-3)"> · <span data-testid="early-strip-whole">{{ w }}</span></span>
+                }
                 @if (r.totals.waiting) {
                   <span class="text-(--text-3)"> · <span class="font-(family-name:--qa-mono) tabular-nums">{{ fmt(r.totals.waiting) }}</span> not resubmitted</span>
                 }
@@ -86,9 +89,17 @@ export class EarlyReadyStrip {
     const s = this.state();
     return s && s.status !== 'error' ? s.readiness : null;
   });
-  protected readonly label = computed(() => {
+  private readonly counts = computed(() => {
     const r = this.readiness();
-    return r ? earlyStripLabel(readyCounts(r.cells)) : null;
+    return r ? readyCounts(r.cells) : null;
+  });
+  protected readonly label = computed(() => {
+    const c = this.counts();
+    return c ? earlyStripLabel(c) : null;
+  });
+  protected readonly whole = computed(() => {
+    const c = this.counts();
+    return c ? earlyStripWhole(c) : null;
   });
   /** Every candidate already moved (or the timeline has none): no group can become ready any more. */
   protected readonly nothingLeft = computed(() => {
