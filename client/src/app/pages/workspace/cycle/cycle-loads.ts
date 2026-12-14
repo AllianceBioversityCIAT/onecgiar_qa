@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { LoadsApi } from '../../../core/api/loads-api';
-import { LOAD_ERROR, LoadDetail, LoadItem, LoadStatus } from '../../../core/api/loads.models';
+import { LOAD_ERROR, LoadDetail, LoadItem, LoadStarted, LoadStatus } from '../../../core/api/loads.models';
 import { toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { CycleStore } from './cycle-store';
@@ -28,6 +28,8 @@ export interface ActiveLoad {
 /** A load that ended, with its summary (shown in the summary drawer). */
 export interface FinishedLoad {
   readonly timelineName: string;
+  /** Server id of the timeline the load went into. */
+  readonly apiId: number;
   readonly detail: LoadDetail;
 }
 
@@ -95,6 +97,12 @@ export class CycleLoads {
     }
   }
 
+  /** Follow a load another flow started (the early move): same counter, polling and summary as a normal load. */
+  track(t: Timeline, started: LoadStarted): void {
+    if (t.apiId == null) return;
+    this.follow(t, { id: started.id, status: started.status, processed: 0, total: null });
+  }
+
   closeSummary(): void {
     this.finished.set(null);
   }
@@ -146,7 +154,7 @@ export class CycleLoads {
     }
     if (this.destroyed) return;
     this.active.set(null);
-    if (detail) this.finished.set({ timelineName: a.name, detail });
+    if (detail) this.finished.set({ timelineName: a.name, apiId: a.apiId, detail });
     void this.store.load(true);
   }
 }

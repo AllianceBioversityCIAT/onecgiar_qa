@@ -4,7 +4,8 @@ import { Observable } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiEnvelope, unwrap } from '../http/api-envelope';
 import { NO_QUEUE, SILENT_ERRORS, UNSENT_LABEL } from '../http/request-context';
-import { LoadDetail, LoadItem, LoadPreview, LoadStarted } from './loads.models';
+import { IDEMPOTENCY_HEADER } from '../http/unsent-queue';
+import { EarlyCellRef, EarlyReadiness, LoadDetail, LoadItem, LoadPreview, LoadStarted } from './loads.models';
 
 /**
  * HTTP calls for the loads (syncs) of a QA timeline (ADMIN only). Only transport, no state.
@@ -29,6 +30,32 @@ export class LoadsApi {
     const context = silent().set(UNSENT_LABEL, `Load results into ${name}`).set(NO_QUEUE, true);
     return this.http
       .post<ApiEnvelope<LoadStarted>>(`${this.base}/timelines/${timelineId}/loads`, {}, { context })
+      .pipe(unwrap<LoadStarted>());
+  }
+
+  /**
+   * Which cells (program x result type) of a timeline could move ahead to step 3 now (move-ahead-early § 1). Every
+   * early-move state answers 200 (`available: false` + `reason`); only auth, 404, catalog and Reporting outages fail.
+   */
+  earlyReadiness(timelineId: number): Observable<EarlyReadiness> {
+    return this.http
+      .get<ApiEnvelope<EarlyReadiness>>(`${this.base}/timelines/${timelineId}/loads/early-readiness`, { context: silent() })
+      .pipe(unwrap<EarlyReadiness>());
+  }
+
+  /**
+   * Early move: a round-2 load limited to the chosen ready cells (§ 2). The caller owns the `Idempotency-Key` (the
+   * interceptor keeps a key it is given): a new one after a 4xx refusal, the same one after a 5xx, a network failure or
+   * `IDEMPOTENCY_IN_PROGRESS`. Out of the Unsent list, like any load start.
+   */
+  startEarly(timelineId: number, name: string, cells: readonly EarlyCellRef[], key: string): Observable<LoadStarted> {
+    const context = silent().set(UNSENT_LABEL, `Move results ahead early in ${name}`).set(NO_QUEUE, true);
+    const earlyCells = cells.map((c) => ({ programId: c.programId, resultTypeKey: c.resultTypeKey }));
+    return this.http
+      .post<ApiEnvelope<LoadStarted>>(`${this.base}/timelines/${timelineId}/loads`, { earlyCells }, {
+        context,
+        headers: { [IDEMPOTENCY_HEADER]: key },
+      })
       .pipe(unwrap<LoadStarted>());
   }
 

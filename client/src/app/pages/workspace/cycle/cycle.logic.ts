@@ -252,6 +252,11 @@ export interface StepCardVM {
   waiting: boolean;
   /** "No assessors assigned" on the step in force when nobody holds its role in this timeline; '' otherwise. */
   nobody: string;
+  /**
+   * API id of the timeline on the programs step in progress of a live timeline: the card reads which groups can move
+   * ahead to the Lead step early (move-ahead-early). null on every other step.
+   */
+  earlyApiId: number | null;
 }
 
 export interface TimelineVM {
@@ -342,6 +347,7 @@ export function timelineVM(t: Timeline, loadable = false): TimelineVM {
       hasProgress: !soon && st.kind === 'active' && st.of > 0,
       waiting: held && (i === 0 || (opens != null && opens <= now)),
       nobody: '',
+      earlyApiId: t.apiId != null && !closed && st.kind === 'active' && p.audienceKey === 'programs' ? t.apiId : null,
     };
   });
   // Who should be working now: the step in progress, else (on hold) the first step whose day came.

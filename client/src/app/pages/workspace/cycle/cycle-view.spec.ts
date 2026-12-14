@@ -5,6 +5,7 @@ import { Toasts } from '../../../core/http/toasts';
 import { CycleLoads } from './cycle-loads';
 import { CycleStore, TimelineSaveOutcome } from './cycle-store';
 import { CycleView } from './cycle-view';
+import { EarlyMove } from './early-move';
 
 // @akili-spec changes/cycle-reporting-phase
 /** Only what the view reads; the PRMS phase call is the one the tests steer. */
@@ -38,6 +39,20 @@ class FakeLoads {
   readonly starting = signal(false);
   readonly running = signal(false);
   resume = vi.fn();
+}
+
+/** The early-move store, idle: nothing open, nothing read. */
+class FakeEarly {
+  readonly open = signal(false);
+  readonly timeline = signal(null);
+  readonly moving = signal(false);
+  readonly error = signal(null);
+  readonly canMove = signal(true);
+  stateOf = vi.fn(() => null);
+  ensure = vi.fn();
+  read = vi.fn();
+  move = vi.fn();
+  openDrawerFor = vi.fn();
 }
 
 const cycle = (reportingPhaseId: number | null): Cycle => ({ id: 1, name: '2026 cycle', status: 'active', reportingPhaseId }) as Cycle;
@@ -75,7 +90,7 @@ describe('CycleView PRMS phase', () => {
     store = new FakeStore();
     toast = { error: vi.fn() };
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: toast }] });
   });
@@ -229,7 +244,7 @@ describe('CycleView PRMS IPSR phase', () => {
     store = new FakeStore();
     toast = { error: vi.fn() };
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: toast }] });
   });

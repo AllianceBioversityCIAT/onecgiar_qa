@@ -6,6 +6,8 @@ import { QaButtonImports, QaReveal, QaTabsImports, QaStateCard } from '../../../
 import { CycleSkeleton } from './cycle-skeleton';
 import { CycleStore, TimelineSaveOutcome } from './cycle-store';
 import { CycleLoads } from './cycle-loads';
+import { EarlyMove } from './early-move';
+import { EarlyMoveDrawer } from './early-move-drawer';
 import { Timeline } from './cycle.mock';
 import { MenuAction, formatNumber, isStepInForce, loadTargets, stepRow, stepState, timelineStart, timelineVM } from './cycle.logic';
 import { RomeClock } from '../../../core/domain/rome-clock';
@@ -39,14 +41,20 @@ const EMPTY_TIMELINE: Timeline = { id: '', name: '', kind: 'Sub-timeline', statu
  */
 @Component({
   selector: 'qa-cycle-view',
-  imports: [QaButtonImports, HlmField, HlmFieldDescription, HlmInput, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer],
-  providers: [CycleStore, CycleLoads],
+  imports: [QaButtonImports, HlmField, HlmFieldDescription, HlmInput, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer, EarlyMoveDrawer],
+  providers: [CycleStore, CycleLoads, EarlyMove],
   templateUrl: './cycle-view.html',
 })
 export class CycleView implements OnInit {
   protected readonly fmt = formatNumber;
   protected readonly store = inject(CycleStore);
   protected readonly loads = inject(CycleLoads);
+  /** Move ready groups ahead to the Lead step early (move-ahead-early): the step-2 strip and its drawer. */
+  protected readonly early = inject(EarlyMove);
+  protected readonly earlyState = computed(() => {
+    const id = this.early.timeline()?.apiId;
+    return id != null ? this.early.stateOf(id) : null;
+  });
   private readonly toasts = inject(Toasts);
   private readonly injector = inject(Injector);
   /** Minute in Rome: the cards, menus and load offers below run again when it moves (N-3). */
@@ -160,6 +168,11 @@ export class CycleView implements OnInit {
     else this.toasts.error(outcome.message);
     // Another load runs: the page counter now follows it, so the drawer has nothing more to do.
     if (this.loads.running()) this.loadOpen.set(false);
+  }
+
+  protected retryEarly(): void {
+    const id = this.early.timeline()?.apiId;
+    if (id != null) void this.early.read(id);
   }
 
   protected closeSummary(open: boolean): void {

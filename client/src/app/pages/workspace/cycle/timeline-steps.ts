@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, input, output } from '@angular/core';
 import { QaButtonImports, QaProgress, QaReveal } from '../../../ui';
 import { TimelineVM } from './cycle.logic';
+import { EarlyReadyStrip } from './early-ready-strip';
 
 /**
  * Body of a timeline card: QA round band, rail with one node per step and the step cards.
@@ -10,7 +11,7 @@ import { TimelineVM } from './cycle.logic';
  */
 @Component({
   selector: 'qa-cycle-timeline-steps',
-  imports: [NgTemplateOutlet, QaButtonImports, QaProgress, QaReveal],
+  imports: [NgTemplateOutlet, QaButtonImports, QaProgress, QaReveal, EarlyReadyStrip],
   host: { class: 'block' },
   template: `
     @let t = timeline();
@@ -151,6 +152,9 @@ import { TimelineVM } from './cycle.logic';
                     <span class="text-(length:--fs-12) text-(--text-muted)">Opens in <span class="font-(family-name:--qa-mono) tabular-nums">{{ s.days }}</span> {{ s.dayWord }}</span>
                   }
                 }
+              }
+              @if (s.earlyApiId !== null) {
+                <qa-cycle-early-strip [apiId]="s.earlyApiId" />
               }
               @if (s.nobody) {
                 <!-- Nobody holds this step's role in the timeline: say it where the admin looks, with the way out. -->
