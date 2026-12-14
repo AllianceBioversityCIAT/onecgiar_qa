@@ -1,8 +1,8 @@
-import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import { Component, computed, effect, inject, linkedSignal, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { SpApi } from '../../core/api/sp-api';
-import { SpResults, SpResultRow } from '../../core/api/sp.models';
+import { SP_EXTRA_FILTER_PARAM, SpExtraFilter, SpResults, SpResultRow, SpResultsQuery } from '../../core/api/sp.models';
 import { toApiError } from '../../core/http/api-envelope';
 import {
   QaBadge,
@@ -17,11 +17,32 @@ import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
 import { STEP_STATE_LABEL, statusLabel, statusTone, stepTone, stepWindow } from './sp-format';
 import { SpResultsRowsSkeleton, SpResultsSkeleton } from './sp-results-skeleton';
+import { SpResultsSummary, SpResultsSummarySkeleton } from './sp-results-summary';
 
 interface LoadedResults {
   readonly timelineId: number | null;
   readonly data: SpResults;
 }
+
+/**
+ * Every result of a timeline (no filter), with the program and timeline it belongs to: the official timeline has
+ * the same id for every program, so an admin's other program must not reuse it.
+ */
+interface TimelineRows {
+  readonly programId: number | null;
+  readonly timelineId: number | null;
+  readonly rows: readonly SpResultRow[];
+}
+
+type ExtraQuery = Pick<SpResultsQuery, (typeof SP_EXTRA_FILTER_PARAM)[SpExtraFilter]>;
+
+/** QA-24 filters (Ángel's list, 14-Dec), in toolbar order; each one shows once the server offers it. */
+const EXTRA_FILTERS: readonly { readonly key: SpExtraFilter; readonly label: string; readonly searchable: boolean }[] = [
+  { key: 'mine', label: 'My results', searchable: false },
+  { key: 'centers', label: 'Center', searchable: true },
+  { key: 'submitters', label: 'Submitted by', searchable: true },
+  { key: 'editors', label: 'Edited by', searchable: true },
+];
 
 /**
  * The program's results in a QA timeline (P2-3911 AC2–AC5, AC13): timeline picker with the step-2
@@ -30,7 +51,18 @@ interface LoadedResults {
  */
 @Component({
   selector: 'qa-sp-results-page',
-  imports: [RouterLink, QaBadge, QaButtonImports, QaLoadingImports, QaMultiSelect, QaSelectImports, SpResultsSkeleton, SpResultsRowsSkeleton],
+  imports: [
+    RouterLink,
+    QaBadge,
+    QaButtonImports,
+    QaLoadingImports,
+    QaMultiSelect,
+    QaSelectImports,
+    SpResultsSkeleton,
+    SpResultsRowsSkeleton,
+    SpResultsSummary,
+    SpResultsSummarySkeleton,
+  ],
   host: { class: 'block' },
   template: `
     <main class="mx-auto flex max-w-[1280px] flex-col gap-5 px-4 pt-6 pb-10 sm:px-6 lg:px-8">
@@ -53,64 +85,89 @@ interface LoadedResults {
       } @else if (timelineOptions().length === 0) {
         <p class="m-0 text-(length:--fs-14) text-(--text-3)">There is no QA timeline for this program in the current cycle.</p>
       } @else {
-        <div class="flex flex-col gap-3">
-          <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <div class="flex min-w-0 items-center gap-2">
-              <label for="sp-timeline-select" class="flex-none text-(length:--fs-13) font-medium text-(--text-3)">Timeline</label>
-              <qa-select
-                triggerId="sp-timeline-select"
-                [value]="timelineValue()"
-                (valueChange)="onTimeline($event)"
-                [options]="timelineOptions()"
-                label="Timeline"
-                class="min-w-[240px] max-sm:min-w-0 max-sm:flex-1"
-              />
-            </div>
-            @if (timelineLoading()) {
-              <qa-loading label="Loading the timeline" class="flex items-center gap-2" data-testid="sp-step-loading">
-                <qa-skeleton class="h-5 w-64 max-w-full" />
-              </qa-loading>
-            } @else if (step(); as s) {
-              <div class="flex flex-wrap items-center gap-2 text-(length:--fs-13) text-(--text-3)" data-testid="sp-step">
-                <span class="font-medium text-(--text-2)">{{ s.name }}</span>
-                <qa-badge [status]="stepTone(s.state)">{{ stepStateLabel[s.state] }}</qa-badge>
-                <span>{{ stepWindow(s) }}</span>
-              </div>
-            } @else if (current()) {
-              <span class="text-(length:--fs-13) text-(--text-3)">This timeline has no response step for programs.</span>
-            }
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div class="flex min-w-0 items-center gap-2">
+            <label for="sp-timeline-select" class="flex-none text-(length:--fs-13) font-medium text-(--text-3)">Timeline</label>
+            <qa-select
+              triggerId="sp-timeline-select"
+              [value]="timelineValue()"
+              (valueChange)="onTimeline($event)"
+              [options]="timelineOptions()"
+              label="Timeline"
+              class="min-w-[240px] max-sm:min-w-0 max-sm:flex-1"
+            />
           </div>
           @if (timelineLoading()) {
-            <div class="flex flex-wrap gap-2" aria-hidden="true" data-testid="sp-filters-loading">
-              <qa-skeleton class="h-9 w-28 rounded-lg" />
-              <qa-skeleton class="h-9 w-28 rounded-lg" />
+            <qa-loading label="Loading the timeline" class="flex items-center gap-2" data-testid="sp-step-loading">
+              <qa-skeleton class="h-5 w-64 max-w-full" />
+            </qa-loading>
+          } @else if (step(); as s) {
+            <div class="flex flex-wrap items-center gap-2 text-(length:--fs-13) text-(--text-3)" data-testid="sp-step">
+              <span class="font-medium text-(--text-2)">{{ s.name }}</span>
+              <qa-badge [status]="stepTone(s.state)">{{ stepStateLabel[s.state] }}</qa-badge>
+              <span>{{ stepWindow(s) }}</span>
             </div>
-          } @else {
-            <div class="flex flex-wrap items-center gap-2">
-              <qa-multi-select
-                [value]="ctx.statuses()"
-                (valueChange)="ctx.statuses.set($event)"
-                [options]="statusOptions()"
-                label="QA status"
-                [searchable]="false"
-                panelWidth="280px"
-                listMaxHeight="none"
-              />
-              <qa-multi-select
-                [value]="ctx.resultTypes()"
-                (valueChange)="ctx.resultTypes.set($event)"
-                [options]="typeOptions()"
-                label="Result type"
-                [searchable]="false"
-                panelWidth="320px"
-                listMaxHeight="none"
-              />
-              @if (ctx.statuses().length || ctx.resultTypes().length) {
-                <button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="clearFilters()">Clear filters</button>
-              }
-            </div>
+          } @else if (current()) {
+            <span class="text-(length:--fs-13) text-(--text-3)">This timeline has no response step for programs.</span>
           }
         </div>
+
+        <!-- QA-23: the overview of every result of the timeline (filters do not change it). -->
+        @if (summaryRows(); as all) {
+          @if (all.length) {
+            <qa-sp-results-summary [rows]="all" [filtered]="filtersOn()" />
+          }
+        } @else if (overviewError(); as error) {
+          <div data-testid="sp-summary-error" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-(--border) bg-(--surface) px-4 py-3" role="alert">
+            <p class="m-0 text-(length:--fs-13) text-(--text-2)">We could not load the overview. {{ error }}</p>
+            <button hlmBtn qaBtn tone="secondary" size="sm" type="button" [loading]="overview.isLoading()" (click)="overview.reload()">Try again</button>
+          </div>
+        } @else if (results.isLoading() || overview.isLoading()) {
+          <qa-sp-results-summary-skeleton />
+        }
+
+        @if (timelineLoading()) {
+          <div class="flex flex-wrap gap-2" aria-hidden="true" data-testid="sp-filters-loading">
+            <qa-skeleton class="h-9 w-28 rounded-lg" />
+            <qa-skeleton class="h-9 w-28 rounded-lg" />
+          </div>
+        } @else {
+          <div class="flex flex-wrap items-center gap-2">
+            <qa-multi-select
+              [value]="ctx.statuses()"
+              (valueChange)="ctx.statuses.set($event)"
+              [options]="statusOptions()"
+              label="QA status"
+              [searchable]="false"
+              panelWidth="280px"
+              listMaxHeight="none"
+            />
+            <qa-multi-select
+              [value]="ctx.resultTypes()"
+              (valueChange)="ctx.resultTypes.set($event)"
+              [options]="typeOptions()"
+              label="Result type"
+              [searchable]="false"
+              panelWidth="320px"
+              listMaxHeight="none"
+            />
+            @for (f of extraFilters(); track f.key) {
+              <qa-multi-select
+                [value]="ctx.extraFilters()[f.key] ?? []"
+                (valueChange)="setExtra(f.key, $event)"
+                [options]="f.options"
+                [label]="f.label"
+                [searchable]="f.searchable"
+                searchPlaceholder="Search"
+                emptyText="Nothing matches that search."
+                panelWidth="320px"
+              />
+            }
+            @if (filtersOn()) {
+              <button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="clearFilters()">Clear filters</button>
+            }
+          </div>
+        }
 
         <p class="sr-only" aria-live="polite">{{ exportNotice() }}</p>
         @if (exportError(); as message) {
@@ -127,7 +184,7 @@ interface LoadedResults {
             <button hlmBtn qaBtn tone="secondary" size="sm" type="button" [loading]="results.isLoading()" (click)="results.reload()">Try again</button>
           </div>
         } @else if (rows().length === 0) {
-          @if (ctx.statuses().length || ctx.resultTypes().length) {
+          @if (filtersOn()) {
             <div class="flex flex-col items-start gap-2">
               <p class="m-0 text-(length:--fs-14) text-(--text-3)">No results match your filters.</p>
               <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" (click)="clearFilters()">Clear filters</button>
@@ -262,14 +319,87 @@ export class SpResultsPage {
     return id === null ? null : String(id);
   });
 
+  /**
+   * QA-24 picks to send: only those of a filter the server offers (`ctx.serverFilters`); a server without it would
+   * refuse the param. Compared by value, so learning what a server offers reloads nothing when nothing is picked.
+   */
+  private readonly extraQuery = computed<ExtraQuery>(
+    () => {
+      const picks = this.ctx.extraFilters();
+      const offered = this.ctx.serverFilters();
+      const query: Partial<Record<keyof ExtraQuery, readonly string[]>> = {};
+      for (const { key } of EXTRA_FILTERS) {
+        const values = picks[key] ?? [];
+        if (values.length && offered.includes(key)) query[SP_EXTRA_FILTER_PARAM[key]] = values;
+      }
+      return query;
+    },
+    { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  );
+
+  /** A filter is on (one that goes to the server). */
+  protected readonly filtersOn = computed(
+    () => this.ctx.statuses().length > 0 || this.ctx.resultTypes().length > 0 || Object.keys(this.extraQuery()).length > 0,
+  );
+
   protected readonly results = rxResource({
     params: () => {
       const timelineId = this.activeTimelineId();
       if (timelineId === null || this.ctx.programId() === null) return undefined;
-      return { timelineId, programId: this.ctx.programParam(), status: this.ctx.statuses(), resultTypeKey: this.ctx.resultTypes() };
+      return { timelineId, programId: this.ctx.programParam(), status: this.ctx.statuses(), resultTypeKey: this.ctx.resultTypes(), extra: this.extraQuery() };
     },
     stream: ({ params }) =>
-      this.api.results(params.timelineId, { programId: params.programId, status: params.status, resultTypeKey: params.resultTypeKey }),
+      this.api.results(params.timelineId, { programId: params.programId, status: params.status, resultTypeKey: params.resultTypeKey, ...params.extra }),
+  });
+
+  /** Every result of the timeline, from the list itself while no filter is on (so turning a filter on asks nothing more). */
+  private readonly listAll = linkedSignal<TimelineRows | null, TimelineRows | null>({
+    source: () =>
+      !this.filtersOn() && this.results.hasValue()
+        ? { programId: this.ctx.programId(), timelineId: this.activeTimelineId(), rows: this.results.value().rows }
+        : null,
+    computation: (next, previous) => next ?? previous?.value ?? null,
+  });
+
+  /** The rows belong to the program and the timeline on screen. */
+  private isOnScreen(all: TimelineRows | null): all is TimelineRows {
+    return all !== null && all.programId === this.ctx.programId() && all.timelineId === this.activeTimelineId();
+  }
+
+  /**
+   * QA-23: every result of the timeline for the overview, asked on its own only when a filter is on and the list
+   * has not shown them yet (the page opened with a kept filter, or another timeline was picked with one on).
+   */
+  protected readonly overview = rxResource({
+    params: () => {
+      if (!this.filtersOn()) return undefined;
+      const timelineId = this.activeTimelineId();
+      if (timelineId === null || this.ctx.programId() === null || this.isOnScreen(this.listAll())) return undefined;
+      return { timelineId, programId: this.ctx.programParam() };
+    },
+    stream: ({ params }) => this.api.results(params.timelineId, { programId: params.programId }),
+  });
+
+  /** The overview's rows: the last whole list of the timeline on screen, kept while another answer loads. */
+  private readonly lastAll = linkedSignal<TimelineRows | null, TimelineRows | null>({
+    source: () => {
+      const known = this.listAll();
+      if (this.isOnScreen(known)) return known;
+      return this.overview.hasValue()
+        ? { programId: this.ctx.programId(), timelineId: this.activeTimelineId(), rows: this.overview.value().rows }
+        : null;
+    },
+    computation: (next, previous) => next ?? previous?.value ?? null,
+  });
+
+  protected readonly summaryRows = computed<readonly SpResultRow[] | null>(() => {
+    const all = this.lastAll();
+    return this.isOnScreen(all) ? all.rows : null;
+  });
+
+  protected readonly overviewError = computed(() => {
+    const e = this.overview.error();
+    return e ? toApiError(e).message : null;
   });
 
   /**
@@ -306,6 +436,18 @@ export class SpResultsPage {
     (this.current()?.options.resultTypes ?? []).map((o) => ({ value: o.key, label: o.label })),
   );
 
+  /** QA-24 filters the answer on screen offers, with options to pick (an empty list has nothing to filter by). */
+  protected readonly extraFilters = computed(() => {
+    const options = this.current()?.options;
+    if (!options) return [];
+    return EXTRA_FILTERS.flatMap((f) => {
+      const list = options[f.key];
+      return Array.isArray(list) && list.length
+        ? [{ ...f, options: list.map((o): QaMultiSelectOption => ({ value: o.key, label: o.label })) }]
+        : [];
+    });
+  });
+
   protected readonly linkParams = computed(() => {
     const programId = this.ctx.programParam();
     return programId === null ? {} : { programId };
@@ -320,6 +462,15 @@ export class SpResultsPage {
     return e ? toApiError(e).message : null;
   });
 
+  constructor() {
+    // The answer on screen tells the context which QA-24 filters this server offers. Learnt once the answer is shown,
+    // so a server that stops offering one hides it first, then the page asks again without its pick.
+    effect(() => {
+      const answer = this.current();
+      if (answer) this.ctx.learnFilters(answer.options);
+    });
+  }
+
   protected readonly exporting = signal<number | null>(null);
   protected readonly exportError = signal<string | null>(null);
   protected readonly exportNotice = signal('');
@@ -332,6 +483,11 @@ export class SpResultsPage {
   protected clearFilters(): void {
     this.ctx.statuses.set([]);
     this.ctx.resultTypes.set([]);
+    this.ctx.extraFilters.set({});
+  }
+
+  protected setExtra(key: SpExtraFilter, values: readonly string[]): void {
+    this.ctx.extraFilters.update((picks) => ({ ...picks, [key]: values }));
   }
 
   protected async exportComments(row: SpResultRow): Promise<void> {

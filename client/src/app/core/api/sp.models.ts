@@ -73,12 +73,36 @@ export interface SpResultRow {
   readonly status: QaStatus | null;
 }
 
+/**
+ * QA-24 filters (Ángel's list, 14-Dec) that need the server: none of them is sent yet. Each key, once `options`
+ * carries it, shows its filter and lets the page send its query param (`SP_EXTRA_FILTER_PARAM`); a server
+ * without the key never receives the param, since it refuses unknown query params with 400.
+ */
+export const SP_EXTRA_FILTERS = ['mine', 'centers', 'submitters', 'editors'] as const;
+export type SpExtraFilter = (typeof SP_EXTRA_FILTERS)[number];
+
+/** The query param each QA-24 filter sends (csv, like `status`). */
+export const SP_EXTRA_FILTER_PARAM = {
+  mine: 'mine',
+  centers: 'center',
+  submitters: 'submittedBy',
+  editors: 'editedBy',
+} as const satisfies Record<SpExtraFilter, string>;
+
 /** `GET /sp/timelines/:id/results`. */
 export interface SpResults {
   readonly rows: readonly SpResultRow[];
   readonly options: {
     readonly statuses: readonly SpKeyLabel[];
     readonly resultTypes: readonly SpKeyLabel[];
+    /** QA-24, not sent yet: the session user's own results, e.g. `created` "Created by me", `submitted` "Submitted by me". */
+    readonly mine?: readonly SpKeyLabel[];
+    /** QA-24, not sent yet: the centers of the listed results. */
+    readonly centers?: readonly SpKeyLabel[];
+    /** QA-24, not sent yet: who submitted the listed results in Reporting. */
+    readonly submitters?: readonly SpKeyLabel[];
+    /** QA-24, not sent yet: who edited the listed results in Reporting. */
+    readonly editors?: readonly SpKeyLabel[];
   };
   readonly step: SpStep | null;
 }
@@ -87,6 +111,11 @@ export interface SpResultsQuery {
   readonly programId?: number | null;
   readonly status?: readonly string[];
   readonly resultTypeKey?: readonly string[];
+  /** QA-24: send only to a server whose `options` carry the matching key (`SP_EXTRA_FILTER_PARAM`). */
+  readonly mine?: readonly string[];
+  readonly center?: readonly string[];
+  readonly submittedBy?: readonly string[];
+  readonly editedBy?: readonly string[];
 }
 
 export const SP_RESPONSE_KINDS = ['accept', 'accept_with_comment', 'disagree', 'request_clarification'] as const;
