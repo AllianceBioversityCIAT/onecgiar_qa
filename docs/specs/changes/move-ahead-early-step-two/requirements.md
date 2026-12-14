@@ -150,8 +150,8 @@ The system SHALL refuse every assessor and lead write on a result moved to step 
 
 #### Scenario: Comment after the move
 - GIVEN a result moved to step 2 while step 1 is still in progress
-- WHEN its assessor adds, withdraws or deletes a comment, validates a field or gives Finish
-- THEN the write is refused, as after the close
+- WHEN its assessor (or an Admin acting as a reviewer) adds, withdraws or deletes a comment, validates a field or gives Finish
+- THEN the write is refused. Comment, validation, delete and Finish refuse as after the close; the withdraw is refused even though after the close a round-1 withdraw stays allowed (design DD-9)
 
 #### Scenario: Result not moved
 - GIVEN a result of a cell not moved, step 1 still in progress

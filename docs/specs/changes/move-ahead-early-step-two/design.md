@@ -137,7 +137,7 @@ With the stamp absent, each predicate equals today's rule exactly (MAS-R-8). Eve
 
 | Reader | Today | Uses |
 |---|---|---|
-| `sp-response.service.ts:158-163` respond, comment visibility | `commentsVisibleIn` | visible |
+| `sp-response.service.ts:158-163` respond, comment visibility (runs before `membershipFor` at `:164` today; the stamp is loaded first, or the check moves after `membershipFor`, N-4) | `commentsVisibleIn` | visible |
 | `sp-response.service.ts:179` respond, pre-lock `stepState !== 'in_progress'` | in progress | answerable |
 | `sp-response.service.ts:211-218` respond, under the lock (loads the membership's stamp in the transaction) | in progress | answerable |
 | `sp-response.service.ts:336-341, 350-354` assessor clarification answer | in progress | answerable |
@@ -155,14 +155,14 @@ With the stamp absent, each predicate equals today's rule exactly (MAS-R-8). Eve
 ### 7.4 Assessors (MAS-R-3)
 
 - Writes (comment, validate, delete, Finish): no change. A moved assessment is ended, so they refuse as after the close (`AssessmentFinishedError`, P-14).
-- **Withdraw: one new refusal (C-2).** Today a round-1 withdraw after the end is allowed on purpose while step 1 or step 2 is in progress (OQ-8, P-14). `withdrawAt` refuses, under its lock, a round-1 withdraw on a membership stamped `moved_to_step_two_at`, with the existing step-closed error. Unstamped memberships keep the OQ-8 behaviour exactly.
+- **Withdraw: one new refusal (C-2).** Today a round-1 withdraw after the end is allowed on purpose while step 1 or step 2 is in progress (OQ-8, P-14). `withdrawAt` refuses, under its lock, a round-1 withdraw on a membership stamped `moved_to_step_two_at`, with the existing step-closed error. Unstamped memberships keep the OQ-8 behaviour exactly. This makes a moved result stricter than one ended by the close, on purpose: the program already sees the comment (N-2). The refusal also applies to an Admin acting as a role, who today may withdraw at any time (`assessment.service.ts:2774`): a moved result is read-only for every reviewer (N-3).
 - The tests prove each write and the withdraw on a stamped membership, and the withdraw unchanged on an unstamped ended one.
 
 ### 7.5 Chain to step 3 (MAS-R-6)
 
 - A cell is **in step 2 by move** (C-4) when it has at least one round-1 membership stamped `moved_to_step_two_at`, and **no step-1 candidate is left** in it (no open, unstamped `pending` round-1 membership, P-4). Auto-validated and not-in-QA rows never count, and `timeline_results.ended_at` is not required (it is set only on Reporting's acknowledgement, P-23).
-- The step-3 readiness GET reports, per cell, `inStepTwo: true` when in step 2 by move. While the timeline's step 2 is not in progress, `available` is true only when at least one cell is ready **and** in step 2 by move, and `reason` stays `STEP_NOT_PROGRAMS` otherwise (W-3).
-- In the step-3 readiness, start and unit of work: when the step in force is not `programs` in progress, the start is still allowed if **every chosen cell is in step 2 by move**. Otherwise `EARLY_STEP_NOT_PROGRAMS` as today.
+- The step-3 readiness GET reports, per cell, `inStepTwo: true` when in step 2 by move. In the by-move window (next bullet) `available` is true only when at least one cell is ready **and** in step 2 by move, and `reason` stays `STEP_NOT_PROGRAMS` otherwise; outside that window the GET answers exactly as today (W-3, N-1).
+- **The by-move window (N-1).** In the step-3 readiness, start and unit of work, the by-move exception applies **only while the step in force is the `assessors` step in progress, or the `programs` step is still `upcoming`** (the gap before step 2 opens). Then the start is allowed if **every chosen cell is in step 2 by move**. In every other state (step 2 in progress by date: today's rule; step 2 closed, step 3 or later in force: a normal load applies) the answer is exactly today's, `EARLY_STEP_NOT_PROGRAMS` when the step in force is not `programs` in progress (`early-readiness.ts:50-56, 80-83`). A test with step 3 in force and a moved cell must be refused.
 - `LOAD_ROUND_ONE_OPEN` for a start by move counts open round-1 memberships of the **chosen cells only**. The timeline-wide count stays for every other start (P-17).
 - The round-2 target remains the Lead step; candidates, eligibility and the run are unchanged.
 
@@ -184,9 +184,9 @@ Out of scope (Yeck). `front-contract.md` maps the step-2 strip, the drawer (from
 | DD-3 | *Assessed* = every reviewer row (acting Admin included) signed, none changed later (strict `>`), at least one row | QA has no per-result assignment (P-3); a later edit by anyone voids the Finish for readiness (D3); W-1 decided by Santi 2026-12-14 | "Every assessor in scope signed": would demand Finish from people who never opened the result. Excluding Admin rows: would move content nobody signed |
 | DD-4 | Stamp on `timeline_results` + `step_two_moves` table | Readers already load the membership row (P-11); the table gives the history without touching `timeline_loads` (P-18) | Recording moves as loads: blocks the running-load lock and appears in the load list |
 | DD-5 | Two predicates, *visible* and *answerable*, each today's rule plus `upcoming` for a stamped membership, read by every reader of § 7.3 | Visibility after step 2 closes stays as today (S-1); answering never reopens `closed`; absent stamp = today | One "open" helper: hides comments everywhere once step 2 closes. Opening the programs step for the timeline |
-| DD-6 | Chain judged per chosen cell | D4: one step at a time per group, without changing starts of timelines already in step 2 | A timeline-wide override |
+| DD-6 | Chain judged per chosen cell, only in the by-move window (step 1 in progress or step 2 still upcoming, N-1) | D4: one step at a time per group, without changing starts of timelines already in step 2 | A timeline-wide override |
 | DD-7 | The end runs with the **system** actor, exactly as the close; the admin is recorded on `step_two_moves` (and reachable from each membership's `step_two_move_id`) | A user actor writes `end_*` audit rows, sets `finished_by` and leaves `ended_by_system` at 0 (P-21): not the close's end (C-1). No audit enum change (P-19) | Admin as actor; a new audit action (enum migration) |
-| DD-9 | A round-1 withdraw on a stamped membership is refused | The program already sees the comment (C-2); OQ-8 stays for unstamped ones | Leaving OQ-8 open on moved results |
+| DD-9 | A round-1 withdraw on a stamped membership is refused, for assessors and for an Admin acting as a role | The program already sees the comment (C-2). Stricter than after the close on purpose: OQ-8 stays only for unstamped ones (N-2, N-3) | Leaving OQ-8 open on moved results |
 | DD-8 | The move answers 200 synchronously | Bounded work, admin waits for the outcome counts | An async run like loads: no Reporting read is involved |
 
 **Reversion challenge (Step 2.3):** no DD removes delivered behavior. DD-2 refactors the close; MAS-R-8 and the unchanged close suites guard it. Not run.

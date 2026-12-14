@@ -41,4 +41,25 @@ Locking (a): timeline FOR UPDATE before every FOR SHARE writer, no deadlock cycl
 
 ## Status
 
-Awaiting Santi's decision on round-one correction (C-1..C-4; S-1 and W-1 need a product decision or a confirmation).
+
+Round 1 correction approved by Santi ("si arregla todo", 2026-12-14). W-1 decided: Admin rows count, strict `>`. Fix delta `beebeef8`.
+
+## Scoped re-judgment 1 (frozen ledger + delta `beebeef8`)
+
+| Judge | Verdict | Round-1 items |
+|---|---|---|
+| A | CHANGES | C-1..C-4, S-1, W-1..W-6 resolved |
+| B | CHANGES | C-1..C-4, S-1, W-1..W-6 resolved |
+
+### New findings
+
+| ID | Finding | Judges | Severity |
+|---|---|---|---|
+| N-1 | The by-move exception of the step-3 gate has no time bound: after the step-1 close a moved cell stays "in step 2 by move" forever, so the early step-3 move reopens with step 2 closed or step 3+ in force, which `earlyTimeGate` refuses on purpose (`early-readiness.ts:50-56, 80-83`) | A, B | **confirmed severe** |
+| N-2 | MAS-R-3 said the withdraw is refused "as after the close"; after the close it is allowed (OQ-8) | A (warning), B (suggestion) | info |
+| N-3 | DD-9 silent on an Admin acting as a role (withdraws at any time today, `assessment.service.ts:2774`) | A | info |
+| N-4 | `sp-response.service.ts:158-163` visibility runs before `membershipFor` (`:164`), so the stamp is not loaded yet | A | info |
+
+## Round 2 correction (final allowed)
+
+N-1: by-move exception only while step 1 is in progress or step 2 is still upcoming; every other state answers exactly as today; readiness GET bounded the same way; test with step 3 in force + moved cell refused (design § 7.5, DD-6). N-2: MAS-R-3 reworded; DD-9 states it is stricter than after the close on purpose. N-3: the refusal also applies to an Admin acting as a role. N-4: § 7.3 first row loads the stamp before the check.
