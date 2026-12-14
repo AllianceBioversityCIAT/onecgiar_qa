@@ -220,7 +220,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-data, error-handling-patterns, nestjs-testing
 
 ## T-7: Stop the close walk on a reopened step, guard its marker, re-check *Release as is*
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-5 (was T-6; order amendment, Santi 2026-12-14)
 - **Requirements:**

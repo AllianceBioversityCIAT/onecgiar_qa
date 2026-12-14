@@ -926,8 +926,8 @@ export class AssessmentService {
    * ended and its assessment `pending` or absent, else 409
    * `ASSESSMENT_NOT_UNFINISHED`: after the step-3 carry the membership is ended,
    * so a second release is refused. The ended flag and the status are judged
-   * AGAIN under the assessment lock; `round_one_unfinished_at` is only ever
-   * set, never cleared, so the read before is enough for it.
+   * AGAIN under the assessment lock; so is `round_one_unfinished_at`, because a
+   * reopen (changes/reopen-step-one) clears it.
    *
    * A result nobody opened has no assessment row: it is created here at the
    * assessors step, pinned at the timeline's CURRENT field-configuration
@@ -1021,6 +1021,18 @@ export class AssessmentService {
       if (locked === undefined) throw new Error('assessment_row_missing');
       // Judged again UNDER the lock: the step-3 carry or another end may have committed since the read.
       if (locked.membershipEnded || locked.status !== 'pending') {
+        throw new AssessmentNotUnfinishedError();
+      }
+      // @akili-spec changes/reopen-step-one
+      // The not-finished mark is read again: a reopen clears it, and it takes the timeline FOR UPDATE, so it cannot commit while this transaction holds the share lock.
+      const marked = await this.store.findMembership({
+        timelineId: timeline.id,
+        resultCode,
+        access,
+        round: 1,
+        ...steps,
+      });
+      if (marked === null || !marked.roundOneUnfinished) {
         throw new AssessmentNotUnfinishedError();
       }
       if (locked.fieldConfigVersion !== version) {

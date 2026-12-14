@@ -102,13 +102,29 @@ describe('the run-once marker (design 7.3 step 3, FR-7)', () => {
     expect(text.startsWith('insert ignore into `timeline_step_jobs`')).toBe(
       true,
     );
-    expect(params).toEqual([
+    expect(params.slice(0, 5)).toEqual([
       7,
       1,
       'close',
       '2026-04-01 00:00:07.000',
       '{"returned":2,"failed":0}',
     ]);
+  });
+
+  // @akili-spec changes/reopen-step-one
+  it('selects the row only while step 1 is still closed at the marker minute, the due list condition (DD-13)', () => {
+    const { sql: text, params } = store
+      .buildRecordClose({
+        timelineId: 7,
+        stepPosition: 1,
+        counts: { returned: 2, failed: 0 },
+        at: AT,
+      })
+      .toSQL();
+    expect(text).toContain('from `timeline_steps` where');
+    expect(text).toContain('`timeline_steps`.`closes_at` < ?');
+    // The Rome minute of 00:00:07Z on 1 April is 02:00 (CEST).
+    expect(params.slice(5)).toEqual([7, 1, 'assessors', '2026-04-01 02:00:00']);
   });
 });
 

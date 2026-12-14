@@ -45,8 +45,17 @@ import {
 const wholeSecond = (at: Date): Date =>
   new Date(Math.floor(at.getTime() / 1000) * 1000);
 
-/** What the close did to one membership. */
-type CloseResult = 'returned' | 'quality_assessed' | 'not_finished' | 'skipped';
+/**
+ * What the close did to one membership. `step_open` (changes/reopen-step-one,
+ * DD-13) is not an outcome of the row: a reopen committed and step 1 is no
+ * longer closed, so the walk stops. It is never counted.
+ */
+type CloseResult =
+  | 'returned'
+  | 'quality_assessed'
+  | 'not_finished'
+  | 'skipped'
+  | 'step_open';
 
 /** The counts of one timeline in one sweep (the `step_close` line, NFR-5). */
 export interface StepCloseCounts {
@@ -312,6 +321,9 @@ export class StepCloseService {
             `step-close-${timeline.timelineId}-${runId}`,
             assessedCache,
           );
+          // @akili-spec changes/reopen-step-one
+          // A reopen committed while the walk ran: stop like a shutdown, with no marker. The rest waits for the new closing moment.
+          if (result === 'step_open') break walk;
           counts[result] += 1;
         } catch (error) {
           counts.failed += 1;
@@ -379,10 +391,20 @@ export class StepCloseService {
     );
     try {
       return await this.unitOfWork.run(async ({ assessments, closing }) => {
+        const steps = await assessments.lockTimelineShared(timeline.timelineId);
+        if (steps === null) return 'skipped';
+        // @akili-spec changes/reopen-step-one
+        // Judged again under the share lock: a reopen takes the timeline FOR UPDATE, so step 1 cannot reopen until this transaction ends (P-4, DD-13).
+        const stepOne = steps.find(
+          (step) =>
+            step.position === CLOSE_STEP_POSITION &&
+            step.audience === 'assessors',
+        );
         if (
-          (await assessments.lockTimelineShared(timeline.timelineId)) === null
+          stepOne === undefined ||
+          compareMinutes(nowInRome(at), stepOne.closesAt) <= 0
         ) {
-          return 'skipped';
+          return 'step_open';
         }
         let locked =
           membership.assessment === null
