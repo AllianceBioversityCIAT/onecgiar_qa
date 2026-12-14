@@ -18,6 +18,7 @@ import type { Timeline } from '../../src/database/drizzle/schema/timelines.js';
 import type { ReturnedNotResubmitted } from '../../src/ingestion/load-rules.js';
 import type {
   CycleMembershipRow,
+  EarlyGateStep,
   EndAsReleasedQaedOutcome,
   EndAsReturnedOutcome,
   LoadEndValues,
@@ -322,6 +323,21 @@ export class InMemoryLoadsStore implements LoadsStore {
       }));
   }
 
+  async findEarlySteps(timelineId: number): Promise<EarlyGateStep[]> {
+    return this.t.steps
+      .filter((s) => s.timelineId === timelineId)
+      .sort((a, b) => a.position - b.position)
+      .map((s) => ({
+        id: s.id,
+        position: s.position,
+        name: s.name,
+        audience: s.audience,
+        opensAt: s.opensAt,
+        closesAt: s.closesAt,
+        round: s.round,
+      }));
+  }
+
   async findScope(timelineId: number) {
     return {
       programIds: this.t.programs
@@ -408,6 +424,7 @@ export class InMemoryLoadsStore implements LoadsStore {
       heartbeatAt: values.startedAt,
       finishedAt: null,
       requestId: values.requestId,
+      earlyCells: values.earlyCells ? structuredClone(values.earlyCells) : null,
     };
     this.world.history.push(`load:insert:${row.id}`);
     this.t.loads.push(row);
@@ -774,6 +791,10 @@ export class TransactionalLoadsStore extends InMemoryLoadsStore {
 
   override findSteps(timelineId: number) {
     return this.statement({}, () => super.findSteps(timelineId));
+  }
+
+  override findEarlySteps(timelineId: number) {
+    return this.statement({}, () => super.findEarlySteps(timelineId));
   }
 
   override findScope(timelineId: number) {

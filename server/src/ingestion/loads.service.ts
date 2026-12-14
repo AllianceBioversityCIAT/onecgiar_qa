@@ -22,7 +22,10 @@ import {
   type TimelinesStore,
 } from '../admin-config/timelines/timelines.store.js';
 import type { Timeline } from '../database/drizzle/schema/timelines.js';
-import type { TimelineLoad } from '../database/drizzle/schema/timeline-loads.js';
+import type {
+  TimelineLoad,
+  TimelineLoadEarlyCell,
+} from '../database/drizzle/schema/timeline-loads.js';
 import { UpstreamUnavailableError } from '../users/catalogs/catalogs.errors.js';
 import {
   SCIENCE_PROGRAM_SOURCE,
@@ -54,6 +57,9 @@ import {
   type TakeVerdict,
 } from './load-rules.js';
 import {
+  EarlyCellsNotReadyError,
+  EarlyNoLeadStepError,
+  EarlyStepNotProgramsError,
   LoadAlreadyRunningError,
   LoadCatalogMissingError,
   LoadNotFoundError,
@@ -65,6 +71,7 @@ import {
   type CycleMembershipRow,
   type LoadRow,
   type LoadsStore,
+  type LockedCycle,
 } from './loads.store.js';
 import { LoadsUnitOfWork } from './loads.unit-of-work.js';
 import {
@@ -601,34 +608,11 @@ export class LoadsService {
         if (roundOneOpen > 0) reason = 'ROUND_ONE_OPEN';
       }
 
-      // The same scope and the same paging as the preview and the run.
-      const items = await this.reporting(cycle.year, () =>
-        listEveryPage(this.feed, {
-          phaseYear: cycle.year,
-          ...(timeline.allPrograms ? {} : { programIds: bundle.programIds }),
-          ...(timeline.allResultTypes
-            ? {}
-            : { resultTypeKeys: bundle.resultTypeKeys }),
-        }),
+      const { items, counted } = await this.countEarlyCells(
+        bundle,
+        cycle.year,
+        nowMinute,
       );
-
-      const candidateCodes = await this.loads.findEarlyCandidateCodes(
-        timeline.id,
-      );
-      const memberships =
-        candidateCodes.length === 0
-          ? []
-          : await this.loads.findMemberships(timeline.cycleId, candidateCodes);
-      const moved = await this.loads.findMovedEarlyCells(timeline.id);
-
-      const counted = earlyReadiness({
-        timelineId: timeline.id,
-        now: nowMinute,
-        candidateCodes,
-        memberships,
-        feed: items,
-        moved,
-      });
 
       const codes = new Map(
         items.map((item) => [item.program.clarisaId, item.program.code]),
@@ -653,6 +637,46 @@ export class LoadsService {
     });
   }
 
+  /**
+   * The one readiness read, shared by the matrix and the early start (DD-3,
+   * S-2): the same scope and paging as the preview and the run (one feed read),
+   * the candidates through the load's own `findMemberships`, the verdicts of
+   * `earlyReadiness`. Never a second implementation.
+   */
+  private async countEarlyCells(
+    bundle: NonNullable<Awaited<ReturnType<TimelinesStore['findBundle']>>>,
+    year: number,
+    nowMinute: ReturnType<typeof nowInRome>,
+  ) {
+    const { timeline } = bundle;
+    const items = await this.reporting(year, () =>
+      listEveryPage(this.feed, {
+        phaseYear: year,
+        ...(timeline.allPrograms ? {} : { programIds: bundle.programIds }),
+        ...(timeline.allResultTypes
+          ? {}
+          : { resultTypeKeys: bundle.resultTypeKeys }),
+      }),
+    );
+    const candidateCodes = await this.loads.findEarlyCandidateCodes(
+      timeline.id,
+    );
+    const memberships =
+      candidateCodes.length === 0
+        ? []
+        : await this.loads.findMemberships(timeline.cycleId, candidateCodes);
+    const moved = await this.loads.findMovedEarlyCells(timeline.id);
+    const counted = earlyReadiness({
+      timelineId: timeline.id,
+      now: nowMinute,
+      candidateCodes,
+      memberships,
+      feed: items,
+      moved,
+    });
+    return { items, counted };
+  }
+
   /** The program catalog, only to name a cell's program; an outage never fails the read. */
   private async catalogPrograms() {
     try {
@@ -668,15 +692,24 @@ export class LoadsService {
    * work, which refuses with a typed result and writes nothing. The runner
    * starts only after the commit and is not awaited.
    */
-  start(ctx: AdminConfigContext, timelineId: number): Promise<StartedLoad> {
+  start(
+    ctx: AdminConfigContext,
+    timelineId: number,
+    earlyCells?: readonly TimelineLoadEarlyCell[],
+  ): Promise<StartedLoad> {
     return this.logged('start', ctx, timelineId, async () => {
       const now = this.clock();
       const timeline = await this.timelines.findById(timelineId);
       if (!timeline) throw new TimelineNotFoundError(timelineId);
       const cycle = await this.cycleOf(timeline);
-      await this.reporting(cycle.year, () =>
-        this.feed.list({ phaseYear: cycle.year, page: 1, pageSize: 1 }),
-      );
+      if (earlyCells) {
+        // The early read is its own Reporting check: one feed listing.
+        await this.judgeEarlyStart(timelineId, cycle, now, earlyCells);
+      } else {
+        await this.reporting(cycle.year, () =>
+          this.feed.list({ phaseYear: cycle.year, page: 1, pageSize: 1 }),
+        );
+      }
 
       let result;
       try {
@@ -687,6 +720,7 @@ export class LoadsService {
           requestId: ctx.requestId,
           now,
           reservation: ctx.idempotency?.reservation,
+          ...(earlyCells ? { earlyCells } : {}),
         });
       } catch (error) {
         // A start that lost a deadlock was rolled back whole, and the load
@@ -701,6 +735,12 @@ export class LoadsService {
       if (result.kind === 'window_closed') throw new LoadWindowClosedError();
       if (result.kind === 'round_one_open') {
         throw new LoadRoundOneOpenError(result.count);
+      }
+      if (result.kind === 'early_step_not_programs') {
+        throw new EarlyStepNotProgramsError();
+      }
+      if (result.kind === 'early_no_lead_step') {
+        throw new EarlyNoLeadStepError();
       }
       if (result.kind === 'already_running')
         throw new LoadAlreadyRunningError();
@@ -722,6 +762,53 @@ export class LoadsService {
       }
       return { id: result.loadId, status: 'running' };
     });
+  }
+
+  /**
+   * Move-ahead-early design 7.2 step 2, before anything is locked or written:
+   * the time gate first (cycle, window, programs step in progress, Lead step,
+   * then `LOAD_ROUND_ONE_OPEN`), the readiness of the chosen cells second.
+   * The unit of work judges the gate again under the lock.
+   */
+  private async judgeEarlyStart(
+    timelineId: number,
+    cycle: LockedCycle,
+    now: Date,
+    earlyCells: readonly TimelineLoadEarlyCell[],
+  ) {
+    const nowMinute = nowInRome(now);
+    const bundle = await this.timelines.findBundle(timelineId);
+    if (!bundle) throw new TimelineNotFoundError(timelineId);
+    const gate = earlyTimeGate({
+      cycleStatus: cycle.status,
+      steps: bundle.steps,
+      now: nowMinute,
+    });
+    if (gate.reason === 'CYCLE_CLOSED') throw new CycleClosedError();
+    if (gate.reason === 'WINDOW_CLOSED') throw new LoadWindowClosedError();
+    if (gate.reason === 'STEP_NOT_PROGRAMS') {
+      throw new EarlyStepNotProgramsError();
+    }
+    if (gate.reason === 'NO_LEAD_STEP') throw new EarlyNoLeadStepError();
+    const open = await this.loads.countOpenRoundOne(timelineId);
+    if (open > 0) throw new LoadRoundOneOpenError(open);
+
+    const { counted } = await this.countEarlyCells(
+      bundle,
+      cycle.year,
+      nowMinute,
+    );
+    const keyOf = (cell: TimelineLoadEarlyCell) =>
+      JSON.stringify([cell.programId, cell.resultTypeKey]);
+    const ready = new Set(
+      counted.filter((cell) => cell.ready).map((cell) => keyOf(cell)),
+    );
+    // Everything that depends on data: no candidate, a waiting result, or a
+    // cell outside the scope all read as "not ready", in the order sent.
+    const notReady = earlyCells
+      .filter((cell) => !ready.has(keyOf(cell)))
+      .map(({ programId, resultTypeKey }) => ({ programId, resultTypeKey }));
+    if (notReady.length > 0) throw new EarlyCellsNotReadyError(notReady);
   }
 
   /** FR-10: the loads of a timeline, newest first, the lease applied. */

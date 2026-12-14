@@ -30,6 +30,7 @@ import {
 import {
   timelineLoads,
   type TimelineLoad,
+  type TimelineLoadEarlyCell,
   type TimelineLoadFailureReason,
   type TimelineLoadScope,
 } from '../database/drizzle/schema/timeline-loads.js';
@@ -105,6 +106,12 @@ export type SyncStep = Pick<
   'id' | 'position' | 'opensAt' | 'closesAt' | 'round'
 >;
 
+/** A step as the early move's time gate reads it (move-ahead-early design 7.2 step 3). */
+export type EarlyGateStep = Pick<
+  TimelineStep,
+  'id' | 'position' | 'name' | 'audience' | 'opensAt' | 'closesAt' | 'round'
+>;
+
 /** A membership of a result code in the cycle, with what the skip rules and the summary need (design 7.1, 7.3). */
 export interface CycleMembershipRow extends CycleMembership {
   id: number;
@@ -157,6 +164,8 @@ export interface NewLoadValues {
   phaseYear: number;
   scope: TimelineLoadScope;
   summary: LoadSummary;
+  /** The cells of an early move (move-ahead-early design 5); left out for a normal load, so the column stays NULL. */
+  earlyCells?: TimelineLoadEarlyCell[];
   startedBy: number;
   /** Also written as the first heartbeat. */
   startedAt: Date;
@@ -287,6 +296,12 @@ export interface LoadsStore {
    * judgment and the load's insert (design 7.1 step 2).
    */
   findSteps(timelineId: number): Promise<SyncStep[]>;
+  /**
+   * The same steps with their name and audience, ordered by position: the early
+   * move's time gate needs the audience (move-ahead-early design 7.2 step 3).
+   * Read only by an early start, under the timeline lock.
+   */
+  findEarlySteps(timelineId: number): Promise<EarlyGateStep[]>;
   /** The scope rows of the timeline: rows exist only while the matching `all_*` flag is false (DD-6 of *timelines*). */
   findScope(
     timelineId: number,
@@ -756,6 +771,22 @@ export class DrizzleLoadsStore implements LoadsStore {
     return row;
   }
 
+  async findEarlySteps(timelineId: number): Promise<EarlyGateStep[]> {
+    return this.db
+      .select({
+        id: timelineSteps.id,
+        position: timelineSteps.position,
+        name: timelineSteps.name,
+        audience: timelineSteps.audience,
+        opensAt: timelineSteps.opensAt,
+        closesAt: timelineSteps.closesAt,
+        round: timelineSteps.round,
+      })
+      .from(timelineSteps)
+      .where(eq(timelineSteps.timelineId, timelineId))
+      .orderBy(asc(timelineSteps.position));
+  }
+
   async findSteps(timelineId: number): Promise<SyncStep[]> {
     return this.db
       .select({
@@ -904,6 +935,8 @@ export class DrizzleLoadsStore implements LoadsStore {
         status: 'running',
         processed: 0,
         summary: summaryJson(values.summary),
+        // Only an early move writes the column; left out keeps the DEFAULT (NULL).
+        ...(values.earlyCells ? { earlyCells: values.earlyCells } : {}),
         startedBy: values.startedBy,
         startedAt: values.startedAt,
         heartbeatAt: values.startedAt,

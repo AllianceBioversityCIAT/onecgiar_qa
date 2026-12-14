@@ -183,7 +183,7 @@ export class LoadsController {
   @ApiOperation({
     summary: 'Start a timeline sync',
     description:
-      'Allowed while the cycle is not closed and the last step of the timeline has not closed (its closing minute is still open); before step 1 opens it is accepted as round 1. Records the load as `running`, with the round and step position in force, and answers 202 with its id; the run continues in the background and is read with the two GET routes. One load runs per cycle. Reporting must answer a first check, otherwise 503 and nothing is written. `Idempotency-Key` is required: without it the answer is 400 `VALIDATION_FAILED` on `Idempotency-Key` and nothing is written. A repeat with the same key returns the same load id and starts no second load. A round-2 start is refused with 409 `LOAD_ROUND_ONE_OPEN` (and `error.count`) while the step-1 close has not reached every round-1 result of the timeline; nothing is written, and the load is accepted once the close has run. A round-1 result marked not finished enters round 2 for the Lead, and its round-1 membership ends as `not_finished`.',
+      'Allowed while the cycle is not closed and the last step of the timeline has not closed (its closing minute is still open); before step 1 opens it is accepted as round 1. Records the load as `running`, with the round and step position in force, and answers 202 with its id; the run continues in the background and is read with the two GET routes. One load runs per cycle. Reporting must answer a first check, otherwise 503 and nothing is written. `Idempotency-Key` is required: without it the answer is 400 `VALIDATION_FAILED` on `Idempotency-Key` and nothing is written. A repeat with the same key returns the same load id and starts no second load. A round-2 start is refused with 409 `LOAD_ROUND_ONE_OPEN` (and `error.count`) while the step-1 close has not reached every round-1 result of the timeline; nothing is written, and the load is accepted once the close has run. A round-1 result marked not finished enters round 2 for the Lead, and its round-1 membership ends as `not_finished`. With `earlyCells` (1 to 200 distinct cells: `programId` and `resultTypeKey`) the start is an early move: a round-2 load on the Lead assessors step limited to those cells, started only while the in-progress programs step is in force. Refusals, all with nothing written: 409 `EARLY_STEP_NOT_PROGRAMS`, 409 `EARLY_NO_LEAD_STEP`, 409 `LOAD_ROUND_ONE_OPEN`, and 409 `EARLY_CELLS_NOT_READY` with `error.cells` naming each cell that has a waiting result, no candidate or is outside the timeline scope. A malformed `earlyCells` is 400 `VALIDATION_FAILED` naming the field. The body is part of the idempotency fingerprint: after a refusal send a new key.',
   })
   @ApiAcceptedEnvelope(StartedLoadModel, IDEMPOTENCY_REPLAYED_HEADERS)
   @ApiErrorResponses(
@@ -196,6 +196,9 @@ export class LoadsController {
         'LOADS_WINDOW_CLOSED',
         'LOADS_ALREADY_RUNNING',
         'LOAD_ROUND_ONE_OPEN',
+        'EARLY_STEP_NOT_PROGRAMS',
+        'EARLY_CELLS_NOT_READY',
+        'EARLY_NO_LEAD_STEP',
         'LOADS_CATALOG_MISSING',
       ],
       503: ['SERVICE_UNAVAILABLE'],
@@ -209,10 +212,14 @@ export class LoadsController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() request: RequestWithId,
     @Param() { id }: TimelineIdParams,
-    // The body is `{}`; the class refuses any key.
-    @Body() _body: StartLoadDto,
+    // The body is `{}` or `{ earlyCells }`; the class refuses any other key.
+    @Body() body: StartLoadDto,
   ): Promise<StartedLoad> {
-    return this.loads.start(this.context(actor, request), id);
+    return this.loads.start(
+      this.context(actor, request),
+      id,
+      body.earlyCells,
+    );
   }
 
   @ApiOperation({

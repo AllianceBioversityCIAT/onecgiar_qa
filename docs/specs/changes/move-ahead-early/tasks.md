@@ -87,7 +87,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 
 ## T-3: Start an early move
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-2
 - **Requirements:** MAE-R-2 (accept 202 and record; A chosen cell is not ready; Wrong moment; Bad request incl. AND IT MUST out-of-scope = 409; No Lead step; Another load is running; Same key twice), MAE-R-7 (audit part), MAE-NFR-3

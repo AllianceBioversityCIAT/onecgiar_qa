@@ -64,3 +64,29 @@
 - **Issues encountered:** **Budget tripwire.** Running totals after T-2: tasks 2/8 · LOC ≈ 2040 (≈ 700 production, ≈ 1340 tests) against ~800 (≈ 320 / ≈ 480) for the whole spec · review rounds 2/~12. Cause: T-2 alone is +1923 lines (≈ 675 production: a pure module of 250 lines, a response model of 158 lines with OpenAPI docs, and 155 lines of service; ≈ 1250 tests across 4 suites). The design's budget did not size the OpenAPI model, the in-memory fake or one suite per defect-class gate (KZ-auth--user-management--core-2). Run stopped for Santi's decision.
 - **Final verification:** VERIFIED.
 - **T-2 gate (2026-12-14):** Santi: "sigue con todo". Budget raised to ~5000 LOC (design.md § 10, tasks.md). Wording amended to match S-2: design.md § 7.1 `waiting` row and the requirements glossary "Waiting" (any other skip verdict counts as waiting). This is carried as a named conformance check to the T-3 Reviewer. From here on, routine gates continue on Santi's instruction; exceptions (HALT, Pivot, tripwire, FATAL_FAIL) and the T-5 confirmation with Yeck still stop.
+
+### T-3: Start an early move — PASS
+
+- **Date:** 2026-12-14
+- **Attempts:** 1
+- **Skills:** nestjs-expert, api-design-principles, error-handling-patterns (task) + nestjs-feature, nestjs-testing (Leader-added: design.md § 1). Effort: high (write path, locks, error contract).
+- **Attempt 1**
+  - Files changed: `server/src/ingestion/dto/start-load.dto.ts`, `server/src/common/error-codes.ts`, `server/src/common/api-response.ts` (outside the stated scope: `cells` on the error-body type and its OpenAPI model, needed for design § 9), `server/src/common/http-exception.filter.ts`, `server/src/common/http-exception.filter.spec.ts` (new describe block; the import line merged), `server/src/ingestion/loads.errors.ts`, `server/src/ingestion/loads.store.ts` (`findEarlySteps`; `insertLoad` writes `earlyCells` only when present), `server/src/ingestion/loads.service.ts` (`start(ctx, id, earlyCells?)`; shared private `countEarlyCells()`), `server/src/ingestion/loads.unit-of-work.ts`, `server/src/ingestion/loads.controller.ts`, `server/src/ingestion/loads.unit-of-work.spec.ts` (one column-map pin, allowed by the 2026-12-14 amendment), `server/test/support/in-memory-loads.ts`; new `server/src/ingestion/dto/start-load.dto.spec.ts` (17), `server/src/ingestion/loads.service.early-start.spec.ts` (20), `server/test/ingestion-early-start.e2e-spec.ts` (12).
+  - Implementer verification: lint/build clean; unit 5245 passed / 6 failed (baseline Windows-only); e2e 1646 passed. Every 409 test compares all writes before and after (loads, audit, memberships, timeline version, write log). The same-key e2e test sends the identical body and gets the same id with `idempotency-replayed: true`.
+  - Falsifier (executed, red observed): (1) dropping `inForce.audience !== 'programs'` in `earlyTimeGate` → 5 red, e.g. "Wrong moment: step 3 is in force … (Error: expected a refusal)" and "expected { kind: 'started' } to deeply equal { kind: 'early_step_not_programs' }". (2) removing the filter forwarding → 1 red, "expected { status: 409, …(2) } to deeply equal { status: 409, …(3) } - cells". Both reverted. No pre-code red run (code written first; process gap, recorded).
+  - Evidence re-run (Leader, inline): **VERIFIED.** lint exit 0, build exit 0, unit `Tests 6 failed | 5245 passed | 9 skipped` (only the 2 baseline files), e2e `Tests 1646 passed (1646)`.
+  - Reviewer: **PASS**. Conforms to MAE-R-2, MAE-R-7 (audit), MAE-NFR-3, design § 6.2 / § 7.2 / § 9. Named checks: (1) § 7.1 `waiting` amendment, applied through the shared `countEarlyCells` → `earlyReadiness`; (2) MAE-NFR-1 amendment, with no existing behaviour assertion edited.
+  - runtime events: none
+- **spawns:** implementer 94 calls, 243293 tokens, ended complete; reviewer not reported by host, ended complete
+- **Implementer Not Done / Assumptions (verbatim summary, no owed item):** no pre-code red run; `findEarlySteps()` has no stub-driver SQL-shape test; `error.cells` entries are `{ programId, resultTypeKey }` with no per-cell reason; the early start skips the one-result Reporting probe (its readiness feed read is the check, so an outage gives 503 before any write); runner filtering belongs to T-4.
+- **ADVISORY (Reviewer, advisory only):**
+  - Risk: no stub-driver SQL-shape test for `findEarlySteps`.
+  - Resilience: no test runs two concurrent early starts; NFR-3 rests on the shared unique-key insert.
+  - Readability: the `EARLY_CELLS_NOT_READY` catalog message does not name "outside the timeline scope" (OpenAPI does). Align it in front-contract.md (T-7).
+  - Readability: the early branch reads the steps twice under the lock (`findSteps` + `findEarlySteps`).
+  - Reliability: when cells are not ready and a load is running, the answer is `EARLY_CELLS_NOT_READY` before `LOADS_ALREADY_RUNNING`. front-contract.md (T-7) must state this order.
+- **Forward pointers to T-7 (front contract):** `waiting` includes results held by another timeline (T-2 advisory); `EARLY_CELLS_NOT_READY` covers out-of-scope, no-candidate and waiting cells, in request order; refusal order (readiness before running-load).
+- **Requirements covered:** MAE-R-2 (accept/record, not ready, wrong moment, bad request, no Lead step, running load, same key), MAE-R-7 (audit), MAE-NFR-3.
+- **Decisions made:** `server/src/common/api-response.ts` touched outside the stated scope (design § 9 needs `error.cells` typed in the envelope).
+- **Running totals vs budget (~5000 LOC, raised 2026-12-14):** tasks 3/8 · LOC ≈ 3550 · review rounds 3/~12. Within budget, but T-4, T-5 and T-6 at the T-2/T-3 rate (~1500 each) would pass it.
+- **Final verification:** VERIFIED.

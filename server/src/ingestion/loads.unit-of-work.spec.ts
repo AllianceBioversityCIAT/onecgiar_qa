@@ -1848,6 +1848,8 @@ describe('start over the in-memory world (FR-2, DD-7)', () => {
         heartbeatAt: NOW,
         finishedAt: null,
         requestId: 'req-1',
+        // Column-map pin (0022): a normal load leaves the column NULL.
+        earlyCells: null,
       },
     ]);
     // FR-2, "Start": the timeline's version goes up by one, and only that row changes.

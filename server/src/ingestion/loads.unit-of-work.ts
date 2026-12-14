@@ -15,6 +15,7 @@ import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import type { NewTimelineAuditEvent } from '../database/drizzle/schema/timeline-audit-events.js';
 import type {
   TimelineLoad,
+  TimelineLoadEarlyCell,
   TimelineLoadFailureReason,
   TimelineLoadScope,
   TimelineLoadStatus,
@@ -34,11 +35,13 @@ import {
   syncWindow,
   type SkipReason,
 } from './load-rules.js';
+import { earlyTimeGate } from './early-readiness.js';
 import {
   DrizzleLoadsStore,
   type CycleMembershipRow,
   type LoadEndValues,
   type LoadsStore,
+  type SyncStep,
 } from './loads.store.js';
 
 export const LOADS_TRANSACTIONS = Symbol('LOADS_TRANSACTIONS');
@@ -101,6 +104,12 @@ export interface StartLoadCommand {
   now: Date;
   /** A keyed request carries its reservation; without the header nothing is marked. */
   reservation?: Reservation;
+  /**
+   * An early move (move-ahead-early design 7.2): the cells to move. Present =
+   * the load is round 2 on the Lead's step, limited to these cells; absent =
+   * today's load, line for line.
+   */
+  earlyCells?: readonly TimelineLoadEarlyCell[];
 }
 
 /** The refusals are typed results: the service maps them to the 404 / 409 of FR-2. */
@@ -116,6 +125,10 @@ export type StartLoadResult =
   | { kind: 'window_closed' }
   /** A round-2 start while the step-1 close has not reached `count` round-1 memberships (FR-11, design 7.7). */
   | { kind: 'round_one_open'; count: number }
+  /** An early move while the step in force is not the in-progress `programs` step (move-ahead-early design 7.2 step 3). */
+  | { kind: 'early_step_not_programs' }
+  /** An early move on a timeline with no `lead_assessors` step. */
+  | { kind: 'early_no_lead_step' }
   | { kind: 'already_running' };
 
 /** What a result brings to a lot: the per-result columns; the cycle, timeline, load and phase year are the load's. */
@@ -355,8 +368,36 @@ export class LoadsUnitOfWork {
         }
         // The step in force and its stored round (FR-2, DD-1); only an accepted
         // start gets here, so a refusal never reads the round.
-        const step = stepInForce(steps, nowMinute);
-        const round = entryRound(steps, nowMinute);
+        let step: SyncStep = stepInForce(steps, nowMinute);
+        let round = entryRound(steps, nowMinute);
+        // Move-ahead-early design 7.2 step 3: under the lock, an early move
+        // re-judges the time gate with the load's own rules and enters round 2
+        // on the Lead's step. Without cells none of this runs.
+        if (command.earlyCells) {
+          const gateSteps = await loads.findEarlySteps(timeline.id);
+          const gate = earlyTimeGate({
+            cycleStatus: cycle.status,
+            steps: gateSteps,
+            now: nowMinute,
+          });
+          if (gate.reason === 'CYCLE_CLOSED') {
+            throw new StartRefused({ kind: 'cycle_closed' });
+          }
+          if (gate.reason === 'WINDOW_CLOSED') {
+            throw new StartRefused({ kind: 'window_closed' });
+          }
+          if (gate.reason === 'STEP_NOT_PROGRAMS') {
+            throw new StartRefused({ kind: 'early_step_not_programs' });
+          }
+          const lead = gateSteps.find(
+            (candidate) => candidate.audience === 'lead_assessors',
+          );
+          if (gate.reason === 'NO_LEAD_STEP' || !lead) {
+            throw new StartRefused({ kind: 'early_no_lead_step' });
+          }
+          step = lead;
+          round = 2;
+        }
 
         // FR-11, design 7.7: a round-2 load waits for the step-1 close. It is
         // refused, not trimmed, so no membership is ever dropped for being open;
@@ -434,6 +475,9 @@ export class LoadsUnitOfWork {
           // The lots merge into this summary, and `mergeSummary` needs the
           // load's round in it (one load is one round).
           summary: { ...EMPTY_SUMMARY, round },
+          ...(command.earlyCells
+            ? { earlyCells: command.earlyCells.map((cell) => ({ ...cell })) }
+            : {}),
           startedBy: command.actorId,
           startedAt: command.now,
           requestId: command.requestId,
@@ -458,6 +502,13 @@ export class LoadsUnitOfWork {
                 // FR-11, design 5.5.
                 round,
                 stepPosition: step.position,
+                ...(command.earlyCells
+                  ? {
+                      earlyCells: command.earlyCells.map((cell) => ({
+                        ...cell,
+                      })),
+                    }
+                  : {}),
               },
             },
           },
