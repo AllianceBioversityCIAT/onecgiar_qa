@@ -878,7 +878,11 @@ export class ReviewView {
       // P2-3918 T-9: the AI side reports it only when a suggestion was copied to this field's comment box.
       this.ai.commentSaved(key, outcome.comment.id);
       // Only clear what was sent: the reviewer may already be on another field or typing the next comment.
-      if (this.drawerKey() === key && this.commentModel().text === text) this.commentModel.set({ text: '' });
+      if (this.drawerKey() === key && this.commentModel().text === text) {
+        this.commentModel.set({ text: '' });
+        // F-068: the card already says "Commented"; the drawer closes instead of waiting for one more click.
+        this.drawerOpen.set(false);
+      }
       this.addTried.set(false);
       this.refusedText.set(null);
     } else if (outcome.message) {

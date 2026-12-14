@@ -621,8 +621,33 @@ describe('ReviewView on the assessment API', () => {
         anywhere('Add comment')!.click();
         await settle();
         expect(api.addComment).toHaveBeenCalledWith(29, 9890, 'general.title', 'The title is too long.');
+        // F-068: the drawer closes on a saved comment; opened again, the thread shows it and the box is empty.
+        expect(document.querySelector('#review-comment-draft')).toBeNull();
+        el.querySelector<HTMLButtonElement>('[id="review-field-general.title"] [data-comments-button]')!.click();
+        await settle();
         expect(text(document.querySelector('ol[aria-label="Comments"]')!)).toContain('The title is too long.');
         expect(draftBox().value).toBe('');
+      });
+
+      it('F-068: a saved comment closes the drawer and the card says Commented', async () => {
+        const el = await open();
+        await openThread(el, 'Add comment for Title of Result');
+        type('The title is too long.');
+        anywhere('Add comment')!.click();
+        await settle();
+        expect(document.querySelector('#review-comment-draft')).toBeNull();
+        expect(text(el.querySelector('[id="review-field-general.title"]')!)).toContain('Commented');
+      });
+
+      it('F-068: a refused comment keeps the drawer open with the text', async () => {
+        api.addComment.mockReturnValueOnce(refusal(400, 'VALIDATION_FAILED', 'This field cannot be commented.'));
+        const el = await open();
+        await openThread(el, 'Add comment for Title of Result');
+        type('Check this');
+        anywhere('Add comment')!.click();
+        await settle();
+        expect(document.querySelector('#review-comment-draft')).not.toBeNull();
+        expect(draftBox().value).toBe('Check this');
       });
 
       it('an empty comment is not sent, and the box says so', async () => {
