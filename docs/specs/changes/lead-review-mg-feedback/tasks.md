@@ -117,7 +117,7 @@ Backend route: `nestjs-feature`; suites `nestjs-testing`.
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (≈30 prod LOC, ≈60 test LOC) |
 | Depends on | T3 |
 | Requirements | LRM-R-6 (all scenarios incl. the BUT on other decisions and "Real database") |

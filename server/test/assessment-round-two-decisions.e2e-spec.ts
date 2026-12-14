@@ -375,6 +375,55 @@ describe('Round-2 decisions of the Lead (e2e)', () => {
     },
   );
 
+  it.each([
+    ['omitted', { decision: 'agree_program' }],
+    ['null', { decision: 'agree_program', body: null }],
+    ['an empty text', { decision: 'agree_program', body: '' }],
+    ['a blank text', { decision: 'agree_program', body: '   ' }],
+  ])(
+    'LRM-R-6: agree_program with the body %s is 200, answers body null and reads back null',
+    async (_name, body) => {
+      const res = await a.send('put', decisionPath(code, 7001), {
+        token: lead(),
+        body,
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.decision).toMatchObject({
+        decision: 'agree_program',
+        body: null,
+      });
+      expect(res.body.data.validations).toEqual([
+        { fieldKey: FIRST, validated: true },
+      ]);
+
+      const view = await a.send('get', resultPath('', code), { token: lead() });
+      const field = view.body.data.sections
+        .flatMap((s: { fields: Array<Record<string, unknown>> }) => s.fields)
+        .find((f: { key: string }) => f.key === FIRST);
+      expect(field).toMatchObject({
+        effectiveValidated: true,
+        thread: [
+          {
+            commentId: 7001,
+            decision: { decision: 'agree_program', body: null },
+          },
+        ],
+      });
+    },
+  );
+
+  it('LRM-R-6: escalate without a body stays 400, with nothing stored', async () => {
+    const res = await a.send('put', decisionPath(code, 7001), {
+      token: lead(),
+      body: { decision: 'escalate' },
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(a.world.commentDecisions).toEqual([]);
+  });
+
   it('accepts exactly 2,000 characters', async () => {
     const res = await decide(7001, 'escalate', 'x'.repeat(2000));
     expect(res.status).toBe(200);

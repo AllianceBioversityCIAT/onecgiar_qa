@@ -116,3 +116,34 @@ spawns: implementer not reported by host (24 tool calls, ~106k tokens, 264 s), e
 - Readability: `plantClarification` writes the in-memory row shape directly; switch to a seeding helper if one appears.
 
 **Running totals:** tasks 3 / 5 · LOC ≈ +670 (≈55 prod) vs ~900 tripwire · review rounds 3 / 6.
+
+### T4 — Optional comment on *Agree with the program* (option A)
+
+| Field | Value |
+|---|---|
+| Status | **PASS** |
+| Date | 2026-12-14 |
+| Attempts | 1 |
+| Requirements | LRM-R-6 (Real database → T5 walk) |
+| Skills / effort | nestjs-data, nestjs-feature, nestjs-testing · high |
+
+**Attempt 1**
+- Files changed (server/): `src/assessment/dto/decide-comment.body.ts`, `src/assessment/dto/decide-comment.body.spec.ts` (new), `src/assessment/assessment.store.ts`, `src/assessment/assessment.write-store.spec.ts`, `src/assessment/assessment.store.spec.ts`, `src/assessment/assessment.store-tpb.spec.ts`, `src/assessment/assessment.store-ppu.spec.ts`, `src/assessment/comments-export/comments-export.store.ts`, `src/assessment/comments-export/comments-export.store.spec.ts`, `test/assessment-round-two-decisions.e2e-spec.ts`.
+- Implementation: DTO turns empty-after-trim into null for `agree_program` only; `ppu_done` `''` still 400; write seam `''` for `agree_program` + null in `buildUpsertDecision` (ON DUPLICATE `values(body)` carries it); `nullIfEmpty` → `nullif(col, '')` at the 5 store selects and 2 export selects. In-memory store unchanged; no migration.
+- Red run (old DTO / store, new tests): e2e `AssertionError: expected 400 to be 200 // Object.is equality` ×4 (agree omitted / null / `''` / blank); DTO spec 4 failed (blank: `{ fields: ['body'], body: '' }` vs `{ fields: [], body: null }`); store specs 6 failed (`expected 'select ...' to contain 'nullif(...)'` ×5 + `''` insert param).
+- Falsifiers: empty→absent also for `ppu_done` → 2 failed `expected [] to deeply equal [ 'body' ]`; write seam off → 1 failed (params equality); `tpbDecisionBody` NULLIF removed → 2 failed `to contain 'nullif(\`tpb_decision\`.\`body\`, '')'`.
+- Implementer verification: lint 0 errors; build green; unit 5312 / 7 known; e2e 54 / 1648.
+- Not Done / Assumptions (verbatim, no owed item, no blocker): "`assessment-round-two-tpb.e2e-spec.ts:266` (TPB blank body stays 400) still passes. I did not change the DTO class doc comment above `DecideCommentBody`. `nullIfEmpty` is duplicated as a 3-line local helper in the two store files, to avoid coupling the export store to the assessment store. Please confirm P-9 … on qatest during the walk." → P-9 is T5's by design.
+- Evidence re-run (Leader inline): **VERIFIED** — build 0; unit 5312 passed / 7 failed (known Windows set); e2e 54 / 1648; lint 0 errors.
+- Reviewer: **PASS** — read seam complete (7 selects, re-searched), write seam only for agree, DTO matches § 7.4 cell by cell, no other body comparison breaks; P-9 left to T5 as designed.
+- runtime events: none.
+
+spawns: implementer not reported by host (45 tool calls, ~122k tokens, 468 s), ended partial (assumptions only); reviewer not reported by host, ended complete.
+
+**ADVISORY (4R, not gating)**
+- Risk: on the T5 walk also re-decide an existing agree with an empty comment (duplicate-key update path on MySQL).
+- Readability: `decide-comment.body.ts` OpenAPI `minLength: 1` and the class doc comment ("1 to 2,000") are stale for an empty agree. Reported to Santi (not in any task's scope).
+- Readability: `nullIfEmpty` defined twice.
+- Reliability: `OPTIONAL_BODY_DECISIONS` typed `readonly string[]`.
+
+**Running totals:** tasks 4 / 5 · LOC measured (server/, since spec commit 9a099f3c): +557 / −53 committed + 179 / −15 uncommitted + new DTO spec 119 = +855 / −68 (≈95 prod) vs ~900 raised tripwire — at the limit; T5 adds docs only (no server code) · review rounds 4 / 6.

@@ -105,3 +105,14 @@ describe('the membership read joins the Lead step-3 row (FR-13, DD-T4)', () => {
     expect(text).toContain("`lead_esc`.`status` = 'escalated'");
   });
 });
+
+describe('empty agree: the read seam of the escalation thread (LRM-R-6, DD-5)', () => {
+  it("reads the three decision bodies through NULLIF(body, '')", () => {
+    const { sql: text } = store
+      .buildEscalationThreadQuery([70], 'TPB', 'LEAD_ASSESSOR')
+      .toSQL();
+    expect(text).toContain("nullif(`comment_decisions`.`body`, '')");
+    expect(text).toContain("nullif(`context_decision`.`body`, '')");
+    expect(text).toContain("nullif(`tpb_decision`.`body`, '')");
+  });
+});
