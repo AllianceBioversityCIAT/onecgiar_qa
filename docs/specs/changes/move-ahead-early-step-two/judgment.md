@@ -63,3 +63,20 @@ Round 1 correction approved by Santi ("si arregla todo", 2026-12-14). W-1 decide
 ## Round 2 correction (final allowed)
 
 N-1: by-move exception only while step 1 is in progress or step 2 is still upcoming; every other state answers exactly as today; readiness GET bounded the same way; test with step 3 in force + moved cell refused (design § 7.5, DD-6). N-2: MAS-R-3 reworded; DD-9 states it is stricter than after the close on purpose. N-3: the refusal also applies to an Admin acting as a role. N-4: § 7.3 first row loads the stamp before the check.
+Fix delta `d01776ce`.
+
+## Scoped re-judgment 2 (final, frozen ledger + delta `d01776ce`)
+
+| Judge | Verdict | N-1..N-4 |
+|---|---|---|
+| A | APPROVE | resolved at source |
+| B | APPROVE | resolved at source |
+
+### Info (warnings, not auto-fixed)
+
+| ID | Finding | Judges |
+|---|---|---|
+| I-1 | In the by-move window a cell may mix moved (stamped) results with results a later step-1 load added and the step-1 close ended (unstamped). With no candidate left the cell counts as in step 2 by move, so the early step-3 move could take the unstamped ones before their program could answer. Suggested: require every round-1 result of the cell ended by the close or a move to carry the stamp (or show that MAE readiness covers it) | A, B (warning) |
+| I-2 | DD-9 listed before DD-8 in § 10 | B (suggestion) |
+
+JUDGMENT: APPROVED ✅
