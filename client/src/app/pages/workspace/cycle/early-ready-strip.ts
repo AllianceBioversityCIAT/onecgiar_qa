@@ -49,7 +49,9 @@ import { earlyReasonText } from './load.copy';
                   <span class="text-(--text-3)"> · <span class="font-(family-name:--qa-mono) tabular-nums">{{ fmt(r.totals.waiting) }}</span> not resubmitted</span>
                 }
               </p>
-              <button hlmBtn qaBtn tone="tonal" size="sm" type="button" [disabled]="!early.canMove()" (click)="open()" class="gap-1.5">
+              <!-- aria-disabled, never disabled: an accepted move starts a load (no move while it runs) and the drawer then
+                   hands the focus back to this button; a disabled button cannot take it and the focus fell to <body>. -->
+              <button hlmBtn qaBtn tone="tonal" size="sm" type="button" [attr.aria-disabled]="!early.canMove() || null" (click)="open()" class="gap-1.5 aria-disabled:pointer-events-none aria-disabled:opacity-50">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                 Move ahead early
               </button>
@@ -109,7 +111,7 @@ export class EarlyReadyStrip {
   }
 
   protected open(): void {
-    this.early?.openDrawerFor(this.apiId());
+    if (this.early?.canMove()) this.early.openDrawerFor(this.apiId());
   }
 
   protected retry(): void {

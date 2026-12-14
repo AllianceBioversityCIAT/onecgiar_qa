@@ -69,10 +69,25 @@ describe('EarlyReadyStrip', () => {
     expect(early.openDrawerFor).toHaveBeenCalledWith(58);
   });
 
-  it('keeps the button disabled while a load runs or the cycle is read only', async () => {
+  it('while a load runs or the cycle is read only, the button says it is unavailable but keeps the focus, and opens nothing', async () => {
+    // An accepted move starts a load, then the drawer closes and hands the focus back to this button: a natively
+    // disabled button cannot take it and the focus fell to <body> (review 14-dic). aria-disabled keeps it focusable.
     early.canMove.set(false);
     await render({ status: 'ready', readiness: readiness() });
-    expect(button(/move ahead early/i)!.disabled).toBe(true);
+    const move = button(/move ahead early/i)!;
+    move.focus();
+    expect(document.activeElement).toBe(move);
+    expect(move.getAttribute('aria-disabled')).toBe('true');
+    move.click();
+    expect(early.openDrawerFor).not.toHaveBeenCalled();
+  });
+
+  it('the button is announced as available again once the move can run', async () => {
+    early.canMove.set(false);
+    await render({ status: 'ready', readiness: readiness() });
+    early.canMove.set(true);
+    await render({ status: 'ready', readiness: readiness() });
+    expect(button(/move ahead early/i)!.hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('shows the reason and hides the move when it is not available', async () => {
