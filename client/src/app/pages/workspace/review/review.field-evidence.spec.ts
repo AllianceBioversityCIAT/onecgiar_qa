@@ -442,7 +442,7 @@ describe('ReviewFieldCard: an evidence address is never cut, in any block', () =
     const addresses = [
       ...Array.from(tagCard.querySelectorAll('[data-testid="tag-evidence"] qa-review-evidence-link > *')),
       ...Array.from(levelCard.querySelectorAll('[data-testid="level-evidence"] qa-review-evidence-link > *')),
-      ...Array.from(tableCard.querySelectorAll(`a[href="${LONG}"]`)),
+      ...Array.from(tableCard.querySelectorAll(`a[href="${LONG}"]:not([data-testid="open-link"])`)),
     ];
     expect(addresses.map((el) => el.tagName)).toEqual(['A', 'A', 'SPAN', 'A', 'A']);
     for (const el of addresses) expectWraps(el);

@@ -1,19 +1,40 @@
-import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
-import { ComplementaryEntry, ComplementarySide, LEVEL_MAX } from '../../../core/domain/complementary-innovations';
-import { TextPart, textLinks } from '../../../core/domain/text-links';
+import { ComplementaryEntry, ComplementaryEvidence, ComplementarySide, LEVEL_MAX } from '../../../core/domain/complementary-innovations';
+import { textLinks } from '../../../core/domain/text-links';
 
 const DOTS: readonly number[] = Array.from({ length: LEVEL_MAX }, (_, i) => i);
 
-interface EvidencePart extends TextPart {
-  /** Only whitespace between two addresses: it puts the next address on its own line (the text is kept). */
-  readonly lineBreak: boolean;
+/** One address of an evidence on its own row: the text glued before and after it stays on that row. */
+interface EvidenceAddress {
+  readonly before: string;
+  readonly href: string;
+  /** What the link reads as (one address: without its scheme). */
+  readonly text: string;
+  readonly after: string;
+  /** What the copy button puts in the clipboard, and what its label and the announcement call it. */
+  readonly copy: string;
+  readonly name: string;
 }
 
-/** A value that is not one address, cut as `textLinks` does; the blank between two addresses breaks the line. */
-function evidenceParts(value: string): readonly EvidencePart[] {
-  const parts = textLinks(value);
-  return parts.map((p, i) => ({ ...p, lineBreak: !p.href && !p.text.trim() && !!parts[i - 1]?.href && !!parts[i + 1]?.href }));
+/**
+ * The rows of an evidence: one address = one row (label without the scheme); a value that is not one address is cut by
+ * `textLinks` into one row per http(s) address, the text before the first address glued to it, any other text glued to
+ * the address before it ("…/183220, page 4"), a blank between two addresses dropped (each one already has its own row).
+ * No http(s) address at all = no row (the value is shown whole, as text).
+ */
+function addressesOf(ev: ComplementaryEvidence): readonly EvidenceAddress[] {
+  if (ev.href) return [{ before: '', href: ev.href, text: ev.label, after: '', copy: ev.url ?? ev.href, name: ev.label }];
+  if (!ev.url) return [];
+  const rows: EvidenceAddress[] = [];
+  let before = '';
+  for (const p of textLinks(ev.url)) {
+    if (p.href) {
+      rows.push({ before, href: p.href, text: p.text, after: '', copy: p.href, name: p.href });
+      before = '';
+    } else if (!rows.length) before += p.text;
+    else if (p.text.trim()) rows[rows.length - 1] = { ...rows[rows.length - 1], after: rows[rows.length - 1].after + p.text };
+  }
+  return rows;
 }
 
 /**
@@ -23,7 +44,6 @@ function evidenceParts(value: string): readonly EvidencePart[] {
  */
 @Component({
   selector: 'qa-review-complementary-side',
-  imports: [NgTemplateOutlet],
   host: { role: 'cell', class: 'flex min-w-0 flex-col gap-1.5', '[attr.data-testid]': 'kind()' },
   template: `
     @let s = side();
@@ -51,26 +71,46 @@ function evidenceParts(value: string): readonly EvidencePart[] {
     @for (row of evidences(); track $index; let i = $index) {
       @let ev = row.ev;
       <div class="flex min-w-0 flex-col gap-0.5">
-        <div class="flex min-w-0 items-center gap-1.5">
-          @if (ev.href) {
-            <a [href]="ev.href" target="_blank" rel="noopener noreferrer" [attr.title]="ev.url" class="min-w-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-pretty wrap-anywhere text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ ev.label }}<ng-container [ngTemplateOutlet]="opens" /></a>
-          } @else if (row.parts) {
-            <!-- Not one address (two of them, one inside text): one anchor per http(s) address, each with its own open
-                 icon and its own copy button right after it (QA-15 visual review, 14-dic-2026: two stacked addresses
-                 shared one copy button and had no open icon). Whitespace between two addresses puts the next one on its
-                 own line; any other text stays as Reporting holds it. One line on purpose: the template's own line
-                 breaks would read as spaces the value does not hold. -->
-            <span data-testid="evidence-value" class="min-w-0 font-(family-name:--qa-mono) text-(length:--fs-13) leading-[1.6] text-pretty wrap-anywhere text-(--text-2)">@for (p of row.parts; track $index) {@if (p.href) {<a [href]="p.href" [attr.title]="p.href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ p.text }}<ng-container [ngTemplateOutlet]="opens" /></a><ng-container [ngTemplateOutlet]="copyBtn" [ngTemplateOutletContext]="{ $implicit: p.href, name: p.href, key: i + ':' + p.href, inline: true }" />} @else if (p.lineBreak) {<span class="block">{{ p.text }}</span>} @else {<span>{{ p.text }}</span>}}</span>
-          } @else {
+        @for (ad of row.addresses; track $index) {
+          <!-- One row per address (QA-15 visual review, 14-dic-2026): its text wraps inside its own column and its two
+               actions (open in a new tab, copy) stay together at the end of the row, never orphaned on a line of their
+               own with the tail of the address. Text and link on one line on purpose: the template's own line breaks
+               would read as spaces the value does not hold. -->
+          <div data-testid="evidence-address" class="flex min-w-0 items-start gap-1.5">
+            <span class="min-w-0 font-(family-name:--qa-mono) text-(length:--fs-13) leading-[1.5] text-pretty wrap-anywhere text-(--text-2)">{{ ad.before }}<a [href]="ad.href" target="_blank" rel="noopener noreferrer" [attr.title]="ad.href" class="min-w-0 wrap-anywhere text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ ad.text }}<span class="sr-only"> (opens in a new tab)</span></a>{{ ad.after }}</span>
+            <span class="flex flex-none items-center gap-0.5">
+              <!-- Mouse/touch shortcut to the same address: the text link above is the one keyboard and screen readers use. -->
+              <a data-testid="open-link" [href]="ad.href" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" [attr.title]="'Open ' + ad.href + ' in a new tab'" class="flex size-6 items-center justify-center rounded-md text-(--accent) hover:bg-(--surface-5) hover:text-(--text) max-sm:size-8"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg></a>
+              <button type="button" [attr.aria-label]="'Copy link ' + ad.name" (click)="copy(ad.copy, ad.name, i + ':' + ad.copy)" class="flex size-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-(--text-muted) hover:bg-(--surface-5) hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none max-sm:size-8">
+                @if (copied() === i + ':' + ad.copy) {
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                } @else {
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>
+                }
+              </button>
+              @if ($last && ev.isPrivate) {
+                <span class="ml-1 text-(length:--fs-13) text-(--text-3)">(Private)</span>
+              }
+            </span>
+          </div>
+        } @empty {
+          <span class="flex min-w-0 items-baseline gap-1.5">
             <span class="min-w-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-pretty wrap-anywhere text-(--text-2)">{{ ev.label }}</span>
-          }
-          @if (ev.isPrivate) {
-            <span class="flex-none text-(length:--fs-13) text-(--text-3)">(Private)</span>
-          }
-          @if (ev.url && !row.parts) {
-            <ng-container [ngTemplateOutlet]="copyBtn" [ngTemplateOutletContext]="{ $implicit: ev.url, name: ev.label, key: i + ':' + ev.url, inline: false }" />
-          }
-        </div>
+            @if (ev.isPrivate) {
+              <span class="flex-none text-(length:--fs-13) text-(--text-3)">(Private)</span>
+            }
+            @if (ev.url; as url) {
+              <!-- A value with no http(s) address ("www.…"): nothing opens, but it can still be copied whole. -->
+              <button type="button" [attr.aria-label]="'Copy link ' + url" (click)="copy(url, url, i + ':' + url)" class="flex size-6 flex-none cursor-pointer items-center justify-center self-center rounded-md border-0 bg-transparent p-0 text-(--text-muted) hover:bg-(--surface-5) hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none max-sm:size-8">
+                @if (copied() === i + ':' + url) {
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                } @else {
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>
+                }
+              </button>
+            }
+          </span>
+        }
         @if (ev.where) {
           <span class="text-(length:--fs-13) leading-[1.45] text-pretty wrap-anywhere text-(--text-3)"><span class="font-medium">Where to find it:</span> {{ ev.where }}</span>
         }
@@ -79,17 +119,6 @@ function evidenceParts(value: string): readonly EvidencePart[] {
       <span class="text-(length:--fs-13) text-(--text-3)">No evidence</span>
     }
     <span role="status" class="sr-only">{{ announce() }}</span>
-    <ng-template #opens><svg class="ml-1 inline-block align-[-1px]" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg><span class="sr-only"> (opens in a new tab)</span></ng-template>
-    <!-- One copy button per address: "name" is what its label and the announcement call it, "key" what turns it into a check. -->
-    <ng-template #copyBtn let-url let-name="name" let-key="key" let-inline="inline">
-      <button type="button" [attr.aria-label]="'Copy link ' + name" (click)="copy(url, name, key)" class="cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-(--text-muted) hover:bg-(--surface-5) hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none" [class]="inline ? 'mx-0.5 inline-flex size-6 align-middle max-sm:size-8' : 'flex size-6 flex-none max-sm:size-8'">
-        @if (copied() === key) {
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-        } @else {
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>
-        }
-      </button>
-    </ng-template>
   `,
 })
 export class ReviewComplementarySide {
@@ -98,8 +127,8 @@ export class ReviewComplementarySide {
   readonly title = input.required<string>();
   protected readonly max = LEVEL_MAX;
   protected readonly dots = DOTS;
-  /** Each evidence, and when it is not one address its parts (one per http(s) address, the rest text); null = one address or none. */
-  protected readonly evidences = computed(() => this.side().evidences.map((ev) => ({ ev, parts: ev.url && !ev.href ? evidenceParts(ev.url) : null })));
+  /** Each evidence with its rows, one per http(s) address (`addressesOf`). */
+  protected readonly evidences = computed(() => this.side().evidences.map((ev) => ({ ev, addresses: addressesOf(ev) })));
   /** The button just used (`<evidence index>:<address>`; it shows a check for 2 s); '' = none. */
   protected readonly copied = signal('');
   /** What a screen reader hears after a copy. */

@@ -25,6 +25,8 @@ const entry = (over: Record<string, unknown> = {}): Record<string, unknown> => (
 });
 const complementary = (value: unknown, over: Partial<AssessmentField> = {}): AssessmentField =>
   field({ key: KEY, label: 'Complementary innovations/ enablers/ solutions', type: 'list', value, labels: LABELS, subfieldLists: { readiness_level: 'readiness_levels', use_level: 'use_levels' }, ...over });
+/** The address text link of an evidence row (not its open icon). */
+const TEXT_LINK = 'a:not([data-testid="open-link"])';
 const vmOf = (f: AssessmentField, over = {}) =>
   toReviewVm(viewFixture({ sections: [{ key: 'ipsr_s3_complementary', label: 'Complementary', fields: [f] }], other: [], ...over })).sections[0].fields[0];
 
@@ -101,7 +103,7 @@ describe('ReviewFieldCard: complementary innovations table (F-066)', () => {
   it('two addresses in one evidence draw two working anchors, never one href with a space', () => {
     const two = 'https://hdl.handle.net/10568/185065 https://hdl.handle.net/10568/181712';
     const el = render(complementary([entry({ readiness_evidences: [link(two)] })]));
-    const anchors = Array.from(el.querySelectorAll<HTMLAnchorElement>('[data-testid="readiness"] a'));
+    const anchors = Array.from(el.querySelectorAll<HTMLAnchorElement>(`[data-testid="readiness"] ${TEXT_LINK}`));
     expect(anchors.map((a) => a.getAttribute('href'))).toEqual(['https://hdl.handle.net/10568/185065', 'https://hdl.handle.net/10568/181712']);
     expect(anchors.every((a) => a.getAttribute('target') === '_blank' && a.getAttribute('rel')?.includes('noopener'))).toBe(true);
     expect(anchors.every((a) => a.closest('.wrap-anywhere') !== null)).toBe(true);
@@ -117,10 +119,15 @@ describe('ReviewFieldCard: complementary innovations table (F-066)', () => {
     fixture.componentRef.setInput('entries', vmOf(complementary([entry({ readiness_evidences: [link(two)] })])).complementary);
     fixture.detectChanges();
     const side = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="readiness"]')!;
-    const anchors = Array.from(side.querySelectorAll<HTMLAnchorElement>('a'));
-    expect(anchors.length).toBe(2);
-    expect(anchors.every((a) => a.querySelector('svg[aria-hidden="true"]') !== null && clean(a.querySelector('.sr-only')) === '(opens in a new tab)')).toBe(true);
-    const copies = Array.from(side.querySelectorAll<HTMLButtonElement>('button'));
+    const pair = Array.from(side.querySelectorAll('[data-testid="evidence-address"]'));
+    const anchors = pair.map((r) => r.querySelector<HTMLAnchorElement>(TEXT_LINK)!);
+    expect(anchors.map((a) => a.getAttribute('href'))).toEqual(['https://hdl.handle.net/10568/185065', 'https://hdl.handle.net/10568/181712']);
+    expect(anchors.every((a) => clean(a.querySelector('.sr-only')) === '(opens in a new tab)')).toBe(true);
+    // The open icon of each address goes to that same address, in a new tab, and is no second tab stop.
+    const opens = pair.map((r) => r.querySelector<HTMLAnchorElement>('[data-testid="open-link"]')!);
+    expect(opens.map((a) => a.getAttribute('href'))).toEqual(anchors.map((a) => a.getAttribute('href')));
+    expect(opens.every((a) => a.target === '_blank' && a.rel.includes('noopener') && a.tabIndex === -1 && a.getAttribute('aria-hidden') === 'true')).toBe(true);
+    const copies = pair.map((r) => r.querySelector<HTMLButtonElement>('button')!);
     expect(copies.map((b) => b.getAttribute('aria-label'))).toEqual([
       'Copy link https://hdl.handle.net/10568/185065',
       'Copy link https://hdl.handle.net/10568/181712',
@@ -137,14 +144,34 @@ describe('ReviewFieldCard: complementary innovations table (F-066)', () => {
     expect(side.querySelector('[role="status"]')!.textContent).toContain('Copied the link https://hdl.handle.net/10568/181712');
   });
 
+  // qa-visual FAIL (390 px, font x2): the open icon and the copy button wrapped onto a line of their own with the tail of
+  // the address ("65 ⧉ ⎘"). Each address is one row: its text wraps in its own column, its two actions together at the end.
+  it('each address is one row: text in a shrinking column, open + copy together in a column that never shrinks', () => {
+    const two = 'https://hdl.handle.net/10568/185065 https://hdl.handle.net/10568/181712';
+    const el = render(complementary([entry({ readiness_evidences: [link(two)] })]));
+    const rows = Array.from(el.querySelectorAll('[data-testid="readiness"] [data-testid="evidence-address"]'));
+    expect(rows.length).toBe(2);
+    for (const row of rows) {
+      expect(row.classList.contains('flex')).toBe(true);
+      const [text, actions] = Array.from(row.children);
+      expect(text.classList.contains('min-w-0') && text.classList.contains('wrap-anywhere')).toBe(true);
+      expect(text.querySelectorAll('a').length).toBe(1);
+      expect(actions.classList.contains('flex-none')).toBe(true);
+      expect(actions.querySelectorAll('[data-testid="open-link"]').length).toBe(1);
+      expect(actions.querySelectorAll('button').length).toBe(1);
+    }
+  });
+
   it('an address inside text keeps the text and makes only the address an anchor', () => {
     const el = render(complementary([entry({ use_evidences: [link('Report: https://hdl.handle.net/10568/181712, page 4')] })]));
     const use = el.querySelector('[data-testid="use"]')!;
-    expect(Array.from(use.querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual(['https://hdl.handle.net/10568/181712']);
+    expect(Array.from(use.querySelectorAll(TEXT_LINK)).map((a) => a.getAttribute('href'))).toEqual(['https://hdl.handle.net/10568/181712']);
     expect(clean(use)).toContain('Report:');
     expect(clean(use)).toContain('page 4');
-    // Read as Reporting holds it (ev3 shots: "…/181712 , page 4" had a space the value does not hold).
-    const value = use.querySelector('[data-testid="evidence-value"]')!.cloneNode(true) as Element;
+    // Read as Reporting holds it (ev3 shots: "…/181712 , page 4" had a space the value does not hold), and the text
+    // around the address stays on its row, before its actions (no orphan copy button with ", page 4" at 390 px).
+    const row = Array.from(use.querySelectorAll('[data-testid="evidence-address"]')).at(-1)!;
+    const value = row.children[0].cloneNode(true) as Element;
     value.querySelectorAll('.sr-only').forEach((n) => n.remove());
     expect(clean(value)).toBe('Report: https://hdl.handle.net/10568/181712, page 4');
   });
