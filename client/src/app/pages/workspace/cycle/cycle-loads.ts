@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { LoadsApi } from '../../../core/api/loads-api';
-import { LOAD_ERROR, LoadDetail, LoadItem, LoadStatus } from '../../../core/api/loads.models';
+import { LOAD_ERROR, LoadDetail, LoadItem, LoadStarted, LoadStatus, isEarlyLoad } from '../../../core/api/loads.models';
 import { toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { CycleStore } from './cycle-store';
@@ -28,7 +28,15 @@ export interface ActiveLoad {
 /** A load that ended, with its summary (shown in the summary drawer). */
 export interface FinishedLoad {
   readonly timelineName: string;
+  /** Server id of the timeline the load went into. */
+  readonly apiId: number;
   readonly detail: LoadDetail;
+}
+
+/** A load that ended, summary read or not: what the early-move matrix needs to read again. */
+export interface EndedLoad {
+  readonly apiId: number;
+  readonly early: boolean;
 }
 
 export type LoadStartOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
@@ -49,6 +57,10 @@ export class CycleLoads {
   /** A start is in flight: the confirm button spins and a second tap does nothing. */
   readonly starting = signal(false);
   readonly running = computed(() => this.active() !== null);
+  /** Every load that ends, even when its summary could not be read (then `finished` stays empty). */
+  readonly ended = signal<EndedLoad | null>(null);
+  /** API ids of the timelines holding an early move (an `early` load that did not fail): their Lead step is open early. */
+  readonly earlyTimelines = signal<ReadonlySet<number>>(new Set());
 
   private timer: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
@@ -85,7 +97,16 @@ export class CycleLoads {
     const lists = await Promise.all(
       withId.map((t) => firstValueFrom(this.api.list(t.apiId)).then((items) => ({ t, items }), () => null)),
     );
-    if (this.active() || this.destroyed) return;
+    if (this.destroyed) return;
+    const early = new Set<number>();
+    const before = this.earlyTimelines();
+    lists.forEach((entry, i) => {
+      const apiId = withId[i].apiId;
+      // A timeline whose loads could not be read keeps the mark it had: a failed read never erases a good one.
+      if (entry ? entry.items.some((x) => isEarlyLoad(x) && x.status !== 'failed') : before.has(apiId)) early.add(apiId);
+    });
+    this.earlyTimelines.set(early);
+    if (this.active()) return;
     for (const entry of lists) {
       const newest = entry?.items[0];
       if (entry && newest?.status === 'running') {
@@ -93,6 +114,12 @@ export class CycleLoads {
         return;
       }
     }
+  }
+
+  /** Follow a load another flow started (the early move): same counter, polling and summary as a normal load. */
+  track(t: Timeline, started: LoadStarted): void {
+    if (t.apiId == null) return;
+    this.follow(t, { id: started.id, status: started.status, processed: 0, total: null });
   }
 
   closeSummary(): void {
@@ -125,7 +152,7 @@ export class CycleLoads {
         this.active.set({ ...a, status: 'running', processed: item.processed, total: item.total });
         return this.schedule();
       }
-      await this.end(a, item.id);
+      await this.end(a, item);
     } catch {
       if (++this.failures >= MAX_POLL_FAILURES) {
         this.active.set(null);
@@ -137,16 +164,20 @@ export class CycleLoads {
   }
 
   /** Read the summary once, close the counter and refresh the timelines. */
-  private async end(a: ActiveLoad, loadId: number): Promise<void> {
+  private async end(a: ActiveLoad, item: LoadItem): Promise<void> {
     let detail: LoadDetail | null = null;
     try {
-      detail = await firstValueFrom(this.api.get(a.apiId, loadId));
+      detail = await firstValueFrom(this.api.get(a.apiId, item.id));
     } catch {
       this.toasts.error(`The load into ${a.name} ended, but we could not read its summary.`);
     }
     if (this.destroyed) return;
     this.active.set(null);
-    if (detail) this.finished.set({ timelineName: a.name, detail });
+    // An early move that did not fail opens the Lead step early, as `resume` reads it from GET loads: marked from the
+    // polled row (not the summary, which may be unreadable), so the step-3 badge never hangs on a later matrix read.
+    if (isEarlyLoad(item) && item.status !== 'failed') this.earlyTimelines.update((s) => new Set(s).add(a.apiId));
+    this.ended.set({ apiId: a.apiId, early: isEarlyLoad(item) });
+    if (detail) this.finished.set({ timelineName: a.name, apiId: a.apiId, detail });
     void this.store.load(true);
   }
 }
