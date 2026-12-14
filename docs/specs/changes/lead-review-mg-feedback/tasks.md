@@ -61,7 +61,7 @@ Backend route: rules `nestjs-feature`; suites `nestjs-testing`; `test-first` (td
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | S (≈15 prod LOC, ≈40 test LOC) |
 | Depends on | T1 |
 | Requirements | LRM-R-4 (table, both AND IT MUST clauses), LRM-R-1 "Not offered" (view side), LRM-NFR-3, LRM-NFR-4 |

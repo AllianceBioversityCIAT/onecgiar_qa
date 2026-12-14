@@ -11,6 +11,7 @@ import {
   annotateForRound,
   buildAssessmentView,
   previousValuesOf,
+  toThreadItems,
   TOC_SECTION_KEY,
   TOC_SECTION_LABEL,
   type PreviousValue,
@@ -939,6 +940,7 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
           ],
           decidable: true,
           choices: ['agree_program', 'escalate'],
+          decisionRequired: true,
         },
       ]);
     });
@@ -1019,6 +1021,67 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
       expect(out[CORE]!.thread[0]).toMatchObject({
         decidable: true,
         choices: ['escalate'],
+      });
+    });
+
+    // @akili-spec changes/lead-review-mg-feedback (LRM-R-4): decisionRequired = required state AND decidable for the caller.
+    describe('LRM-R-4 decisionRequired', () => {
+      const itemOf = (
+        over: Partial<RoundOneThreadRow>,
+        inp: Partial<RoundViewInput> = {},
+      ) =>
+        fieldsOf(
+          annotateForRound(
+            roundView(),
+            input({ thread: [line(over)], ...inp }),
+          ),
+        )[over.fieldKey ?? CORE]!.thread[0]!;
+
+      it.each(['disagreed', 'open', 'clarification_requested'] as const)(
+        'a %s core comment is required',
+        (state) => {
+          expect(itemOf({ state }).decisionRequired).toBe(true);
+        },
+      );
+      it.each(['accepted', 'accepted_with_comment'] as const)(
+        'an %s core comment is decidable (escalate) but not required',
+        (state) => {
+          const item = itemOf({ state });
+          expect(item.decidable).toBe(true);
+          expect(item.decisionRequired).toBe(false);
+        },
+      );
+      it('an accepted comment on a non-core field is not decidable and not required', () => {
+        const item = toThreadItems(
+          [line({ state: 'accepted', fieldKey: PLAIN })],
+          'LEAD_ASSESSOR',
+          () => ({ visibility: 'assessed', isCore: false }),
+        ).get(PLAIN)![0]!;
+        expect(item.decidable).toBe(false);
+        expect(item.decisionRequired).toBe(false);
+      });
+      it('a withdrawn comment is not required', () => {
+        expect(itemOf({ state: 'withdrawn' }).decisionRequired).toBe(false);
+      });
+      it('an ended review requires nothing, even a disagreed comment', () => {
+        expect(
+          itemOf({ state: 'disagreed' }, { ended: true }).decisionRequired,
+        ).toBe(false);
+      });
+      it('a read-only view (ADMIN without a role) requires nothing', () => {
+        expect(
+          itemOf({ state: 'disagreed' }, { role: null }).decisionRequired,
+        ).toBe(false);
+      });
+      it('a TPB reading an escalated comment (decidable for it) is never required', () => {
+        const item = itemOf({ state: 'escalated' }, { role: 'TPB' });
+        expect(item.decidable).toBe(true);
+        expect(item.decisionRequired).toBe(false);
+      });
+      it('a PPU reading a case (decidable for it) is never required', () => {
+        const item = itemOf({ state: 'tpb_sided_assessor' }, { role: 'PPU' });
+        expect(item.decidable).toBe(true);
+        expect(item.decisionRequired).toBe(false);
       });
     });
 

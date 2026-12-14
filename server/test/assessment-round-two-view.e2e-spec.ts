@@ -61,6 +61,7 @@ interface ThreadItem {
   }>;
   decision?: { decision: string; body: string | null };
   decidable: boolean;
+  decisionRequired: boolean;
   choices: string[];
 }
 
@@ -199,6 +200,7 @@ describe('Round-2 view of the Lead (e2e)', () => {
             },
           ],
           decidable: true,
+          decisionRequired: true,
           choices: ['agree_program', 'escalate'],
         },
       ]);
@@ -290,6 +292,7 @@ describe('Round-2 view of the Lead (e2e)', () => {
         state: 'accepted',
         response: { kind: 'accept', body: null },
         decidable: true,
+        decisionRequired: false,
         choices: ['escalate'],
       });
     });
@@ -628,6 +631,7 @@ describe('Round-2 view of the Lead (e2e)', () => {
           'createdAt',
           'decidable',
           'decision',
+          'decisionRequired',
           // TPB and PPU views (P2-3916, P2-3917): optional, absent for the Lead.
           'leadDecision',
           'response',

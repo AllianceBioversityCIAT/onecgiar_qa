@@ -52,3 +52,36 @@ spawns: implementer not reported by host (61 tool calls, ~183k tokens, 539 s), e
 **Issues encountered:** mixed line endings in `comment-transitions.ts` / `round-two-rules.spec.ts` working copies (git normalizes; harmless). The machine has no Python.
 
 **Running totals (budget tripwire):** tasks 1 / 5 · LOC +389 / −20 (≈41 prod, ≈348 tests) vs ~300 planned (tripwire 450) · review rounds 1 / 6. ⚠️ Test LOC is running about 3× the estimate: the 450 tripwire will very likely trip during T2–T4. Flagged at the T1 gate.
+
+### Gate after T1 — budget and continue
+
+- Santi, 2026-12-14, answering "¿sigo con T2? ¿subo el límite a 900 líneas o paro cuando se pase?": *"si sigue hasta que termines"*. Recorded as: LOC tripwire raised from 450 to **~900** (overrun is test code only); continue gates after a PASS auto-pass for T2–T5. Exceptions still stop (HALT, Pivot, FATAL_FAIL, a tripwire beyond the new limit, and the merge to `dev`).
+
+### T2 — `decisionRequired` in the view
+
+| Field | Value |
+|---|---|
+| Status | **PASS** |
+| Date | 2026-12-14 |
+| Attempts | 1 |
+| Requirements | LRM-R-4, LRM-R-1 "Not offered" (view), LRM-NFR-3, LRM-NFR-4 |
+| Skills / effort | nestjs-feature, nestjs-testing · medium |
+
+**Attempt 1**
+- Files changed (server/): `src/assessment/assessment-view.ts`, `src/assessment/models/assessment.model.ts`, `src/assessment/assessment.controller.ts`, `src/assessment/assessment-view.spec.ts`, `test/assessment-round-two-view.e2e-spec.ts`.
+- Implementation: `decisionRequired = choices.length > 0 && role !== TPB && role !== PPU && isDecisionRequired(head.state)`; own comments untouched.
+- Red run (new tests, old code): 12 failed — `AssertionError: expected undefined to be false // Object.is equality` ×6, `expected undefined to be true` ×1, `expected [ { commentId: 11, …(10) } ] to deeply equal [ { commentId: 11, …(11) } ]`.
+- Falsifiers: `decisionRequired = decidable` → 4 failed (`expected true to be false` on accepted / accepted_with_comment core and TPB rows; 4th uncaptured, likely PPU). `isDecisionRequired(state) || choices.length > 0` → 6 failed. Literal "true for every role" not run; Reviewer: the decidable-only variant implies it (TPB row asserts decidable true / required false).
+- Implementer verification: lint 0 errors; build green; unit 5288 passed / 7 failed (known); e2e 54 / 1641 passed (OpenAPI e2e includes the key); NFR-1 statement-count e2e unchanged.
+- Evidence re-run (Leader inline): **VERIFIED** — build 0; unit 5288 passed / 7 failed (`ai-contract.spec.ts` ×1, `no-qa-tokens.spec.ts` ×5, `schema.spec.ts` node:sqlite ×1 — unchanged set); e2e 54 / 1641; lint 0 errors.
+- Reviewer: **PASS** — conforms to LRM-R-4 table and both AND IT MUST, NFR-3, NFR-4, front-contract item 1.
+- runtime events: none.
+
+spawns: implementer not reported by host (33 tool calls, ~112k tokens, 331 s), ended complete; reviewer not reported by host, ended complete.
+
+**ADVISORY (4R, not gating)**
+- Readability: the `decisionRequired` model description says "must be decided before the Lead can finish"; Finish is field-level (design § 7.1, JD-3) — what a required comment blocks is validation. Not in any task's scope; reported to Santi.
+- Reliability: no unit row pins "disagreed, non-core, scope `all` → `decisionRequired: true`" (design § 7.1 row 2; covered by code).
+- Risk: keep the 7 known unit failures named (done above).
+
+**Running totals:** tasks 2 / 5 · LOC ≈ +587 (≈50 prod) vs ~900 raised tripwire · review rounds 2 / 6.
