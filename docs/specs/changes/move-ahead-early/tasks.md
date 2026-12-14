@@ -56,7 +56,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 - **Depends on:** none
 - **Requirements:** MAE-NFR-4 (who/when of a move); prerequisite of MAE-R-2, R-3, R-7
 - **Design refs:** design.md § 5, P-20
-- **Scope:** `server/drizzle/0022_move_ahead_early.sql`, its `meta/` snapshot and journal entry, `server/drizzle/rollback/0022_*.sql`; `schema/timeline-loads.ts` (`earlyCells` json NULL, typed `{ programId: number; resultTypeKey: string }[]`), `schema/timeline-results.ts` (`movedEarlyAt` datetime NULL). Nothing else. Backend route: `nestjs-expert` (Drizzle/MySQL migration, project conventions).
+- **Scope:** `server/drizzle/0022_move_ahead_early.sql`, its `meta/` snapshot and journal entry, `server/drizzle/rollback/0022_*.sql`; `schema/timeline-loads.ts` (`earlyCells` json NULL, typed `{ programId: number; resultTypeKey: string }[]`), `schema/timeline-results.ts` (`movedEarlyAt` datetime NULL); schema-shape pins in `server/src/ingestion/loads.unit-of-work.spec.ts` (added after the fact, Santi 2026-12-14). Nothing else. Backend route: `nestjs-expert` (Drizzle/MySQL migration, project conventions).
 - **Tests:** `schema.spec.ts`: both columns nullable with no default; the migration SQL is two `ALTER TABLE … ADD` statements; the rollback drops both.
 - **Verification:** server command; `grep -c "0022" server/drizzle/meta/_journal.json` = 1; check `git show origin/staging:server/drizzle/meta/_journal.json` still ends at idx 20 before merging to `dev` (P-20).
 - **Falsifier:** declare `moved_early_at` `NOT NULL DEFAULT now` → the schema test that asserts nullable/no default goes red (existing rows would read as moved early).
@@ -136,7 +136,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 - **Disqualifier:** tests that build `MembershipFacts` by hand with `movedEarly: true` but never through `membershipFacts()` from a stored row (the column could be unread).
 - **Consumers:** `writeDecision` / `MembershipFacts` readers: `assessment.service.ts:1401,3175,3346`, `worklist.service.ts:561`, `ai-suggestions-rules.ts:41`, `step-close-reminder.ts:63`; specs `scope.spec.ts`, `scope-lead-assessor.spec.ts`, `scope-tpb.spec.ts`, `scope-ppu.spec.ts`, `scope-effective-role.spec.ts`, `role-steps.spec.ts`, `worklist.service.spec.ts`, `worklist.store.spec.ts`
 - **Review:** full — the one role gate every reviewer write passes through
-- **Done when:** both falsifiers went red; every listed scenario passes; existing scope and role-step specs pass unedited; server command green.
+- **Done when:** both falsifiers went red; every listed scenario passes; existing scope and role-step specs pass with no behaviour assertion edited; server command green.
 - **Skills:** nestjs-expert
 
 ## T-6: Prove nothing else changed
@@ -148,10 +148,10 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 - **Design refs:** design.md § 2, DD-8, P-3
 - **Scope:** regression tests only, no production code: start with `{}` → same 202 and same inserted row as before (round, step, scope, no `early_cells`); load list/detail of a normal load → exact key set as today; `writeDecision` with `movedEarly` absent equals today's result for every role × step state. Run the full server and e2e suites.
 - **Tests:** `loads.service` / e2e shape tests; a table-driven `scope` regression.
-- **Verification:** server command, then `cd server && pnpm test:e2e --reporter=dot`; `git diff origin/staging -- 'server/**/*.spec.ts'` shows existing specs only added to, never edited or deleted (except the new files).
+- **Verification:** server command, then `cd server && pnpm test:e2e --reporter=dot`; `git diff d9f78f5c -- 'server/**/*.spec.ts'` (the T-1 commit) shows existing specs only added to, never edited or deleted (except the new files); T-1 itself changed only the schema-shape pins MAE-NFR-1 allows (amended Santi, 2026-12-14).
 - **Falsifier:** always emit `early: null` in `loadItem` → the exact-key-set test goes red. Second: default `movedEarly` to `true` → the table-driven regression goes red.
 - **Red run:** predicted — greenfield artifact (observed in T-6)
-- **Disqualifier:** a shape test that uses `toMatchObject` (passes with extra keys); an existing spec edited to pass.
+- **Disqualifier:** a shape test that uses `toMatchObject` (passes with extra keys); an existing behaviour assertion edited to pass.
 - **Consumers:** none (tests only)
 - **Review:** checklist — tests only
 - **Done when:** both falsifiers went red; full suites green; the spec diff shows no edited existing assertion.
