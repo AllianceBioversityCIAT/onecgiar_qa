@@ -7,7 +7,7 @@ import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/rout
 import { filter, map } from 'rxjs';
 import { ASSESSMENT_ERROR } from '../../../core/api/assessment.models';
 import { fieldLabel } from '../../../core/domain/field-label';
-import { inScope, isAssessed, isEscalated, isGreen, isPendingItem } from '../../../core/domain/field-state';
+import { awaitsLeadDecision, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, skeletonRows } from '../../../ui';
@@ -47,6 +47,10 @@ const COMPACT_QUERY = '(max-width: 767.98px)';
 const PENDING_LIT_MS = 4000;
 /** F-067: the air above a card too tall to be centred, when "Next to validate" shows it from its top. */
 const CARD_TOP_GAP_PX = 12;
+/** F-068: a focused element the reviewer types in; the jump after an Approve never takes the focus from it. */
+const TYPING = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
+/** F-068: an in-page dialog the focus may be in (e.g. a footer confirm); no jump out of it either. */
+const INLINE_DIALOG = '[role="dialog"], [role="alertdialog"]';
 
 /**
  * "Result review" (/results/:code?timeline=:id): the assessor goes through each section of one result and marks
@@ -267,6 +271,16 @@ export class ReviewView {
     return !!page && page.total > 0 && page.validated === page.total;
   });
   /**
+   * F-068: how many fields "Approve all" turns green, from the store's own rule (round 2 with a core field escalated or
+   * waiting for a decision on a round-1 comment it sends only the grey fields that are neither), so the count never
+   * promises more or less than the request.
+   */
+  protected readonly approveAllCount = this.store.approveAllCount;
+  /** F-068: not all green, yet Approve all would send nothing (the rest is escalated or waits for a decision): no number and no click. */
+  protected readonly nothingToApprove = computed(() => !this.allGreen() && this.approveAllCount() === 0);
+  /** Why, in the button's title: the store's own reason (decide the round-1 comments first, or all escalated). */
+  protected readonly nothingToApproveHint = this.store.approveAllHint;
+  /**
    * A green write that leaves every core field green ends the assessment as Quality Assessed, and that cannot be
    * undone (FR-14): the reviewer confirms it first. Holds the field key, or `ALL_FIELDS` for Check all.
    */
@@ -465,8 +479,11 @@ export class ReviewView {
     else if (action === 'undo') void this.writeGrey(key);
   }
 
-  /** Check all, or Uncheck all once every Assessed field is green. */
+  /** Approve all (F-068; was "Check all"), or Uncheck all once every Assessed field is green. */
   protected toggleAll(): void {
+    // Santi, 14-Dec: an outdated page reads the result again before any question (an AI reason, Finish as Quality
+    // Assessed?), not after the reviewer answered it.
+    if (this.store.rereadIfOutdated()) return;
     if (this.allGreen()) void this.writeGrey(ALL_FIELDS);
     else this.setGreen(ALL_FIELDS);
   }
@@ -509,10 +526,46 @@ export class ReviewView {
 
   private async writeGreen(key: string, noteLost = false): Promise<boolean> {
     const route = this.routeKey();
+    // F-068: the section the reviewer approved from; the jump after the write only goes if they are still on it.
+    const section = this.idx();
     const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(true) : this.store.setValidated(key, true));
-    if (saved && route === this.routeKey()) this.announce(key, 'validated');
+    if (saved && route === this.routeKey()) {
+      this.announce(key, 'validated');
+      if (key !== ALL_FIELDS && this.stillWhereApproved(section)) this.goOnFrom(key);
+    }
     if (saved && noteLost) this.toasts.info('Validated. Your note about the AI could not be saved.');
     return saved;
+  }
+
+  /**
+   * F-068: the reviewer has not moved on while the write was on its way: same section, no drawer or dialog of the page
+   * open (comments, sections, AI reason, end or release confirmation), Finish not asked, and not typing in a box of the
+   * page or in a menu (the Lead's decision, the comment finder). Else the jump would pull them out of the section they
+   * opened or take the focus, and the typing, from what they opened meanwhile.
+   */
+  private stillWhereApproved(section: number): boolean {
+    if (this.idx() !== section || this.finishStep() !== 'none') return false;
+    if (this.drawerOpen() || this.navOpen() || this.reasonOpen() || this.confirmEndOpen() || this.releaseOpen()) return false;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return true;
+    // An overlay (drawer, dialog, menu) answers by its signal above, not by the focus: one closing keeps the focus for its
+    // exit animation (~150 ms), and a fast write after "Save and validate" must still go on. A menu has no signal here.
+    if (active.closest('.cdk-overlay-container')) return !active.closest('[role="menu"]');
+    return !active.matches(TYPING) && !active.closest(INLINE_DIALOG);
+  }
+
+  /**
+   * F-068: a saved Approve goes on to the next field still pending, so field by field costs one click each (it was
+   * Approve + "Next to validate"). Only reached after the write went through (an AI reason saved first, an end
+   * confirmed first); nothing left pending, read only or a reader who does not validate: it stays put, and the footer
+   * offers Finish.
+   */
+  private goOnFrom(key: string): void {
+    if (!this.vm()?.canValidate || this.store.readOnly() || this.openCount() === 0) return;
+    // From the approved card in page order, when it is in the open section (it always is: Approve is on its card).
+    const here = this.current();
+    if (here && (here.toc ? here.toc.groups.some((g) => g.items.some((c) => c.id === key)) : here.fields.some((f) => f.id === key))) this.pendingAt.set(key);
+    this.goNextPending();
   }
 
   /** Undo, or Uncheck all. */
@@ -561,8 +614,10 @@ export class ReviewView {
     const cores = (view?.sections ?? []).flatMap((s) => s.fields).filter((f) => inScope(f, scope));
     // Round 2: a field with a round-1 comment still waiting for the Lead's decision cannot turn green (409
     // ASSESSMENT_CORE_COMMENT_UNDECIDED): the write is sent as is and the refusal shows on the card, no confirmation.
-    const undecided = (key: string) => cores.some((f) => f.key === key && f.thread?.some(isPendingItem));
+    const undecided = (key: string) => cores.some((f) => f.key === key && awaitsLeadDecision(f));
     if (key !== ALL_FIELDS && undecided(key)) return false;
+    // F-068: Approve all leaves a grey field waiting for a decision out of its request, so it stays grey: no end.
+    if (key === ALL_FIELDS && cores.some((f) => !isGreen(f) && awaitsLeadDecision(f))) return false;
     // Round 2: an escalated core field stays grey whatever is validated, so no green write can end the review.
     if (cores.some(isEscalated)) return false;
     // Round 1 never ends on a green write (FR-3): no confirmation of an end that cannot happen.
@@ -860,7 +915,11 @@ export class ReviewView {
       // P2-3918 T-9: the AI side reports it only when a suggestion was copied to this field's comment box.
       this.ai.commentSaved(key, outcome.comment.id);
       // Only clear what was sent: the reviewer may already be on another field or typing the next comment.
-      if (this.drawerKey() === key && this.commentModel().text === text) this.commentModel.set({ text: '' });
+      if (this.drawerKey() === key && this.commentModel().text === text) {
+        this.commentModel.set({ text: '' });
+        // F-068: the card already says "Commented"; the drawer closes instead of waiting for one more click.
+        this.drawerOpen.set(false);
+      }
       this.addTried.set(false);
       this.refusedText.set(null);
     } else if (outcome.message) {

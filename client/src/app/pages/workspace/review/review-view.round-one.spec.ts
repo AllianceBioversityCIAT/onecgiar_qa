@@ -80,6 +80,8 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
   const text = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const buttons = (el: Element) => [...el.querySelectorAll('button')];
   const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
+  /** F-068: "Approve all" (was "Check all") carries the pending count in its name. */
+  const approveAll = (el: Element) => buttons(el).find((b) => /^Approve all( \(\d+\))?$/.test(text(b)));
   const card = (el: Element, label: string) => [...el.querySelectorAll('qa-review-field-card')].find((c) => text(c).startsWith(label))!;
   /** A button of the confirmation dialog: it renders outside the route element, the page's own button of the same name does not. */
   const inDialog = (el: Element, name: string) =>
@@ -349,7 +351,7 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       const view = withThread({ decision: escalate }, [], withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false }), allScope()));
       api.view.mockReturnValue(of(view));
       const el = await open();
-      byName(el, 'Check all')!.click();
+      approveAll(el)!.click();
       await settle();
       expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title', 'geo.regions'] });
     });

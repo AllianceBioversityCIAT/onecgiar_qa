@@ -63,9 +63,17 @@ function render(vm: AiChipVm, readOnly = false) {
   return { fixture, el: fixture.nativeElement as HTMLElement };
 }
 
+/** F-068: the reasoning starts collapsed; open it to read it. */
+function renderOpen(vm: AiChipVm, readOnly = false) {
+  const out = render(vm, readOnly);
+  out.el.querySelector<HTMLButtonElement>('[data-testid="ai-toggle"]')!.click();
+  out.fixture.detectChanges();
+  return out;
+}
+
 describe('AiChip', () => {
   it('shows a red tag as "Review" with its explanation, never "Incorrect"', () => {
-    const { el } = render(red);
+    const { el } = renderOpen(red);
     expect(el.querySelector('[data-testid="ai-signal"]')?.textContent?.trim()).toBe('Review');
     expect(el.querySelector('qa-ai-chip')?.getAttribute('aria-label')).toBe(
       'AI suggestion: Review',
@@ -75,7 +83,7 @@ describe('AiChip', () => {
   });
 
   it('keeps the line breaks of the explanation (bullets one per line)', () => {
-    const { el } = render({
+    const { el } = renderOpen({
       ...red,
       explanation: '- Novelty: a new process.\n- Positive change: farmers adopt it.',
     } as typeof red);
@@ -100,19 +108,49 @@ describe('AiChip', () => {
   });
 
   it('shows IRL / IUL as the supported level with the quote', () => {
-    const { el } = render(irl);
+    const { el } = renderOpen(irl);
     expect(el.textContent).toContain('Evidence explicitly supports level 4');
     expect(el.querySelector('blockquote')?.textContent).toContain('tested in Kenya and Uganda');
   });
 
-  it('a green tag hides its explanation behind a named toggle', () => {
-    const { fixture, el } = render(green);
-    expect(el.querySelector('[data-testid="ai-explanation"]')).toBeNull();
-    const toggle = el.querySelector<HTMLButtonElement>('button[aria-label="Show AI explanation"]')!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    toggle.click();
-    fixture.detectChanges();
-    expect(el.querySelector('[data-testid="ai-explanation"]')).not.toBeNull();
+  describe('F-068: collapsed by default, so the page is not half AI', () => {
+    const toggle = (el: HTMLElement) =>
+      [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^(Show|Hide) AI explanation$/.test(b.textContent!.trim()));
+
+    for (const [name, vm] of [['red', red], ['amber level', irl], ['green', green]] as const) {
+      it(`${name}: the explanation, the quote and the source wait behind a visible "Show AI explanation"`, () => {
+        const { el } = render(vm);
+        expect(el.querySelector('[data-testid="ai-explanation"]')).toBeNull();
+        expect(el.querySelector('blockquote')).toBeNull();
+        const button = toggle(el)!;
+        expect(button.textContent!.trim()).toBe('Show AI explanation');
+        expect(button.getAttribute('aria-expanded')).toBe('false');
+      });
+    }
+
+    it('the verdict and the AI answer stay in sight, and so does Use as comment', () => {
+      const { el } = render(irl);
+      expect(el.querySelector('[data-testid="ai-signal"]')).not.toBeNull();
+      expect(el.textContent).toContain('Evidence explicitly supports level 4');
+      expect([...el.querySelectorAll('button')].some((b) => b.textContent!.includes('Use as comment'))).toBe(true);
+    });
+
+    it('opens and closes with the keyboard name and aria-expanded kept right', () => {
+      const { fixture, el } = render(irl);
+      toggle(el)!.click();
+      fixture.detectChanges();
+      const open = toggle(el)!;
+      expect(open.textContent!.trim()).toBe('Hide AI explanation');
+      expect(open.getAttribute('aria-expanded')).toBe('true');
+      const why = el.querySelector<HTMLElement>('[data-testid="ai-explanation"]')!;
+      expect(why.textContent).toContain('Tested in two countries.');
+      expect(open.getAttribute('aria-controls')).toBe(why.parentElement!.id);
+      expect(el.querySelector('blockquote')?.textContent).toContain('tested in Kenya and Uganda');
+      open.click();
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="ai-explanation"]')).toBeNull();
+      expect(toggle(el)!.getAttribute('aria-expanded')).toBe('false');
+    });
   });
 
   it('says why a suggestion is not available and offers no copy', () => {
@@ -146,7 +184,7 @@ describe('AiChip', () => {
   });
 
   it('shows the evidence quote of an Impact Area tag (F-028)', () => {
-    const { el } = render({ ...red, quote: 'trained 1,200 women farmers' } as typeof red);
+    const { el } = renderOpen({ ...red, quote: 'trained 1,200 women farmers' } as typeof red);
     expect(el.querySelector('blockquote')?.textContent).toContain('trained 1,200 women farmers');
   });
 

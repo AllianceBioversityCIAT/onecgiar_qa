@@ -94,3 +94,44 @@ describe('ReviewTocSection: Before per ToC subfield (F-064)', () => {
     expect(el.querySelector('[data-testid="now-value"]')?.textContent).toContain('Yes');
   });
 });
+
+// F-068 / F-011: a contribution card carries Approve / Add comment on its title row, like a field card, not under the
+// chain (on a phone the Approve sat under the fixed footer and needed a scroll).
+describe('ReviewTocSection: actions on the title row (F-068)', () => {
+  const renderWritable = (): HTMLElement => {
+    const fixture = TestBed.createComponent(ReviewTocSection);
+    const vm = toTocVm([entries({ actionable: true, core: true })], true);
+    fixture.componentRef.setInput('groups', vm.groups);
+    fixture.componentRef.setInput('removed', vm.removed);
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  };
+
+  it('the buttons share the row with the card name, on its right, before the chain', () => {
+    const el = renderWritable();
+    const card = el.querySelector<HTMLElement>('[id="review-field-toc.entries"]')!;
+    const head = card.querySelector<HTMLElement>('[data-testid="toc-card-head"]')!;
+    expect(head).not.toBeNull();
+    expect(head.querySelector('qa-review-card-actions')).not.toBeNull();
+    expect(head.textContent).toContain('Approve');
+    // The chain is below the row, not inside it, and the actions are not repeated under it.
+    expect(head.querySelector('[data-testid="toc-link"]')).toBeNull();
+    expect(card.querySelectorAll('qa-review-card-actions')).toHaveLength(1);
+    const chain = card.querySelector('[data-testid="toc-link"]')!;
+    expect(head.compareDocumentPosition(chain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('wraps like the field card: on a phone the actions drop under the name, no fixed heights', () => {
+    const head = renderWritable().querySelector<HTMLElement>('[data-testid="toc-card-head"]')!;
+    expect(head.classList).toContain('flex-wrap');
+    expect(head.classList).toContain('justify-between');
+    const nameRow = head.firstElementChild as HTMLElement;
+    expect(nameRow.classList).toContain('max-sm:basis-full');
+    expect(head.querySelector('qa-review-card-actions')!.classList).toContain('max-sm:justify-start');
+  });
+
+  it('read only: no actions anywhere on the card', () => {
+    const el = render(entries());
+    expect(el.querySelector('qa-review-card-actions')).toBeNull();
+  });
+});

@@ -709,9 +709,10 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
         ? { kind: t.decision.decision, label: DECISION_LABELS[t.decision.decision].taken, text: t.decision.body ?? '', date: romeDay(t.decision.decidedAt) }
         : null,
       choices,
-      // Counters (to decide / open). The Lead: `isPendingItem` (an accepted comment's escalate is optional). The TPB / PPU:
-      // their cases only, and `decisionRequired` is not theirs (the server builds every role's thread in one function; a
-      // Lead-only required list could send `false` on an escalated item), so they keep `decidable` (lead-review item 1).
+      // Counters (to decide / open). The Lead: `isPendingItem` (an accepted comment's escalate is optional; F-068's
+      // Approve all reads the same rule). The TPB / PPU: their cases only, and `decisionRequired` is not theirs (the
+      // server builds every role's thread in one function; a Lead-only required list could send `false` on an escalated
+      // item), so they keep `decidable` (lead-review item 1).
       pending: isJudge(mode) ? t.decidable && !t.decision && isCase(t, mode) : isPendingItem(t),
       // The TPB and the PPU read the Lead's own escalated comment as a round-2 item.
       own: mode !== 'lead' && t.round === 2,
