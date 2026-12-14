@@ -6,27 +6,38 @@ import { SP_ERROR, SP_TEXT_MAX, SpRespondAnswer, SpRespondBody, SpResponse, SpRe
 import { errorVisible } from '../../core/forms/field-error';
 import { ApiError, toApiError } from '../../core/http/api-envelope';
 import { QaButtonImports } from '../../ui';
-import { RESPONSE_OPTIONS, charCount } from './sp-format';
+import { RESPONSE_OPTIONS, SpResponseChoice, charCount } from './sp-format';
 
 interface Draft {
-  kind: SpResponseKind | '';
+  kind: SpResponseChoice | '';
   body: string;
 }
 
-function draftFrom(response: SpResponse | null): Draft {
-  return { kind: response?.kind ?? '', body: response?.body ?? '' };
-}
-
-const NEEDS_TEXT_MESSAGE: Readonly<Record<Exclude<SpResponseKind, 'accept'>, string>> = {
-  accept_with_comment: 'Write your comment.',
-  disagree: 'Explain why you disagree.',
-  request_clarification: 'Write what you want the assessor to clarify.',
+/** The choice a saved response maps to. A saved clarification request is no longer a choice: nothing is picked. */
+const CHOICE_OF: Readonly<Record<SpResponseKind, SpResponseChoice | ''>> = {
+  accept: 'accept',
+  accept_with_comment: 'accept',
+  disagree: 'disagree',
+  request_clarification: '',
 };
 
+function draftFrom(response: SpResponse | null): Draft {
+  const kind = response ? CHOICE_OF[response.kind] : '';
+  return { kind, body: kind ? (response?.body ?? '') : '' };
+}
+
+/** What is sent: Accept carries its note only when there is one (the server refuses a body on `accept`). */
+function requestFrom({ kind, body }: { kind: SpResponseChoice; body: string }): SpRespondBody {
+  const text = body.trim();
+  if (kind === 'disagree') return { kind, body: text };
+  return text ? { kind: 'accept_with_comment', body: text } : { kind: 'accept' };
+}
+
 /**
- * The program's answer to one QA comment (P2-3911 AC7–AC9): Accept, Accept with comment, Disagree or
- * Request clarification. Every kind but Accept needs a text of 1 to 2,000 characters; Accept sends no
- * body at all. On success it hands the server's comment and counts to the page (`saved`).
+ * The program's answer to one QA comment (P2-3911 AC7–AC9, simplified by MG and Santi on 14 Dec 2026):
+ * Accept with an optional note, or Disagree with a required text, both up to 2,000 characters. Accept goes
+ * out as `accept` (no body) or `accept_with_comment` (with the note). On success it hands the server's
+ * comment and counts to the page (`saved`).
  */
 @Component({
   selector: 'qa-sp-response-form',
@@ -62,15 +73,17 @@ const NEEDS_TEXT_MESSAGE: Readonly<Record<Exclude<SpResponseKind, 'accept'>, str
         <p [id]="ids.kindError" aria-live="assertive" aria-atomic="true" class="m-0 text-(length:--fs-12) text-(--danger) empty:hidden">{{ kindError() ?? '' }}</p>
       </fieldset>
 
-      @if (needsText()) {
+      @if (f.kind().value() !== '') {
         <div class="flex flex-col gap-1.5">
-          <label [for]="ids.body" class="text-(length:--fs-13) font-medium text-(--text-2)">{{ bodyLabel() }}</label>
+          <label [for]="ids.body" class="text-(length:--fs-13) font-medium text-(--text-2)"
+            >{{ bodyLabel() }} <span class="font-normal text-(--text-4)">{{ needsText() ? '(required)' : '(optional)' }}</span></label
+          >
           <textarea
             #bodyBox
             [id]="ids.body"
             [formField]="f.body"
             rows="4"
-            aria-required="true"
+            [attr.aria-required]="needsText() ? true : null"
             [attr.aria-invalid]="bodyError() ? true : null"
             [attr.aria-describedby]="ids.counter + (bodyError() ? ' ' + ids.bodyError : '')"
             class="box-border w-full resize-y rounded-lg border bg-(--field-bg) px-3 py-2 text-(length:--fs-14) text-(--text) outline-none placeholder:text-(--text-muted) focus-visible:shadow-(--focus-ring)"
@@ -78,7 +91,7 @@ const NEEDS_TEXT_MESSAGE: Readonly<Record<Exclude<SpResponseKind, 'accept'>, str
           ></textarea>
           <div class="flex items-start justify-between gap-3">
             @if (bodyError(); as message) {
-              <p [id]="ids.bodyError" class="m-0 text-(length:--fs-12) text-(--danger)">{{ message }}</p>
+              <p [id]="ids.bodyError" role="alert" class="m-0 text-(length:--fs-12) text-(--danger)">{{ message }}</p>
             } @else {
               <span></span>
             }
@@ -145,9 +158,9 @@ export class SpResponseForm {
     validate(p.kind, ({ value }) => (value() ? undefined : { kind: 'required', message: 'Choose a response.' }));
     validate(p.body, ({ value, valueOf }) => {
       const kind = valueOf(p.kind);
-      if (kind === '' || kind === 'accept') return undefined;
+      if (kind === '') return undefined;
       const text = value().trim();
-      if (!text) return { kind: 'required', message: NEEDS_TEXT_MESSAGE[kind] };
+      if (!text) return kind === 'disagree' ? { kind: 'required', message: 'Write why you disagree.' } : undefined;
       if (charCount(text) > SP_TEXT_MAX) return { kind: 'maxLength', message: `Keep it to ${SP_TEXT_MAX} characters or fewer.` };
       return undefined;
     });
@@ -160,14 +173,9 @@ export class SpResponseForm {
   /** A 400 on `body` from the server. */
   private readonly serverBodyError = signal<string | null>(null);
 
-  protected readonly needsText = computed(() => {
-    const kind = this.f.kind().value();
-    return kind !== '' && kind !== 'accept';
-  });
-  protected readonly bodyLabel = computed(() => {
-    const kind = this.f.kind().value();
-    return kind === 'request_clarification' ? 'Your question' : kind === 'disagree' ? 'Why you disagree' : 'Your comment';
-  });
+  /** Only Disagree requires the text; Accept's note is optional. */
+  protected readonly needsText = computed(() => this.f.kind().value() === 'disagree');
+  protected readonly bodyLabel = computed(() => (this.needsText() ? 'Why you disagree' : 'Your comment'));
   /** Counted as it is sent and validated: trimmed. */
   protected readonly length = computed(() => charCount(this.f.body().value().trim()));
   protected readonly over = computed(() => this.length() > SP_TEXT_MAX);
@@ -180,7 +188,7 @@ export class SpResponseForm {
     return errorVisible(this.f.body(), this.tried()) ? (this.f.body().errors()[0]?.message ?? null) : null;
   });
 
-  protected choose(kind: SpResponseKind): void {
+  protected choose(kind: SpResponseChoice): void {
     this.f.kind().value.set(kind);
     this.refusal.set(null);
     this.serverBodyError.set(null);
@@ -201,7 +209,7 @@ export class SpResponseForm {
     }
     const { kind, body } = this.draft();
     if (kind === '') return;
-    const request: SpRespondBody = kind === 'accept' ? { kind } : { kind, body: body.trim() };
+    const request = requestFrom({ kind, body });
     this.saving.set(true);
     try {
       const answer = await firstValueFrom(this.api.respond(this.commentId(), request));
@@ -244,7 +252,7 @@ export class SpResponseForm {
     }
     if (error.status === 400) {
       const field = error.fieldMessage('body');
-      if (field && this.needsText()) {
+      if (field && this.f.kind().value() !== '') {
         this.serverBodyError.set(field);
         this.bodyBox()?.nativeElement.focus();
         return;

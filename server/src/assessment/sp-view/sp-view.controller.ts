@@ -148,7 +148,7 @@ export class SpViewController {
   @ApiOperation({
     summary: 'Respond to a QA comment (or change the response)',
     description:
-      '`accept` (no text), `accept_with_comment`, `disagree` or `request_clarification` (with a text of 1 to 2,000 characters). Only while the programs step is in progress; the latest response counts and the earlier ones stay in the history. A response never validates a field and never changes the QA status of the result. A comment that is not visible to the program, of another program, or missing is the same 404.',
+      '`accept` (no text), `accept_with_comment` or `disagree` (with a text of 1 to 2,000 characters; `request_clarification` is refused with 400, though a stored one still shows and can still be answered). Only while the programs step is in progress; the latest response counts and the earlier ones stay in the history. A response never validates a field and never changes the QA status of the result. A comment that is not visible to the program, of another program, or missing is the same 404.',
   })
   @ApiOkEnvelope(SpRespondAnswerModel)
   @ApiErrorResponses({

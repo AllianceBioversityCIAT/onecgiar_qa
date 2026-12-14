@@ -72,12 +72,17 @@ export function romeMoment(text: string): string {
   return Number.isNaN(at.getTime()) ? text : formatMoment(nowInRome(at));
 }
 
+/**
+ * What the program picks in the response form (MG and Santi, 14 Dec 2026): Accept, with an optional note, or
+ * Disagree, with a required text. Accept is sent as `accept` without a note and `accept_with_comment` with one;
+ * `request_clarification` is no longer offered, though saved ones still read through RESPONSE_KIND_LABEL.
+ */
+export type SpResponseChoice = 'accept' | 'disagree';
+
 /** Choices of the response form, in the order the form shows them. */
-export const RESPONSE_OPTIONS: readonly { readonly kind: SpResponseKind; readonly label: string; readonly hint: string }[] = [
-  { kind: 'accept', label: 'Accept', hint: 'You agree and will correct it in Reporting.' },
-  { kind: 'accept_with_comment', label: 'Accept with comment', hint: 'You agree and add a note.' },
+export const RESPONSE_OPTIONS: readonly { readonly kind: SpResponseChoice; readonly label: string; readonly hint: string }[] = [
+  { kind: 'accept', label: 'Accept', hint: 'You agree and will correct it in Reporting. A note is optional.' },
   { kind: 'disagree', label: 'Disagree', hint: 'Explain why the value is right.' },
-  { kind: 'request_clarification', label: 'Request clarification', hint: 'Ask the assessor what they mean.' },
 ];
 
 /** How a saved response reads. */

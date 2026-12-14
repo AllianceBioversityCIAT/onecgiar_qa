@@ -818,8 +818,6 @@ describe('FR-12 / FR-7 the end over effective greens through a validation', () =
 
 describe('FR-8 Not decidable', () => {
   const cases: Array<[string, FakeComment]> = [
-    ['accepted', comment(7101, CORE[0]!, 'accepted')],
-    ['accepted_with_comment', comment(7101, CORE[0]!, 'accepted_with_comment')],
     ['withdrawn', comment(7101, CORE[0]!, 'withdrawn')],
     [
       'deleted',
@@ -834,6 +832,21 @@ describe('FR-8 Not decidable', () => {
     ],
     ['already escalated', comment(7101, CORE[0]!, 'escalated')],
   ];
+
+  // @akili-spec changes/lead-review-mg-feedback (LRM-R-1): an accepted comment takes escalate only, so agree_program is the refused choice.
+  it.each(['accepted', 'accepted_with_comment'] as const)(
+    'a comment that is %s: agree_program is 409 ASSESSMENT_DECISION_INVALID and nothing is stored',
+    async (state) => {
+      const { world, decide } = setup({
+        comments: [comment(7101, CORE[0]!, state)],
+      });
+      expect(await refusal(decide(7101, 'agree_program'))).toMatchObject({
+        status: 409,
+        body: { code: 'ASSESSMENT_DECISION_INVALID' },
+      });
+      expect(world.commentDecisions).toEqual([]);
+    },
+  );
 
   it.each(cases)(
     'a comment that is %s: 409 ASSESSMENT_DECISION_INVALID and nothing is stored',
@@ -1265,5 +1278,104 @@ describe('FR-8 none (undecided): a core field with an undecided round-1 comment 
     expect(second.validations).toEqual([
       { fieldKey: CORE[0], validated: true },
     ]);
+  });
+});
+
+// @akili-spec changes/lead-review-mg-feedback (LRM-R-1, LRM-R-2): an accepted comment is escalable and never required.
+describe('LRM-R-1 / LRM-R-2 accepted comments on a core field', () => {
+  const ACCEPTED = ['accepted', 'accepted_with_comment'] as const;
+
+  it.each(ACCEPTED)(
+    'validating a field whose only comment is %s turns it green, with no 409',
+    async (state) => {
+      const { world, validate } = setup({
+        comments: [comment(7001, CORE[0]!, state)],
+      });
+
+      await validate(true, [CORE[0]!]);
+
+      expect(stored(world)).toEqual([
+        { assessmentId: 1000, fieldKey: CORE[0], validated: true },
+      ]);
+    },
+  );
+
+  it('Check all is not refused by accepted comments, and every core field turns green', async () => {
+    const { world, service } = setup({
+      comments: [
+        comment(7001, CORE[0]!, 'accepted'),
+        comment(7002, CORE[1]!, 'accepted_with_comment'),
+      ],
+    });
+
+    await service.validate(lead(), 1, 5001, { validated: true, all: true }, RID);
+
+    // CORE[2] and CORE[3] are carried greens, so Check all stores the two it had to set.
+    expect(stored(world).map((v) => [v.fieldKey, v.validated])).toEqual([
+      [CORE[0], true],
+      [CORE[1], true],
+    ]);
+  });
+
+  it('agree_program on a disagreed D turns F green while the accepted A is undecided', async () => {
+    const { world, decide } = setup({
+      comments: [
+        comment(7001, CORE[0]!, 'accepted'),
+        comment(7002, CORE[0]!, 'disagreed'),
+      ],
+    });
+
+    await decide(7002, 'agree_program');
+
+    expect(world.commentDecisions.map((d) => d.commentId)).toEqual([7002]);
+    expect(stored(world)).toEqual([
+      { assessmentId: 1000, fieldKey: CORE[0], validated: true },
+    ]);
+  });
+
+  it.each(ACCEPTED)(
+    'escalate on a %s comment is stored and the field stays grey',
+    async (state) => {
+      const { world, decide } = setup({
+        comments: [comment(7001, CORE[0]!, state)],
+      });
+
+      const result = await decide(7001, 'escalate', 'Accepted but not changed');
+
+      expect(result.decision).toMatchObject({ decision: 'escalate' });
+      expect(
+        world.commentDecisions.map((d) => [d.commentId, d.decision]),
+      ).toEqual([[7001, 'escalate']]);
+      expect(stored(world).filter((v) => v.validated)).toEqual([]);
+    },
+  );
+
+  it('escalate on an accepted comment greys a field the Lead had validated', async () => {
+    const { world, decide, validate } = setup({
+      comments: [comment(7001, CORE[0]!, 'accepted')],
+    });
+    await validate(true, [CORE[0]!]);
+
+    await decide(7001, 'escalate');
+
+    expect(stored(world)).toEqual([
+      { assessmentId: 1000, fieldKey: CORE[0], validated: false },
+    ]);
+  });
+
+  it('JD-4: after escalating the accepted A, agree_program on the disagreed D of the same field is 409 ASSESSMENT_FIELD_ESCALATED', async () => {
+    const { world, decide } = setup({
+      comments: [
+        comment(7001, CORE[0]!, 'accepted'),
+        comment(7002, CORE[0]!, 'disagreed'),
+      ],
+    });
+    await decide(7001, 'escalate');
+
+    expect(await refusal(decide(7002, 'agree_program'))).toMatchObject({
+      status: 409,
+      body: { code: 'ASSESSMENT_FIELD_ESCALATED', fields: [CORE[0]] },
+    });
+    expect(world.commentDecisions.map((d) => d.commentId)).toEqual([7001]);
   });
 });

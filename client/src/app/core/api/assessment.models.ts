@@ -247,8 +247,9 @@ export type PpuDecisionKind = 'ppu_done';
 export type DecisionKind = LeadDecisionKind | TpbDecisionKind | PpuDecisionKind;
 
 /**
- * Body of `PUT …/assessment/decisions/:commentId`. `body` is trimmed by the server, 1 to 2,000 characters; required
- * for a Lead or TPB decision, optional for `ppu_done` (left out = no comment; a blank string is a 400).
+ * Body of `PUT …/assessment/decisions/:commentId`. `body` is trimmed by the server, up to 2,000 characters; required
+ * for an `escalate` and a TPB decision, optional for `agree_program` (lead-review-mg-feedback item 5) and `ppu_done`
+ * (the page leaves it out when empty).
  */
 export interface DecisionBody {
   readonly decision: DecisionKind;
@@ -300,6 +301,13 @@ export interface ThreadItem {
    * while ANOTHER live comment on the field carries an `escalate`. Never add `agree_program` back (409).
    */
   readonly choices: readonly DecisionKind[];
+  /**
+   * The decision is due (lead-review-mg-feedback item 1): `true` for a `disagreed` / `open` / `clarification_requested`
+   * comment, `false` for an accepted one (escalate optional) and when not decidable. Only undecided `decisionRequired`
+   * items block a green write or Finish. Absent on a server before that change: read it as `decidable`
+   * (`isPendingItem`).
+   */
+  readonly decisionRequired?: boolean;
   /** TPB and PPU views only: 1 for an assessor's round-1 comment, 2 for the Lead's own escalated one. */
   readonly round?: 1 | 2;
   /** TPB and PPU views only: the Lead's ruling; on an escalated item `body` is the Lead's reason. Absent when none. */

@@ -8,8 +8,11 @@ import { ASSESSED, resultPath } from './support/assessment-seed.js';
 import {
   addTwoRounds,
   IN_LEAD_STEP,
+  IN_TPB_STEP,
+  plantProgramResponse,
   plantRoundOneComment,
   seedRoundTwoWorld,
+  tpbStep,
 } from './support/round-two-fixture.js';
 import type {
   FeedRelease,
@@ -295,6 +298,59 @@ describe('Round-2 decisions of the Lead (e2e)', () => {
     expect(roundTwoAssessment()).toBeUndefined();
   });
 
+  // @akili-spec changes/lead-review-mg-feedback (LRM-R-1, LRM-R-3): an accepted core comment is escalated by the Lead and reaches the TPB.
+  it('escalates a comment the program accepted (200), the review ends escalated, and the TPB lists it decidable', async () => {
+    a.world.timelines[0]!.steps.push(tpbStep());
+    a.world.timelineUsers.push({
+      timelineId: 1,
+      userId: a.users.tpb.id,
+      roleCode: 'TPB',
+    });
+    plantRoundOneComment(a, roundOneId, 7003, {
+      state: 'accepted',
+      fieldKey: FIRST,
+    });
+    plantProgramResponse(a, 1, 7003, 'accept', null, 22);
+
+    const view = await a.send('get', resultPath('', code), { token: lead() });
+    const item = view.body.data.sections
+      .flatMap((s: { fields: Array<{ key: string; thread: any[] }> }) => s.fields)
+      .find((f: { key: string }) => f.key === FIRST)
+      .thread.find((i: { commentId: number }) => i.commentId === 7003);
+    expect(item).toMatchObject({ decidable: true, choices: ['escalate'] });
+
+    const escalated = await decide(7003, 'escalate', 'Accepted but not changed');
+    expect(escalated.status).toBe(200);
+    expect((await decide(7002, 'agree_program')).status).toBe(200);
+    const done = await a.send('post', resultPath('/finish', code), {
+      token: lead(),
+    });
+    expect(done.status).toBe(200);
+    expect(done.body.data.status).toBe('escalated');
+    expect(
+      a.world.comments.find((c) => c.id === 7003)!.state,
+    ).toBe('escalated');
+    expect(
+      a.world.commentEvents
+        .filter((e) => e.commentId === 7003)
+        .map((e) => [e.fromState, e.toState, e.actorRole]),
+    ).toEqual([['accepted', 'escalated', 'LEAD_ASSESSOR']]);
+
+    a.setClock(IN_TPB_STEP);
+    const tpbView = await a.send('get', resultPath('', code), {
+      token: bearer('sub-tpb'),
+    });
+    const tpbItem = tpbView.body.data.sections
+      .flatMap((s: { fields: Array<{ key: string; thread: any[] }> }) => s.fields)
+      .find((f: { key: string }) => f.key === FIRST)
+      .thread.find((i: { commentId: number }) => i.commentId === 7003);
+    expect(tpbItem).toMatchObject({
+      state: 'escalated',
+      decidable: true,
+      choices: ['tpb_agree_program', 'tpb_agree_assessor'],
+    });
+  });
+
   it.each([
     ['an empty text', { decision: 'escalate', body: '' }],
     ['a blank text', { decision: 'escalate', body: '   ' }],
@@ -318,6 +374,55 @@ describe('Round-2 decisions of the Lead (e2e)', () => {
       expect(a.world.commentDecisions).toEqual([]);
     },
   );
+
+  it.each([
+    ['omitted', { decision: 'agree_program' }],
+    ['null', { decision: 'agree_program', body: null }],
+    ['an empty text', { decision: 'agree_program', body: '' }],
+    ['a blank text', { decision: 'agree_program', body: '   ' }],
+  ])(
+    'LRM-R-6: agree_program with the body %s is 200, answers body null and reads back null',
+    async (_name, body) => {
+      const res = await a.send('put', decisionPath(code, 7001), {
+        token: lead(),
+        body,
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.decision).toMatchObject({
+        decision: 'agree_program',
+        body: null,
+      });
+      expect(res.body.data.validations).toEqual([
+        { fieldKey: FIRST, validated: true },
+      ]);
+
+      const view = await a.send('get', resultPath('', code), { token: lead() });
+      const field = view.body.data.sections
+        .flatMap((s: { fields: Array<Record<string, unknown>> }) => s.fields)
+        .find((f: { key: string }) => f.key === FIRST);
+      expect(field).toMatchObject({
+        effectiveValidated: true,
+        thread: [
+          {
+            commentId: 7001,
+            decision: { decision: 'agree_program', body: null },
+          },
+        ],
+      });
+    },
+  );
+
+  it('LRM-R-6: escalate without a body stays 400, with nothing stored', async () => {
+    const res = await a.send('put', decisionPath(code, 7001), {
+      token: lead(),
+      body: { decision: 'escalate' },
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(a.world.commentDecisions).toEqual([]);
+  });
 
   it('accepts exactly 2,000 characters', async () => {
     const res = await decide(7001, 'escalate', 'x'.repeat(2000));

@@ -26,8 +26,22 @@ export const DECISION_VALUES = [
   ...PPU_DECISIONS,
 ] as const;
 
-const trimmed = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+/** Decisions whose body may be left out (LRM-R-6 for `agree_program`; P2-3917 AC4 for `ppu_done`). */
+const OPTIONAL_BODY_DECISIONS: readonly string[] = ['agree_program', 'ppu_done'];
+
+// Trim first. Only `agree_program` turns an empty-after-trim body into absent
+// (LRM-R-6, design 7.4); `ppu_done` keeps its `''` refusal.
+const trimmed = ({
+  value,
+  obj,
+}: {
+  value: unknown;
+  obj: { decision?: unknown };
+}): unknown => {
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  return text === '' && obj.decision === 'agree_program' ? null : text;
+};
 
 /**
  * `PUT …/assessment/decisions/:commentId` (round-2 design 6, FR-8): the decision
@@ -52,13 +66,14 @@ export class DecideCommentBody {
     example: "The program's figure matches the evidence",
     required: false,
     description:
-      'Why: trimmed, 1 to 2,000 characters. Stored after trimming. Required for every value but `ppu_done`, where it is optional (omit it or send null)',
+      'Why: trimmed, 1 to 2,000 characters. Stored after trimming. Optional on `agree_program` (omit it, send null or an empty text: stored with no text, read back as null) and on `ppu_done` (omit it or send null; an empty text is refused); required for every other value',
   })
   @Transform(trimmed)
-  // P2-3917 (AC4): the PPU's Done takes an optional comment; every other decision needs one.
+  // P2-3917 (AC4) and LRM-R-6: Agree and the PPU's Done take an optional comment; every other decision needs one.
   @ValidateIf(
     (o: DecideCommentBody) =>
-      o.decision !== 'ppu_done' || (o.body !== undefined && o.body !== null),
+      !OPTIONAL_BODY_DECISIONS.includes(o.decision) ||
+      (o.body !== undefined && o.body !== null),
   )
   @IsString()
   @IsNotEmpty()

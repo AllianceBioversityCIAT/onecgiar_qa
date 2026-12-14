@@ -41,6 +41,23 @@ describe('SP responses and clarification answers (e2e)', () => {
     });
   const commentState = (id: number) =>
     a.world.comments.find((c) => c.id === id)!.state;
+  /** Stores a program clarification request, as rows written before LRM-R-5 are. */
+  const plantClarification = (commentId: number, body: string) => {
+    const id = 9000 + a.world.spResponses.length;
+    a.world.spResponses.push({
+      id,
+      commentId,
+      kind: 'request_clarification',
+      body,
+      responderName: 'Sam Program',
+      responderEmail: 'sp-user@example.org',
+      programId: 1,
+      createdAt: IN_STEP_2,
+    });
+    a.world.comments.find((c) => c.id === commentId)!.state =
+      'clarification_requested';
+    return id;
+  };
   /** What a response must never touch. */
   const untouched = () =>
     JSON.stringify({
@@ -63,11 +80,6 @@ describe('SP responses and clarification answers (e2e)', () => {
       ['accept', undefined, 'accepted'],
       ['accept_with_comment', 'Fine, we will fix it', 'accepted_with_comment'],
       ['disagree', 'The value is right', 'disagreed'],
-      [
-        'request_clarification',
-        'What is wrong with it?',
-        'clarification_requested',
-      ],
     ])(
       'records a %s response and moves the comment to its state',
       async (kind, body, state) => {
@@ -88,10 +100,7 @@ describe('SP responses and clarification answers (e2e)', () => {
             respondedAt: IN_STEP_2.toISOString(),
           },
         });
-        expect(res.body.data.counts).toEqual({
-          comments: 2,
-          answered: state === 'clarification_requested' ? 1 : 2,
-        });
+        expect(res.body.data.counts).toEqual({ comments: 2, answered: 2 });
         expect(commentState(w.open)).toBe(state);
         expect(a.world.spResponses.at(-1)).toEqual({
           id: responseId,
@@ -126,6 +135,10 @@ describe('SP responses and clarification answers (e2e)', () => {
       ['accept_with_comment without a body', { kind: 'accept_with_comment' }],
       ['disagree with a blank body', { kind: 'disagree', body: '   ' }],
       [
+        'request_clarification with a valid body (LRM-R-5)',
+        { kind: 'request_clarification', body: 'What do you mean?' },
+      ],
+      [
         'request_clarification with null',
         { kind: 'request_clarification', body: null },
       ],
@@ -144,6 +157,19 @@ describe('SP responses and clarification answers (e2e)', () => {
         expect(commentState(w.open)).toBe('open');
       },
     );
+
+    it('names kind in the 400 for request_clarification and writes nothing', async () => {
+      const before = untouched();
+      const res = await respond(w.open, {
+        kind: 'request_clarification',
+        body: 'What do you mean?',
+      }).expect(400);
+      expect(res.text).toContain('kind');
+      expect(a.world.spResponses).toHaveLength(1);
+      expect(a.world.commentEvents).toEqual([]);
+      expect(commentState(w.open)).toBe('open');
+      expect(untouched()).toBe(before);
+    });
 
     it('accepts exactly 2,000 characters', async () => {
       await respond(w.open, {
@@ -294,12 +320,8 @@ describe('SP responses and clarification answers (e2e)', () => {
       expect(sorted.body.data.rows[0].resultCode).toBe(w.codeA);
     });
 
-    it('runs a clarification round trip: request, answer by the author, respond again', async () => {
-      await respond(w.open, {
-        kind: 'request_clarification',
-        body: 'Which link?',
-      }).expect(200);
-      const requestId = a.world.spResponses.at(-1)!.id;
+    it('runs a clarification round trip on a stored request: show, answer by the author, respond again', async () => {
+      const requestId = plantClarification(w.open, 'Which link?');
       const list = await a.spSend('get', '/sp/timelines/1/results', token);
       expect(
         list.body.data.rows.find(
@@ -379,6 +401,35 @@ describe('SP responses and clarification answers (e2e)', () => {
       expect(commentState(w.open)).toBe('accepted');
     });
 
+    it('keeps a stored clarification visible and lets the program still accept or disagree on it', async () => {
+      plantClarification(w.open, 'Which link?');
+      const list = await a.spSend('get', '/sp/timelines/1/results', token);
+      expect(
+        list.body.data.rows.find(
+          (r: { resultCode: number }) => r.resultCode === w.codeA,
+        ).status,
+      ).toBe('clarification_requested');
+      const view = await a.spSend(
+        'get',
+        `/sp/timelines/1/results/${w.codeA}`,
+        token,
+      );
+      expect(view.text).toContain('Which link?');
+      expect(view.text).toContain('clarification_requested');
+
+      await respond(w.open, { kind: 'accept' }).expect(200);
+      expect(commentState(w.open)).toBe('accepted');
+      plantClarification(w.open, 'Again?');
+      await respond(w.open, { kind: 'disagree', body: 'No' }).expect(200);
+      expect(commentState(w.open)).toBe('disagreed');
+      plantClarification(w.open, 'And once more?');
+      await respond(w.open, {
+        kind: 'accept_with_comment',
+        body: 'Fine',
+      }).expect(200);
+      expect(commentState(w.open)).toBe('accepted_with_comment');
+    });
+
     it('flags answerable only for the author, while the clarification is pending and the step is open', async () => {
       const threads = async (sub: string) =>
         (
@@ -393,10 +444,7 @@ describe('SP responses and clarification answers (e2e)', () => {
         (await threads(sub)).find((t) => t.commentId === w.open)!.answerable;
 
       expect(await flagOf('sub-policy')).toBe(false);
-      await respond(w.open, {
-        kind: 'request_clarification',
-        body: 'Which link?',
-      }).expect(200);
+      plantClarification(w.open, 'Which link?');
       expect(await flagOf('sub-policy')).toBe(true);
       expect(await flagOf('sub-policy2')).toBe(false);
       // An admin with no reviewer row reads the timeline only: nothing is answerable.
@@ -495,10 +543,7 @@ describe('SP responses and clarification answers (e2e)', () => {
 
     it('after it: 409 SP_STEP_CLOSED, and the assessor can no longer answer (409 ASSESSMENT_STEP_CLOSED)', async () => {
       await build(IN_STEP_2);
-      await respond(w.open, {
-        kind: 'request_clarification',
-        body: 'Which link?',
-      }).expect(200);
+      plantClarification(w.open, 'Which link?');
       a.setClock(AFTER_STEP_2);
       // A session lasts 8 h: a new one for the new day.
       token = await a.spLogin();

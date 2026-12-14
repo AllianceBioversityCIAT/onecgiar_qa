@@ -92,3 +92,13 @@ describe('reporting_field_changes (AC6, DD-P6)', () => {
     ).resolves.toBeUndefined();
   });
 });
+
+describe('empty agree: the read seam of the PPU thread (LRM-R-6, DD-5)', () => {
+  it("reads the Lead's and the TPB's decision bodies through NULLIF(body, '')", () => {
+    const { sql: text } = reads
+      .buildEscalationThreadQuery([70, 80], 'PPU', 'LEAD_ASSESSOR')
+      .toSQL();
+    expect(text).toContain("nullif(`context_decision`.`body`, '')");
+    expect(text).toContain("nullif(`tpb_decision`.`body`, '')");
+  });
+});
