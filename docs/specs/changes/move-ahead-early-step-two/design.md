@@ -92,6 +92,7 @@ The three counts are disjoint and sum to the cell's open candidates: `assessed` 
 - **400** `VALIDATION_FAILED`: same shape rules as the step-3 move (1–200 distinct cells, positive `programId`, `resultTypeKey` 1–64).
 - **409** `EARLY_STEP_NOT_ASSESSORS`, `EARLY_NO_PROGRAMS_STEP`, cycle/window errors; **409** `EARLY_CELLS_NOT_READY` with `error.cells` (not ready, no candidate, out of scope, or stopped being ready under the lock).
 - **200** `{ id, counts: { returned, qualityAssessed }, cells }`. Synchronous: the work is bounded by the chosen cells and done in one transaction.
+- **Same key after a crash (accepted residual, Santi 2026-12-14):** the route does not call `markExecuted` (the module's replay reader reads the stored target as a comment id). If the process dies between commit and the key's completion, or the handler outlives the 120 s lease, a retry with the same key re-runs, finds nothing to move and answers 409 `EARLY_CELLS_NOT_READY` instead of the first 200. Nothing runs twice. The front reads a 409 after a same-key retry as "possibly already moved" and checks § 6.3.
 
 ### 6.3 `GET /api/v1/timelines/:id/step-two-moves` (MAS-R-7)
 
