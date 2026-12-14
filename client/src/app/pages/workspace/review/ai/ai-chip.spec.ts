@@ -2,7 +2,7 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AiChip } from './ai-chip';
 import { AiSuggestionsStore } from './ai-suggestions-store';
-import { AiChipVm, toAiChipVm } from './ai-chip.vm';
+import { AI_NO_ACCESSIBLE_DOCUMENT, AiChipVm, toAiChipVm } from './ai-chip.vm';
 
 const red = toAiChipVm({
   status: 'available',
@@ -125,6 +125,14 @@ describe('AiChip', () => {
     expect(el.textContent).toContain('Suggestion not available');
     expect(el.querySelector('[data-testid="ai-reason"]')?.textContent).toContain('private');
     expect(el.textContent).not.toContain('Use as comment');
+  });
+
+  it('a long status ("No accessible document…") wraps inside the card instead of running off a 390 px phone at 200%', () => {
+    const { el } = render({ kind: 'unavailable', fieldKey: 'general.climate_tag', label: AI_NO_ACCESSIBLE_DOCUMENT, reason: 'The evidence links are private or need a login.' });
+    const badge = el.querySelector('[data-testid="ai-signal"]')!;
+    expect(badge.textContent?.trim()).toBe(AI_NO_ACCESSIBLE_DOCUMENT);
+    for (const c of ['whitespace-normal', 'wrap-anywhere', 'min-w-0']) expect(badge.classList).toContain(c);
+    for (const c of ['whitespace-nowrap', 'flex-none']) expect(badge.classList).not.toContain(c);
   });
 
   it('says a pending suggestion is in progress', () => {

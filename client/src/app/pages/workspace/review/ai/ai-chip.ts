@@ -63,7 +63,8 @@ const SIGNAL_BADGE: Readonly<Record<'green' | 'amber' | 'red', QaBadgeStatus>> =
           }
         }
         @default {
-          <qa-badge size="sm" status="neutral" data-testid="ai-signal">{{ vm().label }}</qa-badge>
+          <!-- A long status ("No accessible document to be validated with AI") wraps inside the card on a phone at large text. -->
+          <qa-badge size="sm" status="neutral" [wrap]="true" data-testid="ai-signal">{{ vm().label }}</qa-badge>
         }
       }
       @if (mark(); as m) {
