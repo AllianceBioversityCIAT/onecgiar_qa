@@ -123,7 +123,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 
 ## T-5: Open the Lead and TPB windows on moved results
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** MAE-R-3 (all four scenarios, incl. BUT not writable after step 3 closes), MAE-R-4 (incl. BUT never opens step 4 for unmoved), MAE-R-5 (Same program, partly moved)

@@ -175,6 +175,8 @@ export function membershipFacts(membership: MembershipRecord): MembershipFacts {
     endReason: membership.endReason,
     leadEscalated: membership.leadAssessment?.status === 'escalated',
     tpbEscalated: membership.tpbAssessment?.status === 'escalated',
+    // changes/move-ahead-early (DD-6): the stored `moved_early_at` stamp.
+    movedEarly: membership.movedEarly === true,
   };
 }
 
@@ -2769,6 +2771,7 @@ export class AssessmentService {
       !isWithdrawWindowOpen(
         { steps: timeline.steps, now, hasLoad },
         context.round,
+        membership.movedEarly === true,
       )
     ) {
       throw new AssessmentStepClosedError();
@@ -2783,7 +2786,11 @@ export class AssessmentService {
       if (steps === null) throw new AssessmentNotFoundError();
       if (
         !anyTime &&
-        !isWithdrawWindowOpen({ steps, now, hasLoad }, context.round)
+        !isWithdrawWindowOpen(
+          { steps, now, hasLoad },
+          context.round,
+          membership.movedEarly === true,
+        )
       ) {
         throw new AssessmentStepClosedError();
       }

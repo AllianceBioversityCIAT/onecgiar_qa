@@ -129,3 +129,31 @@
   - runtime events: none
 - **spawns:** implementer 8 calls, 72143 tokens, ended complete; reviewer not reported by host, ended complete
 - **Merge-order note for T-8 and the staging merge:** drizzle applies only migrations whose `when` is greater than the last one applied. If this branch reaches staging/PROD before `feat/review-presence` (0021) and `feat/reopen-step-one` (0022), those two must be regenerated (new numbers, e.g. 0024/0025, and a greater `when`). Reopen's SQL must also be safe to run twice, because TEST already ran it. Question put to Santi.
+
+### T-5: Open the Lead and TPB windows on moved results — PASS (attempt 2)
+
+- **Date:** 2026-12-14
+- **Attempts:** 2
+- **Skills:** nestjs-expert (task) + nestjs-testing, tdd (Leader-added: the role gate needs test-first falsifiers). Effort: xhigh (security-adjacent gate); attempt 2 `effort ceiling: held xhigh` (T2 ceiling; resumed the same Implementer, Reviewer on a different model per the wrappers).
+- **Clearance:** Santi ("tocalos") and Yeck in Slack 09:35 ("T-5: sí, el «breve» era OK. Ninguna rama nuestra toca server/"), via the screenshot Santi shared.
+- **Attempt 1**
+  - Files changed: `server/src/assessment/role-steps.ts`, `scope.ts`, `assessment.store.ts`, `assessment.service.ts`, `worklist.store.ts`, `worklist.service.ts`, `server/test/support/in-memory-assessment.ts`; new `scope-moved-early.spec.ts`, `role-steps-moved-early.spec.ts`, `assessment-moved-early.service.spec.ts`, `worklist-moved-early.service.spec.ts`, `assessment.store-moved-early.spec.ts`, `worklist.store-moved-early.spec.ts`, `server/test/sp-moved-early.e2e-spec.ts`. No existing spec edited.
+  - Pre-code reds: scope/role-steps 6 failed; reader specs 21 failed. Falsifiers: (1) clause accepts `closed` → 2 red ("Step 3 closed", TPB "Step 4 closed"); (2) `movedEarly` check dropped → 2 red ("A result not moved: step_upcoming", "BUT it must NOT open step 4 …").
+  - Evidence re-run (Leader): VERIFIED. lint 0, build 0, unit `6 failed | 5311 passed`, e2e 1648.
+  - Reviewer: **FAIL** (verbatim, issue 1): "`isWithdrawWindowOpen` adds `round !== 1 && movedEarly && (lead_assessors === 'upcoming' || tpb === 'upcoming')`. A TPB never writes comments (`server/src/assessment/AGENTS.md:96`, DD-T6) … the `tpb`-upcoming branch adds exactly one case: step 3 closed, step 4 upcoming — there the Lead can withdraw its open comments on a moved result after step 3 has closed. `withdrawAt` … does not go through `writeDecision` … Violated Rule: requirements.md MAE-R-3 ('BUT it must NOT stay writable after step 3 closes'); design.md DD-7 ('closed never opens'). design.md § 7.4's '(or, Q3, `tpb`)' contradicts both if read literally; the requirement wins. Remediation: remove the `tpb` branch; `GAP_3_4` + movedEarly → false; service test: step 3 closed, step 4 upcoming → Lead withdraw refused `ASSESSMENT_STEP_CLOSED`, comment stays open; falsifier: re-add the branch."
+  - Leader decision: design.md § 7.4 corrected to match MAE-R-3 / DD-7 (the withdraw window does not open while `tpb` is upcoming). This is an execute-time spec edit and changes no requirement's meaning; it goes to Santi at this gate.
+- **Attempt 2**
+  - Files changed: `role-steps.ts` (`tpb` branch removed, JSDoc), `role-steps-moved-early.spec.ts` (`GAP_3_4` → false), `assessment-moved-early.service.spec.ts` (new test; fixture step 4 opens 2027-03-05 so the gap exists); unrelated Prettier reflows in `scope.ts` and `worklist.service.ts` reverted.
+  - Red before the fix: service `Error: expected a refusal`; role-steps `expected true to be false`. The falsifier (branch put back) turns the same two red.
+  - Evidence re-run (Leader, inline): **VERIFIED.** lint 0, build 0, unit `Tests 6 failed | 5312 passed | 9 skipped` (only the 2 baseline files), e2e `Tests 1648 passed (1648)`.
+  - Reviewer: **PASS**. Issue 1 fixed; both withdraw callers pass the stored stamp; the § 7.4 named check matches; no regressions; no existing spec edited.
+  - runtime events: none
+- **spawns:** implementer (attempt 1) 77 calls, 242062 tokens, ended complete; reviewer 14 calls, 74313 tokens, ended fail; implementer (attempt 2, resumed) 6 calls, 251059 tokens cumulative, ended complete; reviewer (attempt 2, resumed) not reported by host, ended complete
+- **ADVISORY (Reviewer, advisory only):**
+  - Risk: the page-level `writable` is a front hint, not authorization; `front-contract.md` (T-7) must say so. It is true for any `earlyOpen` role on a timeline with any stamped membership.
+  - Reliability: the `EXISTS` / `IS NOT NULL` SQL is proven as text only. Add it to the T-8 qatest walk.
+  - `sp-moved-early.e2e-spec.ts` pins existing behaviour (P-11) and was never red, as declared.
+- **Implementer assumptions:** `earlyOpen` on the timeline option is per timeline, not per caller role; the SP refusal comes from the round-2 membership (P-11).
+- **Requirements covered:** MAE-R-3 (4 scenarios), MAE-R-4, MAE-R-5 (same program, partly moved).
+- **Running totals vs budget (~5000 LOC):** tasks 5/8 · LOC ≈ 6300 (T-5 ≈ +1600, of which ≈ 1350 tests) · review rounds 6/~12 (plus 1 for the T-1 correction). **Budget tripwire: LOC is over ~5000.** Santi said "sigue con todo" with the raised budget; this overrun is reported at the T-5 gate.
+- **Final verification:** VERIFIED.

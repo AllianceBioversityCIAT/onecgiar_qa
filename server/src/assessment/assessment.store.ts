@@ -114,6 +114,12 @@ export interface MembershipRecord {
    */
   roundOneUnfinished: boolean;
   /**
+   * @akili-spec changes/move-ahead-early (DD-6, design 7.4): `timeline_results.moved_early_at`
+   * is set, so the membership was moved ahead to step 3 early. An input of the
+   * write gate (`MembershipFacts.movedEarly`); absent reads `false`.
+   */
+  movedEarly?: boolean;
+  /**
    * @akili-spec changes/round-one-shared-assessment (FR-2, design 7.6): the
    * current assessment holds a sign-off (`assessment_reviewers.signed_at`). An
    * input of the status (the sign-off `assessed`); the SP view never reads it.
@@ -769,6 +775,8 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           reportingState: t.reportingState,
           // FR-9: `round_one_unfinished_at` is set (a boolean on purpose: the date is not read here).
           roundOneUnfinished: sql<number>`(${t.roundOneUnfinishedAt} IS NOT NULL)`,
+          // changes/move-ahead-early (DD-6): a boolean on purpose, the date is not read here.
+          movedEarly: sql<number>`(${t.movedEarlyAt} IS NOT NULL)`,
           // FR-2: the current assessment holds a sign-off (design 7.6), in this same statement.
           signedOff: sql<number>`${signedOffSql(a.id)}`,
           snapshotSk: t.snapshotSk,
@@ -906,6 +914,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       endReason: row.endReason,
       reportingState: row.reportingState,
       roundOneUnfinished: Number(row.roundOneUnfinished) === 1,
+      movedEarly: Number(row.movedEarly) === 1,
       signedOff: Number(row.signedOff) === 1,
       snapshotSk: row.snapshotSk,
       cycleYear: row.cycleYear,

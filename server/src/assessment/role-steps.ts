@@ -30,6 +30,13 @@ export interface RoleStepRow {
    * step. Absent = bound to its step's dates.
    */
   readonly dateBound?: boolean;
+  /**
+   * changes/move-ahead-early (DD-5, DD-7): `true` for a role whose step opens
+   * early on a membership moved ahead to step 3: it writes while its step is
+   * `upcoming`, on a stamped membership only (`MembershipFacts.movedEarly`).
+   * `closed` never opens. Absent = false, today's gate.
+   */
+  readonly earlyOpen?: boolean;
 }
 
 export const ROLE_STEPS: readonly RoleStepRow[] = [
@@ -48,6 +55,7 @@ export const ROLE_STEPS: readonly RoleStepRow[] = [
     round: 2,
     enabled: true,
     access: 'write',
+    earlyOpen: true,
   },
   {
     role: RoleCode.TPB,
@@ -57,6 +65,8 @@ export const ROLE_STEPS: readonly RoleStepRow[] = [
     // P2-3916: the TPB decides the Lead's escalations in step 4 (escalation/round-2-tpb).
     enabled: true,
     access: 'write',
+    // changes/move-ahead-early (Q3 = yes): the TPB window opens on a moved membership too.
+    earlyOpen: true,
   },
   {
     role: RoleCode.PPU,
@@ -193,16 +203,27 @@ export function programsStepStarted(timing: StepTiming): boolean {
  * withdraw while the programs step is the open one. Round 2 (FR-9): a round-2
  * comment (the Lead's own) can also be withdrawn while the `lead_assessors`
  * step is in progress; round 1 keeps its two steps.
+ *
+ * changes/move-ahead-early (design 7.4, P-12): for a round-2 comment on a
+ * membership moved early (`movedEarly`), the window is also open while the
+ * `lead_assessors` step is `upcoming`, so the Lead can withdraw in the gap
+ * between step 2's end and step 3's start. It never opens after step 3 closes
+ * (MAE-R-3, DD-7): only the Lead writes comments, so no TPB branch. Absent =
+ * today's rule.
  */
 export function isWithdrawWindowOpen(
   timing: StepTiming,
   round: number = 1,
+  movedEarly: boolean = false,
 ): boolean {
   return (
     audienceStepState('assessors', timing) === 'in_progress' ||
     audienceStepState('programs', timing) === 'in_progress' ||
     (round !== 1 &&
-      audienceStepState('lead_assessors', timing) === 'in_progress')
+      audienceStepState('lead_assessors', timing) === 'in_progress') ||
+    (round !== 1 &&
+      movedEarly &&
+      audienceStepState('lead_assessors', timing) === 'upcoming')
   );
 }
 
