@@ -8,6 +8,7 @@ import {
   exists,
   gt,
   inArray,
+  isNotNull,
   isNull,
   like,
   ne,
@@ -89,6 +90,12 @@ export interface WorklistTimeline {
   steps: WorklistStep[];
   /** Role codes of the caller's ACTIVE `timeline_users` rows of this timeline. */
   roleCodes: string[];
+  /**
+   * changes/move-ahead-early (DD-6, design 7.4): the timeline holds at least one
+   * membership with `moved_early_at` set. Read in the timelines statement
+   * itself (no new statement); absent reads `false`.
+   */
+  movedEarly?: boolean;
 }
 
 /** What every worklist statement is scoped by (FR-1, FR-4, FR-19). */
@@ -163,6 +170,8 @@ export interface WorklistRecord {
   leadEscalated: boolean;
   /** P2-3917 (DD-P4): the TPB's step-4 assessment ended `escalated` (a PPU row covers the membership). */
   tpbEscalated: boolean;
+  /** changes/move-ahead-early (DD-6): the membership's `moved_early_at` is set; absent reads `false`. */
+  movedEarly?: boolean;
   /** Non-withdrawn comments of the assessment. */
   comments: number;
   /** P2-3911: non-withdrawn comments in `accepted`, `accepted_with_comment` or `disagreed`. */
@@ -395,6 +404,15 @@ export class DrizzleWorklistStore implements WorklistStore {
         opensAt: timelineSteps.opensAt,
         closesAt: timelineSteps.closesAt,
         roleCode: roles.code,
+        // changes/move-ahead-early (DD-6): does the timeline hold a membership moved early? One EXISTS in the same statement.
+        movedEarly: exists(
+          this.db
+            .select({ one: sql`1` })
+            .from(t)
+            .where(
+              and(eq(t.timelineId, timelines.id), isNotNull(t.movedEarlyAt)),
+            ),
+        ),
       })
       .from(timelines)
       .innerJoin(
@@ -433,6 +451,7 @@ export class DrizzleWorklistStore implements WorklistStore {
           kind: row.kind,
           steps: [],
           roleCodes: [],
+          movedEarly: Number(row.movedEarly) === 1,
         };
         byId.set(row.id, timeline);
       }
@@ -686,6 +705,8 @@ export class DrizzleWorklistStore implements WorklistStore {
         endReason: t.endReason,
         leadEscalated: sql<number>`${leadEscalatedSql()}`,
         tpbEscalated: sql<number>`${tpbEscalatedSql()}`,
+        // changes/move-ahead-early (DD-6)
+        movedEarly: sql<number>`(${t.movedEarlyAt} IS NOT NULL)`,
         comments: this.commentCount(),
         answeredBySp: this.answeredCount(),
         assessmentId: a.id,
@@ -793,6 +814,7 @@ export class DrizzleWorklistStore implements WorklistStore {
       endReason: row.endReason,
       leadEscalated: Number(row.leadEscalated) === 1,
       tpbEscalated: Number(row.tpbEscalated) === 1,
+      movedEarly: Number(row.movedEarly) === 1,
       comments: Number(row.comments),
       answeredBySp: Number(row.answeredBySp),
       assessedBy:

@@ -212,6 +212,21 @@ export class StartedByModel {
   nickname!: string | null;
 }
 
+/** One cell of an early move (move-ahead-early design 6.3). */
+export class EarlyLoadCellModel {
+  @ApiProperty({ type: Number, example: 1234, description: 'CLARISA id' })
+  programId!: number;
+
+  @ApiProperty({ type: String, example: 'innovation_development' })
+  resultTypeKey!: string;
+}
+
+/** The cells an early move was started for (move-ahead-early design 6.3). */
+export class EarlyLoadModel {
+  @ApiProperty({ type: [EarlyLoadCellModel] })
+  cells!: EarlyLoadCellModel[];
+}
+
 /** A load as the list shows it. */
 export class LoadItemModel implements LoadItem {
   @ApiProperty({ type: Number, example: 7 })
@@ -280,6 +295,13 @@ export class LoadItemModel implements LoadItem {
       'The position of the step in force when the sync started. A load recorded before rounds existed reads 1',
   })
   stepPosition!: number;
+
+  @ApiPropertyOptional({
+    type: EarlyLoadModel,
+    description:
+      'Only on an early move: the cells it was started for. A normal load has no such key',
+  })
+  early?: EarlyLoadModel;
 }
 
 export class SummaryByProgramModel {

@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty-two SQL files', () => {
-    expect(files).toHaveLength(22);
+  it('are exactly twenty-three SQL files', () => {
+    expect(files).toHaveLength(23);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -420,6 +420,53 @@ describe('committed migrations', () => {
     expect(down).toContain(
       'ALTER TABLE `cycles` DROP COLUMN `reporting_ipsr_phase_id`',
     );
+  });
+
+  // changes/move-ahead-early MAE-NFR-4: 0023 adds two nullable columns; the
+  // down script drops both. Reads the generated SQL files, not only the schema.
+  it('0023 adds early_cells and moved_early_at as nullable columns with no default, and its down script drops both', () => {
+    const upRaw = readFileSync(
+      `${migrationsDir}0023_move_ahead_early.sql`,
+      'utf8',
+    );
+    const statements = upRaw
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    expect(statements).toEqual([
+      'ALTER TABLE `timeline_loads` ADD `early_cells` json;',
+      'ALTER TABLE `timeline_results` ADD `moved_early_at` datetime;',
+    ]);
+    // Neither statement may carry NOT NULL or a DEFAULT: existing rows must
+    // read NULL (a normal load, a membership not moved early).
+    for (const s of statements) {
+      expect(s).not.toMatch(/NOT NULL/i);
+      expect(s).not.toMatch(/DEFAULT/i);
+    }
+    const down = readFileSync(
+      `${migrationsDir}rollback/0023_move_ahead_early.down.sql`,
+      'utf8',
+    );
+    expect(down).toContain(
+      'ALTER TABLE `timeline_loads` DROP COLUMN `early_cells`;',
+    );
+    expect(down).toContain(
+      'ALTER TABLE `timeline_results` DROP COLUMN `moved_early_at`;',
+    );
+  });
+
+  it('declares early_cells and moved_early_at nullable with no default on the schema', () => {
+    const loads = getTableConfig(schema.timelineLoads).columns.find(
+      (c) => c.name === 'early_cells',
+    );
+    const results = getTableConfig(schema.timelineResults).columns.find(
+      (c) => c.name === 'moved_early_at',
+    );
+    for (const c of [loads, results]) {
+      expect(c).toBeDefined();
+      expect(c!.notNull).toBe(false);
+      expect(c!.hasDefault).toBe(false);
+    }
   });
 
   // P2-3917 AC6 (DD-P6): 0015 adds one table, keyed once per (membership, field).
@@ -1978,6 +2025,7 @@ describe('timeline_loads schema (step-1-loads design 5.1, FR-2, FR-5, NFR-6)', (
       request_id: 'varchar(64)',
       round: 'tinyint unsigned NOT NULL',
       step_position: 'tinyint unsigned NOT NULL',
+      early_cells: 'json',
     });
   });
 
@@ -2020,6 +2068,7 @@ describe('timeline_loads schema (step-1-loads design 5.1, FR-2, FR-5, NFR-6)', (
       'failure_reason',
       'finished_at',
       'request_id',
+      'early_cells',
     ]);
     for (const n of ['started_at', 'heartbeat_at']) {
       expect(columnOf(schema.timelineLoads, n).hasDefault, n).toBe(false);
@@ -2080,6 +2129,7 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       reporting_checked_at: 'datetime',
       round_one_unfinished_at: 'datetime',
       round_one_unreviewed_keys: 'json',
+      moved_early_at: 'datetime',
     });
   });
 
@@ -3370,6 +3420,15 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
   });
 
+  it('puts the last journal entry (0023) at the greatest when, strictly above the superseded 0019', () => {
+    const last = journal.entries[journal.entries.length - 1]!;
+    expect(last.tag).toBe('0023_move_ahead_early');
+    expect(last.idx).toBe(23);
+    expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
+    // drizzle skips an equal value too: strictly greater.
+    expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
+  });
+
   it('keeps the four legacy audit actions as never-written enum values (DD-9)', () => {
     const legacy = ['flag_set', 'flag_clear', 'first_end', 'validate_first'];
     const added = [
@@ -3742,7 +3801,12 @@ describe('committed migration 0021 (review presence)', () => {
     expect(entry).toBeDefined();
     // drizzle numbers by journal position, so idx 21 holds the file named 0021 (0020 is the cycle reporting phase).
     expect(entry!.idx).toBe(21);
-    expect(entry!.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
+    // Later migrations (0023) append after it: 0021 is the greatest of the entries up to it.
+    expect(entry!.when).toBe(
+      Math.max(
+        ...journal.entries.filter((e) => e.idx <= 21).map((e) => e.when),
+      ),
+    );
     expect(journal.entries.map((e) => e.tag)).not.toContain(
       '0020_review_presence',
     );

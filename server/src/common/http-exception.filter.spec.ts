@@ -11,7 +11,12 @@ import {
 } from '@nestjs/common';
 import { DrizzleQueryError } from 'drizzle-orm';
 import { UserNotRegisteredError } from '../auth/auth.errors.js';
-import { LoadRoundOneOpenError } from '../ingestion/loads.errors.js';
+import {
+  EarlyCellsNotReadyError,
+  EarlyNoLeadStepError,
+  EarlyStepNotProgramsError,
+  LoadRoundOneOpenError,
+} from '../ingestion/loads.errors.js';
 import { ERROR_CATALOG } from './error-codes.js';
 import {
   HttpExceptionFilter,
@@ -482,5 +487,60 @@ describe('LOAD_ROUND_ONE_OPEN (round-one-shared-assessment FR-11)', () => {
         new ConflictException({ code: 'LOADS_ALREADY_RUNNING', count: 2 }),
       ),
     ).not.toHaveProperty('count');
+  });
+});
+
+// @akili-spec changes/move-ahead-early (MAE-R-2, T-3)
+describe('EARLY_* codes (move-ahead-early MAE-R-2)', () => {
+  const cells = [
+    { programId: 3, resultTypeKey: 'policy_change' },
+    { programId: 2, resultTypeKey: 'innovation_development' },
+  ];
+
+  it('EARLY_CELLS_NOT_READY is a 409 with its catalog text and the cells the filter forwards as error.cells', () => {
+    const error = new EarlyCellsNotReadyError(cells);
+
+    expect(error.getStatus()).toBe(409);
+    expect(ERROR_CATALOG.EARLY_CELLS_NOT_READY.status).toBe(409);
+    expect(error.getResponse()).toEqual({
+      code: 'EARLY_CELLS_NOT_READY',
+      message: ERROR_CATALOG.EARLY_CELLS_NOT_READY.message,
+      cells,
+    });
+    expect(toErrorBody(error)).toEqual({
+      status: 409,
+      code: 'EARLY_CELLS_NOT_READY',
+      message: ERROR_CATALOG.EARLY_CELLS_NOT_READY.message,
+      cells,
+    });
+  });
+
+  it('forwards cells for this code only, and only as a list', () => {
+    expect(
+      toErrorBody(
+        new ConflictException({ code: 'EARLY_CELLS_NOT_READY', cells: 'x' }),
+      ),
+    ).not.toHaveProperty('cells');
+    expect(
+      toErrorBody(
+        new ConflictException({ code: 'LOADS_ALREADY_RUNNING', cells }),
+      ),
+    ).not.toHaveProperty('cells');
+    expect(
+      toErrorBody(new ConflictException({ code: 'LOAD_ROUND_ONE_OPEN', cells })),
+    ).not.toHaveProperty('cells');
+  });
+
+  it('the other two codes are plain 409s with their catalog text and no extra key', () => {
+    expect(toErrorBody(new EarlyStepNotProgramsError())).toEqual({
+      status: 409,
+      code: 'EARLY_STEP_NOT_PROGRAMS',
+      message: ERROR_CATALOG.EARLY_STEP_NOT_PROGRAMS.message,
+    });
+    expect(toErrorBody(new EarlyNoLeadStepError())).toEqual({
+      status: 409,
+      code: 'EARLY_NO_LEAD_STEP',
+      message: ERROR_CATALOG.EARLY_NO_LEAD_STEP.message,
+    });
   });
 });
