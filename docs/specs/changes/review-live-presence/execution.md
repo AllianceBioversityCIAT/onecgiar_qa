@@ -344,3 +344,21 @@ spawns: implementer 73 calls, 217869 tokens, ended complete; reviewer (risk/secu
 
 **T-6 status: `[~]` — code done and PASS; Done-when items still owed:** the 390 / 768 / 1440 px look against the sign-off strip, the screenshots, and the WCAG AA check. **Deferral with probe** (`leader.md` → *Deferring a check*): assumption "the strip cannot be seen locally because it needs a logged-in review page with presence data"; probe — the dev environment points at `http://localhost:3000/api/v1`, no local DB/API exists (org rule), no component preview mechanism in the repo → confirmed. The check moves to the T-7 walk on qatest; T-6 flips to `[x]` when those screenshots are recorded here.
 - Running totals vs budget (~1,100 LOC, 14 rounds): tasks 5/7 closed (+ T-6 code done) · production LOC ≈ 953 + strip and view wiring ≈ 1,040 · review rounds 12/14.
+
+### T-7: Check presence with two accounts on qatest — PARTIAL (`[~]`)
+
+| Field | Value |
+|---|---|
+| Final status | `[~]` — observations 1–3 pass; 4–6, the falsifier, NFR-1 p95, U-1 and the T-6 visual check still owed |
+| Date | 2026-12-14 |
+| Environment | qatest, after `dev` merge `1d44bc16` (pipeline run 49286596474: tests, images incl. `migrate`, Jenkins `qa-application-2026-dev-cd` all success) |
+| Accounts | A = `admin@prms.pr` acting as Assessor (Claude in Chrome); B = Santi's test assessor (Assessor ST), incognito profile — two users, two browser profiles |
+| Result | 9400, timeline 58 "Full Test with Cami", round 1, step 1 open (dates moved by Santi on TEST), status "Not finished in round 1", no reviewer finished |
+
+- **Setup note:** result 8634 could not be used. Step 1 had closed and the step-close job had already marked both assessors finished and returned the result to the program. Moving `timeline_steps` dates reopens the step state, but it does not undo the close. Both callers were read only, so no presence row was written, which is the designed behaviour (FR-1 "Who never appears"). The test moved to 9400, which no one had finished.
+- **1. Both see each other — PASS.** A's strip read "Also here: santiago test sanchez (Assessor ST)". The Admin viewer saw the real name beside the alias, per the F-055 label amendment. Santi confirmed his side.
+- **2. A approves every field — PASS.** A ran Check all on 9400: 21 of 21 fields validated, with the level-reason dialog answered "Presence test on QA Test (T-7)". Santi: the notice appeared on B "al instante", well within 25 s, and Refresh painted everything green.
+- **3. B taps Uncheck all while the notice shows — PASS.** Santi: the toast "This result changed. Look at the fields again, then try again." appeared, and nothing was unchecked.
+- **Owed:** 4 (tab close → gone within 70 s), 5 (read-only Admin not seen; this is also the falsifier), 6 (SP view unchanged), NFR-1 p95 from the network panel, U-1, and the T-6 390/768/1440 px screenshots with the AA check.
+- **Product feedback (Santi):** the strip works; its look will be improved later. Not new work in this spec.
+- **Leader note:** `feat/review-presence` was merged to `staging` (`b1544e90`, staging CI run 49312933036 success) with Yeck's OK, given to Santi on 14-Dec, before items 4–6 were walked. The owed checks are not blockers for staging, but they should run before the staging → `main` PR.

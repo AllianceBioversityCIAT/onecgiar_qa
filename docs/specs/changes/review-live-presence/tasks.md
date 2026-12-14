@@ -239,7 +239,7 @@ T-4 (client http/models) does not depend on the server tasks and may run in para
 
 ## T-7: Check presence with two accounts on qatest (human check)
 
-- **Status:** [ ]
+- **Status:** [~]
 - **Size:** S
 - **Depends on:** T-6, merged to `dev` and deployed by the qatest pipeline (which runs migration 0021)
 - **Requirements:** FR-1..FR-5 end to end; NFR-1 p95 (read from the network panel); the defect class "two real browsers"
