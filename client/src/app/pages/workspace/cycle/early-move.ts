@@ -8,7 +8,6 @@ import { newId } from '../../../core/http/unsent-queue';
 import { CycleLoads } from './cycle-loads';
 import { CycleStore } from './cycle-store';
 import { Timeline } from './cycle.mock';
-import { cellKey } from './early-groups';
 import { CATALOG_MISSING_MESSAGE, READINESS_UNAVAILABLE_MESSAGE, earlyMoveErrorMessage } from './load.copy';
 
 /** The readiness of one timeline. A re-read keeps the last answer on screen while it runs. */
@@ -140,7 +139,8 @@ export class EarlyMove {
     const t = this.timeline();
     if (!t || t.apiId == null || !cells.length || this.moving() || !this.canMove()) return false;
     const apiId = t.apiId;
-    const signature = `${apiId}:${cells.map(cellKey).sort().join(',')}`;
+    // Exactly the body as sent (same cells in another order are another body for the server).
+    const signature = JSON.stringify([apiId, cells.map((c) => [c.programId, c.resultTypeKey])]);
     const key = this.pending?.signature === signature ? this.pending.key : newId();
     this.pending = { signature, key };
     this.moving.set(true);

@@ -233,6 +233,14 @@ describe('EarlyMove', () => {
       expect(keys()[1]).not.toBe(keys()[0]);
     });
 
+    it('after a 5xx, the same cells in another order are another body: new key', async () => {
+      startAnswer = () => throwError(() => apiError(503, 'SERVICE_UNAVAILABLE'));
+      await early.move(SP03_SP09);
+      startAnswer = () => of({ id: 55, status: 'running' });
+      await early.move([...SP03_SP09].reverse());
+      expect(keys()[1]).not.toBe(keys()[0]);
+    });
+
     it('a step refusal re-reads the matrix (it then hides the move)', async () => {
       startAnswer = () => throwError(() => apiError(409, 'EARLY_STEP_NOT_PROGRAMS'));
       await early.move(SP03);
