@@ -158,3 +158,22 @@
 - **Running totals vs budget (~5000 LOC):** tasks 5/8 · LOC ≈ 6300 (T-5 ≈ +1600, of which ≈ 1350 tests) · review rounds 6/~12 (plus 1 for the T-1 correction). **Budget tripwire: LOC is over ~5000.** Santi said "sigue con todo" with the raised budget; this overrun is reported at the T-5 gate.
 - **Final verification:** VERIFIED.
 - **T-5 gate (2026-12-14):** Santi: "si sigue con T-6 Y T-7 sube el presupuest si necesitas". Budget raised to ~7000 LOC (design.md § 10, tasks.md). The leading "si" is read as yes to the pending DD-9 question. MAE-NFR-1, MAE-R-8 (load suites) and T-6 Verification are amended to also allow the pinned sweep predicate at `loads.store.reporting-state.spec.ts:87`, which DD-9 changes on purpose. design.md § 7.4 withdraw-window correction (T-5 attempt 2) reported at this gate. Carried to the T-6 Reviewer as named conformance checks.
+
+### T-6: Prove nothing else changed — PASS
+
+- **Date:** 2026-12-14
+- **Attempts:** 1
+- **Skills:** nestjs-expert (task) + nestjs-testing (Leader-added). Effort: medium.
+- **Attempt 1**
+  - Files changed: new `server/src/assessment/scope-moved-early-regression.spec.ts` (an 18-row `it.each`: assessor r1, Lead, TPB, PPU, admin, admin acting as Lead, auto_validated × before/in/gap/after). Expected literals are taken from the pre-change rules at `a5045fd2`, and each row is checked with `movedEarly` absent and `false` using `toEqual`. No production change.
+  - Clauses covered by existing tests (not duplicated): normal load exact key set → `server/src/ingestion/loads.service.early-list.spec.ts` (T-4); `{}` start, same row and audit → `loads.service.early-start.spec.ts:515` (T-3); same 202 over HTTP → `server/test/ingestion-loads.e2e-spec.ts:382-397` (an existing e2e test, posted with no body, keys `['id','status']`; found by the Reviewer).
+  - Falsifier (executed, red observed): (1) `early: null` always emitted in `loadItem` → `loads.service.early-list.spec.ts` 3 failed, incl. both exact-key tests; (2) `movedEarly !== false` → the new table goes red on 3 rows (Lead before step 3, TPB before step 3, TPB in the 3-4 gap). Both reverted; `git diff -- server/src --stat` empty.
+  - Spec-diff proof: in `git diff d9f78f5c -U0 -- 'server/**/*spec.ts'` (incl. e2e, per the Reviewer's advisory) every removed line is one of: the widened import (`http-exception.filter.spec.ts:14`), T-1's own 0023 rename (`schema.spec.ts`), the DD-9 pin (`loads.store.reporting-state.spec.ts:87`), or a comment (`loads.unit-of-work.spec.ts:617`). No e2e spec lost a line. `a5045fd2..d9f78f5c` (T-1): 8 deletions, all schema-shape pins.
+  - Evidence re-run (Leader, inline): **VERIFIED.** The first full run was under machine load (another session on the box). It produced timeouts in unrelated files (`token-verifier.service.spec.ts` hook, `qa-status.spec.ts`, 4 e2e flows); those 7 files then passed alone (102 + 24 tests). A second full run on a quiet tree gave unit `Tests 6 failed | 5330 passed | 9 skipped` (only the 2 baseline Windows files) and e2e `Tests 1648 passed (1648)`, matching the Implementer.
+  - Reviewer: **PASS**. The literals are derivable from the pre-change rule (not tautological); the `{}` / 202 clause is covered; the named spec lines are consistent. The Reviewer had Read/Grep only, so the Leader ran the git diffs above.
+  - runtime events: none
+- **spawns:** implementer 18 calls, 106595 tokens, ended complete; reviewer 22 calls, 46775 tokens, ended complete
+- **ADVISORY (Reviewer, advisory only):** the e2e test sends no body rather than a literal `{}`; `loads.unit-of-work.spec.ts:614` comment "the last two columns" is stale now that `early_cells` follows them.
+- **Requirements covered:** MAE-R-8 (both scenarios), MAE-NFR-1.
+- **Running totals vs budget (~7000 LOC):** tasks 6/8 · LOC ≈ 6510 · review rounds 9/~12. Within budget.
+- **Final verification:** VERIFIED.

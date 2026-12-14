@@ -141,7 +141,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 
 ## T-6: Prove nothing else changed
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-4, T-5
 - **Requirements:** MAE-R-8 (both scenarios and both AND IT MUST), MAE-NFR-1
