@@ -263,6 +263,11 @@ export class ReviewView {
     const page = this.vm();
     return !!page && page.total > 0 && page.validated === page.total;
   });
+  /** F-068: how many fields "Approve all" turns green (commented ones too), so its count never under-promises. */
+  protected readonly approveAllCount = computed(() => {
+    const page = this.vm();
+    return page ? Math.max(0, page.total - page.validated) : 0;
+  });
   /**
    * A green write that leaves every core field green ends the assessment as Quality Assessed, and that cannot be
    * undone (FR-14): the reviewer confirms it first. Holds the field key, or `ALL_FIELDS` for Check all.

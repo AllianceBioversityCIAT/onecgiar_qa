@@ -212,12 +212,12 @@
                     }
                     @if (page.canValidate && page.total > 0) {
                       <!-- Every Assessed field of the result in one request (FR-10). Never for the TPB nor the PPU.
-                           F-068: "Approve all" (the per-field verb), tonal and with the footer's pending count, so it reads as the one-click way. -->
+                           F-068: "Approve all" (the per-field verb), tonal and with the number of fields it turns green, so it reads as the one-click way. -->
                       <button hlmBtn qaBtn [tone]="allGreen() ? 'secondary' : 'tonal'" size="sm" type="button" [loading]="validating().has(allKey)" [disabled]="validating().size > 0" (click)="toggleAll()" data-testid="review-approve-all">
                         @if (allGreen()) {
                           Uncheck all
                         } @else {
-                          Approve all @if (openCount() > 0) {<span class="tabular-nums">({{ openCount() }})</span>}
+                          Approve all @if (approveAllCount() > 0) {<span class="tabular-nums">({{ approveAllCount() }})</span>}
                         }
                       </button>
                     }

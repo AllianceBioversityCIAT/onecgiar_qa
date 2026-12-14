@@ -285,10 +285,11 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
   });
 
   describe('F-068: "Approve all", the one-click validation, is easy to spot', () => {
-    it('says "Approve all" with the pending count, in the tonal tone, and still validates every field in one request', async () => {
+    it('says "Approve all" with the number of fields it turns green, in the tonal tone, and still validates every field in one request', async () => {
       const el = await open();
       expect(byName(el, 'Check all')).toBeUndefined();
-      const all = byName(el, 'Approve all (3)')!;
+      // 5 Assessed, 1 green: Approve all turns 4 green, the commented one included (the footer's "3 to go" leaves it out).
+      const all = byName(el, 'Approve all (4)')!;
       expect(all).toBeDefined();
       // Same tone as the per-field Approve: the soft green fill, not the grey secondary.
       expect(all.className).toContain('bg-(--tint-2)');
@@ -303,14 +304,14 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       expect(undo.className).not.toContain('bg-(--tint-2)');
     });
 
-    it('the count follows the footer: one field approved, one less', async () => {
+    it('the count goes down as fields turn green: one field approved, one less', async () => {
       const el = await open();
       byName(el, 'Geographic location, 2 pending')!.click();
       await settle();
       api.setValidations.mockReturnValueOnce(of(greens('geo.countries')));
       byName(el, 'Approve Countries')!.click();
       await settle();
-      expect(byName(el, 'Approve all (2)')).toBeDefined();
+      expect(byName(el, 'Approve all (3)')).toBeDefined();
     });
   });
 
