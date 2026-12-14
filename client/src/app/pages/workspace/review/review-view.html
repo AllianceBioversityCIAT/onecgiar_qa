@@ -215,14 +215,15 @@
                     @if (page.canValidate && page.total > 0) {
                       <!-- Every Assessed field of the result in one request (FR-10). Never for the TPB nor the PPU.
                            F-068: "Approve all" (the per-field verb), tonal and with the number of fields it turns green, so it reads as the one-click way.
-                           Nothing left for it to send (round 2: the rest is escalated): no number, quiet and disabled, the reason in its title. -->
+                           Nothing left for it to send (round 2: the rest is escalated): no number, quiet and disabled, the reason in its title.
+                           Busy too while the result is read again (an outdated page, Santi 14-Dec): a second tap says nothing twice. -->
                       <button
                         hlmBtn
                         qaBtn
                         [tone]="allGreen() || nothingToApprove() ? 'secondary' : 'tonal'"
                         size="sm"
                         type="button"
-                        [loading]="validating().has(allKey)"
+                        [loading]="validating().has(allKey) || store.refreshing()"
                         [disabled]="validating().size > 0 || nothingToApprove()"
                         [attr.title]="nothingToApprove() ? nothingToApproveHint : null"
                         (click)="toggleAll()"

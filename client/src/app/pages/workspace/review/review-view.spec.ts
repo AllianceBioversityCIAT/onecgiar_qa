@@ -541,25 +541,6 @@ describe('ReviewView on the assessment API', () => {
       expect(toasts.bottomOffset()).toBeNull();
     });
 
-    it('Approve all on an outdated page (someone saved meanwhile) reads the result again first: no question, no reason, no write (Santi, 14-Dec)', async () => {
-      // Title is a carried green, so Approve all is the write that ends the review: on a current page it asks first.
-      api.view.mockImplementation(() => of(withField('general.description', (f) => ({ ...f, thread: [], comments: [] }))));
-      const el = await open();
-      approveAll(el)!.click();
-      await settle();
-      expect(document.body.textContent).toContain('Finish as Quality Assessed?');
-      (harness.routeDebugElement!.componentInstance as { confirmEndOpen: { set(v: boolean): void } }).confirmEndOpen.set(false);
-      await settle();
-      harness.routeDebugElement!.injector.get(ReviewStore).outdated.set(true);
-      const reads = api.view.mock.calls.length;
-      approveAll(el)!.click();
-      await settle();
-      expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
-      expect(api.setValidations).not.toHaveBeenCalled();
-      expect(api.view.mock.calls.length).toBeGreaterThan(reads);
-      expect(toasts.info).toHaveBeenCalledWith('This result changed. Look at the fields again, then try again.');
-    });
-
     describe('another result on the same page (the router reuses it)', () => {
       it('the question of an ending write (round 2) does not travel: confirming it later writes nothing on the other result', async () => {
         // Round 1 never ends on a green write (FR-3): the question exists for the Lead only. Title is a carried green, so
@@ -1002,6 +983,38 @@ describe('ReviewView on the assessment API', () => {
         byName(el, 'Approve Readiness level')!.click();
         await settle();
       };
+
+      // Santi, 14-Dec (F-068): the page goes outdated in round 1 only (the presence beat names changes there). Approve all
+      // with an IRL above the AI asks a reason first, and saving it is a write: an outdated page reads again before that.
+      it('Approve all on an outdated page reads the result again first: no reason asked or saved, no validation (Santi, 14-Dec)', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const el = await open();
+        harness.routeDebugElement!.injector.get(ReviewStore).outdated.set(true);
+        const reads = api.view.mock.calls.length;
+        el.querySelector<HTMLButtonElement>('[data-testid="review-approve-all"]')!.click();
+        await settle();
+        expect(reasonBox()).toBeNull();
+        expect(reasonEvents()).toEqual([]);
+        expect(api.setValidations).not.toHaveBeenCalled();
+        expect(api.view.mock.calls.length).toBeGreaterThan(reads);
+        expect(toasts.info).toHaveBeenCalledWith('This result changed. Look at the fields again, then try again.');
+      });
+
+      it('a second tap while the outdated page is read again does nothing: the button is busy, one toast', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        const el = await open();
+        harness.routeDebugElement!.injector.get(ReviewStore).outdated.set(true);
+        api.view.mockReturnValue(new Subject<AssessmentView>()); // the read again does not answer yet
+        const button = () => el.querySelector<HTMLButtonElement>('[data-testid="review-approve-all"]')!;
+        button().click();
+        await settle();
+        expect(button().disabled).toBe(true);
+        button().click();
+        await settle();
+        const changed = toasts.info.mock.calls.filter(([m]) => m === 'This result changed. Look at the fields again, then try again.');
+        expect(changed).toHaveLength(1);
+      });
 
       it('order: the reason, then validated_above_ai, then the validation (round 1 asks no end confirmation, FR-3)', async () => {
         api.view.mockReturnValue(of(irlView(true)));
