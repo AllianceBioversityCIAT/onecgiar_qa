@@ -198,3 +198,12 @@
 - **Requirements covered:** MAE-R-9.
 - **Running totals vs budget (~7000 LOC):** tasks 7/8 · LOC ≈ 6630 · review rounds 11/~12 (plus 1 for the T-1 correction). Within budget.
 - **Final verification:** VERIFIED.
+
+### Integration: origin/staging (review presence 0021) merged into the branch — VERIFIED
+
+- **Date:** 2026-12-14 · merge commit `500da438` (staging `b1544e90`).
+- **Conflicts:** `server/drizzle/meta/_journal.json` (tail now 0020 idx 20 → 0021_review_presence idx 21, `when` 1797077872211 → 0023_move_ahead_early idx 23, `when` 1797251569792) and `schema.spec.ts` (only the migration-count and journal pins: 23 files; staging's "0021 has the greatest when" test narrowed to idx ≤ 21, the same adjustment staging made for 0020). `meta/0023_snapshot.json` was rebuilt on top of 0021: `prevId` `b89fe66b-…` (0021's id). `drizzle-kit generate` against the merged schema reports "No schema changes", so 0023's two ALTERs are the only difference from 0021.
+- **Evidence re-run (Leader):** lint exit 0 with 1 warning (`require-array-sort-compare`, `schema.spec.ts:3779`; it is in staging's own 0021 test block and comes from staging, not this spec); build 0; unit `6 failed | 5403 passed | 9 skipped` (only the 2 baseline Windows files); e2e `1665 passed`.
+- **spawns:** implementer 19 calls, 98975 tokens, ended complete.
+- **Concurrency incident:** a second Leader session (onecgiar-qa-c0) opened on this checkout during the merge and re-ran T-7. It un-staged only its own duplicate entries, and the spec docs were checked clean afterwards (T-1..T-7 `[x]`, T-8 `[ ]`, one T-7 entry). It was asked to stop, and Santi was told to close it.
+- **Next (T-8):** push the branch and merge it into `dev`. In dev, `_journal.json` will conflict with `0022_reopen_step_one`: keep 0021, 0022 and 0023 in order. Reopen is regenerated later on top of us (Yeck and Santi agreed the order: presence → move-ahead-early → reopen). Both actions wait for Santi's explicit OK.
