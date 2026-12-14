@@ -77,7 +77,7 @@
   - Evidence re-run (Leader, inline): **VERIFIED.** lint exit 0, build exit 0, unit `Tests 6 failed | 5245 passed | 9 skipped` (only the 2 baseline files), e2e `Tests 1646 passed (1646)`.
   - Reviewer: **PASS**. Conforms to MAE-R-2, MAE-R-7 (audit), MAE-NFR-3, design § 6.2 / § 7.2 / § 9. Named checks: (1) § 7.1 `waiting` amendment, applied through the shared `countEarlyCells` → `earlyReadiness`; (2) MAE-NFR-1 amendment, with no existing behaviour assertion edited.
   - runtime events: none
-- **spawns:** implementer 94 calls, 243293 tokens, ended complete; reviewer not reported by host, ended complete
+- **spawns:** implementer 94 calls, 243293 tokens, ended complete; reviewer 10 calls, 84776 tokens, ended complete
 - **Implementer Not Done / Assumptions (verbatim summary, no owed item):** no pre-code red run; `findEarlySteps()` has no stub-driver SQL-shape test; `error.cells` entries are `{ programId, resultTypeKey }` with no per-cell reason; the early start skips the one-result Reporting probe (its readiness feed read is the check, so an outage gives 503 before any write); runner filtering belongs to T-4.
 - **ADVISORY (Reviewer, advisory only):**
   - Risk: no stub-driver SQL-shape test for `findEarlySteps`.
