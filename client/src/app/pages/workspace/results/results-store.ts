@@ -6,6 +6,7 @@ import {
   QaStatus,
   WorklistCounters,
   WorklistOptions,
+  WorklistOrigin,
   WorklistQuery,
   WorklistRow,
   WorklistSort,
@@ -14,6 +15,7 @@ import {
 import { toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { NOT_UNFINISHED_ANYMORE, RELEASED_AS_IS } from '../review/review-store';
+import { ResultsFiltersMemory } from './results-filters-memory';
 import { readOnlyReasonOf } from './results.mapper';
 
 export type ResultsState = 'loading' | 'ready' | 'error';
@@ -25,10 +27,12 @@ export interface ResultsFilters {
   readonly statuses: readonly QaStatus[];
   readonly programIds: readonly number[];
   readonly typeKeys: readonly string[];
+  /** MG, 14-Dec: New / Updated results. Kept from the URL always; sent only once the server shows it knows it. */
+  readonly origins: readonly WorklistOrigin[];
   readonly q: string;
 }
 
-export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], q: '' };
+export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], origins: [], q: '' };
 
 /** Rows per request ("Load more" asks for the next ones). */
 export const PAGE_LIMIT = 25;
@@ -62,6 +66,7 @@ const NO_COUNTERS: WorklistCounters = { pending: 0, finished: 0, total: 0 };
 export class ResultsStore {
   private readonly api = inject(AssessmentApi);
   private readonly toasts = inject(Toasts);
+  private readonly memory = inject(ResultsFiltersMemory);
 
   readonly state = signal<ResultsState>('loading');
   readonly error = signal('');
@@ -80,6 +85,12 @@ export class ResultsStore {
   readonly releasingId = signal<number | null>(null);
   /** A refresh after the first load: the table stays, only the request is running. */
   readonly refreshing = signal(false);
+  /**
+   * The server knows New / Updated (MG, 14-Dec): its rows carry `isReplicated`, even as null. Only then is `origin` sent
+   * (an older server may refuse a parameter it does not know) and the Origin filter shown. An empty page says nothing.
+   * Starts from what the last visit learned, so coming back to the list asks once; any error forgets it (see `fail`).
+   */
+  readonly originSupported = signal(this.memory.originSupported);
 
   private filters: ResultsFilters = NO_FILTERS;
   private sort: ResultsSort | null = null;
@@ -232,8 +243,12 @@ export class ResultsStore {
   private async fetchFirst(gen: number, limit = PAGE_LIMIT): Promise<void> {
     const id = this.timelineId();
     if (id === null) return;
-    const page = await firstValueFrom(this.api.worklist(id, { ...this.query(), limit }));
+    const query: WorklistQuery = { ...this.query(), limit };
+    const page = await firstValueFrom(this.api.worklist(id, query));
     if (gen !== this.generation) return;
+    if (page.rows.length) this.knowOrigin(page.rows.some((r) => Object.hasOwn(r, 'isReplicated')));
+    // An Origin filter (a shared link, Back) waited for the server to show it knows it: ask again, now with it.
+    if (this.originSupported() && this.filters.origins.length && !query.origin) return this.fetchFirst(gen, limit);
     this.rows.set(page.rows);
     this.counters.set(page.counters);
     this.writable.set(page.writable);
@@ -249,6 +264,7 @@ export class ResultsStore {
       status: f.statuses,
       programId: f.programIds,
       resultTypeKey: f.typeKeys,
+      ...(this.originSupported() && f.origins.length ? { origin: f.origins } : {}),
       // Inner runs of spaces (a pasted title) become one, like the text the server matches against (UX-27).
       q: f.q.trim().replace(/\s+/g, ' ').slice(0, 200),
       ...(this.sort ? { sort: this.sort.key, dir: this.sort.dir } : {}),
@@ -266,7 +282,14 @@ export class ResultsStore {
     this.moreError.set('');
   }
 
+  private knowOrigin(supported: boolean): void {
+    this.originSupported.set(supported);
+    this.memory.originSupported = supported;
+  }
+
   private fail(error: unknown): void {
+    // A server rolled back refuses `origin` (400): "Try again" asks without it; a server that knows it says so again.
+    this.knowOrigin(false);
     this.error.set(toApiError(error).message);
     this.loadingMore.set(false);
     this.state.set('error');

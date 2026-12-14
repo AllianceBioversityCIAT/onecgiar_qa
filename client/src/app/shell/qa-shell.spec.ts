@@ -108,7 +108,7 @@ describe('QaShell — top-bar search', () => {
 
   it('from another page it opens Results on the last timeline seen there, with only the search', () => {
     const shell = create(true);
-    TestBed.inject(ResultsFiltersMemory).last = { timelineId: 7, statuses: ['pending'], programIds: [3], typeKeys: [], q: 'old' };
+    TestBed.inject(ResultsFiltersMemory).last = { timelineId: 7, statuses: ['pending'], programIds: [3], typeKeys: [], origins: [], q: 'old' };
     const router = TestBed.inject(Router);
     vi.spyOn(router, 'url', 'get').mockReturnValue('/overview');
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
@@ -142,7 +142,7 @@ describe('QaShell — top-bar search', () => {
     });
     TestBed.overrideComponent(QaShell, { set: { template: '', providers: [{ provide: ActiveCycle, useValue: { card: signal(null), refresh: vi.fn() } }] } });
     const memory = TestBed.inject(ResultsFiltersMemory);
-    const filters = { timelineId: 7, statuses: [], programIds: [], typeKeys: [], q: 'soil' };
+    const filters = { timelineId: 7, statuses: [], programIds: [], typeKeys: [], origins: [], q: 'soil' };
 
     const first = TestBed.createComponent(QaShell);
     memory.last = filters;

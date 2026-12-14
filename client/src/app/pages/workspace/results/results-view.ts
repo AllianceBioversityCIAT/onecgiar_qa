@@ -5,14 +5,14 @@ import { ActivatedRoute, NavigationEnd, PRIMARY_OUTLET, ParamMap, Router, conver
 import { filter } from 'rxjs';
 import { HlmInput } from '@spartan/input';
 import { AccessControl } from '../../../core/access/access-control';
-import { QA_STATUSES, QaStatus } from '../../../core/api/assessment.models';
+import { QA_STATUSES, QaStatus, WorklistOrigin } from '../../../core/api/assessment.models';
 import { SortState, TableSort } from '../../../core/list/table-sort';
 import { QaButtonImports, QaDialogImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard } from '../../../ui';
 import { ResultsSkeleton } from './results-skeleton';
 import { ResultsFiltersMemory, ResultsListPlace } from './results-filters-memory';
 import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
 import { ResultRowVm, ResultsTable, SortDir, SortKey } from './results-table';
-import { STATUS_LABELS, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
+import { ORIGIN_TEXT, STATUS_LABELS, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
 
 /** The round-2 statuses the counter line names, in workflow order. */
 const ROUND_TWO_COUNTED: readonly QaStatus[] = ['pending_tpb_review', 'pending_ppu', 'unresolved'];
@@ -20,13 +20,19 @@ const ROUND_TWO_COUNTED: readonly QaStatus[] = ['pending_tpb_review', 'pending_p
 /** Milliseconds the search box waits after the last key before asking the server. */
 const SEARCH_DEBOUNCE_MS = 300;
 
-type FilterKey = 'status' | 'program' | 'type';
+type FilterKey = 'status' | 'program' | 'type' | 'origin';
 
 const FILTER_LABELS: Readonly<Record<FilterKey, string>> = {
   status: 'Status',
   program: 'Science program',
   type: 'Result type',
+  origin: 'Origin',
 };
+
+const ORIGINS: readonly WorklistOrigin[] = ['new', 'updated'];
+
+/** The Origin filter (MG, 14-Dec): its options say what each one means. */
+const ORIGIN_OPTIONS = ORIGINS.map((key) => ({ value: key, label: ORIGIN_TEXT[key].label, note: ORIGIN_TEXT[key].hint }));
 
 /** Values the API takes per list filter (contract § 3.2). */
 const MAX_LIST_VALUES = 50;
@@ -41,13 +47,14 @@ function listParam(value: string | null): readonly string[] {
 }
 
 const isStatus = (v: string): v is QaStatus => (QA_STATUSES as readonly string[]).includes(v);
+const isOrigin = (v: string): v is WorklistOrigin => (ORIGINS as readonly string[]).includes(v);
 const positiveInt = (v: string): number | null => (/^[1-9]\d{0,9}$/.test(v) ? Number(v) : null);
 
 /**
  * The filters a /results URL carries: `timeline` (id), `status` (the 8 keys), `program` (CLARISA ids),
- * `type` (result type keys), `q`. Values that cannot be valid are dropped. The old `?stage=` of the
+ * `type` (result type keys), `origin` (new, updated), `q`. Values that cannot be valid are dropped. The old `?stage=` of the
  * Overview and Notifications links is not a status of the new vocabulary, so it is dropped and the list
- * opens unfiltered (DD-13).
+ * opens unfiltered (DD-13). `origin` is kept even before the server knows it; the store sends it only once it does.
  */
 export function readFilters(params: ParamMap): ResultsFilters {
   return {
@@ -57,6 +64,7 @@ export function readFilters(params: ParamMap): ResultsFilters {
       .map(positiveInt)
       .filter((n): n is number => n !== null),
     typeKeys: listParam(params.get('type')).filter((k) => k.length <= 255),
+    origins: listParam(params.get('origin')).filter(isOrigin),
     q: (params.get('q') ?? '').slice(0, 200),
   };
 }
@@ -86,7 +94,7 @@ const urlKey = (f: ResultsFilters, sort: ListSort | null): string => `${JSON.str
 
 /** Identity of a list for its remembered place: filters and order, without the timeline (compared apart). */
 function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): string {
-  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.q.trim(), sortParam(sort)]);
+  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.origins, f.q.trim(), sortParam(sort)]);
 }
 
 /**
@@ -116,6 +124,7 @@ export class ResultsView {
   protected readonly statuses = signal<readonly string[]>([]);
   protected readonly programs = signal<readonly string[]>([]);
   protected readonly types = signal<readonly string[]>([]);
+  protected readonly origins = signal<readonly string[]>([]);
   protected readonly search = signal('');
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -299,6 +308,15 @@ export class ResultsView {
     this.refetch();
   }
 
+  protected readonly originOptions = ORIGIN_OPTIONS;
+  /** An Origin filter counts only once the server knows it (it is not sent before). */
+  private readonly activeOrigins = computed(() => (this.store.originSupported() ? this.origins() : []));
+
+  protected setOrigins(value: readonly string[]): void {
+    this.origins.set(value);
+    this.refetch();
+  }
+
   protected onSearch(event: Event): void {
     this.search.set((event.target as HTMLInputElement).value);
     clearTimeout(this.searchTimer);
@@ -310,7 +328,7 @@ export class ResultsView {
   protected readonly readOnly = computed(() => readOnlyText(this.store.readOnlyReason()));
   protected readonly isAdmin = computed(() => this.store.timelines().some((t) => t.roles.includes('ADMIN')));
   protected readonly hasFilters = computed(
-    () => !!(this.statuses().length || this.programs().length || this.types().length || this.search().trim()),
+    () => !!(this.statuses().length || this.programs().length || this.types().length || this.activeOrigins().length || this.search().trim()),
   );
 
   // ---------- Release as is (FR-10) ----------
@@ -362,6 +380,7 @@ export class ResultsView {
       status: labelOf(this.statusOptions(), this.statuses()),
       program: labelOf(this.programOptions(), this.programs()),
       type: labelOf(this.typeOptions(), this.types()),
+      origin: labelOf(this.originOptions, this.activeOrigins()),
     };
     return (Object.keys(FILTER_LABELS) as FilterKey[])
       .filter((k) => values[k].length > 0)
@@ -371,6 +390,7 @@ export class ResultsView {
   protected clearFilter(key: FilterKey): void {
     if (key === 'status') this.statuses.set([]);
     else if (key === 'program') this.programs.set([]);
+    else if (key === 'origin') this.origins.set([]);
     else this.types.set([]);
     this.refetch();
   }
@@ -381,6 +401,7 @@ export class ResultsView {
     this.statuses.set([]);
     this.programs.set([]);
     this.types.set([]);
+    this.origins.set([]);
     this.search.set('');
     this.refetch();
   }
@@ -394,6 +415,7 @@ export class ResultsView {
     this.statuses.set(f.statuses);
     this.programs.set(f.programIds.map(String));
     this.types.set(f.typeKeys);
+    this.origins.set(f.origins);
     this.search.set(f.q);
     this.sort.set(sort);
     this.pendingScroll.set(null);
@@ -432,6 +454,7 @@ export class ResultsView {
       status: f.statuses.length ? f.statuses.join(',') : null,
       program: f.programIds.length ? f.programIds.join(',') : null,
       type: f.typeKeys.length ? f.typeKeys.join(',') : null,
+      origin: f.origins.length ? f.origins.join(',') : null,
       q: f.q.trim() ? f.q : null,
       sort: sortParam(sort),
     };
@@ -445,6 +468,7 @@ export class ResultsView {
     if (f.statuses.length) p.set('status', f.statuses.join(','));
     if (f.programIds.length) p.set('program', f.programIds.join(','));
     if (f.typeKeys.length) p.set('type', f.typeKeys.join(','));
+    if (f.origins.length) p.set('origin', f.origins.join(','));
     if (f.q.trim()) p.set('q', f.q);
     return convertToParamMap(Object.fromEntries(p));
   }
@@ -455,6 +479,7 @@ export class ResultsView {
       statuses: this.statuses().filter(isStatus),
       programIds: this.programs().map(Number).filter((n) => Number.isInteger(n) && n > 0),
       typeKeys: this.types(),
+      origins: this.origins().filter(isOrigin),
       q: this.search(),
     };
   }

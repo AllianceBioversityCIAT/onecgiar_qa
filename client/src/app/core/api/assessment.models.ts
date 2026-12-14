@@ -107,10 +107,15 @@ export interface WorklistTimelines {
 export type WorklistSort =
   'code' | 'title' | 'program' | 'resultType' | 'comments' | 'answered' | 'assessedBy' | 'status';
 
+/** The worklist `origin` filter: first reported (`isReplicated` false) or updated from an earlier report (true). */
+export type WorklistOrigin = 'new' | 'updated';
+
 export interface WorklistQuery {
   readonly status?: readonly QaStatus[];
   readonly programId?: readonly number[];
   readonly resultTypeKey?: readonly string[];
+  /** MG, 14-Dec: new and/or updated results (`isReplicated`). Send only to a server whose rows carry `isReplicated`. */
+  readonly origin?: readonly WorklistOrigin[];
   /** Result code (exact or prefix) or title (contains), at most 200 characters. */
   readonly q?: string;
   readonly sort?: WorklistSort;
@@ -141,6 +146,12 @@ export interface WorklistRow {
   readonly round?: 1 | 2;
   /** A round-2 re-entry whose fields changed since the previous round. */
   readonly updated: boolean;
+  /**
+   * MG, 14-Dec (contract with Santi): Reporting's `is_replicated`, true = updated from an earlier report, false = reported
+   * for the first time. Not `updated` above (round 2). `null` when unknown; absent on an older server, which also does
+   * not take the `origin` filter.
+   */
+  readonly isReplicated?: boolean | null;
   readonly program: ProgramRef;
   readonly resultType: KeyLabel;
   /**
