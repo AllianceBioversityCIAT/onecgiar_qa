@@ -159,7 +159,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 
 ## T-7: Write the front contract for Yeck
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-6
 - **Requirements:** MAE-R-9

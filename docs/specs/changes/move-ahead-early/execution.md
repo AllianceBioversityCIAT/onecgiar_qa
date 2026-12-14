@@ -177,3 +177,24 @@
 - **Requirements covered:** MAE-R-8 (both scenarios), MAE-NFR-1.
 - **Running totals vs budget (~7000 LOC):** tasks 6/8 · LOC ≈ 6510 · review rounds 9/~12. Within budget.
 - **Final verification:** VERIFIED.
+
+### T-7: Write the front contract for Yeck — PASS (attempt 2)
+
+- **Date:** 2026-12-14
+- **Attempts:** 2
+- **Skills:** api-design-principles (task) + cognitive-doc-design (Leader-added: a review-facing document). Effort: medium, then high on the rework.
+- **Attempt 1**
+  - Files changed: new `docs/specs/changes/move-ahead-early/front-contract.md` (107 lines).
+  - Verification: 4 JSON blocks parse (PowerShell `ConvertFrom-Json`). Every backticked name has a hit in `server/src`. Falsifier: `earlyCell` (singular) → 0 hits.
+  - Evidence re-run (Leader): VERIFIED. 4/4 parse; 44 names, 0 missing (`git grep -F` over `server/src`).
+  - Reviewer: **FAIL** (verbatim summary): (1) §1 said the readiness read is "Always 200", but it also returns 404 `TIMELINES_NOT_FOUND`, 409 `LOADS_CATALOG_MISSING`, 503 `SERVICE_UNAVAILABLE` and 401/403 (`loads.controller.ts:167-173`, `loads.service.ts:879-890`). (2) The POST error table left out 503, 404, 409 `LOADS_CATALOG_MISSING` and 400 `MALFORMED_JSON` (`loads.controller.ts:189-205`); a 5xx is not stored, so the same key is safe after it. (3) A replayed refusal carries only `{ code, fields }` (`idempotency.interceptor.ts:92-96, 295-300, 338-344`), so `error.cells` / `error.count` are missing on replay. Advisories: the group rule was vacuous for an all-`moved` group; `readOnlyReason` becomes `step_closed` after step 3; the detail adds `summary`.
+  - Leader decision: design.md:96 amended (a group also needs at least one ready cell). This clarifies Q1 and does not change its meaning.
+- **Attempt 2**
+  - All 3 issues fixed and the 3 advisories applied (121 lines). Evidence re-run (Leader): **VERIFIED**. 4/4 JSON blocks parse; 51 names, 0 missing.
+  - Reviewer: **PASS**. Each fix matches the cited code; the design.md:96 named check matches front-contract.md:42; the examples still match their tests; the 409 example is labelled as rebuilt from the asserted fields plus the catalog message.
+  - runtime events: none
+- **spawns:** implementer 15 calls, 99284 tokens, ended complete; reviewer 23 calls, 68442 tokens, ended fail; implementer (resumed) 7 calls, 117511 tokens cumulative, ended complete; reviewer (resumed) not reported by host, ended complete
+- **ADVISORY (Reviewer, advisory only):** the readiness error table does not list 400 `VALIDATION_FAILED` for a malformed `:id` (`loads.controller.ts:169`).
+- **Requirements covered:** MAE-R-9.
+- **Running totals vs budget (~7000 LOC):** tasks 7/8 · LOC ≈ 6630 · review rounds 11/~12 (plus 1 for the T-1 correction). Within budget.
+- **Final verification:** VERIFIED.

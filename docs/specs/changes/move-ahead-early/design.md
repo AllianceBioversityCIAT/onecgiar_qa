@@ -93,7 +93,7 @@ Declared before `:loadId`, like `preview` (P-2). Answer (envelope `data`):
 | `totals` | The same counts summed |
 
 - `ready` = `waiting == 0` and `resubmitted + carried > 0`. A cell with only `moved` is `ready: false`.
-- Per-program and per-type readiness is computed by the front from the cells: a group is ready when every cell with a candidate is ready (Q1).
+- Per-program and per-type readiness is computed by the front from the cells: a group is ready when every cell with a candidate is ready and at least one of its cells is ready (Q1; the second clause added 2026-12-14, T-7 review: a group whose cells are all `moved` is not ready).
 - `programCode` comes from the feed when it lists one of the program's results, otherwise from the catalog.
 
 ### 6.2 `POST /api/v1/timelines/:id/loads` (extended, MAE-R-2, MAE-R-8)
