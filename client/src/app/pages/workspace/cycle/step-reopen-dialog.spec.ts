@@ -227,6 +227,18 @@ describe('StepReopenDialog — before the save', () => {
     http.expectNone(REOPEN_URL);
   });
 
+  it('"Reopen step 1" stays disabled while a date error is in view, and comes back once it is fixed', async () => {
+    const fixture = await openWith();
+    await closeOn(fixture, '14 Dec 2026', '14:59');
+
+    expect(el('#reopen-closes-err')?.textContent).toContain("can't close in the past");
+    expect(button('Reopen step 1')!.disabled).toBe(true);
+
+    await type(fixture, el<HTMLInputElement>('#reopen-closes-day')!, '16 Dec 2026');
+    expect(el('#reopen-closes-err')).toBeNull();
+    expect(button('Reopen step 1')!.disabled).toBe(false);
+  });
+
   it('a closing before step 2 opens sends no step-2 opening; the version is the preview\'s', async () => {
     const fixture = await openWith();
     await closeOn(fixture, '16 Dec 2026');
@@ -337,6 +349,12 @@ describe('StepReopenDialog — saving', () => {
     expect(el('#reopen-closes-day')?.getAttribute('aria-invalid')).toBe('true');
     expect(el('#reopen-closes-err')?.textContent).toContain("Step 1 can't close in the past");
     expect(toasts.error).not.toHaveBeenCalled();
+    expect(button('Reopen step 1')!.disabled).toBe(true);
+
+    // Editing the field clears the server's mark and gives the action back.
+    await type(fixture, el<HTMLInputElement>('#reopen-closes-day')!, '17 Dec 2026');
+    expect(el('#reopen-closes-err')).toBeNull();
+    expect(button('Reopen step 1')!.disabled).toBe(false);
   });
 
   it('a lost answer retries with the same key; after a refusal the next try gets a new one', async () => {

@@ -207,7 +207,8 @@ export class StepReopenDialog {
     const p = this.preview();
     return p ? previewLines(p.counts) : [];
   });
-  protected readonly canConfirm = computed(() => !!this.preview()?.eligible && !this.saving());
+  /** Off while a date error is in view: the client's until the date is fixed, the server's until the field is edited. */
+  protected readonly canConfirm = computed(() => !!this.preview()?.eligible && !this.saving() && !this.closesError() && !this.step2Error());
 
   // ---- Summary ----
   protected readonly title = computed(() => (this.phase() === 'summary' ? 'Step 1 reopened' : 'Reopen step 1'));
