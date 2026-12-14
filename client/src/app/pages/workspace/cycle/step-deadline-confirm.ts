@@ -55,9 +55,16 @@ export class StepDeadlineConfirm {
   protected readonly subtitle = computed(() => (this.many() ? 'Check each closing time before you save.' : 'Check this closing time before you save.'));
   protected readonly localLine = deadlineLocalLine;
   /** What closing does; for one step already past, said as what that closing time does (not "when it closes"). */
+  /** Only step 1 can be reopened (by an Admin, until step 2 opens or round 2 starts: REOPEN_STEP_TWO_STARTED / REOPEN_ROUND_TWO_STARTED). */
   protected readonly consequence = computed(() => {
-    const after = "its finished results go to Reporting and its dates can no longer be moved. The platform can't reopen it afterwards.";
-    if (this.many()) return `When a step closes, ${after}`;
+    const closed = 'its finished results go to Reporting and its dates can no longer be moved.';
+    const hasStepOne = this.deadlines().some((d) => d.step === 1);
+    const stepOne = 'reopen step 1 until step 2 opens or round 2 starts.';
+    if (this.many()) {
+      const undo = hasStepOne ? `Only step 1 can be reopened: an Admin can reopen it until step 2 opens or round 2 starts.` : "The platform can't reopen it afterwards.";
+      return `When a step closes, ${closed} ${undo}`;
+    }
+    const after = `${closed} ${hasStepOne ? `An Admin can ${stepOne}` : "The platform can't reopen it afterwards."}`;
     return this.past() ? `A closing time that has passed closes the step: ${after}` : `When it closes, ${after}`;
   });
 
