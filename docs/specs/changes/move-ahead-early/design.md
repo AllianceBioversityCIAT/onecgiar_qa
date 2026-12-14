@@ -9,7 +9,7 @@
 | Depth | Standard |
 | Verified at | `origin/staging` `a5045fd2` |
 | Requirements | `requirements.md` (approved by Santi, 2026-12-14) |
-| Decisions | Q1 = only complete groups, Q2 = manual (Santi, 2026-12-14). Q3 designed as **yes** (TPB window opens too), pending confirmation; if no, DD-5 drops TPB from the early roles and MAE-R-4 is removed |
+| Decisions | Q1 = only complete groups, Q2 = manual (Santi, 2026-12-14). Q3 = **yes** (TPB window opens too), decided by Santi 2026-12-14, no MG confirmation needed (DD-5: a later reversal is a one-line data change) |
 | Judgment | `judgment.md` round 1: J-1…J-7 and S-1…S-8 applied here |
 | Backend lead | `nestjs-feature` (routes, DTO, errors), `nestjs-data` (migration, store), `nestjs-testing` (suites) |
 | Stack skills | NestJS (`server/package.json`) → nestjs-feature, nestjs-data, nestjs-testing; any-stack: `api-design-principles`, `error-handling-patterns` |
@@ -163,9 +163,9 @@ Out of scope (Yeck). `front-contract.md` maps the mockup to the routes:
 
 | Mockup element | Source |
 |---|---|
-| Ready strip on the step-2 card ("N groups ready") | `early-readiness` cells, groups computed in the front |
+| Ready strip on the step-2 card ("N groups ready") | `early-readiness` cells, groups computed in the front. N counts ready program × type groups, so a result counts once; whole programs and result types are secondary text (Santi, 14-dic) |
 | Drawer rows (program, type, program × type) | `cells[]` |
-| "N to answer" | Becomes "N not resubmitted" (`waiting`) |
+| "N to answer" | Becomes "N not resubmitted" (`waiting`): on the strip "N not resubmitted in this timeline" (timeline total), in the drawer per group. Results carried from round 1 count as resubmitted (Santi, 14-dic) |
 | Hero count and target | Sum of the chosen cells' `resubmitted + carried`; `target` |
 | Confirmation and move | `POST loads` with `earlyCells` and a fresh `Idempotency-Key` |
 | Step 3 "Open early" | Timeline option `earlyOpen`, or an `early` load in `GET loads` |

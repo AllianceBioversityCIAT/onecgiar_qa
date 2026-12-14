@@ -132,12 +132,30 @@ describe('The program side of results moved to step 2 (e2e)', () => {
     sp2 = await a.spLogin({ programCode: 'SP02', email: 'sp02@example.org' });
   };
 
-  /** A request-clarification on R1's comment (accepted only on a stamped result in the early window). */
-  const askClarification = () =>
-    respond(commentOfR1().id, {
+  /**
+   * Stores a program clarification request, as rows written before LRM-R-5 are
+   * (the program can no longer SEND one: `request_clarification` is refused
+   * 400), so the assessor-answer paths of MAS-R-4 / MAS-R-5 stay covered.
+   */
+  const plantClarification = (
+    commentId: number,
+    programId = SP1,
+    email = 'sp01@example.org',
+  ) => {
+    a.world.comments.find((c) => c.id === commentId)!.state =
+      'clarification_requested';
+    a.world.spResponses.push({
+      id: a.world.nextSpResponseId++,
+      commentId,
       kind: 'request_clarification',
       body: 'Which link?',
+      responderName: 'Sam Program',
+      responderEmail: email,
+      programId,
+      createdAt: GAP,
     });
+  };
+  const askClarification = () => plantClarification(commentOfR1().id);
 
   beforeEach(async () => {
     a = await buildAssessmentApp(IN_STEP_1);
@@ -331,7 +349,7 @@ describe('The program side of results moved to step 2 (e2e)', () => {
 
     // sp-response.service.ts:336-341 (pre-lock) and :350-354 (under the lock): the assessor answers the clarification
     it('MAS-R-4 Clarification: SP02 asks while step 2 is upcoming and the assessor who wrote the comment answers; the program can respond again', async () => {
-      await askClarification().expect(200);
+      askClarification();
       expect(commentState(commentOfR1().id)).toBe('clarification_requested');
 
       const res = await answer(commentOfR1().id);
@@ -348,7 +366,7 @@ describe('The program side of results moved to step 2 (e2e)', () => {
     });
 
     it('the clarification answer under the lock: refused when the timeline edit closes step 2 after the pre-lock check; nothing is written', async () => {
-      await askClarification().expect(200);
+      askClarification();
       a.world.beforeLockTimeline = () => {
         a.world.timelines[0]!.steps = stepsWith({
           opensAt: '2026-11-10T00:00',
@@ -372,7 +390,7 @@ describe('The program side of results moved to step 2 (e2e)', () => {
           .answerable;
       expect(await flagOf('sub-policy')).toBe(false);
 
-      await askClarification().expect(200);
+      askClarification();
 
       expect(await flagOf('sub-policy')).toBe(true);
       expect(await flagOf('sub-policy2')).toBe(false);
@@ -444,7 +462,7 @@ describe('The program side of results moved to step 2 (e2e)', () => {
 
     // worklist.service.ts:394 / scope.ts:353 (the clarification window) through the real list
     it('the worklist keeps listing a moved result whose assessor holds a pending clarification, and the scope reaches the store', async () => {
-      await askClarification().expect(200);
+      askClarification();
 
       const rows = (await worklist()).rows.map((r) => r.resultCode);
 
@@ -491,12 +509,8 @@ describe('The program side of results moved to step 2 (e2e)', () => {
     });
 
     it('the clarification answer is accepted for the moved and for the unmoved result', async () => {
-      await askClarification().expect(200);
-      await respond(
-        COMMENT_R4,
-        { kind: 'request_clarification', body: '?' },
-        sp2,
-      ).expect(200);
+      askClarification();
+      plantClarification(COMMENT_R4, 2, 'sp02@example.org');
 
       await answer(commentOfR1().id).expect(200);
       await answer(COMMENT_R4).expect(200);
@@ -578,7 +592,7 @@ describe('The program side of results moved to step 2 (e2e)', () => {
 
     it('the clarification answer is refused ASSESSMENT_STEP_CLOSED for a moved result, and its thread form is not answerable', async () => {
       await clockAt(GAP);
-      await askClarification().expect(200);
+      askClarification();
       await clockAt(AFTER_STEP_2);
 
       const res = await answer(commentOfR1().id);

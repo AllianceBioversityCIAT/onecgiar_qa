@@ -86,3 +86,9 @@
 
 - **Idea:** IRL/IUL reasons are off for fields with labels. Ask the AI worker to expose `reportedLevel` in the suggestion view so the reason can be asked again.
 - **Verdict:** 🟡 needs the AI worker (back end) to add the field; then a small front change to read it.
+
+## 2026-12-14 · Santi · Lead review: should *Agree* close a sibling comment of an escalated field?
+
+- **Idea:** today, once one comment on a field is escalated, the other comments of that field can only be escalated (no *Agree with the program*), and *Check all* is refused while any field is escalated. The Lead may want to agree with one comment without greening the field. Review with MG whether *Agree* should close a sibling comment without greening the field (spec `changes/lead-review-mg-feedback`, rule JD-4 kept as is).
+- **Verdict:** 🟡 a rule change in the server's decision and validation checks, plus the front's choices; needs MG's decision first.
+- **What is needed:** business decision (MG, via Santi); then a back change (Santi) and a front change (Yeck).

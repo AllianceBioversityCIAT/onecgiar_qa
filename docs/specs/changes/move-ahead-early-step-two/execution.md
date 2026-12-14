@@ -204,3 +204,11 @@
 - Projection: T-7 (M) + T-8 (S, tests) + T-9 (doc) ≈ +1,500–2,000 → ≈9,000–9,500.
 - Stop: the tripwire is never auto-approved; Santi accepted an overrun in advance at the T-4 gate, but the stop still applies here.
 - **Tripwire decision (Santi, 2026-12-14, own words):** "ok T-6, merge staging y renumera a 0025, sigue con T-7" — continue past the LOC budget; merge `origin/staging` (no rebase); renumber the migration to 0025; continue with T-7.
+
+## Merge: origin/staging → feat/move-ahead-early-step-two (2026-12-14)
+
+- Approved by Santi ("ok T-6, merge staging y renumera a 0025, sigue con T-7"); requested by the coordinator (onecgiar-qa-a1). `git merge --no-ff origin/staging` (35ac639d, incl. `feat/lead-review-mg-feedback` 2a5a0f2a and the move-ahead-early front) — auto-merged with no text conflicts (`assessment.store.ts`, `assessment.write-store.spec.ts`, `models/assessment.model.ts`). Staging brought no new migration (still ends at 0023).
+- Semantic break: 6 e2e failures in `server/test/sp-moved-step-two.e2e-spec.ts` (`expected 200 "OK", got 400`). Cause: LRM-R-5 (lead-review-mg-feedback) removed `request_clarification` from the program's sendable kinds (`sp-response.body.ts` `sendableKinds`). Fix (implementer, test-only, this spec's own file): `askClarification()` now plants a stored `request_clarification` row (same pattern as `sp-respond.e2e-spec.ts`); every T-6 assertion unchanged. No production code changed.
+- Verification after the merge (Leader-inline): lint 1 baseline warning, build OK, unit `Tests 6 failed | 5669 passed | 9 skipped (5684)` (Windows baseline), e2e `Tests 1760 passed (1760)` → VERIFIED.
+- **Spec tension (to the coordinator/Santi):** MAS-R-4 *Clarification* ("GIVEN SP02 asks for clarification on a moved result while step 2 is upcoming") can no longer happen for new requests after LRM-R-5; only clarification rows stored before LRM-R-5 remain answerable. T-6 still proves the assessor-answer side on a stamped membership. Proposed amendment: reword the scenario to "a clarification request stored before LRM-R-5 on a moved result" or drop it.
+- spawns: implementer 18 calls, 92,561 tokens, ended complete.

@@ -10,6 +10,7 @@ import { qaButtonClasses } from './button/qa-button';
 import { QaMultiSelect } from './multi-select/qa-multi-select';
 import { QaSegmented, QaSegmentedLayout, QaSegmentedOption } from './segmented/qa-segmented';
 import { QaSelect } from './select/qa-select';
+import { QaSwitch } from './switch/qa-switch';
 
 /**
  * Large text (130% / 200%) on a phone: kit pieces grow and reflow instead of running off the screen.
@@ -131,5 +132,15 @@ describe('Kit under large text', () => {
       for (const c of ['whitespace-nowrap', 'truncate', 'text-ellipsis']) expect(tag.classList).not.toContain(c);
       expect([...tag.classList].filter((c) => /^h-(\d|\[)/.test(c))).toEqual([]);
     }
+  });
+
+  it('a switch is sized in rem only, so its thumb stays inside the track as the text grows (QA Test 14-dic, 200%)', async () => {
+    const fixture = TestBed.createComponent(QaSwitch);
+    fixture.componentRef.setInput('aria-label', 'Moves');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const pxSized = (el: Element) => [...el.classList].filter((c) => /\[[\d.]+px\]/.test(c));
+    expect(pxSized(fixture.nativeElement.querySelector('brn-switch'))).toEqual([]);
+    expect(pxSized(fixture.nativeElement.querySelector('brn-switch-thumb'))).toEqual([]);
   });
 });

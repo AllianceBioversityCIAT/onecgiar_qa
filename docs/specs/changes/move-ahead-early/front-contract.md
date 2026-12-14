@@ -103,15 +103,15 @@ The early load's `summary.returnedNotResubmitted` is **timeline-wide**, not the 
 | `GET /timelines/:timelineId/worklist`, page | `writable` | `true` for a Lead or TPB while their step is `upcoming` and the timeline has a moved result. A **UI hint, not authorization** |
 | Same page, each row | `readOnlyReason` | `null` on a moved row while the step is `upcoming` (`'step_closed'` after step 3 closes); `'step_upcoming'` on an unmoved one. Gate each control by the row |
 
-Writes: the Lead and the TPB may write on moved results before their step opens (TPB: Q3 = yes in the design, pending Santi / MG confirmation). The Lead may withdraw on a moved result while step 3 is `upcoming`, never after step 3 closes. The normal round-2 withdraw while step 3 is in progress still applies.
+Writes: the Lead and the TPB may write on moved results before their step opens (TPB: Q3 = yes, decided by Santi on 2026-12-14). The Lead may withdraw on a moved result while step 3 is `upcoming`, never after step 3 closes. The normal round-2 withdraw while step 3 is in progress still applies.
 
 ## Mockup mapping
 
 | Mockup element | Source |
 |---|---|
-| Ready strip on the step-2 card ("N groups ready") | `early-readiness` cells, groups computed in the front (not ready when all its cells are `moved`) |
+| Ready strip on the step-2 card ("N groups ready") | `early-readiness` cells, groups computed in the front (not ready when all its cells are `moved`). N counts ready program x type groups, so a result counts once; whole programs and result types are secondary text (Santi, 14-dic) |
 | Drawer rows (program, type, program x type) | `cells[]` |
-| "N to answer" | Becomes "N not resubmitted" (`waiting`) |
+| "N to answer" | Becomes "N not resubmitted" (`waiting`): on the strip "N not resubmitted in this timeline" (timeline total), in the drawer per group. Results carried from round 1 count as resubmitted (Santi, 14-dic) |
 | Hero count and target | Sum of chosen cells' `resubmitted + carried`; `target` |
 | Confirmation and move | `POST loads` with `earlyCells` and a fresh `Idempotency-Key` |
 | Step 3 "Open early" | Timeline option `earlyOpen`, or an `early` load in `GET loads` |

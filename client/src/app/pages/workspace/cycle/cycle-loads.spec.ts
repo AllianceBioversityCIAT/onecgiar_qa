@@ -52,6 +52,7 @@ describe('CycleLoads', () => {
   let startCalls: number;
   let listAnswer: () => Observable<readonly LoadItem[]>;
   let detail: LoadDetail;
+  let getAnswer: () => Observable<LoadDetail>;
   let reloads: number;
   let errors: string[];
   let loads: CycleLoads;
@@ -63,6 +64,7 @@ describe('CycleLoads', () => {
     startCalls = 0;
     listAnswer = () => of([item()]);
     detail = { ...item({ status: 'completed', total: 33, processed: 33 }), summary };
+    getAnswer = () => of(detail);
     reloads = 0;
     errors = [];
     TestBed.configureTestingModule({
@@ -73,7 +75,7 @@ describe('CycleLoads', () => {
           useValue: {
             start: () => (startCalls++, starts),
             list: () => listAnswer(),
-            get: () => of(detail),
+            get: () => getAnswer(),
           },
         },
         { provide: CycleStore, useValue: { timelines, load: () => (reloads++, Promise.resolve(true)) } },
@@ -140,6 +142,77 @@ describe('CycleLoads', () => {
     listAnswer = () => (++calls === 1 ? of([item({ id: 3, status: 'completed' })]) : of([item({ id: 4 })]));
     await loads.resume(timelines());
     expect(loads.active()).toMatchObject({ timelineId: 't28', loadId: 4 });
+  });
+
+  // @akili-spec changes/move-ahead-early (front contract § 3: step 3 "Open early" from an `early` load in GET loads)
+  it('resume notes the timelines that hold an early move (QA Test 58: load 50 early, load 49 normal)', async () => {
+    const early = { cells: [{ programId: 442, resultTypeKey: 'capacity_sharing' }, { programId: 442, resultTypeKey: 'other_outcome' }] };
+    let calls = 0;
+    listAnswer = () =>
+      ++calls === 1
+        ? of([item({ id: 50, status: 'completed', round: 2, stepPosition: 3, total: 2, early }), item({ id: 49, status: 'completed' })])
+        : of([item({ id: 51, status: 'completed' })]);
+    await loads.resume(timelines());
+    expect([...loads.earlyTimelines()]).toEqual([27]);
+  });
+
+  it('a failed early move does not count; a running one does, and the counter still follows it', async () => {
+    const early = { cells: [{ programId: 3, resultTypeKey: 'policy_change' }] };
+    let calls = 0;
+    listAnswer = () => (++calls === 1 ? of([item({ id: 5, status: 'failed', early })]) : of([item({ id: 6, status: 'running', early })]));
+    await loads.resume(timelines());
+    expect([...loads.earlyTimelines()]).toEqual([28]);
+    expect(loads.active()).toMatchObject({ timelineId: 't28', loadId: 6 });
+  });
+
+  // Review 14-dic: in-session the badge hung on the matrix read (movedTimelines); a later 503 replaced it and the badge went.
+  describe('an early move followed in this session (track)', () => {
+    const early = { cells: [{ programId: 3, resultTypeKey: 'policy_change' }] };
+    const endWith = async (row: LoadItem) => {
+      loads.track(timelines()[0], { id: 9, status: 'running' });
+      listAnswer = () => of([row]);
+      await vi.advanceTimersByTimeAsync(LOAD_POLL_MS);
+      await flush();
+    };
+
+    it('that ends marks its timeline as holding an early move (step 3 "Open early"), with no later read needed', async () => {
+      await endWith(item({ status: 'completed', total: 2, processed: 2, early }));
+      expect(loads.active()).toBeNull();
+      expect([...loads.earlyTimelines()]).toEqual([27]);
+    });
+
+    it('marks it even when its summary cannot be read', async () => {
+      getAnswer = () => throwError(() => new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'down' }));
+      await endWith(item({ status: 'completed', total: 2, processed: 2, early }));
+      expect([...loads.earlyTimelines()]).toEqual([27]);
+    });
+
+    it('keeps the timelines already marked', async () => {
+      loads.earlyTimelines.set(new Set([28]));
+      await endWith(item({ status: 'completed', total: 2, processed: 2, early }));
+      expect([...loads.earlyTimelines()].sort()).toEqual([27, 28]);
+    });
+
+    it('reports that it ended even when its summary cannot be read (the matrix reads again on it)', async () => {
+      getAnswer = () => throwError(() => new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'down' }));
+      await endWith(item({ status: 'completed', total: 2, processed: 2, early }));
+      expect(loads.finished()).toBeNull();
+      expect(loads.ended()).toEqual({ apiId: 27, early: true });
+    });
+
+    it('a failed early move or a normal load marks nothing', async () => {
+      await endWith(item({ status: 'failed', failureReason: 'ABANDONED', early }));
+      await endWith(item({ id: 9, status: 'completed' }));
+      expect([...loads.earlyTimelines()]).toEqual([]);
+    });
+  });
+
+  it('resume keeps the mark of a timeline whose loads could not be read (a failed read never erases a good one)', async () => {
+    loads.earlyTimelines.set(new Set([27]));
+    let calls = 0;
+    listAnswer = () => (++calls === 1 ? throwError(() => new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'down' })) : of([item({ status: 'completed' })]));
+    await loads.resume(timelines());
+    expect([...loads.earlyTimelines()]).toEqual([27]);
   });
 
   it('resume with nothing running leaves the button free', async () => {

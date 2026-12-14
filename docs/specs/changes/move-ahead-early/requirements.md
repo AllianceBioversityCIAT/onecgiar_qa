@@ -50,7 +50,7 @@ Today (cited at `a5045fd2`):
 ### In scope
 - A readiness matrix per timeline (read).
 - An early move of chosen ready cells (write), recorded in the load history.
-- A mark on each membership moved early, and the Lead (and, if Q3 = yes, TPB) write window it opens.
+- A mark on each membership moved early, and the Lead (and the TPB, Q3 decided yes) write window it opens.
 - `front-contract.md` for Yeck.
 
 ### Out of scope
@@ -66,7 +66,7 @@ Today (cited at `a5045fd2`):
 |---|---|---|
 | QA Admin (MG, Santi) | Every timeline | See which groups are back and move them to step 3 without closing step 2 for the others |
 | Lead assessor | Round-2 results of their programs | Review moved results before step 3's date |
-| TPB | Escalated round-2 results | Decide moved results before step 4's date (only if Q3 = yes) |
+| TPB | Escalated round-2 results | Decide moved results before step 4's date (Q3 decided yes) |
 | Program (SP view) | Its own round-1 results | Keep responding on results not moved, until step 2's date |
 | Yeck (front) | — | A stable contract for the matrix, the move and the errors |
 
@@ -176,7 +176,7 @@ The system SHALL let a Lead assessor write on a membership moved early from the 
 - WHEN the Lead withdraws that comment
 - THEN the withdrawal is accepted, as it would be while step 3 is in progress
 
-### MAE-R-4: TPB window on moved results (only if Q3 = yes)
+### MAE-R-4: TPB window on moved results (Q3 = yes, decided)
 
 The system SHALL let the TPB write on an escalated membership moved early from the moment it reaches the TPB until step 4 closes, even while step 4 is still upcoming by date.
 
@@ -285,5 +285,5 @@ The system SHALL ship `front-contract.md` describing the matrix read, the early 
 |---|---|---|---|
 | Q1 | Move a cell that still has waiting results? | **Decided: no.** Only a group whose results are all complete moves (MAE-R-2) — Santi, 2026-12-14 | — |
 | Q2 | Manual or automatic? | **Decided: manual.** A QA Admin action, never automatic — Santi, 2026-12-14 | — |
-| Q3 | Does the early mark also open the TPB's window? | Yes, recommended (MAE-R-4). If no, MAE-R-4 is removed | Santi / MG |
+| Q3 | Does the early mark also open the TPB's window? | **Decided: yes.** The TPB may write on results moved early before step 4 opens (MAE-R-4) — Santi, 2026-12-14 | — |
 | Q4 | Overview and progress counters: do moved results count under step 3? | Out of this back-end spec; the front decides with the contract | Yeck |

@@ -64,6 +64,12 @@ describe('DrizzleCommentsExportStore (F-061)', () => {
     expect(text).not.toContain('latest_answer');
   });
 
+  it("reads the Lead's and the TPB's decision bodies through NULLIF(body, '') (LRM-R-6)", () => {
+    const text = normalized(store.buildRowsQuery([1], {}).toSQL().sql);
+    expect(text).toContain("nullif(`lead_decision`.`body`, '')");
+    expect(text).toContain("nullif(`tpb_decision`.`body`, '')");
+  });
+
   it('joins the three later decisions by role', () => {
     const { params } = store.buildRowsQuery([1], {}).toSQL();
     expect(params).toEqual(

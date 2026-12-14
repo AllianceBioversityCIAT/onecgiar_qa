@@ -12,7 +12,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/mysql-core';
+import { alias, type AnyMySqlColumn } from 'drizzle-orm/mysql-core';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import {
@@ -70,6 +70,13 @@ import {
 // port that only the unit of work builds, on its transaction.
 
 export const ASSESSMENT_STORE = Symbol('ASSESSMENT_STORE');
+
+/**
+ * A decision body as the readers see it (LRM-R-6, DD-5): an agree with no text
+ * is stored as `''` (the table's CHECK refuses NULL for it), read back as null.
+ */
+const nullIfEmpty = (column: AnyMySqlColumn) =>
+  sql<string | null>`nullif(${column}, '')`;
 
 export interface MembershipCriteria {
   timelineId: number;
@@ -1090,7 +1097,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         commentId: commentDecisions.commentId,
         fieldKey: assessmentComments.fieldKey,
         decision: commentDecisions.decision,
-        body: commentDecisions.body,
+        body: nullIfEmpty(commentDecisions.body),
         decidedAt: commentDecisions.decidedAt,
         commentState: assessmentComments.state,
         commentDeletedAt: assessmentComments.deletedAt,
@@ -1148,7 +1155,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         answerBody: commentClarificationAnswers.body,
         answeredAt: commentClarificationAnswers.createdAt,
         decision: commentDecisions.decision,
-        decisionBody: commentDecisions.body,
+        decisionBody: nullIfEmpty(commentDecisions.body),
         decidedAt: commentDecisions.decidedAt,
       })
       .from(assessmentComments)
@@ -1229,13 +1236,13 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         answerBody: commentClarificationAnswers.body,
         answeredAt: commentClarificationAnswers.createdAt,
         decision: commentDecisions.decision,
-        decisionBody: commentDecisions.body,
+        decisionBody: nullIfEmpty(commentDecisions.body),
         decidedAt: commentDecisions.decidedAt,
         leadDecision: contextDecision.decision,
-        leadDecisionBody: contextDecision.body,
+        leadDecisionBody: nullIfEmpty(contextDecision.body),
         leadDecidedAt: contextDecision.decidedAt,
         tpbDecision: tpbDecision.decision,
-        tpbDecisionBody: tpbDecision.body,
+        tpbDecisionBody: nullIfEmpty(tpbDecision.body),
         tpbDecidedAt: tpbDecision.decidedAt,
       })
       .from(assessmentComments)
@@ -1971,7 +1978,12 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
           assessmentId: write.assessmentId,
           roleCode: write.roleCode,
           decision: write.decision,
-          body: write.body,
+          // LRM-R-6, DD-5: the CHECK refuses NULL for every decision but
+          // `ppu_done`, so an agree with no text is stored as '' (read back as null).
+          body:
+            write.body === null && write.decision === 'agree_program'
+              ? ''
+              : write.body,
           decidedBy: write.actorId,
           actedAsAdmin: write.asAdmin ?? false,
           decidedAt: write.at,

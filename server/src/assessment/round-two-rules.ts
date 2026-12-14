@@ -133,16 +133,29 @@ export interface DecidableComment {
   deleted: boolean;
 }
 
-const ROUND_ONE_DECIDABLE_STATES: readonly CommentState[] = [
+// @akili-spec changes/lead-review-mg-feedback (DD-1): two lists. A *required* comment must be decided before its field can be validated; an *optional* one (accepted by the program) the Lead may only escalate, and it never blocks.
+const REQUIRED_DECISION_STATES: readonly CommentState[] = [
   'disagreed',
   'open',
   'clarification_requested',
 ];
+// @akili-spec changes/lead-review-mg-feedback (LRM-R-1)
+const OPTIONAL_DECISION_STATES: readonly CommentState[] = [
+  'accepted',
+  'accepted_with_comment',
+];
+
+/** LRM-R-2, LRM-R-4: a comment in this state must be decided; an accepted one never is required. */
+export function isDecisionRequired(state: CommentState): boolean {
+  return REQUIRED_DECISION_STATES.includes(state);
+}
 
 /**
  * Design 7: what the caller may decide on a comment; empty = not decidable.
  * Only a Lead decides. A round-1 comment in `disagreed`, `open` or
- * `clarification_requested` takes both choices; the Lead's own round-2 comment
+ * `clarification_requested` takes both choices; one the program accepted
+ * (`accepted`, `accepted_with_comment`) takes `escalate` on a core field only
+ * (LRM-R-1); the Lead's own round-2 comment
  * takes `escalate` only while it is `open` (none once withdrawn or moved by the end); anything else, none. The field must be actionable.
  * `escalate` is offered on a core field only, whatever the scope (design 7.7, amended 2026-12-09).
  */
@@ -158,15 +171,19 @@ export function isDecidable(
     // `open` only: the end moves a decided own comment to `escalated`, and a withdrawn one has left.
     return comment.state === 'open' && field.isCore ? ['escalate'] : [];
   }
-  if (!ROUND_ONE_DECIDABLE_STATES.includes(comment.state)) return [];
+  if (OPTIONAL_DECISION_STATES.includes(comment.state)) {
+    // LRM-R-1: escalate only, on a core field in any scope; there is nothing to agree with (DD-2).
+    return field.isCore ? ['escalate'] : [];
+  }
+  if (!isDecisionRequired(comment.state)) return [];
   // Escalation stays core-only (design 7.7): the TPB and the PPU act on core fields only, so an escalated non-core field would reach nobody.
   return field.isCore ? ['agree_program', 'escalate'] : ['agree_program'];
 }
 
 /**
  * FR-8 (HITL O-1): the core fields among `fieldKeys` that carry a live round-1
- * comment the Lead may decide (`disagreed`, `open`, `clarification_requested`)
- * with no live decision yet. `comments` are the live (not withdrawn, not
+ * comment the Lead must decide (`disagreed`, `open`, `clarification_requested`)
+ * with no live decision yet. An accepted comment never counts (LRM-R-2). `comments` are the live (not withdrawn, not
  * deleted) comments of the round-1 assessment; `decidedCommentIds` those with a
  * decision. Sorted ascending; empty = nothing blocks. `fieldKeys` are the
  * caller's own targets, already cut to the Lead's scope (FR-11), so every key
@@ -182,6 +199,7 @@ export function undecidedCommentFields(
   for (const comment of comments) {
     if (!fieldKeys.has(comment.fieldKey)) continue;
     if (decidedCommentIds.has(comment.id)) continue;
+    if (!isDecisionRequired(comment.state)) continue;
     const choices = isDecidable(
       { origin: 'round_one', state: comment.state, deleted: false },
       core,
