@@ -103,7 +103,7 @@ The early load's `summary.returnedNotResubmitted` is **timeline-wide**, not the 
 | `GET /timelines/:timelineId/worklist`, page | `writable` | `true` for a Lead or TPB while their step is `upcoming` and the timeline has a moved result. A **UI hint, not authorization** |
 | Same page, each row | `readOnlyReason` | `null` on a moved row while the step is `upcoming` (`'step_closed'` after step 3 closes); `'step_upcoming'` on an unmoved one. Gate each control by the row |
 
-Writes: the Lead and the TPB may write on moved results before their step opens (TPB: Q3 = yes in the design, pending Santi / MG confirmation). The Lead may withdraw on a moved result while step 3 is `upcoming`, never after step 3 closes. The normal round-2 withdraw while step 3 is in progress still applies.
+Writes: the Lead and the TPB may write on moved results before their step opens (TPB: Q3 = yes, decided by Santi on 2026-12-14). The Lead may withdraw on a moved result while step 3 is `upcoming`, never after step 3 closes. The normal round-2 withdraw while step 3 is in progress still applies.
 
 ## Mockup mapping
 

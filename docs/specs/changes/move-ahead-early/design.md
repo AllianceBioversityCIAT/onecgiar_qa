@@ -9,7 +9,7 @@
 | Depth | Standard |
 | Verified at | `origin/staging` `a5045fd2` |
 | Requirements | `requirements.md` (approved by Santi, 2026-12-14) |
-| Decisions | Q1 = only complete groups, Q2 = manual (Santi, 2026-12-14). Q3 designed as **yes** (TPB window opens too), pending confirmation; if no, DD-5 drops TPB from the early roles and MAE-R-4 is removed |
+| Decisions | Q1 = only complete groups, Q2 = manual (Santi, 2026-12-14). Q3 = **yes** (TPB window opens too), decided by Santi 2026-12-14, no MG confirmation needed (DD-5: a later reversal is a one-line data change) |
 | Judgment | `judgment.md` round 1: J-1…J-7 and S-1…S-8 applied here |
 | Backend lead | `nestjs-feature` (routes, DTO, errors), `nestjs-data` (migration, store), `nestjs-testing` (suites) |
 | Stack skills | NestJS (`server/package.json`) → nestjs-feature, nestjs-data, nestjs-testing; any-stack: `api-design-principles`, `error-handling-patterns` |

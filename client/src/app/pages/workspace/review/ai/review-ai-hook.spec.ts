@@ -272,6 +272,22 @@ describe('ReviewAiHook (P2-3918 plan A)', () => {
       expect(s.hook.reasonAsk(IUL)).toBeNull();
     });
 
+    it('(f) QA-14: level 7 against an AI 3 the chip does not show (quote not verified) asks nothing', async () => {
+      const s = setup([{ ...(irlView(3) as Extract<AiSuggestionView, { status: 'available' }>), quoteVerified: false }]);
+      s.review.timelineId.set(27);
+      s.review.view.set(
+        viewFixture({
+          sections: [{ key: 'general_information', label: 'General information', fields: [field({ ...base, value: 18, labels: { readiness_levels: { '18': 'Prototype' } }, reportedLevel: 7 })] }],
+        }),
+      );
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(s.hook.chip(IRL)?.kind).toBe('unavailable');
+      expect(s.hook.reasonAsk(IRL)).toBeNull();
+      expect(s.hook.reasonAsk('*')).toBeNull();
+    });
+
     it('round 2: the captured field with labels asks nothing either (P-10)', async () => {
       const hook = await run(2, field(captured), 2);
       expect(hook.reasonAsk(IRL)).toBeNull();
