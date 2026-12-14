@@ -96,6 +96,11 @@ export interface WorklistTimeline {
   readonly step: WorklistStep | null;
   /** F-036: the step of each reviewer role of the caller (a Lead: `ASSESSOR` step 1, `LEAD_ASSESSOR` step 3). Absent on an older server. */
   readonly roleSteps?: readonly (WorklistStep & { readonly role: string })[];
+  /**
+   * move-ahead-early (front contract § 4): `true` when the timeline holds results moved early to step 3; absent
+   * otherwise. Per timeline, not per caller role: it explains "open early" while the caller's step reads `upcoming`.
+   */
+  readonly earlyOpen?: boolean;
 }
 
 export interface WorklistTimelines {
@@ -173,6 +178,7 @@ export interface WorklistRow {
   readonly assessedBy: readonly Person[];
   readonly status: QaStatus;
   readonly canOpen: true;
+  /** move-ahead-early (§ 4): `null` on a moved row while the step is `upcoming`, `'step_upcoming'` on an unmoved one. */
   readonly readOnlyReason: WorklistReadOnlyReason | null;
 }
 
@@ -199,6 +205,10 @@ export interface Worklist {
   readonly rows: readonly WorklistRow[];
   /** Ignore the filters and the page. */
   readonly counters: WorklistCounters;
+  /**
+   * A UI hint, never authorization. move-ahead-early (§ 4): also `true` for a Lead or TPB while their step is
+   * `upcoming` and the timeline has a moved result; each row's `readOnlyReason` then tells which rows can be worked.
+   */
   readonly writable: boolean;
   /** Assigned to the timeline, but no enabled role of theirs has a worklist. Beyond § 6. */
   readonly noActiveRole: boolean;

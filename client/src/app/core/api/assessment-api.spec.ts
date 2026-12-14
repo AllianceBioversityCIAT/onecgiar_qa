@@ -49,6 +49,21 @@ describe('AssessmentApi', () => {
     expect(await answer).toEqual({ timelines: [], defaultTimelineId: null, timeZone: 'Europe/Rome' });
   });
 
+  it('move-ahead-early (§ 4): a timeline option keeps `earlyOpen`; an option without it has no key', async () => {
+    const step = { position: 3, name: 'Lead assessment', opensAt: '2026-12-20T09:00', closesAt: '2026-12-30T18:00', state: 'upcoming' as const };
+    const early = { id: 29, name: 'Main 2026', kind: 'official' as const, roles: ['LEAD_ASSESSOR'], step, earlyOpen: true as const };
+    const plain = { id: 30, name: 'Extra', kind: 'additional' as const, roles: ['LEAD_ASSESSOR'], step };
+    const answer = firstValueFrom(api.timelines());
+    http.expectOne(`${API}/worklist/timelines`).flush({
+      success: true,
+      data: { timelines: [early, plain], defaultTimelineId: 29, timeZone: 'Europe/Rome' },
+      meta: meta(),
+    });
+    const { timelines } = await answer;
+    expect(timelines[0].earlyOpen).toBe(true);
+    expect('earlyOpen' in timelines[1]).toBe(false);
+  });
+
   it('worklist sends lists as csv, leaves empty filters out and keeps the cursor next to the data', async () => {
     const page = firstValueFrom(
       api.worklist(29, { status: ['pending', 'auto_validated'], programId: [], q: '', sort: 'status', dir: 'desc', limit: 25, cursor: 'c1' }),
