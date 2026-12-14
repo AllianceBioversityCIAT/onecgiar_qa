@@ -270,18 +270,17 @@ export class ReviewView {
    * A green write that leaves every core field green ends the assessment as Quality Assessed, and that cannot be
    * undone (FR-14): the reviewer confirms it first. Holds the field key, or `ALL_FIELDS` for Check all.
    */
-  private readonly endingWrite = signal<{ readonly key: string; readonly route: string } | null>(null);
+  private readonly endingWrite = signal<{ readonly key: string; readonly route: string; readonly noteLost?: boolean } | null>(null);
   protected readonly confirmEndOpen = signal(false);
   /** FR-10: the Admin's "Release as is" waits for this confirmation before the call. */
   protected readonly releaseOpen = signal(false);
   /**
-   * P2-3918 T-10 (FR-10): an IRL / IUL green write 2+ levels above the AI asks a one-line reason first. Order:
-   * reason → `validated_above_ai` → the confirmation above when the write ends the assessment → the validation.
+   * P2-3918 T-10 (FR-10): an IRL / IUL green write 2+ levels above the AI asks an optional reason first. Order:
+   * reason → `validated_above_ai` (only when one was written; never blocks) → the confirmation above when the write ends the assessment → the validation.
    */
   protected readonly reasonAsk = signal<(AiReasonAsk & { readonly key: string; readonly route: string }) | null>(null);
   protected readonly reasonOpen = signal(false);
   protected readonly reasonBusy = signal(false);
-  protected readonly reasonFailure = signal('');
 
   // ---- Comments drawer ----
   protected readonly drawerOpen = signal(false);
@@ -475,7 +474,6 @@ export class ReviewView {
   private setGreen(key: string): void {
     const ask = this.ai.reasonAsk(key);
     if (ask) {
-      this.reasonFailure.set('');
       this.reasonAsk.set({ ...ask, key, route: this.routeKey() });
       this.reasonOpen.set(true);
       return;
@@ -483,39 +481,37 @@ export class ReviewView {
     this.greenOrConfirm(key);
   }
 
-  /** P2-3918 T-10: post the reason; only once the server stored it, go on to the confirmation and the validation. */
+  /**
+   * P2-3918 T-10: the reason is optional and never blocks the validation (assessor feedback 14-Dec-2026). A
+   * non-empty reason is posted first; empty, failed or stored, the validation goes on. A lost note is told in a toast.
+   */
   protected async saveReason(reason: string): Promise<void> {
     const asked = this.reasonAsk();
     if (!asked || this.reasonBusy()) return;
     this.reasonBusy.set(true);
-    this.reasonFailure.set('');
-    const stored = await this.ai.recordReason(asked, reason);
+    const noteLost = reason.trim() !== '' && !(await this.ai.recordReason(asked, reason));
     this.reasonBusy.set(false);
-    if (!stored) {
-      // Nothing validated; the reason stays in the box for another try.
-      if (this.reasonAsk() === asked) this.reasonFailure.set('The reason could not be saved, so nothing was validated. Try again.');
-      return;
-    }
-    // Dismissed meanwhile, or another result: the reason is kept, nothing is validated.
+    // Dismissed meanwhile, or another result: nothing is validated.
     const go = this.reasonAsk() === asked && this.reasonOpen() && asked.route === this.routeKey();
     this.reasonOpen.set(false);
     this.reasonAsk.set(null);
-    if (go) this.greenOrConfirm(asked.key);
+    if (go) this.greenOrConfirm(asked.key, noteLost);
   }
 
-  private greenOrConfirm(key: string): void {
+  private greenOrConfirm(key: string, noteLost = false): void {
     if (this.wouldEnd(key)) {
-      this.endingWrite.set({ key, route: this.routeKey() });
+      this.endingWrite.set({ key, route: this.routeKey(), noteLost });
       this.confirmEndOpen.set(true);
       return;
     }
-    void this.writeGreen(key);
+    void this.writeGreen(key, noteLost);
   }
 
-  private async writeGreen(key: string): Promise<boolean> {
+  private async writeGreen(key: string, noteLost = false): Promise<boolean> {
     const route = this.routeKey();
     const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(true) : this.store.setValidated(key, true));
     if (saved && route === this.routeKey()) this.announce(key, 'validated');
+    if (saved && noteLost) this.toasts.info('Validated. Your note about the AI could not be saved.');
     return saved;
   }
 
@@ -549,7 +545,7 @@ export class ReviewView {
     this.confirmEndOpen.set(false);
     this.endingWrite.set(null);
     // Only on the result it was asked for.
-    if (asked && asked.route === this.routeKey()) void this.writeGreen(asked.key);
+    if (asked && asked.route === this.routeKey()) void this.writeGreen(asked.key, asked.noteLost);
   }
 
   /**
