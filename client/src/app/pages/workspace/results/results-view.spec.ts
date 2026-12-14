@@ -160,6 +160,11 @@ describe('ResultsView on the worklist API', () => {
     expect(trs.map((tr) => tr.querySelector('[data-round-inline] [aria-hidden="true"]')?.textContent?.trim() ?? null)).toEqual(['R1', 'R2', null]);
     const headers = [...(harness.routeNativeElement?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent?.trim());
     expect(headers.indexOf('Round')).toBe(headers.indexOf('Status') - 1);
+    // Own column only from 1000px: between 896 and 1000 the title keeps its width and the pill rides in the QA stage cell.
+    const roundTh = [...(harness.routeNativeElement?.querySelectorAll('thead th') ?? [])].find((th) => th.textContent?.trim() === 'Round');
+    expect(roundTh?.className).toContain('@min-[1000px]:block');
+    expect(roundTh?.className).not.toContain('@min-[896px]:block');
+    expect(trs[0].querySelector('[data-round-inline]')?.parentElement?.className).toContain('@min-[1000px]:hidden');
   });
 
   it('a row with no round (an older server) keeps the link without one: the review opens the latest round', async () => {

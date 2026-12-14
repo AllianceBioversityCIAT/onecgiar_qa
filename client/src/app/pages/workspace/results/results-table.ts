@@ -41,6 +41,8 @@ interface Column {
   readonly right: boolean;
   /** Secondary columns are merged into other cells below the wide layout. */
   readonly secondary: boolean;
+  /** Own column only from 1000px (Round): below it the value rides in another cell, so the title keeps its width. */
+  readonly wide?: boolean;
 }
 
 const COLUMNS: readonly Column[] = [
@@ -64,6 +66,7 @@ const COLUMNS: readonly Column[] = [
     description: 'The round the result is in',
     right: true,
     secondary: true,
+    wide: true,
   },
   { key: 'status', label: 'Status', sortable: true, right: true, secondary: false },
 ];
@@ -90,14 +93,14 @@ const SORT_OPTIONS: readonly QaSelectOption[] = [
  * - < 640px   stacked card rows: code · QA stage · ⋯ / title + meta / comments · answered by SP. No header row. Under
  *   17.5rem (large text on a phone) the QA stage drops to its own last line.
  * - 640–896   5 columns: Code | Title (meta · result type) | Comments (· answered by SP below) | QA stage | ⋯
- * - 896–1000  all 8 columns, compact widths.
+ * - 896–1000  7 columns, compact widths (no Round column: the title needs the room).
  * - ≥ 1000px  all 8 columns with the mockup widths.
- * Round: own column from 896px ("R2" pill, full words in title/aria-label); below it the pill sits beside the QA stage.
+ * Round: own column from 1000px ("R2" pill, "Round 2" for screen readers); below it the pill sits in the QA stage cell.
  */
 const GRID =
   'grid-cols-[minmax(0,1fr)_auto_40px] gap-x-3 gap-y-1.5 ' +
   '@min-[640px]:grid-cols-[96px_minmax(0,1fr)_72px_150px_32px] @min-[640px]:gap-y-1 ' +
-  '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_150px_84px_104px_56px_160px_32px] @min-[896px]:gap-y-0 ' +
+  '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_150px_84px_104px_160px_32px] @min-[896px]:gap-y-0 ' +
   '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_56px_160px_32px]';
 
 const CELL = {
@@ -106,9 +109,9 @@ const CELL = {
   type: 'hidden @min-[896px]:col-start-3 @min-[896px]:row-start-1 @min-[896px]:block',
   comments: 'col-span-3 col-start-1 row-start-3 flex-wrap justify-start @max-[17.5rem]:whitespace-normal @min-[640px]:col-span-1 @min-[640px]:col-start-3 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:flex-col @min-[640px]:items-end @min-[640px]:justify-center @min-[640px]:gap-0.5 @min-[896px]:col-start-4 @min-[896px]:row-span-1 @min-[896px]:flex-row @min-[896px]:items-center @min-[896px]:justify-end',
   answered: 'hidden justify-end @min-[896px]:col-start-5 @min-[896px]:row-start-1 @min-[896px]:flex',
-  round: 'hidden justify-end @min-[896px]:col-start-6 @min-[896px]:row-start-1 @min-[896px]:flex',
-  stage: 'col-start-2 row-start-1 justify-self-end @max-[17.5rem]:col-span-3 @max-[17.5rem]:col-start-1 @max-[17.5rem]:row-start-4 @max-[17.5rem]:items-start @max-[17.5rem]:justify-self-start @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-7 @min-[896px]:row-span-1',
-  menu: 'col-start-3 row-start-1 justify-self-end @min-[640px]:col-start-5 @min-[640px]:row-span-2 @min-[896px]:col-start-8 @min-[896px]:row-span-1',
+  round: 'hidden justify-end @min-[1000px]:col-start-6 @min-[1000px]:row-start-1 @min-[1000px]:flex',
+  stage: 'col-start-2 row-start-1 justify-self-end @max-[17.5rem]:col-span-3 @max-[17.5rem]:col-start-1 @max-[17.5rem]:row-start-4 @max-[17.5rem]:items-start @max-[17.5rem]:justify-self-start @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-6 @min-[896px]:row-span-1 @min-[1000px]:col-start-7',
+  menu: 'col-start-3 row-start-1 justify-self-end @min-[640px]:col-start-5 @min-[640px]:row-span-2 @min-[896px]:col-start-7 @min-[896px]:row-span-1 @min-[1000px]:col-start-8',
 } as const;
 
 /** Results table: sticky sortable headers, rows that open the review page, and a ⋯ menu on the rows that have an action. */
@@ -142,7 +145,7 @@ const CELL = {
             <th
               scope="col"
               class="min-w-0 p-0 font-normal"
-              [class]="col.secondary ? 'hidden @min-[896px]:block' : ''"
+              [class]="col.wide ? 'hidden @min-[1000px]:block' : col.secondary ? 'hidden @min-[896px]:block' : ''"
               [attr.aria-sort]="active ? (sortDir() === 'asc' ? 'ascending' : 'descending') : null"
             >
               @if (!col.sortable) {
@@ -220,9 +223,9 @@ const CELL = {
               }
             </td>
             <td class="flex flex-col items-end gap-0.5" [class]="cell.stage">
-              <!-- Below 896px the Round column is merged here, beside "Updated". -->
+              <!-- Below 1000px the Round column is merged here, beside "Updated". -->
               @if (r.round) {
-                <span class="@min-[896px]:hidden"><span data-round-inline class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round"><span aria-hidden="true">R{{ r.round }}</span><span class="sr-only">Round {{ r.round }}</span></span></span>
+                <span class="@min-[1000px]:hidden"><span data-round-inline class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round"><span aria-hidden="true">R{{ r.round }}</span><span class="sr-only">Round {{ r.round }}</span></span></span>
               }
               @if (r.updated) {
                 <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Updated</span>
