@@ -44,6 +44,13 @@ export type TimelineLoadScope = {
   resultTypeKeys: string[];
 };
 
+// One cell of an early move (move-ahead-early design 5): `programId` is the
+// CLARISA id, the same value as `timeline_results.program_clarisa_id`.
+export type TimelineLoadEarlyCell = {
+  programId: number;
+  resultTypeKey: string;
+};
+
 // Column names are written unqualified inside the generated column so the
 // emitted SQL carries no `table`.`column` prefix there (MySQL rejects it).
 const status = sql.identifier('status');
@@ -100,6 +107,9 @@ export const timelineLoads = mysqlTable(
     stepPosition: tinyint('step_position', { unsigned: true })
       .notNull()
       .default(1),
+    // Added by migration 0022 (move-ahead-early MAE-NFR-4): the cells an early
+    // move was started for. NULL = a normal load.
+    earlyCells: json('early_cells').$type<TimelineLoadEarlyCell[]>(),
   },
   (t) => [
     uniqueIndex('uq_timeline_loads_running_key').on(t.runningKey),

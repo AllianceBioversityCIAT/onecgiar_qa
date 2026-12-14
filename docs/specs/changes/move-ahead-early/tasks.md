@@ -51,7 +51,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 
 ## T-1: Add the migration and schema columns
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** MAE-NFR-4 (who/when of a move); prerequisite of MAE-R-2, R-3, R-7
