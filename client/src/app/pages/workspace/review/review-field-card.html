@@ -100,29 +100,8 @@
   }
 
   @if (f.tagEvidence; as te) {
-    @if (te.items.length) {
-      <div data-testid="tag-evidence" class="box-border flex w-full min-w-0 flex-col gap-1.5 rounded-lg border border-(--border) bg-(--surface) px-3 py-2.5">
-        <span class="text-(length:--fs-12) font-medium text-(--text-muted)">Evidence for this tag</span>
-        <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
-          @for (item of te.items; track $index) {
-            <li class="min-w-0 text-(length:--fs-13) leading-[1.5] text-pretty wrap-anywhere text-(--text-2)">
-              @if (item.href; as href) {
-                <a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ item.label }}<span class="sr-only"> (opens in a new tab)</span></a>
-              } @else {
-                <span>{{ item.label }}</span>
-              }
-              @if (item.isPrivate) {<span class="text-(--text-3)">&nbsp;(Private)</span>}
-              @if (item.also; as also) {
-                <span class="block">@if (also.href; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ also.label }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ also.label }}</span>}</span>
-              }
-              @if (item.where) {<span class="block text-(--text-3)">Where to find it: {{ item.where }}</span>}
-            </li>
-          }
-        </ul>
-      </div>
-    } @else {
-      <p data-testid="tag-evidence-missing" role="note" class="m-0 box-border w-full rounded-lg bg-(--st-editing-bg) px-3 py-2 text-(length:--fs-13) leading-[1.5] text-pretty text-(--st-editing-fg)">No evidence tagged for this Impact Area in Reporting.</p>
-    }
+    <!-- F-028: the evidence Reporting tagged for a Principal Impact Area (score 2); none tagged is a gap to comment. -->
+    <qa-review-field-evidence testId="tag-evidence" title="Evidence for this tag" [items]="te.items" missing="No evidence tagged for this Impact Area in Reporting." warn />
   }
 
   @if (f.nowInReporting) {

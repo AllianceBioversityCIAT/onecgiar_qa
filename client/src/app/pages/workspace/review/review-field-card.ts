@@ -7,6 +7,7 @@ import type { AiChipVm } from './ai/ai-chip.vm';
 import { ReviewAiNote } from './review-ai-note';
 import { ReviewComplementaryTable } from './review-complementary-table';
 import { ReviewCardActions } from './review-card-actions';
+import { ReviewFieldEvidence } from './review-field-evidence';
 import { ReviewInstructionNote } from './review-instruction-note';
 import { CardAction, FieldVm } from './review-model';
 import { ReviewStateChips } from './review-state-chips';
@@ -17,7 +18,7 @@ const SETTLE_MS = 1600;
 /** One reviewable field: label, state, value (plain, Before/Now or 0–2 scale), AI note, actions. */
 @Component({
   selector: 'qa-review-field-card',
-  imports: [NgTemplateOutlet, QaTooltipImports, AiChip, ReviewAiNote, ReviewCardActions, ReviewComplementaryTable, ReviewInstructionNote, ReviewStateChips],
+  imports: [NgTemplateOutlet, QaTooltipImports, AiChip, ReviewAiNote, ReviewCardActions, ReviewComplementaryTable, ReviewFieldEvidence, ReviewInstructionNote, ReviewStateChips],
   templateUrl: './review-field-card.html',
   host: {
     class:
