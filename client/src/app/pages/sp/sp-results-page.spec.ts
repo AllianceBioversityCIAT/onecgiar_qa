@@ -159,6 +159,14 @@ describe('SpResultsPage', () => {
       await settle();
     });
 
+    // Seen on the 14-Dec shots (qatest titles like "…allowed 9999…9999"): a word longer than the cell ran over the
+    // Type, comments and status columns. The title may break inside a word.
+    it('a title with a word longer than its cell breaks inside the word instead of running over the next columns', () => {
+      const title = table().querySelector('tbody tr td:nth-child(2) span span')!;
+      expect(title.textContent?.trim()).toBe('Improved maize varieties');
+      expect(title.className).toContain('wrap-anywhere');
+    });
+
     it('below xl the headers may take two lines; every other column stays', () => {
       for (const label of ['Code', 'Title', 'Assessor comments', 'Answered by SP', 'QA status', 'Actions']) {
         expect(header(label).className).toContain('xl:whitespace-nowrap');

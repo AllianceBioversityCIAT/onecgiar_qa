@@ -221,7 +221,7 @@ const EXTRA_FILTERS: readonly { readonly key: SpExtraFilter; readonly label: str
                     </td>
                     <td class="min-w-[160px] max-w-[420px] px-4 py-3 align-middle">
                       <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                        <span class="min-w-0 text-(length:--fs-14) text-pretty text-(--text)">{{ r.title || 'Untitled result' }}</span>
+                        <span class="min-w-0 text-(length:--fs-14) text-pretty wrap-anywhere text-(--text)">{{ r.title || 'Untitled result' }}</span>
                         @if (r.updated) {
                           <qa-badge status="submitted" size="sm">Updated</qa-badge>
                         }
