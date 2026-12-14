@@ -1,5 +1,6 @@
 import { Component, DestroyRef, inject, input, signal } from '@angular/core';
 import { ComplementaryEntry, ComplementaryEvidence, ComplementarySide, LEVEL_MAX } from '../../../core/domain/complementary-innovations';
+import { ReviewEvidenceLink } from './review-field-evidence';
 
 const DOTS: readonly number[] = Array.from({ length: LEVEL_MAX }, (_, i) => i);
 
@@ -10,6 +11,7 @@ const DOTS: readonly number[] = Array.from({ length: LEVEL_MAX }, (_, i) => i);
  */
 @Component({
   selector: 'qa-review-complementary-side',
+  imports: [ReviewEvidenceLink],
   host: { role: 'cell', class: 'flex min-w-0 flex-col gap-1.5', '[attr.data-testid]': 'kind()' },
   template: `
     @let s = side();
@@ -39,6 +41,9 @@ const DOTS: readonly number[] = Array.from({ length: LEVEL_MAX }, (_, i) => i);
         <div class="flex min-w-0 items-center gap-1.5">
           @if (ev.href) {
             <a [href]="ev.href" target="_blank" rel="noopener noreferrer" [attr.title]="ev.url" class="min-w-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-pretty wrap-anywhere text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ ev.label }}<svg class="ml-1 inline-block align-[-1px]" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg><span class="sr-only"> (opens in a new tab)</span></a>
+          } @else if (ev.url) {
+            <!-- Not one address (two of them, one inside text): the shared evidence link draws one anchor per http(s) address. -->
+            <span class="flex min-w-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-pretty wrap-anywhere text-(--text-2)"><qa-review-evidence-link [link]="ev" /></span>
           } @else {
             <span class="min-w-0 font-(family-name:--qa-mono) text-(length:--fs-13) text-pretty wrap-anywhere text-(--text-2)">{{ ev.label }}</span>
           }

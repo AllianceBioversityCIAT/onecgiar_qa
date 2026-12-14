@@ -96,6 +96,29 @@ describe('ReviewFieldCard: complementary innovations table (F-066)', () => {
     expect(copy.getAttribute('aria-label')).toBe('Copy link hdl.handle.net/10568/185065');
   });
 
+  // QA-15 (14-dic-2026), class `link-href-from-unvalidated-text` (6cbe611d fixed it in the evidence blocks, not here):
+  // the evidence of a complementary innovation / enabler with two addresses was one anchor whose href held both.
+  it('two addresses in one evidence draw two working anchors, never one href with a space', () => {
+    const two = 'https://hdl.handle.net/10568/185065 https://hdl.handle.net/10568/181712';
+    const el = render(complementary([entry({ readiness_evidences: [link(two)] })]));
+    const anchors = Array.from(el.querySelectorAll<HTMLAnchorElement>('[data-testid="readiness"] a'));
+    expect(anchors.map((a) => a.getAttribute('href'))).toEqual(['https://hdl.handle.net/10568/185065', 'https://hdl.handle.net/10568/181712']);
+    expect(anchors.every((a) => a.getAttribute('target') === '_blank' && a.getAttribute('rel')?.includes('noopener'))).toBe(true);
+    expect(anchors.every((a) => a.closest('.wrap-anywhere') !== null)).toBe(true);
+  });
+
+  it('an address inside text keeps the text and makes only the address an anchor', () => {
+    const el = render(complementary([entry({ use_evidences: [link('Report: https://hdl.handle.net/10568/181712, page 4')] })]));
+    const use = el.querySelector('[data-testid="use"]')!;
+    expect(Array.from(use.querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual(['https://hdl.handle.net/10568/181712']);
+    expect(clean(use)).toContain('Report:');
+    expect(clean(use)).toContain('page 4');
+    // Read as Reporting holds it (ev3 shots: "…/181712 , page 4" had a space the value does not hold).
+    const value = use.querySelector('qa-review-evidence-link')!.cloneNode(true) as Element;
+    value.querySelectorAll('.sr-only').forEach((n) => n.remove());
+    expect(clean(value)).toBe('Report: https://hdl.handle.net/10568/181712, page 4');
+  });
+
   it('copies the full address and announces it', async () => {
     const written: string[] = [];
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t: string) => (written.push(t), Promise.resolve()) } });
