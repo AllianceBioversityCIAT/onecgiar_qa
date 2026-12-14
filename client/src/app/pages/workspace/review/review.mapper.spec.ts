@@ -2,7 +2,7 @@
 import { AssessmentField, AssessmentView } from '../../../core/api/assessment.models';
 import { FieldVm } from './review-model';
 import { clarificationThread, comment, field, programResponse, viewFixture } from './review.api-fixture';
-import { roundTwoViewFixture, threadItem as threadItemOf, withField, withThread } from './review.round2-fixture';
+import { roundTwoViewFixture, threadItem as threadItemOf, withThread } from './review.round2-fixture';
 import { toHeaderVm } from './review.mapper';
 import { coreUncommentedMessage, coreUndecidedMessage, deleteOpen, findField, formatValue, pendingAnswers, pendingAnswersBanner, readOnlyBanner, returnsOnAnyComment, toCommentVm, toDrawerVm, toFieldVm, toReviewVm, withPendingAnswers, withdrawOpen } from './review.mapper';
 
