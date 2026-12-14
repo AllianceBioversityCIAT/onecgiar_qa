@@ -1394,6 +1394,28 @@ describe('review.mapper (API assessment view → Review view models)', () => {
         expect(f.threadOpen).toBe(false);
       });
 
+      it('item 1: an accepted comment offers only "Escalate to TPB" and does not wait for a decision (decisionRequired false)', () => {
+        const accepted = threadItemOf({
+          commentId: 42,
+          state: 'accepted',
+          response: { id: 71, kind: 'accept', body: null, respondedBy: { name: 'Pepa Program' }, respondedAt: '2026-11-18T14:00:00.000Z' },
+          decidable: true,
+          choices: ['escalate'],
+          decisionRequired: false,
+        });
+        const f = description(withThread({ decisionRequired: true }, [accepted]));
+        expect(f.leadThread[1].choices).toEqual([{ kind: 'escalate', label: 'Escalate to TPB' }]);
+        expect(f.leadThread[1].pending).toBe(false);
+        expect(f.leadThread[0].pending).toBe(true);
+        // Only the accepted one left: nothing waits, so the thread does not open by itself.
+        expect(description(withThread({ ...accepted, commentId: 41 })).threadOpen).toBe(false);
+      });
+
+      it('item 1: decisionRequired absent (server before the change) falls back to decidable, as today', () => {
+        expect(description(withThread({ decidable: true })).leadThread[0].pending).toBe(true);
+        expect(description(withThread({ decidable: false, choices: [] })).leadThread[0].pending).toBe(false);
+      });
+
       it('offers exactly the server choices: only "Escalate to TPB" while another comment is escalated', () => {
         const f = description(withThread({ choices: ['escalate'] }));
         expect(f.leadThread[0].choices).toEqual([{ kind: 'escalate', label: 'Escalate to TPB' }]);

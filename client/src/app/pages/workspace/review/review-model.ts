@@ -205,7 +205,7 @@ export interface ThreadItemVm {
   } | null;
   /** Exactly the server's `choices` while the comment is decidable (and the page offers writes); `[]` otherwise. */
   readonly choices: readonly DecisionChoiceVm[];
-  /** Still waits for the Lead: decidable, no decision yet. */
+  /** Still waits for the reader: its decision is due (`isPendingItem`) and none is taken. An accepted comment never waits. */
   readonly pending: boolean;
   /**
    * An agree here would leave every core field green, so the review finishes in the same call (contract § 4.1).

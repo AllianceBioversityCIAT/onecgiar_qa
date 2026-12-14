@@ -1504,6 +1504,46 @@ describe('ReviewView on the assessment API', () => {
       expect(text(el.querySelector('[data-testid="review-read-only"]')!)).toContain('Finished by lea');
     });
 
+    describe('item 1: an accepted comment the Lead may escalate (lead-review-mg-feedback)', () => {
+      const accepted = threadItem({
+        commentId: 42,
+        body: 'Add the partner list.',
+        state: 'accepted',
+        response: { id: 71, kind: 'accept', body: null, respondedBy: { name: 'Pepa Program' }, respondedAt: '2026-11-18T14:00:00.000Z' },
+        decidable: true,
+        choices: ['escalate'],
+        decisionRequired: false,
+      });
+      const itemOf = (el: Element, id: number) => thread(el)!.querySelector(`[data-comment-id="${id}"]`)!;
+
+      it('offers exactly one button, "Escalate to TPB", and it is not counted in "to decide"', async () => {
+        api.view.mockReturnValue(of(withThread({ decisionRequired: true }, [accepted])));
+        const el = await open();
+        expect(buttons(itemOf(el, 42)).map(text)).toEqual(['Escalate to TPB']);
+        expect(text(thread(el)!.querySelector('summary')!)).toContain('1 to decide');
+      });
+
+      it('escalating it still needs a comment', async () => {
+        api.view.mockReturnValue(of(withThread({ ...accepted, commentId: 41 })));
+        const el = await open();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        inThread(el, 'Save decision')!.click();
+        await settle();
+        expect(api.decide).not.toHaveBeenCalled();
+        expect(text(thread(el)!.querySelector('[role="alert"]')!)).toBe('Write a comment before saving the decision.');
+      });
+
+      it('left undecided, it does not hold the field: Approve goes to the end confirmation like any free field', async () => {
+        api.view.mockReturnValue(of(withThread({ ...accepted, commentId: 41 })));
+        const el = await open();
+        expect(text(thread(el)!.querySelector('summary')!)).not.toContain('to decide');
+        byName(el, 'Approve Description of Result')!.click();
+        await settle();
+        expect(document.body.textContent).toContain('Finish as Quality Assessed?');
+      });
+    });
+
     it('not decidable (an admin reading): the thread shows, no control', async () => {
       api.view.mockReturnValue(of(withThread({ decidable: false, choices: [] }, [], roundTwoViewFixture({ writable: false, readOnlyReason: 'admin_read_only' }))));
       const el = await open();

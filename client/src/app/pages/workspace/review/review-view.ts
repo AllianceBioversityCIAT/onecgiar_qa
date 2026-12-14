@@ -7,7 +7,7 @@ import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/rout
 import { filter, map } from 'rxjs';
 import { ASSESSMENT_ERROR } from '../../../core/api/assessment.models';
 import { fieldLabel } from '../../../core/domain/field-label';
-import { inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
+import { inScope, isAssessed, isEscalated, isGreen, isPendingItem } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, skeletonRows } from '../../../ui';
@@ -565,7 +565,7 @@ export class ReviewView {
     const cores = (view?.sections ?? []).flatMap((s) => s.fields).filter((f) => inScope(f, scope));
     // Round 2: a field with a round-1 comment still waiting for the Lead's decision cannot turn green (409
     // ASSESSMENT_CORE_COMMENT_UNDECIDED): the write is sent as is and the refusal shows on the card, no confirmation.
-    const undecided = (key: string) => cores.some((f) => f.key === key && f.thread?.some((t) => t.decidable && !t.decision));
+    const undecided = (key: string) => cores.some((f) => f.key === key && f.thread?.some(isPendingItem));
     if (key !== ALL_FIELDS && undecided(key)) return false;
     // Round 2: an escalated core field stays grey whatever is validated, so no green write can end the review.
     if (cores.some(isEscalated)) return false;
