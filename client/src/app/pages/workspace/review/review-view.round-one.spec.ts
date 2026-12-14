@@ -125,13 +125,17 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
     };
     const footer = (el: Element) => el.querySelector('qa-review-footer')!;
 
-    it('the confirm says other assessors can still add until step 1 closes, with the day, and never "cannot be undone"', async () => {
+    it('the confirm says the reviewer can keep editing until step 1 closes, with the day, and never "cannot be undone"', async () => {
+      // Santi, 14-Dec-2026: a round-1 Finish while step 1 is open is only a sign-off; assessors read "cannot be undone"
+      // or "finished" as final and asked to undo it.
       stepOne('in_progress');
       api.view.mockReturnValue(of(coreGreen()));
       const el = await open();
       await toConfirm(el);
       const confirm = text(el.querySelector('[role="alertdialog"]'));
-      expect(confirm).toContain('Finish your assessment? Other assessors can still add to this result until step 1 closes on 20 Dec 2026.');
+      expect(confirm).toContain(
+        'Finish your review? You and the other assessors can keep editing this result until step 1 closes on 20 Dec 2026. Finishing tells the team your review is done.',
+      );
       expect(confirm).not.toContain('cannot be undone');
       expect(confirm).not.toContain('The result becomes');
     });
@@ -140,7 +144,20 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       api.view.mockReturnValue(of(coreGreen()));
       const el = await open();
       await toConfirm(el);
-      expect(text(el.querySelector('[role="alertdialog"]'))).toContain('Finish your assessment? Other assessors can still add to this result until step 1 closes. ');
+      expect(text(el.querySelector('[role="alertdialog"]'))).toContain(
+        'Finish your review? You and the other assessors can keep editing this result until step 1 closes. Finishing tells the team your review is done.',
+      );
+    });
+
+    it('after the step-1 close the confirm keeps "cannot be undone": the Admin\'s finish really ends the result', async () => {
+      asAdmin();
+      stepOne('closed');
+      api.view.mockReturnValue(of({ ...coreGreen(), actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' }));
+      const el = await open();
+      await toConfirm(el);
+      const confirm = text(el.querySelector('[role="alertdialog"]'));
+      expect(confirm).toContain('This cannot be undone.');
+      expect(confirm).not.toContain('keep editing');
     });
 
     it('the "Finish anyway" warning says those fields leave the result Not finished in round 1 unless someone reviews or comments on them', async () => {
@@ -162,7 +179,7 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       byName(el, 'Finish assessment')!.click();
       await settle();
       expect(api.finish).toHaveBeenCalledTimes(1);
-      expect(toasts.success).toHaveBeenCalledWith('Your assessment is finished.');
+      expect(toasts.success).toHaveBeenCalledWith('Your review is marked as done. You can keep editing this result until step 1 closes.');
       const notice = el.querySelector('[data-testid="review-signoffs"]')!;
       expect(notice.getAttribute('role')).toBe('status');
       expect(text(notice)).toContain('Finished by mchen on 09 Dec 2026 · changed later by bob; eve');

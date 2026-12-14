@@ -152,8 +152,8 @@ const FIELD_REFUSALS: Readonly<Record<string, string>> = {
   [ASSESSMENT_ERROR.FIELD_ESCALATED]: 'This field is escalated to TPB, so it cannot be validated.',
 };
 
-/** FR-2: the toast of a round-1 sign-off. */
-const SIGNED_OFF = 'Your assessment is finished.';
+/** FR-2: the toast of a round-1 sign-off: the result stays editable until step 1 closes, so it never sounds final. */
+const SIGNED_OFF = 'Your review is marked as done. You can keep editing this result until step 1 closes.';
 /** FR-10: the toast after "Release as is". */
 export const RELEASED_AS_IS = 'Released as is: the result is now Quality Assessed.';
 export const NOT_UNFINISHED_ANYMORE = 'This result is no longer "Not finished in round 1". The page now shows it as it is.';
