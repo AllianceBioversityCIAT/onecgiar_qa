@@ -108,6 +108,7 @@ export class ReviewLeadThread {
 
   protected start(item: ThreadItemVm, kind: DecisionKind): void {
     if (this.offersQuick(item)) void this.store.loadQuickComments();
+    this.store.forgetDecisionError(item.commentId);
     this.editing.set({ commentId: item.commentId, kind });
     // Changing to the same kind keeps the text the Lead wrote; another kind starts empty.
     this.draft.set({ text: item.decision?.kind === kind ? item.decision.text : '' });
@@ -119,6 +120,8 @@ export class ReviewLeadThread {
   }
 
   protected cancel(): void {
+    const open = this.editing()?.commentId ?? this.changing();
+    if (open !== null) this.store.forgetDecisionError(open);
     this.editing.set(null);
     this.changing.set(null);
     this.draft.set({ text: '' });
@@ -145,8 +148,11 @@ export class ReviewLeadThread {
     return item.choices.length > 0 && !this.isEditing(item) && (!item.decision || this.changing() === item.commentId);
   }
 
+  /** The label is the box's accessible name, so it says whether the comment may stay empty (item 5). */
   protected editorTitle(kind: DecisionKind): string {
-    return EDITOR_TITLES[kind];
+    const title = EDITOR_TITLES[kind];
+    if (kind === 'ppu_done') return title;
+    return `${title} ${this.optional(kind) ? '(optional)' : '(required)'}`;
   }
 
   /** The comment may stay empty: a PPU's Done, a Lead's agree (lead-review-mg-feedback item 5). Same rule as the store. */

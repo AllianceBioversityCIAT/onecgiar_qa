@@ -1408,7 +1408,8 @@ describe('review.mapper (API assessment view → Review view models)', () => {
         expect(f.leadThread[1].choices).toEqual([{ kind: 'escalate', label: 'Escalate to TPB' }]);
         expect(f.leadThread[1].pending).toBe(false);
         expect(f.leadThread[0].pending).toBe(true);
-        // Only the accepted one left: nothing waits, so the thread does not open by itself.
+        // Only the accepted one left on an updated field: nothing waits and nothing to look at, so the thread stays folded.
+        // (Accepted but not changed opens it: see item 2.)
         expect(description(withThread({ ...accepted, commentId: 41 })).threadOpen).toBe(false);
       });
 
@@ -1432,6 +1433,26 @@ describe('review.mapper (API assessment view → Review view models)', () => {
           expect(description(withThread({ state: 'accepted', response: answer('accept') })).leadThread[0].unchanged).toBe(false);
           expect(description(notUpdated({ response: answer('disagree') })).leadThread[0].unchanged).toBe(false);
           expect(description(notUpdated({ state: 'open', response: undefined })).leadThread[0].unchanged).toBe(false);
+        });
+
+        it('a clarification answer is never "not changed since round 1", even on a field not updated', () => {
+          expect(description(notUpdated({ response: answer('request_clarification') })).leadThread[0].unchanged).toBe(false);
+        });
+
+        it('the TPB and the PPU never get the flag (the Lead\'s call only), on the same accepted, not updated comment', () => {
+          const view = notUpdated({ state: 'accepted', response: answer('accept') });
+          for (const mode of ['tpb', 'ppu'] as const) {
+            const f = byLabel(toReviewVm(view, true, null, mode).sections[0].fields, 'Description of Result');
+            expect(f.leadThread[0].response?.label).toBeTruthy();
+            expect(f.leadThread[0].unchanged).toBe(false);
+          }
+        });
+
+        it('the only comment accepted and not changed: the thread opens by itself, yet nothing waits for a decision', () => {
+          const f = description(notUpdated({ state: 'accepted', response: answer('accept'), decidable: true, choices: ['escalate'], decisionRequired: false }));
+          expect(f.leadThread[0].unchanged).toBe(true);
+          expect(f.leadThread[0].pending).toBe(false);
+          expect(f.threadOpen).toBe(true);
         });
 
         it('the answer carries its tone: Disagreed red, Accepted green, a clarification neutral', () => {

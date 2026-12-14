@@ -840,7 +840,8 @@ export function toFieldVm(
     updated: f.updated === true,
     leadThread,
     leadOwn: toOwnVm(f, lead),
-    threadOpen: leadThread.some((t) => t.pending),
+    // Open while a comment waits, or one the program accepted but did not change (item 2: the Lead must see it to escalate).
+    threadOpen: leadThread.some((t) => t.pending || t.unchanged),
     threadTitle: threadTitleOf(f, lead.mode ?? 'lead'),
   };
 }
@@ -1039,7 +1040,7 @@ export function toTocVm(
     // Round 2 (Lead): the field's round-1 thread and own comments go on its first card, as on a field card.
     const context = lead?.(f) ?? NO_LEAD;
     const leadThread = toThreadVm(f, context);
-    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending), threadTitle: threadTitleOf(f, context.mode ?? 'lead') };
+    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending || t.unchanged), threadTitle: threadTitleOf(f, context.mode ?? 'lead') };
     const status = (i: number): TocStatus =>
       i === 0
         ? { ...cardStatus(f, writable), ...thread, before: null }

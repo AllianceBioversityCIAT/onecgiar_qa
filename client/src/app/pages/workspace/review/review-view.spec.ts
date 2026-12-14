@@ -1602,6 +1602,36 @@ describe('ReviewView on the assessment API', () => {
         expect(decisionBox()!.getAttribute('aria-describedby')).toBe(alert.id);
         expect(decisionBox()!.getAttribute('aria-invalid')).toBe('true');
       });
+
+      it('the label (the accessible name) says whether the comment is optional or required, not only the placeholder', async () => {
+        const el = await open();
+        const label = () => document.querySelector<HTMLLabelElement>('label[for="lead-decision-41"]')!;
+        inThread(el, 'Agree with the program')!.click();
+        harness.detectChanges();
+        expect(text(label())).toBe('Why do you agree with the program? (optional)');
+        inThread(el, 'Cancel')!.click();
+        harness.detectChanges();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        expect(text(label())).toBe('Why escalate to TPB? (required)');
+      });
+
+      it('an old refusal does not stick: Escalate, empty Save (error), Cancel, then Agree opens a clean box', async () => {
+        const el = await open();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        inThread(el, 'Save decision')!.click();
+        await settle();
+        expect(thread(el)!.querySelector('[role="alert"]')).not.toBeNull();
+        inThread(el, 'Cancel')!.click();
+        harness.detectChanges();
+        expect(thread(el)!.querySelector('[role="alert"]')).toBeNull();
+        inThread(el, 'Agree with the program')!.click();
+        harness.detectChanges();
+        expect(thread(el)!.querySelector('[role="alert"]')).toBeNull();
+        expect(decisionBox()!.getAttribute('aria-invalid')).toBe('false');
+        expect(decisionBox()!.className).not.toContain('border-(--danger)');
+      });
     });
 
     it('not decidable (an admin reading): the thread shows, no control', async () => {

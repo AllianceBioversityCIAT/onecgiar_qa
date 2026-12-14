@@ -812,6 +812,11 @@ export class ReviewStore implements OnDestroy {
     return { ok: false, message };
   }
 
+  /** A decision starts or is cancelled on the comment: the refusal of an earlier attempt goes away with it. */
+  forgetDecisionError(commentId: number): void {
+    this.dropDecisionError(commentId);
+  }
+
   private dropDecisionError(commentId: number): void {
     if (!this.decisionErrors().has(commentId)) return;
     this.decisionErrors.update((map) => {
