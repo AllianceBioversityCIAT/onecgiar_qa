@@ -293,3 +293,78 @@ describe('ReviewFieldCard: evidence of a level beside the field', () => {
     expect(text(block)).toContain('Where to find it: Page 4');
   });
 });
+
+// ---------- Current use rows of an Innovation Package ----------
+
+describe('Review mapper: current use rows of an Innovation Package carry their evidence link', () => {
+  const actors = (rows: unknown, over: Partial<AssessmentField> = {}): AssessmentField =>
+    field({ key: `${CORE}.current_use.actors`, label: 'Actors', type: 'list', value: rows, labels: { actor_types: { '3': 'Farmers / (agro)pastoralists / herders / fishers' } }, subfieldLists: { actor_type: 'actor_types' }, ...over });
+  const actor = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ actor_type: 3, other_actor_type: null, sex_and_age_disaggregation: true, women: null, women_youth: null, men: null, men_youth: null, how_many: 82, evidence_link: LINK, ...over });
+
+  it('actors: each row is its text without the link, and the link beside it', () => {
+    const vm = page([section('ipsr_s3_core', [actors([actor(), actor({ how_many: 5, evidence_link: USE_LINK })])])]);
+    const rows = cardOf(vm, `${CORE}.current_use.actors`).linkRows!;
+    expect(rows.map((r) => r.evidence)).toEqual([
+      { label: LINK, href: LINK },
+      { label: USE_LINK, href: USE_LINK },
+    ]);
+    expect(rows[0].text).toContain('Actor type: Farmers / (agro)pastoralists / herders / fishers');
+    expect(rows[0].text).toContain('How many: 82');
+    expect(rows[0].text).not.toContain('Evidence link');
+    expect(rows[0].text).not.toContain(LINK);
+  });
+
+  it('organizations and measures: the same, with their own subfields', () => {
+    const organizations = field({ key: `${CORE}.current_use.organizations`, label: 'Organizations', type: 'list', value: [{ institution_type: 46, other_institution: null, how_many: 12, graduate_students: null, evidence_link: LINK }] });
+    const measures = field({ key: `${CORE}.current_use.measures`, label: 'Other quantitative measures', type: 'list', value: [{ unit_of_measure: 'hectares', quantity: 1500, evidence_link: USE_LINK }] });
+    const vm = page([section('ipsr_s3_core', [organizations, measures])]);
+    expect(cardOf(vm, `${CORE}.current_use.organizations`).linkRows).toEqual([{ text: 'Institution type: 46 · How many: 12', evidence: { label: LINK, href: LINK } }]);
+    expect(cardOf(vm, `${CORE}.current_use.measures`).linkRows).toEqual([{ text: 'Unit of measure: hectares · Quantity: 1500', evidence: { label: USE_LINK, href: USE_LINK } }]);
+  });
+
+  it('a row with no link has none (nothing is drawn for it); one that is not http(s) keeps it as text', () => {
+    const vm = page([section('ipsr_s3_core', [actors([actor({ evidence_link: null }), actor({ evidence_link: '  ' }), actor({ evidence_link: 'javascript:alert(1)' })])])]);
+    expect(cardOf(vm, `${CORE}.current_use.actors`).linkRows!.map((r) => r.evidence)).toEqual([null, null, { label: 'javascript:alert(1)', href: null }]);
+  });
+
+  it('the flat text of the field is unchanged (exports and the Before / Now compare read it)', () => {
+    const vm = page([section('ipsr_s3_core', [actors([actor()])])]);
+    expect(cardOf(vm, `${CORE}.current_use.actors`).value).toContain(`Evidence link: ${LINK}`);
+  });
+
+  it('a list without `evidence_link` (Innovation Use current use), an empty one or one that does not apply keeps the flat text', () => {
+    const plain = field({ key: 'innovation_use.current_use.actors', label: 'Actors', type: 'list', value: [{ actor_type: 3, how_many: 82 }] });
+    expect(cardOf(page([section('iu_current_use', [plain])]), 'innovation_use.current_use.actors').linkRows).toBeNull();
+    expect(cardOf(page([section('ipsr_s3_core', [actors([], { required: true })])]), `${CORE}.current_use.actors`).linkRows).toBeNull();
+    expect(cardOf(page([section('ipsr_s3_core', [actors([actor()], { notApplicable: true })])]), `${CORE}.current_use.actors`).linkRows).toBeNull();
+  });
+});
+
+describe('ReviewFieldCard: current use rows of an Innovation Package', () => {
+  const KEY = `${CORE}.current_use.organizations`;
+  const organizations = (rows: unknown[]): ReturnType<typeof page> => page([section('ipsr_s3_core', [field({ key: KEY, label: 'Organizations', type: 'list', value: rows })])]);
+  const row = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ institution_type: 46, other_institution: null, how_many: 82, graduate_students: null, evidence_link: LINK, ...over });
+
+  it('draws one row per entry with its evidence link inline, opening in a new tab', () => {
+    const el = render(organizations([row(), row({ how_many: 5, evidence_link: USE_LINK })]), KEY);
+    const rows = Array.from(el.querySelectorAll('[data-testid="link-row"]'));
+    expect(rows.length).toBe(2);
+    expect(text(rows[0])).toContain('How many: 82');
+    const a = rows[0].querySelector<HTMLAnchorElement>('[data-testid="row-evidence"] a')!;
+    expect(a.getAttribute('href')).toBe(LINK);
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toContain('noopener');
+    expect(a.getAttribute('title')).toBe(LINK);
+    expect(rows[1].querySelector('[data-testid="row-evidence"] a')!.getAttribute('href')).toBe(USE_LINK);
+    expect(el.querySelectorAll(`a[href="${LINK}"]`).length).toBe(1);
+  });
+
+  it('a row with no link draws no evidence line; one that is not http(s) shows it as text', () => {
+    const el = render(organizations([row({ evidence_link: null }), row({ evidence_link: 'javascript:alert(1)' })]), KEY);
+    const rows = Array.from(el.querySelectorAll('[data-testid="link-row"]'));
+    expect(rows[0].querySelector('[data-testid="row-evidence"]')).toBeNull();
+    expect(text(rows[0])).not.toContain('Evidence');
+    expect(rows[1].querySelector('a')).toBeNull();
+    expect(text(rows[1].querySelector('[data-testid="row-evidence"]'))).toContain('javascript:alert(1)');
+  });
+});

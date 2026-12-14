@@ -5,14 +5,18 @@
 //   - Innovation Use level: the `evidence.items` flagged `innovation_use_related`.
 //   - Innovation Package core levels (evidence-based): their own lists, `ipsr_step_3.core.readiness_evidences` and
 //     `ipsr_step_3.core.use_evidences`.
+//   - Innovation Package current use (actors, organizations, measures): `evidence_link` on each row.
 // Pure: no Angular.
-import { TagEvidenceItem, evidenceItemOf } from './tag-evidence';
+import { EvidenceLink, TagEvidenceItem, evidenceItemOf, evidenceLinkOf } from './tag-evidence';
 
 /** The catalog key of the Evidence section's list. */
 export const EVIDENCE_KEY = 'evidence.items';
 
 /** The step 3 evidence lists of the core innovation of an Innovation Package. */
 export const PACKAGE_CORE_EVIDENCE_KEYS: readonly string[] = ['ipsr_step_3.core.readiness_evidences', 'ipsr_step_3.core.use_evidences'];
+
+/** The subfield that holds a row's own evidence (current use of the core innovation of an Innovation Package). */
+export const ROW_EVIDENCE_KEY = 'evidence_link';
 
 /** The list a field of the result holds, by catalog key; null when the result has none or it cannot be read. */
 export type EvidenceLists = (fieldKey: string) => readonly unknown[] | null;
@@ -58,4 +62,15 @@ export function levelEvidence(key: string, lists: EvidenceLists): readonly TagEv
     .filter((e) => (flag ? e[flag] === true : holdsEvidence(e)))
     .map(evidenceItemOf);
   return !flag && !items.length ? null : items;
+}
+
+/** Whether a list field's rows carry their own evidence link (at least one entry has the `evidence_link` key). */
+export function hasRowEvidence(value: unknown): boolean {
+  return Array.isArray(value) && value.some((e) => isObject(e) && Object.hasOwn(e, ROW_EVIDENCE_KEY));
+}
+
+/** The evidence link of one row; null when the row has none (null, blank, or not text). */
+export function rowEvidence(entry: Readonly<Record<string, unknown>>): EvidenceLink | null {
+  const link = entry[ROW_EVIDENCE_KEY];
+  return filled(link) ? evidenceLinkOf(link.trim()) : null;
 }

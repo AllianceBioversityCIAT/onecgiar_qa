@@ -19,7 +19,7 @@ import {
 import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/acting-role';
 import { evidenceEntry, isEvidence } from '../../../core/domain/evidence-entry';
 import { COMPLEMENTARY_KEY, complementaryEntries, complementaryEvidenceEntries } from '../../../core/domain/complementary-innovations';
-import { EVIDENCE_KEY, EvidenceLists, PACKAGE_CORE_EVIDENCE_KEYS, levelEvidence } from '../../../core/domain/field-evidence';
+import { EVIDENCE_KEY, EvidenceLists, PACKAGE_CORE_EVIDENCE_KEYS, ROW_EVIDENCE_KEY, hasRowEvidence, levelEvidence, rowEvidence } from '../../../core/domain/field-evidence';
 import { TagEvidenceItem, evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
 import {
   ReviewerMode,
@@ -51,6 +51,7 @@ import {
   DecisionNoteVm,
   FieldActions,
   EntryPartVm,
+  EvidenceLinkRowVm,
   EvidenceRowVm,
   FieldVm,
   ResultHeaderVm,
@@ -804,6 +805,23 @@ function levelEvidenceOf(f: AssessmentField, lists: EvidenceLists, level: number
   return items && !items.length && level === 0 ? null : items;
 }
 
+/**
+ * A list whose rows carry their own evidence link (the current use of the core innovation of an Innovation Package:
+ * actors, organizations, measures), row by row: the same text as the flat value without the link, and the link beside
+ * it. Null when the field has no such rows (the flat text stays).
+ */
+function linkRowsOf(f: AssessmentField): readonly EvidenceLinkRowVm[] | null {
+  if (f.notApplicable || !Array.isArray(f.value)) return null;
+  const items = (f.value as Json[]).filter((v) => !isBlankEntry(v));
+  if (!items.length || !items.every(isObject) || !hasRowEvidence(items)) return null;
+  const { lists } = listsOf(f);
+  return items.map((raw) => {
+    const entry = raw as Readonly<Record<string, Json>>;
+    const rest = Object.fromEntries(Object.entries(entry).filter(([k]) => k !== ROW_EVIDENCE_KEY));
+    return { text: isBlankEntry(rest) ? '' : entryText(rest, f.labels, lists), evidence: rowEvidence(entry) };
+  });
+}
+
 /** F-028: an evidence field read as one row per evidence, text beside the names it is tagged for. */
 function evidenceRowsOf(f: AssessmentField): readonly EvidenceRowVm[] | null {
   if (f.notApplicable || !Array.isArray(f.value)) return null;
@@ -880,6 +898,7 @@ export function toFieldVm(
     iaGroupStart: false,
     tagEvidence: tags && !tags.items.length && !ev.tagsComplete ? null : tags,
     levelEvidence: levelEvidenceOf(f, ev.lists, levelNumber),
+    linkRows: linkRowsOf(f),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
     complementary: f.key === COMPLEMENTARY_KEY && !f.notApplicable ? complementaryEntries(f.value, f.labels) : null,
     carried: isCarried(f),

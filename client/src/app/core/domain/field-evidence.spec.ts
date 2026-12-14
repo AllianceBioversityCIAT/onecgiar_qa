@@ -1,4 +1,4 @@
-import { EVIDENCE_KEY, EvidenceLists, levelEvidence, takesLevelEvidence } from './field-evidence';
+import { EVIDENCE_KEY, EvidenceLists, hasRowEvidence, levelEvidence, rowEvidence, takesLevelEvidence } from './field-evidence';
 
 const LINK = 'https://hdl.handle.net/10568/185065';
 
@@ -101,5 +101,31 @@ describe('levelEvidence: the evidence of a readiness or use level', () => {
       ['javascript:alert(1)', null],
       ['www.cgiar.org/report', null],
     ]);
+  });
+});
+
+describe('rowEvidence: the evidence link of a current-use row (Innovation Package)', () => {
+  it('a list whose entries carry `evidence_link` has row evidence; any other list has none', () => {
+    expect(hasRowEvidence([{ actor_type: 1, how_many: 82, evidence_link: LINK }])).toBe(true);
+    expect(hasRowEvidence([{ unit_of_measure: 'hectares', quantity: 10, evidence_link: null }])).toBe(true);
+    expect(hasRowEvidence([{ actor_type: 1, how_many: 82 }])).toBe(false);
+    expect(hasRowEvidence([])).toBe(false);
+    expect(hasRowEvidence(['a', 'b'])).toBe(false);
+    expect(hasRowEvidence('text')).toBe(false);
+    expect(hasRowEvidence(null)).toBe(false);
+  });
+
+  it('reads the link trimmed; an http(s) one opens', () => {
+    expect(rowEvidence({ how_many: 82, evidence_link: ` ${LINK} ` })).toEqual({ label: LINK, href: LINK });
+  });
+
+  it('null, blank, absent or not text: no evidence for the row', () => {
+    for (const evidence_link of [null, '', '   ', 7, ['x'], undefined]) expect(rowEvidence({ evidence_link })).toBeNull();
+    expect(rowEvidence({ how_many: 3 })).toBeNull();
+  });
+
+  it('an address that is not http(s) is kept as text, never a link', () => {
+    expect(rowEvidence({ evidence_link: 'javascript:alert(1)' })).toEqual({ label: 'javascript:alert(1)', href: null });
+    expect(rowEvidence({ evidence_link: 'See the annual report, page 4' })).toEqual({ label: 'See the annual report, page 4', href: null });
   });
 });
