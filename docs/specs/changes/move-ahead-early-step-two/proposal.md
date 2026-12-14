@@ -114,7 +114,7 @@ So today a group the assessors already finished still waits for step 1's date, a
 | # | Item | Note |
 |---|---|---|
 | Q4 | A group can be moved while other groups are still in step 1 | Yes. That is the point of the feature |
-| Q5 | Q3 of `changes/move-ahead-early` (TPB window on moved results) | Still pending with MG; this spec inherits whatever is decided there |
+| Q5 | Q3 of `changes/move-ahead-early` (TPB window on moved results) | Decided yes by Santi, 2026-12-14: chained groups reach the TPB before step 4 like any moved result |
 | R1 | Irreversible: Reporting is told the result was returned or QA'd | Q1 readiness is re-checked under lock before writing; the move is refused with nothing written if any cell is not ready |
 | R2 | `feat/reopen-step-one` (F-060, dev only) reopens step 1 | Check its interaction in specify (premise ledger); its migration also has to be renumbered |
 | R3 | Every SP gate reads the timeline-wide programs step state (`sp-response.service.ts`, `sp-view.service.ts`, `sp-thread.ts`) | All of them must read the stamp, or one screen says "read only" on an answerable result. Enumerated in the design's premise ledger |
