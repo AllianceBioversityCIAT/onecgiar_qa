@@ -150,6 +150,18 @@ describe('ResultsView on the worklist API', () => {
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/results/9890?timeline=29&round=1', '/results/9890?timeline=29&round=2']);
   });
 
+  it('each row shows the round it is in as an "R1" / "R2" pill named in full; a row with no round shows none', async () => {
+    api.pageAnswer = () => of(page([row('9890', { membershipId: 501, round: 1 }), row('9891', { membershipId: 502, round: 2 }), row('9892')]));
+    const harness = await open('/results');
+    const trs = [...(harness.routeNativeElement?.querySelectorAll('tbody tr') ?? [])];
+    const pills = trs.map((tr) => tr.querySelector('[data-round]'));
+    expect(pills.map((p) => p?.textContent?.trim() ?? null)).toEqual(['R1', 'R2', null]);
+    expect(pills.map((p) => p?.getAttribute('aria-label') ?? null)).toEqual(['Round 1', 'Round 2', null]);
+    expect(trs.map((tr) => tr.querySelector('[data-round-inline]')?.textContent?.trim() ?? null)).toEqual(['R1', 'R2', null]);
+    const headers = [...(harness.routeNativeElement?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent?.trim());
+    expect(headers.indexOf('Round')).toBe(headers.indexOf('Status') - 1);
+  });
+
   it('a row with no round (an older server) keeps the link without one: the review opens the latest round', async () => {
     api.pageAnswer = () => of(page([row('9890')]));
     const harness = await open('/results');
@@ -269,7 +281,8 @@ describe('ResultsView on the worklist API', () => {
       pending.next(page([row('9890')]));
       pending.complete();
       await settle(harness);
-      expect(skeletonColumns).toBe(headers(harness).length);
+      // Every column header (sortable buttons and plain ones like Round), less the Actions one.
+      expect(skeletonColumns).toBe(harness.routeNativeElement!.querySelectorAll('thead th').length - 1);
     });
   });
 
