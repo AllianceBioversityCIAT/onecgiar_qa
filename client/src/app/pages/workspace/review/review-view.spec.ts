@@ -1575,6 +1575,35 @@ describe('ReviewView on the assessment API', () => {
       });
     });
 
+    describe('item 5: the comment is optional on Agree, required on Escalate (lead-review-mg-feedback)', () => {
+      it('Agree: the box says "(optional)", is not required, and an empty Save sends the agree without a body', async () => {
+        const el = await open();
+        inThread(el, 'Agree with the program')!.click();
+        harness.detectChanges();
+        expect(decisionBox()!.placeholder).toBe('Add a comment (optional)');
+        expect(decisionBox()!.getAttribute('aria-required')).toBeNull();
+        inThread(el, 'Agree and finish')!.click();
+        await settle();
+        expect(api.decide).toHaveBeenCalledWith(29, 9890, 41, 'agree_program', null);
+        expect(thread(el)!.querySelector('[role="alert"]')).toBeNull();
+      });
+
+      it('Escalate: the box says "(required)", is marked required, and an empty Save sends nothing and announces why', async () => {
+        const el = await open();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        expect(decisionBox()!.placeholder).toBe('Write a comment (required)');
+        expect(decisionBox()!.getAttribute('aria-required')).toBe('true');
+        inThread(el, 'Save decision')!.click();
+        await settle();
+        expect(api.decide).not.toHaveBeenCalled();
+        const alert = thread(el)!.querySelector('[role="alert"]')!;
+        expect(text(alert)).toBe('Write a comment before saving the decision.');
+        expect(decisionBox()!.getAttribute('aria-describedby')).toBe(alert.id);
+        expect(decisionBox()!.getAttribute('aria-invalid')).toBe('true');
+      });
+    });
+
     it('not decidable (an admin reading): the thread shows, no control', async () => {
       api.view.mockReturnValue(of(withThread({ decidable: false, choices: [] }, [], roundTwoViewFixture({ writable: false, readOnlyReason: 'admin_read_only' }))));
       const el = await open();

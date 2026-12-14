@@ -247,8 +247,9 @@ export type PpuDecisionKind = 'ppu_done';
 export type DecisionKind = LeadDecisionKind | TpbDecisionKind | PpuDecisionKind;
 
 /**
- * Body of `PUT …/assessment/decisions/:commentId`. `body` is trimmed by the server, 1 to 2,000 characters; required
- * for a Lead or TPB decision, optional for `ppu_done` (left out = no comment; a blank string is a 400).
+ * Body of `PUT …/assessment/decisions/:commentId`. `body` is trimmed by the server, up to 2,000 characters; required
+ * for an `escalate` and a TPB decision, optional for `agree_program` (lead-review-mg-feedback item 5) and `ppu_done`
+ * (the page leaves it out when empty).
  */
 export interface DecisionBody {
   readonly decision: DecisionKind;

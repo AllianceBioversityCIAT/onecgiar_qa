@@ -127,7 +127,8 @@
               <textarea
                 [id]="'lead-decision-' + id"
                 [formField]="draftForm.text"
-                [placeholder]="item.noteOptional ? 'Add a note for this case (optional)' : 'Write a comment (required)'"
+                [placeholder]="placeholder(e.kind)"
+                [attr.aria-required]="optional(e.kind) ? null : 'true'"
                 [attr.aria-invalid]="!!errors().get(id)"
                 [attr.aria-describedby]="errors().get(id) ? 'lead-decision-error-' + id : 'lead-decision-count-' + id"
                 class="box-border min-h-28 w-full shrink-0 resize-y rounded-[8px] border bg-(--field-bg) px-3 py-2.5 text-(length:--fs-14) leading-[1.55] text-(--text) outline-none placeholder:text-(--text-muted) focus:border-(--primary)"

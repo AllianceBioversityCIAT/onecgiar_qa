@@ -6,7 +6,7 @@ import { QaButtonImports } from '../../../ui';
 import { ReviewDeleteComment } from './review-delete-comment';
 import { ReviewQuickComments } from './review-quick-comments';
 import { ResponseTone, ThreadItemVm } from './review-model';
-import { ReviewStore } from './review-store';
+import { ReviewStore, commentOptional } from './review-store';
 
 /** The editor's question, by decision (Lead step 3, TPB step 4, PPU step 5). */
 const EDITOR_TITLES: Readonly<Record<DecisionKind, string>> = {
@@ -25,7 +25,8 @@ interface Editing {
 
 /**
  * Round 2 (Lead, P2-3912): the round-1 thread of a core field inside its card, and the Lead's decision on each
- * comment ("Agree with the program" / "Escalate to TPB", a comment required; "Change" and "Clear" once decided).
+ * comment ("Agree with the program", comment optional / "Escalate to TPB", comment required; "Change" and "Clear" once
+ * decided).
  * The TPB (P2-3916) reads the escalated comments with the Lead's reason and sides with the program or the assessor
  * (reason required); the PPU (P2-3917) reads the cases with the TPB's decision and marks each Done (note optional,
  * "Undo" while the result is open). Same block, the words follow `item.mode`.
@@ -146,6 +147,16 @@ export class ReviewLeadThread {
 
   protected editorTitle(kind: DecisionKind): string {
     return EDITOR_TITLES[kind];
+  }
+
+  /** The comment may stay empty: a PPU's Done, a Lead's agree (lead-review-mg-feedback item 5). Same rule as the store. */
+  protected optional(kind: DecisionKind): boolean {
+    return commentOptional(kind);
+  }
+
+  protected placeholder(kind: DecisionKind): string {
+    if (kind === 'ppu_done') return 'Add a note for this case (optional)';
+    return this.optional(kind) ? 'Add a comment (optional)' : 'Write a comment (required)';
   }
 
   protected saveLabel(item: ThreadItemVm, kind: DecisionKind): string {
