@@ -167,6 +167,78 @@ describe('ResultsView on the worklist API', () => {
     expect(trs[0].querySelector('[data-round-inline]')?.parentElement?.className).toContain('@min-[1000px]:hidden');
   });
 
+  describe('move-ahead-early (§ 4)', () => {
+    const step = { position: 3, name: 'Lead assessment', opensAt: '2026-12-20T09:00', closesAt: '2026-12-30T18:00', state: 'upcoming' as const };
+    const leadTimelines = (): WorklistTimelines => ({
+      ...TIMELINES,
+      timelines: [
+        { id: 29, name: 'Main 2026', kind: 'official', roles: ['LEAD_ASSESSOR'], step, roleSteps: [{ role: 'LEAD_ASSESSOR', ...step }], earlyOpen: true },
+      ],
+    });
+    const rowTexts = (harness: RouterTestingHarness) =>
+      [...(harness.routeNativeElement?.querySelectorAll('tbody tr') ?? [])].map((r) => r.textContent?.replace(/\s+/g, ' ') ?? '');
+
+    it('a writable page on an early-open timeline explains the early open, a moved row is workable and an unmoved one is marked read only', async () => {
+      api.timelinesAnswer = () => of(leadTimelines());
+      // The locked row first, the moved one second: a row index passed as `writable` (`.map(toRowVm)`) would swap the marks.
+      api.pageAnswer = () =>
+        of(page([row('9891', { round: 2, readOnlyReason: 'step_upcoming' }), row('9890', { round: 2, readOnlyReason: null })], { writable: true }));
+      const harness = await open('/results');
+      const all = text(harness);
+      expect(all).toContain('Results moved ahead early can be assessed now; those marked read only open when your step does.');
+      expect(all).not.toContain('has not opened yet');
+      const rows = rowTexts(harness);
+      expect(rows[0]).toContain('Read only until your step opens');
+      expect(rows[1]).not.toContain('Read only until your step opens');
+      // Both rows still open their review: the review page gates the controls from its own GET.
+      const links = [...(harness.routeNativeElement?.querySelectorAll<HTMLAnchorElement>('tbody a') ?? [])];
+      expect(links.map((a) => a.getAttribute('href'))).toEqual(['/results/9891?timeline=29&round=2', '/results/9890?timeline=29&round=2']);
+      // The picker tag next to the chosen timeline.
+      expect(all).toContain('Open early');
+    });
+
+    it('`writable` is per timeline: a Lead with no moved result in their list is not told any can be assessed', async () => {
+      api.timelinesAnswer = () => of(leadTimelines());
+      api.pageAnswer = () =>
+        of(page([row('9891', { round: 2, readOnlyReason: 'step_upcoming' }), row('9892', { round: 2, readOnlyReason: 'step_upcoming' })], { writable: true }));
+      const harness = await open('/results');
+      const all = text(harness);
+      expect(all).toContain('Some results were moved ahead early, but none listed here can be assessed yet; those marked read only open when your step does.');
+      expect(all).not.toContain('can be assessed now');
+      expect(rowTexts(harness).every((r) => r.includes('Read only until your step opens'))).toBe(true);
+    });
+
+    it('the picker shows the whole "Open early · step opens …" line: the description wraps instead of ending in "…"', async () => {
+      Element.prototype.scrollIntoView ??= () => undefined;
+      api.timelinesAnswer = () => of(leadTimelines());
+      const harness = await open('/results');
+      const trigger = [...(harness.routeNativeElement?.querySelectorAll<HTMLButtonElement>('qa-select button') ?? [])].find((b) =>
+        b.getAttribute('aria-label')?.startsWith('Timeline'),
+      )!;
+      trigger.click();
+      await settle(harness);
+      const description = [...document.querySelectorAll<HTMLElement>('[role="option"] span')].find((s) =>
+        s.textContent?.trim().startsWith('Open early · step opens'),
+      )!;
+      expect(description.textContent?.trim()).toBe('Open early · step opens 20 Dec 2026, 09:00 CET (Rome)');
+      expect(description.classList.contains('truncate')).toBe(false);
+      document.querySelectorAll('.cdk-overlay-container').forEach((n) => (n.innerHTML = ''));
+    });
+
+    it('a PPU on an early-open timeline (step 5 upcoming) reads "Upcoming", never "Open early", and keeps the step banner', async () => {
+      const ppuStep = { ...step, position: 5, name: 'PPU review' };
+      api.timelinesAnswer = () =>
+        of({ ...TIMELINES, timelines: [{ id: 29, name: 'Main 2026', kind: 'official', roles: ['PPU'], step: ppuStep, roleSteps: [{ role: 'PPU', ...ppuStep }], earlyOpen: true }] });
+      api.pageAnswer = () => of(page([row('9890', { round: 2, readOnlyReason: 'step_upcoming' })], { writable: false }));
+      const harness = await open('/results');
+      const all = text(harness);
+      expect(all).not.toContain('Open early');
+      expect(all).toContain('Upcoming');
+      expect(all).toContain('Your assessment step has not opened yet');
+      expect(all).not.toContain('moved ahead early');
+    });
+  });
+
   it('a row with no round (an older server) keeps the link without one: the review opens the latest round', async () => {
     api.pageAnswer = () => of(page([row('9890')]));
     const harness = await open('/results');
