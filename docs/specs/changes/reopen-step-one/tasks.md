@@ -31,18 +31,18 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 ---
 
 ## G-1: Settle the open premises with Reporting, Mariagiulia and Cris (human gate)
-- **Status:** [ ]
+- **Status:** [~] — P-14a and P-22 settled on Reporting TEST (Santi, 2026-12-14; `design.md` § 11); P-14b settled (Reporting team, 2026-12-11). **Santi, 2026-12-14: T-6 proceeds now.** Q-2, N-2 (Reporting), P-15 (Mariagiulia) and P-16 (Cris) are still owed: all Low, not blocking T-6, due before G-2.
 - **Size:** S
-- **Depends on:** none (start now; T-6 waits for it)
+- **Depends on:** none (start now; T-6 waits for P-14a and P-22 only)
 - **Requirements:** FR-5 (Re-lock), FR-3 (Quality Assessed already in Reporting), FR-4 (Release in flight, `qaed`), FR-3 (Admin ended after close); Q-1, Q-2, Q-3, Q-4
 - **Design refs:** design.md § 11 P-14a, P-14b, P-15, P-16; `judgment.md` N-2
 - **Scope:** no code. Santi asks and records the answers in `design.md` § 11 (each row becomes verified, or goes to the Pivot Protocol):
   - **Reporting team:**
-    - P-14a: does intake take back a result whose `not_qaed` release was accepted? Try one on Reporting TEST. **Answered yes (Reporting team via Santi, 2026-12-11); TEST call still owed.**
+    - P-14a: does intake take back a result whose `not_qaed` release was accepted? Try one on Reporting TEST. **Verified on Reporting TEST (Santi, 2026-12-14): result 12688 → `taken`, `changed: true`.**
     - P-14b: is a `qaed` release final? **Answered yes (Reporting team via Santi, 2026-12-11).**
     - Q-2: what does intake answer for an unsubmitted result?
     - N-2: what happens to a second release for a result already Quality Assessed?
-    - P-22 (added 2026-12-11, option A'): does intake on a result Reporting still holds In QA answer `taken` and change nothing? Try one on Reporting TEST.
+    - P-22 (added 2026-12-11, option A'): does intake on a result Reporting still holds In QA answer `taken` and change nothing? Try one on Reporting TEST. **Verified on Reporting TEST (Santi, 2026-12-14): result 11598 → `taken`, `changed: false`, prtest unchanged.**
   - **Mariagiulia:** P-15 (Admin ends go back; sign-offs stay).
   - **Cris:** P-16 (`TZ` of every QA server process).
 - **Tests:** none.
