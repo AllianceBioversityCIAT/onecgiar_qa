@@ -122,6 +122,24 @@ describe('results.mapper', () => {
     expect(vm.id).toBe(41);
   });
 
+  describe('New / Updated result (MG, 14-Dec: Reporting is_replicated, as the old QA showed it)', () => {
+    it('true reads "Updated result" and false "New result", each with its hint', () => {
+      expect(toRowVm(row({ isReplicated: true }))).toMatchObject({ origin: { label: 'Updated result', hint: 'Updated from an earlier report' } });
+      expect(toRowVm(row({ isReplicated: false }))).toMatchObject({ origin: { label: 'New result', hint: 'First time reported' } });
+    });
+
+    it('unknown (null), an older server (no field) or anything that is not a boolean shows nothing', () => {
+      expect(toRowVm(row({ isReplicated: null }))).toMatchObject({ origin: null });
+      expect(toRowVm(row())).toMatchObject({ origin: null });
+      expect(toRowVm(row({ isReplicated: 'true' as unknown as boolean }))).toMatchObject({ origin: null });
+    });
+
+    it('is never the round-2 "Updated" flag (fields changed between rounds): each keeps its own value', () => {
+      expect(toRowVm(row({ updated: true }))).toMatchObject({ updated: true, origin: null });
+      expect(toRowVm(row({ updated: false, isReplicated: true }))).toMatchObject({ updated: false, origin: { label: 'Updated result' } });
+    });
+  });
+
   it('timeline picker: official first, step state as the tag, no "All timelines"', () => {
     const options = timelineOptions([
       timeline({ id: 30, name: 'Extra', kind: 'additional', step: null }),

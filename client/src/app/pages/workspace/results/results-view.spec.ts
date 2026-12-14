@@ -836,6 +836,165 @@ describe('ResultsView on the worklist API', () => {
     expect(api.last().query.q).toBe('testin ceters');
   });
 
+  describe('New / Updated result (MG, 14-Dec): a pill per row and an Origin filter, only once the server sends isReplicated', () => {
+    interface Comp { setOrigins(v: readonly string[]): void; setStatuses(v: readonly string[]): void }
+    const comp = (harness: RouterTestingHarness) => harness.routeDebugElement!.componentInstance as Comp;
+    const originFilter = (harness: RouterTestingHarness) =>
+      // Its name grows with the selection ("Origin, 1 selected").
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('qa-multi-select button[aria-label="Origin"], qa-multi-select button[aria-label^="Origin, "]');
+    const originChip = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('button[aria-label="Remove Origin filter"]');
+    const sentOrigin = () => api.calls.filter((c) => 'origin' in c.query);
+    /** The pill's visible words (its screen-reader hint left out). */
+    const label = (pill: Element | null) =>
+      pill ? [...pill.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim() : null;
+    const totalOf = (n: number) => ({ counters: { pending: n, finished: 0, total: n } });
+
+    it('each row reads "Updated result" (true) or "New result" (false), with a screen-reader hint; nothing when null or absent', async () => {
+      api.pageAnswer = () =>
+        of(page([row('9890', { isReplicated: true }), row('9891', { isReplicated: false }), row('9892', { isReplicated: null }), row('9893')]));
+      const harness = await open('/results');
+      const pills = [...harness.routeNativeElement!.querySelectorAll('tbody tr')].map((tr) => tr.querySelector<HTMLElement>('[data-origin]'));
+      expect(pills.map(label)).toEqual(['Updated result', 'New result', null, null]);
+      // Under the row link (no z-index, no tooltip): a click on the pill opens the result like the rest of the row.
+      expect(pills.slice(0, 2).map((p) => [p!.getAttribute('title'), /\bz-|relative/.test(p!.className)])).toEqual([[null, false], [null, false]]);
+      expect(pills.map((p) => p?.querySelector('.sr-only')?.textContent?.trim() ?? null)).toEqual([
+        ': Updated from an earlier report',
+        ': First time reported',
+        null,
+        null,
+      ]);
+    });
+
+    it('the pill sits by the code, apart from the round-2 "Updated" of the QA stage cell, and does not look like a status', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: true, updated: true, round: 2 })]));
+      const harness = await open('/results');
+      const tr = harness.routeNativeElement!.querySelector('tbody tr')!;
+      const pill = tr.querySelector<HTMLElement>('[data-origin]')!;
+      expect(pill.closest('td')?.querySelector('a')?.textContent?.trim()).toBe('9890');
+      const stage = [...tr.querySelectorAll('td')].find((td) => td.textContent?.includes('Pending'))!;
+      expect(stage.textContent).toContain('Updated');
+      expect(stage.contains(pill)).toBe(false);
+      expect(stage.textContent).not.toContain('Updated result');
+      expect(pill.className).not.toContain('qa-tag');
+      expect(pill.className).not.toContain('qa-dot');
+    });
+
+    it('an older server (no isReplicated key): no Origin filter, chip or origin param, even with ?origin= in the URL', async () => {
+      const harness = await open('/results?origin=updated');
+      expect(originFilter(harness)).toBeNull();
+      expect(originChip(harness)).toBeNull();
+      comp(harness).setStatuses(['pending']);
+      await settle(harness);
+      expect(api.calls.length).toBeGreaterThan(1);
+      expect(sentOrigin()).toHaveLength(0);
+    });
+
+    it('rows that carry the key, even all null, show the filter; New and Updated are offered with their hints', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: null })]));
+      const harness = await open('/results');
+      const button = originFilter(harness)!;
+      expect(button).not.toBeNull();
+      expect(sentOrigin()).toHaveLength(0); // nothing asked for yet
+      button.click();
+      await settle(harness);
+      const panel = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Origin"]')!;
+      const options = [...panel.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+      expect(options.map((o) => o.querySelector('[data-option-note]')?.previousElementSibling?.textContent?.trim())).toEqual(['New result', 'Updated result']);
+      expect(options.map((o) => o.querySelector('[data-option-note]')?.textContent?.trim())).toEqual(['First time reported', 'Updated from an earlier report']);
+      document.querySelectorAll('.cdk-overlay-container').forEach((c) => (c.innerHTML = ''));
+    });
+
+    it('picking New and Updated sends origin and writes it to the URL with a chip; removing the chip drops both', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: false })]));
+      const harness = await open('/results');
+      comp(harness).setOrigins(['new', 'updated']);
+      await settle(harness);
+      expect(api.last().query.origin).toEqual(['new', 'updated']);
+      expect(router.url).toContain('origin=new,updated');
+      originChip(harness)!.click();
+      await settle(harness);
+      expect('origin' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('origin=');
+    });
+
+    it('an Origin filter in the URL waits for the server to show it knows it, then asks again with it before showing rows', async () => {
+      api.pageAnswer = (_id, q) =>
+        of(q.origin ? page([row('9891', { isReplicated: true })]) : page([row('9890', { isReplicated: false }), row('9891', { isReplicated: true })]));
+      const harness = await open('/results?origin=updated');
+      expect(api.calls.map((c) => c.query.origin ?? null)).toEqual([null, ['updated']]);
+      expect(codes(harness)).toEqual(['9891']);
+      expect(originChip(harness)).not.toBeNull();
+    });
+
+    it('opened bare again (the review "Back to results"), the list keeps its Origin filter', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: true })]));
+      const harness = await open('/results?origin=updated');
+      await router.navigateByUrl('/results/9890?timeline=29');
+      await settle(harness);
+      api.calls.length = 0;
+      await router.navigateByUrl('/results');
+      await settle(harness);
+      expect(api.last().query.origin).toEqual(['updated']);
+      expect(router.url).toContain('origin=updated');
+    });
+
+    it('coming back to the list with an Origin filter asks once, with it: the server was already known', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: true })]));
+      const harness = await open('/results?origin=updated');
+      await router.navigateByUrl('/results/9890?timeline=29');
+      await settle(harness);
+      api.calls.length = 0;
+      await router.navigateByUrl('/results');
+      await settle(harness);
+      expect(api.calls.map((c) => c.query.origin ?? null)).toEqual([['updated']]);
+    });
+
+    it('a server that refuses origin (400, rolled back): "Try again" asks without it and the filter hides', async () => {
+      let rolledBack = false;
+      api.pageAnswer = (_id, q) =>
+        q.origin && rolledBack
+          ? throwError(() => new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'property origin should not exist' }))
+          : of(page([row('9890', rolledBack ? {} : { isReplicated: false })]));
+      const harness = await open('/results?origin=new');
+      expect(api.last().query.origin).toEqual(['new']);
+      rolledBack = true;
+      comp(harness).setStatuses(['pending']);
+      await settle(harness);
+      expect(text(harness)).toContain('The results could not load.');
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Try again'))!.click();
+      await settle(harness);
+      expect('origin' in api.last().query).toBe(false);
+      expect(codes(harness)).toEqual(['9890']);
+      expect(originFilter(harness)).toBeNull();
+    });
+
+    it('a filter that matches nothing keeps the Origin filter and its chip (an empty page says nothing about the server)', async () => {
+      api.pageAnswer = (_id, q) => of(q.origin ? page([], totalOf(1)) : page([row('9890', { isReplicated: false })]));
+      const harness = await open('/results');
+      comp(harness).setOrigins(['updated']);
+      await settle(harness);
+      expect(text(harness)).toContain('No results match your filters.');
+      expect(originFilter(harness)).not.toBeNull();
+      expect(originChip(harness)).not.toBeNull();
+    });
+
+    it('a server that stops sending the key (rolled back) hides the filter and stops sending origin', async () => {
+      let live = true;
+      api.pageAnswer = () => of(page([row('9890', live ? { isReplicated: false } : {})]));
+      const harness = await open('/results?origin=new');
+      expect(api.last().query.origin).toEqual(['new']);
+      live = false;
+      comp(harness).setStatuses(['pending']);
+      await settle(harness);
+      comp(harness).setStatuses([]);
+      await settle(harness);
+      expect('origin' in api.last().query).toBe(false);
+      expect(originFilter(harness)).toBeNull();
+      expect(originChip(harness)).toBeNull();
+    });
+  });
+
   it('UX-16: a long Status option can be read whole (wider panel, tooltip on the cut label)', async () => {
     const long = 'Removed from QA process (Not submitted in the reporting tool)';
     api.optionsAnswer = () => of({ ...OPTIONS, statuses: [...OPTIONS.statuses, { key: 'unresolved' as const, label: long }] });

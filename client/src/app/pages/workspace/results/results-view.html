@@ -51,6 +51,10 @@
           <qa-multi-select [value]="statuses()" (valueChange)="setStatuses($event)" [options]="statusOptions()" label="Status" [searchable]="false" panelWidth="340px" listMaxHeight="none" />
           <qa-multi-select [value]="programs()" (valueChange)="setPrograms($event)" [options]="programOptions()" label="Science program" searchPlaceholder="Search programs" emptyText="Nothing matches that search." panelWidth="320px" />
           <qa-multi-select [value]="types()" (valueChange)="setTypes($event)" [options]="typeOptions()" label="Result type" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
+          <!-- MG, 14-Dec: New / Updated results; only once the server sends isReplicated (an older one does not take `origin`). -->
+          @if (store.originSupported()) {
+            <qa-multi-select [value]="origins()" (valueChange)="setOrigins($event)" [options]="originOptions" label="Origin" [searchable]="false" [bulkActions]="false" panelWidth="280px" listMaxHeight="none" />
+          }
         </div>
 
         @if (applied().length) {
