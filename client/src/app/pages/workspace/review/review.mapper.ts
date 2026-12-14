@@ -617,6 +617,8 @@ export interface LeadContext {
   readonly remove?: boolean;
   /** The caller's user id: one's own comment is withdrawn, never deleted. */
   readonly me?: number | null;
+  /** The reader is the Lead of a round-2 view (not the TPB, the PPU, an assessor or round 1): QA-02 (c) warns it. */
+  readonly roundTwoLead?: boolean;
 }
 const NO_LEAD: LeadContext = { decide: false, othersGreen: false };
 
@@ -660,6 +662,18 @@ const RESPONSE_TONES: Readonly<Record<ProgramResponseKind, ResponseTone>> = {
 };
 /** The program accepted the comment (with or without a text). */
 const isAccept = (kind: ProgramResponseKind): boolean => RESPONSE_TONES[kind] === 'agreed';
+/**
+ * Item 2 / QA-02 (c): the program accepted the comment, yet the field reads as in round 1. Only on the server's own
+ * `updated: false`: absent (an older server) says nothing about a change, so nothing is claimed.
+ */
+const acceptedButSame = (f: Pick<AssessmentField, 'updated'>, t: ThreadItem): boolean =>
+  !!t.response && isAccept(t.response.kind) && f.updated === false;
+/**
+ * QA-02 (c) (MG, 14-dic-2026): the Lead of round 2 sees a warning on a CORE field one of whose round-1 comments the
+ * program accepted while the field did not change. `thread` = the field's thread as `toThreadVm` built it.
+ */
+const acceptedUnchangedOf = (f: AssessmentField, lead: LeadContext, thread: readonly ThreadItemVm[]): boolean =>
+  lead.roundTwoLead === true && isAssessed(f) && f.core && thread.some((t) => t.unchanged);
 
 /** The thread heading of a field: the TPB / PPU headings only where the field has a case, else the neutral one. */
 function threadTitleOf(f: AssessmentField, mode: ReviewerMode): string {
@@ -700,7 +714,7 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
         ? { who: t.response.respondedBy.name, label: RESPONSE_LABELS[t.response.kind], tone: RESPONSE_TONES[t.response.kind], date: romeDay(t.response.respondedAt), text: t.response.body ?? '' }
         : null,
       // Item 2: the program said it accepted, yet the field is the same as in round 1 (the Lead's call to escalate).
-      unchanged: mode === 'lead' && !!t.response && isAccept(t.response.kind) && f.updated !== true,
+      unchanged: mode === 'lead' && acceptedButSame(f, t),
       clarifications: t.clarifications.map((c) => ({
         question: c.question,
         askedOn: romeDay(c.requestedAt),
@@ -937,6 +951,7 @@ export function toFieldVm(
     // Open while a comment waits, or one the program accepted but did not change (item 2: the Lead must see it to escalate).
     threadOpen: leadThread.some((t) => t.pending || t.unchanged),
     threadTitle: threadTitleOf(f, lead.mode ?? 'lead'),
+    acceptedUnchanged: acceptedUnchangedOf(f, lead, leadThread),
   };
 }
 
@@ -1134,7 +1149,7 @@ export function toTocVm(
     // Round 2 (Lead): the field's round-1 thread and own comments go on its first card, as on a field card.
     const context = lead?.(f) ?? NO_LEAD;
     const leadThread = toThreadVm(f, context);
-    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending || t.unchanged), threadTitle: threadTitleOf(f, context.mode ?? 'lead') };
+    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending || t.unchanged), threadTitle: threadTitleOf(f, context.mode ?? 'lead'), acceptedUnchanged: acceptedUnchangedOf(f, context, leadThread) };
     const status = (i: number): TocStatus =>
       i === 0
         ? { ...cardStatus(f, writable), ...thread, before: null }
@@ -1376,6 +1391,7 @@ export function toReviewVm(
     othersGreen: !judge && greyCores.every((k) => k === f.key),
     remove,
     me,
+    roundTwoLead: roundTwo && mode === 'lead',
   });
   const evidence = evidenceContextOf(view);
   const values = valuesOf(view);

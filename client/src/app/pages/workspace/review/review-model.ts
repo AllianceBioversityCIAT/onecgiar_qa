@@ -84,6 +84,12 @@ export interface CardStatusVm {
    * card draws its rail and its mark in amber. Absent / false on a read-only page and for the TPB and the PPU.
    */
   readonly pending?: boolean;
+  /**
+   * QA-02 (c) (MG, 14-dic-2026): the Lead in round 2, on a core field: the program accepted a round-1 comment, yet the
+   * field did not change since round 1, so the card head shows a warning icon. Absent / false anywhere else (the TPB,
+   * the PPU, an assessor, round 1, a field that is not core, or an older server that does not send `updated`).
+   */
+  readonly acceptedUnchanged?: boolean;
 }
 
 export interface ScaleCell {
