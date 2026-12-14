@@ -12,6 +12,7 @@ import { EarlyMove } from './early-move';
 
 // @akili-spec changes/move-ahead-early (front contract § 1-2: errors, idempotency, re-read on 409)
 const T58: Timeline = { id: 't58', apiId: 58, name: 'December batch', kind: 'Official', status: 'Live', results: 43, programs: [], types: [], steps: [] };
+const T59: Timeline = { ...T58, id: 't59', apiId: 59, name: 'January batch', kind: 'Sub-timeline' };
 
 const readiness = (over: Partial<EarlyReadiness> = {}): EarlyReadiness => ({
   available: true,
@@ -228,6 +229,53 @@ describe('EarlyMove', () => {
       await early.move(SP03);
       expect(loads.resume).toHaveBeenCalled();
       expect(early.error()).toMatch(/another load/i);
+    });
+
+    it('a refusal shown in the open drawer is not also a toast', async () => {
+      startAnswer = () => throwError(() => apiError(409, 'EARLY_CELLS_NOT_READY'));
+      await early.move(SP03);
+      expect(early.error()).toMatch(/no longer ready/i);
+      expect(toasts.error).not.toHaveBeenCalled();
+    });
+
+    it('a refusal that lands after the drawer closed is told as a toast, never lost', async () => {
+      const answer = new Subject<LoadStarted>();
+      startAnswer = () => answer;
+      const done = early.move(SP03);
+      early.open.set(false);
+      answer.error(apiError(409, 'EARLY_CELLS_NOT_READY'));
+      expect(await done).toBe(false);
+      expect(toasts.error).toHaveBeenCalledWith(expect.stringMatching(/no longer ready/i));
+    });
+
+    it("a refusal of one timeline goes to a toast, not into another timeline's open drawer", async () => {
+      store.timelines.set([T58, T59]);
+      const answer = new Subject<LoadStarted>();
+      startAnswer = () => answer;
+      const done = early.move(SP03);
+      early.open.set(false);
+      early.openDrawer(T59);
+      answer.error(apiError(503, 'SERVICE_UNAVAILABLE'));
+      await done;
+      expect(toasts.error).toHaveBeenCalledTimes(1);
+      expect(early.error()).toBeNull();
+      expect(early.open()).toBe(true);
+      expect(early.timeline()).toBe(T59);
+    });
+
+    it("an accepted move of one timeline leaves another timeline's open drawer open", async () => {
+      store.timelines.set([T58, T59]);
+      const answer = new Subject<LoadStarted>();
+      startAnswer = () => answer;
+      const done = early.move(SP03);
+      early.open.set(false);
+      early.openDrawer(T59);
+      answer.next({ id: 50, status: 'running' });
+      answer.complete();
+      expect(await done).toBe(true);
+      expect(loads.track).toHaveBeenCalledWith(T58, { id: 50, status: 'running' });
+      expect(early.open()).toBe(true);
+      expect(early.timeline()).toBe(T59);
     });
 
     it('the error clears when the drawer opens again', async () => {

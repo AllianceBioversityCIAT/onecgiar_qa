@@ -132,6 +132,8 @@ export class EarlyMove {
   /**
    * POST the chosen cells. A new `Idempotency-Key` for every new request; the same one only to retry the same body
    * after a 5xx, a network failure or `IDEMPOTENCY_IN_PROGRESS`. After any 4xx the next try gets a new key.
+   * The answer belongs to the timeline it was sent for: if the admin closed the drawer, or opened another timeline's,
+   * meanwhile, a refusal is told as a toast (never lost, never shown in the other drawer) and a success closes nothing.
    */
   async move(cells: readonly EarlyCellRef[]): Promise<boolean> {
     const t = this.timeline();
@@ -142,17 +144,20 @@ export class EarlyMove {
     this.pending = { signature, key };
     this.moving.set(true);
     this.error.set(null);
+    const stillHere = () => this.open() && this.timeline()?.apiId === apiId;
     try {
       const started = await firstValueFrom(this.api.startEarly(apiId, t.name, cells, key));
       this.pending = null;
       this.loads.track(t, started);
-      this.open.set(false);
+      if (stillHere()) this.open.set(false);
       this.toasts.success('Results are moving to step 3. Lead assessors can review them as they arrive.');
       return true;
     } catch (error) {
       const e = toApiError(error);
       if (!retrySameKey(e)) this.pending = null;
-      this.error.set(earlyMoveErrorMessage(e));
+      const message = earlyMoveErrorMessage(e);
+      if (stillHere()) this.error.set(message);
+      else this.toasts.error(message);
       if (REREAD_AFTER.has(e.code)) void this.read(apiId);
       if (e.code === LOAD_ERROR.ALREADY_RUNNING) await this.loads.resume(this.store.timelines());
       if (e.code === LOAD_ERROR.TIMELINES_NOT_FOUND) void this.store.load(true);

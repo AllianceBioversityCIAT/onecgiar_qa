@@ -1,6 +1,6 @@
 import { Component, computed, input, linkedSignal, model, output } from '@angular/core';
 import { EarlyCellRef, EarlyReadinessCell } from '../../../core/api/loads.models';
-import { QaButtonImports, QaDrawerImports, QaLoadingImports, QaProgress, QaSegmented, QaSegmentedOption, QaSwitch } from '../../../ui';
+import { QaButtonImports, QaDrawerCloseGuard, QaDrawerImports, QaLoadingImports, QaProgress, QaSegmented, QaSegmentedOption, QaSwitch } from '../../../ui';
 import { Timeline } from './cycle.mock';
 import { formatNumber } from './cycle.logic';
 import { EarlyGroup, cellKey, cellReady, heroCount, programGroups, selectedCells, typeGroups } from './early-groups';
@@ -32,6 +32,7 @@ let nextId = 0;
   template: `
     <qa-drawer
       [(open)]="open"
+      [closeGuard]="stayWhileMoving"
       title="Move results ahead early"
       subtitle="Sends groups whose results were all resubmitted in the Reporting Tool to the Lead assessors now, without waiting for the step to open. The rest keep their dates."
       width="720px"
@@ -241,6 +242,8 @@ export class EarlyMoveDrawer {
 
   protected readonly fmt = formatNumber;
   protected readonly modes = MODES;
+  /** Esc / overlay / X wait for the move's answer, so a refusal shows here instead of after the drawer is gone. */
+  protected readonly stayWhileMoving: QaDrawerCloseGuard = () => !this.busy();
   protected readonly key = cellKey;
   protected readonly ready = cellReady;
   private readonly uid = `qa-early-${++nextId}`;

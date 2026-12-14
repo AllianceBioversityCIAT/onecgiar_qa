@@ -136,6 +136,19 @@ describe('EarlyMoveDrawer', () => {
     expect(button(/^Yes, move results$/)!.disabled).toBe(true);
   });
 
+  it('while the move runs, Esc does not close the drawer (the answer stays where the admin looks)', async () => {
+    fixture.componentInstance.busy.set(true);
+    await settle();
+    document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    expect(fixture.componentInstance.open()).toBe(true);
+    fixture.componentInstance.busy.set(false);
+    await settle();
+    document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    expect(fixture.componentInstance.open()).toBe(false);
+  });
+
   it('groups by result type', async () => {
     await mode(/Result type/);
     expect(rows().map((r) => squash(r.querySelector('[data-testid="early-group-name"]')))).toEqual(['Policy change', 'Innovation development']);
