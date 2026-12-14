@@ -85,6 +85,37 @@ describe('results.mapper', () => {
     expect(toRowVm(row({ comments: 3, answeredBySp: 2 })).answeredBySp).toBe(2);
   });
 
+  describe('Knowledge Products: type and MELIA (Sara, 14-Dec)', () => {
+    const kp = (value: WorklistRow['kp']) =>
+      toRowVm(row({ resultType: { key: 'knowledge_product', label: 'Knowledge product' }, kp: value }));
+
+    it('an older server (no kp field) and a result that is not a KP (kp null) show neither', () => {
+      expect(toRowVm(row())).toMatchObject({ kpType: null, melia: false });
+      expect(toRowVm(row({ kp: null }))).toMatchObject({ kpType: null, melia: false });
+    });
+
+    it('a KP carries its type; MELIA only when isMelia is true (false and null are not MELIA)', () => {
+      expect(kp({ type: 'Journal Article', isMelia: true, group: 'Peer-reviewed' })).toMatchObject({ kpType: 'Journal Article', melia: true });
+      expect(kp({ type: 'Working Paper', isMelia: false, group: null })).toMatchObject({ kpType: 'Working Paper', melia: false });
+      expect(kp({ type: 'Book', isMelia: null, group: null })).toMatchObject({ kpType: 'Book', melia: false });
+    });
+
+    it('a KP whose type is unknown (null or blank) shows no type, and MELIA still shows', () => {
+      expect(kp({ type: null, isMelia: true, group: null })).toMatchObject({ kpType: null, melia: true });
+      expect(kp({ type: '   ', isMelia: false, group: null })).toMatchObject({ kpType: null, melia: false });
+      expect(kp({ type: '  Report ', isMelia: false, group: null })).toMatchObject({ kpType: 'Report' });
+    });
+
+    it('the contract is not deployed yet: a type that is not text shows none instead of breaking the list', () => {
+      const odd = { type: { id: 2, name: 'Journal Article' }, isMelia: 'yes', group: null } as unknown as WorklistRow['kp'];
+      expect(kp(odd)).toMatchObject({ kpType: null, melia: false });
+    });
+
+    it('group is not shown (not on the row view)', () => {
+      expect(Object.values(kp({ type: 'Brief', isMelia: false, group: 'Grey literature' }))).not.toContain('Grey literature');
+    });
+  });
+
   it('the code is text for the table and the link, the row id is the membership (one result can be listed twice)', () => {
     const vm = toRowVm(row({ membershipId: 41 }));
     expect(vm.code).toBe('9890');

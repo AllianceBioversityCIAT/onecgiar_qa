@@ -121,6 +121,15 @@ export interface WorklistQuery {
   readonly cursor?: string;
 }
 
+/** What a worklist row says about a Knowledge Product. Each value can be unknown (`null`). */
+export interface WorklistKp {
+  /** As Reporting names it: "Journal Article", "Working Paper"… */
+  readonly type: string | null;
+  readonly isMelia: boolean | null;
+  /** Sent by the server, not shown yet. */
+  readonly group: string | null;
+}
+
 export interface WorklistRow {
   readonly membershipId: number;
   readonly resultCode: number;
@@ -134,6 +143,11 @@ export interface WorklistRow {
   readonly updated: boolean;
   readonly program: ProgramRef;
   readonly resultType: KeyLabel;
+  /**
+   * Knowledge Products only (Sara, 14-Dec; worklist contract with Santi): the KP type and whether it is MELIA.
+   * `null` on any other result; absent on an older server.
+   */
+  readonly kp?: WorklistKp | null;
   /** Every comment on the result, in any state. */
   readonly comments: number;
   /**

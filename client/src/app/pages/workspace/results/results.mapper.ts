@@ -22,6 +22,10 @@ export function toRowVm(row: WorklistRow): ResultRowVm {
     title: row.title ?? String(row.resultCode),
     meta: `${row.program.code}${assessor}`,
     type: row.resultType.label,
+    // Sara, 14-Dec: Knowledge Products say which kind they are and whether they are MELIA (`group` is not shown yet).
+    // Only text counts: an unexpected shape from a new server shows no type rather than breaking the list.
+    kpType: (typeof row.kp?.type === 'string' && row.kp.type.trim()) || null,
+    melia: row.kp?.isMelia === true,
     comments: row.comments,
     answeredBySp: row.answeredBySp,
     updated: row.updated,

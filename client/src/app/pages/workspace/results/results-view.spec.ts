@@ -157,6 +157,60 @@ describe('ResultsView on the worklist API', () => {
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/results/9890?timeline=29']);
   });
 
+  describe('Knowledge Products: type and MELIA in the meta line (Sara, 14-Dec)', () => {
+    const KP = { key: 'knowledge_product', label: 'Knowledge product' };
+
+    it('a KP row shows its type and, only when isMelia is true, a MELIA pill; a non-KP row and an older server show neither', async () => {
+      api.pageAnswer = () =>
+        of(
+          page([
+            row('9890', { resultType: KP, kp: { type: 'Journal Article', isMelia: true, group: 'Peer-reviewed' } }),
+            row('9891', { resultType: KP, kp: { type: 'Working Paper', isMelia: false, group: null } }),
+            row('9892', { resultType: KP, kp: { type: null, isMelia: true, group: null } }),
+            row('9893', { resultType: KP, kp: { type: 'Book', isMelia: null, group: null } }),
+            row('9894', { kp: null }),
+            row('9895'), // an older server: no kp field at all
+          ]),
+        );
+      const harness = await open('/results');
+      const trs = [...harness.routeNativeElement!.querySelectorAll('tbody tr')];
+      expect(trs.map((tr) => tr.querySelector('[data-kp-type]')?.textContent?.trim() ?? null)).toEqual([
+        'Journal Article',
+        'Working Paper',
+        null,
+        'Book',
+        null,
+        null,
+      ]);
+      expect(trs.map((tr) => tr.querySelector('[data-melia]')?.textContent?.trim() ?? null)).toEqual(['MELIA', null, 'MELIA', null, null, null]);
+      // `group` is sent but not shown for now.
+      expect(text(harness)).not.toContain('Peer-reviewed');
+    });
+
+    it('they go next to the result type: under the meta line below 896px, under "Knowledge product" in the Result type column from 896px; the pill is never cut', async () => {
+      api.pageAnswer = () =>
+        of(page([row('9890', { resultType: KP, assessedBy: [{ id: 3, nickname: 'mchen' }], kp: { type: 'Journal Article', isMelia: true, group: null } })]));
+      const harness = await open('/results');
+      const tr = harness.routeNativeElement!.querySelector('tbody tr')!;
+      const lines = [...tr.querySelectorAll<HTMLElement>('[data-kp-line]')];
+      expect(lines).toHaveLength(2);
+      const [underMeta, inTypeColumn] = lines;
+      // Title cell: the line right under "SP02 · mchen · Knowledge product", hidden from 896px.
+      expect(underMeta.previousElementSibling?.textContent?.replace(/\s+/g, ' ').trim()).toBe('SP02 · mchen · Knowledge product');
+      expect(underMeta.className).toContain('@min-[896px]:hidden');
+      // Result type column (shown only from 896px): under the type label.
+      expect(inTypeColumn.previousElementSibling?.textContent?.trim()).toBe('Knowledge product');
+      expect(inTypeColumn.closest('td')?.className).toContain('@min-[896px]:block');
+      expect(inTypeColumn.closest('td')?.className).toContain('hidden');
+      for (const line of lines) {
+        expect(line.querySelector('[data-kp-type]')?.textContent?.trim()).toBe('Journal Article');
+        const pill = line.querySelector<HTMLElement>('[data-melia]')!;
+        expect(pill.closest('.truncate')).toBeNull();
+        expect(pill.className).toContain('flex-none');
+      }
+    });
+  });
+
   it('loading shows the skeleton with the shape of the table', async () => {
     const pending = new Subject<WorklistPage>();
     api.pageAnswer = () => pending;
