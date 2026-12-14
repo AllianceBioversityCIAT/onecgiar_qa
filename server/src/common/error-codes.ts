@@ -294,6 +294,22 @@ export const ERROR_CATALOG = {
     message:
       'Step 1 is still closing some results of this timeline. Wait a minute, then try again.',
   },
+  // @akili-spec changes/move-ahead-early (MAE-R-2, design 6.2, 9)
+  EARLY_STEP_NOT_PROGRAMS: {
+    status: 409,
+    message:
+      'An early move can start only while the programs step is in progress. Use a normal load in any other step.',
+  },
+  EARLY_CELLS_NOT_READY: {
+    status: 409,
+    message:
+      'Some chosen groups are not ready to move: a result is still waiting, or the group has no results back. Review the groups and try again.',
+  },
+  EARLY_NO_LEAD_STEP: {
+    status: 409,
+    message:
+      'This timeline has no Lead assessors step, so results cannot be moved early.',
+  },
   LOADS_NOT_FOUND: { status: 404, message: 'This load does not exist.' },
   LOADS_CATALOG_MISSING: {
     status: 409,

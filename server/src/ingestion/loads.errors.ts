@@ -51,3 +51,32 @@ export class LoadCatalogMissingError extends ConflictException {
     super(errorBody('LOADS_CATALOG_MISSING'));
   }
 }
+
+// @akili-spec changes/move-ahead-early (MAE-R-2, design 6.2)
+
+/** An early move was asked while the step in force is not the in-progress `programs` step. */
+export class EarlyStepNotProgramsError extends ConflictException {
+  constructor() {
+    super(errorBody('EARLY_STEP_NOT_PROGRAMS'));
+  }
+}
+
+/** The timeline has no `lead_assessors` step for an early move to enter. */
+export class EarlyNoLeadStepError extends ConflictException {
+  constructor() {
+    super(errorBody('EARLY_NO_LEAD_STEP'));
+  }
+}
+
+/**
+ * Some chosen cells cannot move: a waiting result, no candidate, or a cell
+ * outside the timeline's scope. `cells` (the cells as the request named them)
+ * is forwarded by the global filter as `error.cells`; nothing is written.
+ */
+export class EarlyCellsNotReadyError extends ConflictException {
+  constructor(
+    readonly cells: ReadonlyArray<{ programId: number; resultTypeKey: string }>,
+  ) {
+    super({ ...errorBody('EARLY_CELLS_NOT_READY'), cells });
+  }
+}

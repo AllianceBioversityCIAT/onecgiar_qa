@@ -153,6 +153,8 @@ export interface FakeMembership {
   reportingState?: TimelineResultReportingState | null;
   /** `timeline_results.round_one_unfinished_at` (FR-9): set = the result reads `not_finished`; absent = NULL. */
   roundOneUnfinishedAt?: Date | null;
+  /** `timeline_results.moved_early_at` (changes/move-ahead-early, DD-6): set = moved early; absent = NULL. */
+  movedEarlyAt?: Date | null;
   /** `timeline_results.round_one_unreviewed_keys` (FR-12), kept by the step-1 close; absent = NULL. */
   roundOneUnreviewedKeys?: string[] | null;
   changedFields?: string[] | null;
@@ -590,6 +592,10 @@ export class InMemoryWorklistStore implements WorklistStore {
           name: t.name,
           kind: t.kind,
           steps: [...t.steps].sort((a, b) => a.position - b.position),
+          // changes/move-ahead-early: the EXISTS over `moved_early_at IS NOT NULL` of the adapter.
+          movedEarly: this.world.memberships.some(
+            (m) => m.timelineId === t.id && (m.movedEarlyAt ?? null) !== null,
+          ),
           roleCodes: this.world.timelineUsers
             .filter(
               (row) =>
@@ -720,6 +726,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         endReason: m.endReason ?? null,
         leadEscalated: this.world.leadEscalated(m),
         tpbEscalated: this.world.tpbEscalated(m),
+        movedEarly: (m.movedEarlyAt ?? null) !== null,
       };
       const authoredClarification = this.world.comments.some(
         (c) =>
@@ -766,6 +773,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         endReason: facts.endReason,
         leadEscalated: facts.leadEscalated === true,
         tpbEscalated: facts.tpbEscalated === true,
+        movedEarly: facts.movedEarly === true,
         comments:
           assessment === undefined
             ? 0
@@ -947,6 +955,7 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       endReason: found.endReason ?? null,
       reportingState: found.reportingState ?? null,
       roundOneUnfinished: (found.roundOneUnfinishedAt ?? null) !== null,
+      movedEarly: (found.movedEarlyAt ?? null) !== null,
       signedOff: this.world.signedOff(assessment?.id),
       snapshotSk: found.snapshotSk ?? `SNAP#${found.resultCode}`,
       cycleYear: timeline?.cycleYear ?? 2026,
