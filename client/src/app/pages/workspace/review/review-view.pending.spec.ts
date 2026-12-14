@@ -371,6 +371,83 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       expect(byName(el, 'Finish assessment')).toBeDefined();
     });
 
+    describe('the reviewer moved on while the Approve was on its way: no jump', () => {
+      /** A green write that answers when the test says so. */
+      const slowWrite = () => {
+        const write = new Subject<ValidationSummary>();
+        api.setValidations.mockReturnValueOnce(write);
+        return (answer: ValidationSummary) => {
+          write.next(answer);
+          write.complete();
+        };
+      };
+
+      it('the comments drawer opened meanwhile keeps the focus and the text; no card lights behind it', async () => {
+        const el = await openGeo();
+        const land = slowWrite();
+        byName(el, 'Approve Countries')!.click();
+        await settle();
+        byName(el, 'Add comment for Countries')!.click();
+        await settle();
+        const box = document.querySelector<HTMLTextAreaElement>('#review-comment-draft')!;
+        box.value = 'Half a comment';
+        box.dispatchEvent(new Event('input'));
+        box.focus();
+        land(greens('geo.countries'));
+        await settle();
+        // The write went through (the live region says so) …
+        expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+        // … but the reviewer is writing: the drawer stays, the focus and the text with it.
+        expect(document.activeElement?.id).toBe('review-comment-draft');
+        expect(document.querySelector<HTMLTextAreaElement>('#review-comment-draft')!.value).toBe('Half a comment');
+        expect(card(el, 'geo.regions')!.hasAttribute('data-flash')).toBe(false);
+      });
+
+      it('another section opened meanwhile: the page stays on it', async () => {
+        const el = await open();
+        byName(el, 'Theory of Change, 1 pending')!.click();
+        await settle();
+        const land = slowWrite();
+        byName(el, 'Approve Contribution 1')!.click();
+        await settle();
+        const nav = [...el.querySelectorAll<HTMLButtonElement>('nav[aria-labelledby="review-sections-label"] button')];
+        nav.find((b) => text(b).startsWith('General information'))!.click();
+        await settle();
+        land(greens('toc.entries'));
+        await settle();
+        expect(text(announcer(el))).toContain('validated · 2 to go');
+        expect(sectionTitle(el)).toBe('General information');
+        expect(el.querySelector('[data-flash="true"]')).toBeNull();
+      });
+
+      it('Finish asked meanwhile: its warning keeps the stage, no card lights', async () => {
+        const el = await openGeo();
+        const land = slowWrite();
+        byName(el, 'Approve Countries')!.click();
+        await settle();
+        byName(footer(el), 'Finish assessment')!.click();
+        await settle();
+        expect(byName(footer(el), 'Finish anyway')).toBeDefined();
+        land(greens('geo.countries'));
+        await settle();
+        expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+        expect(byName(footer(el), 'Finish anyway')).toBeDefined();
+        expect(document.activeElement?.id).not.toBe('review-field-geo.regions');
+        expect(card(el, 'geo.regions')!.hasAttribute('data-flash')).toBe(false);
+      });
+
+      it('still in the section with nothing open: it does go on (the guard is not a blanket stop)', async () => {
+        const el = await openGeo();
+        const land = slowWrite();
+        byName(el, 'Approve Countries')!.click();
+        await settle();
+        land(greens('geo.countries'));
+        await settle();
+        expect(document.activeElement?.id).toBe('review-field-geo.regions');
+        expect(card(el, 'geo.regions')!.getAttribute('data-flash')).toBe('true');
+      });
+    });
+
     it('Undo does not move', async () => {
       const el = await open();
       api.setValidations.mockReturnValueOnce(of(summary()));

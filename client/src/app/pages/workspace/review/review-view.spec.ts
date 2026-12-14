@@ -1058,6 +1058,27 @@ describe('ReviewView on the assessment API', () => {
         expect(el.querySelector('[data-flash="true"]')?.id).toBe('review-field-general.description');
       });
 
+      it('F-068: the reason asked for another field while an Approve was on its way: no jump behind the dialog', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const write = new Subject<ValidationSummary>();
+        api.setValidations.mockReturnValueOnce(write);
+        const el = await open();
+        byName(el, 'Approve Description of Result')!.click();
+        await settle();
+        await approveIrl(el);
+        writeReason('Half a reason');
+        reasonBox()!.focus();
+        write.next(summary({ validations: [{ fieldKey: 'general.title', validated: true }, { fieldKey: 'general.description', validated: true }] }));
+        write.complete();
+        await settle();
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.description'] });
+        // The dialog keeps the focus and what was typed; the readiness card behind it does not take it nor light up.
+        expect(document.activeElement?.id).toBe('ai-reason');
+        expect(reasonBox()!.value).toBe('Half a reason');
+        expect(el.querySelector('[data-flash="true"]')).toBeNull();
+      });
+
       it('F-068: Cancel on the reason stays where it was (nothing validated, no jump)', async () => {
         api.view.mockReturnValue(of(irlView(false)));
         ai.list.mockReturnValue(of([irl(3)]));
@@ -1464,6 +1485,26 @@ describe('ReviewView on the assessment API', () => {
       expect(inThread(el, 'Escalate to TPB')).toBeDefined();
       // Not on the carried-green title, nor on the context field.
       expect(card(el, 'Title of Result').querySelector('[data-testid="lead-thread"]')).toBeNull();
+    });
+
+    it('F-068: typing a decision while an Approve was on its way: the jump does not take the focus from the box', async () => {
+      api.view.mockReturnValue(of(withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false }))));
+      const slow = new Subject<ValidationSummary>();
+      api.setValidations.mockReturnValueOnce(slow);
+      const el = await open();
+      byName(el, 'Approve Title of Result')!.click();
+      await settle();
+      inThread(el, 'Escalate to TPB')!.click();
+      harness.detectChanges();
+      write('TPB should');
+      decisionBox()!.focus();
+      slow.next(summary({ validations: [{ fieldKey: 'general.title', validated: true }] }));
+      slow.complete();
+      await settle();
+      expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
+      expect(document.activeElement?.id).toBe('lead-decision-41');
+      expect(decisionBox()!.value).toBe('TPB should');
+      expect(el.querySelector('[data-flash="true"]')).toBeNull();
     });
 
     it('a decision needs a comment: an empty Save sends nothing and says why next to the control', async () => {

@@ -45,6 +45,10 @@ const COMPACT_QUERY = '(max-width: 767.98px)';
 const PENDING_LIT_MS = 4000;
 /** F-067: the air above a card too tall to be centred, when "Next to validate" shows it from its top. */
 const CARD_TOP_GAP_PX = 12;
+/** F-068: a focused element the reviewer types in; the jump after an Approve never takes the focus from it. */
+const TYPING = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
+/** F-068: a dialog or menu the focus may be in (a footer confirm, the comment finder); no jump out of it either. */
+const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
 /**
  * "Result review" (/results/:code?timeline=:id): the assessor goes through each section of one result and marks
@@ -519,12 +523,27 @@ export class ReviewView {
 
   private async writeGreen(key: string): Promise<boolean> {
     const route = this.routeKey();
+    // F-068: the section the reviewer approved from; the jump after the write only goes if they are still on it.
+    const section = this.idx();
     const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(true) : this.store.setValidated(key, true));
     if (saved && route === this.routeKey()) {
       this.announce(key, 'validated');
-      if (key !== ALL_FIELDS) this.goOnFrom(key);
+      if (key !== ALL_FIELDS && this.stillWhereApproved(section)) this.goOnFrom(key);
     }
     return saved;
+  }
+
+  /**
+   * F-068: the reviewer has not moved on while the write was on its way: same section, no drawer or dialog of the page
+   * open (comments, sections, AI reason, end or release confirmation), Finish not asked, and not typing in a box or
+   * working in a dialog or menu (the Lead's decision, the comment finder). Else the jump would pull them out of the
+   * section they opened or take the focus, and the typing, from what they opened meanwhile.
+   */
+  private stillWhereApproved(section: number): boolean {
+    if (this.idx() !== section || this.finishStep() !== 'none') return false;
+    if (this.drawerOpen() || this.navOpen() || this.reasonOpen() || this.confirmEndOpen() || this.releaseOpen()) return false;
+    const active = document.activeElement;
+    return !(active instanceof HTMLElement && (active.matches(TYPING) || !!active.closest(OVERLAY)));
   }
 
   /**
