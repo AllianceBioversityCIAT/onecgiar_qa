@@ -207,3 +207,50 @@
 - **spawns:** implementer 19 calls, 98975 tokens, ended complete.
 - **Concurrency incident:** a second Leader session (onecgiar-qa-c0) opened on this checkout during the merge and re-ran T-7. It un-staged only its own duplicate entries, and the spec docs were checked clean afterwards (T-1..T-7 `[x]`, T-8 `[ ]`, one T-7 entry). It was asked to stop, and Santi was told to close it.
 - **Next (T-8):** push the branch and merge it into `dev`. In dev, `_journal.json` will conflict with `0022_reopen_step_one`: keep 0021, 0022 and 0023 in order. Reopen is regenerated later on top of us (Yeck and Santi agreed the order: presence → move-ahead-early → reopen). Both actions wait for Santi's explicit OK.
+
+### T-8: Walk it on qatest — PASS (with recorded gaps)
+
+- **2026-12-14, branch pushed:** `origin/feat/move-ahead-early` (Santi: "sube y une a dev").
+- **Merged to dev:** commit `17391048` (origin/dev `d343e4e7..17391048`), done in worktree `D:\PRMS\onecgiar_qa-dev`.
+  - Conflicts: `_journal.json` now ends 0021 (idx 21, `when` 1797077872211) → 0022_reopen_step_one (idx 22, `when` 1797077932211) → 0023_move_ahead_early (idx 23, `when` 1797251569792), with `when` strictly increasing. In `schema.spec.ts` only pins changed: 24 SQL files, and the 0022 test reads `entries[22]`.
+  - The dev copy of `0023_snapshot.json` has `prevId` = 0022's id (`ba926670-…`); `drizzle-kit generate` reports "No schema changes".
+  - Verified in the worktree: lint 0 errors (1 warning from staging's 0021 test), build ok, unit `6 failed | 5536 passed` (baseline Windows-only), e2e `1665 passed`. Client not run (no client files in the merge).
+  - spawns: implementer 14 calls, 81548 tokens, ended complete.
+- **TEST migration:** TEST's last applied migration is 0022 (`when` 1797077932211). 0023's `when` is greater, so the qatest pipeline applies it.
+- **Walk (Santi, qatest, December testing batch, API until Yeck's front exists; bodies in `front-contract.md`):**
+  1. Admin: `GET /api/v1/timelines/:id/loads/early-readiness` → `available: true`; at least one ready cell; at least one cell with `waiting > 0` (needed to show J-1, per the disqualifier).
+  2. Admin: `POST /api/v1/timelines/:id/loads` with `{ "earlyCells": [two ready cells] }` and a new `Idempotency-Key` → 202; wait until the load is `completed`.
+  3. `GET /api/v1/timelines/:id/loads` → the move is listed with `early.cells`, `round: 2`, `stepPosition: 3`.
+  4. Lead of a moved cell: `GET /api/v1/timelines/:id/worklist` → the moved rows have `readOnlyReason: null`, the option has `earlyOpen: true`; save a validation or comment on one moved result → accepted.
+  5. SP of an unmoved cell with waiting results: open `/sp/timelines/:id/results/:code` → it can still respond (J-1). Its `reporting_state` must not be `not_submitted`.
+  6. SP of a moved result → read-only (a response is refused `SP_STEP_CLOSED`).
+  7. Readiness again → the moved cells show `moved > 0`, `ready: false`.
+  - Record the result codes and outcomes here. A failure in step 5 means J-1 regressed: stop and route it back.
+- **After the walk:** to staging with Yeck's OK (`git merge --no-ff feat/move-ahead-early`). Reopen-step-one is regenerated later on top of 0023 (new number, greater `when`, SQL safe to run twice).
+- **Walk run 1 (2026-12-14, Leader via Claude in Chrome, qatest, timeline 58 "Full Test with Cami"; step 2 in progress, step 3 opens 16 Dec):**
+  1. Readiness (admin, Swagger): `available: true`, target round 2 / step 3 "QA open for Lead Assessors". Ready cells: SP02 (442) capacity_sharing (r1), knowledge_product (r1), other_outcome (c1). Not ready: SP02 innovation_use (w1), other_output (w1), and all 5 SP03 (443) cells. Totals r2 c5 w14. ✅
+  2. Early move: `POST /timelines/58/loads`, key `mae-walk-58-move-1`, cells SP02 capacity_sharing and other_outcome → **202, load 50**. ✅
+  3. Load 50 detail: `completed`, total 2 / processed 2, round 2, stepPosition 3, `early.cells` = both cells, `loadedResubmitted: 1`, startedBy id 5. ✅
+  4. Results list: 10214 (SP02 capacity sharing) now R2 · Pending. The unmoved SP02 results 10224 (innovation use) and 10220 (other output) and all SP03 results stay R1 · "Returned to program": none marked removed / not submitted (J-1). ✅
+  5. Readiness again: the moved cells read `moved: 1`, `ready: false`; knowledge_product is still ready; totals moved 2. ✅
+  6. Real Lead (test account, assigned to timeline 58 by Santi as Lead assessor): 10214 opens editable with step 3 still upcoming. A comment on "Result level" was **accepted** (17:27 CET), then **withdrawn** OK (MAE-R-3 same day + withdraw). ✅ Approving that last core field offers "Finish as Quality Assessed" (irreversible); it was cancelled on purpose, so no finish or release was triggered.
+  7. (Superseded by 8.) SP side (SP02 responds on 10224/10220 = accepted; 10214 read-only `SP_STEP_CLOSED`). It needs an SP session through the Reporting test link, which only Santi can open.
+  - Note: the admin "Act as Lead" view is not evidence for the gate (the app says "step dates do not apply" for an admin); only the real Lead account above counts.
+  8. SP side (Santi, SP02 session via the Reporting test link, 2026-12-14): on **10224** (SP02 innovation use, not moved, still step 2) the response **Accept** was saved ✅ (MAE-R-5 partly moved; J-1 holds). **10214** (moved) opens **read-only** for the SP ✅ (MAE-R-5).
+- **Walk verdict:** every T-8 Scope step that can run today was observed as expected. The falsifier ("the SP of an unmoved cell cannot respond") did not occur. The disqualifier is avoided: other cells had waiting results (SP02 innovation_use/other_output, all SP03).
+- **Recorded gaps (Reviewer FAIL on the first record, attempt 1; the record was corrected, no code change):**
+  - **MAE-R-6 not walked:** the normal step-3 load can only run once step 3 is in force (16 Dec 00:00 CET for timeline 58). Covered today only by the T-4 unit test (`load-runner.early.spec.ts`: a normal load after the early one skips the moved results as `ALREADY_IN_THIS_TIMELINE`). **Follow-up on qatest on or after 16 Dec:** run "Load results into QA" on timeline 58, then check that 10214 keeps a single round-2 membership (skipped as already in this timeline) and that 10224, 10220 and the SP03 results are loaded or skipped by their own reasons.
+  - **MAE-R-4 (TPB) not walked:** it needs an escalated comment on a moved result and a TPB account. Q3 is still pending with Santi/MG. Covered by the T-5 unit tests (`scope-moved-early.spec.ts`).
+  - **SP codes:** the 10224 Accept was observed as saved in the UI; its HTTP status was not captured. The 10214 refusal was observed in the UI only (read-only view). The server-side `SP_STEP_CLOSED` refusal for a moved result is covered by `server/test/sp-moved-early.e2e-spec.ts` (T-5), not by this walk.
+- **Reviewer:** record attempt 1 **FAIL**: MAE-R-6 was claimed but not walked; the SP result codes were not recorded. Attempt 2 (record corrected) **PASS**. Advisory: record the 16 Dec MAE-R-6 follow-up before the staging merge, or merge knowingly without it.
+- **spawns:** reviewer 6 calls, 29995 tokens, ended fail; reviewer (resumed) not reported by host, ended complete. The walk itself was run by the Leader in Chrome (steps 1–6) and by Santi (step 8).
+
+## Summary
+
+- **Status:** T-1..T-8 `[x]` on 2026-12-14. Open follow-up: the MAE-R-6 qatest check on or after 16 Dec. Q3 (TPB window) is still to be confirmed by Santi/MG; it is built as yes, and a no is a one-line data change (`earlyOpen` on the TPB row, DD-5).
+- **Delivered:** migration 0023 (`timeline_loads.early_cells`, `timeline_results.moved_early_at`); `GET /timelines/:id/loads/early-readiness`; `POST /timelines/:id/loads` with `earlyCells`; an early run that only takes the chosen cells' candidates, stamps `moved_early_at` and skips the Reporting check and sweep; the Lead/TPB write and Lead withdraw windows on moved memberships; `front-contract.md` for Yeck.
+- **Verification:** server unit 5403 passed (6 Windows-only baseline failures), e2e 1665 passed on the branch after the staging merge; on dev unit 5536 / e2e 1665. qatest walk on timeline 58 passed with recorded gaps.
+- **Budget:** 8 tasks · ≈ 6630 LOC against ~7000 (raised twice from ~800, by Santi) · 13 Reviewer verdicts against ~12 (11 task rounds + the T-1 correction + the T-8 record), with 3 FAILs (T-5, T-7, T-8 record), each fixed on attempt 2.
+- **Spec edits during execution:** MAE-NFR-1 / MAE-R-8 / T-6 (schema-shape pins and the DD-9 pin allowed); design § 7.1 `waiting` and glossary; § 7.4 withdraw window (no `tpb` branch); § 6.1 group rule (at least one ready cell); § 5 / P-20 renumbered to 0023; budget.
+- **Merge plan:** branch → `dev` done (`17391048`). → `staging` with Yeck's OK (`git merge --no-ff feat/move-ahead-early`); staging already has 0021, so the branch's journal and snapshot chain (0021 → 0023) is already right for staging. → `main` by PR (Santi or Cris). Reopen-step-one (0022 on dev) must be regenerated on top of 0023 before it reaches staging (new number, greater `when`, SQL safe to run twice).
+- **Pending items for `/akili-archive`:** `server/src/ingestion/AGENTS.md` route list (early-readiness); `docs/trd/trd.md` § 5.1 (two new columns) and § 6 resource map; kaizen on budget sizing (3 budget overruns).

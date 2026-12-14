@@ -177,7 +177,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 
 ## T-8: Walk it on qatest
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-6 (branch merged to `dev`, pipeline ran migration 0023)
 - **Requirements:** end-to-end check of MAE-R-1, R-2, R-3, R-5, R-6 on real Reporting data (accepted risk in requirements § 7)
