@@ -203,3 +203,4 @@
 - Cause: test volume per reader (T-3 store spec after FAIL, T-4 e2e 47 tests incl. rework, T-6 one S/U row per § 7.3 reader) — tests carry most of the overrun; production ≈2,300.
 - Projection: T-7 (M) + T-8 (S, tests) + T-9 (doc) ≈ +1,500–2,000 → ≈9,000–9,500.
 - Stop: the tripwire is never auto-approved; Santi accepted an overrun in advance at the T-4 gate, but the stop still applies here.
+- **Tripwire decision (Santi, 2026-12-14, own words):** "ok T-6, merge staging y renumera a 0025, sigue con T-7" — continue past the LOC budget; merge `origin/staging` (no rebase); renumber the migration to 0025; continue with T-7.
