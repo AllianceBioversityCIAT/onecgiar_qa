@@ -228,6 +228,10 @@ export class InMemorySpViewStore implements SpViewStore {
           c.state !== 'withdrawn' &&
           (c.deletedAt ?? null) === null,
       );
+      const countsRow =
+        criteria.commentsVisible ||
+        (criteria.movedCommentsVisible === true &&
+          (m.movedToStepTwoAt ?? null) !== null);
       out.push({
         membershipId: m.id,
         resultCode: m.resultCode,
@@ -248,8 +252,9 @@ export class InMemorySpViewStore implements SpViewStore {
             (r.round ?? 1) === 2 &&
             (r.changedFields?.length ?? 0) > 0,
         ),
-        comments: criteria.commentsVisible ? visible.length : 0,
-        answered: criteria.commentsVisible
+        // changes/move-ahead-early-step-two (DD-5), as the SQL: the timeline's flag, else the stamped rows only.
+        comments: countsRow ? visible.length : 0,
+        answered: countsRow
           ? visible.filter((c) => ANSWERED.includes(stateOf(c))).length
           : 0,
       });

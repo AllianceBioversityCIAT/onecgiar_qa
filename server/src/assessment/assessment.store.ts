@@ -126,6 +126,13 @@ export interface MembershipRecord {
    */
   movedToStepTwo?: boolean;
   /**
+   * @akili-spec changes/move-ahead-early-step-two (MAS-NFR-3, design 6.4): the
+   * stamp's instant and the `step_two_moves` id, set only on a stamped
+   * membership. They feed the `movedToStepTwo` key of the result detail.
+   */
+  movedToStepTwoAt?: Date | null;
+  stepTwoMoveId?: number | null;
+  /**
    * @akili-spec changes/round-one-shared-assessment (FR-2, design 7.6): the
    * current assessment holds a sign-off (`assessment_reviewers.signed_at`). An
    * input of the status (the sign-off `assessed`); the SP view never reads it.
@@ -787,6 +794,9 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           movedEarly: sql<number>`(${t.movedEarlyAt} IS NOT NULL)`,
           // changes/move-ahead-early-step-two (DD-9): a boolean on purpose, the date is not read here.
           movedToStepTwo: sql<number>`(${t.movedToStepTwoAt} IS NOT NULL)`,
+          // MAS-NFR-3: the instant and the move id, for the `movedToStepTwo` mark of the detail.
+          movedToStepTwoAt: t.movedToStepTwoAt,
+          stepTwoMoveId: t.stepTwoMoveId,
           // FR-2: the current assessment holds a sign-off (design 7.6), in this same statement.
           signedOff: sql<number>`${signedOffSql(a.id)}`,
           snapshotSk: t.snapshotSk,
@@ -926,6 +936,13 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       roundOneUnfinished: Number(row.roundOneUnfinished) === 1,
       movedEarly: Number(row.movedEarly) === 1,
       movedToStepTwo: Number(row.movedToStepTwo) === 1,
+      // Only a stamped membership carries them (the key stays absent otherwise).
+      ...(row.movedToStepTwoAt != null && row.stepTwoMoveId != null
+        ? {
+            movedToStepTwoAt: row.movedToStepTwoAt,
+            stepTwoMoveId: row.stepTwoMoveId,
+          }
+        : {}),
       signedOff: Number(row.signedOff) === 1,
       snapshotSk: row.snapshotSk,
       cycleYear: row.cycleYear,

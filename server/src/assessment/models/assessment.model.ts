@@ -8,6 +8,7 @@ import {
 } from '@nestjs/swagger';
 import { commentStates } from '../../database/drizzle/schema/assessment-comments.js';
 import {
+  MovedToStepTwoModel,
   SpClarificationModel,
   SpResponseModel,
 } from '../sp-view/models/sp-view.model.js';
@@ -660,6 +661,13 @@ export class AssessmentViewModel {
       "Round 2: how far the Lead's review reaches. `all` when the result was not finished in round 1 (every Assessed field takes a validation and a comment), `core` otherwise (core fields only). Absent in round 1 and for a TPB or PPU reader, who stay core-only",
   })
   leadScope?: 'core' | 'all';
+
+  @ApiPropertyOptional({
+    type: MovedToStepTwoModel,
+    description:
+      'Present only when the result was moved to step 2 before it opened by date (when and by which move); absent otherwise',
+  })
+  movedToStepTwo?: MovedToStepTwoModel;
 
   @ApiProperty({
     type: [AssessmentSectionModel],

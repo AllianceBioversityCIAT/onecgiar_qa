@@ -139,7 +139,7 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 
 ## T-6: Open the program side on moved results
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** L · **Depends on:** T-5
 - **Requirements:** MAS-R-4 (all four scenarios), MAS-R-5 (BUT unmoved not visible early), MAS-NFR-3 (`movedToStepTwo` in details)
 - **Design refs:** § 6.4, § 7.3, DD-5, P-11, P-12, P-13, P-22

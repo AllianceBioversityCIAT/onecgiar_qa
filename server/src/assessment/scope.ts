@@ -16,6 +16,7 @@ import {
 } from '../users/permissions.js';
 import {
   audienceStepState,
+  programsAnswerableFor,
   enabledReviewerRows,
   findRoleStep,
   ROLE_STEPS,
@@ -222,6 +223,13 @@ export interface MembershipFacts {
    * `false`, today's gate.
    */
   movedEarly?: boolean;
+  /**
+   * changes/move-ahead-early-step-two (MAS-R-4, DD-5): the membership was moved
+   * to step 2 early (`timeline_results.moved_to_step_two_at` is set). Only the
+   * clarification window of `listedFor` reads it; left out it is `false`,
+   * today's rule.
+   */
+  movedToStepTwo?: boolean;
 }
 
 /**
@@ -342,15 +350,18 @@ export function inScope(
 /**
  * FR-19: during step 2 (the `programs` step) a membership where a comment
  * written by the user is `clarification_requested` stays listed. The query
- * only supplies `authoredClarification`.
+ * only supplies `authoredClarification`. changes/move-ahead-early-step-two
+ * (MAS-R-4, DD-5): `moved` (a stamped membership) also opens it while step 2 is
+ * `upcoming`; `closed` never opens it. Absent = today's rule.
  */
 export function clarificationOpen(
   timing: StepTiming,
   authoredClarification: boolean,
+  moved: boolean = false,
 ): boolean {
   return (
     authoredClarification &&
-    audienceStepState('programs', timing) === 'in_progress'
+    programsAnswerableFor(audienceStepState('programs', timing), moved)
   );
 }
 
@@ -375,6 +386,7 @@ export function listedFor(
     clarificationOpen(
       clarification.timing,
       clarification.authoredClarification,
+      facts.movedToStepTwo === true,
     ) &&
     coveringRows(access, facts).length > 0
   );

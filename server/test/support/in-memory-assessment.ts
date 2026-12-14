@@ -679,15 +679,19 @@ export class InMemoryWorklistStore implements WorklistStore {
       assessmentStatus: ResultAssessmentStatus | null;
     }
   > {
+    // The clock reads 2026-01-01: `open` = in progress, `early` (changes/move-ahead-early-step-two) = upcoming, else closed.
+    const step2 = scope.clarificationWindowOpen
+      ? { opensAt: '2000-01-01T00:00', closesAt: '2999-01-01T00:00' }
+      : scope.clarificationWindowEarly === true
+        ? { opensAt: '2999-01-01T00:00', closesAt: '2999-02-01T00:00' }
+        : { opensAt: '2000-01-01T00:00', closesAt: '2000-01-02T00:00' };
     const timing = {
       steps: [
         {
           position: 2,
           audience: 'programs' as const,
-          opensAt: '2000-01-01T00:00' as RomeMinute,
-          closesAt: (scope.clarificationWindowOpen
-            ? '2999-01-01T00:00'
-            : '2000-01-02T00:00') as RomeMinute,
+          opensAt: step2.opensAt as RomeMinute,
+          closesAt: step2.closesAt as RomeMinute,
         },
       ],
       now: '2026-01-01T00:00' as RomeMinute,
@@ -714,6 +718,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         leadEscalated: this.world.leadEscalated(m),
         tpbEscalated: this.world.tpbEscalated(m),
         movedEarly: (m.movedEarlyAt ?? null) !== null,
+        movedToStepTwo: (m.movedToStepTwoAt ?? null) !== null,
       };
       const authoredClarification = this.world.comments.some(
         (c) =>
@@ -730,7 +735,12 @@ export class InMemoryWorklistStore implements WorklistStore {
         assessmentStatus: assessment?.status ?? null,
         currentStep: this.world.stepAudienceOf(m, assessment),
         ppuStepClosed: scope.ppuStepClosed === true,
-        programsStepStarted: scope.programsStepStarted,
+        // P-12, as the SQL: the timeline flag OR the row's own stamp (left out stays left out).
+        programsStepStarted:
+          scope.programsStepStarted === undefined
+            ? undefined
+            : scope.programsStepStarted ||
+              (m.movedToStepTwoAt ?? null) !== null,
         // The two inputs of design 7.6, as the SQL reads them.
         roundOneUnfinished: (m.roundOneUnfinishedAt ?? null) !== null,
         signedOff: this.world.signedOff(assessment?.id),
@@ -944,6 +954,14 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       roundOneUnfinished: (found.roundOneUnfinishedAt ?? null) !== null,
       movedEarly: (found.movedEarlyAt ?? null) !== null,
       movedToStepTwo: (found.movedToStepTwoAt ?? null) !== null,
+      // As the Drizzle store: the instant and the move id only on a stamped membership.
+      ...((found.movedToStepTwoAt ?? null) !== null &&
+      (found.stepTwoMoveId ?? null) !== null
+        ? {
+            movedToStepTwoAt: found.movedToStepTwoAt,
+            stepTwoMoveId: found.stepTwoMoveId,
+          }
+        : {}),
       signedOff: this.world.signedOff(assessment?.id),
       snapshotSk: found.snapshotSk ?? `SNAP#${found.resultCode}`,
       cycleYear: timeline?.cycleYear ?? 2026,

@@ -175,3 +175,31 @@
 - **Decisions made:** Skills `nestjs`, `nestjs-testing` (`nestjs-expert` → `nestjs`).
 - **Running totals vs budget:** tasks 5/10 · LOC ≈ 5,673 of ~6,000 · review rounds 8/~16 — within budget; T-6 (L) will cross the LOC line.
 - **Final verification:** VERIFIED; Reviewer PASS.
+
+### T-6: Open the program side on moved results — PASS
+
+- **Date:** 2026-12-14
+- **Attempts:** 1
+- **Attempt 1** (effort high)
+  - files changed: `server/src/assessment/role-steps.ts` (`programsVisibleFor`, `programsAnswerableFor`, `programsStepStarted(timing, moved)`), `sp-view/sp-thread.ts` (`commentsVisibleIn(state, moved)`), `sp-view/sp-response.service.ts` (respond visibility after `membershipFor`, pre-lock + under-lock checks for respond and clarification answer, thread form; redundant explicit `closed` guard removed at two under-lock sites), `sp-view/sp-view.service.ts` (comments, `writable`/`readOnlyReason`, `movedToStepTwo` key), `sp-view/sp-view.store.ts` (`countFor` per-row CASE), `sp-view/models/sp-view.model.ts`, `models/assessment.model.ts` (optional `MovedToStepTwoModel`), `scope.ts` (`clarificationOpen(…, moved)`, `MembershipFacts.movedToStepTwo`, `listedFor`), `worklist.service.ts` (`clarificationWindowEarly`), `worklist.store.ts` (per-row lift, `programsStepMoved`), `qa-status.ts` (`programsStepMoved`, P-12), `assessment.store.ts` (`movedToStepTwoAt`, `stepTwoMoveId`), `assessment.service.ts` (detail), new `moved-to-step-two.ts`; new specs `moved-to-step-two.spec.ts`, `assessment.store-moved-step-two.spec.ts`, `role-steps-moved-step-two.spec.ts`, `scope-moved-step-two.spec.ts`, `sp-view/sp-view.store-moved-step-two.spec.ts`, `worklist-moved-step-two.service.spec.ts`, `worklist.store-moved-step-two.spec.ts`, `server/test/sp-moved-step-two.e2e-spec.ts`; test support `in-memory-assessment.ts`, `in-memory-sp.ts`. No existing spec edited.
+  - P-11 settled: both greps re-run (`grep -rnE`, no `rg` on host); every SP reader hit is a § 7.3 row; no extra reader. Non-SP hits: assessor role-step readers, T-5 withdraw window, doc strings, comments-export (filters on `visible_to_program_at`, P-13).
+  - Implementer verification: lint baseline only; build clean; unit `6 failed | 5591 passed | 9 skipped` (Windows baseline); e2e `60 files, 1752 passed`; consumers green.
+  - Falsifiers (executed, reverted sha1-identical — Leader confirmed `role-steps.ts` `fa9f9ce2`, `sp-thread.ts` `331958ce`): (1) `programsAnswerableFor` accepts `closed` → `pnpm test:e2e test/sp-moved-step-two.e2e-spec.ts` 6 failed (`expected 200 to be 409` ×5, `expected true to be false`); (2) `commentsVisibleIn` uses the answerable predicate → 2 unit failed (`expected false to be true`) + 3 e2e failed (`expected 404 to be 409` ×2, `expected +0 to be 1`).
+  - Evidence re-run (Leader-inline): lint 1 baseline warning, build OK, unit `Tests 6 failed | 5591 passed | 9 skipped (5606)`, e2e `Tests 1752 passed (1752)` → **VERIFIED**.
+  - Reviewer verdict: **PASS** — predicates match § 7.3 literally; every reader switched to the right predicate; no QA-stage readers outside § 7.3; key only when stamped (absent on R4 for SP/assessor/admin); removed `closed` guard behaviour-neutral (only a missing-assessment-row edge now 500 instead of 409, unreachable).
+  - runtime events: host PC shutdown mid-attempt ×1 → tree probed (15 modified + 9 new files, no half-applied edit) → rung 3 resume-by-message (worker context survived) recovered.
+- **spawns:** implementer (before shutdown) not reported by host, ended died; implementer (resumed) 5 calls, 180,129 tokens, ended partial (assumptions only); reviewer not reported by host, ended complete
+- **Not Done / Assumptions (verbatim):** Under the lock, a missing assessment row now throws `assessment_row_missing`, a 500, instead of `SpStepClosedError` on a closed timeline. That row cannot be missing there, because the membership was already found. The step-two stamp read uses the `membershipMovedToStepTwo` that `lockAssessment` already returns (T-5). I did not touch `server/src/database/**` or the client. — Leader: assumptions only → closable.
+- **ADVISORY:** e2e "worklist keeps listing a moved result whose assessor holds a pending clarification" passes without the lift (real coverage is unit + toSQL) — strengthen with a Reporting-removed stamped row or label it wiring-only; `server/src/assessment/AGENTS.md:184` says `programsStepStarted` is a per-timeline literal — now flag OR row stamp (P-12) — pending guide update (shared guide → staging, or T-9 docs); timeline without a load reads all steps `upcoming`, so a stamped membership stays answerable — reachable only if a load disappears after a move (candidate Open Question); add a one-line comment at both lock sites about the removed double check; Swagger adds only optional `movedToStepTwo`.
+- **Requirements covered:** MAS-R-4 (four scenarios), MAS-R-5 (BUT clause), MAS-NFR-3 (detail key).
+- **Decisions made:** Skills `nestjs`, `nestjs-testing` (`nestjs-expert` → `nestjs`).
+- **Coordination (onecgiar-qa-a1, for Santi, 2026-12-14):** migration renumber assigned — QA-11 = 0024, this spec = 0025, reopen = 0026; before going to `dev`, re-chain `prevId` to QA-11's 0024 and bump `when` above it (drizzle MySQL skips a migration whose `when` is below the last applied); do not deploy to dev ahead of QA-11's 0024 without telling the coordinator. Merge `origin/staging` (no rebase) after T-6 to surface conflicts with `feat/lead-review-mg-feedback` and the move-ahead front. Both pending Santi's own words at this gate.
+- **Running totals vs budget:** tasks 6/10 · LOC ≈ 7,540 of ~6,000 (**exceeded** — budget tripwire) · review rounds 9/~16.
+- **Final verification:** VERIFIED; Reviewer PASS.
+
+## Budget Tripwire: T-6 (2026-12-14)
+
+- Budget (design § 10): ~6,000 LOC (≈1,500 production, ≈4,500 tests). Actual after T-6: ≈7,540 LOC (+≈1,540, +26 %), 6 of 10 tasks.
+- Cause: test volume per reader (T-3 store spec after FAIL, T-4 e2e 47 tests incl. rework, T-6 one S/U row per § 7.3 reader) — tests carry most of the overrun; production ≈2,300.
+- Projection: T-7 (M) + T-8 (S, tests) + T-9 (doc) ≈ +1,500–2,000 → ≈9,000–9,500.
+- Stop: the tripwire is never auto-approved; Santi accepted an overrun in advance at the T-4 gate, but the stop still applies here.

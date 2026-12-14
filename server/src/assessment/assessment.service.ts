@@ -100,6 +100,10 @@ import { reviewersView, type Signoff } from './reviewers-view.js';
 import type { QaStatus } from './qa-status.js';
 import { statusOf } from './qa-status.js';
 import {
+  movedToStepTwoOf,
+  type MovedToStepTwoMark,
+} from './moved-to-step-two.js';
+import {
   RELEASE_DISPATCHER,
   type ReleaseDispatcher,
 } from './release.service.js';
@@ -277,6 +281,12 @@ export interface AssessmentViewResponse {
    * finished in round 1, `core` otherwise. Absent in round 1 and on a TPB or PPU read.
    */
   leadScope?: LeadScope;
+  /**
+   * @akili-spec changes/move-ahead-early-step-two (MAS-NFR-3, W-4): when and by
+   * which move (`step_two_moves.id`) a round-1 result was moved to step 2.
+   * Present only on a stamped membership; absent otherwise.
+   */
+  movedToStepTwo?: MovedToStepTwoMark;
   sections: RoundViewSection[];
   other: RoundViewField[];
   writable: boolean;
@@ -3502,7 +3512,11 @@ export class AssessmentService {
           // DD-P5: Pending PPU reads Unresolved once step 5 is closed.
           ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
           // F-034: a returned assessment reads Assessed until step 2 starts, as in the list.
-          programsStepStarted: programsStepStarted(timing),
+          // changes/move-ahead-early-step-two (P-12): or the row's own stamp.
+          programsStepStarted: programsStepStarted(
+            timing,
+            membership.movedToStepTwo === true,
+          ),
           // @akili-spec changes/round-one-shared-assessment (FR-9, FR-2, design 7.6): the list's two new inputs.
           roundOneUnfinished: membership.roundOneUnfinished,
           signedOff: membership.signedOff,
@@ -3533,6 +3547,8 @@ export class AssessmentService {
       round: membership.round,
       previousMembershipId: earlierRoundOf(membership, timeline.id),
       ...(leadScope === null ? {} : { leadScope }),
+      // MAS-NFR-3 (W-4): only when the membership is stamped; absent otherwise.
+      ...movedToStepTwoOf(membership),
       sections: rounded.sections,
       other: rounded.other,
       writable: readOnlyReason === null,
