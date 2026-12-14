@@ -156,22 +156,108 @@ describe('results.mapper', () => {
     const upcoming = { ...timeline().step!, position: 3, name: 'Lead assessment', state: 'upcoming' as const, opensAt: '2026-12-20T09:00' };
     const early = (patch: Partial<WorklistTimeline> = {}) => timeline({ roles: ['LEAD_ASSESSOR'], step: upcoming, earlyOpen: true, ...patch });
 
+    const moved = row({ membershipId: 2, round: 2, readOnlyReason: null });
+    const waiting = row({ membershipId: 3, round: 2, readOnlyReason: 'step_upcoming' });
+    const roundOneClosed = row({ membershipId: 4, round: 1, readOnlyReason: 'step_closed' });
+    const SOME = 'Results moved ahead early can be assessed now; those marked read only open when your step does.';
+    const NONE = 'Some results were moved ahead early, but none listed here can be assessed yet; those marked read only open when your step does.';
+
     it('a writable page on an early-open timeline has no read-only banner, it explains the early open instead', () => {
       expect(readOnlyReasonOf(early(), true)).toBeNull();
       expect(readOnlyText(readOnlyReasonOf(early(), true))).toBeNull();
-      expect(earlyOpenText(early(), true)).toBe(
-        'Some results were moved to your step early: you can assess those now; the rest open when your step does.',
-      );
+      expect(earlyOpenText(early(), true, [waiting, moved])).toBe(SOME);
+    });
+
+    it('`writable` is per timeline, not per scope: with no workable row listed, the note claims none can be assessed', () => {
+      // Every listed row still waits for the step: nothing here can be assessed.
+      expect(earlyOpenText(early(), true, [waiting, waiting])).toBe(NONE);
+      // Nothing listed (empty scope, or the filters hide everything): no claim that any can be assessed.
+      expect(earlyOpenText(early(), true, [])).toBe(NONE);
+      // F-036: a Lead's round-1 rows (step_closed) are not workable either, and carry no read-only mark.
+      expect(earlyOpenText(early(), true, [roundOneClosed, waiting])).toBe(NONE);
+      expect(earlyOpenText(early(), true, [roundOneClosed, moved, waiting])).toBe(SOME);
+    });
+
+    it('the note never promises that a closed step opens later: only rows marked read only (step_upcoming) do', () => {
+      for (const note of [SOME, NONE]) {
+        expect(note).not.toMatch(/the rest open|yours open/);
+        expect(note).toContain('those marked read only open when your step does');
+      }
+      // The mark goes on step_upcoming rows only, never on a round-1 row whose step closed.
+      expect(toRowVm(roundOneClosed, true).lockedNote).toBeNull();
+      expect(toRowVm(waiting, true).lockedNote).toBe('Read only until your step opens');
     });
 
     it('no early note without earlyOpen, without an upcoming step, or when the server says the page is not writable', () => {
-      expect(earlyOpenText(timeline({ step: upcoming }), true)).toBeNull();
-      expect(earlyOpenText(early({ step: { ...upcoming, state: 'in_progress' } }), true)).toBeNull();
-      expect(earlyOpenText(early({ step: null }), true)).toBeNull();
-      expect(earlyOpenText(null, true)).toBeNull();
+      expect(earlyOpenText(timeline({ step: upcoming }), true, [moved])).toBeNull();
+      expect(earlyOpenText(early({ step: { ...upcoming, state: 'in_progress' } }), true, [moved])).toBeNull();
+      expect(earlyOpenText(early({ step: null }), true, [moved])).toBeNull();
+      expect(earlyOpenText(null, true, [moved])).toBeNull();
       // Not writable (a role the server does not open early): the step-upcoming banner stays, no early note.
-      expect(earlyOpenText(early(), false)).toBeNull();
+      expect(earlyOpenText(early(), false, [moved])).toBeNull();
       expect(readOnlyReasonOf(early(), false)).toBe('step_upcoming');
+    });
+
+    describe('only a role with early opening (LEAD_ASSESSOR, TPB: server role-steps.ts) reads "Open early"', () => {
+      const at = (position: number, state: 'upcoming' | 'in_progress' | 'closed' = 'upcoming') => ({
+        ...upcoming,
+        position,
+        name: `Step ${position}`,
+        state,
+      });
+      const tagOf = (t: WorklistTimeline) => timelineOptions([t])[0].tag;
+
+      it('PPU only: step 5 upcoming on an early-open timeline is "Upcoming", with when it opens, and no early note', () => {
+        const ppu = early({ roles: ['PPU'], step: at(5), roleSteps: [{ role: 'PPU', ...at(5) }] });
+        expect(tagOf(ppu)).toBe('Upcoming');
+        expect(timelineOptions([ppu])[0].description).toBe('Opens 20 Dec 2026, 09:00 CET (Rome)');
+        expect(earlyOpenText(ppu, true, [moved])).toBeNull();
+      });
+
+      it('Admin only (no reviewer role): the live step 3 upcoming is "Upcoming", the page stays read only', () => {
+        const admin = early({ roles: ['ADMIN'], step: at(3), roleSteps: [] });
+        expect(tagOf(admin)).toBe('Upcoming');
+        expect(earlyOpenText(admin, true, [moved])).toBeNull();
+      });
+
+      it('Assessor only on a paused timeline (every step upcoming): "Upcoming"', () => {
+        const assessor = early({ roles: ['ASSESSOR'], step: at(1), roleSteps: [{ role: 'ASSESSOR', ...at(1) }] });
+        expect(tagOf(assessor)).toBe('Upcoming');
+        expect(earlyOpenText(assessor, true, [moved])).toBeNull();
+      });
+
+      it('Lead (step 1 closed as Assessor, step 3 upcoming as Lead): "Open early"', () => {
+        const lead = early({
+          roles: ['ASSESSOR', 'LEAD_ASSESSOR'],
+          step: at(3),
+          roleSteps: [{ role: 'ASSESSOR', ...at(1, 'closed') }, { role: 'LEAD_ASSESSOR', ...at(3) }],
+        });
+        expect(tagOf(lead)).toBe('Open early');
+        expect(earlyOpenText(lead, true, [moved])).toBe(SOME);
+      });
+
+      it('TPB (step 4 upcoming): "Open early"', () => {
+        const tpb = early({ roles: ['TPB'], step: at(4), roleSteps: [{ role: 'TPB', ...at(4) }] });
+        expect(tagOf(tpb)).toBe('Open early');
+        expect(earlyOpenText(tpb, true, [moved])).toBe(SOME);
+      });
+
+      it('the step in force must be the early role\'s own step: a Lead whose upcoming step in force is another role\'s is "Upcoming"', () => {
+        const lead = early({
+          roles: ['ASSESSOR', 'LEAD_ASSESSOR'],
+          step: at(1),
+          roleSteps: [{ role: 'ASSESSOR', ...at(1) }, { role: 'LEAD_ASSESSOR', ...at(3) }],
+        });
+        expect(tagOf(lead)).toBe('Upcoming');
+      });
+
+      it('an older server with no roleSteps falls back to the roles: Lead / TPB "Open early", PPU / Admin / Assessor "Upcoming"', () => {
+        expect(tagOf(early({ roles: ['LEAD_ASSESSOR'], step: at(3) }))).toBe('Open early');
+        expect(tagOf(early({ roles: ['TPB'], step: at(4) }))).toBe('Open early');
+        expect(tagOf(early({ roles: ['PPU'], step: at(5) }))).toBe('Upcoming');
+        expect(tagOf(early({ roles: ['ADMIN'], step: at(3) }))).toBe('Upcoming');
+        expect(tagOf(early({ roles: ['ASSESSOR'], step: at(1) }))).toBe('Upcoming');
+      });
     });
 
     it('picker: an early-open timeline with the step upcoming reads "Open early", with when the step opens', () => {

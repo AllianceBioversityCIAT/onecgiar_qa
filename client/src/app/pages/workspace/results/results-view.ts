@@ -312,7 +312,7 @@ export class ResultsView {
   });
   protected readonly readOnly = computed(() => readOnlyText(this.store.readOnlyReason()));
   /** move-ahead-early (§ 4): results moved to the caller's step before it opens; shown instead of the read-only banner. */
-  protected readonly earlyOpen = computed(() => earlyOpenText(this.store.timeline(), this.store.writable()));
+  protected readonly earlyOpen = computed(() => earlyOpenText(this.store.timeline(), this.store.writable(), this.store.rows()));
   protected readonly isAdmin = computed(() => this.store.timelines().some((t) => t.roles.includes('ADMIN')));
   protected readonly hasFilters = computed(
     () => !!(this.statuses().length || this.programs().length || this.types().length || this.search().trim()),

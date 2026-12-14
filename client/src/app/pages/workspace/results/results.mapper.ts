@@ -48,9 +48,20 @@ const STEP_STATE: Readonly<Record<WorklistStep['state'], string>> = {
 /** Tag of a timeline whose results were moved to the caller's step before it opens (move-ahead-early § 4). */
 const OPEN_EARLY = 'Open early';
 
-/** The caller's step has not opened, but the timeline holds results moved to it early (`earlyOpen`, per timeline). */
+/** Reviewer roles whose step opens early on a moved result (server `role-steps.ts`: `earlyOpen: true`). */
+const EARLY_ROLES: ReadonlySet<string> = new Set(['LEAD_ASSESSOR', 'TPB']);
+
+/**
+ * The caller's step has not opened, the timeline holds results moved early (`earlyOpen`, per timeline, sent to every
+ * role) and that step is the one of a role that opens early. A PPU, an Admin with no reviewer role or an Assessor on a
+ * paused timeline also read `upcoming` on an early-open timeline, but cannot write early. An older server without
+ * `roleSteps` falls back to the caller's roles.
+ */
 function opensEarly(t: WorklistTimeline): boolean {
-  return t.earlyOpen === true && t.step?.state === 'upcoming';
+  const step = t.step;
+  if (t.earlyOpen !== true || step?.state !== 'upcoming') return false;
+  if (!t.roleSteps) return t.roles.some((r) => EARLY_ROLES.has(r));
+  return t.roleSteps.some((s) => EARLY_ROLES.has(s.role) && s.state === 'upcoming' && s.position === step.position);
 }
 
 /** `05 Nov 2026, 23:59 CET (Rome)` for a step moment; null when it is not a real `YYYY-MM-DDTHH:mm`. */
@@ -104,13 +115,26 @@ export function readOnlyReasonOf(
   return null;
 }
 
+/** Early note when a listed row can be worked now (`readOnlyReason: null`). */
+const EARLY_SOME = 'Results moved ahead early can be assessed now; those marked read only open when your step does.';
+/** Early note when no listed row can be worked: `writable` is per timeline, not per caller scope. */
+const EARLY_NONE =
+  'Some results were moved ahead early, but none listed here can be assessed yet; those marked read only open when your step does.';
+
 /**
  * move-ahead-early (§ 4): the note of a page the caller may write before their step opens (results moved early).
- * Only when the server says the page is writable; otherwise the step-upcoming banner stays. `null` = no note.
+ * Only when the server says the page is writable; otherwise the step-upcoming banner stays. `writable` comes from the
+ * timeline (`movedEarly`), not from the caller's scope, so the note only claims a result can be assessed when a listed
+ * row can (`readOnlyReason: null`). It promises a later opening only to the rows marked read only (`step_upcoming`),
+ * never to a round-1 row whose step closed (F-036). `null` = no note.
  */
-export function earlyOpenText(timeline: WorklistTimeline | null, writable: boolean): string | null {
+export function earlyOpenText(
+  timeline: WorklistTimeline | null,
+  writable: boolean,
+  rows: readonly Pick<WorklistRow, 'readOnlyReason'>[],
+): string | null {
   if (!writable || !timeline || !opensEarly(timeline)) return null;
-  return 'Some results were moved to your step early: you can assess those now; the rest open when your step does.';
+  return rows.some((r) => r.readOnlyReason === null) ? EARLY_SOME : EARLY_NONE;
 }
 
 /** Read-only banner text per reason. */
