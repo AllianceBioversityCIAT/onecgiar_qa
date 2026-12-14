@@ -54,6 +54,9 @@ import { earlyReasonText } from './load.copy';
                 Move ahead early
               </button>
             </div>
+          } @else if (nothingLeft()) {
+            <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">Nothing left to move</p>
+            <ng-container [ngTemplateOutlet]="refresh" />
           } @else {
             <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">
               No group is fully resubmitted yet@if (r.totals.waiting) { · <span class="font-(family-name:--qa-mono) tabular-nums">{{ fmt(r.totals.waiting) }}</span> not resubmitted}
@@ -84,6 +87,13 @@ export class EarlyReadyStrip {
   protected readonly label = computed(() => {
     const r = this.readiness();
     return r ? earlyStripLabel(readyCounts(r.cells)) : null;
+  });
+  /** Every candidate already moved (or the timeline has none): no group can become ready any more. */
+  protected readonly nothingLeft = computed(() => {
+    const r = this.readiness();
+    if (!r) return false;
+    const t = r.totals;
+    return !r.cells.length || t.resubmitted + t.carried + t.waiting === 0;
   });
   protected readonly reason = computed(() => {
     const r = this.readiness();

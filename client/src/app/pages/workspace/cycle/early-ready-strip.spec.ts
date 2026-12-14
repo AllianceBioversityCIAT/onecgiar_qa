@@ -88,9 +88,28 @@ describe('EarlyReadyStrip', () => {
     expect(button(/move ahead early/i)).toBeNull();
   });
 
+  it('says nothing is left to move when every candidate already moved (never "no group resubmitted")', async () => {
+    const allMoved = readiness({
+      cells: [{ programId: 3, programCode: 'SP03', resultTypeKey: 'policy_change', resubmitted: 0, carried: 0, waiting: 0, moved: 3, ready: false }],
+      totals: { resubmitted: 0, carried: 0, waiting: 0, moved: 3 },
+    });
+    await render({ status: 'ready', readiness: allMoved });
+    expect(text()).toContain('3 moved ahead to step 3');
+    expect(text()).toMatch(/nothing left to move/i);
+    expect(text()).not.toMatch(/no group is fully resubmitted/i);
+    expect(button(/move ahead early/i)).toBeNull();
+  });
+
+  it('says nothing is left to move when the matrix has no cells', async () => {
+    await render({ status: 'ready', readiness: readiness({ cells: [], totals: { resubmitted: 0, carried: 0, waiting: 0, moved: 0 } }) });
+    expect(text()).toMatch(/nothing left to move/i);
+    expect(text()).not.toMatch(/no group is fully resubmitted/i);
+  });
+
   it.each([
     ['no group ready', () => readiness({ cells: [readiness().cells[0]], totals: { resubmitted: 1, carried: 0, waiting: 1, moved: 0 } })],
     ['the move not available', () => readiness({ available: false, reason: 'ROUND_ONE_OPEN', roundOneOpen: 3 })],
+    ['nothing left to move', () => readiness({ cells: [], totals: { resubmitted: 0, carried: 0, waiting: 0, moved: 0 } })],
   ])('with %s, a Refresh link reads the matrix again', async (_label, state) => {
     await render({ status: 'ready', readiness: state() });
     const refresh = button(/^refresh$/i)!;
