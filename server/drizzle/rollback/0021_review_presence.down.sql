@@ -1,0 +1,14 @@
+-- Manual down script for 0021_review_presence (changes/review-live-presence DD-1).
+-- Applied by a human, never by drizzle-kit or by an agent. Run it only on a
+-- database where 0021 was applied, and take a backup first.
+--
+-- LOSSY but harmless: it drops `review_presence` with every row it holds. The
+-- rows are only "who has the review page open right now" and are rebuilt by the
+-- next beat of each open page. No other table references it.
+--
+-- Deploy the code that no longer uses the table BEFORE running this script, or
+-- the open pages will get errors from their beats until they are closed.
+--
+-- AFTER a rollback, delete the `0021_review_presence` row from drizzle's
+-- `__drizzle_migrations` table, or drizzle will not re-apply it.
+DROP TABLE `review_presence`;

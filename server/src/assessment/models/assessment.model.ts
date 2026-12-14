@@ -278,6 +278,13 @@ export class AssessmentThreadItemModel {
   decidable!: boolean;
 
   @ApiProperty({
+    type: Boolean,
+    description:
+      'The comment must be decided before the Lead can finish: it is in `disagreed`, `open` or `clarification_requested` AND decidable for the caller. False for an accepted comment (`accepted`, `accepted_with_comment`: escalating it is optional), for a comment that is not decidable, and always for a TPB, a PPU and an ADMIN without `X-Acting-Role`',
+  })
+  decisionRequired!: boolean;
+
+  @ApiProperty({
     type: [String],
     enum: [
       'agree_program',
@@ -287,7 +294,7 @@ export class AssessmentThreadItemModel {
       'ppu_done',
     ],
     description:
-      'The decisions the caller may set; empty for ADMIN, for a comment that is not decidable and always once the review ended (`decision` is kept). Lead: `agree_program` / `escalate` (`agree_program` is left out while another live comment on the same field carries an `escalate`). TPB, on an escalated comment: `tpb_agree_program` / `tpb_agree_assessor`. PPU, on a case: `ppu_done`',
+      'The decisions the caller may set; empty for ADMIN, for a comment that is not decidable and always once the review ended (`decision` is kept). Lead: `agree_program` / `escalate` on a `disagreed`, `open` or `clarification_requested` comment (`agree_program` is left out while another live comment on the same field carries an `escalate`); `escalate` only on an accepted core comment (`accepted`, `accepted_with_comment`). TPB, on an escalated comment: `tpb_agree_program` / `tpb_agree_assessor`. PPU, on a case: `ppu_done`',
   })
   choices!: string[];
 }
@@ -717,4 +724,13 @@ export class AssessmentViewModel {
       'ADMIN only: the role this view was built for (the `X-Acting-Role` header that was honored); null when the Admin reads without one, or the role does not fit this result. `writable`, `decidable` and `choices` follow it. Absent for any other caller',
   })
   actingRole?: string | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    example: '2026-12-11T15:04:05.000Z',
+    description:
+      'The clock read before the view was built, cut to the second, minus 2 seconds. The page sends it back as `since` to `PUT …/assessment/presence`, so a change made while this view was being read still counts as a change',
+  })
+  readAt!: string;
 }

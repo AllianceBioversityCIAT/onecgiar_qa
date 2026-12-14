@@ -12,7 +12,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/mysql-core';
+import { alias, type AnyMySqlColumn } from 'drizzle-orm/mysql-core';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import {
@@ -71,6 +71,13 @@ import {
 
 export const ASSESSMENT_STORE = Symbol('ASSESSMENT_STORE');
 
+/**
+ * A decision body as the readers see it (LRM-R-6, DD-5): an agree with no text
+ * is stored as `''` (the table's CHECK refuses NULL for it), read back as null.
+ */
+const nullIfEmpty = (column: AnyMySqlColumn) =>
+  sql<string | null>`nullif(${column}, '')`;
+
 export interface MembershipCriteria {
   timelineId: number;
   resultCode: number;
@@ -113,6 +120,12 @@ export interface MembershipRecord {
    * (`not_finished`); the SP view never reads it.
    */
   roundOneUnfinished: boolean;
+  /**
+   * @akili-spec changes/move-ahead-early (DD-6, design 7.4): `timeline_results.moved_early_at`
+   * is set, so the membership was moved ahead to step 3 early. An input of the
+   * write gate (`MembershipFacts.movedEarly`); absent reads `false`.
+   */
+  movedEarly?: boolean;
   /**
    * @akili-spec changes/round-one-shared-assessment (FR-2, design 7.6): the
    * current assessment holds a sign-off (`assessment_reviewers.signed_at`). An
@@ -769,6 +782,8 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           reportingState: t.reportingState,
           // FR-9: `round_one_unfinished_at` is set (a boolean on purpose: the date is not read here).
           roundOneUnfinished: sql<number>`(${t.roundOneUnfinishedAt} IS NOT NULL)`,
+          // changes/move-ahead-early (DD-6): a boolean on purpose, the date is not read here.
+          movedEarly: sql<number>`(${t.movedEarlyAt} IS NOT NULL)`,
           // FR-2: the current assessment holds a sign-off (design 7.6), in this same statement.
           signedOff: sql<number>`${signedOffSql(a.id)}`,
           snapshotSk: t.snapshotSk,
@@ -906,6 +921,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       endReason: row.endReason,
       reportingState: row.reportingState,
       roundOneUnfinished: Number(row.roundOneUnfinished) === 1,
+      movedEarly: Number(row.movedEarly) === 1,
       signedOff: Number(row.signedOff) === 1,
       snapshotSk: row.snapshotSk,
       cycleYear: row.cycleYear,
@@ -1053,7 +1069,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         commentId: commentDecisions.commentId,
         fieldKey: assessmentComments.fieldKey,
         decision: commentDecisions.decision,
-        body: commentDecisions.body,
+        body: nullIfEmpty(commentDecisions.body),
         decidedAt: commentDecisions.decidedAt,
         commentState: assessmentComments.state,
         commentDeletedAt: assessmentComments.deletedAt,
@@ -1111,7 +1127,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         answerBody: commentClarificationAnswers.body,
         answeredAt: commentClarificationAnswers.createdAt,
         decision: commentDecisions.decision,
-        decisionBody: commentDecisions.body,
+        decisionBody: nullIfEmpty(commentDecisions.body),
         decidedAt: commentDecisions.decidedAt,
       })
       .from(assessmentComments)
@@ -1192,13 +1208,13 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         answerBody: commentClarificationAnswers.body,
         answeredAt: commentClarificationAnswers.createdAt,
         decision: commentDecisions.decision,
-        decisionBody: commentDecisions.body,
+        decisionBody: nullIfEmpty(commentDecisions.body),
         decidedAt: commentDecisions.decidedAt,
         leadDecision: contextDecision.decision,
-        leadDecisionBody: contextDecision.body,
+        leadDecisionBody: nullIfEmpty(contextDecision.body),
         leadDecidedAt: contextDecision.decidedAt,
         tpbDecision: tpbDecision.decision,
-        tpbDecisionBody: tpbDecision.body,
+        tpbDecisionBody: nullIfEmpty(tpbDecision.body),
         tpbDecidedAt: tpbDecision.decidedAt,
       })
       .from(assessmentComments)
@@ -1929,7 +1945,12 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
           assessmentId: write.assessmentId,
           roleCode: write.roleCode,
           decision: write.decision,
-          body: write.body,
+          // LRM-R-6, DD-5: the CHECK refuses NULL for every decision but
+          // `ppu_done`, so an agree with no text is stored as '' (read back as null).
+          body:
+            write.body === null && write.decision === 'agree_program'
+              ? ''
+              : write.body,
           decidedBy: write.actorId,
           actedAsAdmin: write.asAdmin ?? false,
           decidedAt: write.at,

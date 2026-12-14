@@ -88,11 +88,41 @@ describe('SpResultPage', () => {
     expect(card('Description').textContent).not.toContain('Core');
   });
 
+  it('offers exactly Accept and Disagree (MG and Santi, 14-Dec): no Accept with comment, no Request clarification', async () => {
+    await open(spResult());
+    const radios = [...el().querySelectorAll<HTMLInputElement>('input[type=radio]')];
+    expect(radios.map((r) => r.value)).toEqual(['accept', 'disagree']);
+    const labels = radios.map((r) => r.closest('label')?.textContent?.replace(/\s+/g, ' ').trim());
+    expect(labels[0]).toContain('Accept');
+    expect(labels[0]).toContain('A note is optional.');
+    expect(labels[1]).toContain('Disagree');
+    expect(el().textContent).not.toContain('Request clarification');
+    expect(el().textContent).not.toContain('Accept with comment');
+  });
+
+  it('Accept: the note is optional and labelled so; Accept with text sends accept_with_comment, trimmed', async () => {
+    await open(spResult());
+    radio('accept').click();
+    await settle();
+    const box = textarea()!;
+    expect(box).not.toBeNull();
+    expect(box.getAttribute('aria-required')).toBeNull();
+    expect(el().querySelector(`label[for="${box.id}"]`)?.textContent).toContain('(optional)');
+    await type('  Will fix it in Reporting.  ');
+    submit().click();
+    await settle();
+    const req = http.expectOne(`${SP_API}/sp/comments/501/response`);
+    expect(req.request.body).toEqual({ kind: 'accept_with_comment', body: 'Will fix it in Reporting.' });
+    req.flush(spOk({ comment: spComment(), counts: { comments: 1, answered: 0 } }));
+    await settle();
+  });
+
   it('Accept sends no body; the comment and the counts update in place and focus lands on the response', async () => {
     await open(spResult());
     radio('accept').click();
     await settle();
-    expect(textarea()).toBeNull();
+    // Only blanks in the optional note: still a plain accept, no body.
+    await type('   ');
     submit().click();
     await settle();
 
@@ -133,57 +163,47 @@ describe('SpResultPage', () => {
     expect(el().textContent).toContain('Change response');
   });
 
-  it('every kind but Accept needs a text: nothing is sent while it is empty, then it is sent trimmed', async () => {
+  it('Disagree needs a text: nothing is sent while it is empty, the error is announced, then it is sent trimmed', async () => {
     await open(spResult());
-    for (const kind of ['accept_with_comment', 'disagree', 'request_clarification']) {
-      radio(kind).click();
-      await settle();
-      expect(textarea(), kind).not.toBeNull();
-      await type('   ');
-      submit().click();
-      await settle();
-      http.expectNone(`${SP_API}/sp/comments/501/response`);
-      expect(textarea()!.getAttribute('aria-invalid')).toBe('true');
-    }
-    await type('  Please say which part.  ');
+    radio('disagree').click();
+    await settle();
+    const box = textarea()!;
+    expect(box.getAttribute('aria-required')).toBe('true');
+    expect(el().querySelector(`label[for="${box.id}"]`)?.textContent).toContain('(required)');
+    await type('   ');
+    submit().click();
+    await settle();
+    http.expectNone(`${SP_API}/sp/comments/501/response`);
+    expect(textarea()!.getAttribute('aria-invalid')).toBe('true');
+    const error = el().querySelector('[id^=sp-response-body-error]');
+    expect(error?.textContent?.trim()).toBe('Write why you disagree.');
+    expect(error?.getAttribute('role')).toBe('alert');
+    expect(textarea()!.getAttribute('aria-describedby')).toContain(error!.id);
+    await type('  It matches the report.  ');
     // Counted as validated and sent: trimmed.
     expect(el().textContent).toContain('22 / 2000');
     submit().click();
     await settle();
     const req = http.expectOne(`${SP_API}/sp/comments/501/response`);
-    expect(req.request.body).toEqual({
-      kind: 'request_clarification',
-      body: 'Please say which part.',
-    });
-    req.flush(
-      spOk({
-        comment: spComment({
-          state: 'clarification_requested',
-          response: {
-            id: 10,
-            kind: 'request_clarification',
-            body: 'Please say which part.',
-            respondedBy: { name: 'Sam Program' },
-            respondedAt: '2026-11-17T10:00:00.000Z',
-          },
-          history: [],
-          clarifications: [
-            {
-              requestId: 10,
-              question: 'Please say which part.',
-              requestedAt: '2026-11-17T10:00:00.000Z',
-              answer: null,
-            },
-          ],
-        }),
-        counts: { comments: 1, answered: 0 },
-      }),
-    );
+    expect(req.request.body).toEqual({ kind: 'disagree', body: 'It matches the report.' });
+    req.flush(spOk({ comment: spComment(), counts: { comments: 1, answered: 0 } }));
     await settle();
-    expect(el().textContent).toContain('Clarification requested — waiting for the assessor.');
-    expect(el().textContent).toContain("Waiting for the assessor's answer.");
-    // The latest response counts, and it can still be changed.
-    expect(el().textContent).toContain('Change response');
+  });
+
+  it('a saved Accept with comment opens "Change response" on Accept with its note', async () => {
+    const note = {
+      id: 40,
+      kind: 'accept_with_comment' as const,
+      body: 'Fixed in Reporting.',
+      respondedBy: { name: 'Sam Program' },
+      respondedAt: '2026-11-17T10:00:00.000Z',
+    };
+    await open(spResult({}, [spComment({ state: 'accepted', response: note, history: [note] })]));
+    expect(el().textContent).toContain('Accepted with comment');
+    [...el().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Change response'))!.click();
+    await settle();
+    expect(radio('accept').checked).toBe(true);
+    expect(textarea()?.value).toBe('Fixed in Reporting.');
   });
 
   it('tabbing past the empty text shows no error until it is changed or saved (UX-6)', async () => {
@@ -201,7 +221,7 @@ describe('SpResultPage', () => {
     await type('  ');
     textarea()!.dispatchEvent(new Event('blur'));
     await settle();
-    expect(bodyError()).toBe('Explain why you disagree.');
+    expect(bodyError()).toBe('Write why you disagree.');
   });
 
   it('a clarification the assessor answered is the program\'s turn again: not "Answered", and the form is open', async () => {
@@ -230,7 +250,11 @@ describe('SpResultPage', () => {
       ]),
     );
     expect(el().textContent).toContain('Clarification answered');
+    // The old request still reads as such, but is no longer offered; nothing is chosen for the new answer.
+    expect(el().querySelector('qa-sp-comment-thread [tabindex="-1"]')?.textContent).toContain('Clarification requested');
     expect(radio('accept')).not.toBeNull();
+    expect(radio('accept').checked).toBe(false);
+    expect(el().querySelector('input[type=radio][value=request_clarification]')).toBeNull();
     expect(el().textContent).toContain('The second sentence.');
   });
 
@@ -398,7 +422,7 @@ describe('SpResultPage', () => {
       // "Change response" open on the third, with a new draft.
       button(2, 'Change response').click();
       await settle();
-      radioIn(2, 'accept_with_comment').click();
+      radioIn(2, 'accept').click();
       await settle();
       boxIn(2)!.value = 'Changed my mind';
       boxIn(2)!.dispatchEvent(new Event('input'));
@@ -420,7 +444,7 @@ describe('SpResultPage', () => {
       // The others keep what was typed.
       expect(radioIn(1, 'disagree').checked).toBe(true);
       expect(boxIn(1)?.value).toBe('Half-written reason');
-      expect(radioIn(2, 'accept_with_comment').checked).toBe(true);
+      expect(radioIn(2, 'accept').checked).toBe(true);
       expect(boxIn(2)?.value).toBe('Changed my mind');
     });
 

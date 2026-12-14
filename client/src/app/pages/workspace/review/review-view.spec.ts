@@ -43,6 +43,9 @@ const finishedView = (): AssessmentView =>
 
 /** A fake transport: each test says what a call answers (the writes too, refusals included). */
 class FakeApi {
+  // review-live-presence: the page beats and leaves; no one else is here in these specs.
+  beat = vi.fn(() => of({ present: [], changes: [] }));
+  leave = vi.fn(() => of(undefined));
   view = vi.fn<(timelineId: number, code: number, round?: 1 | 2) => Observable<AssessmentView>>(() => of(viewFixture()));
   timelines = vi.fn<() => Observable<WorklistTimelines>>(() =>
     of({ timelines: [], defaultTimelineId: 31, timeZone: 'Europe/Rome' }),
@@ -1499,6 +1502,136 @@ describe('ReviewView on the assessment API', () => {
       expect(inThread(el, 'Change')).toBeUndefined();
       expect(inThread(el, 'Clear')).toBeUndefined();
       expect(text(el.querySelector('[data-testid="review-read-only"]')!)).toContain('Finished by lea');
+    });
+
+    describe('item 1: an accepted comment the Lead may escalate (lead-review-mg-feedback)', () => {
+      const accepted = threadItem({
+        commentId: 42,
+        body: 'Add the partner list.',
+        state: 'accepted',
+        response: { id: 71, kind: 'accept', body: null, respondedBy: { name: 'Pepa Program' }, respondedAt: '2026-11-18T14:00:00.000Z' },
+        decidable: true,
+        choices: ['escalate'],
+        decisionRequired: false,
+      });
+      const itemOf = (el: Element, id: number) => thread(el)!.querySelector(`[data-comment-id="${id}"]`)!;
+
+      it('offers exactly one button, "Escalate to TPB", and it is not counted in "to decide"', async () => {
+        api.view.mockReturnValue(of(withThread({ decisionRequired: true }, [accepted])));
+        const el = await open();
+        expect(buttons(itemOf(el, 42)).map(text)).toEqual(['Escalate to TPB']);
+        expect(text(thread(el)!.querySelector('summary')!)).toContain('1 to decide');
+      });
+
+      it('escalating it still needs a comment', async () => {
+        api.view.mockReturnValue(of(withThread({ ...accepted, commentId: 41 })));
+        const el = await open();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        inThread(el, 'Save decision')!.click();
+        await settle();
+        expect(api.decide).not.toHaveBeenCalled();
+        expect(text(thread(el)!.querySelector('[role="alert"]')!)).toBe('Write a comment before saving the decision.');
+      });
+
+      it('left undecided, it does not hold the field: Approve goes to the end confirmation like any free field', async () => {
+        api.view.mockReturnValue(of(withThread({ ...accepted, commentId: 41 })));
+        const el = await open();
+        expect(text(thread(el)!.querySelector('summary')!)).not.toContain('to decide');
+        byName(el, 'Approve Description of Result')!.click();
+        await settle();
+        expect(document.body.textContent).toContain('Finish as Quality Assessed?');
+      });
+    });
+
+    describe("item 2: whether the program changed the field, and its answer's colour (lead-review-mg-feedback)", () => {
+      const accept = { id: 71, kind: 'accept' as const, body: null, respondedBy: { name: 'Pepa Program' }, respondedAt: '2026-11-18T14:00:00.000Z' };
+      const answerLabel = (el: Element) => thread(el)!.querySelector('[data-testid="program-answer"]')!;
+
+      it('accepted and the field not updated: the item says "Not changed since round 1"', async () => {
+        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept }, [], withField('general.description', (f) => ({ ...f, updated: false })))));
+        const el = await open();
+        expect(text(thread(el)!)).toContain('Not changed since round 1');
+      });
+
+      it('accepted and the field updated: no such note', async () => {
+        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept })));
+        const el = await open();
+        expect(text(thread(el)!)).not.toContain('Not changed since round 1');
+      });
+
+      it('Accepted reads green', async () => {
+        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept })));
+        const el = await open();
+        expect(text(answerLabel(el))).toBe('Accepted');
+        expect(answerLabel(el).className).toContain('text-(--st-approved-fg)');
+      });
+
+      it('Disagreed reads red', async () => {
+        const el = await open();
+        expect(text(answerLabel(el))).toBe('Disagreed');
+        expect(answerLabel(el).className).toContain('text-(--danger)');
+        expect(answerLabel(el).className).not.toContain('text-(--st-editing-fg)');
+      });
+    });
+
+    describe('item 5: the comment is optional on Agree, required on Escalate (lead-review-mg-feedback)', () => {
+      it('Agree: the box says "(optional)", is not required, and an empty Save sends the agree without a body', async () => {
+        const el = await open();
+        inThread(el, 'Agree with the program')!.click();
+        harness.detectChanges();
+        expect(decisionBox()!.placeholder).toBe('Add a comment (optional)');
+        expect(decisionBox()!.getAttribute('aria-required')).toBeNull();
+        inThread(el, 'Agree and finish')!.click();
+        await settle();
+        expect(api.decide).toHaveBeenCalledWith(29, 9890, 41, 'agree_program', null);
+        expect(thread(el)!.querySelector('[role="alert"]')).toBeNull();
+      });
+
+      it('Escalate: the box says "(required)", is marked required, and an empty Save sends nothing and announces why', async () => {
+        const el = await open();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        expect(decisionBox()!.placeholder).toBe('Write a comment (required)');
+        expect(decisionBox()!.getAttribute('aria-required')).toBe('true');
+        inThread(el, 'Save decision')!.click();
+        await settle();
+        expect(api.decide).not.toHaveBeenCalled();
+        const alert = thread(el)!.querySelector('[role="alert"]')!;
+        expect(text(alert)).toBe('Write a comment before saving the decision.');
+        expect(decisionBox()!.getAttribute('aria-describedby')).toBe(alert.id);
+        expect(decisionBox()!.getAttribute('aria-invalid')).toBe('true');
+      });
+
+      it('the label (the accessible name) says whether the comment is optional or required, not only the placeholder', async () => {
+        const el = await open();
+        const label = () => document.querySelector<HTMLLabelElement>('label[for="lead-decision-41"]')!;
+        inThread(el, 'Agree with the program')!.click();
+        harness.detectChanges();
+        expect(text(label())).toBe('Why do you agree with the program? (optional)');
+        inThread(el, 'Cancel')!.click();
+        harness.detectChanges();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        expect(text(label())).toBe('Why escalate to TPB? (required)');
+      });
+
+      it('an old refusal does not stick: Escalate, empty Save (error), Cancel, then Agree opens a clean box', async () => {
+        const el = await open();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        inThread(el, 'Save decision')!.click();
+        await settle();
+        expect(thread(el)!.querySelector('[role="alert"]')).not.toBeNull();
+        inThread(el, 'Cancel')!.click();
+        harness.detectChanges();
+        expect(thread(el)!.querySelector('[role="alert"]')).toBeNull();
+        inThread(el, 'Agree with the program')!.click();
+        harness.detectChanges();
+        expect(thread(el)!.querySelector('[role="alert"]')).toBeNull();
+        expect(decisionBox()!.getAttribute('aria-invalid')).toBe('false');
+        expect(decisionBox()!.className).not.toContain('border-(--danger)');
+      });
     });
 
     it('not decidable (an admin reading): the thread shows, no control', async () => {

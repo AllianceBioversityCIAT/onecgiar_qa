@@ -3,10 +3,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsIn, IsNotEmpty, IsString, ValidateBy } from 'class-validator';
-import {
-  spResponseKinds,
-  type SpResponseKind,
-} from '../../../database/drizzle/schema/sp-comment-responses.js';
+import type { SpResponseKind } from '../../../database/drizzle/schema/sp-comment-responses.js';
+
+/**
+ * The kinds a program may SEND. `request_clarification` stays a stored kind
+ * (old rows, the thread, the CSV) but is no longer sendable (LRM-R-5).
+ */
+const sendableKinds: readonly SpResponseKind[] = [
+  'accept',
+  'accept_with_comment',
+  'disagree',
+];
 
 /** `body varchar(2000)`: 2,000 CHARACTERS, as the column counts. */
 export const SP_TEXT_MAX = 2000;
@@ -34,11 +41,11 @@ const maxChars = () =>
 export class SpRespondBody {
   @ApiProperty({
     type: String,
-    enum: spResponseKinds,
+    enum: sendableKinds,
     description:
-      '`accept` (no text), `accept_with_comment`, `disagree` or `request_clarification` (each with a text)',
+      '`accept` (no text), `accept_with_comment` or `disagree` (each with a text). `request_clarification` is no longer accepted',
   })
-  @IsIn(spResponseKinds)
+  @IsIn(sendableKinds)
   kind!: SpResponseKind;
 
   @ApiPropertyOptional({

@@ -288,3 +288,48 @@ describe('round-2 decisions (escalation/round-2 T-7)', () => {
     expect(text).toContain('`assessment_comments`.`state` <> ?');
   });
 });
+
+// LRM-R-6 option A (design 7.4, DD-5): the CHECK `body IS NOT NULL OR decision =
+// 'ppu_done'` refuses NULL for an agree, so the write seam stores `''` and every
+// read maps it back to null. The in-memory store cannot see either half.
+describe('empty agree: the write seam (LRM-R-6, DD-5)', () => {
+  const upsert = (decision: string, body: string | null) =>
+    store
+      .buildUpsertDecision({
+        commentId: 7001,
+        assessmentId: 1000,
+        roleCode: 'LEAD_ASSESSOR',
+        decision,
+        body,
+        actorId: 20,
+        at: AT,
+      })
+      .toSQL();
+
+  it("inserts '' (never NULL) for an agree with no text, so the CHECK holds", () => {
+    const { params } = upsert('agree_program', null);
+    expect(params.slice(0, 5)).toEqual([
+      7001,
+      1000,
+      'LEAD_ASSESSOR',
+      'agree_program',
+      '',
+    ]);
+  });
+
+  it('keeps NULL for the PPU Done with no text (the CHECK allows it)', () => {
+    const { params } = upsert('ppu_done', null);
+    expect(params.slice(3, 5)).toEqual(['ppu_done', null]);
+  });
+
+  it('keeps an agree text as it is', () => {
+    const { params } = upsert('agree_program', 'Matches the evidence');
+    expect(params.slice(3, 5)).toEqual(['agree_program', 'Matches the evidence']);
+  });
+
+  it("reads the decision body through NULLIF(body, '')", () => {
+    const { sql: text } = store.buildDecisions(1000).toSQL();
+    expect(text).toContain("nullif(`comment_decisions`.`body`, '')");
+    expect(text).not.toMatch(/select [^()]*`comment_decisions`\.`body`,/);
+  });
+});

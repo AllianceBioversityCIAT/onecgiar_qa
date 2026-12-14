@@ -44,6 +44,16 @@ export const isEscalated = (f: Pick<AssessmentField, 'thread' | 'comments'>): bo
   (f.thread ?? []).some((t) => t.decision?.decision === 'escalate') ||
   f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate');
 
+/**
+ * The ONE mark of a thread item still waiting for the reader's decision (lead-review-mg-feedback item 1): the mapper's
+ * `pending` (the "to decide" counter, the thread opening by itself) and the page's "this green write is refused" both
+ * read it. An accepted comment is decidable (escalate only) without its decision being due, so `decisionRequired`
+ * decides; absent (a server before that change) it falls back to `decidable`, as before. Never read `decidable` /
+ * `choices` for "undecided" elsewhere.
+ */
+export const isPendingItem = (t: Pick<ThreadItem, 'decidable' | 'decision' | 'decisionRequired'>): boolean =>
+  (t.decisionRequired ?? t.decidable) && !t.decision;
+
 /** Round 2 (Lead): the green is round 1's, unchanged, because the Lead stored nothing. */
 export const isCarried = (f: Pick<AssessmentField, 'mode' | 'validated' | 'effectiveValidated' | 'carried'>): boolean =>
   isAssessed(f) && isGreen(f) && f.carried === true;

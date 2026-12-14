@@ -669,6 +669,13 @@ describe('ReviewStore actions (T-20)', () => {
       expect(field('general.description').validated).toBe(true);
     });
 
+    it('item 5: Agree with the program takes an empty comment and sends no body (lead-review-mg-feedback)', async () => {
+      api.view.mockReturnValueOnce(of(agreed));
+      expect(await store.decide(41, 'agree_program', '   ')).toEqual({ ok: true });
+      expect(api.decide).toHaveBeenCalledWith(29, 9890, 41, 'agree_program', null);
+      expect(store.decisionErrors().has(41)).toBe(false);
+    });
+
     it('an empty or too long text sends nothing and says why next to the control', async () => {
       expect(await store.decide(41, 'escalate', '   ')).toEqual({ ok: false, message: 'Write a comment before saving the decision.' });
       expect(store.decisionErrors().get(41)).toBe('Write a comment before saving the decision.');
@@ -1014,5 +1021,72 @@ describe('ReviewStore actions (T-20)', () => {
         expect(store.deleteErrors().get(41)).toBe('Could not reach the server.');
       });
     });
+  });
+});
+
+// @akili-spec changes/review-live-presence
+describe('ReviewStore on an out-of-date page (review-live-presence T-5, FR-3)', () => {
+  let api: FakeApi;
+  let toasts: { error: ReturnType<typeof vi.fn>; success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn> };
+  let store: ReviewStore;
+
+  beforeEach(async () => {
+    api = new FakeApi();
+    toasts = { error: vi.fn(), success: vi.fn(), info: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        ReviewStore,
+        { provide: AssessmentApi, useValue: api },
+        { provide: Toasts, useValue: toasts },
+        { provide: AuthSession, useValue: { user: signal({ id: ME }) } },
+      ],
+    });
+    store = TestBed.inject(ReviewStore);
+    await store.load('9890', '29');
+    api.view.mockClear();
+  });
+
+  it('Check all with the notice showing reads the result again and writes nothing', async () => {
+    store.outdated.set(true);
+    expect(await store.setAllValidated(true)).toBe(false);
+    expect(api.setValidations).not.toHaveBeenCalled();
+    expect(api.view).toHaveBeenCalledTimes(1);
+    expect(toasts.info).toHaveBeenCalledWith('This result changed. Look at the fields again, then try again.');
+  });
+
+  it('Uncheck all with the notice showing does the same', async () => {
+    store.outdated.set(true);
+    expect(await store.setAllValidated(false)).toBe(false);
+    expect(api.setValidations).not.toHaveBeenCalled();
+    expect(api.view).toHaveBeenCalledTimes(1);
+  });
+
+  it('with no notice, Check all writes on the first tap (as today)', async () => {
+    expect(store.outdated()).toBe(false);
+    await store.setAllValidated(true);
+    expect(api.setValidations).toHaveBeenCalledTimes(1);
+    expect(api.setValidations).toHaveBeenLastCalledWith(29, 9890, { validated: true, all: true });
+    expect(toasts.info).not.toHaveBeenCalled();
+  });
+
+  it('a single-field tap writes and leaves the notice showing', async () => {
+    store.outdated.set(true);
+    expect(await store.setValidated('general.description', true)).toBe(true);
+    expect(api.setValidations).toHaveBeenCalledTimes(1);
+    expect(store.outdated()).toBe(true);
+  });
+
+  it('Refresh reads the result in place, shows `refreshing` while it is on its way and ignores a second tap', async () => {
+    const slow = new Subject<AssessmentView>();
+    api.view.mockReturnValueOnce(slow);
+    const first = store.refresh();
+    expect(store.refreshing()).toBe(true);
+    await store.refresh();
+    expect(api.view).toHaveBeenCalledTimes(1);
+    slow.next(viewFixture());
+    slow.complete();
+    await first;
+    expect(store.refreshing()).toBe(false);
+    expect(store.state()).toBe('ready');
   });
 });

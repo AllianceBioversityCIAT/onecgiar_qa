@@ -60,7 +60,7 @@ const text = () => document.body.textContent?.replace(/\s+/g, ' ') ?? '';
 
 describe('LoadSummaryDrawer', () => {
   it('round 1: names the round and step the sync entered, never "step 1" by default', async () => {
-    await render({ timelineName: 'July', detail: detail() });
+    await render({ timelineName: 'July', apiId: 27, detail: detail() });
     const t = text();
     expect(t).toContain('July · QA round 1, step 1');
     expect(t).toContain('loaded');
@@ -72,6 +72,7 @@ describe('LoadSummaryDrawer', () => {
   it('round 2: splits new and re-submitted, and lists returned results not submitted again', async () => {
     await render({
       timelineName: 'July',
+      apiId: 27,
       detail: detail(
         { round: 2, stepPosition: 3 },
         {

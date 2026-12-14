@@ -12,7 +12,7 @@ import {
   sql,
   type SQLWrapper,
 } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/mysql-core';
+import { alias, type AnyMySqlColumn } from 'drizzle-orm/mysql-core';
 import { DRIZZLE } from '../../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../../database/drizzle/drizzle.module.js';
 import { assessmentComments } from '../../database/drizzle/schema/assessment-comments.js';
@@ -26,6 +26,13 @@ import { timelines } from '../../database/drizzle/schema/timelines.js';
 import { users } from '../../database/drizzle/schema/users.js';
 import { RoleCode } from '../../users/permissions.js';
 import type { CommentExportRecord } from './comments-export.rows.js';
+
+/**
+ * A decision body as the readers see it (LRM-R-6, DD-5): an agree with no text
+ * is stored as `''` (the table's CHECK refuses NULL for it), read back as null.
+ */
+const nullIfEmpty = (column: AnyMySqlColumn) =>
+  sql<string | null>`nullif(${column}, '')`;
 
 export const COMMENTS_EXPORT_STORE = Symbol('COMMENTS_EXPORT_STORE');
 
@@ -117,9 +124,9 @@ export class DrizzleCommentsExportStore implements CommentsExportStore {
         respondedAt: spCommentResponses.createdAt,
         clarificationAnswer: commentClarificationAnswers.body,
         leadDecision: lead.decision,
-        leadBody: lead.body,
+        leadBody: nullIfEmpty(lead.body),
         tpbDecision: tpb.decision,
-        tpbBody: tpb.body,
+        tpbBody: nullIfEmpty(tpb.body),
         ppuDecision: ppu.decision,
       })
       .from(assessmentComments)
