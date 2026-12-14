@@ -41,7 +41,7 @@ export class QaDialogFooter {}
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
             </button>
           </div>
-          <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-5">
+          <div class="qa-scroll-hint flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-5">
             <ng-content />
           </div>
           @if (hasFooter()) {

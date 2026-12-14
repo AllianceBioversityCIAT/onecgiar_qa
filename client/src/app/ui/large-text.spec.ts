@@ -164,4 +164,10 @@ describe('Dates and dialogs under large text', () => {
     }
     expect(issues).toEqual([]);
   });
+
+  it('a dialog body that scrolls shows a shadow at the edge with more content (qa-scroll-hint)', () => {
+    const dialog = readFileSync(`${ROOT}/ui/dialog/qa-dialog.ts`, 'utf8');
+    expect(dialog).toMatch(/class="qa-scroll-hint [^"]*overflow-y-auto/);
+    expect(readFileSync(`${process.cwd()}/src/styles.css`, 'utf8')).toMatch(/@utility qa-scroll-hint\b/);
+  });
 });
