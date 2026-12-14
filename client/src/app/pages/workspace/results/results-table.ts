@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, computed, ElementRef, afterNextRender, inject, input, output, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { QaStatus } from '../../../core/api/assessment.models';
@@ -18,6 +19,10 @@ export interface ResultRowVm {
   /** Second line under the title: "SP02 · mchen" (the nickname once someone assessed it). */
   readonly meta: string;
   readonly type: string;
+  /** Knowledge Products: the KP type ("Journal Article"), on the meta line; null otherwise or when unknown. */
+  readonly kpType: string | null;
+  /** A MELIA Knowledge Product: a "MELIA" pill on the meta line. */
+  readonly melia: boolean;
   /** Every comment on the result (any state). */
   readonly comments: number;
   /** Comments the Science Program answered (accepted, accepted with a comment, disagreed). */
@@ -117,7 +122,7 @@ const CELL = {
 /** Results table: sticky sortable headers, rows that open the review page, and a ⋯ menu on the rows that have an action. */
 @Component({
   selector: 'qa-results-table',
-  imports: [RouterLink, QaLoadingImports, QaMenuImports, QaSelectImports],
+  imports: [NgTemplateOutlet, RouterLink, QaLoadingImports, QaMenuImports, QaSelectImports],
   // No own overflow: the sticky header row sticks to the scrolling <main> of the shell.
   host: { class: '@container relative block rounded-xl border border-(--border) bg-(--surface)' },
   template: `
@@ -195,8 +200,27 @@ const CELL = {
             <td class="flex min-w-0 flex-col justify-center gap-0.5 self-stretch" [class]="cell.title">
               <span [title]="r.title" class="min-w-0 truncate text-(length:--fs-14) text-(--text) @max-[640px]:line-clamp-2 @max-[640px]:whitespace-normal">{{ r.title }}</span>
               <span [title]="r.meta + ' · ' + r.type" class="min-w-0 truncate text-(length:--fs-12) text-(--text-4) @max-[640px]:whitespace-normal">{{ r.meta }}<span class="@min-[896px]:hidden"> · {{ r.type }}</span></span>
+              <!-- A Knowledge Product's type and MELIA pill (Sara, 14-Dec) go next to the result type, wherever it shows: here
+                   under the meta line below 896px, under "Knowledge product" in the Result type column from 896px (the title
+                   column is too narrow there to hold them on the meta line). The type truncates; the pill never shrinks. -->
+              @if (r.kpType || r.melia) {
+                <span data-kp-line class="flex min-w-0 items-center gap-1.5 text-(length:--fs-12) text-(--text-4) @min-[896px]:hidden"><ng-container [ngTemplateOutlet]="kpInfo" /></span>
+              }
+              <ng-template #kpInfo>
+                @if (r.kpType) {
+                  <span data-kp-type [title]="r.kpType" class="min-w-0 truncate">{{ r.kpType }}</span>
+                }
+                @if (r.melia) {
+                  <span data-melia class="inline-flex flex-none items-center rounded-md border border-(--border-strong) px-1.5 text-(length:--fs-11) leading-4 font-semibold text-(--text-3)">MELIA</span>
+                }
+              </ng-template>
             </td>
-            <td class="min-w-0 truncate text-(length:--fs-13) text-(--text-3)" [class]="cell.type">{{ r.type }}</td>
+            <td class="min-w-0 text-(length:--fs-13) text-(--text-3)" [class]="cell.type">
+              <span class="block truncate">{{ r.type }}</span>
+              @if (r.kpType || r.melia) {
+                <span data-kp-line class="mt-0.5 flex min-w-0 items-center gap-1.5 text-(length:--fs-12) text-(--text-4)"><ng-container [ngTemplateOutlet]="kpInfo" /></span>
+              }
+            </td>
             <td class="flex items-center gap-[5px] font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) whitespace-nowrap" [class]="cell.comments">
               @if (r.comments) {
                 <span><span class="font-semibold text-(--text)">{{ r.comments }}</span><span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:sr-only"> {{ r.comments === 1 ? 'comment' : 'comments' }}</span></span>
