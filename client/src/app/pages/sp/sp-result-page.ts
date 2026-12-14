@@ -13,7 +13,7 @@ import { SpCommentThread } from './sp-comment-thread';
 import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
 import { SpFieldValue } from './sp-field-value';
-import { statusLabel, statusTone } from './sp-format';
+import { pendingUpdate, statusLabel, statusTone } from './sp-format';
 import { SpResultSkeleton } from './sp-result-skeleton';
 
 interface SectionVm {
@@ -43,7 +43,8 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
 /**
  * One result as the program sees it (P2-3911 AC6–AC12, AC14, AC15): header, "Open in Reporting",
  * the step-2 notice, every section with its fields and, next to each field, its QA comments with the
- * response form while the programs step is open, plus a pencil to the field's page in Reporting (QA-21).
+ * response form while the programs step is open, plus a pencil to the field's page in Reporting (QA-21) and,
+ * on a field whose accepted comment is still to make there, a reminder (counted on top; MG, 14-Dec).
  * Never shows who wrote a comment.
  */
 @Component({
@@ -107,6 +108,13 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
         @if (readOnlyText(); as text) {
           <p class="m-0 rounded-lg border border-(--border) bg-(--surface-3) px-3 py-2 text-(length:--fs-13) text-(--text-2)" role="status" data-testid="sp-read-only">{{ text }}</p>
         }
+        <!-- MG, 14-Dec: accepted changes still to make in the Reporting Tool, as the old QA prompted. -->
+        @if (updateNotice(); as text) {
+          <p class="m-0 flex items-start gap-2 rounded-lg border border-(--st-editing-bg) bg-(--st-editing-bg) px-3 py-2 text-(length:--fs-13) font-medium text-(--st-editing-fg)" role="status" data-testid="sp-update-banner">
+            <span aria-hidden="true" class="mt-[0.5lh] size-1.5 flex-none -translate-y-1/2 rounded-full bg-(--st-editing-fg)"></span>
+            <span class="min-w-0">{{ text }}</span>
+          </p>
+        }
 
         <div class="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
           <nav aria-label="Sections" class="lg:sticky lg:top-4 lg:self-start">
@@ -147,6 +155,11 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
                           <h3 class="m-0 min-w-0 text-(length:--fs-13) font-semibold wrap-anywhere text-(--text-3)">{{ f.label }}</h3>
                           @if (f.core) {
                             <span class="qa-tag qa-tag--core gap-1 px-1.5 py-px" data-testid="sp-core-tag"><svg class="qa-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.7-5.1 4.6 1.4 6.7L12 17.3l-6 3.4 1.4-6.7-5.1-4.6 6.8-.7z" /></svg>Core</span>
+                          }
+                          @if (toUpdate().has(f.key)) {
+                            <span class="inline-flex items-center gap-1.5 rounded-md bg-(--st-editing-bg) px-2 py-0.5 text-(length:--fs-12) font-medium text-(--st-editing-fg)" data-testid="sp-update-reminder"
+                              ><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--st-editing-fg)"></span>You accepted this comment: update it in the Reporting Tool</span
+                            >
                           }
                         </div>
                         <!-- QA-21: the field's page in the Reporting Tool, where the program edits and submits. New tab, like "Open in Reporting".
@@ -267,6 +280,21 @@ export class SpResultPage {
     return this.sections()
       .map((s) => (only ? { ...s, fields: s.fields.filter((f) => f.comments.length > 0) } : s))
       .filter((s) => s.fields.length > 0);
+  });
+
+  /** Keys of the fields with an accepted comment still to make in the Reporting Tool (MG, 14-Dec). */
+  protected readonly toUpdate = computed<ReadonlySet<string>>(() => {
+    const v = this.view();
+    if (!v) return new Set();
+    return new Set([...v.sections.flatMap((s) => s.fields), ...v.other].filter(pendingUpdate).map((f) => f.key));
+  });
+
+  protected readonly updateNotice = computed(() => {
+    const n = this.toUpdate().size;
+    if (n === 0) return null;
+    return n === 1
+      ? 'You accepted a comment on 1 field: update it in the Reporting Tool.'
+      : `You accepted comments on ${n} fields: update them in the Reporting Tool.`;
   });
 
   protected readonly emptyText = computed(() =>
