@@ -56,9 +56,9 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 - **Depends on:** none
 - **Requirements:** MAE-NFR-4 (who/when of a move); prerequisite of MAE-R-2, R-3, R-7
 - **Design refs:** design.md § 5, P-20
-- **Scope:** `server/drizzle/0022_move_ahead_early.sql`, its `meta/` snapshot and journal entry, `server/drizzle/rollback/0022_*.sql`; `schema/timeline-loads.ts` (`earlyCells` json NULL, typed `{ programId: number; resultTypeKey: string }[]`), `schema/timeline-results.ts` (`movedEarlyAt` datetime NULL); schema-shape pins in `server/src/ingestion/loads.unit-of-work.spec.ts` (added after the fact, Santi 2026-12-14). Nothing else. Backend route: `nestjs-expert` (Drizzle/MySQL migration, project conventions).
+- **Scope:** `server/drizzle/0023_move_ahead_early.sql`, its `meta/` snapshot and journal entry, `server/drizzle/rollback/0023_*.sql`; `schema/timeline-loads.ts` (`earlyCells` json NULL, typed `{ programId: number; resultTypeKey: string }[]`), `schema/timeline-results.ts` (`movedEarlyAt` datetime NULL); schema-shape pins in `server/src/ingestion/loads.unit-of-work.spec.ts` (added after the fact, Santi 2026-12-14). Nothing else. Backend route: `nestjs-expert` (Drizzle/MySQL migration, project conventions).
 - **Tests:** `schema.spec.ts`: both columns nullable with no default; the migration SQL is two `ALTER TABLE … ADD` statements; the rollback drops both.
-- **Verification:** server command; `grep -c "0022" server/drizzle/meta/_journal.json` = 1; check `git show origin/staging:server/drizzle/meta/_journal.json` still ends at idx 20 before merging to `dev` (P-20).
+- **Verification:** server command; `grep -c "0023" server/drizzle/meta/_journal.json` = 1 (renumbered from 0022, 2026-12-14); check `git show origin/staging:server/drizzle/meta/_journal.json` still ends at idx 20 before merging to `dev` (P-20).
 - **Falsifier:** declare `moved_early_at` `NOT NULL DEFAULT now` → the schema test that asserts nullable/no default goes red (existing rows would read as moved early).
 - **Red run:** predicted — greenfield artifact (observed in T-1)
 - **Disqualifier:** the schema test reads the Drizzle object only and never the generated SQL file.
@@ -105,7 +105,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 
 ## T-4: Run an early load
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-3
 - **Requirements:** MAE-R-2 (Move SAAF and S4I: BUT no unchosen cell, AND IT MUST same eligibility; A result leaves Reporting's submitted state meanwhile), MAE-R-5 (Waiting results of other cells stay untouched, incl. BUT), MAE-R-6, MAE-R-7 (list/detail `early`), MAE-NFR-4
@@ -179,7 +179,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 
 - **Status:** [ ]
 - **Size:** S
-- **Depends on:** T-6 (branch merged to `dev`, pipeline ran migration 0022)
+- **Depends on:** T-6 (branch merged to `dev`, pipeline ran migration 0023)
 - **Requirements:** end-to-end check of MAE-R-1, R-2, R-3, R-5, R-6 on real Reporting data (accepted risk in requirements § 7)
 - **Design refs:** design.md § 7
 - **Scope:** manual, by Santi, on qatest (no local DB). Calls through the API until Yeck's front exists: readiness of the December testing batch; early move of two ready cells; a Lead writes on a moved result; the program of an unmoved cell still responds; the SP view of a moved result is read-only; load history shows the early load.

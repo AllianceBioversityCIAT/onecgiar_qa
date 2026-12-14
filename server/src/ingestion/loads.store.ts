@@ -216,6 +216,8 @@ export interface NewMembershipValues {
    * the column default, filled later by the backfill.
    */
   title?: string | null;
+  /** Move-ahead-early MAE-NFR-4: when an early move created this round-2 row; absent = NULL (a normal load). */
+  movedEarlyAt?: Date;
 }
 
 /** Which unique key refused a membership: the cycle-wide active one, or this timeline's own per round. */
@@ -1241,6 +1243,9 @@ export class DrizzleLoadsStore implements LoadsStore {
                     eq(timelineLoads.timelineId, timelines.id),
                     eq(timelineLoads.round, 2),
                     eq(timelineLoads.status, 'completed'),
+                    // Move-ahead-early DD-9, P-15: an early load never makes the
+                    // timeline sweepable; its first normal round-2 load does.
+                    isNull(timelineLoads.earlyCells),
                   ),
                 ),
             ),

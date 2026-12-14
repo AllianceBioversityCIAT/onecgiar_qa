@@ -518,6 +518,8 @@ export class InMemoryLoadsStore implements LoadsStore {
       changedFields: values.changedFields && [...values.changedFields],
       // The column is nullable: a membership written without a title reads null.
       title: values.title ?? null,
+      // Move-ahead-early: only an early move's run stamps a row; left out otherwise, as before.
+      ...(values.movedEarlyAt ? { movedEarlyAt: values.movedEarlyAt } : {}),
     };
     this.world.history.push(
       `result:insert:${values.resultCode}@${values.timelineId}`,
@@ -680,7 +682,11 @@ export class InMemoryLoadsStore implements LoadsStore {
       if (cycle?.status !== 'active') continue;
       const round2 = this.t.loads.some(
         (l) =>
-          l.timelineId === t.id && l.round === 2 && l.status === 'completed',
+          l.timelineId === t.id &&
+          l.round === 2 &&
+          l.status === 'completed' &&
+          // Move-ahead-early DD-9: an early load does not make a timeline sweepable.
+          l.earlyCells == null,
       );
       const closes = this.t.steps
         .filter((s) => s.timelineId === t.id)

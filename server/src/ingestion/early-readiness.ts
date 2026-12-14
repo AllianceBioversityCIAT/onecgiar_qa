@@ -143,6 +143,32 @@ const cellKey = (programId: number, resultTypeKey: string) =>
   `${programId}\u0000${resultTypeKey}`;
 
 /**
+ * The ONE definition of an early candidate (design 7.1 step 2), read by the
+ * readiness matrix and by the early run so they can never disagree (S-2, DD-4):
+ * the round-1 membership of the timeline that was returned, or is still open
+ * with the step-1 close's not-finished mark, and has no round-2 row here.
+ * `rows` are the cycle's memberships of ONE result code (the load's own
+ * `findMemberships`, which has dropped the mark once the step-1 assessment
+ * ended, P-18). Its program and type are the candidate's cell (DD-2).
+ */
+export function earlyCandidateRoundOne<M extends EarlyMembership>(
+  timelineId: number,
+  rows: readonly M[],
+): M | undefined {
+  const here = rows.filter((row) => row.timelineId === timelineId);
+  const roundOne = here.find((row) => row.entryRound === 1);
+  if (!roundOne) return undefined;
+  // Already in round 2 here (moved early or loaded): not a candidate any more.
+  if (here.some((row) => row.entryRound === 2)) return undefined;
+  const returned =
+    roundOne.endReason === 'returned' && roundOne.endedAt !== null;
+  // The mark is already gone from the row when the step-1 assessment ended.
+  const marked =
+    roundOne.endedAt === null && roundOne.roundOneUnfinishedAt != null;
+  return returned || marked ? roundOne : undefined;
+}
+
+/**
  * Design 7.1: the candidates of each cell, how many are back, how many wait and
  * how many were moved. A result belongs to the cell of its ROUND-1 membership
  * here (DD-2), never to the feed's current program or type: the program may
@@ -188,17 +214,8 @@ export function earlyReadiness(input: EarlyReadinessInput): EarlyCellCounts[] {
 
   for (const code of new Set(input.candidateCodes)) {
     const rows = holders.get(code) ?? [];
-    const here = rows.filter((row) => row.timelineId === timelineId);
-    const roundOne = here.find((row) => row.entryRound === 1);
+    const roundOne = earlyCandidateRoundOne(timelineId, rows);
     if (!roundOne) continue;
-    // Already in round 2 here (moved early or loaded): not a candidate any more.
-    if (here.some((row) => row.entryRound === 2)) continue;
-    const returned =
-      roundOne.endReason === 'returned' && roundOne.endedAt !== null;
-    // The mark is already gone from the row when the step-1 assessment ended.
-    const marked =
-      roundOne.endedAt === null && roundOne.roundOneUnfinishedAt != null;
-    if (!returned && !marked) continue;
 
     const cell = cellOf(roundOne.programClarisaId, roundOne.resultTypeKey);
     const item = listed.get(code);

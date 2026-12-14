@@ -90,3 +90,29 @@
 - **Decisions made:** `server/src/common/api-response.ts` touched outside the stated scope (design § 9 needs `error.cells` typed in the envelope).
 - **Running totals vs budget (~5000 LOC, raised 2026-12-14):** tasks 3/8 · LOC ≈ 3550 · review rounds 3/~12. Within budget, but T-4, T-5 and T-6 at the T-2/T-3 rate (~1500 each) would pass it.
 - **Final verification:** VERIFIED.
+- **T-5 heads-up cleared (2026-12-14):** Santi: "tocalos". T-5 may edit `assessment.service.ts`, `assessment.store.ts` and `worklist.*`; the 10-Dec work split with Yeck no longer blocks it. T-5 runs after T-4 lands, not in parallel: both run build and test in the same checkout (shared `dist/`, `node_modules`).
+
+### T-4: Run an early load — PASS
+
+- **Date:** 2026-12-14
+- **Attempts:** 1
+- **Skills:** nestjs-expert, error-handling-patterns (task) + nestjs-testing, tdd (Leader-added: run/sweep logic with three falsifiers, so test-first pays). Effort: high.
+- **Attempt 1**
+  - Files changed: `server/src/ingestion/load-runner.ts` (`keepEarlyCandidates` before `setTotal`; `movedEarlyAt`; check skipped when `earlyCells`), `server/src/ingestion/loads.store.ts` (`isNull(early_cells)` in the round-2 `exists` of `buildReportingSweepTimelines`; optional `movedEarlyAt?` on `NewMembershipValues`), `server/src/ingestion/loads.unit-of-work.ts` (optional `movedEarlyAt?` on `LotMembership`), `server/src/ingestion/loads.service.ts` (`LoadItem.early?`), `server/src/ingestion/models/load.model.ts` (OpenAPI `early`), `server/src/ingestion/early-readiness.ts` (extracted `earlyCandidateRoundOne`, shared by the matrix and the run), `server/test/support/in-memory-loads.ts`, `server/src/ingestion/loads.store.reporting-state.spec.ts:87` (pinned sweep SQL, see Issues); new `load-runner.early.spec.ts` (7), `loads.store.early-sweep.spec.ts` (4), `loads.service.early-list.spec.ts` (4).
+  - Implementer verification: lint 0, build green; unit `6 failed | 5260 passed` (baseline Windows-only); e2e 1646 passed.
+  - Red run (pre-code, observed): runner `expected [5001,5002,5003,5006,5007,5008] to deeply equal [5001,5002,5003,5008]`, `expected 8 to be 5`, check spy called once; sweep `expected [11] to deeply equal []`; list `expected undefined to deeply equal { cells }`.
+  - Falsifier (executed, red observed): (1) remove `&& !load.earlyCells` → 3 red incl. `expected 'not_submitted' to be null` (SP01 row 5005); (2) cell filter → `listedItems` → 7 red incl. 5006 (resubmitted, unchosen) entering round 2; (3) drop `isNull(early_cells)` → 3 red. All reverted. The fixture runs through the real `ReportingStateCheck` wrapped in a spy.
+  - Evidence re-run (Leader, inline): **VERIFIED.** lint 0, build 0, unit `Tests 6 failed | 5260 passed | 9 skipped` (only the 2 baseline files), e2e `Tests 1646 passed (1646)`.
+  - Reviewer: **PASS**. Conforms to design § 7.3, DD-4, DD-8, DD-9, P-14..P-17, MAE-R-2/5/6/7, MAE-NFR-4. MAE-R-6: the normal load after the early one skips the 4 moved results as `ALREADY_IN_THIS_TIMELINE` and the check then runs once. A normal load's key set is pinned exactly.
+  - runtime events: none
+- **spawns:** implementer 85 calls, 259280 tokens, ended complete; reviewer not reported by host, ended complete
+- **ADVISORY (Reviewer, advisory only):**
+  - Reliability: `movedEarlyAt` takes the lot-start `now` (`load-runner.ts:389`) while `createdAt` takes the later `this.clock()` (`:567`), so the stamp can precede `createdAt` by seconds.
+  - Risk: the real sweep predicate is proven only as SQL text (no DB). Keep it on the T-8 qatest walk: SP01 must not be marked `not_submitted` after the SP03/SP09 move.
+  - Readability: `keepEarlyCandidates` has its own `cellKey` (`JSON.stringify`), while `early-readiness.ts:142` already has one.
+  - Reliability: a candidate the feed no longer lists is dropped silently by the run, while the matrix counts it as waiting. Only a start/run race; the result stays in round 1.
+- **Requirements covered:** MAE-R-2 (run part), MAE-R-5 (waiting cells untouched), MAE-R-6, MAE-R-7 (list/detail), MAE-NFR-4.
+- **Decisions made:** files touched outside the stated scope (shared `earlyCandidateRoundOne`, optional types to carry `movedEarlyAt`, OpenAPI model, in-memory fake), all needed by the design.
+- **Issues encountered:** **Spec tension, second instance.** `loads.store.reporting-state.spec.ts:87` pins the sweep's SQL predicate. DD-9 / P-15 require the new `early_cells IS NULL`, so the old substring cannot stay true. By the letter of the 2026-12-14 amendment (schema-shape pins only), this is a behaviour-assertion edit. The edit only adds a condition, params are unchanged, and nothing is weakened. Proposed amendment for Santi: also allow "a pinned predicate that the design explicitly changes (DD-9)". Pending Santi's sign-off before T-6.
+- **Running totals vs budget (~5000 LOC):** tasks 4/8 · LOC ≈ 4720 (T-4 ≈ +1170) · review rounds 4/~12. Within budget; T-5 (M) is expected to push it near or past 5000.
+- **Final verification:** VERIFIED.

@@ -175,6 +175,12 @@ export interface LoadItem {
   /** FR-10: the round and step position the sync was recorded with; a load from before the 0008 migration reads 1 and 1. */
   round: number;
   stepPosition: number;
+  /**
+   * Move-ahead-early MAE-R-7, design 6.3, DD-8: the cells an early move was
+   * started for. Present ONLY on an early load; a normal load carries no key,
+   * so today's answers stay byte-identical (the pattern `carried` uses).
+   */
+  early?: { cells: Array<{ programId: number; resultTypeKey: string }> };
 }
 
 export interface LoadSummaryView {
@@ -328,6 +334,16 @@ function loadItem({ load, startedBy }: LoadRow, now: Date): LoadItem {
     failureReason: effective.failureReason ?? load.failureReason,
     round: load.round,
     stepPosition: load.stepPosition,
+    ...(load.earlyCells
+      ? {
+          early: {
+            cells: load.earlyCells.map(({ programId, resultTypeKey }) => ({
+              programId,
+              resultTypeKey,
+            })),
+          },
+        }
+      : {}),
   };
 }
 

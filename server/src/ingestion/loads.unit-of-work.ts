@@ -157,6 +157,8 @@ export interface LotMembership {
   changedFields?: string[] | null;
   /** The title of the result (step-1-assessment FR-24, design 7.8); absent = none. Cut and checked by the runner. */
   title?: string | null;
+  /** Move-ahead-early MAE-NFR-4: set only by an early move's run, on each round-2 row it creates; absent = NULL. */
+  movedEarlyAt?: Date;
 }
 
 export interface RecordLotCommand {
