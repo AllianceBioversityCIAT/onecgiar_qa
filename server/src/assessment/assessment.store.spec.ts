@@ -362,3 +362,12 @@ describe('DrizzleAssessmentStore.buildRoundOneThreadQuery (round-2 NFR-1, design
     expect(text).not.toContain('`email`');
   });
 });
+
+describe('empty agree: the read seam of the thread (LRM-R-6, DD-5)', () => {
+  it("reads the decision body through NULLIF(body, '') so a stored '' shows as no text", () => {
+    const { sql: text } = store
+      .buildRoundOneThreadQuery(70, 'LEAD_ASSESSOR')
+      .toSQL();
+    expect(text).toContain("nullif(`comment_decisions`.`body`, '')");
+  });
+});

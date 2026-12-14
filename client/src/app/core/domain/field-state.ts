@@ -45,12 +45,14 @@ export const isEscalated = (f: Pick<AssessmentField, 'thread' | 'comments'>): bo
   f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate');
 
 /**
- * The ONE mark of a thread item still waiting for the reader's decision: the mapper's `pending` (the "to decide"
- * counters and the card) and, for the Lead, the green that the server refuses (`awaitsLeadDecision`) both read it, so a
- * change of the rule (e.g. the server's `decisionRequired` for optional decisions on accepted comments) goes here only.
- * Never read `decidable` / `choices` for "undecided" elsewhere: an item may be decidable without its decision being due.
+ * The ONE mark of a thread item still waiting for the reader's decision (lead-review-mg-feedback item 1): the mapper's
+ * `pending` (the "to decide" counter, the thread opening by itself) and, for the Lead, the green that the server
+ * refuses (`awaitsLeadDecision`) both read it. An accepted comment is decidable (escalate only) without its decision
+ * being due, so `decisionRequired` decides; absent (a server before that change) it falls back to `decidable`, as
+ * before. Never read `decidable` / `choices` for "undecided" elsewhere.
  */
-export const isPendingItem = (t: Pick<ThreadItem, 'decidable' | 'decision'>): boolean => t.decidable && !t.decision;
+export const isPendingItem = (t: Pick<ThreadItem, 'decidable' | 'decision' | 'decisionRequired'>): boolean =>
+  (t.decisionRequired ?? t.decidable) && !t.decision;
 
 /**
  * Round 2 (Lead): a round-1 comment of the field's thread is still pending (`isPendingItem`). The server refuses a

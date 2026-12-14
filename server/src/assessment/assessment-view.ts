@@ -22,6 +22,7 @@ import {
   type LeadScope,
   isCarriedGreen,
   isDecidable,
+  isDecisionRequired,
   isPpuDecidable,
   isTpbDecidable,
   type DecisionChoice,
@@ -414,6 +415,8 @@ export interface ThreadItem {
   /** The reading role's decision (the Lead's, or the TPB's for a TPB), when one is set. */
   decision?: ThreadDecision;
   decidable: boolean;
+  /** LRM-R-4: the comment is a required one (`disagreed`, `open`, `clarification_requested`) and decidable for the caller; false for an accepted one, a TPB, a PPU and a read-only view. */
+  decisionRequired: boolean;
   choices: Array<DecisionChoice | TpbChoice | PpuChoice>;
   /** TPB and PPU views (P2-3916 FR-4): 1 for a round-1 comment, 2 for the Lead's own escalated one. */
   round?: number;
@@ -650,6 +653,12 @@ export function toThreadItems(
             },
           }),
       decidable: choices.length > 0,
+      // @akili-spec changes/lead-review-mg-feedback (LRM-R-4): only a Lead choice list can make it true, never a TPB's or PPU's.
+      decisionRequired:
+        choices.length > 0 &&
+        role !== RoleCode.TPB &&
+        role !== RoleCode.PPU &&
+        isDecisionRequired(head.state),
       choices,
       // TPB read only (DD-T5): the comment's round and the Lead's decision as context.
       ...(head.round === undefined ? {} : { round: head.round }),

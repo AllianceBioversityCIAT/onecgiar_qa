@@ -6,6 +6,8 @@ import {
   isActionable,
   isCarriedGreen,
   isDecidable,
+  isDecisionRequired,
+  undecidedCommentFields,
   type DecidableComment,
   type DecisionChoice,
   type RoundOneFacts,
@@ -183,7 +185,9 @@ describe('isDecidable (FR-4, FR-8, design 7)', () => {
       state,
       ['disagreed', 'open', 'clarification_requested'].includes(state)
         ? both
-        : [],
+        : ['accepted', 'accepted_with_comment'].includes(state)
+          ? ['escalate']
+          : [],
     ]) as Array<[string, DecisionChoice[]]>,
   )('a round-1 comment in state %s gives %j to the Lead', (state, expected) => {
     expect(isDecidable(comment({ state: state as never }), core, LEAD)).toEqual(
@@ -220,5 +224,97 @@ describe('isDecidable (FR-4, FR-8, design 7)', () => {
     expect(
       isDecidable(comment({ origin: 'lead_round_two', ...over }), core, LEAD),
     ).toEqual(expected);
+  });
+});
+
+// @akili-spec changes/lead-review-mg-feedback (LRM-R-1, LRM-R-2, LRM-R-4, design 7.1)
+describe('accepted comments: escalable, never required (LRM-R-1, LRM-R-2)', () => {
+  const LEAD = 'LEAD_ASSESSOR';
+  const coreField = { visibility: 'assessed', isCore: true };
+  const nonCoreField = { visibility: 'assessed', isCore: false };
+  const round1 = (state: string, deleted = false): DecidableComment => ({
+    origin: 'round_one',
+    state: state as never,
+    deleted,
+  });
+
+  it.each<[string, 'core' | 'non-core', 'core' | 'all', boolean, DecisionChoice[]]>([
+    ['accepted', 'core', 'core', false, ['escalate']],
+    ['accepted', 'core', 'all', false, ['escalate']],
+    ['accepted_with_comment', 'core', 'core', false, ['escalate']],
+    ['accepted_with_comment', 'core', 'all', false, ['escalate']],
+    ['accepted', 'non-core', 'core', false, []],
+    ['accepted', 'non-core', 'all', false, []],
+    ['accepted_with_comment', 'non-core', 'core', false, []],
+    ['accepted_with_comment', 'non-core', 'all', false, []],
+    ['accepted', 'core', 'core', true, []],
+    ['accepted_with_comment', 'core', 'all', true, []],
+    // required states keep their rule on a non-core field under scope all
+    ['disagreed', 'non-core', 'all', false, ['agree_program']],
+  ])('%s on a %s field, scope %s, deleted=%s gives %j', (state, kind, scope, deleted, expected) => {
+    const field = kind === 'core' ? coreField : nonCoreField;
+    expect(isDecidable(round1(state, deleted), field, LEAD, scope)).toEqual(
+      expected,
+    );
+  });
+
+  it.each([['TPB'], ['PPU'], ['ASSESSOR'], ['ADMIN'], [null]])(
+    'an accepted comment gives none to %s',
+    (role) => {
+      expect(isDecidable(round1('accepted'), coreField, role)).toEqual([]);
+      expect(isDecidable(round1('accepted_with_comment'), coreField, role)).toEqual([]);
+    },
+  );
+
+  it.each<[string, boolean]>(
+    commentStates.map((state) => [
+      state,
+      ['disagreed', 'open', 'clarification_requested'].includes(state),
+    ]) as Array<[string, boolean]>,
+  )('isDecisionRequired(%s) is %s', (state, expected) => {
+    expect(isDecisionRequired(state as never)).toBe(expected);
+  });
+
+  describe('undecidedCommentFields', () => {
+    const keys = new Set(['F', 'G']);
+
+    it('ignores an undecided accepted comment', () => {
+      expect(
+        undecidedCommentFields(
+          [
+            { id: 1, fieldKey: 'F', state: 'accepted' },
+            { id: 2, fieldKey: 'G', state: 'accepted_with_comment' },
+          ],
+          new Set(),
+          keys,
+        ),
+      ).toEqual([]);
+    });
+
+    it('still reports an undecided disagreed comment, and only on its field', () => {
+      expect(
+        undecidedCommentFields(
+          [
+            { id: 1, fieldKey: 'F', state: 'accepted' },
+            { id: 2, fieldKey: 'G', state: 'disagreed' },
+          ],
+          new Set(),
+          keys,
+        ),
+      ).toEqual(['G']);
+    });
+
+    it('a decided disagreed comment no longer blocks', () => {
+      expect(
+        undecidedCommentFields(
+          [
+            { id: 1, fieldKey: 'F', state: 'accepted' },
+            { id: 2, fieldKey: 'F', state: 'disagreed' },
+          ],
+          new Set([2]),
+          keys,
+        ),
+      ).toEqual([]);
+    });
   });
 });

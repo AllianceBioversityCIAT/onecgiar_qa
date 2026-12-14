@@ -673,6 +673,13 @@ describe('ReviewStore actions (T-20)', () => {
       expect(field('general.description').validated).toBe(true);
     });
 
+    it('item 5: Agree with the program takes an empty comment and sends no body (lead-review-mg-feedback)', async () => {
+      api.view.mockReturnValueOnce(of(agreed));
+      expect(await store.decide(41, 'agree_program', '   ')).toEqual({ ok: true });
+      expect(api.decide).toHaveBeenCalledWith(29, 9890, 41, 'agree_program', null);
+      expect(store.decisionErrors().has(41)).toBe(false);
+    });
+
     it('an empty or too long text sends nothing and says why next to the control', async () => {
       expect(await store.decide(41, 'escalate', '   ')).toEqual({ ok: false, message: 'Write a comment before saving the decision.' });
       expect(store.decisionErrors().get(41)).toBe('Write a comment before saving the decision.');

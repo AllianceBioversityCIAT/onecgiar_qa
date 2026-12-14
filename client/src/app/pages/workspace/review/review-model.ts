@@ -198,6 +198,9 @@ export interface DecisionNoteVm {
   readonly date: string;
 }
 
+/** How the program's answer reads: agreed (green), disagreed (red), or neither (a clarification). */
+export type ResponseTone = 'agreed' | 'disagreed' | 'neutral';
+
 /** One round-1 comment as the Lead reads it in the card (round-2 contract § 3.1). */
 export interface ThreadItemVm {
   readonly commentId: number;
@@ -211,9 +214,16 @@ export interface ThreadItemVm {
   readonly response: {
     readonly who: string;
     readonly label: string;
+    /** The answer's colour (lead-review-mg-feedback item 2): Accepted green, Disagreed red, a clarification neutral. */
+    readonly tone: ResponseTone;
     readonly date: string;
     readonly text: string;
   } | null;
+  /**
+   * Lead (lead-review-mg-feedback item 2): the program accepted the comment (with or without a text) but the field is
+   * not `updated` since round 1, so the card says "Not changed since round 1". Always false for the TPB and the PPU.
+   */
+  readonly unchanged: boolean;
   /** Every clarification request with its answer, oldest first. */
   readonly clarifications: readonly {
     readonly question: string;
@@ -230,7 +240,7 @@ export interface ThreadItemVm {
   } | null;
   /** Exactly the server's `choices` while the comment is decidable (and the page offers writes); `[]` otherwise. */
   readonly choices: readonly DecisionChoiceVm[];
-  /** Still waits for the Lead: decidable, no decision yet. */
+  /** Still waits for the reader: its decision is due (`isPendingItem`) and none is taken. An accepted comment never waits. */
   readonly pending: boolean;
   /**
    * An agree here would leave every core field green, so the review finishes in the same call (contract § 4.1).

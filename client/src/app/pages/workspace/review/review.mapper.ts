@@ -55,6 +55,7 @@ import {
   EvidenceLinkRowVm,
   EvidenceRowVm,
   FieldVm,
+  ResponseTone,
   ResultHeaderVm,
   StateChip,
   TocCardVm,
@@ -650,6 +651,16 @@ const RESPONSE_LABELS: Readonly<Record<ProgramResponseKind, string>> = {
   disagree: 'Disagreed',
   request_clarification: 'Requested clarification',
 };
+/** How the program's answer reads (lead-review-mg-feedback item 2): MG's manuals box Disagreed red, Accepted green. */
+const RESPONSE_TONES: Readonly<Record<ProgramResponseKind, ResponseTone>> = {
+  accept: 'agreed',
+  accept_with_comment: 'agreed',
+  disagree: 'disagreed',
+  request_clarification: 'neutral',
+};
+/** The program accepted the comment (with or without a text). */
+const isAccept = (kind: ProgramResponseKind): boolean => RESPONSE_TONES[kind] === 'agreed';
+
 /** The thread heading of a field: the TPB / PPU headings only where the field has a case, else the neutral one. */
 function threadTitleOf(f: AssessmentField, mode: ReviewerMode): string {
   if (isJudge(mode) && !(f.thread ?? []).some((t) => isCase(t, mode))) return 'Comments';
@@ -686,8 +697,10 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
       text: t.body,
       valueThen: then === now ? null : t.valueTruncated ? `${then}…` : then,
       response: t.response
-        ? { who: t.response.respondedBy.name, label: RESPONSE_LABELS[t.response.kind], date: romeDay(t.response.respondedAt), text: t.response.body ?? '' }
+        ? { who: t.response.respondedBy.name, label: RESPONSE_LABELS[t.response.kind], tone: RESPONSE_TONES[t.response.kind], date: romeDay(t.response.respondedAt), text: t.response.body ?? '' }
         : null,
+      // Item 2: the program said it accepted, yet the field is the same as in round 1 (the Lead's call to escalate).
+      unchanged: mode === 'lead' && !!t.response && isAccept(t.response.kind) && f.updated !== true,
       clarifications: t.clarifications.map((c) => ({
         question: c.question,
         askedOn: romeDay(c.requestedAt),
@@ -698,9 +711,11 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
         ? { kind: t.decision.decision, label: DECISION_LABELS[t.decision.decision].taken, text: t.decision.body ?? '', date: romeDay(t.decision.decidedAt) }
         : null,
       choices,
-      // Counters (to decide / open) are the caller's cases only: a TPB / PPU item that is not a case never counts.
-      // `isPendingItem`: the one rule for "waits for a decision"; F-068's Approve all reads the same one.
-      pending: isPendingItem(t) && (!isJudge(mode) || isCase(t, mode)),
+      // Counters (to decide / open). The Lead: `isPendingItem` (an accepted comment's escalate is optional; F-068's
+      // Approve all reads the same rule). The TPB / PPU: their cases only, and `decisionRequired` is not theirs (the
+      // server builds every role's thread in one function; a Lead-only required list could send `false` on an escalated
+      // item), so they keep `decidable` (lead-review item 1).
+      pending: isJudge(mode) ? t.decidable && !t.decision && isCase(t, mode) : isPendingItem(t),
       // The TPB and the PPU read the Lead's own escalated comment as a round-2 item.
       own: mode !== 'lead' && t.round === 2,
       mode,
@@ -735,6 +750,7 @@ function toOwnVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
       text: c.body,
       valueThen: null,
       response: null,
+      unchanged: false,
       clarifications: [],
       decision: c.decision
         ? { kind: c.decision.decision, label: DECISION_LABELS[c.decision.decision].taken, text: c.decision.body ?? '', date: romeDay(c.decision.decidedAt) }
@@ -918,7 +934,8 @@ export function toFieldVm(
     updated: f.updated === true,
     leadThread,
     leadOwn: toOwnVm(f, lead),
-    threadOpen: leadThread.some((t) => t.pending),
+    // Open while a comment waits, or one the program accepted but did not change (item 2: the Lead must see it to escalate).
+    threadOpen: leadThread.some((t) => t.pending || t.unchanged),
     threadTitle: threadTitleOf(f, lead.mode ?? 'lead'),
   };
 }
@@ -1117,7 +1134,7 @@ export function toTocVm(
     // Round 2 (Lead): the field's round-1 thread and own comments go on its first card, as on a field card.
     const context = lead?.(f) ?? NO_LEAD;
     const leadThread = toThreadVm(f, context);
-    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending), threadTitle: threadTitleOf(f, context.mode ?? 'lead') };
+    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending || t.unchanged), threadTitle: threadTitleOf(f, context.mode ?? 'lead') };
     const status = (i: number): TocStatus =>
       i === 0
         ? { ...cardStatus(f, writable), ...thread, before: null }

@@ -101,6 +101,8 @@ const OUT_OF_DATE: ReadonlySet<string> = new Set([
 /** Longest decision comment the API takes, counted by character (round-2 contract § 4). */
 const MAX_DECISION = 2000;
 const DECISION_EMPTY = 'Write a comment before saving the decision.';
+/** The decisions whose comment may be left empty: a PPU's Done and a Lead's agree (an escalate and the TPB's need one). */
+export const commentOptional = (decision: DecisionKind): boolean => decision === 'ppu_done' || decision === 'agree_program';
 
 /**
  * Round 2 (Lead): what a refused decision says next to its control, by `error.code` (never the server's text, except
@@ -802,15 +804,17 @@ export class ReviewStore implements OnDestroy {
   // ---------- Round 2: the Lead's decisions (round-2 contract § 4.1) ----------
 
   /**
-   * The Lead agrees with the program or escalates a round-1 comment, with a required comment (1 to 2,000 characters).
+   * The Lead agrees with the program or escalates a round-1 comment: the comment is required for an escalate and the
+   * TPB's decisions (1 to 2,000 characters), optional for an agree and a PPU's Done (left out = no `body`).
    * A second PUT replaces the decision. The answer is painted at once (decision and stored marks), then the view is
    * read again: the answer carries no `effectiveValidated` and the other comments' `choices` may have changed. When the
    * call ended the review (`status` not `pending`), the page turns read only and says so.
    */
   async decide(commentId: number, decision: DecisionKind, body: string): Promise<DecisionOutcome> {
     const text = body.trim();
-    // A PPU's Done takes an optional comment (P2-3917 § 5): none = no `body`. Every other decision needs one.
-    if (!text && decision !== 'ppu_done') return this.decisionRefused(commentId, DECISION_EMPTY);
+    // A PPU's Done (P2-3917 § 5) and a Lead's agree (lead-review-mg-feedback item 5) take an optional comment: none = no
+    // `body`. Every other decision needs one.
+    if (!text && !commentOptional(decision)) return this.decisionRefused(commentId, DECISION_EMPTY);
     const length = [...text].length;
     if (length > MAX_DECISION)
       return this.decisionRefused(commentId, `Keep the comment within 2,000 characters (it has ${length.toLocaleString('en-US')}).`);
@@ -856,6 +860,11 @@ export class ReviewStore implements OnDestroy {
   private decisionRefused(commentId: number, message: string): DecisionOutcome {
     this.decisionErrors.update((map) => new Map(map).set(commentId, message));
     return { ok: false, message };
+  }
+
+  /** A decision starts or is cancelled on the comment: the refusal of an earlier attempt goes away with it. */
+  forgetDecisionError(commentId: number): void {
+    this.dropDecisionError(commentId);
   }
 
   private dropDecisionError(commentId: number): void {

@@ -476,6 +476,62 @@ describe('FR-11 Undecided', () => {
   );
 });
 
+// @akili-spec changes/lead-review-mg-feedback (LRM-R-2, LRM-R-3): an accepted comment the Lead escalates ends escalated; one the Lead leaves alone never blocks a validation but Finish still refuses a grey field.
+describe('LRM-R-3 an escalated accepted comment ends escalated', () => {
+  it.each(['accepted', 'accepted_with_comment'] as const)(
+    'finish with an escalated %s comment: the review ends escalated, the comment is escalated, one event to escalated',
+    async (state) => {
+      const s = setup({
+        comments: [comment(7001, CORE[0]!, state)],
+        greens: [CORE[1]!, CORE[2]!, CORE[3]!],
+      });
+      await s.decide(7001, 'escalate');
+
+      const result = await s.finish();
+
+      expect(result.status).toBe('escalated');
+      expect(roundTwoAssessment(s.world)).toMatchObject({ status: 'escalated' });
+      expect(roundOneStates(s.world)).toEqual([[7001, 'escalated']]);
+      expect(s.world.commentEvents).toEqual([
+        {
+          commentId: 7001,
+          actorId: 20,
+          actorRole: 'LEAD_ASSESSOR',
+          fromState: state,
+          toState: 'escalated',
+          at: STEP_THREE_OPEN,
+        },
+      ]);
+      expect(s.world.releases).toEqual([]);
+    },
+  );
+
+  it('a grey core field whose only comment is accepted, with no escalate, is refused: 409 ASSESSMENT_CORE_UNDECIDED naming it', async () => {
+    const s = setup({
+      comments: [comment(7001, CORE[0]!, 'accepted')],
+      greens: [CORE[1]!, CORE[2]!, CORE[3]!],
+    });
+
+    expect(await answer(s.finish())).toMatchObject({
+      status: 409,
+      body: { code: 'ASSESSMENT_CORE_UNDECIDED', fields: [CORE[0]] },
+    });
+    expect(roundOneStates(s.world)).toEqual([[7001, 'accepted']]);
+    expect(s.world.commentEvents).toEqual([]);
+  });
+
+  it('an accepted comment on a validated field is never moved by the end', async () => {
+    const s = setup({
+      comments: [comment(7001, CORE[0]!, 'accepted')],
+      greens: [CORE[1]!, CORE[2]!, CORE[3]!],
+    });
+    await s.validate(true, [CORE[0]!]);
+
+    expect(roundOneStates(s.world)).toEqual([[7001, 'accepted']]);
+    expect(s.world.commentEvents).toEqual([]);
+  });
+});
+
 describe('FR-12 Finish with no grey core field', () => {
   it('ends quality_assessed with one qaed release, whatever non-core fields carry', async () => {
     // Every core field carried green; a comment on a non-core field changes nothing.

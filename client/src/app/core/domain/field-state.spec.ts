@@ -51,4 +51,27 @@ describe('fieldState (T1): one rule for what a field is, per reader and round', 
       expect(awaitsLeadDecision({ thread: [t] })).toBe(isPendingItem(t));
     }
   });
+
+  it('an accepted comment (decisionRequired false, escalate optional) does not hold the Lead green', () => {
+    expect(awaitsLeadDecision({ thread: [threadItem({ choices: ['escalate'], decisionRequired: false })] })).toBe(false);
+    expect(awaitsLeadDecision({ thread: [threadItem({ decisionRequired: true })] })).toBe(true);
+  });
+
+  describe('isPendingItem: the one "still to decide" mark of a thread item (lead-review-mg-feedback item 1)', () => {
+    it('reads decisionRequired when the server sends it: an accepted comment (escalate optional) is never pending', () => {
+      expect(isPendingItem({ decidable: true, decisionRequired: false })).toBe(false);
+      expect(isPendingItem({ decidable: true, decisionRequired: true })).toBe(true);
+    });
+
+    it('falls back to decidable when decisionRequired is absent (a server before the change), as today', () => {
+      expect(isPendingItem({ decidable: true })).toBe(true);
+      expect(isPendingItem({ decidable: false })).toBe(false);
+    });
+
+    it('a decided item is never pending', () => {
+      const decision = { decision: 'escalate' as const, body: 'x', decidedAt: '2026-12-14T10:00:00.000Z' };
+      expect(isPendingItem({ decidable: true, decisionRequired: true, decision })).toBe(false);
+      expect(isPendingItem({ decidable: true, decision })).toBe(false);
+    });
+  });
 });
