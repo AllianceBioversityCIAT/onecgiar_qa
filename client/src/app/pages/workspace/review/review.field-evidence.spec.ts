@@ -147,3 +147,149 @@ describe('ReviewFieldCard: evidence of a Principal tag, one block for every resu
     expect(note.className).toContain('st-editing');
   });
 });
+
+// ---------- Readiness and use levels ----------
+
+const IRL = 'innovation_dev.readiness_level';
+const IUL = 'innovation_use.use_level.innovation_use_level';
+const irl = (over: Partial<AssessmentField> = {}): AssessmentField =>
+  field({ key: IRL, label: 'How would you assess the current readiness of this innovation?', type: 'single_select', value: 17, labels: { readiness_levels: { '17': 'Semi-Controlled Testing', '11': 'Idea' } }, reportedLevel: 6, ...over });
+const iul = (over: Partial<AssessmentField> = {}): AssessmentField =>
+  field({ key: IUL, label: 'How would you assess the current use level of the innovation?', type: 'single_select', value: '2', labels: { innovation_use_levels: { '2': 'Project lead organization' } }, reportedLevel: 1, ...over });
+
+describe('Review mapper: the evidence of a readiness / use level (Innovation Development, Innovation Use)', () => {
+  it('Innovation Development: the readiness level lists the evidences flagged for readiness, not the others', () => {
+    const vm = page([section('innovation_development', [irl()]), section('evidence', [evidenceField([ev({ innovation_readiness_related: true, description: 'Table 3' }), ev({ link: 'https://other.org', gender_related: true })])])]);
+    expect(cardOf(vm, IRL).levelEvidence).toEqual([{ label: LINK, href: LINK, also: null, isPrivate: false, where: 'Table 3' }]);
+  });
+
+  it('Innovation Use: the use level lists the evidences flagged for use', () => {
+    const vm = page([section('iu_use_level', [iul()]), section('evidence', [evidenceField([ev({ innovation_readiness_related: true }), ev({ link: USE_LINK, innovation_use_related: true })])])]);
+    expect(cardOf(vm, IUL).levelEvidence?.map((i) => i.label)).toEqual([USE_LINK]);
+  });
+
+  it('evidence read, none flagged for the level: an empty list (one quiet line on the card)', () => {
+    const vm = page([section('innovation_development', [irl()]), section('evidence', [evidenceField([ev()])])]);
+    expect(cardOf(vm, IRL).levelEvidence).toEqual([]);
+  });
+
+  it('level 0 asks for no evidence in Reporting: nothing when there is none, the list when there is', () => {
+    const idea = irl({ value: 11, reportedLevel: 0 });
+    expect(cardOf(page([section('innovation_development', [idea]), section('evidence', [evidenceField([ev()])])]), IRL).levelEvidence).toBeNull();
+    expect(cardOf(page([section('innovation_development', [idea]), section('evidence', [evidenceField([ev({ innovation_readiness_related: true })])])]), IRL).levelEvidence?.length).toBe(1);
+  });
+
+  it('no Evidence section, one that cannot be read, or an empty one Reporting does not require: nothing', () => {
+    expect(cardOf(page([section('innovation_development', [irl()])]), IRL).levelEvidence).toBeNull();
+    for (const e of [evidenceField(null), evidenceField('a link'), evidenceField([ev({ innovation_readiness_related: true })], { notApplicable: true }), evidenceField([], { required: false })]) {
+      expect(cardOf(page([section('innovation_development', [irl()]), section('evidence', [e])]), IRL).levelEvidence).toBeNull();
+    }
+  });
+
+  it('a level with no value has no evidence block', () => {
+    const vm = page([section('innovation_development', [irl({ value: null, reportedLevel: null, core: true })]), section('evidence', [evidenceField([ev({ innovation_readiness_related: true })])])]);
+    expect(cardOf(vm, IRL).levelEvidence).toBeNull();
+  });
+
+  it('the other fields of the result take none (the justification, the title)', () => {
+    const vm = page([
+      section('innovation_development', [irl(), field({ key: 'innovation_dev.readiness_justification', label: 'Justification', value: 'Because.' })]),
+      section('evidence', [evidenceField([ev({ innovation_readiness_related: true })])]),
+    ]);
+    expect(cardOf(vm, 'innovation_dev.readiness_justification').levelEvidence).toBeNull();
+    expect(cardOf(vm, 'evidence.items').levelEvidence).toBeNull();
+  });
+});
+
+describe('Review mapper: the evidence of the core levels of an Innovation Package', () => {
+  it('each evidence-based level lists its own step 3 list', () => {
+    const vm = page([
+      section('ipsr_s3_core', [
+        coreLevel('readiness'),
+        coreList('readiness', [packageEv({ description: 'Readiness proof' })]),
+        coreLevel('use'),
+        coreList('use', [packageEv({ link: USE_LINK, file_url: USE_LINK }), packageEv({ link: null, file_url: 'https://files.org/x.pdf', is_public_file: false })]),
+      ]),
+    ]);
+    expect(cardOf(vm, `${CORE}.readiness_level`).levelEvidence).toEqual([{ label: LINK, href: LINK, also: null, isPrivate: false, where: 'Readiness proof' }]);
+    expect(cardOf(vm, `${CORE}.use_level`).levelEvidence?.map((i) => [i.label, i.isPrivate])).toEqual([[USE_LINK, false], ['https://files.org/x.pdf', true]]);
+  });
+
+  it('a snapshot older than the lists (no such field), or a list that does not apply: nothing', () => {
+    expect(cardOf(page([section('ipsr_s3_core', [coreLevel('readiness')])]), `${CORE}.readiness_level`).levelEvidence).toBeNull();
+    const vm = page([section('ipsr_s3_core', [coreLevel('readiness'), coreList('readiness', null, { notApplicable: true })])]);
+    expect(cardOf(vm, `${CORE}.readiness_level`).levelEvidence).toBeNull();
+  });
+
+  it('an empty list claims nothing, required or not (an older package keeps its evidence where the feed does not send it)', () => {
+    for (const required of [true, false]) {
+      const vm = page([section('ipsr_s3_core', [coreLevel('use'), coreList('use', [], { required })])]);
+      expect(cardOf(vm, `${CORE}.use_level`).levelEvidence).toBeNull();
+      const el = render(vm, `${CORE}.use_level`);
+      expect(el.querySelector('qa-review-field-evidence')).toBeNull();
+    }
+  });
+
+  it('the "current situation" levels of the workshop take no evidence', () => {
+    const current = field({ key: `${CORE}.current_readiness_level`, label: 'Innovation readiness (Current situation (now))', type: 'single_select', value: 17 });
+    const vm = page([section('ipsr_s3_workshop', [current]), section('ipsr_s3_core', [coreList('readiness', [packageEv()])])]);
+    expect(cardOf(vm, `${CORE}.current_readiness_level`).levelEvidence).toBeNull();
+  });
+});
+
+describe('ReviewFieldCard: evidence of a level beside the field', () => {
+  const dev = (items: unknown[], level: Partial<AssessmentField> = {}) => page([section('innovation_development', [irl(level)]), section('evidence', [evidenceField(items)])]);
+
+  it('lists the evidence of the readiness level under it, in the same block as a tag: a link that opens in a new tab', () => {
+    const el = render(dev([ev({ innovation_readiness_related: true, description: 'Table 3', is_public_file: false })]), IRL);
+    const block = el.querySelector('[data-testid="level-evidence"]')!;
+    const a = block.querySelector<HTMLAnchorElement>('a')!;
+    expect(a.getAttribute('href')).toBe(LINK);
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toContain('noopener');
+    expect(text(block)).toContain('Evidence for this level');
+    expect(text(block)).toContain('(Private)');
+    expect(text(block)).toContain('Where to find it: Table 3');
+    expect(el.querySelector('[data-testid="level-evidence-missing"]')).toBeNull();
+  });
+
+  it('a long address is cut on one line and keeps the whole address in its title', () => {
+    const long = `https://cgspace.cgiar.org/server/api/core/bitstreams/${'a1b2c3d4-'.repeat(12)}content`;
+    const a = render(dev([ev({ link: long, innovation_readiness_related: true })]), IRL).querySelector<HTMLAnchorElement>('[data-testid="level-evidence"] a')!;
+    expect(a.getAttribute('title')).toBe(long);
+    expect(a.classList.contains('truncate')).toBe(true);
+    expect(a.textContent).toContain(long);
+  });
+
+  it('an address that is not http(s) is text, never an anchor', () => {
+    const el = render(dev([ev({ link: 'javascript:alert(1)', innovation_readiness_related: true }), ev({ link: 'www.cgiar.org/report', innovation_readiness_related: true })]), IRL);
+    const block = el.querySelector('[data-testid="level-evidence"]')!;
+    expect(block.querySelectorAll('a').length).toBe(0);
+    expect(text(block)).toContain('javascript:alert(1)');
+    expect(text(block)).toContain('www.cgiar.org/report');
+  });
+
+  it('evidence read and none for the level: one quiet line, not the amber notice of a tag', () => {
+    const el = render(dev([ev()]), IRL);
+    const line = el.querySelector('[data-testid="level-evidence-missing"]')!;
+    expect(text(line)).toBe('No evidence flagged for this level in Reporting.');
+    expect(line.className).not.toContain('st-editing');
+    expect(el.querySelector('[data-testid="level-evidence"]')).toBeNull();
+  });
+
+  it('nothing at all when there is nothing to say: no Evidence section, level 0 without evidence, another field', () => {
+    const none = [render(page([section('innovation_development', [irl()])]), IRL), render(dev([ev()], { value: 11, reportedLevel: 0 }), IRL), render(dev([ev({ innovation_readiness_related: true })]), 'evidence.items')];
+    for (const el of none) {
+      expect(el.querySelector('[data-testid="level-evidence"]')).toBeNull();
+      expect(el.querySelector('[data-testid="level-evidence-missing"]')).toBeNull();
+      expect(el.querySelector('qa-review-field-evidence')).toBeNull();
+    }
+  });
+
+  it('the core use level of a package lists its step 3 evidence', () => {
+    const vm = page([section('ipsr_s3_core', [coreLevel('use'), coreList('use', [packageEv({ link: USE_LINK, file_url: USE_LINK, description: 'Page 4' })])])]);
+    const block = render(vm, `${CORE}.use_level`).querySelector('[data-testid="level-evidence"]')!;
+    expect(block.querySelector('a')!.getAttribute('href')).toBe(USE_LINK);
+    expect(text(block)).toContain('Where to find it: Page 4');
+  });
+});

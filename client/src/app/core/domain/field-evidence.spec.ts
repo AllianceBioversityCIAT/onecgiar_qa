@@ -1,0 +1,105 @@
+import { EVIDENCE_KEY, EvidenceLists, levelEvidence, takesLevelEvidence } from './field-evidence';
+
+const LINK = 'https://hdl.handle.net/10568/185065';
+
+/** One evidence of `evidence.items`, with the subfields of Reporting's QA catalog (`reporting-qa-catalog-2026.json`). */
+const ev = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  source: 0,
+  link: LINK,
+  is_public_file: true,
+  file_name: null,
+  file_url: null,
+  gender_related: false,
+  innovation_readiness_related: false,
+  innovation_use_related: false,
+  description: null,
+  ...over,
+});
+
+/** One evidence of a step 3 list of an Innovation Package (`ipsr_step_3.core.readiness_evidences`), same catalog. */
+const packageEv = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  evidence_source: 0,
+  link: LINK,
+  is_public_file: null,
+  file_name: null,
+  file_url: LINK,
+  gender_related: false,
+  environmental_biodiversity_related: false,
+  innovation_use_related: false,
+  description: null,
+  ...over,
+});
+
+const lists =
+  (held: Record<string, readonly unknown[] | null>): EvidenceLists =>
+  (key) =>
+    held[key] ?? null;
+
+const IRL = 'innovation_dev.readiness_level';
+const IUL = 'innovation_use.use_level.innovation_use_level';
+const CORE_READINESS = 'ipsr_step_3.core.readiness_level';
+const CORE_USE = 'ipsr_step_3.core.use_level';
+
+describe('levelEvidence: the evidence of a readiness or use level', () => {
+  it('Innovation Development: the evidences flagged `innovation_readiness_related`, and only those', () => {
+    const held = lists({ [EVIDENCE_KEY]: [ev({ innovation_readiness_related: true, description: 'Table 3' }), ev({ link: 'https://other.org' }), ev({ link: 'https://use.org', innovation_use_related: true })] });
+    expect(levelEvidence(IRL, held)).toEqual([{ label: LINK, href: LINK, also: null, isPrivate: false, where: 'Table 3' }]);
+  });
+
+  it('Innovation Use: the evidences flagged `innovation_use_related`, and only those', () => {
+    const held = lists({ [EVIDENCE_KEY]: [ev({ innovation_readiness_related: true }), ev({ link: 'https://use.org', innovation_use_related: true, is_public_file: false })] });
+    expect(levelEvidence(IUL, held)?.map((i) => [i.label, i.isPrivate])).toEqual([['https://use.org', true]]);
+  });
+
+  it('Innovation Package: each core level reads its own list, whole (no flag to pass)', () => {
+    const held = lists({
+      'ipsr_step_3.core.readiness_evidences': [packageEv({ description: 'Readiness proof' })],
+      'ipsr_step_3.core.use_evidences': [packageEv({ link: 'https://use.org/1', file_url: 'https://use.org/1' }), packageEv({ link: 'https://use.org/2', file_url: 'https://use.org/2' })],
+    });
+    expect(levelEvidence(CORE_READINESS, held)?.map((i) => [i.label, i.where])).toEqual([[LINK, 'Readiness proof']]);
+    expect(levelEvidence(CORE_USE, held)?.map((i) => i.label)).toEqual(['https://use.org/1', 'https://use.org/2']);
+  });
+
+  it('a package list drops an entry that holds nothing (no link, file, name nor details)', () => {
+    const held = lists({ 'ipsr_step_3.core.readiness_evidences': [packageEv({ link: null, file_url: null }), packageEv()] });
+    expect(levelEvidence(CORE_READINESS, held)?.map((i) => i.label)).toEqual([LINK]);
+  });
+
+  it('Evidence read but none flagged for the level: an empty list (the card says so in one line)', () => {
+    expect(levelEvidence(IRL, lists({ [EVIDENCE_KEY]: [ev()] }))).toEqual([]);
+    expect(levelEvidence(IRL, lists({ [EVIDENCE_KEY]: [] }))).toEqual([]);
+    expect(levelEvidence(IUL, lists({ [EVIDENCE_KEY]: [ev({ innovation_readiness_related: true })] }))).toEqual([]);
+  });
+
+  it('an empty package list claims nothing (an older package keeps its evidence where the feed does not send it): null', () => {
+    expect(levelEvidence(CORE_USE, lists({ 'ipsr_step_3.core.use_evidences': [] }))).toBeNull();
+    expect(levelEvidence(CORE_READINESS, lists({ 'ipsr_step_3.core.readiness_evidences': [packageEv({ link: null, file_url: null })] }))).toBeNull();
+  });
+
+  it('a source that cannot be read (no Evidence section, an older snapshot): null, nothing to show', () => {
+    expect(levelEvidence(IRL, lists({}))).toBeNull();
+    expect(levelEvidence(CORE_READINESS, lists({ 'ipsr_step_3.core.use_evidences': [packageEv()] }))).toBeNull();
+  });
+
+  it('only true flags count, and an entry that is not an object is skipped', () => {
+    const held = lists({ [EVIDENCE_KEY]: ['x', null, ev({ innovation_readiness_related: null }), ev({ innovation_readiness_related: 'true' }), ev({ innovation_readiness_related: 1 })] });
+    expect(levelEvidence(IRL, held)).toEqual([]);
+  });
+
+  it('any other field takes none: the "current situation" levels of a package and the fields that are not levels', () => {
+    const held = lists({ [EVIDENCE_KEY]: [ev({ innovation_readiness_related: true })], 'ipsr_step_3.core.readiness_evidences': [packageEv()] });
+    for (const key of ['ipsr_step_3.core.current_readiness_level', 'ipsr_step_3.core.current_use_level', 'innovation_dev.readiness_justification', 'general.title', 'toString']) {
+      expect(levelEvidence(key, held)).toBeNull();
+      expect(takesLevelEvidence(key)).toBe(false);
+    }
+    for (const key of [IRL, IUL, CORE_READINESS, CORE_USE]) expect(takesLevelEvidence(key)).toBe(true);
+  });
+
+  it('only http(s) opens: any other address is text', () => {
+    const held = lists({ [EVIDENCE_KEY]: [ev({ link: 'javascript:alert(1)', innovation_readiness_related: true }), ev({ link: 'www.cgiar.org/report', innovation_readiness_related: true })] });
+    expect(levelEvidence(IRL, held)?.map((i) => [i.label, i.href])).toEqual([
+      ['javascript:alert(1)', null],
+      ['www.cgiar.org/report', null],
+    ]);
+  });
+});

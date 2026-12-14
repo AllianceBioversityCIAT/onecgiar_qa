@@ -19,8 +19,8 @@ import {
 import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/acting-role';
 import { evidenceEntry, isEvidence } from '../../../core/domain/evidence-entry';
 import { COMPLEMENTARY_KEY, complementaryEntries, complementaryEvidenceEntries } from '../../../core/domain/complementary-innovations';
-import { EVIDENCE_KEY, PACKAGE_CORE_EVIDENCE_KEYS } from '../../../core/domain/field-evidence';
-import { evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
+import { EVIDENCE_KEY, EvidenceLists, PACKAGE_CORE_EVIDENCE_KEYS, levelEvidence } from '../../../core/domain/field-evidence';
+import { TagEvidenceItem, evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
 import {
   ReviewerMode,
   fieldMark,
@@ -786,10 +786,22 @@ function packageTagEvidence(fields: readonly AssessmentField[]): { readonly item
 /** Where the fields of one result read their evidence: the Evidence section, or for an Innovation Package its step 3 lists. */
 function evidenceContextOf(view: FieldsOfView): EvidenceContext {
   const fields = fieldsOfView(view);
-  const own = readableList(fields, EVIDENCE_KEY);
-  if (own !== null) return { tags: own, tagsComplete: true };
+  const lists: EvidenceLists = (key) => readableList(fields, key);
+  const own = lists(EVIDENCE_KEY);
+  if (own !== null) return { tags: own, tagsComplete: true, lists };
   const pack = packageTagEvidence(fields);
-  return { tags: pack?.items ?? null, tagsComplete: pack?.complete ?? true };
+  return { tags: pack?.items ?? null, tagsComplete: pack?.complete ?? true, lists };
+}
+
+/**
+ * The evidence of a readiness / use level, for the card to list under it (`levelEvidence`). Null (nothing on the card)
+ * also for a level with no value and for a level 0 with no evidence: Reporting asks for none there (its rule is "a
+ * readiness level other than 0 has an evidence flagged for it"), so "none flagged" would read as a gap that is not one.
+ */
+function levelEvidenceOf(f: AssessmentField, lists: EvidenceLists, level: number | null): readonly TagEvidenceItem[] | null {
+  if (f.notApplicable || isEmpty(f.value)) return null;
+  const items = levelEvidence(f.key, lists);
+  return items && !items.length && level === 0 ? null : items;
 }
 
 /** F-028: an evidence field read as one row per evidence, text beside the names it is tagged for. */
@@ -831,12 +843,15 @@ export interface EvidenceContext {
   readonly tags: readonly unknown[] | null;
   /** False when part of those evidences is not in the view: a tag with none is then not said to miss it. */
   readonly tagsComplete: boolean;
+  /** The list a field holds, by key (a level reads its evidence there). */
+  readonly lists: EvidenceLists;
 }
-const NO_EVIDENCE: EvidenceContext = { tags: null, tagsComplete: true };
+const NO_EVIDENCE: EvidenceContext = { tags: null, tagsComplete: true, lists: () => null };
 
 /**
  * `evidence` = where the fields of the result read their evidence (null = nowhere: no block on any card), for the
- * Impact Area tags to list theirs. `values` = the view's values by key (F-052: a level reads the `_number` beside it).
+ * Impact Area tags and the levels to list theirs. `values` = the view's values by key (F-052: a level reads the
+ * `_number` beside it).
  */
 export function toFieldVm(
   f: AssessmentField,
@@ -847,6 +862,7 @@ export function toFieldVm(
 ): FieldVm {
   const leadThread = toThreadVm(f, lead);
   const ev = evidence ?? NO_EVIDENCE;
+  const levelNumber = displayLevelOf(f, values);
   const tags = tagEvidence(f.key, f.value, ev.tags, f.labels?.['tag_levels']);
   return {
     ...cardStatus(f, writable),
@@ -859,10 +875,11 @@ export function toFieldVm(
     value: formatValue(f),
     before: beforeOf(f),
     scale: null,
-    levelNumber: displayLevelOf(f, values),
+    levelNumber,
     levelEntries: levelEntriesOf(f),
     iaGroupStart: false,
     tagEvidence: tags && !tags.items.length && !ev.tagsComplete ? null : tags,
+    levelEvidence: levelEvidenceOf(f, ev.lists, levelNumber),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
     complementary: f.key === COMPLEMENTARY_KEY && !f.notApplicable ? complementaryEntries(f.value, f.labels) : null,
     carried: isCarried(f),

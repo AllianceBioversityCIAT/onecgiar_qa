@@ -1,7 +1,7 @@
 // View models and pure helpers for the Review page. One page for every reviewing role; only the buttons change.
 import type { DecisionKind } from '../../../core/api/assessment.models';
 import type { ComplementaryEntry } from '../../../core/domain/complementary-innovations';
-import type { TagEvidence } from '../../../core/domain/tag-evidence';
+import type { TagEvidence, TagEvidenceItem } from '../../../core/domain/tag-evidence';
 import {
   AiMatch,
   FieldDef,
@@ -133,6 +133,13 @@ export interface FieldVm extends CardStatusVm {
   readonly iaGroupStart: boolean;
   /** F-028: under an Impact Area tag set to Principal, the evidence Reporting tagged for it (empty items = none, warn). Null = nothing to show. */
   readonly tagEvidence: TagEvidence | null;
+  /**
+   * A readiness or use level (Innovation Development, Innovation Use, the core innovation of an Innovation Package):
+   * the evidence Reporting keeps for that level, listed under it like a tag's. Empty = the Evidence section was read
+   * and none is flagged for the level (one quiet line). Absent / null = nothing to show (another field, a source that
+   * cannot be read, a level 0 or a package list with none).
+   */
+  readonly levelEvidence?: readonly TagEvidenceItem[] | null;
   /** F-028: an evidence field as one row per evidence (text + the names it is tagged for). Null on any other field. */
   readonly evidenceRows: readonly EvidenceRowVm[] | null;
   /** F-066: the complementary innovations as one entry per innovation (readiness and use side by side). Null on any other field, or when the value has no entries (the flat text stays). */

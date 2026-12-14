@@ -103,6 +103,10 @@
     <!-- F-028: the evidence Reporting tagged for a Principal Impact Area (score 2); none tagged is a gap to comment. -->
     <qa-review-field-evidence testId="tag-evidence" title="Evidence for this tag" [items]="te.items" missing="No evidence tagged for this Impact Area in Reporting." warn />
   }
+  @if (f.levelEvidence; as le) {
+    <!-- The evidence Reporting keeps for a readiness / use level, in the same block as a tag's (meeting of 14-dic-2026). -->
+    <qa-review-field-evidence testId="level-evidence" title="Evidence for this level" [items]="le" missing="No evidence flagged for this level in Reporting." />
+  }
 
   @if (f.nowInReporting) {
     <p class="m-0 text-(length:--fs-13) leading-[1.5] text-pretty wrap-anywhere whitespace-pre-line text-(--text-3)">Now in Reporting: <span class="font-medium text-(--text-2)">{{ f.nowInReporting }}</span></p>
