@@ -21,6 +21,8 @@ Status per item: **Back** = what the server does (Santi, this branch) · **Front
 | `accepted`, `accepted_with_comment` | `true` | `['escalate']` | `false` |
 | withdrawn, deleted, non-core field, review ended, read-only view | `false` | `[]` | `false` |
 
+`decisionRequired` is always `false` for TPB and PPU readers (their `decidable` and `choices` keep their own case rules) and for the ADMIN read-only view (no `X-Acting-Role`), where `decidable` is `false` and `choices` is `[]`.
+
 - `PUT …/assessment/decisions/:commentId` with `{ decision: 'escalate', body }` on an accepted comment: 200, same `DecisionResult` as today. The field turns grey (same as any escalate). `DELETE` clears it as today.
 - `agree_program` on an accepted comment: 409 `ASSESSMENT_DECISION_INVALID` (not offered; the Lead validates the field instead).
 - An accepted comment **never blocks validation**: `ASSESSMENT_CORE_COMMENT_UNDECIDED` counts only `decisionRequired` items, so a field whose only comment is accepted validates green without a decision.
@@ -60,7 +62,7 @@ Status per item: **Back** = what the server does (Santi, this branch) · **Front
 ## Item 5 — Optional comment on *Agree with the program* (Lead)
 
 **Back.** `PUT …/assessment/decisions/:commentId`:
-- `{ decision: 'agree_program' }` or `{ decision: 'agree_program', body: '' }` → 200; stored with no text.
+- `{ decision: 'agree_program' }` or `{ decision: 'agree_program', body: '' }` → 200; stored with no text. The decision answers `body: null`, on save and on every reload (`thread[]` and `comments[]` `decision.body`).
 - `{ decision: 'agree_program', body: '…' }` → trimmed, up to 2,000 characters, as today.
 - `escalate` keeps body **required** (1–2,000): 400 when missing or empty.
 

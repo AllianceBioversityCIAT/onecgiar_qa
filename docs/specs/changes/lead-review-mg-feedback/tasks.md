@@ -145,7 +145,7 @@ Backend route: persistence `nestjs-data`; DTO `nestjs-feature`; suites `nestjs-t
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [~] |
 | Size | S (docs) + walk |
 | Depends on | T4 |
 | Requirements | LRM-NFR-3, LRM-NFR-5; settles P-9 (High) |

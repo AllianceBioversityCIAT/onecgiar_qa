@@ -147,3 +147,34 @@ spawns: implementer not reported by host (45 tool calls, ~122k tokens, 468 s), e
 - Reliability: `OPTIONAL_BODY_DECISIONS` typed `readonly string[]`.
 
 **Running totals:** tasks 4 / 5 · LOC measured (server/, since spec commit 9a099f3c): +557 / −53 committed + 179 / −15 uncommitted + new DTO spec 119 = +855 / −68 (≈95 prod) vs ~900 raised tripwire — at the limit; T5 adds docs only (no server code) · review rounds 4 / 6.
+
+### T5 — Docs, contract and the qatest walk — docs part
+
+| Field | Value |
+|---|---|
+| Status | **docs PASS · walk pending** (task stays `[~]` until the dev merge and the qatest walk; P-9 open) |
+| Date | 2026-12-14 |
+| Attempts | 2 (docs) |
+| Requirements | LRM-NFR-3; NFR-5 and P-9 pending the walk |
+| Skills / effort | cognitive-doc-design · medium → high on rework |
+
+**Attempt 1**
+- Files changed: `docs/specs/changes/lead-review-mg-feedback/front-contract.md`, `docs/specs/escalation/round-2/front-contract.md`, `docs/qa-context.md`, `docs/ideas.md`.
+- Leader check: VERIFIED — only these 4 files; `grep lead-review-mg-feedback` hits qa-context ×2, round-2 contract ×1, ideas ×1.
+- Reviewer: **FAIL** — issue 1 (verbatim summary): the new front-contract sentence said TPB / PPU items have `decidable: false` and `choices: []`; in code (`assessment-view.ts:585-600`) TPB / PPU keep their own decidable choices and only `decisionRequired` is forced false (`:659-660`). Violated LRM-R-4 AND IT MUST and LRM-NFR-3. Remediation: split the sentence so the "where" clause covers only the ADMIN read view.
+
+**Attempt 2** (rework, effort high)
+- Files changed: `docs/specs/changes/lead-review-mg-feedback/front-contract.md` (sentence split), `docs/specs/escalation/round-2/front-contract.md` (§ 3.1 note now says "on a core field" — advisory accuracy fix in a file already in scope).
+- Leader check: VERIFIED — same 4 files.
+- Reviewer: **PASS** — both sentences match `assessment-view.ts:585-600, 657-661` and `round-two-rules.ts:168, 174-176`.
+- runtime events: none.
+
+spawns: implementer (1 + resume) not reported by host, ended complete; reviewer (1 + resume) not reported by host, ended complete.
+
+**Decisions made:** qa-context "Escalated" glossary entry and the export bullet corrected in the same change (CLAUDE.md § 5: a stale fact is corrected in the same change) — Reviewer: in scope.
+
+**ADVISORY:** front-contract item 5 "`body: null` on save" on real MySQL is pending P-9 (walk step 3) — **not verified yet**.
+
+**Running totals:** tasks 4 / 5 done (+ T5 docs) · server LOC +855 / −68 (unchanged by T5) · review rounds 6 / 6 (incl. 1 FAIL).
+
+**Remaining for T5:** merge `feat/lead-review-mg-feedback` → `dev` (asks Santi first), qatest deploy, walk steps 1–4 (+ re-decide an existing agree with an empty comment — T4 advisory).
