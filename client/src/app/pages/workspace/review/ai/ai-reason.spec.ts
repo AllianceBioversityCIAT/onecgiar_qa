@@ -36,6 +36,20 @@ describe('needsReason (FR-10)', () => {
   it('never asks on an Impact Area tag', () => {
     expect(needsReason('general.gender_tag', 2, ai(0))).toBe(false);
   });
+
+  // QA-14: the chip shows an IRL / IUL level only with a verified, non-empty quote ("Suggestion not available"
+  // otherwise). A level the assessor never saw cannot be the one the reported level is "above".
+  it('does not ask when the AI level is not shown: quote not verified, empty or missing (QA-14)', () => {
+    expect(needsReason('innovation_dev.readiness_level', 7, { ...ai(3), quoteVerified: false })).toBe(false);
+    expect(needsReason('innovation_dev.readiness_level', 7, { ...ai(3), evidenceQuote: '   ' })).toBe(false);
+    expect(needsReason('innovation_dev.readiness_level', 7, { ...ai(3), evidenceQuote: null })).toBe(false);
+    expect(needsReason('innovation_use.use_level.innovation_use_level', 7, { ...ai(3), quoteVerified: false })).toBe(false);
+  });
+
+  it('does not ask when the reported level matches the AI level (QA-14, Edwin: approve with the same level)', () => {
+    expect(needsReason('innovation_dev.readiness_level', 7, ai(7))).toBe(false);
+    expect(needsReason('innovation_use.use_level.innovation_use_level', 5, ai(5))).toBe(false);
+  });
 });
 
 describe('reasonError', () => {

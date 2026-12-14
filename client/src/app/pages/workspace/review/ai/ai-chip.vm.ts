@@ -133,6 +133,16 @@ export function isLevelField(fieldKey: string): boolean {
   return AI_LEVEL_FIELDS.includes(fieldKey);
 }
 
+/**
+ * The evidence quote a scored chip shows: verified and not blank, else null. An IRL / IUL without one is drawn
+ * "Suggestion not available", so its level is never shown (MG's pilot decision); the reason ask reads the same rule
+ * (`needsReason`, QA-14): a level the assessor never saw is never the one the reported level is "above".
+ */
+export function shownQuoteOf(view: Pick<AvailableSuggestionView, 'evidenceQuote' | 'quoteVerified'>): string | null {
+  const rawQuote = view.evidenceQuote ?? '';
+  return view.quoteVerified && rawQuote.trim() !== '' ? rawQuote : null;
+}
+
 export function toAiChipVm(view: AiSuggestionView, reported: AiReported = null): AiChipVm {
   switch (view.status) {
     case 'pending':
@@ -154,9 +164,8 @@ function availableVm(view: AvailableSuggestionView, reported: AiReported): AiChi
     return indicativeVm(view, reported);
   }
   const level = isLevelField(view.fieldKey);
-  const rawQuote = view.evidenceQuote ?? '';
   // F-028 (QA lead, 2-dic-2026): every scored field shows its verified evidence quote, the Impact Area tags too.
-  const quote = view.quoteVerified && rawQuote.trim() !== '' ? rawQuote : null;
+  const quote = shownQuoteOf(view);
   // IRL / IUL are shown only as "Evidence explicitly supports level X" with its quote (MG's pilot decision).
   // The worker stores a level without a verified quote as unavailable; a stray one is treated the same here.
   if (level && quote === null) {
