@@ -121,12 +121,13 @@ export class EarlyMove {
     if (t) this.openDrawer(t);
   }
 
+  /** Opens on the last answer (no skeleton when there is one) and reads the matrix again: results keep coming back. */
   openDrawer(t: Timeline): void {
     if (t.apiId == null) return;
     this.timeline.set(t);
     this.error.set(null);
     this.open.set(true);
-    void this.ensure(t.apiId);
+    void this.read(t.apiId);
   }
 
   /**

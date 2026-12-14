@@ -88,6 +88,33 @@ describe('EarlyReadyStrip', () => {
     expect(button(/move ahead early/i)).toBeNull();
   });
 
+  it.each([
+    ['no group ready', () => readiness({ cells: [readiness().cells[0]], totals: { resubmitted: 1, carried: 0, waiting: 1, moved: 0 } })],
+    ['the move not available', () => readiness({ available: false, reason: 'ROUND_ONE_OPEN', roundOneOpen: 3 })],
+  ])('with %s, a Refresh link reads the matrix again', async (_label, state) => {
+    await render({ status: 'ready', readiness: state() });
+    const refresh = button(/^refresh$/i)!;
+    expect(refresh).not.toBeNull();
+    refresh.click();
+    expect(early.read).toHaveBeenCalledWith(58);
+  });
+
+  it('Refresh spins while the re-read runs, with the last answer kept on screen', async () => {
+    const notReady = readiness({ cells: [readiness().cells[0]], totals: { resubmitted: 1, carried: 0, waiting: 1, moved: 0 } });
+    await render({ status: 'loading', readiness: notReady });
+    expect(el().querySelector('[data-testid="early-strip-skeleton"]')).toBeNull();
+    expect(text()).toMatch(/no group is fully resubmitted yet/i);
+    expect(el().querySelector('[aria-busy="true"]')).not.toBeNull();
+    const refresh = button(/^refresh$/i)!;
+    expect(refresh.disabled).toBe(true);
+    expect(refresh.getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('offers no Refresh when the move itself is offered', async () => {
+    await render({ status: 'ready', readiness: readiness() });
+    expect(button(/^refresh$/i)).toBeNull();
+  });
+
   it('counts what already moved ahead to step 3', async () => {
     await render({ status: 'ready', readiness: readiness({ totals: { resubmitted: 3, carried: 0, waiting: 1, moved: 4 } }) });
     expect(text()).toContain('4 moved ahead to step 3');

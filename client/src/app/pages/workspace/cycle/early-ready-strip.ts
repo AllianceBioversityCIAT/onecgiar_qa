@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, input, untracked } from '@angular/core';
 import { QaButtonImports, QaLoadingImports } from '../../../ui';
 import { formatNumber } from './cycle.logic';
@@ -13,7 +14,7 @@ import { earlyReasonText } from './load.copy';
  */
 @Component({
   selector: 'qa-cycle-early-strip',
-  imports: [QaButtonImports, QaLoadingImports],
+  imports: [NgTemplateOutlet, QaButtonImports, QaLoadingImports],
   host: { class: 'relative z-10 block w-full' },
   template: `
     @if (early) {
@@ -39,6 +40,7 @@ import { earlyReasonText } from './load.copy';
           }
           @if (!r.available) {
             <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">{{ reason() }}</p>
+            <ng-container [ngTemplateOutlet]="refresh" />
           } @else if (label(); as l) {
             <div data-testid="early-strip" class="flex w-full flex-col items-start gap-1.5 rounded-lg border border-(--tint-border) bg-(--tint) px-2.5 py-2">
               <p class="m-0 text-(length:--fs-12) leading-[1.45] text-(--text-2)">
@@ -56,9 +58,14 @@ import { earlyReasonText } from './load.copy';
             <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">
               No group is fully resubmitted yet@if (r.totals.waiting) { · <span class="font-(family-name:--qa-mono) tabular-nums">{{ fmt(r.totals.waiting) }}</span> not resubmitted}
             </p>
+            <ng-container [ngTemplateOutlet]="refresh" />
           }
         </div>
       }
+      <!-- No action to offer: results keep coming back, so the admin can ask again without reloading the page. -->
+      <ng-template #refresh>
+        <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" [loading]="state()?.status === 'loading'" (click)="retry()">Refresh</button>
+      </ng-template>
     }
   `,
 })

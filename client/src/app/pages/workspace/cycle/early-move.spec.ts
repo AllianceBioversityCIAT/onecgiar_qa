@@ -85,6 +85,22 @@ describe('EarlyMove', () => {
       expect(api.earlyReadiness).toHaveBeenCalledTimes(1);
     });
 
+    it('opening the drawer reads the matrix again, keeping the last answer on screen while it runs', async () => {
+      await early.ensure(58);
+      const again = new Subject<EarlyReadiness>();
+      readAnswer = () => again;
+      early.openDrawer(T58);
+      expect(api.earlyReadiness).toHaveBeenCalledTimes(2);
+      const during = early.stateOf(58);
+      expect(during?.status).toBe('loading');
+      expect(during?.status === 'loading' && during.readiness?.cells.length).toBe(2);
+      again.next(readiness({ totals: { resubmitted: 0, carried: 0, waiting: 0, moved: 3 } }));
+      again.complete();
+      await flush();
+      const after = early.stateOf(58);
+      expect(after?.status === 'ready' && after.readiness.totals.moved).toBe(3);
+    });
+
     it('drops a stale answer when a newer read already landed', async () => {
       const first = new Subject<EarlyReadiness>();
       readAnswer = () => first;
