@@ -162,9 +162,13 @@ export interface StepOneInfo {
   readonly closesOn: string;
 }
 
-/** Round 2: Check all found nothing to send (every core field is green or escalated). */
+/** The page is outdated (someone else saved meanwhile, live presence T-5): Approve all re-reads instead of sending. */
 const RESULT_CHANGED = 'This result changed. Look at the fields again, then try again.';
-const NOTHING_TO_CHECK = 'Every core field is already validated or escalated to TPB.';
+/**
+ * Round 2: Approve all (internally "check all") found nothing to send (every core field is green or escalated). The
+ * page also says it on the button, which then offers no click (F-068).
+ */
+export const NOTHING_TO_CHECK = 'Every core field is already validated or escalated to TPB.';
 
 /** What the toast says when a write ended the assessment, by the status it ended with. */
 const ENDED_MESSAGES: Readonly<Record<Exclude<AssessmentStatus, 'pending'>, string>> = {
@@ -265,6 +269,17 @@ export class ReviewStore implements OnDestroy {
 
   /** Field keys with a green/grey write on its way (`ALL_FIELDS` for Check all / Uncheck all). */
   readonly validating = signal<ReadonlySet<string>>(new Set());
+  /**
+   * F-068: how many fields "Approve all" turns green, by the same rule `setAllValidated` sends with. Round 2 with an
+   * escalated core field: the keys it would send (0 = nothing to send, the page offers no click). Otherwise (`all`):
+   * every Assessed field not green yet, commented ones too.
+   */
+  readonly approveAllCount = computed(() => {
+    const keys = this.checkAllKeys();
+    if (keys) return keys.length;
+    const page = this.vm();
+    return page ? Math.max(0, page.total - page.validated) : 0;
+  });
   readonly commenting = signal(false);
   /** Id of the comment being withdrawn. */
   readonly withdrawing = signal<number | null>(null);
@@ -471,6 +486,17 @@ export class ReviewStore implements OnDestroy {
   }
 
   /**
+   * Live presence FR-3 (T-5): someone saved this result since the page read it. Reads it again with a toast and says
+   * true, so the caller sends nothing; the page also asks this before any question of its own (F-068, Santi 14-Dec).
+   */
+  rereadIfOutdated(): boolean {
+    if (!this.outdated()) return false;
+    void this.refresh();
+    this.toasts.info(RESULT_CHANGED);
+    return true;
+  }
+
+  /**
    * Check all / Uncheck all: every Assessed field of the result, in one request. Round 2 (contract § 4.2): Check all is
    * refused whole once a core field is escalated, so then it sends the grey fields that are not escalated
    * (`fieldKeys`); a refusal for an escalate the page did not know yet reads the view again and sends those once.
@@ -478,11 +504,7 @@ export class ReviewStore implements OnDestroy {
   setAllValidated(validated: boolean): Promise<boolean> {
     // @akili-spec changes/review-live-presence
     // FR-3: on an out-of-date page the first tap only reads the result again; nothing is written.
-    if (this.outdated()) {
-      void this.refresh();
-      this.toasts.info(RESULT_CHANGED);
-      return Promise.resolve(false);
-    }
+    if (this.rereadIfOutdated()) return Promise.resolve(false);
     const keys = validated ? this.checkAllKeys() : null;
     if (keys && !keys.length) {
       this.toasts.info(NOTHING_TO_CHECK);
@@ -921,10 +943,10 @@ export class ReviewStore implements OnDestroy {
           ? names.length
             ? `Decide the round-1 comments first on: ${names.join(', ')}.`
             : message
-          : // Check all by keys still refused (another escalate landed meanwhile, contract § 4.2): one by one.
+          : // Approve all by keys still refused (another escalate landed meanwhile, contract § 4.2): one by one.
             names.length
-            ? `Escalated to TPB: ${names.join(', ')}. Check all cannot run; validate the other fields one by one.`
-            : 'A core field is escalated to TPB, so Check all cannot run. Validate the other fields one by one.',
+            ? `Escalated to TPB: ${names.join(', ')}. Approve all cannot run; validate the other fields one by one.`
+            : 'A core field is escalated to TPB, so Approve all cannot run. Validate the other fields one by one.',
       );
     }
     return true;
