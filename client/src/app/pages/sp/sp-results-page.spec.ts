@@ -394,6 +394,22 @@ describe('SpResultsPage', () => {
       await settle();
     });
 
+    it('a timeline whose list offers a filter with nothing to pick: the filter hides and a kept pick is not sent', async () => {
+      const ctx = TestBed.inject(SpContext);
+      ctx.learnFilters(withExtras().options);
+      ctx.extraFilters.set({ centers: ['CIAT'] });
+      await open();
+      await settle();
+      http.match((r) => r.url === `${SP_API}/sp/timelines/7/results`).forEach((c) => c.flush(spOk({ ...spResults(), options: { ...spResults().options, centers: [] } })));
+      await settle();
+      expect(pickers().map((p) => p.label())).toEqual(['QA status', 'Result type']);
+      const again = await call();
+      expect(again.request.params.has('center')).toBe(false);
+      again.flush(spOk({ ...spResults(), options: { ...spResults().options, centers: [] } }));
+      await settle();
+      expect(el().textContent).not.toContain('No results match your filters.');
+    });
+
     it('another program starts the new filters over', () => {
       const ctx = TestBed.inject(SpContext);
       ctx.extraFilters.set({ centers: ['CIAT'], mine: ['created'] });

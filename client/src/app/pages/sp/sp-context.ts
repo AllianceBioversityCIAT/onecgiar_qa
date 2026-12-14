@@ -39,9 +39,12 @@ export class SpContext {
   /** `programId` to send: always for an admin (required there), never needed for a non-admin. */
   readonly programParam = computed<number | null>(() => (this.isAdmin() ? this.programId() : null));
 
-  /** Remembers which QA-24 filters an answer of the results list offered. */
+  /**
+   * Remembers which QA-24 filters an answer of the results list offered with something to pick: the same rule that
+   * shows the filter, so a pick is never sent from a filter the screen hides.
+   */
   learnFilters(options: SpResults['options']): void {
-    this.serverFilters.set(SP_EXTRA_FILTERS.filter((key) => Array.isArray(options[key])));
+    this.serverFilters.set(SP_EXTRA_FILTERS.filter((key) => (options[key]?.length ?? 0) > 0));
   }
 
   /** First time `me` lands: an admin opens on the program Reporting named, if any. */
