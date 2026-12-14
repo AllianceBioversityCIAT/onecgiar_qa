@@ -1707,6 +1707,44 @@ describe('ReviewView on the assessment API', () => {
       });
     });
 
+    describe('F-068: with an escalated core field, "Approve all" counts only what it sends', () => {
+      const escalate = { decision: 'escalate' as const, body: 'TPB.', decidedAt: '2026-11-25T11:00:00.000Z' };
+      /** The description escalated; the title grey (not carried) unless `titleGreen`. */
+      const escalatedView = (titleGreen: boolean) =>
+        withThread({ decision: escalate }, [], titleGreen ? undefined : withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false })));
+
+      it('escalated + grey: the count is the grey field it sends, not every field that is not green; then nothing is promised', async () => {
+        api.view.mockReturnValue(of(escalatedView(false)));
+        api.setValidations.mockReturnValueOnce(of(summary({ validations: [{ fieldKey: 'general.title', validated: true }] })));
+        const el = await open();
+        // 2 core fields not green, but the escalated one stays out of the request.
+        const all = approveAll(el)!;
+        expect(text(all)).toBe('Approve all (1)');
+        expect(all.disabled).toBe(false);
+        all.click();
+        await settle();
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
+        // The grey one went green: only the escalated one is left, which Approve all never sends.
+        expect(text(approveAll(el)!)).toBe('Approve all');
+        expect(approveAll(el)!.disabled).toBe(true);
+      });
+
+      it('escalated only (the rest green): no number, quiet and disabled, so it never asks for a click that sends nothing', async () => {
+        api.view.mockReturnValue(of(escalatedView(true)));
+        const el = await open();
+        const all = approveAll(el)!;
+        expect(text(all)).toBe('Approve all');
+        expect(all.disabled).toBe(true);
+        expect(all.className).not.toContain('bg-(--tint-2)');
+        expect(all.getAttribute('title')).toBe('Every core field is already validated or escalated to TPB.');
+        expect(byName(el, 'Uncheck all')).toBeUndefined();
+        all.click();
+        await settle();
+        expect(api.setValidations).not.toHaveBeenCalled();
+        expect(toasts.info).not.toHaveBeenCalled();
+      });
+    });
+
     describe("the Lead's own comment and the delete (tramo 4)", () => {
       /** The signed-in Lead (author of the fixture's own round-2 comment 8101). */
       const LEAD = 14;

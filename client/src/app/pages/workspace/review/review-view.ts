@@ -22,7 +22,7 @@ import { ReviewLeadThread } from './review-lead-thread';
 import { FooterMode, ReviewFooter } from './review-footer';
 import { CardAction, SectionNavVm } from './review-model';
 import { ReviewSkeleton } from './review-skeleton';
-import { ALL_FIELDS, ReviewStore } from './review-store';
+import { ALL_FIELDS, NOTHING_TO_CHECK, ReviewStore } from './review-store';
 import { AiReasonDialog } from './ai/ai-reason-dialog';
 import { AiReasonAsk, REVIEW_AI_PROVIDERS, ReviewAiHook } from './ai/review-ai-hook';
 import { ReviewTocSection, TocCardAction } from './review-toc-section';
@@ -263,11 +263,14 @@ export class ReviewView {
     const page = this.vm();
     return !!page && page.total > 0 && page.validated === page.total;
   });
-  /** F-068: how many fields "Approve all" turns green (commented ones too), so its count never under-promises. */
-  protected readonly approveAllCount = computed(() => {
-    const page = this.vm();
-    return page ? Math.max(0, page.total - page.validated) : 0;
-  });
+  /**
+   * F-068: how many fields "Approve all" turns green, from the store's own rule (round 2 with an escalated core field it
+   * sends only the grey fields that are not escalated), so the count never promises more or less than the request.
+   */
+  protected readonly approveAllCount = this.store.approveAllCount;
+  /** F-068: not all green, yet Approve all would send nothing (the rest is escalated): no number and no click. */
+  protected readonly nothingToApprove = computed(() => !this.allGreen() && this.approveAllCount() === 0);
+  protected readonly nothingToApproveHint = NOTHING_TO_CHECK;
   /**
    * A green write that leaves every core field green ends the assessment as Quality Assessed, and that cannot be
    * undone (FR-14): the reviewer confirms it first. Holds the field key, or `ALL_FIELDS` for Check all.

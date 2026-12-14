@@ -162,8 +162,11 @@ export interface StepOneInfo {
   readonly closesOn: string;
 }
 
-/** Round 2: Check all found nothing to send (every core field is green or escalated). */
-const NOTHING_TO_CHECK = 'Every core field is already validated or escalated to TPB.';
+/**
+ * Round 2: Approve all (internally "check all") found nothing to send (every core field is green or escalated). The
+ * page also says it on the button, which then offers no click (F-068).
+ */
+export const NOTHING_TO_CHECK = 'Every core field is already validated or escalated to TPB.';
 
 /** What the toast says when a write ended the assessment, by the status it ended with. */
 const ENDED_MESSAGES: Readonly<Record<Exclude<AssessmentStatus, 'pending'>, string>> = {
@@ -256,6 +259,17 @@ export class ReviewStore implements OnDestroy {
 
   /** Field keys with a green/grey write on its way (`ALL_FIELDS` for Check all / Uncheck all). */
   readonly validating = signal<ReadonlySet<string>>(new Set());
+  /**
+   * F-068: how many fields "Approve all" turns green, by the same rule `setAllValidated` sends with. Round 2 with an
+   * escalated core field: the keys it would send (0 = nothing to send, the page offers no click). Otherwise (`all`):
+   * every Assessed field not green yet, commented ones too.
+   */
+  readonly approveAllCount = computed(() => {
+    const keys = this.checkAllKeys();
+    if (keys) return keys.length;
+    const page = this.vm();
+    return page ? Math.max(0, page.total - page.validated) : 0;
+  });
   readonly commenting = signal(false);
   /** Id of the comment being withdrawn. */
   readonly withdrawing = signal<number | null>(null);
