@@ -157,8 +157,8 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
                             <span class="qa-tag qa-tag--core gap-1 px-1.5 py-px" data-testid="sp-core-tag"><svg class="qa-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.7-5.1 4.6 1.4 6.7L12 17.3l-6 3.4 1.4-6.7-5.1-4.6 6.8-.7z" /></svg>Core</span>
                           }
                           @if (toUpdate().has(f.key)) {
-                            <span class="inline-flex items-center gap-1.5 rounded-md bg-(--st-editing-bg) px-2 py-0.5 text-(length:--fs-12) font-medium text-(--st-editing-fg)" data-testid="sp-update-reminder"
-                              ><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--st-editing-fg)"></span>You accepted this comment: update it in the Reporting Tool</span
+                            <span class="inline-flex items-start gap-1.5 rounded-md bg-(--st-editing-bg) px-2 py-0.5 text-(length:--fs-12) font-medium text-(--st-editing-fg)" data-testid="sp-update-reminder"
+                              ><span aria-hidden="true" class="mt-[0.5lh] size-1.5 flex-none -translate-y-1/2 rounded-full bg-(--st-editing-fg)"></span>You accepted this comment: update it in the Reporting Tool</span
                             >
                           }
                         </div>
