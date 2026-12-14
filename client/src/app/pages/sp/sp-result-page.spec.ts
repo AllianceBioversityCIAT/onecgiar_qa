@@ -1,6 +1,8 @@
 import { HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { BrnTooltip } from '@spartan-ng/brain/tooltip';
 import {
   SP_API,
   meData,
@@ -525,6 +527,69 @@ describe('SpResultPage', () => {
       expect(navLabels().length).toBe(0);
       // The filter stays reachable to undo it.
       expect(el().querySelector('[data-testid=sp-only-commented] [role=switch]')).not.toBeNull();
+    });
+  });
+
+  describe('Edit in the Reporting Tool (QA-21)', () => {
+    // The address the server builds from SP_REPORTING_RESULT_URL (docs/sp-view/reporting-integration.md § 5).
+    const REPORTING = 'https://reporting.cgiar.org/result/result-detail/123/general-information?phase=36';
+    const base = spResult();
+    const field = (key: string, label: string) => ({ ...base.sections[0].fields[1], key, label });
+    const linked = (reportingUrl: string | null = REPORTING) =>
+      spResult({
+        header: { ...base.header, reportingUrl, resultType: { key: 'knowledge_product', label: 'Knowledge product' } },
+        sections: [
+          { ...base.sections[0], key: 'general_information' },
+          { key: 'evidence', label: 'Evidence', fields: [field('evidence.links', 'Evidence links')] },
+          { key: 'future_section', label: 'Future section', fields: [field('future.field', 'Future field')] },
+        ],
+        other: [field('legacy.key', 'legacy.key')],
+      });
+    const card = (label: string) =>
+      [...el().querySelectorAll('article')].find((a) => a.querySelector('h3')?.textContent?.trim() === label)!;
+    const pencil = (label: string) => card(label).querySelector<HTMLAnchorElement>('[data-testid=sp-edit-in-reporting]');
+    const pencils = () => el().querySelectorAll('[data-testid=sp-edit-in-reporting]');
+
+    it('puts a pencil next to each field that opens its section in the Reporting Tool, in a new tab', async () => {
+      await open(linked());
+      const title = pencil('Title')!;
+      expect(title.href).toBe(REPORTING);
+      expect(title.target).toBe('_blank');
+      expect(title.rel).toBe('noopener noreferrer');
+      expect(title.getAttribute('aria-label')).toBe('Edit "Title" in the Reporting Tool (opens in a new tab)');
+      expect(pencil('Description')!.href).toBe(REPORTING);
+      expect(pencil('Evidence links')!.href).toBe('https://reporting.cgiar.org/result/result-detail/123/evidences?phase=36');
+      // In the field's header row, beside its label.
+      expect(title.parentElement?.querySelector('h3')?.textContent?.trim()).toBe('Title');
+      // The icon itself is decoration: the name comes from the label above.
+      expect(title.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    });
+
+    it('shows the same text as a tooltip, keeps a visible focus ring and a 44px target on phones', async () => {
+      await open(linked());
+      const node = harness.fixture.debugElement.query(By.css('article [data-testid=sp-edit-in-reporting]'));
+      expect(node.injector.get(BrnTooltip).brnTooltip()).toBe('Edit "Title" in the Reporting Tool');
+      const classes = (node.nativeElement as HTMLElement).className.split(/\s+/);
+      expect(classes).toContain('focus-visible:shadow-(--focus-ring)');
+      expect(classes).toContain('max-sm:size-[44px]');
+    });
+
+    it('no pencil where the section has no Reporting page (never a broken link)', async () => {
+      await open(linked());
+      expect(pencils().length).toBe(3);
+      expect(pencil('Future field')).toBeNull();
+      // "Other fields": keys the catalog lacks, no section.
+      expect(pencil('legacy.key')).toBeNull();
+    });
+
+    it('no pencil at all without a Reporting link or with one of another shape', async () => {
+      await open(linked(null));
+      expect(pencils().length).toBe(0);
+    });
+
+    it('no pencil when the link is not a Reporting result address', async () => {
+      await open(linked('https://reporting.example.org/result/123'));
+      expect(pencils().length).toBe(0);
     });
   });
 
