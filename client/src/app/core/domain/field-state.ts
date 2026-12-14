@@ -44,6 +44,13 @@ export const isEscalated = (f: Pick<AssessmentField, 'thread' | 'comments'>): bo
   (f.thread ?? []).some((t) => t.decision?.decision === 'escalate') ||
   f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate');
 
+/**
+ * Round 2 (Lead): a round-1 comment of the field's thread still waits for the Lead's decision (decidable, none taken:
+ * the item that offers "Agree with the program" / "Escalate to TPB"). The server refuses a green write naming such a
+ * field, the whole request (409 `ASSESSMENT_CORE_COMMENT_UNDECIDED`, FR-8 *none*), so no green write may send it.
+ */
+export const awaitsLeadDecision = (f: Pick<AssessmentField, 'thread'>): boolean => (f.thread ?? []).some((t) => t.decidable && !t.decision);
+
 /** Round 2 (Lead): the green is round 1's, unchanged, because the Lead stored nothing. */
 export const isCarried = (f: Pick<AssessmentField, 'mode' | 'validated' | 'effectiveValidated' | 'carried'>): boolean =>
   isAssessed(f) && isGreen(f) && f.carried === true;

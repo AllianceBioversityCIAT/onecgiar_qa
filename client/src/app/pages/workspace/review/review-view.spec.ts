@@ -1822,6 +1822,33 @@ describe('ReviewView on the assessment API', () => {
       });
     });
 
+    describe('F-068: a core field with an undecided round-1 comment stays out of "Approve all" (the server refuses it whole)', () => {
+      it('undecided + grey: the count is the grey field it sends, and the request leaves the undecided field out', async () => {
+        api.view.mockReturnValue(of(withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false }))));
+        api.setValidations.mockReturnValueOnce(of(summary({ validations: [{ fieldKey: 'general.title', validated: true }] })));
+        const el = await open();
+        const all = approveAll(el)!;
+        expect(text(all)).toBe('Approve all (1)');
+        expect(all.disabled).toBe(false);
+        all.click();
+        await settle();
+        expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
+      });
+
+      it('only undecided fields left: no number, disabled, the reason in its title, and nothing is sent', async () => {
+        api.view.mockReturnValue(of(roundTwoViewFixture()));
+        const el = await open();
+        const all = approveAll(el)!;
+        expect(text(all)).toBe('Approve all');
+        expect(all.disabled).toBe(true);
+        expect(all.getAttribute('title')).toBe('Decide the round-1 comments first: agree with the program or escalate them.');
+        all.click();
+        await settle();
+        expect(api.setValidations).not.toHaveBeenCalled();
+      });
+    });
+
     describe("the Lead's own comment and the delete (tramo 4)", () => {
       /** The signed-in Lead (author of the fixture's own round-2 comment 8101). */
       const LEAD = 14;
