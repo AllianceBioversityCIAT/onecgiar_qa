@@ -3,7 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { EarlyCellRef, EarlyReadiness } from '../../../core/api/loads.models';
 import { Timeline } from './cycle.mock';
 import { EarlyReadState } from './early-move';
-import { EarlyMoveDrawer } from './early-move-drawer';
+import { CONFIRM_ARM_MS, EarlyMoveDrawer } from './early-move-drawer';
 import { LoadDrawerNames } from './load-drawer';
 
 // @akili-spec changes/move-ahead-early (front contract § 1-2, mockup state 2)
@@ -47,6 +47,11 @@ const settle = async () => {
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
+};
+/** "Yes, move results" accepts a tap only after the question has been on screen for a moment. */
+const armed = async () => {
+  await new Promise((ok) => setTimeout(ok, CONFIRM_ARM_MS + 30));
+  await settle();
 };
 const squash = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`);
@@ -118,6 +123,7 @@ describe('EarlyMoveDrawer', () => {
     await settle();
     const confirm = document.querySelector('[role="alertdialog"]');
     expect(squash(confirm)).toContain('Move 3 results to step 3 now?');
+    await armed();
     button(/^Yes, move results$/)!.click();
     await settle();
     expect(fixture.componentInstance.moved).toEqual([
@@ -128,11 +134,52 @@ describe('EarlyMoveDrawer', () => {
     ]);
   });
 
-  it('while the move runs, the confirm button spins and a second tap sends nothing', async () => {
+  it('asking to confirm puts focus on "Go back", in the spot of the move button (a double click cannot confirm)', async () => {
+    switchIn(row(/SP03/)).click();
+    await settle();
+    const ask = button(/^Move 3 results$/)!;
+    ask.focus();
+    ask.click();
+    await settle();
+    const confirm = document.querySelector('[role="alertdialog"]')!;
+    const buttons = [...confirm.querySelectorAll('button')].map((b) => squash(b));
+    // The last (right-most) button of the footer was "Move 3 results": now it is the safe one.
+    expect(buttons.at(-1)).toBe('Go back');
+    expect(squash(document.activeElement)).toBe('Go back');
+    expect(confirm.getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(confirm.getAttribute('aria-describedby')!)?.textContent).toContain('Move 3 results to step 3 now?');
+  });
+
+  it('"Yes, move results" is disabled for a moment after the question shows, whatever the layout (large text grows the buttons)', async () => {
     switchIn(row(/SP03/)).click();
     await settle();
     button(/^Move 3 results$/)!.click();
     await settle();
+    const yes = button(/^Yes, move results$/)!;
+    expect(yes.disabled).toBe(true);
+    yes.click();
+    await settle();
+    expect(fixture.componentInstance.moved).toHaveLength(0);
+    await armed();
+    expect(button(/^Yes, move results$/)!.disabled).toBe(false);
+  });
+
+  it('"Go back" brings focus back to the move button', async () => {
+    switchIn(row(/SP03/)).click();
+    await settle();
+    button(/^Move 3 results$/)!.click();
+    await settle();
+    button(/^Go back$/)!.click();
+    await settle();
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(squash(document.activeElement)).toBe('Move 3 results');
+  });
+
+  it('while the move runs, the confirm button spins and a second tap sends nothing', async () => {
+    switchIn(row(/SP03/)).click();
+    await settle();
+    button(/^Move 3 results$/)!.click();
+    await armed();
     const yes = button(/^Yes, move results$/)!;
     yes.click();
     yes.click();

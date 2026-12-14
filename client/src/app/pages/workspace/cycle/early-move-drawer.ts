@@ -1,4 +1,4 @@
-import { Component, computed, input, linkedSignal, model, output } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, input, linkedSignal, model, output, signal, viewChild } from '@angular/core';
 import { EarlyCellRef, EarlyReadinessCell } from '../../../core/api/loads.models';
 import { QaButtonImports, QaDrawerCloseGuard, QaDrawerImports, QaLoadingImports, QaProgress, QaSegmented, QaSegmentedOption, QaSwitch } from '../../../ui';
 import { Timeline } from './cycle.mock';
@@ -18,6 +18,13 @@ const MODES: readonly QaSegmentedOption[] = [
 ];
 
 let nextId = 0;
+
+/**
+ * How long "Yes, move results" stays disabled after the question shows: longer than a double click (500 ms by default
+ * on macOS and Windows), so the second click of a double click on "Move N results" can never confirm, even when large
+ * text grows the footer buttons and puts "Yes" under the pointer.
+ */
+export const CONFIRM_ARM_MS = 600;
 
 /**
  * @akili-spec changes/move-ahead-early (MAE-R-1, MAE-R-2; front contract § 1-2; mockup state 2)
@@ -211,14 +218,16 @@ let nextId = 0;
         }
         @if (movable()) {
           @if (confirming()) {
-            <div role="alertdialog" aria-label="Confirm the move" class="flex w-full flex-wrap items-center justify-end gap-[10px]">
-              <p class="m-0 mr-auto min-w-0 flex-[1_1_280px] text-(length:--fs-13) leading-[1.55] text-(--text-2)">Move {{ fmt(hero()) }} {{ hero() === 1 ? 'result' : 'results' }} to step 3 now? Programs can no longer respond on them. This cannot be undone.</p>
-              <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="busy()" (click)="confirming.set(false)">Go back</button>
-              <button hlmBtn qaBtn tone="primary" type="button" [loading]="busy()" [disabled]="busy() || !canSubmit()" (click)="submit()">Yes, move results</button>
+            <!-- "Go back" takes the right-most spot the move button had, and the focus; "Yes" waits CONFIRM_ARM_MS before it
+                 accepts a tap. A double click or a second Enter on "Move N results" never confirms, whatever the layout. -->
+            <div role="alertdialog" aria-label="Confirm the move" [attr.aria-describedby]="ids.confirm" class="flex w-full flex-wrap items-center justify-end gap-[10px]">
+              <p [id]="ids.confirm" class="m-0 mr-auto min-w-0 flex-[1_1_280px] text-(length:--fs-13) leading-[1.55] text-(--text-2)">Move {{ fmt(hero()) }} {{ hero() === 1 ? 'result' : 'results' }} to step 3 now? Programs can no longer respond on them. This cannot be undone.</p>
+              <button hlmBtn qaBtn tone="primary" type="button" [loading]="busy()" [disabled]="busy() || !canSubmit() || !armed()" (click)="submit()">Yes, move results</button>
+              <button #goBack hlmBtn qaBtn tone="secondary" type="button" [disabled]="busy()" (click)="cancelConfirm()">Go back</button>
             </div>
           } @else {
             <button hlmBtn qaBtn tone="secondary" type="button" (click)="open.set(false)">Cancel</button>
-            <button hlmBtn qaBtn tone="primary" type="button" [disabled]="!canSubmit()" (click)="confirming.set(true)">{{ hero() ? 'Move ' + fmt(hero()) + ' ' + (hero() === 1 ? 'result' : 'results') : 'Move results' }}</button>
+            <button #ask hlmBtn qaBtn tone="primary" type="button" [disabled]="!canSubmit()" (click)="askConfirm()">{{ hero() ? 'Move ' + fmt(hero()) + ' ' + (hero() === 1 ? 'result' : 'results') : 'Move results' }}</button>
           }
         } @else {
           <button hlmBtn qaBtn tone="secondary" type="button" (click)="open.set(false)">Close</button>
@@ -248,7 +257,10 @@ export class EarlyMoveDrawer {
   protected readonly key = cellKey;
   protected readonly ready = cellReady;
   private readonly uid = `qa-early-${++nextId}`;
-  protected readonly ids = { mode: `${this.uid}-mode` };
+  protected readonly ids = { mode: `${this.uid}-mode`, confirm: `${this.uid}-confirm` };
+  private readonly injector = inject(Injector);
+  private readonly askButton = viewChild<ElementRef<HTMLButtonElement>>('ask');
+  private readonly goBackButton = viewChild<ElementRef<HTMLButtonElement>>('goBack');
 
   /**
    * How groups are shown. Opens on the first view that has something to pick: programs, else result types, else
@@ -330,6 +342,28 @@ export class EarlyMoveDrawer {
   /** A move was emitted and the parent has not flagged `busy` yet: a second tap in the same frame sends nothing. */
   private readonly sent = linkedSignal<boolean, boolean>({ source: () => this.busy(), computation: () => false });
 
+  /** "Yes, move results" takes a tap only once the question has been on screen for CONFIRM_ARM_MS. */
+  protected readonly armed = signal(false);
+  private armTimer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.armTimer));
+  }
+
+  /** "Are you sure?": the focus moves to the safe answer (the button that was pressed is gone). */
+  protected askConfirm(): void {
+    this.confirming.set(true);
+    this.armed.set(false);
+    clearTimeout(this.armTimer);
+    this.armTimer = setTimeout(() => this.armed.set(true), CONFIRM_ARM_MS);
+    afterNextRender(() => this.goBackButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected cancelConfirm(): void {
+    this.confirming.set(false);
+    afterNextRender(() => this.askButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
   protected setMode(value: string | null): void {
     if (value === 'program' || value === 'type' || value === 'cell') this.mode.set(value);
   }
@@ -390,7 +424,7 @@ export class EarlyMoveDrawer {
   }
 
   protected submit(): void {
-    if (!this.confirming() || !this.canSubmit() || this.sent()) return;
+    if (!this.confirming() || !this.armed() || !this.canSubmit() || this.sent()) return;
     const cells = selectedCells(this.cells(), this.selected());
     if (!cells.length) return;
     this.sent.set(true);
