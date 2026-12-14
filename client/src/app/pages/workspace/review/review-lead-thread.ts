@@ -5,7 +5,7 @@ import { DecisionKind } from '../../../core/api/assessment.models';
 import { QaButtonImports } from '../../../ui';
 import { ReviewDeleteComment } from './review-delete-comment';
 import { ReviewQuickComments } from './review-quick-comments';
-import { ThreadItemVm } from './review-model';
+import { ResponseTone, ThreadItemVm } from './review-model';
 import { ReviewStore } from './review-store';
 
 /** The editor's question, by decision (Lead step 3, TPB step 4, PPU step 5). */
@@ -151,6 +151,11 @@ export class ReviewLeadThread {
   protected saveLabel(item: ThreadItemVm, kind: DecisionKind): string {
     if (kind === 'ppu_done') return 'Mark as done';
     return kind === 'agree_program' && item.agreeEnds ? 'Agree and finish' : 'Save decision';
+  }
+
+  /** The program's answer, coloured by what it said (lead-review-mg-feedback item 2). */
+  protected answerTone(tone: ResponseTone): string {
+    return tone === 'disagreed' ? 'text-(--danger)' : tone === 'agreed' ? 'text-(--st-approved-fg)' : 'text-(--st-editing-fg)';
   }
 
   /** The decided state reads red when it keeps the field grey (escalated, or the TPB sided with the assessor). */

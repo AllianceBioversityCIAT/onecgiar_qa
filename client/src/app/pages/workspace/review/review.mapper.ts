@@ -53,6 +53,7 @@ import {
   EntryPartVm,
   EvidenceRowVm,
   FieldVm,
+  ResponseTone,
   ResultHeaderVm,
   StateChip,
   TocCardVm,
@@ -648,6 +649,16 @@ const RESPONSE_LABELS: Readonly<Record<ProgramResponseKind, string>> = {
   disagree: 'Disagreed',
   request_clarification: 'Requested clarification',
 };
+/** How the program's answer reads (lead-review-mg-feedback item 2): MG's manuals box Disagreed red, Accepted green. */
+const RESPONSE_TONES: Readonly<Record<ProgramResponseKind, ResponseTone>> = {
+  accept: 'agreed',
+  accept_with_comment: 'agreed',
+  disagree: 'disagreed',
+  request_clarification: 'neutral',
+};
+/** The program accepted the comment (with or without a text). */
+const isAccept = (kind: ProgramResponseKind): boolean => RESPONSE_TONES[kind] === 'agreed';
+
 /** The thread heading of a field: the TPB / PPU headings only where the field has a case, else the neutral one. */
 function threadTitleOf(f: AssessmentField, mode: ReviewerMode): string {
   if (isJudge(mode) && !(f.thread ?? []).some((t) => isCase(t, mode))) return 'Comments';
@@ -684,8 +695,10 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
       text: t.body,
       valueThen: then === now ? null : t.valueTruncated ? `${then}…` : then,
       response: t.response
-        ? { who: t.response.respondedBy.name, label: RESPONSE_LABELS[t.response.kind], date: romeDay(t.response.respondedAt), text: t.response.body ?? '' }
+        ? { who: t.response.respondedBy.name, label: RESPONSE_LABELS[t.response.kind], tone: RESPONSE_TONES[t.response.kind], date: romeDay(t.response.respondedAt), text: t.response.body ?? '' }
         : null,
+      // Item 2: the program said it accepted, yet the field is the same as in round 1 (the Lead's call to escalate).
+      unchanged: mode === 'lead' && !!t.response && isAccept(t.response.kind) && f.updated !== true,
       clarifications: t.clarifications.map((c) => ({
         question: c.question,
         askedOn: romeDay(c.requestedAt),
@@ -732,6 +745,7 @@ function toOwnVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
       text: c.body,
       valueThen: null,
       response: null,
+      unchanged: false,
       clarifications: [],
       decision: c.decision
         ? { kind: c.decision.decision, label: DECISION_LABELS[c.decision.decision].taken, text: c.decision.body ?? '', date: romeDay(c.decision.decidedAt) }

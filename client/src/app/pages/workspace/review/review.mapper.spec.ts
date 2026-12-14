@@ -2,7 +2,7 @@
 import { AssessmentField, AssessmentView } from '../../../core/api/assessment.models';
 import { FieldVm } from './review-model';
 import { clarificationThread, comment, field, programResponse, viewFixture } from './review.api-fixture';
-import { roundTwoViewFixture, threadItem as threadItemOf, withThread } from './review.round2-fixture';
+import { roundTwoViewFixture, threadItem as threadItemOf, withField, withThread } from './review.round2-fixture';
 import { toHeaderVm } from './review.mapper';
 import { coreUncommentedMessage, coreUndecidedMessage, deleteOpen, findField, formatValue, pendingAnswers, pendingAnswersBanner, readOnlyBanner, returnsOnAnyComment, toCommentVm, toDrawerVm, toFieldVm, toReviewVm, withPendingAnswers, withdrawOpen } from './review.mapper';
 
@@ -1343,7 +1343,8 @@ describe('review.mapper (API assessment view → Review view models)', () => {
             date: '12 Nov 2026',
             text: 'The description does not match the evidence.',
             valueThen: 'Old description',
-            response: { who: 'Pepa Program', label: 'Disagreed', date: '18 Nov 2026', text: 'The evidence was updated in this submission.' },
+            response: { who: 'Pepa Program', label: 'Disagreed', tone: 'disagreed', date: '18 Nov 2026', text: 'The evidence was updated in this submission.' },
+            unchanged: false,
             clarifications: [],
             decision: null,
             choices: [
@@ -1409,6 +1410,37 @@ describe('review.mapper (API assessment view → Review view models)', () => {
         expect(f.leadThread[0].pending).toBe(true);
         // Only the accepted one left: nothing waits, so the thread does not open by itself.
         expect(description(withThread({ ...accepted, commentId: 41 })).threadOpen).toBe(false);
+      });
+
+      describe('item 2: did the program change the field? (lead-review-mg-feedback)', () => {
+        const answer = (kind: 'accept' | 'accept_with_comment' | 'disagree' | 'request_clarification') => ({
+          id: 71,
+          kind,
+          body: kind === 'accept' ? null : 'Text.',
+          respondedBy: { name: 'Pepa Program' },
+          respondedAt: '2026-11-18T14:00:00.000Z',
+        });
+        const notUpdated = (over: Parameters<typeof withThread>[0]) =>
+          withThread(over, [], withField('general.description', (f) => ({ ...f, updated: false })));
+
+        it('accepted (with or without a comment) and the field not updated: "not changed since round 1"', () => {
+          expect(description(notUpdated({ state: 'accepted', response: answer('accept') })).leadThread[0].unchanged).toBe(true);
+          expect(description(notUpdated({ state: 'accepted_with_comment', response: answer('accept_with_comment') })).leadThread[0].unchanged).toBe(true);
+        });
+
+        it('not flagged when the field was updated, when the program disagreed or never answered', () => {
+          expect(description(withThread({ state: 'accepted', response: answer('accept') })).leadThread[0].unchanged).toBe(false);
+          expect(description(notUpdated({ response: answer('disagree') })).leadThread[0].unchanged).toBe(false);
+          expect(description(notUpdated({ state: 'open', response: undefined })).leadThread[0].unchanged).toBe(false);
+        });
+
+        it('the answer carries its tone: Disagreed red, Accepted green, a clarification neutral', () => {
+          const tone = (kind: Parameters<typeof answer>[0]) => description(withThread({ response: answer(kind) })).leadThread[0].response?.tone;
+          expect(tone('disagree')).toBe('disagreed');
+          expect(tone('accept')).toBe('agreed');
+          expect(tone('accept_with_comment')).toBe('agreed');
+          expect(tone('request_clarification')).toBe('neutral');
+        });
       });
 
       it('item 1: decisionRequired absent (server before the change) falls back to decidable, as today', () => {

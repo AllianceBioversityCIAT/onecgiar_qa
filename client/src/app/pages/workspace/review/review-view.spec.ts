@@ -1544,6 +1544,37 @@ describe('ReviewView on the assessment API', () => {
       });
     });
 
+    describe("item 2: whether the program changed the field, and its answer's colour (lead-review-mg-feedback)", () => {
+      const accept = { id: 71, kind: 'accept' as const, body: null, respondedBy: { name: 'Pepa Program' }, respondedAt: '2026-11-18T14:00:00.000Z' };
+      const answerLabel = (el: Element) => thread(el)!.querySelector('[data-testid="program-answer"]')!;
+
+      it('accepted and the field not updated: the item says "Not changed since round 1"', async () => {
+        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept }, [], withField('general.description', (f) => ({ ...f, updated: false })))));
+        const el = await open();
+        expect(text(thread(el)!)).toContain('Not changed since round 1');
+      });
+
+      it('accepted and the field updated: no such note', async () => {
+        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept })));
+        const el = await open();
+        expect(text(thread(el)!)).not.toContain('Not changed since round 1');
+      });
+
+      it('Accepted reads green', async () => {
+        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept })));
+        const el = await open();
+        expect(text(answerLabel(el))).toBe('Accepted');
+        expect(answerLabel(el).className).toContain('text-(--st-approved-fg)');
+      });
+
+      it('Disagreed reads red', async () => {
+        const el = await open();
+        expect(text(answerLabel(el))).toBe('Disagreed');
+        expect(answerLabel(el).className).toContain('text-(--danger)');
+        expect(answerLabel(el).className).not.toContain('text-(--st-editing-fg)');
+      });
+    });
+
     it('not decidable (an admin reading): the thread shows, no control', async () => {
       api.view.mockReturnValue(of(withThread({ decidable: false, choices: [] }, [], roundTwoViewFixture({ writable: false, readOnlyReason: 'admin_read_only' }))));
       const el = await open();
