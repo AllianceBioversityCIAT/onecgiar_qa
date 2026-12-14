@@ -10,6 +10,7 @@ import {
   type FakeTimeline,
 } from '../../test/support/in-memory-assessment.js';
 import { InMemoryStepTwoMoveStore } from '../../test/support/in-memory-step-two-move.js';
+import type { StepTwoMoveUnitOfWork } from './step-two-move.unit-of-work.js';
 import { StepTwoMoveService } from './step-two-move.service.js';
 
 // MAS-R-1 over the service: the in-memory world stands in for the store and the
@@ -80,6 +81,9 @@ function setup(
     new FakeFieldConfigEffective(world),
     () => now,
     catalog,
+    // The readiness never moves: the write collaborators are not reached.
+    {} as StepTwoMoveUnitOfWork,
+    { dispatch: () => Promise.reject(new Error('never dispatched')) },
   );
   let nextId = 1;
   /**

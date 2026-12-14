@@ -2,7 +2,10 @@
 import { drizzle } from 'drizzle-orm/mysql2';
 import { describe, expect, it } from 'vitest';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
-import { DrizzleStepTwoMoveStore } from './step-two-move.store.js';
+import {
+  DrizzleStepTwoMoveStore,
+  DrizzleStepTwoMoveWriteStore,
+} from './step-two-move.store.js';
 
 // The generated SQL of the step-1 readiness reads (T-3; design 7.1; MAS-R-1,
 // MAS-NFR-4; DD-3): each `build*` is read through `toSQL()`, and
@@ -153,5 +156,143 @@ describe('findCandidates statement count (MAS-NFR-4)', () => {
     const none = recording(0);
     expect(await none.adapter.findCandidates(TIMELINE_ID)).toEqual([]);
     expect(none.statements).toHaveLength(1);
+  });
+});
+
+// T-4: the statements of the move itself (design 7.2, 6.3; MAS-R-2, MAS-R-5,
+// MAS-R-7). The Drizzle adapter over a mock client: each `build*` is read
+// through `toSQL()`. What they do against real MySQL is out of this spec's
+// reach (no local DB); the semantics are pinned on the in-memory world.
+
+describe('the move writes (T-4)', () => {
+  const write = new DrizzleStepTwoMoveWriteStore(db);
+  const cells = [
+    { programId: 2, resultTypeKey: 'knowledge_product' },
+    { programId: 3, resultTypeKey: 'innovation_development' },
+  ];
+
+  it('buildTimelineLock: the timeline row FOR UPDATE (every assessor write takes it FOR SHARE, so they wait)', () => {
+    const { sql: text, params } = write.buildTimelineLock(TIMELINE_ID).toSQL();
+    expect(text).toContain('from `timelines`');
+    expect(text).toContain('`timelines`.`id` = ?');
+    expect(text).toMatch(/for update$/);
+    expect(params).toEqual([TIMELINE_ID, 1]);
+  });
+
+  describe('buildCandidatesOfCells', () => {
+    const { sql: text, params } = write
+      .buildCandidatesOfCells(TIMELINE_ID, cells)
+      .toSQL();
+
+    it('filters on the timeline and the open round-1 condition of step 1', () => {
+      expect(text).toContain('`timeline_results`.`timeline_id` = ?');
+      expect(text).toContain(STEP_ONE);
+      for (const condition of OPEN_ROUND_ONE) expect(text).toContain(condition);
+      expect(params).toEqual(
+        expect.arrayContaining([1, TIMELINE_ID, 'pending']),
+      );
+    });
+
+    it('filters on the chosen cells ONLY: one program-and-type pair per cell, joined by or', () => {
+      expect(text).toContain(
+        '((`timeline_results`.`program_clarisa_id` = ? and `timeline_results`.`result_type_key` = ?) or (`timeline_results`.`program_clarisa_id` = ? and `timeline_results`.`result_type_key` = ?))',
+      );
+      expect(params).toEqual(
+        expect.arrayContaining([
+          2,
+          'knowledge_product',
+          3,
+          'innovation_development',
+        ]),
+      );
+    });
+
+    it('reads what the end needs (result id, phase year) and orders by membership id', () => {
+      expect(text).toContain('`timeline_results`.`result_id`');
+      expect(text).toContain('`timeline_results`.`phase_year`');
+      expect(text).toMatch(/order by `timeline_results`\.`id` asc$/);
+    });
+
+    it('does not lock rows itself: the assessment and the membership are locked one by one, in that order, by the ports the close uses', () => {
+      expect(text).not.toContain('for update');
+      expect(text).not.toContain('for share');
+    });
+  });
+
+  it('buildStampMoved: stamps the time and the move id on the given memberships only, and only where not stamped yet', () => {
+    const { sql: text, params } = write
+      .buildStampMoved([4, 5], 12, new Date('2026-12-05T10:00:00Z'))
+      .toSQL();
+    expect(text).toContain('update `timeline_results` set');
+    expect(text).toContain('`moved_to_step_two_at` = ?');
+    expect(text).toContain('`step_two_move_id` = ?');
+    expect(text).toContain(
+      'where (`timeline_results`.`id` in (?, ?) and `timeline_results`.`moved_to_step_two_at` is null)',
+    );
+    expect(params).toEqual(expect.arrayContaining([12, 4, 5]));
+  });
+
+  it('buildInsertMove: one row of the append-only table with who, when, the cells, the counts and the request', () => {
+    const { sql: text, params } = write
+      .buildInsertMove({
+        timelineId: TIMELINE_ID,
+        cells,
+        counts: { returned: 1, qualityAssessed: 2 },
+        movedBy: 77,
+        movedAt: new Date('2026-12-05T10:00:00Z'),
+        requestId: 'req-1',
+      })
+      .toSQL();
+    expect(text).toContain('insert into `step_two_moves`');
+    for (const column of [
+      'timeline_id',
+      'cells',
+      'counts',
+      'moved_by',
+      'moved_at',
+      'request_id',
+    ]) {
+      expect(text).toContain(`\`${column}\``);
+    }
+    expect(params).toEqual(expect.arrayContaining([TIMELINE_ID, 77, 'req-1']));
+  });
+
+  it('lockTimeline runs two statements: the lock, then the cycle status and steps', async () => {
+    const statements: string[] = [];
+    const client = {
+      query: (query: { sql: string }) => {
+        statements.push(query.sql);
+        return Promise.resolve([
+          query.sql.endsWith('for update') ? [[TIMELINE_ID]] : [],
+        ]);
+      },
+    };
+    const adapter = new DrizzleStepTwoMoveWriteStore(
+      drizzle({ client } as never) as unknown as DrizzleDB,
+    );
+
+    await adapter.lockTimeline(TIMELINE_ID);
+
+    expect(statements).toHaveLength(2);
+    expect(statements[0]).toMatch(/for update$/);
+    expect(statements[1]).toContain('from `timelines`');
+    expect(statements[1]).not.toContain('for update');
+  });
+});
+
+describe('the history read (MAS-R-7)', () => {
+  const { sql: text, params } = store.buildMoves(TIMELINE_ID).toSQL();
+
+  it('reads this timeline only, with who moved it', () => {
+    expect(text).toContain('from `step_two_moves`');
+    expect(text).toContain('inner join `users` on');
+    expect(text).toContain('`step_two_moves`.`timeline_id` = ?');
+    expect(params).toEqual([TIMELINE_ID]);
+  });
+
+  it('orders newest first, the id breaking a tie in the same second', () => {
+    expect(text).toMatch(
+      /order by `step_two_moves`\.`moved_at` desc, `step_two_moves`\.`id` desc$/,
+    );
   });
 });

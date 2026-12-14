@@ -25,6 +25,7 @@ import { releaseConfig } from '../../src/config/release.config.js';
 import { RELEASE_PAUSE } from '../../src/assessment/release.service.js';
 import { RELEASE_STORE } from '../../src/assessment/release.store.js';
 import { STEP_TWO_MOVE_STORE } from '../../src/assessment/step-two-move.store.js';
+import { STEP_TWO_MOVE_TRANSACTIONS } from '../../src/assessment/step-two-move.unit-of-work.js';
 import { StepCloseService } from '../../src/assessment/step-close.service.js';
 import {
   STEP_CLOSE_STORE,
@@ -72,7 +73,10 @@ import {
   InMemoryStepCloseStore,
   InMemoryStepCloseUnitOfWork,
 } from './in-memory-step-close.js';
-import { InMemoryStepTwoMoveStore } from './in-memory-step-two-move.js';
+import {
+  InMemoryStepTwoMoveStore,
+  InMemoryStepTwoMoveTransactions,
+} from './in-memory-step-two-move.js';
 import { localJwksCache, newKeyPair, signJwt } from './jwt-test-keys.js';
 import { SP_ACCESS_STORE } from '../../src/assessment/sp-view/sp-access.store.js';
 import {
@@ -190,6 +194,7 @@ export async function buildAssessmentApp(
   const aiUsage = new InMemoryAiUsageStore(world);
   const stepCloseStore = new InMemoryStepCloseStore(world);
   const stepTwoMoveStore = new InMemoryStepTwoMoveStore(world);
+  const stepTwoMoveTransactions = new InMemoryStepTwoMoveTransactions(world);
   // The live presence of the review page (changes/review-live-presence).
   const presenceStore = new InMemoryPresenceStore(world);
   // The SP view (P2-3911): link codes and SP sessions.
@@ -271,6 +276,8 @@ export async function buildAssessmentApp(
     // The early move to step 2 (changes/move-ahead-early-step-two): its readiness reads over the same world.
     .overrideProvider(STEP_TWO_MOVE_STORE)
     .useValue(stepTwoMoveStore)
+    .overrideProvider(STEP_TWO_MOVE_TRANSACTIONS)
+    .useValue(stepTwoMoveTransactions)
     .overrideProvider(SNAPSHOT_STORE)
     .useValue(snapshots)
     .overrideProvider(RESULTS_FEED)
@@ -435,6 +442,7 @@ export async function buildAssessmentApp(
     stepClose: app.get(StepCloseService),
     stepCloseStore,
     stepTwoMoveStore,
+    stepTwoMoveTransactions,
     presenceStore,
     users,
     send,

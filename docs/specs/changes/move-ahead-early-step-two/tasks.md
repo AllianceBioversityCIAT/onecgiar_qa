@@ -105,7 +105,7 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 
 ## T-4: Move chosen ready cells to step 2
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** L · **Depends on:** T-3
 - **Requirements:** MAS-R-2 (all seven scenarios), MAS-R-3 (writes refuse on the ended result), MAS-R-5 (close skips moved), MAS-R-7, MAS-NFR-2, MAS-NFR-3
 - **Design refs:** § 6.2, § 6.3, § 7.2, DD-1, DD-2, DD-4, DD-7, DD-8, P-8, P-9, P-10, P-16, P-21

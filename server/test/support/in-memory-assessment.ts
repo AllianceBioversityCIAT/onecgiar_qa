@@ -126,6 +126,17 @@ export interface FakeTimeline {
   programIds?: number[];
 }
 
+/** `step_two_moves` row (changes/move-ahead-early-step-two). */
+export interface FakeStepTwoMove {
+  id: number;
+  timelineId: number;
+  cells: Array<{ programId: number; resultTypeKey: string }>;
+  counts: { returned: number; qualityAssessed: number };
+  movedBy: number;
+  movedAt: Date;
+  requestId: string | null;
+}
+
 export interface FakeTimelineUser {
   timelineId: number;
   userId: number;
@@ -152,6 +163,8 @@ export interface FakeMembership {
   movedEarlyAt?: Date | null;
   /** `timeline_results.moved_to_step_two_at` (changes/move-ahead-early-step-two): set = ended by an early move to step 2; absent = NULL. */
   movedToStepTwoAt?: Date | null;
+  /** `timeline_results.step_two_move_id`: the move that ended it; absent = NULL. */
+  stepTwoMoveId?: number | null;
   /** `timeline_results.round_one_unreviewed_keys` (FR-12), kept by the step-1 close; absent = NULL. */
   roundOneUnreviewedKeys?: string[] | null;
   changedFields?: string[] | null;
@@ -408,6 +421,9 @@ export class InMemoryAssessmentWorld {
     detectedAt: Date;
   }> = [];
   timelines: FakeTimeline[] = [];
+  /** `step_two_moves` rows, append-only. */
+  stepTwoMoves: FakeStepTwoMove[] = [];
+  nextStepTwoMoveId = 1;
   timelineUsers: FakeTimelineUser[] = [];
   memberships: FakeMembership[] = [];
   assessments: FakeAssessment[] = [];

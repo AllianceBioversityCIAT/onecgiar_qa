@@ -1,9 +1,24 @@
 // @akili-spec changes/move-ahead-early-step-two
+import {
+  DEADLOCK_ATTEMPTS,
+  isDeadlock,
+} from '../../src/assessment/assessment.unit-of-work.js';
 import type {
+  NewStepTwoMove,
   StepTwoCandidateRow,
+  StepTwoMoveCandidate,
+  StepTwoMoveRow,
   StepTwoMoveStore,
+  StepTwoMoveWriteStore,
   StepTwoTimeline,
 } from '../../src/assessment/step-two-move.store.js';
+import type {
+  StepTwoMoveRepositories,
+  StepTwoMoveTransactions,
+} from '../../src/assessment/step-two-move.unit-of-work.js';
+import type { StepTwoMoveCell } from '../../src/database/drizzle/schema/step-two-moves.js';
+import { InMemoryAssessmentWriteStore } from './in-memory-assessment.js';
+import { InMemoryStepCloseWriteStore } from './in-memory-step-close.js';
 import type { StepTwoMovedCell } from '../../src/assessment/step-two-readiness.js';
 import type { InMemoryAssessmentWorld } from './in-memory-assessment.js';
 import { isOpenRoundOne } from './in-memory-step-close.js';
@@ -133,5 +148,172 @@ export class InMemoryStepTwoMoveStore implements StepTwoMoveStore {
       }
     }
     return Promise.resolve([...cells.values()]);
+  }
+
+  findMoves(timelineId: number): Promise<StepTwoMoveRow[]> {
+    this.statements += 1;
+    return Promise.resolve(
+      this.world.stepTwoMoves
+        .filter((move) => move.timelineId === timelineId)
+        .sort(
+          (a, b) => b.movedAt.getTime() - a.movedAt.getTime() || b.id - a.id,
+        )
+        .map((move) => ({
+          id: move.id,
+          movedAt: move.movedAt,
+          movedBy: {
+            id: move.movedBy,
+            nickname:
+              this.world.users.find((u) => u.id === move.movedBy)?.nickname ??
+              null,
+          },
+          cells: move.cells.map((cell) => ({ ...cell })),
+          counts: { ...move.counts },
+        })),
+    );
+  }
+}
+
+/** The move's own statements over the world, with the undo log of its transaction. */
+export class InMemoryStepTwoMoveWriteStore implements StepTwoMoveWriteStore {
+  constructor(
+    private readonly world: InMemoryAssessmentWorld,
+    private readonly undo: Array<() => void>,
+  ) {}
+
+  lockTimeline(timelineId: number): Promise<StepTwoTimeline | undefined> {
+    this.world.statements += 1;
+    this.world.writeLog.push('lockTimelineExclusive');
+    return new InMemoryStepTwoMoveStore(this.world).findTimeline(timelineId);
+  }
+
+  findCandidatesOfCells(
+    timelineId: number,
+    cells: readonly StepTwoMoveCell[],
+  ): Promise<StepTwoMoveCandidate[]> {
+    this.world.statements += 1;
+    // Like the SQL: the open round-1 condition and the chosen cells, by membership id.
+    return Promise.resolve(
+      this.world.memberships
+        .filter(
+          (m) =>
+            m.timelineId === timelineId &&
+            isOpenRoundOne(this.world, m) &&
+            cells.some(
+              (c) =>
+                c.programId === m.programId &&
+                c.resultTypeKey === m.resultTypeKey,
+            ),
+        )
+        .sort((x, y) => x.id - y.id)
+        .map((m) => {
+          const assessment = this.world.assessments.find(
+            (a) => a.membershipId === m.id && a.stepPosition === STEP_ONE,
+          );
+          return {
+            membershipId: m.id,
+            programClarisaId: m.programId,
+            resultTypeKey: m.resultTypeKey,
+            resultId: m.resultId ?? m.resultCode,
+            phaseYear: m.phaseYear ?? 2026,
+            assessment:
+              assessment === undefined
+                ? null
+                : {
+                    id: assessment.id,
+                    fieldConfigVersion: assessment.fieldConfigVersion ?? 1,
+                  },
+          };
+        }),
+    );
+  }
+
+  insertMove(move: NewStepTwoMove): Promise<number> {
+    this.world.statements += 1;
+    this.world.writeLog.push('insertStepTwoMove');
+    const row = {
+      id: this.world.nextStepTwoMoveId++,
+      timelineId: move.timelineId,
+      cells: move.cells.map((cell) => ({ ...cell })),
+      counts: { ...move.counts },
+      movedBy: move.movedBy,
+      movedAt: move.movedAt,
+      requestId: move.requestId,
+    };
+    this.world.stepTwoMoves.push(row);
+    this.undo.push(() => {
+      this.world.stepTwoMoves = this.world.stepTwoMoves.filter(
+        (r) => r !== row,
+      );
+    });
+    return Promise.resolve(row.id);
+  }
+
+  stampMoved(
+    membershipIds: readonly number[],
+    moveId: number,
+    at: Date,
+  ): Promise<number> {
+    this.world.statements += 1;
+    this.world.writeLog.push('stampMoved');
+    let stamped = 0;
+    for (const id of membershipIds) {
+      const row = this.world.memberships.find((m) => m.id === id);
+      // The conditional UPDATE: only a membership not stamped yet.
+      if (row === undefined || (row.movedToStepTwoAt ?? null) !== null)
+        continue;
+      const before = { at: row.movedToStepTwoAt, move: row.stepTwoMoveId };
+      row.movedToStepTwoAt = at;
+      row.stepTwoMoveId = moveId;
+      this.undo.push(() => {
+        row.movedToStepTwoAt = before.at;
+        row.stepTwoMoveId = before.move;
+      });
+      stamped += 1;
+    }
+    return Promise.resolve(stamped);
+  }
+}
+
+/**
+ * One transaction over the world, like `InMemoryStepCloseUnitOfWork`: what
+ * `work` wrote is kept when it resolves and put back when it throws. A spec
+ * sets `beforeLock` to let something commit AFTER the service read and BEFORE
+ * the timeline lock (an assessor edit between the matrix and the move), and
+ * `deadlocks` to make the first attempts lose a deadlock.
+ */
+export class InMemoryStepTwoMoveTransactions implements StepTwoMoveTransactions {
+  /** Runs once, at the start of the first attempt, before anything is locked. */
+  beforeLock: (() => void) | null = null;
+  /** Attempts that end in a deadlock before one is let through. */
+  deadlocks = 0;
+
+  constructor(private readonly world: InMemoryAssessmentWorld) {}
+
+  async run<T>(
+    work: (repositories: StepTwoMoveRepositories) => Promise<T>,
+  ): Promise<T> {
+    const hook = this.beforeLock;
+    this.beforeLock = null;
+    hook?.();
+    for (let attempt = 1; ; attempt++) {
+      this.world.transactions += 1;
+      const undo: Array<() => void> = [];
+      try {
+        if (this.deadlocks > 0) {
+          this.deadlocks -= 1;
+          throw Object.assign(new Error('deadlock'), { errno: 1213 });
+        }
+        return await work({
+          assessments: new InMemoryAssessmentWriteStore(this.world, undo),
+          closing: new InMemoryStepCloseWriteStore(this.world, undo),
+          moves: new InMemoryStepTwoMoveWriteStore(this.world, undo),
+        });
+      } catch (error) {
+        for (const revert of undo.reverse()) revert();
+        const deadlock = isDeadlock(error);
+        if (attempt >= DEADLOCK_ATTEMPTS || !deadlock) throw error;
+      }
+    }
   }
 }
