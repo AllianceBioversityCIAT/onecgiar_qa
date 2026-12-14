@@ -162,6 +162,8 @@ export interface StepOneInfo {
   readonly closesOn: string;
 }
 
+/** The page is outdated (someone else saved meanwhile, live presence T-5): Approve all re-reads instead of sending. */
+const RESULT_CHANGED = 'This result changed. Look at the fields again, then try again.';
 /**
  * Round 2: Approve all (internally "check all") found nothing to send (every core field is green or escalated). The
  * page also says it on the button, which then offers no click (F-068).
@@ -198,6 +200,14 @@ export class ReviewStore implements OnDestroy {
   readonly error = signal<ReviewError | null>(null);
   readonly view = signal<AssessmentView | null>(null);
   readonly timelineId = signal<number | null>(null);
+  /**
+   * Another reviewer changed this result after the page read it (set by the presence beat, round 1 only). Check all / Uncheck all
+   * read the result again instead of writing while it is true; a single green/grey tap leaves it as is.
+   */
+  // @akili-spec changes/review-live-presence
+  readonly outdated = signal(false);
+  /** The result is being read again on the user's request (the Refresh button). */
+  readonly refreshing = signal(false);
   readonly resultCode = signal<number | null>(null);
   /** The page's view models, rebuilt from the API answer only (never by hand). */
   readonly vm = computed(() => {
@@ -452,6 +462,17 @@ export class ReviewStore implements OnDestroy {
     }
   }
 
+  /** Reads the result again in place (the Refresh button of the change notice); a second call while one is on its way does nothing. */
+  async refresh(): Promise<void> {
+    if (this.refreshing()) return;
+    this.refreshing.set(true);
+    try {
+      await this.reload();
+    } finally {
+      this.refreshing.set(false);
+    }
+  }
+
   /** Retry after an error, with the same URL values. */
   retry(code: string | null, timeline: string | null, round: string | null = null): Promise<void> {
     return this.load(code, timeline, round);
@@ -470,6 +491,13 @@ export class ReviewStore implements OnDestroy {
    * (`fieldKeys`); a refusal for an escalate the page did not know yet reads the view again and sends those once.
    */
   setAllValidated(validated: boolean): Promise<boolean> {
+    // @akili-spec changes/review-live-presence
+    // FR-3: on an out-of-date page the first tap only reads the result again; nothing is written.
+    if (this.outdated()) {
+      void this.refresh();
+      this.toasts.info(RESULT_CHANGED);
+      return Promise.resolve(false);
+    }
     const keys = validated ? this.checkAllKeys() : null;
     if (keys && !keys.length) {
       this.toasts.info(NOTHING_TO_CHECK);
