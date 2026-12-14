@@ -76,7 +76,7 @@ Fix delta `d01776ce`.
 
 | ID | Finding | Judges |
 |---|---|---|
-| I-1 | In the by-move window a cell may mix moved (stamped) results with results a later step-1 load added and the step-1 close ended (unstamped). With no candidate left the cell counts as in step 2 by move, so the early step-3 move could take the unstamped ones before their program could answer. Suggested: require every round-1 result of the cell ended by the close or a move to carry the stamp (or show that MAE readiness covers it) | A, B (warning) |
+| I-1 (applied by Santi's choice after approval, design § 7.5) | In the by-move window a cell may mix moved (stamped) results with results a later step-1 load added and the step-1 close ended (unstamped). With no candidate left the cell counts as in step 2 by move, so the early step-3 move could take the unstamped ones before their program could answer. Suggested: require every round-1 result of the cell ended by the close or a move to carry the stamp (or show that MAE readiness covers it) | A, B (warning) |
 | I-2 | DD-9 listed before DD-8 in § 10 | B (suggestion) |
 
 JUDGMENT: APPROVED ✅

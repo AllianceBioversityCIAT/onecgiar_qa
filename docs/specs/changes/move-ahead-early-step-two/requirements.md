@@ -34,7 +34,7 @@ Today round 1 ends for every result of a timeline at once, when step 1 closes by
 | Ready cell (step 1) | A cell with at least one candidate where every candidate is Assessed and none would not finish |
 | Move to step 2 | Ending round 1 now for every candidate of chosen ready cells, as the step-1 close would end it |
 | Moved to step 2 | A round-1 membership ended by a move to step 2 |
-| In step 2 (for a cell) | The timeline's step 2 is in progress by date, or the cell has at least one result moved to step 2 and no step-1 candidate left (judgment C-4) |
+| In step 2 (for a cell) | The timeline's step 2 is in progress by date, or every round-1 result of the cell that is under assessment was moved to step 2 (at least one; none ended by the normal step-1 close) (judgment C-4, I-1) |
 
 ## 4. System Context & Scope
 
