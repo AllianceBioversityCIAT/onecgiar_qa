@@ -593,6 +593,84 @@ describe('SpResultPage', () => {
     });
   });
 
+  describe('Accepted changes still to make in the Reporting Tool (MG, 14-Dec)', () => {
+    const REMINDER = 'You accepted this comment: update it in the Reporting Tool';
+    const base = spResult();
+    const [title, description] = base.sections[0].fields;
+    const answer = (id: number, kind: 'accept' | 'disagree') => ({
+      id,
+      kind,
+      body: kind === 'accept' ? null : 'It is right.',
+      respondedBy: { name: 'Sam Program' },
+      respondedAt: '2026-11-17T10:00:00.000Z',
+    });
+    // The comment was written on the value the field still holds (the load snapshot).
+    const answered = (id: number, fieldKey: string, value: unknown, kind: 'accept' | 'disagree' = 'accept') =>
+      spComment({ id, fieldKey, state: kind === 'accept' ? 'accepted' : 'disagreed', valueCopy: { value }, response: answer(id, kind), history: [answer(id, kind)] });
+    const card = (label: string) =>
+      [...el().querySelectorAll('article')].find((a) => a.querySelector('h3')?.textContent?.trim() === label)!;
+    const reminders = () => [...el().querySelectorAll('[data-testid=sp-update-reminder]')];
+    const banner = () => el().querySelector('[data-testid=sp-update-banner]');
+
+    it('each accepted field shows the reminder beside its pencil, and the notice on top counts them', async () => {
+      await open(
+        spResult({
+          header: { ...base.header, reportingUrl: 'https://reporting.cgiar.org/result/result-detail/123/general-information', resultType: { key: 'knowledge_product', label: 'Knowledge product' } },
+          sections: [
+            {
+              ...base.sections[0],
+              key: 'general_information',
+              fields: [
+                { ...title, comments: [answered(501, 'title', title.value)] },
+                { ...description, mode: 'assessed', comments: [answered(502, 'description', description.value)] },
+              ],
+            },
+            { key: 'evidence', label: 'Evidence', fields: [{ ...description, key: 'evidence.links', label: 'Evidence links', mode: 'assessed', comments: [answered(503, 'evidence.links', description.value, 'disagree')] }] },
+          ],
+          counts: { comments: 3, answered: 3 },
+        }),
+      );
+      expect(reminders().length).toBe(2);
+      const reminder = card('Title').querySelector('[data-testid=sp-update-reminder]')!;
+      expect(reminder.textContent?.replace(/\s+/g, ' ').trim()).toBe(REMINDER);
+      // Same header row as the field label and the pencil.
+      const row = card('Title').querySelector('h3')!.parentElement!.parentElement!;
+      expect(row.contains(reminder)).toBe(true);
+      expect(row.querySelector('[data-testid=sp-edit-in-reporting]')).not.toBeNull();
+      // Disagreed: nothing to change in Reporting.
+      expect(card('Evidence links').querySelector('[data-testid=sp-update-reminder]')).toBeNull();
+      expect(banner()?.textContent?.replace(/\s+/g, ' ').trim()).toBe('You accepted comments on 2 fields: update them in the Reporting Tool.');
+    });
+
+    it('one field reads in the singular, with or without a pencil; nothing accepted, no notice', async () => {
+      await open(spResult({ counts: { comments: 1, answered: 1 } }, [answered(501, 'title', title.value)]));
+      expect(el().querySelector('[data-testid=sp-edit-in-reporting]')).toBeNull();
+      expect(reminders().length).toBe(1);
+      expect(banner()?.textContent?.replace(/\s+/g, ' ').trim()).toBe('You accepted a comment on 1 field: update it in the Reporting Tool.');
+    });
+
+    it('no reminder and no notice while nothing accepted waits', async () => {
+      await open(spResult());
+      expect(reminders().length).toBe(0);
+      expect(banner()).toBeNull();
+    });
+
+    it('accepting a comment shows the reminder and the notice at once', async () => {
+      await open(spResult({}, [spComment({ valueCopy: { value: title.value } })]));
+      expect(reminders().length).toBe(0);
+      radio('accept').click();
+      await settle();
+      submit().click();
+      await settle();
+      http
+        .expectOne(`${SP_API}/sp/comments/501/response`)
+        .flush(spOk({ comment: answered(501, 'title', title.value), counts: { comments: 1, answered: 1 } }));
+      await settle();
+      expect(reminders().length).toBe(1);
+      expect(banner()?.textContent).toContain('1 field');
+    });
+  });
+
   it('404 shows the not-found state', async () => {
     await open(spErr(404, 'SP_NOT_FOUND'), 404);
     expect(el().querySelector('[data-testid=sp-not-found]')).not.toBeNull();
