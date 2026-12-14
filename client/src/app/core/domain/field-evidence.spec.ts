@@ -119,6 +119,13 @@ describe('rowEvidence: the evidence link of a current-use row (Innovation Packag
     expect(rowEvidence({ how_many: 82, evidence_link: ` ${LINK} ` })).toEqual({ label: LINK, href: LINK });
   });
 
+  it('only a value that is one address, with no space or comma inside, is one href (two addresses or text stay text for the page to link)', () => {
+    expect(rowEvidence({ evidence_link: `${LINK} https://b.org/x` })?.href).toBeNull();
+    expect(rowEvidence({ evidence_link: `${LINK},https://b.org/x` })?.href).toBeNull();
+    expect(rowEvidence({ evidence_link: `Report: ${LINK}` })?.href).toBeNull();
+    expect(rowEvidence({ evidence_link: `Report: ${LINK}` })?.label).toBe(`Report: ${LINK}`);
+  });
+
   it('null, blank, absent or not text: no evidence for the row', () => {
     for (const evidence_link of [null, '', '   ', 7, ['x'], undefined]) expect(rowEvidence({ evidence_link })).toBeNull();
     expect(rowEvidence({ how_many: 3 })).toBeNull();

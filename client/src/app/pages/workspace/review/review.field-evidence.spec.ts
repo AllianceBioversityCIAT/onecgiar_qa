@@ -376,6 +376,24 @@ describe('ReviewFieldCard: current use rows of an Innovation Package', () => {
     expect(rows[1].querySelector('a')).toBeNull();
     expect(text(rows[1].querySelector('[data-testid="row-evidence"]'))).toContain('javascript:alert(1)');
   });
+
+  // Adversarial review, 14-dic-2026: Reporting only warns on a bad link, it saves it anyway. Before this branch the row
+  // was plain text read by `textLinks` (one anchor per URL); a whole value as one href broke on these.
+  it('two addresses in one evidence link draw two working anchors, never one href with a space', () => {
+    const el = render(organizations([row({ evidence_link: `${LINK} ${USE_LINK}` })]), KEY);
+    const anchors = Array.from(el.querySelectorAll<HTMLAnchorElement>('[data-testid="row-evidence"] a'));
+    expect(anchors.map((a) => a.getAttribute('href'))).toEqual([LINK, USE_LINK]);
+    expect(anchors.every((a) => a.getAttribute('target') === '_blank' && a.getAttribute('rel')?.includes('noopener'))).toBe(true);
+  });
+
+  it('an address inside text keeps the text and makes only the address an anchor', () => {
+    const el = render(organizations([row({ evidence_link: `Report: ${LINK}, page 4` })]), KEY);
+    const line = el.querySelector('[data-testid="row-evidence"]')!;
+    const anchors = Array.from(line.querySelectorAll<HTMLAnchorElement>('a'));
+    expect(anchors.map((a) => a.getAttribute('href'))).toEqual([LINK]);
+    expect(text(line)).toContain('Report:');
+    expect(text(line)).toContain('page 4');
+  });
 });
 
 // ---------- Every evidence address reads whole ----------

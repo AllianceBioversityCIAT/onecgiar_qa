@@ -70,8 +70,12 @@ export interface TagEvidence {
 const filled = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** An address as a link: only `http://` and `https://` open; anything else (`javascript:`, `www.…`, plain words) stays text. */
-export const evidenceLinkOf = (url: string): EvidenceLink => ({ label: url, href: /^https?:\/\//i.test(url) ? url : null });
+/**
+ * An address as a link: only a value that is ONE `http://` / `https://` address (no space, no comma) is one href; anything
+ * else (`javascript:`, `www.…`, plain words, two addresses, an address inside text) stays text, which the page cuts into
+ * one anchor per address (`textLinks`). Reporting only warns on a bad link and saves it anyway.
+ */
+export const evidenceLinkOf = (url: string): EvidenceLink => ({ label: url, href: /^https?:\/\/[^\s,<>"]+$/i.test(url) ? url : null });
 
 /** One evidence entry of Reporting (`evidence.items`, or a step 3 evidence list of an Innovation Package) as an item. */
 export function evidenceItemOf(entry: Readonly<Record<string, unknown>>): TagEvidenceItem {

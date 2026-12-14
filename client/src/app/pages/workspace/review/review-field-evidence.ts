@@ -1,11 +1,13 @@
-import { Component, booleanAttribute, input } from '@angular/core';
+import { Component, booleanAttribute, computed, input } from '@angular/core';
 import type { EvidenceLink, TagEvidenceItem } from '../../../core/domain/tag-evidence';
+import { textLinks } from '../../../core/domain/text-links';
 
 /**
  * One evidence address, always read whole: it wraps at any character when it is long, never cut with an ellipsis (a
- * handle's end is what tells two evidences apart; visual review at 390 px, 14-dic-2026). An http(s) one is an anchor
- * that opens in a new tab, with the address in its `title`; any other text (`javascript:…`, `www.…`, plain words) is
- * shown as text. The domain decides which is which (`href`), in one place (`evidenceLinkOf`).
+ * handle's end is what tells two evidences apart; visual review at 390 px, 14-dic-2026). A value that is one http(s)
+ * address is one anchor that opens in a new tab, with the address in its `title` (the domain decides, `evidenceLinkOf`);
+ * any other value (two addresses, an address inside text) is cut by `textLinks` into one anchor per http(s) address and
+ * plain text, so `javascript:…`, `www.…` and plain words stay text.
  */
 @Component({
   selector: 'qa-review-evidence-link',
@@ -15,12 +17,22 @@ import type { EvidenceLink, TagEvidenceItem } from '../../../core/domain/tag-evi
     @if (l.href; as href) {
       <a [href]="href" [attr.title]="href" target="_blank" rel="noopener noreferrer" class="min-w-0 wrap-anywhere text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ l.label }}<span class="sr-only"> (opens in a new tab)</span></a>
     } @else {
-      <span class="min-w-0 wrap-anywhere">{{ l.label }}</span>
+      <!-- Not one address (two of them, or one inside text): one anchor per http(s) address, the rest as text. -->
+      <span class="min-w-0 wrap-anywhere">
+        @for (p of parts(); track $index) {
+          @if (p.href) {
+            <a [href]="p.href" [attr.title]="p.href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ p.text }}<span class="sr-only"> (opens in a new tab)</span></a>
+          } @else {
+            {{ p.text }}
+          }
+        }
+      </span>
     }
   `,
 })
 export class ReviewEvidenceLink {
   readonly link = input.required<EvidenceLink>();
+  protected readonly parts = computed(() => textLinks(this.link().label));
 }
 
 /**
