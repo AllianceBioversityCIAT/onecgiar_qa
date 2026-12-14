@@ -178,3 +178,16 @@ spawns: implementer (1 + resume) not reported by host, ended complete; reviewer 
 **Running totals:** tasks 4 / 5 done (+ T5 docs) · server LOC +855 / −68 (unchanged by T5) · review rounds 6 / 6 (incl. 1 FAIL).
 
 **Remaining for T5:** merge `feat/lead-review-mg-feedback` → `dev` (asks Santi first), qatest deploy, walk steps 1–4 (+ re-decide an existing agree with an empty comment — T4 advisory).
+
+### T5 — qatest walk (dev 279d1697, merged by Yeck; QA Test, 2026-12-14)
+
+| Step | Result | Evidence |
+|---|---|---|
+| 1 Accepted core comment offers only Escalate; not counted as "to decide" | ✅ | 10214 (timeline 58), Result level: "Mariagiulia Mariani · Program · Accepted", "Not changed since round 1", only "Escalate to TPB", no "to decide" counter (Santi as the real Lead + Leader in Chrome) |
+| 2 Validate an accepted-only field without deciding | not run | 10214's only open core field; validating it would end the review Quality Assessed and consume the case |
+| 3 P-9 empty Agree (+ re-decide) on MySQL | **not run — open** | No round-2 result with a disagreed comment on qatest (timeline 58: only 10214, accepted; timeline 52: 10199 already Quality Assessed) |
+| 4 Escalate accepted → Finish → Pending for TPB review | ✅ | Lead escalated ("accepted but not changed"); Finish bar read "3 fields reviewed, 1 escalated to the TPB … Pending for TPB review"; after confirm: "Assessment finished: Pending for TPB review", "Finished by Assessor MC on 14 Dec 2026" |
+| 4b TPB sees the escalated comment | not run | No TPB assigned on timeline 58 |
+| 5 Program view: no Request clarification | not run in browser | Covered by T3 e2e; to glance with an SP account |
+
+T5 stays `[~]`: P-9 open (needs a round-2 result with a disagreed core comment), 4b and 5 optional.
