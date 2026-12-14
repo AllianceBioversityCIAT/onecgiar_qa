@@ -1,6 +1,8 @@
 import { HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { BrnTooltip } from '@spartan-ng/brain/tooltip';
 import {
   SP_API,
   meData,
@@ -525,6 +527,147 @@ describe('SpResultPage', () => {
       expect(navLabels().length).toBe(0);
       // The filter stays reachable to undo it.
       expect(el().querySelector('[data-testid=sp-only-commented] [role=switch]')).not.toBeNull();
+    });
+  });
+
+  describe('Edit in the Reporting Tool (QA-21)', () => {
+    // The address the server builds from SP_REPORTING_RESULT_URL (docs/sp-view/reporting-integration.md § 5).
+    const REPORTING = 'https://reporting.cgiar.org/result/result-detail/123/general-information?phase=36';
+    const base = spResult();
+    const field = (key: string, label: string) => ({ ...base.sections[0].fields[1], key, label });
+    const linked = (reportingUrl: string | null = REPORTING) =>
+      spResult({
+        header: { ...base.header, reportingUrl, resultType: { key: 'knowledge_product', label: 'Knowledge product' } },
+        sections: [
+          { ...base.sections[0], key: 'general_information' },
+          { key: 'evidence', label: 'Evidence', fields: [field('evidence.links', 'Evidence links')] },
+          { key: 'future_section', label: 'Future section', fields: [field('future.field', 'Future field')] },
+        ],
+        other: [field('legacy.key', 'legacy.key')],
+      });
+    const card = (label: string) =>
+      [...el().querySelectorAll('article')].find((a) => a.querySelector('h3')?.textContent?.trim() === label)!;
+    const pencil = (label: string) => card(label).querySelector<HTMLAnchorElement>('[data-testid=sp-edit-in-reporting]');
+    const pencils = () => el().querySelectorAll('[data-testid=sp-edit-in-reporting]');
+
+    it('puts a pencil next to each field that opens its section in the Reporting Tool, in a new tab', async () => {
+      await open(linked());
+      const title = pencil('Title')!;
+      expect(title.href).toBe(REPORTING);
+      expect(title.target).toBe('_blank');
+      expect(title.rel).toBe('noopener noreferrer');
+      expect(title.getAttribute('aria-label')).toBe('Edit "Title" in the Reporting Tool (opens in a new tab)');
+      expect(pencil('Description')!.href).toBe(REPORTING);
+      expect(pencil('Evidence links')!.href).toBe('https://reporting.cgiar.org/result/result-detail/123/evidences?phase=36');
+      // In the field's header row, beside its label.
+      expect(title.parentElement?.querySelector('h3')?.textContent?.trim()).toBe('Title');
+      // The icon itself is decoration: the name comes from the label above.
+      expect(title.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    });
+
+    it('shows the same text as a tooltip, keeps a visible focus ring and a 44px target on phones', async () => {
+      await open(linked());
+      const node = harness.fixture.debugElement.query(By.css('article [data-testid=sp-edit-in-reporting]'));
+      expect(node.injector.get(BrnTooltip).brnTooltip()).toBe('Edit "Title" in the Reporting Tool');
+      const classes = (node.nativeElement as HTMLElement).className.split(/\s+/);
+      expect(classes).toContain('focus-visible:shadow-(--focus-ring)');
+      expect(classes).toContain('max-sm:size-[44px]');
+    });
+
+    it('no pencil where the section has no Reporting page (never a broken link)', async () => {
+      await open(linked());
+      expect(pencils().length).toBe(3);
+      expect(pencil('Future field')).toBeNull();
+      // "Other fields": keys the catalog lacks, no section.
+      expect(pencil('legacy.key')).toBeNull();
+    });
+
+    it('no pencil at all without a Reporting link or with one of another shape', async () => {
+      await open(linked(null));
+      expect(pencils().length).toBe(0);
+    });
+
+    it('no pencil when the link is not a Reporting result address', async () => {
+      await open(linked('https://reporting.example.org/result/123'));
+      expect(pencils().length).toBe(0);
+    });
+  });
+
+  describe('Accepted changes still to make in the Reporting Tool (MG, 14-Dec)', () => {
+    const REMINDER = 'You accepted this comment: update it in the Reporting Tool';
+    const base = spResult();
+    const [title, description] = base.sections[0].fields;
+    const answer = (id: number, kind: 'accept' | 'disagree') => ({
+      id,
+      kind,
+      body: kind === 'accept' ? null : 'It is right.',
+      respondedBy: { name: 'Sam Program' },
+      respondedAt: '2026-11-17T10:00:00.000Z',
+    });
+    // The comment was written on the value the field still holds (the load snapshot).
+    const answered = (id: number, fieldKey: string, value: unknown, kind: 'accept' | 'disagree' = 'accept') =>
+      spComment({ id, fieldKey, state: kind === 'accept' ? 'accepted' : 'disagreed', valueCopy: { value }, response: answer(id, kind), history: [answer(id, kind)] });
+    const card = (label: string) =>
+      [...el().querySelectorAll('article')].find((a) => a.querySelector('h3')?.textContent?.trim() === label)!;
+    const reminders = () => [...el().querySelectorAll('[data-testid=sp-update-reminder]')];
+    const banner = () => el().querySelector('[data-testid=sp-update-banner]');
+
+    it('each accepted field shows the reminder beside its pencil, and the notice on top counts them', async () => {
+      await open(
+        spResult({
+          header: { ...base.header, reportingUrl: 'https://reporting.cgiar.org/result/result-detail/123/general-information', resultType: { key: 'knowledge_product', label: 'Knowledge product' } },
+          sections: [
+            {
+              ...base.sections[0],
+              key: 'general_information',
+              fields: [
+                { ...title, comments: [answered(501, 'title', title.value)] },
+                { ...description, mode: 'assessed', comments: [answered(502, 'description', description.value)] },
+              ],
+            },
+            { key: 'evidence', label: 'Evidence', fields: [{ ...description, key: 'evidence.links', label: 'Evidence links', mode: 'assessed', comments: [answered(503, 'evidence.links', description.value, 'disagree')] }] },
+          ],
+          counts: { comments: 3, answered: 3 },
+        }),
+      );
+      expect(reminders().length).toBe(2);
+      const reminder = card('Title').querySelector('[data-testid=sp-update-reminder]')!;
+      expect(reminder.textContent?.replace(/\s+/g, ' ').trim()).toBe(REMINDER);
+      // Same header row as the field label and the pencil.
+      const row = card('Title').querySelector('h3')!.parentElement!.parentElement!;
+      expect(row.contains(reminder)).toBe(true);
+      expect(row.querySelector('[data-testid=sp-edit-in-reporting]')).not.toBeNull();
+      // Disagreed: nothing to change in Reporting.
+      expect(card('Evidence links').querySelector('[data-testid=sp-update-reminder]')).toBeNull();
+      expect(banner()?.textContent?.replace(/\s+/g, ' ').trim()).toBe('You accepted comments on 2 fields: update them in the Reporting Tool.');
+    });
+
+    it('one field reads in the singular, with or without a pencil; nothing accepted, no notice', async () => {
+      await open(spResult({ counts: { comments: 1, answered: 1 } }, [answered(501, 'title', title.value)]));
+      expect(el().querySelector('[data-testid=sp-edit-in-reporting]')).toBeNull();
+      expect(reminders().length).toBe(1);
+      expect(banner()?.textContent?.replace(/\s+/g, ' ').trim()).toBe('You accepted a comment on 1 field: update it in the Reporting Tool.');
+    });
+
+    it('no reminder and no notice while nothing accepted waits', async () => {
+      await open(spResult());
+      expect(reminders().length).toBe(0);
+      expect(banner()).toBeNull();
+    });
+
+    it('accepting a comment shows the reminder and the notice at once', async () => {
+      await open(spResult({}, [spComment({ valueCopy: { value: title.value } })]));
+      expect(reminders().length).toBe(0);
+      radio('accept').click();
+      await settle();
+      submit().click();
+      await settle();
+      http
+        .expectOne(`${SP_API}/sp/comments/501/response`)
+        .flush(spOk({ comment: answered(501, 'title', title.value), counts: { comments: 1, answered: 1 } }));
+      await settle();
+      expect(reminders().length).toBe(1);
+      expect(banner()?.textContent).toContain('1 field');
     });
   });
 
