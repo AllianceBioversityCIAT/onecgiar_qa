@@ -37,7 +37,7 @@ Contradictions between judges: none.
 
 ## Round 1 — correction
 
-Pending Santi's choice (Fix and Re-judge / Fix only / Continue / Stop).
+
 Santi, 2026-12-14: **Fix and Re-judge**. JD-4: recommended option "a" (keep the rule) applied as default.
 
 | Finding | Fix (design / requirements / contract) |
@@ -51,3 +51,16 @@ Santi, 2026-12-14: **Fix and Re-judge**. JD-4: recommended option "a" (keep the 
 | JD-7 | § 3 adds the OpenAPI text row (controller `:193`, model `:290`, SP controller `:151`, DTO `:39`) |
 | JD-8 | Requirements § 4 scope amended for the export's body read |
 | JD-9 | P-2, P-6, P-7, P-12 re-cited; P-14 added (idempotency) |
+
+## Round 1 — scoped re-judgment
+
+| Judge | JD-1 … JD-9 | New defects | Verdict |
+|---|---|---|---|
+| A | all resolved; P-10 re-run → 7 selects, matches | none (notes: requirements § 2 summary wording; P-10 verified-at SHA differs — cosmetic) | RESOLVED |
+| B | all resolved; P-10 re-run → 7 selects, matches | none (cosmetic: P-14 row order, verified-at SHA) | RESOLVED |
+
+Follow-up nit applied (not a finding): requirements § 2 summary now says an accepted comment never blocks validation, and Finish stays field-level.
+
+Fix rounds used: 1 of 2. Re-judgments used: 1 of 2.
+
+JUDGMENT: APPROVED ✅

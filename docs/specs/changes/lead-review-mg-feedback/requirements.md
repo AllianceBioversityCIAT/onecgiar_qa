@@ -21,7 +21,7 @@
 
 Three back-end changes so the Lead assessor can run round 2 the way MG expects, and the program can no longer send a clarification request:
 
-1. **Escalate accepted comments.** On a round-1 comment the program **accepted**, on a core field, the Lead may *Escalate to TPB*. Optional: it never blocks validating the field or finishing the review. Each thread item says whether its decision is **required**.
+1. **Escalate accepted comments.** On a round-1 comment the program **accepted**, on a core field, the Lead may *Escalate to TPB*. Optional: it never blocks validating the field. *Finish review* is unchanged: a grey core field still needs to be validated or escalated. Each thread item says whether its decision is **required**.
 2. **No new clarification requests.** The server refuses a program response of kind `request_clarification`. Stored ones keep working.
 3. **Optional comment on Agree.** *Agree with the program* may be saved without a comment. *Escalate* keeps its required comment.
 
