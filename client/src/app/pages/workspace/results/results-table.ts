@@ -214,7 +214,7 @@ const CELL = {
             </td>
             <td class="items-center" [class]="cell.round">
               @if (r.round) {
-                <span data-round class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round" [attr.aria-label]="'Round ' + r.round">R{{ r.round }}</span>
+                <span data-round class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round"><span aria-hidden="true">R{{ r.round }}</span><span class="sr-only">Round {{ r.round }}</span></span>
               } @else {
                 <span class="text-(--text-muted)" aria-hidden="true">–</span>
               }
@@ -222,7 +222,7 @@ const CELL = {
             <td class="flex flex-col items-end gap-0.5" [class]="cell.stage">
               <!-- Below 896px the Round column is merged here, beside "Updated". -->
               @if (r.round) {
-                <span class="@min-[896px]:hidden"><span data-round-inline class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round" [attr.aria-label]="'Round ' + r.round">R{{ r.round }}</span></span>
+                <span class="@min-[896px]:hidden"><span data-round-inline class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round"><span aria-hidden="true">R{{ r.round }}</span><span class="sr-only">Round {{ r.round }}</span></span></span>
               }
               @if (r.updated) {
                 <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Updated</span>

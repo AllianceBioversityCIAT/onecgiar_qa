@@ -155,9 +155,9 @@ describe('ResultsView on the worklist API', () => {
     const harness = await open('/results');
     const trs = [...(harness.routeNativeElement?.querySelectorAll('tbody tr') ?? [])];
     const pills = trs.map((tr) => tr.querySelector('[data-round]'));
-    expect(pills.map((p) => p?.textContent?.trim() ?? null)).toEqual(['R1', 'R2', null]);
-    expect(pills.map((p) => p?.getAttribute('aria-label') ?? null)).toEqual(['Round 1', 'Round 2', null]);
-    expect(trs.map((tr) => tr.querySelector('[data-round-inline]')?.textContent?.trim() ?? null)).toEqual(['R1', 'R2', null]);
+    expect(pills.map((p) => p?.querySelector('[aria-hidden="true"]')?.textContent?.trim() ?? null)).toEqual(['R1', 'R2', null]);
+    expect(pills.map((p) => p?.querySelector('.sr-only')?.textContent?.trim() ?? null)).toEqual(['Round 1', 'Round 2', null]);
+    expect(trs.map((tr) => tr.querySelector('[data-round-inline] [aria-hidden="true"]')?.textContent?.trim() ?? null)).toEqual(['R1', 'R2', null]);
     const headers = [...(harness.routeNativeElement?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent?.trim());
     expect(headers.indexOf('Round')).toBe(headers.indexOf('Status') - 1);
   });
