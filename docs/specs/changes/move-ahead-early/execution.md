@@ -207,3 +207,23 @@
 - **spawns:** implementer 19 calls, 98975 tokens, ended complete.
 - **Concurrency incident:** a second Leader session (onecgiar-qa-c0) opened on this checkout during the merge and re-ran T-7. It un-staged only its own duplicate entries, and the spec docs were checked clean afterwards (T-1..T-7 `[x]`, T-8 `[ ]`, one T-7 entry). It was asked to stop, and Santi was told to close it.
 - **Next (T-8):** push the branch and merge it into `dev`. In dev, `_journal.json` will conflict with `0022_reopen_step_one`: keep 0021, 0022 and 0023 in order. Reopen is regenerated later on top of us (Yeck and Santi agreed the order: presence → move-ahead-early → reopen). Both actions wait for Santi's explicit OK.
+
+### T-8: Walk it on qatest — STARTED (waiting for Santi's walk)
+
+- **2026-12-14, branch pushed:** `origin/feat/move-ahead-early` (Santi: "sube y une a dev").
+- **Merged to dev:** commit `17391048` (origin/dev `d343e4e7..17391048`), done in worktree `D:\PRMS\onecgiar_qa-dev`.
+  - Conflicts: `_journal.json` now ends 0021 (idx 21, `when` 1797077872211) → 0022_reopen_step_one (idx 22, `when` 1797077932211) → 0023_move_ahead_early (idx 23, `when` 1797251569792), with `when` strictly increasing. In `schema.spec.ts` only pins changed: 24 SQL files, and the 0022 test reads `entries[22]`.
+  - The dev copy of `0023_snapshot.json` has `prevId` = 0022's id (`ba926670-…`); `drizzle-kit generate` reports "No schema changes".
+  - Verified in the worktree: lint 0 errors (1 warning from staging's 0021 test), build ok, unit `6 failed | 5536 passed` (baseline Windows-only), e2e `1665 passed`. Client not run (no client files in the merge).
+  - spawns: implementer 14 calls, 81548 tokens, ended complete.
+- **TEST migration:** TEST's last applied migration is 0022 (`when` 1797077932211). 0023's `when` is greater, so the qatest pipeline applies it.
+- **Walk (Santi, qatest, December testing batch, API until Yeck's front exists; bodies in `front-contract.md`):**
+  1. Admin: `GET /api/v1/timelines/:id/loads/early-readiness` → `available: true`; at least one ready cell; at least one cell with `waiting > 0` (needed to show J-1, per the disqualifier).
+  2. Admin: `POST /api/v1/timelines/:id/loads` with `{ "earlyCells": [two ready cells] }` and a new `Idempotency-Key` → 202; wait until the load is `completed`.
+  3. `GET /api/v1/timelines/:id/loads` → the move is listed with `early.cells`, `round: 2`, `stepPosition: 3`.
+  4. Lead of a moved cell: `GET /api/v1/timelines/:id/worklist` → the moved rows have `readOnlyReason: null`, the option has `earlyOpen: true`; save a validation or comment on one moved result → accepted.
+  5. SP of an unmoved cell with waiting results: open `/sp/timelines/:id/results/:code` → it can still respond (J-1). Its `reporting_state` must not be `not_submitted`.
+  6. SP of a moved result → read-only (a response is refused `SP_STEP_CLOSED`).
+  7. Readiness again → the moved cells show `moved > 0`, `ready: false`.
+  - Record the result codes and outcomes here. A failure in step 5 means J-1 regressed: stop and route it back.
+- **After the walk:** to staging with Yeck's OK (`git merge --no-ff feat/move-ahead-early`). Reopen-step-one is regenerated later on top of 0023 (new number, greater `when`, SQL safe to run twice).
