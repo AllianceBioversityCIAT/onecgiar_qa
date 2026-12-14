@@ -108,6 +108,62 @@ export async function endMembershipByOutcome(
   return { outcome, unreviewed };
 }
 
+/**
+ * The Assessed fields of the version in force for a membership (design 7.2):
+ * the PINNED version when the assessment row exists, the cycle's latest when
+ * nobody opened the result. A type the timeline does not cover, or a cycle
+ * with no version, holds no Assessed field to review. Shared with the step-two
+ * readiness (changes/move-ahead-early-step-two) so both read the same keys.
+ */
+export async function assessedKeysOf(
+  fieldConfig: FieldConfigEffective,
+  timeline: Pick<DueTimeline, 'cycleId' | 'timelineId'>,
+  membership: Pick<OpenMembership, 'resultTypeKey' | 'assessment'>,
+  cache: Map<string, readonly string[]>,
+): Promise<readonly string[]> {
+  const type = membership.resultTypeKey;
+  const pinned = membership.assessment;
+  const key =
+    pinned === null
+      ? `latest:${type}`
+      : `version:${pinned.fieldConfigVersionId}:${type}`;
+  const held = cache.get(key);
+  if (held !== undefined) return held;
+  let items: readonly ConfigItem[];
+  if (pinned !== null) {
+    // The pinned number has no row in its cycle: a defect, counted as a failed row.
+    if (pinned.fieldConfigVersionId === null) {
+      throw new Error('field_config_version_missing');
+    }
+    items = await fieldConfig.versionItems(pinned.fieldConfigVersionId, type);
+  } else {
+    try {
+      items = (
+        await fieldConfig.currentFor(
+          timeline.cycleId,
+          timeline.timelineId,
+          type,
+        )
+      ).items;
+    } catch (error) {
+      if (
+        !(error instanceof FieldConfigNoVersionError) &&
+        !(error instanceof FieldConfigTypeNotInTimelineError)
+      ) {
+        throw error;
+      }
+      items = [];
+    }
+  }
+  const keys = items
+    .filter(
+      (item) => item.resultTypeKey === type && item.visibility === 'assessed',
+    )
+    .map((item) => item.fieldKey);
+  cache.set(key, keys);
+  return keys;
+}
+
 /** What the close did to one membership. */
 type CloseResult = 'returned' | 'quality_assessed' | 'not_finished' | 'skipped';
 
@@ -519,61 +575,13 @@ export class StepCloseService {
     }
   }
 
-  /**
-   * The Assessed fields of the version in force for a membership (design 7.2):
-   * the PINNED version when the assessment row exists, the cycle's latest when
-   * nobody opened the result. A type the timeline does not cover, or a cycle
-   * with no version, holds no Assessed field to review.
-   */
-  private async assessedKeys(
+  /** The Assessed fields of the version in force for a membership; see `assessedKeysOf`. */
+  private assessedKeys(
     timeline: DueTimeline,
     membership: OpenMembership,
     cache: Map<string, readonly string[]>,
   ): Promise<readonly string[]> {
-    const type = membership.resultTypeKey;
-    const pinned = membership.assessment;
-    const key =
-      pinned === null
-        ? `latest:${type}`
-        : `version:${pinned.fieldConfigVersionId}:${type}`;
-    const held = cache.get(key);
-    if (held !== undefined) return held;
-    let items: readonly ConfigItem[];
-    if (pinned !== null) {
-      // The pinned number has no row in its cycle: a defect, counted as a failed row.
-      if (pinned.fieldConfigVersionId === null) {
-        throw new Error('field_config_version_missing');
-      }
-      items = await this.fieldConfig.versionItems(
-        pinned.fieldConfigVersionId,
-        type,
-      );
-    } else {
-      try {
-        items = (
-          await this.fieldConfig.currentFor(
-            timeline.cycleId,
-            timeline.timelineId,
-            type,
-          )
-        ).items;
-      } catch (error) {
-        if (
-          !(error instanceof FieldConfigNoVersionError) &&
-          !(error instanceof FieldConfigTypeNotInTimelineError)
-        ) {
-          throw error;
-        }
-        items = [];
-      }
-    }
-    const keys = items
-      .filter(
-        (item) => item.resultTypeKey === type && item.visibility === 'assessed',
-      )
-      .map((item) => item.fieldKey);
-    cache.set(key, keys);
-    return keys;
+    return assessedKeysOf(this.fieldConfig, timeline, membership, cache);
   }
 
   /** NFR-6: the release is sent after the ends commit and is never awaited. */

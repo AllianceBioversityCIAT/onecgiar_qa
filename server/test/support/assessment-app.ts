@@ -24,6 +24,7 @@ import { presenceConfig } from '../../src/config/presence.config.js';
 import { releaseConfig } from '../../src/config/release.config.js';
 import { RELEASE_PAUSE } from '../../src/assessment/release.service.js';
 import { RELEASE_STORE } from '../../src/assessment/release.store.js';
+import { STEP_TWO_MOVE_STORE } from '../../src/assessment/step-two-move.store.js';
 import { StepCloseService } from '../../src/assessment/step-close.service.js';
 import {
   STEP_CLOSE_STORE,
@@ -71,6 +72,7 @@ import {
   InMemoryStepCloseStore,
   InMemoryStepCloseUnitOfWork,
 } from './in-memory-step-close.js';
+import { InMemoryStepTwoMoveStore } from './in-memory-step-two-move.js';
 import { localJwksCache, newKeyPair, signJwt } from './jwt-test-keys.js';
 import { SP_ACCESS_STORE } from '../../src/assessment/sp-view/sp-access.store.js';
 import {
@@ -187,6 +189,7 @@ export async function buildAssessmentApp(
   const aiRuns = new DynamoAiRunStore(aiDynamo.client, 'cgiar-qa-test');
   const aiUsage = new InMemoryAiUsageStore(world);
   const stepCloseStore = new InMemoryStepCloseStore(world);
+  const stepTwoMoveStore = new InMemoryStepTwoMoveStore(world);
   // The live presence of the review page (changes/review-live-presence).
   const presenceStore = new InMemoryPresenceStore(world);
   // The SP view (P2-3911): link codes and SP sessions.
@@ -265,6 +268,9 @@ export async function buildAssessmentApp(
     .useValue(stepCloseStore)
     .overrideProvider(STEP_CLOSE_UNIT_OF_WORK)
     .useValue(new InMemoryStepCloseUnitOfWork(world))
+    // The early move to step 2 (changes/move-ahead-early-step-two): its readiness reads over the same world.
+    .overrideProvider(STEP_TWO_MOVE_STORE)
+    .useValue(stepTwoMoveStore)
     .overrideProvider(SNAPSHOT_STORE)
     .useValue(snapshots)
     .overrideProvider(RESULTS_FEED)
@@ -428,6 +434,7 @@ export async function buildAssessmentApp(
     /** The step-1 close: a test calls `stepClose.run(now)` (the timer stays off in the e2e env). */
     stepClose: app.get(StepCloseService),
     stepCloseStore,
+    stepTwoMoveStore,
     presenceStore,
     users,
     send,

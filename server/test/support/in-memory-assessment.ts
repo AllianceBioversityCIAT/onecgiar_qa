@@ -150,6 +150,8 @@ export interface FakeMembership {
   roundOneUnfinishedAt?: Date | null;
   /** `timeline_results.moved_early_at` (changes/move-ahead-early, DD-6): set = moved early; absent = NULL. */
   movedEarlyAt?: Date | null;
+  /** `timeline_results.moved_to_step_two_at` (changes/move-ahead-early-step-two): set = ended by an early move to step 2; absent = NULL. */
+  movedToStepTwoAt?: Date | null;
   /** `timeline_results.round_one_unreviewed_keys` (FR-12), kept by the step-1 close; absent = NULL. */
   roundOneUnreviewedKeys?: string[] | null;
   changedFields?: string[] | null;

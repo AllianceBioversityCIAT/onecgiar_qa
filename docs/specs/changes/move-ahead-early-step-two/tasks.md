@@ -88,7 +88,7 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 
 ## T-3: Step-1 readiness matrix
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M · **Depends on:** T-2
 - **Requirements:** MAS-R-1 (all five scenarios), MAS-NFR-4
 - **Design refs:** § 6.1, § 7.1, DD-3, P-3, P-4, P-5, P-7, P-20

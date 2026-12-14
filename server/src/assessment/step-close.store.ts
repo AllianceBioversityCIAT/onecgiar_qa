@@ -211,7 +211,7 @@ const a = resultAssessments;
  * joined to its step-1 assessment (a LEFT JOIN: a result nobody opened has
  * none). One definition for the due query and the walk, so they cannot drift.
  */
-function openRoundOne() {
+export function openRoundOne() {
   return and(
     eq(t.status, 'pending'),
     isNull(t.endedAt),
