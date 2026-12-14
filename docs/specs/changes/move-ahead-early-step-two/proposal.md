@@ -34,7 +34,7 @@ So today a group the assessors already finished still waits for step 1's date, a
 
 ## 4. Proposed Outcome
 
-1. The admin sees, per cell (program × result type) of a timeline in step 1, whether the cell is **ready**: every one of its round-1 results is *Assessed*, meaning every assessor assigned to that result gave Finish (one assessor or two, whatever the result has: two is never required), and it would end as *Returned to program* or *Quality assessed*, not as *not finished*.
+1. The admin sees, per cell (program × result type) of a timeline in step 1, whether the cell is **ready**: every one of its round-1 results is *Assessed*, meaning every assessor who wrote on that result gave Finish after their last change (one assessor or two, whoever worked on it: two is never required), and it would end as *Returned to program* or *Quality assessed*, not as *not finished*.
 2. The admin moves chosen ready cells. Each of their results **ends round 1 right away, as the step-1 close would end it**: comments become visible, Reporting is told (returned / QA'd), and the result is stamped as moved early to step 2.
 3. The program **can respond on moved results immediately**, even though step 2 has not started by date, and until step 2 closes by date like everyone else.
 4. **Results left in step 1 are untouched.** Their assessors keep writing and withdrawing, the step-1 close still runs on its date and ends them as today, and their programs see nothing early.
@@ -106,7 +106,7 @@ So today a group the assessors already finished still waits for step 1's date, a
 
 | # | Decision |
 |---|---|
-| D1 | **Ready** = every round-1 result of the cell is *Assessed*: every assessor assigned to it gave Finish. One or two assessors, whatever the result has; two is not required. A result that would end `not_finished` (signed off but with unreviewed fields and no comment) keeps its cell **not ready**. Auto-validated and not-in-QA KPs are not candidates (already released at load) |
+| D1 | **Ready** = every round-1 result of the cell is *Assessed*: every assessor who wrote on it gave Finish after their last change (QA has no per-result assignment; corrected 2026-12-14 at design). One or two assessors, whoever worked on it; two is not required. A result that would end `not_finished` (signed off but with unreviewed fields and no comment) keeps its cell **not ready**. Auto-validated and not-in-QA KPs are not candidates (already released at load) |
 | D2 | **Read-only for assessors after the move**, exactly as after the step-1 close: no new comment, withdraw, validation or Finish on moved results. **Results not moved stay open** to their assessors until step 1 closes by date |
 | D3 | **Extra protection:** readiness is re-checked under lock right before writing. If an assessor edited after Finish and the result is no longer *Assessed*, the move is refused and nothing is written. The front shows the irreversible confirmation warning (§ 5) |
 | D4 | **Chaining, one step at a time:** a group is in the step it was moved to, whatever the timeline's date. Step 1 → 2 (this spec), then 2 → 3 (existing move, gate widened to the chosen cells). Never 1 → 3 in one move |

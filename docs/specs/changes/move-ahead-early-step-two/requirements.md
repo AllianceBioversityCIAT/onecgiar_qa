@@ -29,7 +29,7 @@ Today round 1 ends for every result of a timeline at once, when step 1 closes by
 | Cell | One science program × one result type of a timeline, taken from the round-1 membership (lead program, result type) |
 | Group | A set of cells: a whole program, a whole result type, or single cells |
 | Step-1 candidate | An open round-1 membership of the timeline that the step-1 close would end: pending, not ended, not marked not finished. Auto-validated and not-in-QA results are never candidates |
-| Assessed | A candidate on which every assessor assigned to the result gave Finish (sign-off). One assessor or two, whatever the result has |
+| Assessed | A candidate where at least one assessor gave Finish and every assessor who wrote on the result gave Finish after their last change. One assessor or two, whoever worked on it; two is never required. QA has no per-result assignment: it knows who wrote (corrected 2026-12-14, design P-3) |
 | Would not finish | An Assessed candidate that the step-1 close would mark *not finished*: unreviewed fields and no live comment |
 | Ready cell (step 1) | A cell with at least one candidate where every candidate is Assessed and none would not finish |
 | Move to step 2 | Ending round 1 now for every candidate of chosen ready cells, as the step-1 close would end it |
@@ -81,11 +81,11 @@ The system SHALL give the QA Admin, for one timeline, the step-1 candidates of e
 - THEN the SP02 and SP03 Knowledge product cells are ready
 - AND the SP03 Innovation development cell is not ready, with one not Assessed
 - AND the answer says a move is possible
-- AND IT MUST count a result with one assessor as Assessed when that assessor gave Finish (two is never required)
+- AND IT MUST count a result worked on by one assessor as Assessed when that assessor gave Finish (two is never required)
 - BUT it must NOT count an auto-validated or not-in-QA result as a candidate
 
 #### Scenario: Shared assessment half done
-- GIVEN a candidate with two assessors where only one gave Finish
+- GIVEN a candidate two assessors wrote on, where only one gave Finish, or one changed it after their Finish
 - THEN it is not Assessed and its cell is not ready
 
 #### Scenario: Would not finish
