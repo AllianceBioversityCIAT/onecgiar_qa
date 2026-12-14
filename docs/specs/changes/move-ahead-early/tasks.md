@@ -4,7 +4,7 @@
 |---|---|
 | Spec | `docs/specs/changes/move-ahead-early` (requirements and design approved; `judgment.md` APPROVED) |
 | Branch | `feat/move-ahead-early` (from `origin/staging` `a5045fd2`) |
-| Budget | 8 tasks · ~800 LOC (≈320 production, ≈480 tests) · ~12 review rounds (design.md § 10) |
+| Budget | 8 tasks · ~5000 LOC · ~12 review rounds (design.md § 10; raised from ~800 by Santi, 2026-12-14) |
 | Verification (server) | `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` (AGENTS.md) |
 | Shared boundary | `server/src/database/**` changes only in T-1 |
 | Heads-up | T-5 touches `assessment.service.ts`, `assessment.store.ts`, `worklist.*`, which were in the 10-Dec work split with Yeck. F-061/F-064 are merged, but confirm with Yeck before T-5 |

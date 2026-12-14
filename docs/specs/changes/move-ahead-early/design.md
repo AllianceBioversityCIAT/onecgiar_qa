@@ -127,7 +127,7 @@ Readiness reuses the load's own definitions, so it can never call a cell ready t
 |---|---|
 | take `resubmitted` | `resubmitted` |
 | take `carried` | `carried` |
-| `RETURNED_NOT_RESUBMITTED`, `DUPLICATE_RESULT_CODE`, or no feed item | `waiting` |
+| `RETURNED_NOT_RESUBMITTED`, `DUPLICATE_RESULT_CODE`, no feed item, or any other skip verdict (e.g. `ACTIVE_IN_OTHER_TIMELINE`) | `waiting` — a cell is ready only if the load would take every candidate (S-2; amended Santi, 2026-12-14) |
 
 4. Round-2 rows with `moved_early_at`: `moved`, in the cell of their `previous_membership_id` row.
 
@@ -192,7 +192,7 @@ Out of scope (Yeck). `front-contract.md` maps the mockup to the routes:
 
 **Reversion challenge (Step 2.3):** no DD removes or inverts delivered behavior. DD-9 keeps today's behavior (no check during step 2) instead of adding one. Not run.
 
-**Budget (tripwire):** 8 tasks · ~800 LOC (≈320 production, ≈480 tests) · ~12 review rounds.
+**Budget (tripwire):** 8 tasks · ~5000 LOC · ~12 review rounds. Raised by Santi on 2026-12-14 after T-2 reached ≈2040 LOC. The first estimate was ~800 LOC (≈320 production, ≈480 tests) and did not size the OpenAPI models, the in-memory fakes, or one suite per defect-class gate.
 
 ## 11. Premise Ledger
 

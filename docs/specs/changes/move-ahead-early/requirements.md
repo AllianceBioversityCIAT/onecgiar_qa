@@ -31,7 +31,7 @@ Today a timeline moves from step to step only by its dates, and all its results 
 | Group | A set of cells: a whole program (its cells), a whole result type (its cells), or single cells |
 | Candidate | A round-1 membership of the timeline that a round-2 load could take: ended `returned` with no round-2 membership, or still open and marked not finished by the step-1 close |
 | Back | A candidate that is ready for round 2: returned **and submitted again in Reporting after the return**, or marked not finished (carried to the Lead) |
-| Waiting | A returned candidate that Reporting does not show submitted again yet |
+| Waiting | A candidate the load would not take now: returned and not shown submitted again in Reporting yet, or skipped for any other load reason (e.g. active in another timeline) |
 | Ready cell | A cell with at least one candidate and every candidate **back** (none waiting) |
 | Early move | A round-2 load limited to chosen ready cells, started while step 2 is in progress |
 | Moved early | A round-2 membership created by an early move |
