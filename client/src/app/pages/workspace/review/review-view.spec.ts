@@ -970,7 +970,8 @@ describe('ReviewView on the assessment API', () => {
         expect(eventAt).toBeLessThan(api.setValidations.mock.invocationCallOrder[0]);
       });
 
-      it('while the reason is posted Save and the card are busy; a failed POST keeps the reason and validates nothing', async () => {
+      // Assessor feedback 14-Dec-2026 (Edwin, decision Mariagiulia): the reason is optional and never blocks the validation.
+      it('while the reason is posted the dialog and the card are busy; a failed POST still validates and says the note was lost', async () => {
         api.view.mockReturnValue(of(irlView(false)));
         ai.list.mockReturnValue(of([irl(3)]));
         const slow = new Subject<void>();
@@ -981,20 +982,75 @@ describe('ReviewView on the assessment API', () => {
         anywhere('Save and validate')!.click();
         harness.detectChanges();
         expect(anywhere('Save and validate')!.getAttribute('aria-busy')).toBe('true');
+        expect(anywhere('Validate without a reason')!.disabled).toBe(true);
         expect(byName(el, 'Approve Readiness level')!.getAttribute('aria-busy')).toBe('true');
 
-        slow.error(new ApiError({ status: 503, code: 'UNAVAILABLE', message: 'Down' }));
+        slow.error(new ApiError({ status: 400, code: 'VALIDATION_ERROR', message: 'reported_level_mismatch' }));
         await settle();
-        expect(api.setValidations).not.toHaveBeenCalled();
-        expect(reasonBox()!.value).toBe('Field visit report');
-        expect(document.body.textContent).toContain('The reason could not be saved, so nothing was validated.');
+        expect(reasonEvents()).toHaveLength(1);
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
+        expect(reasonBox()).toBeNull();
+        expect(document.body.textContent).not.toContain('nothing was validated');
+        expect(toasts.info).toHaveBeenCalledWith('Validated. Your note about the AI could not be saved.');
+      });
 
-        // The retry goes through: a field that does not end the assessment is validated right away.
-        ai.sendEvent.mockImplementation(() => of(undefined));
+      it('an empty reason validates without posting validated_above_ai (the server refuses an empty reason)', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const el = await open();
+        await approveIrl(el);
         anywhere('Save and validate')!.click();
         await settle();
-        expect(reasonEvents()).toHaveLength(2);
+        expect(reasonEvents()).toEqual([]);
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
+        expect(reasonBox()).toBeNull();
+        expect(toasts.info).not.toHaveBeenCalled();
+      });
+
+      it('"Validate without a reason" validates and posts nothing, even with text typed', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const el = await open();
+        await approveIrl(el);
+        writeReason('Half a thought');
+        anywhere('Validate without a reason')!.click();
+        await settle();
+        expect(reasonEvents()).toEqual([]);
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
+        expect(reasonBox()).toBeNull();
+      });
+
+      it('double tap: two clicks on Save and validate post once and validate once', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const slow = new Subject<void>();
+        ai.sendEvent.mockImplementation((_t, _c, _id, e) => (e.action === 'validated_above_ai' ? slow : of(undefined)));
+        const el = await open();
+        await approveIrl(el);
+        writeReason('Field visit report');
+        const save = anywhere('Save and validate')!;
+        save.click();
+        save.click();
+        harness.detectChanges();
+        anywhere('Save and validate')?.click();
+        slow.next();
+        slow.complete();
+        await settle();
+        expect(reasonEvents()).toHaveLength(1);
+        expect(api.setValidations).toHaveBeenCalledTimes(1);
+      });
+
+      it('double tap: two clicks on Validate without a reason validate once', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const el = await open();
+        await approveIrl(el);
+        const skip = anywhere('Validate without a reason')!;
+        skip.click();
+        skip.click();
+        await settle();
+        expect(reasonEvents()).toEqual([]);
+        expect(api.setValidations).toHaveBeenCalledTimes(1);
       });
 
       it('no reason when the reported level is less than 2 above the AI, or there is no AI level', async () => {

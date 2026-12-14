@@ -5,7 +5,7 @@ import { isAssessed, isGreen } from '../../../../core/domain/field-state';
 import { ReviewStore } from '../review-store';
 import type { AiChipVm, AiReported } from './ai-chip.vm';
 import { reportedUseRows } from './ai-chip.vm';
-import { needsReason, reportedLevelOf } from './ai-reason';
+import { needsReason, normalizeReason, reportedLevelOf } from './ai-reason';
 import { AiSuggestionsStore } from './ai-suggestions-store';
 
 const RESULT_TYPE = 'general.result_type';
@@ -116,7 +116,7 @@ export class ReviewAiHook {
   }
 
   /**
-   * FR-10: the reason to ask before this green write (a field key, or `*` for Check all), or null. Only an
+   * FR-10: the optional reason to ask before this green write (a field key, or `*` for Check all), or null. Only an
    * Assessed IRL / IUL that is not green yet, reported 2+ levels above the AI's available level, and with no
    * reason stored on this result. Check all asks for the first such field (a result has one level field).
    */
@@ -134,9 +134,14 @@ export class ReviewAiHook {
     return null;
   }
 
-  /** Posts `validated_above_ai`; `true` once stored (then the page may confirm and validate). */
+  /**
+   * Posts `validated_above_ai`; `true` once stored. An empty reason posts nothing (the server refuses it,
+   * `checkAboveAi` `reason_not_one_line`) and returns `false`. The page validates either way.
+   */
   async recordReason(ask: AiReasonAsk, reason: string): Promise<boolean> {
-    const stored = await this.ai.validatedAbove(ask.fieldKey, ask.reportedLevel, reason.trim());
+    const text = normalizeReason(reason);
+    if (text === '') return false;
+    const stored = await this.ai.validatedAbove(ask.fieldKey, ask.reportedLevel, text);
     if (stored) this.reasonGiven.add(ask.fieldKey);
     return stored;
   }

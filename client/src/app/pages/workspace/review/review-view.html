@@ -392,5 +392,5 @@
 
 <!-- ===== P2-3918 T-10: the reason before an IRL / IUL validation 2+ levels above the AI (FR-10) ===== -->
 @if (reasonAsk(); as ask) {
-  <qa-ai-reason-dialog [(open)]="reasonOpen" [aiLevel]="ask.aiLevel" [reportedLevel]="ask.reportedLevel" [busy]="reasonBusy()" [failure]="reasonFailure()" (confirmed)="saveReason($event)" />
+  <qa-ai-reason-dialog [(open)]="reasonOpen" [aiLevel]="ask.aiLevel" [reportedLevel]="ask.reportedLevel" [busy]="reasonBusy()" (confirmed)="saveReason($event)" />
 }
