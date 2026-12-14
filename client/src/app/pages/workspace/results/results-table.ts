@@ -24,6 +24,8 @@ export interface ResultRowVm {
   readonly answeredBySp: number;
   /** A round-2 re-entry whose fields changed since the previous round. */
   readonly updated: boolean;
+  /** MG, 14-Dec: "New result" / "Updated result" (Reporting's is_replicated) and its tooltip; null when unknown. */
+  readonly origin: { readonly label: string; readonly hint: string } | null;
   readonly status: QaStatus;
   readonly statusLabel: string;
   readonly statusClass: string;
@@ -161,13 +163,20 @@ const CELL = {
             class="relative grid items-center border-b border-(--surface-4) bg-(--surface) px-4 py-3 hover:bg-(--surface-2) @min-[640px]:min-h-[72px] @min-[640px]:px-5 @min-[640px]:py-2"
             [class]="grid + (last && !footer() ? ' rounded-b-[11px]' : '')"
           >
-            <td class="flex items-center self-stretch" [class]="cell.code">
+            <!-- With the New / Updated result pill (MG, 14-Dec): beside the code on cards, under it from 640px (level with the
+                 meta line). Outlined and neutral, a property like Core: never the filled status pill nor the round-2 "Updated". -->
+            <td class="flex flex-wrap items-center gap-x-2 gap-y-1 self-stretch @min-[640px]:flex-col @min-[640px]:flex-nowrap @min-[640px]:items-start @min-[640px]:justify-center" [class]="cell.code">
               <a
                 [routerLink]="['/results', r.code]"
                 [queryParams]="reviewParams().get(r.id)"
                 class="font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) font-semibold whitespace-nowrap text-(--accent) outline-none after:absolute after:inset-0 focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-(--primary)"
                 [class]="last && !footer() ? 'after:rounded-b-[11px]' : ''"
               >{{ r.code }}</a>
+              @if (r.origin; as origin) {
+                <!-- One line on cards, where a tap on it opens the result like the rest of the row. From 640px it sits above the row
+                     link (z-10) so its tooltip shows on hover, and wraps (large text) rather than overflow the 96px column. -->
+                <span data-origin [attr.title]="origin.hint" class="inline-flex cursor-help items-center rounded-md border border-(--border-strong) px-1.5 text-(length:--fs-11) leading-4 font-medium whitespace-nowrap text-(--text-3) @min-[640px]:relative @min-[640px]:z-10 @min-[640px]:max-w-full @min-[640px]:whitespace-normal">{{ origin.label }}<span class="sr-only">: {{ origin.hint }}</span></span>
+              }
             </td>
             <td class="flex min-w-0 flex-col justify-center gap-0.5 self-stretch" [class]="cell.title">
               <span [title]="r.title" class="min-w-0 truncate text-(length:--fs-14) text-(--text) @max-[640px]:line-clamp-2 @max-[640px]:whitespace-normal">{{ r.title }}</span>

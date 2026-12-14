@@ -1,4 +1,5 @@
 import {
+  WorklistOrigin,
   WorklistReadOnlyReason,
   WorklistRow,
   WorklistStep,
@@ -11,6 +12,16 @@ import { STATUS_CLASSES, STATUS_LABELS } from './qa-status';
 import type { ResultRowVm } from './results-table';
 
 export { STATUS_CLASSES, STATUS_LABELS };
+
+/**
+ * MG, 14-Dec: a result reported for the first time vs one updated from an earlier report (Reporting's `is_replicated`;
+ * the old QA's «New Result» / «Updated Result»). Full words on purpose: never the round-2 "Updated" (F-064, fields that
+ * changed between rounds). Pill, tooltip and the Origin filter read the same text.
+ */
+export const ORIGIN_TEXT: Readonly<Record<WorklistOrigin, { readonly label: string; readonly hint: string }>> = {
+  new: { label: 'New result', hint: 'First time reported' },
+  updated: { label: 'Updated result', hint: 'Updated from an earlier report' },
+};
 
 /** API row → table row. Program code always; "· nickname" once someone assessed it ("Assessor #<id>" without one, F-055). */
 export function toRowVm(row: WorklistRow): ResultRowVm {
@@ -25,6 +36,8 @@ export function toRowVm(row: WorklistRow): ResultRowVm {
     comments: row.comments,
     answeredBySp: row.answeredBySp,
     updated: row.updated,
+    // Only a real boolean says it; unknown (null) or an older server (no field) shows nothing.
+    origin: row.isReplicated === true ? ORIGIN_TEXT.updated : row.isReplicated === false ? ORIGIN_TEXT.new : null,
     status: row.status,
     statusLabel: STATUS_LABELS[row.status] ?? row.status,
     statusClass: STATUS_CLASSES[row.status] ?? STATUS_CLASSES.pending,

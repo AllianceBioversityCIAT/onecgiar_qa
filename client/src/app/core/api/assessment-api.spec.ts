@@ -70,6 +70,18 @@ describe('AssessmentApi', () => {
     expect(result.rows.map((r) => r.resultCode)).toEqual([9890]);
   });
 
+  it('origin (MG, 14-Dec) goes as csv, new,updated, and is left out when empty', () => {
+    void firstValueFrom(api.worklist(29, { origin: ['new', 'updated'] }));
+    const req = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
+    expect(req.request.params.get('origin')).toBe('new,updated');
+    req.flush({ success: true, data: worklistData, meta: meta(null) });
+
+    void firstValueFrom(api.worklist(29, { origin: [] }));
+    const empty = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
+    expect(empty.request.params.has('origin')).toBe(false);
+    empty.flush({ success: true, data: worklistData, meta: meta(null) });
+  });
+
   it('the last worklist page has a null cursor', async () => {
     const page = firstValueFrom(api.worklist(29));
     http.expectOne((r) => r.url === `${API}/timelines/29/worklist`).flush({ success: true, data: worklistData, meta: meta(null) });
