@@ -19,6 +19,10 @@ const REQUIRED_ENV_VARS = [
 export const MIN_RELEASE_SWEEP_INTERVAL_MS = 1000;
 /** The longest `RELEASE_SWEEP_INTERVAL_MS` accepted: a day. */
 export const MAX_RELEASE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/** The shortest `PRESENCE_SWEEP_INTERVAL_MS` accepted besides 0 (off). */
+export const MIN_PRESENCE_SWEEP_INTERVAL_MS = 1000;
+/** The longest `PRESENCE_SWEEP_INTERVAL_MS` accepted: a day. */
+export const MAX_PRESENCE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /** The longest `RELEASE_BATCH_PAUSE_MS` accepted (0 = no pause): a minute, so 40 batches still fit an hour. */
 export const MAX_RELEASE_BATCH_PAUSE_MS = 60 * 1000;
@@ -194,6 +198,20 @@ export function validateEnv(
   ) {
     throw new Error(
       `Invalid RELEASE_SWEEP_INTERVAL_MS: expected 0 (off) or whole milliseconds from ${MIN_RELEASE_SWEEP_INTERVAL_MS} to ${MAX_RELEASE_SWEEP_INTERVAL_MS}`,
+    );
+  }
+  // Presence sweep (changes/review-live-presence H-2): whole milliseconds, 0 = off.
+  const presenceInterval = config.PRESENCE_SWEEP_INTERVAL_MS;
+  if (
+    presenceInterval !== undefined &&
+    presenceInterval !== '' &&
+    (!/^\d+$/.test(String(presenceInterval as string | number)) ||
+      Number(presenceInterval) > MAX_PRESENCE_SWEEP_INTERVAL_MS ||
+      (Number(presenceInterval) !== 0 &&
+        Number(presenceInterval) < MIN_PRESENCE_SWEEP_INTERVAL_MS))
+  ) {
+    throw new Error(
+      `Invalid PRESENCE_SWEEP_INTERVAL_MS: expected 0 (off) or whole milliseconds from ${MIN_PRESENCE_SWEEP_INTERVAL_MS} to ${MAX_PRESENCE_SWEEP_INTERVAL_MS}`,
     );
   }
   // Pause between two release sends (round-one-shared-assessment, FR-8): whole milliseconds, 0 = no pause.

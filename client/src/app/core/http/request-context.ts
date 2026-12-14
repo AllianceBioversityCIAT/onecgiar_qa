@@ -18,6 +18,13 @@ export const NO_QUEUE = new HttpContextToken<boolean>(() => false);
 /** Short text the Unsent list shows for this write (defaults to method + path). */
 export const UNSENT_LABEL = new HttpContextToken<string | null>(() => null);
 
+/**
+ * @akili-spec changes/review-live-presence
+ * A PUT / DELETE that only reports presence, never a change of data (FR-5): the request-safety interceptor treats it
+ * as a read (no `Idempotency-Key`, not counted in `WriteEvents`, never ordered behind or queued with real writes).
+ */
+export const NOT_A_WRITE = new HttpContextToken<boolean>(() => false);
+
 export function silentErrors(context = new HttpContext()): HttpContext {
   return context.set(SILENT_ERRORS, true);
 }
@@ -25,5 +32,9 @@ export function silentErrors(context = new HttpContext()): HttpContext {
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export function isWrite(req: HttpRequest<unknown>): boolean {
-  return WRITE_METHODS.has(req.method);
+  if (!WRITE_METHODS.has(req.method)) return false;
+  // @akili-spec changes/review-live-presence H-1
+  // The token is honoured only on a presence URL; any other write carrying it is still a write.
+  const path = req.url.split(/[?#]/, 1)[0];
+  return !(req.context.get(NOT_A_WRITE) && path.endsWith('/assessment/presence'));
 }

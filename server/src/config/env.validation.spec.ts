@@ -247,6 +247,26 @@ describe('validateEnv: RELEASE_SWEEP_INTERVAL_MS (P2-3910)', () => {
   });
 });
 
+describe('validateEnv: PRESENCE_SWEEP_INTERVAL_MS (changes/review-live-presence H-2)', () => {
+  it.each(['0', '1000', '300000', '86400000', 5000, ''])(
+    'accepts %s',
+    (value) => {
+      expect(() =>
+        validateEnv({ ...VALID, PRESENCE_SWEEP_INTERVAL_MS: value }),
+      ).not.toThrow();
+    },
+  );
+
+  it.each(['-1', '1', '999', '1.5', 'abc', '5m', ' 1', '86400001', '1e3'])(
+    'rejects %s, naming the variable',
+    (value) => {
+      expect(() =>
+        validateEnv({ ...VALID, PRESENCE_SWEEP_INTERVAL_MS: value }),
+      ).toThrow('PRESENCE_SWEEP_INTERVAL_MS');
+    },
+  );
+});
+
 describe('validateEnv: RELEASE_BATCH_PAUSE_MS (round-one-shared-assessment, FR-8)', () => {
   it.each(['0', '1', '3000', '60000', 5000, ''])('accepts %s', (value) => {
     expect(() =>
