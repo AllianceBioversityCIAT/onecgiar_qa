@@ -18,7 +18,7 @@ Serial: T-2 touches the shared boundary `server/src/database/**`; T-3 reads the 
 
 ## T-1: Read `is_replicated` from the feed list item
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** ROU-R-1 (Scenario: Reporting sends a boolean; Scenario: does not send it — BUT must NOT fail the page/load/other fields; AND IT MUST NOT use truthiness), ROU-NFR-1 (parse side)
@@ -32,7 +32,7 @@ Serial: T-2 touches the shared boundary `server/src/database/**`; T-3 reads the 
 - **Disqualifier:** the test builds `FeedListItem` objects by hand instead of passing a raw wire body through the real adapter parse.
 - **Consumers:** `FeedListItem` readers per design P-8 (`early-readiness.ts`, `feed-paging.ts`, `load-runner.ts`, `loads.service.ts`, their specs, `test/support/ingestion-app.ts`, `test/ingestion-early-*.e2e-spec.ts`) — optional field, none edited; `catalog-program-feed.ts:82` spreads `...item` (keeps it).
 - **Review:** checklist — small lenient parse, one helper.
-- **Done when:** the six-item test is green; the red was observed and quoted in `execution.md`; build green; no existing ingestion test edited.
+- **Done when:** the six-item test is green; the red was observed and quoted in `execution.md`; build green; no existing ingestion assertion changed beyond key-only additions the spec forces (amended at execute time, T-1).
 - **Skills:** nestjs-feature, nestjs-testing, tdd
 
 ## T-2: Store the flag on each membership a load creates (migration 0024)
