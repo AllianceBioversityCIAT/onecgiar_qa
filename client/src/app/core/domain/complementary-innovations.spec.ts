@@ -121,6 +121,20 @@ describe('complementaryEntries (F-066)', () => {
     expect(e.readiness.evidences[0].href).toBeNull();
   });
 
+  // QA-15 (evidence of the complementary innovations / enablers, 14-dic-2026), same class as the evidence blocks
+  // (`evidenceLinkOf`): Reporting only warns on a bad link and saves it anyway, so a value can hold two addresses or an
+  // address inside text. Only a value that is ONE http(s) address is one href; the rest keeps its whole text, which the
+  // table cuts into one anchor per address.
+  it('a value that is not one address (two of them, one inside text) is no href and keeps its whole text', () => {
+    const two = 'https://a.org/1 https://b.org/2';
+    const inText = 'Report: https://a.org/1, page 4';
+    const [e] = complementaryEntries([entry({ readiness_evidences: [evidence({ link: two, file_url: two }), evidence({ link: inText, file_url: inText })] })], LABELS)!;
+    expect(e.readiness.evidences.map(({ label, url, href }) => ({ label, url, href }))).toEqual([
+      { label: two, url: two, href: null },
+      { label: inText, url: inText, href: null },
+    ]);
+  });
+
   it('an entry with only one side still reads, the other side empty', () => {
     const [e] = complementaryEntries([entry({ use_level: null, use_level_number: null, use_evidences: [] })], LABELS)!;
     expect(e.use).toEqual({ level: null, name: null, current: null, evidences: [] });

@@ -17,16 +17,9 @@ import { textLinks } from '../../../core/domain/text-links';
     @if (l.href; as href) {
       <a [href]="href" [attr.title]="href" target="_blank" rel="noopener noreferrer" class="min-w-0 wrap-anywhere text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ l.label }}<span class="sr-only"> (opens in a new tab)</span></a>
     } @else {
-      <!-- Not one address (two of them, or one inside text): one anchor per http(s) address, the rest as text. -->
-      <span class="min-w-0 wrap-anywhere">
-        @for (p of parts(); track $index) {
-          @if (p.href) {
-            <a [href]="p.href" [attr.title]="p.href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ p.text }}<span class="sr-only"> (opens in a new tab)</span></a>
-          } @else {
-            {{ p.text }}
-          }
-        }
-      </span>
+      <!-- Not one address (two of them, or one inside text): one anchor per http(s) address, the rest as text. One line
+           on purpose: the template's own line breaks would read as spaces the value does not hold ("…/185065 , page 4"). -->
+      <span class="min-w-0 wrap-anywhere">@for (p of parts(); track $index) {@if (p.href) {<a [href]="p.href" [attr.title]="p.href" target="_blank" rel="noopener noreferrer" class="text-(--accent) underline underline-offset-2 hover:text-(--text) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">{{ p.text }}<span class="sr-only"> (opens in a new tab)</span></a>} @else {<span>{{ p.text }}</span>}}</span>
     }
   `,
 })
