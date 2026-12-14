@@ -7,7 +7,8 @@ import { SpApi } from '../../core/api/sp-api';
 import { SP_ERROR, SpComment, SpField, SpRespondAnswer, SpResult, SpSection } from '../../core/api/sp.models';
 import { formatMoment } from '../../core/domain/rome-date';
 import { ApiError, toApiError } from '../../core/http/api-envelope';
-import { QaBadge, QaButtonImports, QaLoadingImports, QaSwitch } from '../../ui';
+import { reportingSectionUrl } from '../../core/domain/reporting-section-link';
+import { QaBadge, QaButtonImports, QaLoadingImports, QaSwitch, QaTooltip } from '../../ui';
 import { SpCommentThread } from './sp-comment-thread';
 import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
@@ -21,6 +22,8 @@ interface SectionVm {
   readonly anchor: string;
   readonly fields: readonly SpField[];
   readonly comments: number;
+  /** The section's page in the Reporting Tool (QA-21); null when it cannot be resolved, so its fields get no pencil. */
+  readonly reportingUrl: string | null;
 }
 
 const OTHER_KEY = 'other';
@@ -40,11 +43,12 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
 /**
  * One result as the program sees it (P2-3911 AC6–AC12, AC14, AC15): header, "Open in Reporting",
  * the step-2 notice, every section with its fields and, next to each field, its QA comments with the
- * response form while the programs step is open. Never shows who wrote a comment.
+ * response form while the programs step is open, plus a pencil to the field's page in Reporting (QA-21).
+ * Never shows who wrote a comment.
  */
 @Component({
   selector: 'qa-sp-result-page',
-  imports: [RouterLink, QaBadge, QaButtonImports, QaLoadingImports, QaSwitch, SpCommentThread, SpFieldValue, SpResultSkeleton],
+  imports: [RouterLink, QaBadge, QaButtonImports, QaLoadingImports, QaSwitch, QaTooltip, SpCommentThread, SpFieldValue, SpResultSkeleton],
   host: { class: 'block' },
   template: `
     <main class="mx-auto flex max-w-[1280px] flex-col gap-5 px-4 pt-5 pb-10 sm:px-6 lg:px-8">
@@ -138,10 +142,28 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
                 @for (f of s.fields; track f.key) {
                   <article [qaReveal]="$index" class="flex flex-col gap-3 rounded-lg border bg-(--surface) px-4 py-3.5" [class]="f.comments.length ? 'border-(--border-accent)' : 'border-(--border)'">
                     <div class="flex flex-col gap-1">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <h3 class="m-0 min-w-0 text-(length:--fs-13) font-semibold wrap-anywhere text-(--text-3)">{{ f.label }}</h3>
-                        @if (f.core) {
-                          <span class="qa-tag qa-tag--core gap-1 px-1.5 py-px" data-testid="sp-core-tag"><svg class="qa-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.7-5.1 4.6 1.4 6.7L12 17.3l-6 3.4 1.4-6.7-5.1-4.6 6.8-.7z" /></svg>Core</span>
+                      <div class="flex items-center gap-2">
+                        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                          <h3 class="m-0 min-w-0 text-(length:--fs-13) font-semibold wrap-anywhere text-(--text-3)">{{ f.label }}</h3>
+                          @if (f.core) {
+                            <span class="qa-tag qa-tag--core gap-1 px-1.5 py-px" data-testid="sp-core-tag"><svg class="qa-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.7-5.1 4.6 1.4 6.7L12 17.3l-6 3.4 1.4-6.7-5.1-4.6 6.8-.7z" /></svg>Core</span>
+                          }
+                        </div>
+                        <!-- QA-21: the field's page in the Reporting Tool, where the program edits and submits. New tab, like "Open in Reporting".
+                             Negative margins keep the row as tall as its label while the target stays 32px (44px on phones). The target is
+                             in px on purpose: with large text the glyph grows a little (rem, up to 20px), the box does not eat the label's width. -->
+                        @if (s.reportingUrl; as url) {
+                          <a
+                            data-testid="sp-edit-in-reporting"
+                            [href]="url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            [attr.aria-label]="editLabel(f.label) + ' (opens in a new tab)'"
+                            [qaTooltip]="editLabel(f.label)"
+                            class="relative -my-[6px] flex size-[32px] flex-none items-center justify-center rounded-md text-(--text-3) outline-none hover:bg-(--tint) hover:text-(--accent) focus-visible:text-(--accent) focus-visible:shadow-(--focus-ring) max-sm:-my-[12px] max-sm:-mr-[10px] max-sm:size-[44px]"
+                          >
+                            <svg class="size-[min(1rem,20px)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+                          </a>
                         }
                       </div>
                       <qa-sp-field-value [value]="f.value" [labels]="f.labels" [notApplicable]="f.notApplicable" />
@@ -228,12 +250,14 @@ export class SpResultPage {
     if (!v) return [];
     const all = [...v.sections];
     if (v.other.length) all.push({ key: OTHER_KEY, label: 'Other fields', fields: v.other });
+    const { reportingUrl, resultCode, resultType } = v.header;
     return all.map((s) => ({
       key: s.key,
       label: s.label,
       anchor: `sp-section-${s.key}`,
       fields: s.fields,
       comments: s.fields.reduce((n, f) => n + f.comments.length, 0),
+      reportingUrl: s.key === OTHER_KEY ? null : reportingSectionUrl({ resultUrl: reportingUrl, resultCode, resultTypeKey: resultType.key, sectionKey: s.key }),
     }));
   });
 
@@ -258,6 +282,11 @@ export class SpResultPage {
     if (v.readOnlyReason === 'step_closed') return 'Step 2 is closed. Responses are read-only.';
     return 'Responses are read-only.';
   });
+
+  /** Accessible name and tooltip of a field's pencil (QA-21). */
+  protected editLabel(label: string): string {
+    return `Edit "${label}" in the Reporting Tool`;
+  }
 
   protected goTo(anchor: string): void {
     const heading = this.document.getElementById(anchor);
