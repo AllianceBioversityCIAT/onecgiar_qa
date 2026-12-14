@@ -4,7 +4,7 @@
 
 | Spec path | Requirements | Status | Last updated |
 |---|---|---|---|
-| `docs/specs/changes/result-origin-new-updated` | `requirements.md` (approved by Santi, 2026-12-14) | Draft | 2026-12-14 |
+| `docs/specs/changes/result-origin-new-updated` | `requirements.md` (approved by Santi, 2026-12-14) | Approved (Santi, 2026-12-14; Judgment Day APPROVED) | 2026-12-14 |
 
 | Field | Value |
 |---|---|
