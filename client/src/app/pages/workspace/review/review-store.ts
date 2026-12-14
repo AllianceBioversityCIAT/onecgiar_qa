@@ -486,6 +486,17 @@ export class ReviewStore implements OnDestroy {
   }
 
   /**
+   * Live presence FR-3 (T-5): someone saved this result since the page read it. Reads it again with a toast and says
+   * true, so the caller sends nothing; the page also asks this before any question of its own (F-068, Santi 14-Dec).
+   */
+  rereadIfOutdated(): boolean {
+    if (!this.outdated()) return false;
+    void this.refresh();
+    this.toasts.info(RESULT_CHANGED);
+    return true;
+  }
+
+  /**
    * Check all / Uncheck all: every Assessed field of the result, in one request. Round 2 (contract § 4.2): Check all is
    * refused whole once a core field is escalated, so then it sends the grey fields that are not escalated
    * (`fieldKeys`); a refusal for an escalate the page did not know yet reads the view again and sends those once.
@@ -493,11 +504,7 @@ export class ReviewStore implements OnDestroy {
   setAllValidated(validated: boolean): Promise<boolean> {
     // @akili-spec changes/review-live-presence
     // FR-3: on an out-of-date page the first tap only reads the result again; nothing is written.
-    if (this.outdated()) {
-      void this.refresh();
-      this.toasts.info(RESULT_CHANGED);
-      return Promise.resolve(false);
-    }
+    if (this.rereadIfOutdated()) return Promise.resolve(false);
     const keys = validated ? this.checkAllKeys() : null;
     if (keys && !keys.length) {
       this.toasts.info(NOTHING_TO_CHECK);

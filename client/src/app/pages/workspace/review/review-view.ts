@@ -480,6 +480,9 @@ export class ReviewView {
 
   /** Approve all (F-068; was "Check all"), or Uncheck all once every Assessed field is green. */
   protected toggleAll(): void {
+    // Santi, 14-Dec: an outdated page reads the result again before any question (an AI reason, Finish as Quality
+    // Assessed?), not after the reviewer answered it.
+    if (this.store.rereadIfOutdated()) return;
     if (this.allGreen()) void this.writeGrey(ALL_FIELDS);
     else this.setGreen(ALL_FIELDS);
   }

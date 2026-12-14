@@ -23,6 +23,7 @@ import { ApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { clarificationThread, comment, field, viewFixture } from './review.api-fixture';
+import { ReviewStore } from './review-store';
 import { ReviewView } from './review-view';
 import { decisionResultFixture, endedRoundTwo, roundTwoViewFixture, threadItem, withField, withThread } from './review.round2-fixture';
 import { QA_GUIDANCE } from './qa-guidance';
@@ -538,6 +539,25 @@ describe('ReviewView on the assessment API', () => {
       expect(toasts.bottomOffset()).toEqual({ desktop: '96px', phone: '174px' });
       await harness.navigateByUrl('/results');
       expect(toasts.bottomOffset()).toBeNull();
+    });
+
+    it('Approve all on an outdated page (someone saved meanwhile) reads the result again first: no question, no reason, no write (Santi, 14-Dec)', async () => {
+      // Title is a carried green, so Approve all is the write that ends the review: on a current page it asks first.
+      api.view.mockImplementation(() => of(withField('general.description', (f) => ({ ...f, thread: [], comments: [] }))));
+      const el = await open();
+      approveAll(el)!.click();
+      await settle();
+      expect(document.body.textContent).toContain('Finish as Quality Assessed?');
+      (harness.routeDebugElement!.componentInstance as { confirmEndOpen: { set(v: boolean): void } }).confirmEndOpen.set(false);
+      await settle();
+      harness.routeDebugElement!.injector.get(ReviewStore).outdated.set(true);
+      const reads = api.view.mock.calls.length;
+      approveAll(el)!.click();
+      await settle();
+      expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
+      expect(api.setValidations).not.toHaveBeenCalled();
+      expect(api.view.mock.calls.length).toBeGreaterThan(reads);
+      expect(toasts.info).toHaveBeenCalledWith('This result changed. Look at the fields again, then try again.');
     });
 
     describe('another result on the same page (the router reuses it)', () => {
