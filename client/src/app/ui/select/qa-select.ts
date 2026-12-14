@@ -221,7 +221,7 @@ export class QaSelectFooter {}
                     <span class="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span class="truncate text-(length:--fs-13) font-medium text-(--text-2)">{{ option.label }}</span>
                       @if (option.description) {
-                        <span class="truncate text-(length:--fs-12) text-(--text-4)">{{ option.description }}</span>
+                        <span class="text-(length:--fs-12) text-(--text-4)" [class]="wrapDescriptions() ? 'text-pretty' : 'truncate'">{{ option.description }}</span>
                       }
                     </span>
                   }
@@ -277,6 +277,8 @@ export class QaSelect {
   readonly searchPlaceholder = input('Search');
   /** Shown when the search matches nothing. */
   readonly emptyText = input('Nothing matches that search.');
+  /** Option descriptions wrap onto more lines instead of ending in "…" (a date that must read whole). Default: one line. */
+  readonly wrapDescriptions = input<boolean, BooleanInput>(false, { transform: booleanAttribute });
   /** Max height of the scrolling list (CSS), e.g. '220px'. Default: the panel's 360px. */
   readonly listMaxHeight = input<string | null>(null);
   readonly sideOffset = input<number, NumberInput>(8, { transform: numberAttribute });

@@ -191,6 +191,23 @@ describe('ResultsView on the worklist API', () => {
       expect(rowTexts(harness).every((r) => r.includes('Read only until your step opens'))).toBe(true);
     });
 
+    it('the picker shows the whole "Open early · step opens …" line: the description wraps instead of ending in "…"', async () => {
+      Element.prototype.scrollIntoView ??= () => undefined;
+      api.timelinesAnswer = () => of(leadTimelines());
+      const harness = await open('/results');
+      const trigger = [...(harness.routeNativeElement?.querySelectorAll<HTMLButtonElement>('qa-select button') ?? [])].find((b) =>
+        b.getAttribute('aria-label')?.startsWith('Timeline'),
+      )!;
+      trigger.click();
+      await settle(harness);
+      const description = [...document.querySelectorAll<HTMLElement>('[role="option"] span')].find((s) =>
+        s.textContent?.trim().startsWith('Open early · step opens'),
+      )!;
+      expect(description.textContent?.trim()).toBe('Open early · step opens 20 Dec 2026, 09:00 CET (Rome)');
+      expect(description.classList.contains('truncate')).toBe(false);
+      document.querySelectorAll('.cdk-overlay-container').forEach((n) => (n.innerHTML = ''));
+    });
+
     it('a PPU on an early-open timeline (step 5 upcoming) reads "Upcoming", never "Open early", and keeps the step banner', async () => {
       const ppuStep = { ...step, position: 5, name: 'PPU review' };
       api.timelinesAnswer = () =>

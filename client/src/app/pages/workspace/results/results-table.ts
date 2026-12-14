@@ -79,14 +79,16 @@ const SORT_OPTIONS: readonly QaSelectOption[] = [
 /*
  * Layout by the table's own width (container queries on the host):
  * - < 640px   stacked card rows: code · QA stage · ⋯ / title + meta / comments · answered by SP. No header row. Under
- *   17.5rem (large text on a phone) the QA stage drops to its own last line.
+ *   17.5rem (large text on a phone) the QA stage drops to its own last line. The code column keeps 3rem, room for a
+ *   6-digit code (a fixed minimum: an intrinsic one would let the spanning title widen it); a long QA stage cell (the
+ *   read-only mark) wraps instead of running over the code.
  * - 640–896   5 columns: Code | Title (meta · result type) | Comments (· answered by SP below) | QA stage | ⋯
  * - 896–1000  all 7 columns, compact widths.
  * - ≥ 1000px  all 7 columns with the mockup widths.
  * The QA stage cell names the round above the pill ("Round 1" / Pending); Quality assessed has no round.
  */
 const GRID =
-  'grid-cols-[minmax(0,1fr)_auto_40px] gap-x-3 gap-y-1.5 ' +
+  'grid-cols-[minmax(3rem,1fr)_auto_40px] gap-x-3 gap-y-1.5 ' +
   '@min-[640px]:grid-cols-[96px_minmax(0,1fr)_72px_150px_32px] @min-[640px]:gap-y-1 ' +
   '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_150px_84px_104px_160px_32px] @min-[896px]:gap-y-0 ' +
   '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_160px_32px]';
@@ -200,9 +202,9 @@ const CELL = {
               }
               <span class="inline-flex items-center rounded-md px-[10px] py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap @max-[17.5rem]:whitespace-normal" [class]="r.statusClass">{{ r.statusLabel }}</span>
               @if (r.lockedNote) {
-                <span class="inline-flex items-center gap-1 text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4) @max-[17.5rem]:whitespace-normal">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
-                  {{ r.lockedNote }}
+                <!-- Wraps inside its cell (balanced lines) rather than running over the code or the "by SP" column. -->
+                <span class="text-right text-balance text-(length:--fs-11) font-medium text-(--text-4) @max-[17.5rem]:text-left">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mr-1 inline-block align-[-1px]"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>{{ r.lockedNote }}
                 </span>
               }
             </td>
