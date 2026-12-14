@@ -227,3 +227,12 @@
   7. Readiness again → the moved cells show `moved > 0`, `ready: false`.
   - Record the result codes and outcomes here. A failure in step 5 means J-1 regressed: stop and route it back.
 - **After the walk:** to staging with Yeck's OK (`git merge --no-ff feat/move-ahead-early`). Reopen-step-one is regenerated later on top of 0023 (new number, greater `when`, SQL safe to run twice).
+- **Walk run 1 (2026-12-14, Leader via Claude in Chrome, qatest, timeline 58 "Full Test with Cami"; step 2 in progress, step 3 opens 16 Dec):**
+  1. Readiness (admin, Swagger): `available: true`, target round 2 / step 3 "QA open for Lead Assessors". Ready cells: SP02 (442) capacity_sharing (r1), knowledge_product (r1), other_outcome (c1). Not ready: SP02 innovation_use (w1), other_output (w1), and all 5 SP03 (443) cells. Totals r2 c5 w14. ✅
+  2. Early move: `POST /timelines/58/loads`, key `mae-walk-58-move-1`, cells SP02 capacity_sharing and other_outcome → **202, load 50**. ✅
+  3. Load 50 detail: `completed`, total 2 / processed 2, round 2, stepPosition 3, `early.cells` = both cells, `loadedResubmitted: 1`, startedBy id 5. ✅
+  4. Results list: 10214 (SP02 capacity sharing) now R2 · Pending. The unmoved SP02 results 10224 (innovation use) and 10220 (other output) and all SP03 results stay R1 · "Returned to program": none marked removed / not submitted (J-1). ✅
+  5. Readiness again: the moved cells read `moved: 1`, `ready: false`; knowledge_product is still ready; totals moved 2. ✅
+  6. Real Lead (test account, assigned to timeline 58 by Santi as Lead assessor): 10214 opens editable with step 3 still upcoming. A comment on "Result level" was **accepted** (17:27 CET), then **withdrawn** OK (MAE-R-3 same day + withdraw). ✅ Approving that last core field offers "Finish as Quality Assessed" (irreversible); it was cancelled on purpose, so no finish or release was triggered.
+  7. Pending: SP side (SP02 responds on 10224/10220 = accepted; 10214 read-only `SP_STEP_CLOSED`). It needs an SP session through the Reporting test link, which only Santi can open.
+  - Note: the admin "Act as Lead" view is not evidence for the gate (the app says "step dates do not apply" for an admin); only the real Lead account above counts.
