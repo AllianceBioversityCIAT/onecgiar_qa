@@ -1,4 +1,4 @@
-import { complementaryEntries } from './complementary-innovations';
+import { complementaryEntries, complementaryEvidenceEntries } from './complementary-innovations';
 
 const LABELS = {
   readiness_levels: { '17': 'Semi-Controlled Testing', '18': 'Prototype', '20': 'Uncontrolled Testing' },
@@ -125,5 +125,19 @@ describe('complementaryEntries (F-066)', () => {
     const [e] = complementaryEntries([entry({ use_level: null, use_level_number: null, use_evidences: [] })], LABELS)!;
     expect(e.use).toEqual({ level: null, name: null, current: null, evidences: [] });
     expect(e.readiness.level).toBe(6);
+  });
+});
+
+describe('complementaryEvidenceEntries: the evidence of every enabler, both levels', () => {
+  it('lists the readiness and the use evidences of each entry, raw (their Impact Area flags stay)', () => {
+    const tagged = evidence({ gender_related: true });
+    const use = evidence({ link: 'https://hdl.handle.net/10568/181712' });
+    expect(complementaryEvidenceEntries([entry({ readiness_evidences: [tagged], use_evidences: [use] }), entry({ readiness_evidences: [], use_evidences: [tagged] })])).toEqual([tagged, use, tagged]);
+  });
+
+  it('is empty for an older entry without the lists, a list that is not one, and a value that is not a list', () => {
+    expect(complementaryEvidenceEntries([{ current_readiness_level: 16 }, 'x', null, entry({ readiness_evidences: null, use_evidences: 'https://a.org' })])).toEqual([]);
+    expect(complementaryEvidenceEntries('plain text')).toEqual([]);
+    expect(complementaryEvidenceEntries(null)).toEqual([]);
   });
 });
