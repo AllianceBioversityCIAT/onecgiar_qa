@@ -178,9 +178,11 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       api.setValidations.mockReturnValueOnce(of(greens('toc.entries')));
       byName(el, 'Approve Contribution 1')!.click();
       await settle();
+      // F-068: the Approve itself already went on to the next one; "Next to validate" continues from there.
+      expect(document.activeElement?.id).toBe('review-field-geo.countries');
       await next(el);
       expect(sectionTitle(el)).toBe('Geographic location');
-      expect(document.activeElement?.id).toBe('review-field-geo.countries');
+      expect(document.activeElement?.id).toBe('review-field-geo.regions');
     });
   });
 
@@ -309,6 +311,72 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       byName(el, 'Approve Countries')!.click();
       await settle();
       expect(byName(el, 'Approve all (2)')).toBeDefined();
+    });
+  });
+
+  describe('F-068: a saved Approve goes on to the next pending field', () => {
+    const openGeo = async () => {
+      const el = await open();
+      byName(el, 'Geographic location, 2 pending')!.click();
+      await settle();
+      return el;
+    };
+
+    it('Approve on a field: the next pending one in the section takes the focus and lights up (one click per field)', async () => {
+      const el = await openGeo();
+      api.setValidations.mockReturnValueOnce(of(greens('geo.countries')));
+      byName(el, 'Approve Countries')!.click();
+      await settle();
+      expect(sectionTitle(el)).toBe('Geographic location');
+      expect(document.activeElement?.id).toBe('review-field-geo.regions');
+      expect(card(el, 'geo.regions')!.getAttribute('data-flash')).toBe('true');
+      // The announcement still says what the click did.
+      expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+    });
+
+    it('the next pending field in another section: that section opens', async () => {
+      const el = await open();
+      byName(el, 'Theory of Change, 1 pending')!.click();
+      await settle();
+      api.setValidations.mockReturnValueOnce(of(greens('toc.entries')));
+      byName(el, 'Approve Contribution 1')!.click();
+      await settle();
+      expect(sectionTitle(el)).toBe('Geographic location');
+      expect(document.activeElement?.id).toBe('review-field-geo.countries');
+    });
+
+    it('a write that fails stays on its field', async () => {
+      const el = await openGeo();
+      api.setValidations.mockReturnValueOnce(throwError(() => new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'The service is busy. Try again.' })));
+      byName(el, 'Approve Countries')!.click();
+      await settle();
+      expect(document.activeElement?.id).not.toBe('review-field-geo.regions');
+      expect(card(el, 'geo.regions')!.hasAttribute('data-flash')).toBe(false);
+      expect(sectionTitle(el)).toBe('Geographic location');
+    });
+
+    it('the last pending field: nothing to jump to, the footer offers Finish', async () => {
+      api.view.mockReturnValue(of(allGreenBut('geo.regions')));
+      const el = await open();
+      byName(el, 'Geographic location, 1 pending')!.click();
+      await settle();
+      api.setValidations.mockReturnValueOnce(
+        of(summary({ validations: ['general.title', 'general.description', 'toc.entries', 'geo.countries', 'geo.regions'].map((fieldKey) => ({ fieldKey, validated: true })) })),
+      );
+      byName(el, 'Approve Regions')!.click();
+      await settle();
+      expect(sectionTitle(el)).toBe('Geographic location');
+      expect(el.querySelector('[data-flash="true"]')).toBeNull();
+      expect(byName(el, 'Finish assessment')).toBeDefined();
+    });
+
+    it('Undo does not move', async () => {
+      const el = await open();
+      api.setValidations.mockReturnValueOnce(of(summary()));
+      byName(el, 'Undo approval of Title of Result')!.click();
+      await settle();
+      expect(sectionTitle(el)).toBe('General information');
+      expect(el.querySelector('[data-flash="true"]')).toBeNull();
     });
   });
 

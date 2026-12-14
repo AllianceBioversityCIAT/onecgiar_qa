@@ -512,8 +512,25 @@ export class ReviewView {
   private async writeGreen(key: string): Promise<boolean> {
     const route = this.routeKey();
     const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(true) : this.store.setValidated(key, true));
-    if (saved && route === this.routeKey()) this.announce(key, 'validated');
+    if (saved && route === this.routeKey()) {
+      this.announce(key, 'validated');
+      if (key !== ALL_FIELDS) this.goOnFrom(key);
+    }
     return saved;
+  }
+
+  /**
+   * F-068: a saved Approve goes on to the next field still pending, so field by field costs one click each (it was
+   * Approve + "Next to validate"). Only reached after the write went through (an AI reason saved first, an end
+   * confirmed first); nothing left pending, read only or a reader who does not validate: it stays put, and the footer
+   * offers Finish.
+   */
+  private goOnFrom(key: string): void {
+    if (!this.vm()?.canValidate || this.store.readOnly() || this.openCount() === 0) return;
+    // From the approved card in page order, when it is in the open section (it always is: Approve is on its card).
+    const here = this.current();
+    if (here && (here.toc ? here.toc.groups.some((g) => g.items.some((c) => c.id === key)) : here.fields.some((f) => f.id === key))) this.pendingAt.set(key);
+    this.goNextPending();
   }
 
   /** Undo, or Uncheck all. */

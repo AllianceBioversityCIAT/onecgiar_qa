@@ -442,6 +442,10 @@ describe('ReviewView on the assessment API', () => {
         byName(el, 'Approve Description of Result')!.click();
         await settle();
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.description'] });
+        // F-068: the page went on to the next pending field (next section); back to see the card.
+        expect(text(el.querySelector('#review-section-title')!)).not.toBe('General information');
+        byName(el, '← Previous section')!.click();
+        await settle();
         expect(byName(el, 'Undo approval of Description of Result')).toBeDefined();
         expect(byName(el, 'Approve Description of Result')).toBeUndefined();
       });
@@ -1007,6 +1011,39 @@ describe('ReviewView on the assessment API', () => {
         expect(reasonBox()).toBeNull();
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
         expect(reasonEvents()).toEqual([]);
+      });
+
+      it('F-068: once the reason is saved and the field validated, the next pending field takes the focus', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const write = new Subject<ValidationSummary>();
+        api.setValidations.mockReturnValueOnce(write);
+        const el = await open();
+        await approveIrl(el);
+        writeReason('A second pilot is in the annex');
+        anywhere('Save and validate')!.click();
+        await settle();
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
+        // Not before the write is saved.
+        expect(document.activeElement?.id).not.toBe('review-field-general.description');
+        write.next(summary({ validations: [{ fieldKey: 'general.title', validated: true }, { fieldKey: IRL, validated: true }] }));
+        write.complete();
+        await settle();
+        expect(document.activeElement?.id).toBe('review-field-general.description');
+        expect(el.querySelector('[data-flash="true"]')?.id).toBe('review-field-general.description');
+      });
+
+      it('F-068: Cancel on the reason stays where it was (nothing validated, no jump)', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const el = await open();
+        await approveIrl(el);
+        writeReason('Half a thought');
+        anywhere('Cancel')!.click();
+        await settle();
+        expect(api.setValidations).not.toHaveBeenCalled();
+        expect(document.activeElement?.id).not.toBe('review-field-general.description');
+        expect(el.querySelector('[data-flash="true"]')).toBeNull();
       });
 
       it('Cancel validates nothing and posts nothing', async () => {
