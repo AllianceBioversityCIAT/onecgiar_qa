@@ -867,6 +867,36 @@ describe('ResultsView on the worklist API', () => {
       expect(router.url).toContain('origin=updated');
     });
 
+    it('coming back to the list with an Origin filter asks once, with it: the server was already known', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: true })]));
+      const harness = await open('/results?origin=updated');
+      await router.navigateByUrl('/results/9890?timeline=29');
+      await settle(harness);
+      api.calls.length = 0;
+      await router.navigateByUrl('/results');
+      await settle(harness);
+      expect(api.calls.map((c) => c.query.origin ?? null)).toEqual([['updated']]);
+    });
+
+    it('a server that refuses origin (400, rolled back): "Try again" asks without it and the filter hides', async () => {
+      let rolledBack = false;
+      api.pageAnswer = (_id, q) =>
+        q.origin && rolledBack
+          ? throwError(() => new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'property origin should not exist' }))
+          : of(page([row('9890', rolledBack ? {} : { isReplicated: false })]));
+      const harness = await open('/results?origin=new');
+      expect(api.last().query.origin).toEqual(['new']);
+      rolledBack = true;
+      comp(harness).setStatuses(['pending']);
+      await settle(harness);
+      expect(text(harness)).toContain('The results could not load.');
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Try again'))!.click();
+      await settle(harness);
+      expect('origin' in api.last().query).toBe(false);
+      expect(codes(harness)).toEqual(['9890']);
+      expect(originFilter(harness)).toBeNull();
+    });
+
     it('a filter that matches nothing keeps the Origin filter and its chip (an empty page says nothing about the server)', async () => {
       api.pageAnswer = (_id, q) => of(q.origin ? page([], totalOf(1)) : page([row('9890', { isReplicated: false })]));
       const harness = await open('/results');
