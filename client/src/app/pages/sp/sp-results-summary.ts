@@ -111,36 +111,52 @@ export class SpResultsSummary {
   });
 }
 
-/** The overview band while the results load: same card, two tiles, the ring and three legend lines. */
+/** The overview band while the results load: same card, two tiles, the ring with its hole and four legend lines. */
 @Component({
   selector: 'qa-sp-results-summary-skeleton',
   imports: [QaLoadingImports],
   host: { class: 'block' },
   template: `
     <qa-loading label="Loading the overview" class="block rounded-xl border border-(--border) bg-(--surface) px-4 py-4 sm:px-5">
-      <qa-skeleton class="h-4 w-48 max-w-full" />
+      <!-- Ghost text (the real words, transparent on the shimmer): each line wraps where the real one does. -->
+      <p class="m-0 text-(length:--fs-15) font-semibold"><span class="qa-sk inline text-transparent">Overview</span></p>
       <div class="mt-3 flex flex-wrap items-center gap-x-8 gap-y-4">
         <div class="grid min-w-0 flex-[1_1_18rem] grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
-          @for (i of tiles; track i) {
-            <div class="flex flex-col gap-2 rounded-lg bg-(--surface-3) px-3 py-2.5">
-              <qa-skeleton class="h-3 w-28 max-w-full" />
-              <qa-skeleton class="h-6 w-16" />
+          @for (label of tiles; track label) {
+            <div class="flex flex-col gap-1 rounded-lg bg-(--surface-3) px-3 py-2.5">
+              <p class="m-0 text-(length:--fs-12) font-medium">
+                <span class="qa-sk inline text-transparent [box-decoration-break:clone]">{{ label }}</span>
+              </p>
+              <qa-skeleton class="h-(--fs-26) w-[2.5ch] text-(length:--fs-26)" />
             </div>
           }
         </div>
         <div class="flex min-w-0 flex-[1_1_20rem] flex-wrap items-center gap-4">
-          <qa-skeleton class="size-[6.5rem] flex-none rounded-full" />
-          <div class="flex min-w-0 flex-[1_1_10rem] flex-col gap-2.5">
-            @for (i of legend; track i) {
-              <qa-skeleton class="h-3 w-full max-w-[220px]" />
-            }
+          <!-- The real ring: r 50 and stroke 14 in a 120 box, so 95% wide with a hole of 43/57 of its radius. -->
+          <div class="flex size-[6.5rem] flex-none items-center justify-center">
+            <qa-skeleton
+              data-testid="sp-summary-skeleton-ring"
+              class="size-[95%] rounded-full [mask-image:radial-gradient(closest-side,transparent_75.4%,#000_calc(75.4%+1px))]"
+            />
           </div>
+          <!-- Same list as the real legend (lines of 13 px text: swatch, name, count, share), so nothing jumps on load. -->
+          <ul data-testid="sp-summary-skeleton-legend" class="m-0 flex min-w-0 max-w-[24rem] flex-[1_1_10rem] list-none flex-col gap-1.5 p-0">
+            @for (w of legend; track $index) {
+              <li class="flex min-h-[1lh] min-w-0 items-center gap-2 text-(length:--fs-13)">
+                <qa-skeleton class="size-[0.77em] flex-none rounded-[3px]" />
+                <span class="flex min-w-0 flex-1"><qa-skeleton class="h-[0.75em] max-w-full" [style.width]="w" /></span>
+                <qa-skeleton class="h-[0.75em] w-[1.5ch] flex-none" />
+                <qa-skeleton class="h-[0.75em] w-[3ch] flex-none" />
+              </li>
+            }
+          </ul>
         </div>
       </div>
     </qa-loading>
   `,
 })
 export class SpResultsSummarySkeleton {
-  protected readonly tiles = [0, 1];
-  protected readonly legend = [0, 1, 2];
+  protected readonly tiles = ['Results with comments', 'Comments'];
+  /** Four lines of names as long as the usual ones ("Returned to program", "Auto-validated"…). */
+  protected readonly legend = ['8.5rem', '10rem', '4rem', '7rem'];
 }

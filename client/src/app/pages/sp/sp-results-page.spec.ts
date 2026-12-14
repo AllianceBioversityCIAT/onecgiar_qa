@@ -205,6 +205,11 @@ describe('SpResultsPage', () => {
     it('while the results load, a skeleton with the shape of the band', async () => {
       await open();
       expect(el().querySelector('qa-sp-results-summary-skeleton qa-loading')).not.toBeNull();
+      // A ring with its hole, and the legend's lines as the real one draws them (swatch, name, count, share).
+      expect(el().querySelector('[data-testid=sp-summary-skeleton-ring]')?.className).toContain('mask-image');
+      const lines = [...el().querySelectorAll('[data-testid=sp-summary-skeleton-legend] > li')];
+      expect(lines.length).toBe(4);
+      for (const line of lines) expect(line.querySelectorAll('qa-skeleton').length).toBe(4);
       expect(band()).toBeNull();
       await flushResults(7);
       expect(el().querySelector('qa-sp-results-summary-skeleton')).toBeNull();

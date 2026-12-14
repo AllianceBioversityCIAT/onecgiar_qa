@@ -43,7 +43,12 @@ type SliceKey = Exclude<QaStatus, 'not_finished'> | 'none';
  * out of the process (grey like their badge). The colours are the badge tones of the table (st-*-fg tokens); green,
  * amber and blue pass the palette checks of the dataviz validator (adjacent CVD ΔE ≥ 23 on white). The legend prints
  * every name and number, so the colour is never the only way to read a part.
+ * Every part reads at least 3:1 on the card (WCAG 1.4.11), light and dark: the statuses out of the process and
+ * Not started share one neutral grey (`NEUTRAL`, like their neutral badge), Pending is the darker slate of its badge.
  */
+/** Neutral grey mixed from the theme's own tokens: 3.35:1 on the light card, 4.01:1 on the dark one (dataviz validator). */
+const NEUTRAL = 'color-mix(in oklab, var(--text-4) 72%, var(--surface))';
+
 const SLICES: readonly { readonly key: SliceKey; readonly color: string }[] = [
   { key: 'quality_assessed', color: 'var(--st-approved-fg)' },
   { key: 'assessed', color: 'var(--st-approved-fg)' },
@@ -52,11 +57,11 @@ const SLICES: readonly { readonly key: SliceKey; readonly color: string }[] = [
   { key: 'pending_tpb_review', color: 'var(--st-indigo-fg)' },
   { key: 'pending_ppu', color: 'var(--st-qa-fg)' },
   { key: 'unresolved', color: 'var(--st-rejected-fg)' },
-  { key: 'pending', color: 'var(--text-4)' },
-  { key: 'auto_validated', color: 'var(--border-strong)' },
-  { key: 'removed', color: 'var(--border-strong)' },
-  { key: 'removed_not_submitted', color: 'var(--border-strong)' },
-  { key: 'none', color: 'var(--surface-6)' },
+  { key: 'pending', color: 'var(--st-pending-fg)' },
+  { key: 'auto_validated', color: NEUTRAL },
+  { key: 'removed', color: NEUTRAL },
+  { key: 'removed_not_submitted', color: NEUTRAL },
+  { key: 'none', color: NEUTRAL },
 ];
 
 /** The program reads `not_finished` as Pending (changes/round-one-shared-assessment FR-9): it joins that slice. */

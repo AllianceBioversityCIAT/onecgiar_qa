@@ -61,6 +61,15 @@ describe('summarizeResults', () => {
     expect(alone).toMatch(/^var\(--/);
   });
 
+  it('the statuses out of the process and Not started share one neutral tone at 3:1 on the card; Pending keeps its own', () => {
+    // Measured with the dataviz validator: the neutral mix reads 3.35:1 on the light card and 4.01:1 on the dark one
+    // (the old --border-strong / --surface-6 read 1.5:1 and 1.4:1); Pending's slate is 27 ΔE (light) / 23 ΔE (dark) away.
+    const neutral = 'color-mix(in oklab, var(--text-4) 72%, var(--surface))';
+    const colorOf = (status: SpResultRow['status']): string => summarizeResults([row({ status })]).slices[0].color;
+    for (const status of ['auto_validated', 'removed', 'removed_not_submitted', null] as const) expect(colorOf(status)).toBe(neutral);
+    expect(colorOf('pending')).toBe('var(--st-pending-fg)');
+  });
+
   it('a share under 1% still reads "<1%", never "0%"', () => {
     // 1 of 250 = 0.4%, which rounds to 0.
     const rows = [row({ resultCode: 0, status: 'quality_assessed' }), ...Array.from({ length: 249 }, (_, i) => row({ resultCode: i + 1 }))];
