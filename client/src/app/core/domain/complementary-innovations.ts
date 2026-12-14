@@ -1,6 +1,7 @@
 // F-066 (Agnes Schneidt: "I am not sure how to review this", Santi's proposal changes/complementary-innovations-layout):
 // the "Complementary innovations / enablers / solutions" field of an Innovation Package, read as one entry per
 // innovation with its readiness side and its use side, instead of one flat text run per entry. Pure: no Angular.
+import { evidenceLinkOf } from './tag-evidence';
 
 /** The catalog key of the field (`reporting-qa-catalog-2026.json`). Only this field takes the table. */
 export const COMPLEMENTARY_KEY = 'ipsr_step_3.complementary_components';
@@ -12,11 +13,14 @@ type Labels = Readonly<Record<string, Readonly<Record<string, string | null>>>> 
 type Obj = Readonly<Record<string, unknown>>;
 
 export interface ComplementaryEvidence {
-  /** What the link reads as: the address without its scheme, a file name, or plain words. */
+  /**
+   * What the link reads as: one address without its scheme; any other value whole (two addresses, an address inside
+   * text: the table cuts it into one anchor per address), a file name, or plain words.
+   */
   readonly label: string;
   /** The full address the copy button puts in the clipboard; null when there is none. */
   readonly url: string | null;
-  /** Only an http(s) address opens. */
+  /** Only a value that is ONE http(s) address opens as one link (`evidenceLinkOf`, the rule of every evidence block). */
   readonly href: string | null;
   readonly isPrivate: boolean;
   /** "Where to find it" (the evidence `description`). */
@@ -69,10 +73,12 @@ function evidenceOf(raw: unknown): ComplementaryEvidence | null {
   const main = link ?? file;
   if (!main && !name && !where) return null;
   const url = main ?? null;
+  // Reporting only warns on a bad link and saves it anyway: a value with two addresses, or one inside text, is no href.
+  const href = url ? evidenceLinkOf(url).href : null;
   return {
-    label: url ? url.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : (name ?? 'Evidence without a link'),
+    label: href ? href.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : (url ?? name ?? 'Evidence without a link'),
     url,
-    href: url && /^https?:\/\//i.test(url) ? url : null,
+    href,
     isPrivate: raw['is_public_file'] === false,
     where,
   };
