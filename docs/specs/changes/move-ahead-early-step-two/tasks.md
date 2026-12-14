@@ -71,7 +71,7 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 
 ## T-2: Extract the close's per-membership end (no behaviour change)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S · **Depends on:** T-1
 - **Requirements:** MAS-R-8 (close part); prerequisite of MAS-R-2
 - **Design refs:** § 7.2, DD-2, DD-7, P-6..P-8, P-21

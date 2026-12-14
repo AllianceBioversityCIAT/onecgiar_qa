@@ -47,3 +47,31 @@
 - **Issues encountered:** `node_modules` missing in the worktree (installed with the frozen lockfile).
 - **Running totals vs budget:** tasks 1/10 · LOC +222/−7 (229 of ~6,000; snapshot JSON excluded) · review rounds 1/~16 — within budget.
 - **Final verification:** VERIFIED; Reviewer PASS.
+
+### T-2: Extract the close's per-membership end (no behaviour change) — PASS
+
+- **Date:** 2026-12-14
+- **Attempts:** 1
+- **Attempt 1**
+  - files changed: `server/src/assessment/step-close.service.ts` (+76/−21: exported `endMembershipByOutcome` + `MembershipEndInput`; `closeMembership` calls it), `server/src/assessment/step-close.end.spec.ts` (new, 6 tests)
+  - Implementer verification: `pnpm lint` clean except 1 pre-existing warning `schema.spec.ts:3887` (blame 67bab1fc, 2026-12-11, not this spec); `pnpm build` ok; `pnpm test --reporter=dot` → Tests 6 failed | 5414 passed | 9 skipped (Windows baseline); `pnpm test:e2e --reporter=dot` → 57 files, 1665 tests passed. Consumers: `vitest run src/assessment/step-close` → 6 passed, 1 skipped (`step-close.mysql`, no DB) — 129 tests passed, 3 skipped; `test/assessment-step-close.e2e-spec.ts` passed. Existing specs: zero edits.
+  - Falsifier (executed, red observed): actor inside `endMembershipByOutcome` changed to `{ kind: 'user', id: 7, asAdmin: true }` → `npx vitest run src/assessment/step-close.end.spec.ts` → `Tests 3 failed | 3 passed (6)` (`expected 7 to be null`; `expected undefined to be true`; audit `toMatchObject({ action: 'close_quality_assessed' })` failed); reverted → green.
+  - Evidence re-run (Leader-inline, non-author): lint (same single pre-existing warning), build OK, unit `Tests 6 failed | 5414 passed | 9 skipped (5429)`, e2e `Tests 1665 passed (1665)` → **VERIFIED**.
+  - Reviewer verdict: **PASS** — body moved verbatim (outcome → `keepUnreviewedKeys` → `applyEndCore`, round 1, system actor); locks, re-checks, `markUnfinished`, assessed-keys fallback and `AssessmentFinishedError → skipped` stay in the close; never-opened path still reaches `markUnfinished`; conforms to § 7.2, DD-2, DD-7, P-6, P-8, P-21, MAS-R-8; no conflict with the T-1 § 5 amendment.
+  - runtime events: none
+- **spawns:** implementer 28 calls, 119,988 tokens, ended partial (Not Done / Assumptions = assumptions only); reviewer not reported by host, ended complete
+- **Not Done / Assumptions (verbatim from the Implementer):**
+  - `prettier --write` reformatted the two files I touched. The `step-close.service.ts` diff shows 76 insertions and 21 deletions, which is the function plus the call site. The diff may also include some whitespace reflow.
+  - Git warns that LF will be replaced by CRLF on this file. That is the repo's existing line-ending setting.
+  - The `step-close.mysql.spec.ts` suite is skipped locally because there is no DB. It is covered only through the in-memory suites and the e2e run, so it still needs the qatest MySQL gate as usual.
+  - Leader: assumptions only, no owed item, no blocker → closable.
+- **ADVISORY (4R, non-gating):**
+  - Reliability: last test uses `rejects.toThrow()` (any error) — prefer `toThrow(AssessmentFinishedError)`; it asserts no release/audit but not `roundOneUnreviewedKeys` after `keepUnreviewedKeys` ran before the throw (MySQL rollback undoes it; the in-memory fake may not).
+  - Readability: carried-over comment "The close ends round-1 assessments only (T-2 forward pointer)" refers to an earlier spec's T-2 — ambiguous now.
+  - Risk: the helper's input does not enforce that `assessmentId` was locked; locking is the caller's job (§ 7.2).
+- **Forward pointer → T-4:** the move unit of work must lock each candidate assessment FOR UPDATE (and its membership) before calling `endMembershipByOutcome`; the helper does not lock. Re-read this when composing T-4's brief.
+- **Requirements covered:** MAS-R-8 (close part); prerequisite of MAS-R-2.
+- **Decisions made:** Skills: `nestjs`, `nestjs-data`, `nestjs-testing` — deviation from the task list: `nestjs-expert` replaced by `nestjs` (retired per `akili doctor --agents`).
+- **Issues encountered:** `feat/reopen-step-one` (`b73ac361`, F-060 T-7, 2026-12-14) also edits `step-close.service.ts` — expect a merge conflict when both branches reach `dev`/`staging`.
+- **Running totals vs budget:** tasks 2/10 · LOC +442/−28 (470 of ~6,000) · review rounds 2/~16 — within budget.
+- **Final verification:** VERIFIED; Reviewer PASS.

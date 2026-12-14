@@ -17,7 +17,11 @@ import {
 } from '../admin-config/timelines/timeline-loads.js';
 import { notificationsConfig } from '../config/notifications.config.js';
 import { EmailClient } from '../notifications/email.client.js';
-import { closeOutcome, unreviewedKeys } from './assessment-rules.js';
+import {
+  closeOutcome,
+  unreviewedKeys,
+  type CloseOutcome,
+} from './assessment-rules.js';
 import { AssessmentFinishedError } from './assessment.errors.js';
 import { applyEndCore } from './assessment.service.js';
 import {
@@ -37,6 +41,7 @@ import {
   type DueTimeline,
   type OpenMembership,
   type ReminderTimeline,
+  type StepCloseRepositories,
   type StepCloseStore,
   type StepCloseUnitOfWork,
 } from './step-close.store.js';
@@ -44,6 +49,64 @@ import {
 /** A datetime column keeps whole seconds. */
 const wholeSecond = (at: Date): Date =>
   new Date(Math.floor(at.getTime() / 1000) * 1000);
+
+/** What the shared end needs of one membership. */
+export interface MembershipEndInput {
+  /** The locked assessment; `undefined` when the result was never opened (never finished). */
+  assessmentId: number | undefined;
+  membership: Pick<OpenMembership, 'membershipId' | 'resultId' | 'phaseYear'>;
+  /** Field key to validated, from the locked assessment. */
+  validations: ReadonlyMap<string, boolean>;
+  /** Live (not withdrawn, not deleted) commented field keys of the locked assessment. */
+  liveCommentedKeys: readonly string[];
+  /** The Assessed field keys of the version in force. */
+  assessedKeys: readonly string[];
+  /** The end instant as the caller read it. */
+  at: Date;
+  requestId: string;
+}
+
+/**
+ * The close's per-membership end, shared (design 7.2, DD-2, DD-7). Under the
+ * caller's locks: computes the FR-6 outcome from the inputs and, for `returned`
+ * and `quality_assessed`, keeps the unreviewed keys (FR-12) and ends the
+ * assessment with the SYSTEM actor (`close_*` audit, `ended_by_system`). A
+ * `not_finished` outcome writes nothing: the caller marks it. A 0-row end
+ * throws `AssessmentFinishedError`; the caller decides what that means.
+ */
+export async function endMembershipByOutcome(
+  { assessments, closing }: StepCloseRepositories,
+  input: MembershipEndInput,
+): Promise<{ outcome: CloseOutcome; unreviewed: string[] }> {
+  const unreviewed = unreviewedKeys(
+    input.assessedKeys,
+    input.validations,
+    input.liveCommentedKeys,
+  );
+  const outcome = closeOutcome(
+    input.liveCommentedKeys.length > 0,
+    unreviewed,
+    input.assessmentId !== undefined,
+  );
+  if (input.assessmentId === undefined || outcome === 'not_finished') {
+    return { outcome: 'not_finished', unreviewed };
+  }
+  // FR-12: the gaps are kept at the end, with the end, never recomputed.
+  await closing.keepUnreviewedKeys(input.membership.membershipId, unreviewed);
+  await applyEndCore(assessments, {
+    assessmentId: input.assessmentId,
+    timelineResultId: input.membership.membershipId,
+    resultId: input.membership.resultId,
+    phaseYear: input.membership.phaseYear,
+    // The close ends round-1 assessments only (T-2 forward pointer).
+    round: 1,
+    status: outcome,
+    actor: { kind: 'system' },
+    at: input.at,
+    requestId: input.requestId,
+  });
+  return { outcome, unreviewed };
+}
 
 /** What the close did to one membership. */
 type CloseResult = 'returned' | 'quality_assessed' | 'not_finished' | 'skipped';
@@ -426,14 +489,20 @@ export class StepCloseService {
           locked === undefined
             ? []
             : await assessments.findLiveCommentedFieldKeys(locked.id);
-        const unreviewed = unreviewedKeys(assessed, validations, live);
         // A result with no assessment row was never opened: not finished, every Assessed field unreviewed.
-        const outcome = closeOutcome(
-          live.length > 0,
-          unreviewed,
-          locked !== undefined,
+        const { outcome, unreviewed } = await endMembershipByOutcome(
+          { assessments, closing },
+          {
+            assessmentId: locked?.id,
+            membership,
+            validations,
+            liveCommentedKeys: live,
+            assessedKeys: assessed,
+            at,
+            requestId,
+          },
         );
-        if (locked === undefined || outcome === 'not_finished') {
+        if (outcome === 'not_finished') {
           const marked = await closing.markUnfinished(
             membership.membershipId,
             unreviewed,
@@ -441,20 +510,6 @@ export class StepCloseService {
           );
           return marked ? 'not_finished' : 'skipped';
         }
-        // FR-12: the gaps are kept at the end, with the end, never recomputed.
-        await closing.keepUnreviewedKeys(membership.membershipId, unreviewed);
-        await applyEndCore(assessments, {
-          assessmentId: locked.id,
-          timelineResultId: membership.membershipId,
-          resultId: membership.resultId,
-          phaseYear: membership.phaseYear,
-          // The close ends round-1 assessments only (T-2 forward pointer).
-          round: 1,
-          status: outcome,
-          actor: { kind: 'system' },
-          at,
-          requestId,
-        });
         return outcome;
       });
     } catch (error) {
