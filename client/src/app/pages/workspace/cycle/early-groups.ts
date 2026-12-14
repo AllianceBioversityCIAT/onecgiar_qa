@@ -99,12 +99,21 @@ export function readyCounts(cells: readonly EarlyReadinessCell[]): EarlyReadyCou
   };
 }
 
-/** The step-2 strip: "N groups ready" (programs + types, as the mockup counts them), else ready single cells. */
+/**
+ * The step-2 strip: "N groups ready", a group being one program x one result type (what a move sends). A result
+ * falls in one group only, so it is never counted twice (Santi, 14-dic; it used to add whole programs + whole types).
+ */
 export function earlyStripLabel(c: EarlyReadyCounts): string | null {
-  const groups = c.programs + c.types;
-  if (groups > 0) return `${groups} ${groups === 1 ? 'group' : 'groups'} ready`;
-  if (c.cells > 0) return `${c.cells} program × type ${c.cells === 1 ? 'cell' : 'cells'} ready`;
-  return null;
+  return c.cells > 0 ? `${c.cells} ${c.cells === 1 ? 'group' : 'groups'} ready` : null;
+}
+
+/** Secondary line of the strip: the whole programs and whole result types among the ready groups, if any. */
+export function earlyStripWhole(c: EarlyReadyCounts): string | null {
+  const parts = [
+    c.programs ? `${c.programs} whole ${c.programs === 1 ? 'program' : 'programs'}` : '',
+    c.types ? `${c.types} whole ${c.types === 1 ? 'result type' : 'result types'}` : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
 }
 
 /** Hero figure of the drawer: `resubmitted + carried` over the chosen cells. */

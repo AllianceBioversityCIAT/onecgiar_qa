@@ -30,6 +30,7 @@ describe('EarlyReadyStrip', () => {
   let fixture: ComponentFixture<EarlyReadyStrip>;
   const el = () => fixture.nativeElement as HTMLElement;
   const text = () => el().textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const squashText = (n: Element | null) => n?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
   const button = (name: RegExp) => [...el().querySelectorAll('button')].find((b) => name.test(b.textContent ?? '')) ?? null;
 
   async function render(state: EarlyReadState | null): Promise<void> {
@@ -61,18 +62,37 @@ describe('EarlyReadyStrip', () => {
 
   it('says how many groups are ready and how many are not resubmitted, and opens the drawer', async () => {
     await render({ status: 'ready', readiness: readiness() });
-    expect(text()).toContain('2 groups ready');
-    expect(text()).toContain('1 not resubmitted');
+    // SP03 x innovation is the only ready cell, and it is SP03 whole and innovation whole: one group, not two (Santi 14-dic).
+    expect(text()).toContain('1 group ready');
+    expect(text()).not.toContain('2 groups ready');
+    expect(squashText(el().querySelector('[data-testid="early-strip-whole"]'))).toBe('1 whole program · 1 whole result type');
+    // The strip's "not resubmitted" is the whole timeline's; per group it is in the drawer (Santi, 14-dic).
+    expect(text()).toContain('1 not resubmitted in this timeline');
     const move = button(/move ahead early/i)!;
     expect(move.disabled).toBe(false);
     move.click();
     expect(early.openDrawerFor).toHaveBeenCalledWith(58);
   });
 
-  it('keeps the button disabled while a load runs or the cycle is read only', async () => {
+  it('while a load runs or the cycle is read only, the button says it is unavailable but keeps the focus, and opens nothing', async () => {
+    // An accepted move starts a load, then the drawer closes and hands the focus back to this button: a natively
+    // disabled button cannot take it and the focus fell to <body> (review 14-dic). aria-disabled keeps it focusable.
     early.canMove.set(false);
     await render({ status: 'ready', readiness: readiness() });
-    expect(button(/move ahead early/i)!.disabled).toBe(true);
+    const move = button(/move ahead early/i)!;
+    move.focus();
+    expect(document.activeElement).toBe(move);
+    expect(move.getAttribute('aria-disabled')).toBe('true');
+    move.click();
+    expect(early.openDrawerFor).not.toHaveBeenCalled();
+  });
+
+  it('the button is announced as available again once the move can run', async () => {
+    early.canMove.set(false);
+    await render({ status: 'ready', readiness: readiness() });
+    early.canMove.set(true);
+    await render({ status: 'ready', readiness: readiness() });
+    expect(button(/move ahead early/i)!.hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('shows the reason and hides the move when it is not available', async () => {
@@ -85,6 +105,7 @@ describe('EarlyReadyStrip', () => {
     const notReady = readiness({ cells: [readiness().cells[0]], totals: { resubmitted: 1, carried: 0, waiting: 1, moved: 0 } });
     await render({ status: 'ready', readiness: notReady });
     expect(text()).toMatch(/no group is fully resubmitted yet/i);
+    expect(text()).toContain('1 not resubmitted in this timeline');
     expect(button(/move ahead early/i)).toBeNull();
   });
 

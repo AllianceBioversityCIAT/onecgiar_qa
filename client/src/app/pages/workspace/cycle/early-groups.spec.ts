@@ -3,6 +3,7 @@ import {
   cellKey,
   cellReady,
   earlyStripLabel,
+  earlyStripWhole,
   groupReady,
   heroCount,
   programGroups,
@@ -101,11 +102,20 @@ describe('early groups (Q1)', () => {
     expect(readyCounts([])).toEqual({ programs: 0, types: 0, cells: 0 });
   });
 
-  it('labels the strip by groups, else by single cells', () => {
-    expect(earlyStripLabel({ programs: 1, types: 0, cells: 1 })).toBe('1 group ready');
-    expect(earlyStripLabel({ programs: 2, types: 1, cells: 9 })).toBe('3 groups ready');
-    expect(earlyStripLabel({ programs: 0, types: 0, cells: 2 })).toBe('2 program × type cells ready');
+  // Santi, 14-dic: the figure counts groups = program x type (what moves), so a result falls in one group only and is
+  // never counted twice (a ready cell that is a whole program AND a whole type read "2 groups").
+  it('labels the strip by program x type groups, never programs + types', () => {
+    expect(earlyStripLabel({ programs: 1, types: 1, cells: 1 })).toBe('1 group ready');
+    expect(earlyStripLabel({ programs: 2, types: 1, cells: 9 })).toBe('9 groups ready');
+    expect(earlyStripLabel({ programs: 0, types: 0, cells: 2 })).toBe('2 groups ready');
     expect(earlyStripLabel({ programs: 0, types: 0, cells: 0 })).toBeNull();
+  });
+
+  it('gives the whole programs and result types ready as secondary information', () => {
+    expect(earlyStripWhole({ programs: 1, types: 0, cells: 1 })).toBe('1 whole program');
+    expect(earlyStripWhole({ programs: 2, types: 1, cells: 9 })).toBe('2 whole programs · 1 whole result type');
+    expect(earlyStripWhole({ programs: 0, types: 3, cells: 4 })).toBe('3 whole result types');
+    expect(earlyStripWhole({ programs: 0, types: 0, cells: 2 })).toBeNull();
   });
 
   it('sums resubmitted + carried of the chosen cells for the hero', () => {
