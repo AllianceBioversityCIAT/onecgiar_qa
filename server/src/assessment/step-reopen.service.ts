@@ -15,7 +15,10 @@ import type { AdminConfigContext } from '../admin-config/admin-config.context.js
 import { nowInRome, type RomeMinute } from '../admin-config/rome-date.js';
 import type { StoredTimelineStep } from '../admin-config/timelines/timeline-rules.js';
 import type { TimelineAuditChanges } from '../database/drizzle/schema/timeline-audit-events.js';
-import type { ReopenCounts } from '../database/drizzle/schema/timeline-reopens.js';
+import type {
+  ReopenCounts,
+  ReopenSettledCounts,
+} from '../database/drizzle/schema/timeline-reopens.js';
 import {
   checkReopenDates,
   classifyCandidate,
@@ -27,6 +30,7 @@ import {
   REOPEN_BATCH_SIZE,
   STEP_REOPEN_STORE,
   STEP_REOPEN_UNIT_OF_WORK,
+  type RecordedReopen,
   type ReopenMembershipRow,
   type StepReopenReads,
   type StepReopenStore,
@@ -69,6 +73,16 @@ export interface ReopenPreview {
   reason?: ReopenRefusal;
   counts: ReopenCounts;
   timelineVersion: number;
+}
+
+/** The summary of the latest reopen (design 6, FR-8): ids, counts and reason codes only (NFR-5). */
+export interface ReopenSummary {
+  reopenId: number;
+  createdAt: string;
+  counts: ReopenCounts;
+  settledCounts: ReopenSettledCounts | null;
+  pendingRelocks: number;
+  notRelocked: Array<{ resultCode: number; reason: string | null }>;
 }
 
 const ZERO_COUNTS: ReopenCounts = {
@@ -209,6 +223,33 @@ export class StepReopenService {
       counts: countsOf(moved, selected.keptQaed, stays.length),
       timelineVersion: head.version,
     };
+  }
+
+  /**
+   * The summary of the latest reopen (FR-8): `null` when the timeline was
+   * never reopened, or when step 1 closed again after it ("until the next
+   * close"). A read: nothing is locked or written.
+   */
+  async latest(timelineId: number): Promise<ReopenSummary | null> {
+    const head = await this.store.findTimelineHead(timelineId);
+    if (head === undefined) throw new TimelineNotFoundError(timelineId);
+    const latest = await this.store.findLatestReopen(timelineId);
+    if (latest === undefined || latest.closedSince) return null;
+    return {
+      reopenId: latest.id,
+      createdAt: latest.createdAt.toISOString(),
+      counts: latest.counts,
+      settledCounts: latest.settledCounts,
+      pendingRelocks: latest.pendingRelocks,
+      notRelocked: latest.notRelocked,
+    };
+  }
+
+  /** A reopen as recorded, for the replay of a keyed request whose answer was not stored (P-19). */
+  async recorded(reopenId: number): Promise<RecordedReopen> {
+    const row = await this.store.findReopen(reopenId);
+    if (row === undefined) throw new Error(`Reopen ${reopenId} has no row`);
+    return row;
   }
 
   async reopen(

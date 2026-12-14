@@ -253,7 +253,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-testing
 
 ## T-8: Expose the reopen API (preview, reopen, latest) with errors and idempotency
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-7
 - **Requirements:**
@@ -279,7 +279,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
   - `latest` → `null` after a new close marker;
   - a log spy finds no email or name in the `step_reopen` line.
 - **Verification:** the server and HTTP commands.
-- **Falsifier:** remove the class-level permission → the role matrix goes red.
+- **Falsifier:** remove the class-level permission → the role matrix goes red. *Amended 2026-12-14 (execute time):* the global guard denies by default, so removal turns only the Admin rows red; the falsifier that exercises the matrix is swapping `ADMIN_ACCESS` for a permission a non-Admin role holds (e.g. `ASSESSOR_ACCESS`) → the non-Admin rows go red.
 - **Red run:** predicted — greenfield artifact (observed in T-8).
 - **Disqualifier:** an e2e that overrides the global guard for every test.
 - **Consumers:** `common/error-codes.ts` readers (error-code spec, if it pins the list); the OpenAPI snapshot, if one exists.

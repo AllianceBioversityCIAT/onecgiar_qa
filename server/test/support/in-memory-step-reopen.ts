@@ -3,12 +3,17 @@ import type { RomeMinute } from '../../src/admin-config/rome-date.js';
 import type { StoredTimelineStep } from '../../src/admin-config/timelines/timeline-rules.js';
 import type { CycleStatus } from '../../src/database/drizzle/schema/cycles.js';
 import type { TimelineAuditChanges } from '../../src/database/drizzle/schema/timeline-audit-events.js';
-import type { ReopenCounts } from '../../src/database/drizzle/schema/timeline-reopens.js';
 import type {
+  ReopenCounts,
+  ReopenSettledCounts,
+} from '../../src/database/drizzle/schema/timeline-reopens.js';
+import type {
+  LatestReopen,
   NewRelock,
   NewReopen,
   ReopenAuditRow,
   ReopenMembershipRow,
+  RecordedReopen,
   ReopenTimelineHead,
   StepReopenRepositories,
   StepReopenStore,
@@ -28,11 +33,15 @@ import type { InMemoryAssessmentWorld } from './in-memory-assessment.js';
 const STEP_ONE = 1;
 
 export interface FakeRelock extends NewRelock {
-  status: 'pending';
+  status: 'pending' | 'taken' | 'not_taken' | 'superseded';
+  /** The reason code of a `not_taken` answer (T-6 writes it; a test plants it). */
+  reason?: string | null;
 }
 
 export interface FakeReopen extends NewReopen {
   id: number;
+  /** `settled_counts`, written by the re-lock service (T-6); a test plants it. */
+  settledCounts?: ReopenSettledCounts | null;
 }
 
 export interface FakeTimelineAudit {
@@ -48,6 +57,8 @@ export interface FakeStepJob {
   timelineId: number;
   stepPosition: number;
   job: 'close' | 'reminder';
+  /** `done_at`; the latest-reopen read compares it with the reopen's creation. */
+  doneAt?: Date;
 }
 
 /** What the reopen adds to the assessment world: tables the world does not hold. */
@@ -210,6 +221,49 @@ export class InMemoryStepReopenStore implements StepReopenStore {
           .map((m) => m.resultCode),
       ),
     );
+  }
+
+  findReopen(reopenId: number): Promise<RecordedReopen | undefined> {
+    this.world.statements += 1;
+    const row = this.state.reopens.find((r) => r.id === reopenId);
+    return Promise.resolve(
+      row === undefined
+        ? undefined
+        : { id: row.id, timelineId: row.timelineId, counts: { ...row.counts } },
+    );
+  }
+
+  findLatestReopen(timelineId: number): Promise<LatestReopen | undefined> {
+    this.world.statements += 3;
+    const row = [...this.state.reopens]
+      .filter((r) => r.timelineId === timelineId)
+      .sort((x, y) => y.id - x.id)[0];
+    if (row === undefined) return Promise.resolve(undefined);
+    const closedSince = this.state.jobs.some(
+      (j) =>
+        j.timelineId === timelineId &&
+        j.stepPosition === STEP_ONE &&
+        j.job === 'close' &&
+        (j.doneAt ?? new Date(0)).getTime() > row.at.getTime(),
+    );
+    const relocks = this.state.relocks.filter((r) => r.reopenId === row.id);
+    const codeOf = (membershipId: number) =>
+      this.world.memberships.find((m) => m.id === membershipId)?.resultCode ??
+      membershipId;
+    return Promise.resolve({
+      id: row.id,
+      createdAt: row.at,
+      counts: { ...row.counts },
+      settledCounts: row.settledCounts ?? null,
+      closedSince,
+      pendingRelocks: relocks.filter((r) => r.status === 'pending').length,
+      notRelocked: relocks
+        .filter((r) => r.status === 'not_taken')
+        .map((r) => ({
+          resultCode: codeOf(r.timelineResultId),
+          reason: r.reason ?? null,
+        })),
+    });
   }
 }
 

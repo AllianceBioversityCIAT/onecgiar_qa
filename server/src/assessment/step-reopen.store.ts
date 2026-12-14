@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
   asc,
+  desc,
   eq,
   gt,
   inArray,
@@ -39,7 +40,10 @@ import { timelineAuditEvents } from '../database/drizzle/schema/timeline-audit-e
 import type { TimelineAuditChanges } from '../database/drizzle/schema/timeline-audit-events.js';
 import { timelineLoads } from '../database/drizzle/schema/timeline-loads.js';
 import { timelineReopens } from '../database/drizzle/schema/timeline-reopens.js';
-import type { ReopenCounts } from '../database/drizzle/schema/timeline-reopens.js';
+import type {
+  ReopenCounts,
+  ReopenSettledCounts,
+} from '../database/drizzle/schema/timeline-reopens.js';
 import { timelineResults } from '../database/drizzle/schema/timeline-results.js';
 import type { TimelineResultEndReason } from '../database/drizzle/schema/timeline-results.js';
 import { timelineStepJobs } from '../database/drizzle/schema/timeline-step-jobs.js';
@@ -122,8 +126,33 @@ export interface StepReopenReads {
   ): Promise<Set<number>>;
 }
 
-/** The pool-bound reads of the reopen preview. */
-export type StepReopenStore = StepReopenReads;
+/** A reopen as recorded: what the replay of a keyed request answers from. */
+export interface RecordedReopen {
+  id: number;
+  timelineId: number;
+  counts: ReopenCounts;
+}
+
+/** The latest reopen of a timeline with the facts of its summary (FR-8, design 6). */
+export interface LatestReopen {
+  id: number;
+  createdAt: Date;
+  counts: ReopenCounts;
+  settledCounts: ReopenSettledCounts | null;
+  /** A step-1 `close` marker was written after the reopen: the summary stops (FR-8). */
+  closedSince: boolean;
+  pendingRelocks: number;
+  /** Ids and reason codes only (NFR-5). */
+  notRelocked: Array<{ resultCode: number; reason: string | null }>;
+}
+
+/** The pool-bound reads of the reopen preview and of the summary. */
+export interface StepReopenStore extends StepReopenReads {
+  /** One reopen by id; `undefined` when there is none. */
+  findReopen(reopenId: number): Promise<RecordedReopen | undefined>;
+  /** The latest reopen of the timeline; `undefined` when it was never reopened. */
+  findLatestReopen(timelineId: number): Promise<LatestReopen | undefined>;
+}
 
 /** What the reopen records of itself (`timeline_reopens`). */
 export interface NewReopen {
@@ -462,6 +491,66 @@ export class DrizzleStepReopenStore implements StepReopenStore {
       }
     }
     return found;
+  }
+
+  async findReopen(reopenId: number): Promise<RecordedReopen | undefined> {
+    const [row] = await this.db
+      .select({
+        id: timelineReopens.id,
+        timelineId: timelineReopens.timelineId,
+        counts: timelineReopens.counts,
+      })
+      .from(timelineReopens)
+      .where(eq(timelineReopens.id, reopenId))
+      .limit(1);
+    return row;
+  }
+
+  async findLatestReopen(
+    timelineId: number,
+  ): Promise<LatestReopen | undefined> {
+    const [reopen] = await this.db
+      .select()
+      .from(timelineReopens)
+      .where(eq(timelineReopens.timelineId, timelineId))
+      .orderBy(desc(timelineReopens.id))
+      .limit(1);
+    if (reopen === undefined) return undefined;
+    // The close records its marker only while step 1 is closed (design 6): a marker after the reopen means step 1 closed again.
+    const [marker] = await this.db
+      .select({ doneAt: timelineStepJobs.doneAt })
+      .from(timelineStepJobs)
+      .where(
+        and(
+          eq(timelineStepJobs.timelineId, timelineId),
+          eq(timelineStepJobs.stepPosition, REOPEN_STEP_POSITION),
+          eq(timelineStepJobs.job, 'close'),
+        ),
+      )
+      .limit(1);
+    const relocks = await this.db
+      .select({
+        status: assessmentRelocks.status,
+        reason: assessmentRelocks.reason,
+        resultCode: t.resultCode,
+      })
+      .from(assessmentRelocks)
+      .innerJoin(t, eq(t.id, assessmentRelocks.timelineResultId))
+      .where(eq(assessmentRelocks.reopenId, reopen.id))
+      .orderBy(asc(assessmentRelocks.id));
+    return {
+      id: reopen.id,
+      createdAt: reopen.createdAt,
+      counts: reopen.counts,
+      settledCounts: reopen.settledCounts ?? null,
+      closedSince:
+        marker !== undefined &&
+        marker.doneAt.getTime() > reopen.createdAt.getTime(),
+      pendingRelocks: relocks.filter((row) => row.status === 'pending').length,
+      notRelocked: relocks
+        .filter((row) => row.status === 'not_taken')
+        .map((row) => ({ resultCode: row.resultCode, reason: row.reason })),
+    };
   }
 }
 
