@@ -182,4 +182,88 @@ export const CYCLE_ERROR = {
   TIMELINES_VERSION_STALE: 'TIMELINES_VERSION_STALE',
   /** A question, not an error: confirm, then resend the same body with `confirmInProgress: true`. */
   TIMELINES_IN_PROGRESS_UNCONFIRMED: 'TIMELINES_IN_PROGRESS_UNCONFIRMED',
+  /** Reopen step 1 (409, and the preview's `reason`): step 1 is not closed. */
+  REOPEN_NOT_CLOSED: 'REOPEN_NOT_CLOSED',
+  /** Reopen step 1: step 2 (or a later step) has opened. */
+  REOPEN_STEP_TWO_STARTED: 'REOPEN_STEP_TWO_STARTED',
+  /** Reopen step 1: round 2 has started for the timeline (a round-2 load, or results carried to round 2). */
+  REOPEN_ROUND_TWO_STARTED: 'REOPEN_ROUND_TWO_STARTED',
 } as const;
+
+/*
+ * Reopen step 1 after its close (F-060, `docs/specs/changes/reopen-step-one/design.md` § 6, Santi). ADMIN only.
+ * Copied by hand from the server (`server/src/assessment/step-reopen.service.ts`,
+ * `server/src/database/drizzle/schema/timeline-reopens.ts`): keep in sync.
+ */
+
+/** Why step 1 cannot be reopened now; new codes may appear (show them with a generic sentence). */
+export type ReopenRefusal = 'REOPEN_NOT_CLOSED' | 'REOPEN_STEP_TWO_STARTED' | 'REOPEN_ROUND_TWO_STARTED';
+
+/** What a reopen does (preview) or did (save): counts only, never names (NFR-5). */
+export interface ReopenCounts {
+  /** Results that go back to step 1 (Pending again). */
+  readonly back: number;
+  /** Of `back`, the ones the close had marked not finished. */
+  readonly notFinished: number;
+  /** Of `back`, releases not sent yet: cancelled. */
+  readonly cancelled: number;
+  /** Of `back`, releases already sent to Reporting: locked again (re-lock queued). */
+  readonly relockQueued: number;
+  /** Already Quality Assessed in Reporting: they stay final, not moved back. */
+  readonly keptQaed: number;
+  /** Active in another timeline of the cycle: left as they are. */
+  readonly activeElsewhere: number;
+}
+
+/** `GET /timelines/:id/steps/1/reopen-preview`: no lock, no write; the save recomputes under the lock. */
+export interface ReopenPreview {
+  readonly eligible: boolean;
+  /** Only when not eligible. */
+  readonly reason?: ReopenRefusal | string;
+  readonly counts: ReopenCounts;
+  /** Send it back as `version` in the reopen. */
+  readonly timelineVersion: number;
+}
+
+/** `POST /timelines/:id/steps/1/reopen` (`Idempotency-Key`): Rome minutes `YYYY-MM-DDTHH:mm`, like the timeline edit. */
+export interface ReopenStepOneBody {
+  readonly version: number;
+  /** Step 1's new closing minute: from now on (`BEFORE_TODAY`). */
+  readonly closesAt: string;
+  /** Step 2's new opening, only when it moves (it must open after the new closing). */
+  readonly step2OpensAt?: string;
+}
+
+/** 200 of the reopen: the counts at save time (they may differ from the preview) and the whole timeline. */
+export interface ReopenOutcome {
+  readonly reopenId: number;
+  readonly counts: ReopenCounts;
+  readonly timeline: Timeline;
+}
+
+/** Written once Reporting answered every re-lock. */
+export interface ReopenSettledCounts {
+  readonly relocked: number;
+  readonly notRelocked: number;
+  readonly relockSuperseded: number;
+}
+
+/** A result Reporting refused to lock again: it stays released (FR-5). */
+export interface ReopenNotRelocked {
+  readonly resultCode: number;
+  readonly reason: string;
+}
+
+/**
+ * `GET /timelines/:id/reopens/latest`: the latest reopen of step 1 until the next close, else `null`.
+ * Poll it every 30 s while `pendingRelocks > 0` (up to 15 min, NFR-2).
+ */
+export interface ReopenLatest {
+  readonly reopenId: number;
+  /** ISO 8601 UTC instant. */
+  readonly createdAt: string;
+  readonly counts: ReopenCounts;
+  readonly settledCounts: ReopenSettledCounts | null;
+  readonly pendingRelocks: number;
+  readonly notRelocked: readonly ReopenNotRelocked[];
+}
