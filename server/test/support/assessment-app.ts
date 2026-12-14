@@ -20,6 +20,7 @@ import { WORKLIST_STORE } from '../../src/assessment/worklist.store.js';
 import { UpstreamUnavailableError } from '../../src/users/catalogs/catalogs.errors.js';
 import { SNAPSHOT_STORE } from '../../src/ingestion/snapshot-store.port.js';
 import { RESULTS_FEED } from '../../src/ingestion/results-feed.port.js';
+import { presenceConfig } from '../../src/config/presence.config.js';
 import { releaseConfig } from '../../src/config/release.config.js';
 import { RELEASE_PAUSE } from '../../src/assessment/release.service.js';
 import { RELEASE_STORE } from '../../src/assessment/release.store.js';
@@ -41,6 +42,8 @@ import {
 } from '../../src/ai-suggestions/ai-run.store.js';
 import { createFakeDynamoClient } from './fake-dynamodb-client.js';
 import { InMemoryAiUsageStore } from './in-memory-ai-usage.js';
+import { InMemoryPresenceStore } from './in-memory-presence.js';
+import { PRESENCE_STORE } from '../../src/assessment/presence.store.js';
 import { FakeSnapshotStore } from './fake-snapshot-store.js';
 import {
   FakeClock,
@@ -184,6 +187,8 @@ export async function buildAssessmentApp(
   const aiRuns = new DynamoAiRunStore(aiDynamo.client, 'cgiar-qa-test');
   const aiUsage = new InMemoryAiUsageStore(world);
   const stepCloseStore = new InMemoryStepCloseStore(world);
+  // The live presence of the review page (changes/review-live-presence).
+  const presenceStore = new InMemoryPresenceStore(world);
   // The SP view (P2-3911): link codes and SP sessions.
   const spAccess = new InMemorySpAccessStore();
   const actor = async (
@@ -283,6 +288,8 @@ export async function buildAssessmentApp(
     .useValue(aiUsage)
     .overrideProvider(AI_RUN_STORE)
     .useValue(aiRuns)
+    .overrideProvider(PRESENCE_STORE)
+    .useValue(presenceStore)
     .overrideProvider(SP_ACCESS_STORE)
     .useValue(spAccess)
     .overrideProvider(SP_VIEW_STORE)
@@ -318,6 +325,8 @@ export async function buildAssessmentApp(
       .overrideProvider(releaseConfig.KEY)
       .useValue({ sweepIntervalMs: options.releaseSweepIntervalMs });
   }
+  // The presence sweeper runs no timer in the e2e app, like the release one (changes/review-live-presence H-2).
+  builder.overrideProvider(presenceConfig.KEY).useValue({ sweepIntervalMs: 0 });
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   configureApp(app);
@@ -419,6 +428,7 @@ export async function buildAssessmentApp(
     /** The step-1 close: a test calls `stepClose.run(now)` (the timer stays off in the e2e env). */
     stepClose: app.get(StepCloseService),
     stepCloseStore,
+    presenceStore,
     users,
     send,
     programScope,

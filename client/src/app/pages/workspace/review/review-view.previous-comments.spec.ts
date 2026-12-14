@@ -114,6 +114,9 @@ describe('commentFinderGroups on one page (F-051)', () => {
 });
 
 class FakeApi {
+  // review-live-presence: the page beats and leaves; no one else is here in these specs.
+  beat = vi.fn(() => of({ present: [], changes: [] }));
+  leave = vi.fn(() => of(undefined));
   view = vi.fn<(timelineId: number, code: number, round?: 1 | 2) => Observable<AssessmentView>>(() => of(withPrevious()));
   timelines = vi.fn<() => Observable<WorklistTimelines>>(() => of({ timelines: [], defaultTimelineId: 31, timeZone: 'Europe/Rome' }));
   quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([]));
