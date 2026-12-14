@@ -163,3 +163,10 @@ Gate for every task: no failing test beyond this list.
 - Santi chose option A (repair the lost late ack). The Leader showed the literal re-send was unsafe (re-sending a release that never landed would publish what the reopen cancelled) and proposed A': a `pending` re-lock for every release the reopen cancels that was already attempted (`attempts > 0`, not `refused`). **Santi approved A' (2026-12-11)** after asking whether it blocks QA (answer: no; only a ≤ 15 min wait of that result's next release and possible noise in the "not locked again" list).
 - Spec edits: `design.md` § 7 new bullet *A late ack that never landed*; § 11 new row **P-22** (`UNVERIFIED`, Medium; fallback option B as accepted risk), count 22 → 23; `tasks.md` G-1 gains P-22 (Reporting question + one TEST intake), Verification/Done when → five rows; T-6 depends on P-14a **and P-22**, scope and tests gain the lost-late-ack re-lock and the late ack tolerating an existing re-lock.
 - **Run state:** T-1..T-5 done. T-6 waits for G-1 (P-14a TEST call and P-22). T-7..T-10 depend on T-6. No eligible task.
+
+### Gate before T-7 (2026-12-14) — order amendment
+
+- **Santi (product owner, owns `server/`), 2026-12-14:** T-7 and T-8 run now, before T-6 and before G-1 (the Reporting TEST checks for P-14a and P-22 are still owed). T-7 depends on T-5 (was T-6); T-8 depends on T-7. New rule in `tasks.md`: the branch is **not merged to `dev` until T-6 is done** (otherwise reopen works in qatest with no re-lock to Reporting).
+- Santi authorizes T-7 to touch `server/src/assessment/assessment.service.ts` (`releaseAsIsAt` re-check). Yeck has unmerged work in that file on other branches: the change stays inside `releaseAsIsAt` and its comment.
+- Spec edits: `tasks.md` dependency graph + amendment paragraph; T-7 *Depends on* and its *Scope* line on `assessment.service.ts`. No requirement or design meaning changed.
+- Forward pointers recorded against T-6 at T-5 stay with T-6 (none target T-7 or T-8).

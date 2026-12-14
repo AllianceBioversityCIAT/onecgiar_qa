@@ -17,11 +17,14 @@
 
 ```
 G-1 (human: Reporting, MG, Cris) ─────────────┐
-T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8 → T-10 │
-                                   T-8 → T-9   │
+T-2 → T-3 → T-4 → T-5 → T-7 → T-8 → T-10      │
+                         T-5 → T-6            │
+                                T-8 → T-9     │
                           T-6 waits for G-1 ◄──┘
-T-8, T-9, T-10 → G-2 (human: qatest deploy + walk)
+T-6, T-8, T-9, T-10 → G-2 (human: qatest deploy + walk)
 ```
+
+**Order amendment (Santi, 2026-12-14):** T-7 and T-8 run now, before T-6 and before G-1 (G-1 still waits for the Reporting TEST checks P-14a and P-22). T-7 depends on T-5 (was T-6); T-8 depends on T-7. **Rule: the branch is not merged to `dev` until T-6 is done.** Without T-6, a reopen would work in qatest but nothing would lock the moved-back results again in Reporting.
 
 T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/database`, a shared boundary, so they run serially. T-9 (client) may run beside T-10 once T-8 has fixed the contract.
 
@@ -219,7 +222,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 ## T-7: Stop the close walk on a reopened step, guard its marker, re-check *Release as is*
 - **Status:** [ ]
 - **Size:** S
-- **Depends on:** T-6
+- **Depends on:** T-5 (was T-6; order amendment, Santi 2026-12-14)
 - **Requirements:**
   - FR-9: *Close and reopen at the same time* (BUT nothing left ended or released without a re-lock; AND the walk stops and records no close).
   - FR-7: *Second close* (AND not before the new close); *Reopened twice*.
@@ -232,7 +235,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
     - `closeTimeline` breaks the walk with no marker;
     - `CloseResult` gains `step_open`, which is not counted.
   - `step-close.store.ts`: `recordClose` inserts only while step 1 is closed.
-  - `assessment.service.ts`: `releaseAsIsAt` re-reads the not-finished mark under the lock; fix its "never cleared" comment. Tell Yeck first (work split: this file).
+  - `assessment.service.ts`: `releaseAsIsAt` re-reads the not-finished mark under the lock; fix its "never cleared" comment. Santi authorized this file on 2026-12-14; Yeck has unmerged work in it on other branches, so the change stays inside `releaseAsIsAt` and its comment.
   - `test/support/in-memory-step-close.ts` follows.
   - Backend route: lead existing design · tests `nestjs-testing`.
 - **Tests:**
