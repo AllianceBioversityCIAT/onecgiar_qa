@@ -47,8 +47,8 @@ const PENDING_LIT_MS = 4000;
 const CARD_TOP_GAP_PX = 12;
 /** F-068: a focused element the reviewer types in; the jump after an Approve never takes the focus from it. */
 const TYPING = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
-/** F-068: a dialog or menu the focus may be in (a footer confirm, the comment finder); no jump out of it either. */
-const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"]';
+/** F-068: an in-page dialog the focus may be in (e.g. a footer confirm); no jump out of it either. */
+const INLINE_DIALOG = '[role="dialog"], [role="alertdialog"]';
 
 /**
  * "Result review" (/results/:code?timeline=:id): the assessor goes through each section of one result and marks
@@ -535,15 +535,19 @@ export class ReviewView {
 
   /**
    * F-068: the reviewer has not moved on while the write was on its way: same section, no drawer or dialog of the page
-   * open (comments, sections, AI reason, end or release confirmation), Finish not asked, and not typing in a box or
-   * working in a dialog or menu (the Lead's decision, the comment finder). Else the jump would pull them out of the
-   * section they opened or take the focus, and the typing, from what they opened meanwhile.
+   * open (comments, sections, AI reason, end or release confirmation), Finish not asked, and not typing in a box of the
+   * page or in a menu (the Lead's decision, the comment finder). Else the jump would pull them out of the section they
+   * opened or take the focus, and the typing, from what they opened meanwhile.
    */
   private stillWhereApproved(section: number): boolean {
     if (this.idx() !== section || this.finishStep() !== 'none') return false;
     if (this.drawerOpen() || this.navOpen() || this.reasonOpen() || this.confirmEndOpen() || this.releaseOpen()) return false;
     const active = document.activeElement;
-    return !(active instanceof HTMLElement && (active.matches(TYPING) || !!active.closest(OVERLAY)));
+    if (!(active instanceof HTMLElement)) return true;
+    // An overlay (drawer, dialog, menu) answers by its signal above, not by the focus: one closing keeps the focus for its
+    // exit animation (~150 ms), and a fast write after "Save and validate" must still go on. A menu has no signal here.
+    if (active.closest('.cdk-overlay-container')) return !active.closest('[role="menu"]');
+    return !active.matches(TYPING) && !active.closest(INLINE_DIALOG);
   }
 
   /**

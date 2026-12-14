@@ -436,6 +436,27 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
         expect(card(el, 'geo.regions')!.hasAttribute('data-flash')).toBe(false);
       });
 
+      it('the focus still inside an overlay that is leaving (a dialog keeps it for its exit animation): it does go on', async () => {
+        // After "Save and validate" the AI reason dialog closes (its signal is already false) but keeps the focus in its
+        // box for ~150 ms; a fast answer lands in that window. The page's overlays answer by their signals, not the focus.
+        const el = await openGeo();
+        const land = slowWrite();
+        byName(el, 'Approve Countries')!.click();
+        await settle();
+        const container = document.createElement('div');
+        container.className = 'cdk-overlay-container';
+        container.innerHTML = '<div class="cdk-overlay-pane" data-state="closed"><div role="dialog"><input id="leaving-box" /></div></div>';
+        document.body.appendChild(container);
+        try {
+          document.querySelector<HTMLInputElement>('#leaving-box')!.focus();
+          land(greens('geo.countries'));
+          await settle();
+          expect(card(el, 'geo.regions')!.getAttribute('data-flash')).toBe('true');
+        } finally {
+          container.remove();
+        }
+      });
+
       it('still in the section with nothing open: it does go on (the guard is not a blanket stop)', async () => {
         const el = await openGeo();
         const land = slowWrite();
