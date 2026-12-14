@@ -24,8 +24,9 @@ export class ReviewEvidenceLink {
 }
 
 /**
- * The evidence Reporting keeps for one field, under that field: the evidence of a Principal Impact Area tag (F-028)
- * and of a readiness or use level. One block for every field that has its own evidence, so they all read the same.
+ * The evidence Reporting keeps for one field, under that field: the evidence of a Principal Impact Area tag (F-028),
+ * of a readiness or use level, and of an Innovation Use result's user numbers. One block for every field that has its
+ * own evidence, so they all read the same.
  * With no item it says so in one line (`missing`): amber when Reporting asks for that evidence (`warn`), quiet otherwise.
  */
 @Component({

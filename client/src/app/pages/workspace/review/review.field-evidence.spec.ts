@@ -411,3 +411,99 @@ describe('ReviewFieldCard: an evidence address is never cut, in any block', () =
     for (const el of addresses) expectWraps(el);
   });
 });
+
+// ---------- User numbers of an Innovation Use result ----------
+
+// Santi (back lead), 14-dic-2026: outside packages the user-number rows have no `evidence_link` of their own; they read
+// the result's evidence flagged `innovation_use_related` (the same entries as its use level).
+const IU_ACTORS = 'innovation_use.current_use.actors';
+const IU_ORGANIZATIONS = 'innovation_use.current_use.organizations';
+const IU_MEASURES = 'innovation_use.current_use.measures';
+const IU_NUMBERS = [IU_ACTORS, IU_ORGANIZATIONS, IU_MEASURES];
+const iuActors = (over: Partial<AssessmentField> = {}): AssessmentField =>
+  field({ key: IU_ACTORS, label: 'Actors', type: 'list', value: [{ actor_type: 3, other_actor_type: null, sex_and_age_disaggregation: true, women: null, women_youth: null, men: null, men_youth: null, how_many: 82 }], labels: { actor_types: { '3': 'Farmers / (agro)pastoralists / herders / fishers' } }, subfieldLists: { actor_type: 'actor_types' }, ...over });
+const iuOrganizations = (over: Partial<AssessmentField> = {}): AssessmentField =>
+  field({ key: IU_ORGANIZATIONS, label: 'Organizations', type: 'list', value: [{ institution_type: 46, other_institution: null, how_many: 12, graduate_students: null }], ...over });
+const iuMeasures = (over: Partial<AssessmentField> = {}): AssessmentField =>
+  field({ key: IU_MEASURES, label: 'Other quantitative measures of innovation use (e.g. # of hectares)', type: 'list', value: [{ unit_of_measure: 'hectares', quantity: 1500 }], ...over });
+const iuNumbers = (over: Partial<AssessmentField> = {}): AssessmentSection => section('iu_current_use', [iuActors(over), iuOrganizations(over), iuMeasures(over)]);
+
+describe('Review mapper: the evidence of the user numbers of an Innovation Use result', () => {
+  it('actors, organizations and measures list the evidences flagged for innovation use, not the others', () => {
+    const vm = page([iuNumbers(), section('evidence', [evidenceField([ev({ innovation_readiness_related: true }), ev({ link: USE_LINK, innovation_use_related: true, description: 'Table 2' }), ev({ link: 'https://other.org', gender_related: true })])])]);
+    for (const key of IU_NUMBERS) {
+      expect(cardOf(vm, key).useNumbersEvidence).toEqual([{ label: USE_LINK, href: USE_LINK, also: null, isPrivate: false, where: 'Table 2' }]);
+      // Their rows have no link of their own: the flat text stays, no row-by-row links.
+      expect(cardOf(vm, key).linkRows).toBeNull();
+      expect(cardOf(vm, key).levelEvidence).toBeNull();
+    }
+  });
+
+  it('evidence read, none flagged for use: an empty list (one quiet line on the card)', () => {
+    const vm = page([iuNumbers(), section('evidence', [evidenceField([ev({ innovation_readiness_related: true })])])]);
+    for (const key of IU_NUMBERS) expect(cardOf(vm, key).useNumbersEvidence).toEqual([]);
+  });
+
+  it('no Evidence section, one that cannot be read, or an empty one Reporting does not require: nothing', () => {
+    for (const key of IU_NUMBERS) expect(cardOf(page([iuNumbers()]), key).useNumbersEvidence).toBeNull();
+    for (const e of [evidenceField(null), evidenceField('a link'), evidenceField([ev({ innovation_use_related: true })], { notApplicable: true }), evidenceField([], { required: false })]) {
+      for (const key of IU_NUMBERS) expect(cardOf(page([iuNumbers(), section('evidence', [e])]), key).useNumbersEvidence).toBeNull();
+    }
+  });
+
+  it('a number field with no rows, only blank rows, or that does not apply has no evidence block', () => {
+    const evidence = section('evidence', [evidenceField([ev({ innovation_use_related: true })])]);
+    for (const over of [{ value: [] }, { value: null }, { value: [{ unit_of_measure: null, quantity: null }] }, { notApplicable: true }] as Partial<AssessmentField>[]) {
+      for (const key of IU_NUMBERS) expect(cardOf(page([iuNumbers(over), evidence]), key).useNumbersEvidence).toBeNull();
+    }
+  });
+
+  it('the use level keeps its own block; the 2030 projection and "Other fields" take none', () => {
+    const projection = field({ key: 'innovation_use.projection_2030.actors', label: 'Actors', type: 'list', value: [{ actor_type: 3, how_many: 500 }] });
+    const vm = page([section('iu_use_level', [iul()]), section('iu_projection_2030', [projection]), section('evidence', [evidenceField([ev({ link: USE_LINK, innovation_use_related: true })])])], [iuActors()]);
+    expect(cardOf(vm, IUL).useNumbersEvidence).toBeNull();
+    expect(cardOf(vm, IUL).levelEvidence?.map((i) => i.label)).toEqual([USE_LINK]);
+    expect(cardOf(vm, 'innovation_use.projection_2030.actors').useNumbersEvidence).toBeNull();
+    expect(cardOf(vm, IU_ACTORS).useNumbersEvidence).toBeNull();
+  });
+});
+
+describe('ReviewFieldCard: evidence of the user numbers of an Innovation Use result', () => {
+  const use = (items: unknown[]) => page([iuNumbers(), section('evidence', [evidenceField(items)])]);
+
+  it('lists the evidence flagged for use under each number field, in the shared block: a link that opens in a new tab', () => {
+    for (const key of IU_NUMBERS) {
+      const el = render(use([ev({ link: USE_LINK, innovation_use_related: true, description: 'Table 2', is_public_file: false })]), key);
+      const block = el.querySelector('qa-review-field-evidence [data-testid="numbers-evidence"]')!;
+      expect(text(block)).toContain('Evidence for these numbers');
+      const a = block.querySelector<HTMLAnchorElement>('a')!;
+      expect(a.getAttribute('href')).toBe(USE_LINK);
+      expect(a.getAttribute('target')).toBe('_blank');
+      expect(a.getAttribute('rel')).toContain('noopener');
+      expectWraps(a);
+      expect(text(block)).toContain('(Private)');
+      expect(text(block)).toContain('Where to find it: Table 2');
+      expect(el.querySelector('[data-testid="numbers-evidence-missing"]')).toBeNull();
+      expect(el.querySelector('[data-testid="level-evidence"]')).toBeNull();
+    }
+  });
+
+  it('evidence read and none flagged for use: one quiet line, not the amber notice of a tag', () => {
+    const el = render(use([ev({ innovation_readiness_related: true })]), IU_ORGANIZATIONS);
+    const line = el.querySelector('[data-testid="numbers-evidence-missing"]')!;
+    expect(text(line)).toBe('No evidence flagged for innovation use in Reporting.');
+    expect(line.className).not.toContain('st-editing');
+    expect(el.querySelector('[data-testid="numbers-evidence"]')).toBeNull();
+  });
+
+  it('an address that is not http(s) is text, never an anchor', () => {
+    const block = render(use([ev({ link: 'javascript:alert(1)', innovation_use_related: true })]), IU_MEASURES).querySelector('[data-testid="numbers-evidence"]')!;
+    expect(block.querySelectorAll('a').length).toBe(0);
+    expect(text(block)).toContain('javascript:alert(1)');
+  });
+
+  it('nothing at all when the Evidence section cannot be read', () => {
+    const el = render(page([iuNumbers()]), IU_ACTORS);
+    expect(el.querySelector('qa-review-field-evidence')).toBeNull();
+  });
+});

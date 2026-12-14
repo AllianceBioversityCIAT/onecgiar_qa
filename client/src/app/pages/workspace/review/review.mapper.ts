@@ -19,7 +19,7 @@ import {
 import { ActingRole, reviewerLabel, reviewersLabel } from '../../../core/api/acting-role';
 import { evidenceEntry, isEvidence } from '../../../core/domain/evidence-entry';
 import { COMPLEMENTARY_KEY, complementaryEntries, complementaryEvidenceEntries } from '../../../core/domain/complementary-innovations';
-import { EVIDENCE_KEY, EvidenceLists, PACKAGE_CORE_EVIDENCE_KEYS, ROW_EVIDENCE_KEY, hasRowEvidence, levelEvidence, rowEvidence } from '../../../core/domain/field-evidence';
+import { EVIDENCE_KEY, EvidenceLists, PACKAGE_CORE_EVIDENCE_KEYS, ROW_EVIDENCE_KEY, hasRowEvidence, levelEvidence, rowEvidence, useNumbersEvidence } from '../../../core/domain/field-evidence';
 import { TagEvidenceItem, evidenceTags, tagEvidence } from '../../../core/domain/tag-evidence';
 import {
   ReviewerMode,
@@ -806,6 +806,16 @@ function levelEvidenceOf(f: AssessmentField, lists: EvidenceLists, level: number
 }
 
 /**
+ * The evidence of an Innovation Use result's user numbers, for the card to list under each number field
+ * (`useNumbersEvidence`). Null when the field holds no numbers (not applicable, empty, only blank rows), as a level
+ * with no value has no block.
+ */
+function useNumbersEvidenceOf(f: AssessmentField, lists: EvidenceLists): readonly TagEvidenceItem[] | null {
+  const noNumbers = isEmpty(f.value) || (Array.isArray(f.value) && f.value.every(isBlankEntry));
+  return f.notApplicable || noNumbers ? null : useNumbersEvidence(f.key, lists);
+}
+
+/**
  * A list whose rows carry their own evidence link (the current use of the core innovation of an Innovation Package:
  * actors, organizations, measures), row by row: the same text as the flat value without the link, and the link beside
  * it. Null when the field has no such rows (the flat text stays).
@@ -898,6 +908,7 @@ export function toFieldVm(
     iaGroupStart: false,
     tagEvidence: tags && !tags.items.length && !ev.tagsComplete ? null : tags,
     levelEvidence: levelEvidenceOf(f, ev.lists, levelNumber),
+    useNumbersEvidence: useNumbersEvidenceOf(f, ev.lists),
     linkRows: linkRowsOf(f),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
     complementary: f.key === COMPLEMENTARY_KEY && !f.notApplicable ? complementaryEntries(f.value, f.labels) : null,

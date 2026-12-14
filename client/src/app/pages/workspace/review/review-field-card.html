@@ -122,6 +122,10 @@
     <!-- The evidence Reporting keeps for a readiness / use level, in the same block as a tag's (meeting of 14-dic-2026). -->
     <qa-review-field-evidence testId="level-evidence" title="Evidence for this level" [items]="le" missing="No evidence flagged for this level in Reporting." />
   }
+  @if (f.useNumbersEvidence; as ne) {
+    <!-- Innovation Use user numbers: their rows hold no link, so the result's evidence flagged for use (Santi, 14-dic-2026). -->
+    <qa-review-field-evidence testId="numbers-evidence" title="Evidence for these numbers" [items]="ne" missing="No evidence flagged for innovation use in Reporting." />
+  }
 
   @if (f.nowInReporting) {
     <p class="m-0 text-(length:--fs-13) leading-[1.5] text-pretty wrap-anywhere whitespace-pre-line text-(--text-3)">Now in Reporting: <span class="font-medium text-(--text-2)">{{ f.nowInReporting }}</span></p>

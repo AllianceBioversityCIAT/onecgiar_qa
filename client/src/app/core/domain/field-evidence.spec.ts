@@ -1,4 +1,4 @@
-import { EVIDENCE_KEY, EvidenceLists, hasRowEvidence, levelEvidence, rowEvidence, takesLevelEvidence } from './field-evidence';
+import { EVIDENCE_KEY, EvidenceLists, hasRowEvidence, levelEvidence, rowEvidence, takesLevelEvidence, takesUseNumbersEvidence, useNumbersEvidence } from './field-evidence';
 
 const LINK = 'https://hdl.handle.net/10568/185065';
 
@@ -127,5 +127,63 @@ describe('rowEvidence: the evidence link of a current-use row (Innovation Packag
   it('an address that is not http(s) is kept as text, never a link', () => {
     expect(rowEvidence({ evidence_link: 'javascript:alert(1)' })).toEqual({ label: 'javascript:alert(1)', href: null });
     expect(rowEvidence({ evidence_link: 'See the annual report, page 4' })).toEqual({ label: 'See the annual report, page 4', href: null });
+  });
+});
+
+describe('useNumbersEvidence: the evidence of the user numbers of an Innovation Use result', () => {
+  // Santi (back lead), 14-dic-2026: outside packages the rows have no `evidence_link`; they read the result's evidence.
+  const NUMBERS = ['innovation_use.current_use.actors', 'innovation_use.current_use.organizations', 'innovation_use.current_use.measures'];
+
+  it('actors, organizations and measures read the evidences flagged `innovation_use_related`, and only those', () => {
+    const held = lists({ [EVIDENCE_KEY]: [ev({ innovation_readiness_related: true }), ev({ link: 'https://use.org', innovation_use_related: true, description: 'Table 2' }), ev({ link: 'https://other.org', gender_related: true })] });
+    for (const key of NUMBERS) {
+      expect(takesUseNumbersEvidence(key)).toBe(true);
+      expect(useNumbersEvidence(key, held)).toEqual([{ label: 'https://use.org', href: 'https://use.org', also: null, isPrivate: false, where: 'Table 2' }]);
+    }
+  });
+
+  it('the same entries as the use level of the result, read the same way', () => {
+    const held = lists({ [EVIDENCE_KEY]: [ev({ innovation_use_related: true }), ev({ link: 'https://use.org/2', file_url: 'https://files.org/2.pdf', innovation_use_related: true, is_public_file: false })] });
+    for (const key of NUMBERS) expect(useNumbersEvidence(key, held)).toEqual(levelEvidence(IUL, held));
+  });
+
+  it('Evidence read but none flagged for use: an empty list (the card says so in one line)', () => {
+    for (const key of NUMBERS) {
+      expect(useNumbersEvidence(key, lists({ [EVIDENCE_KEY]: [ev({ innovation_readiness_related: true })] }))).toEqual([]);
+      expect(useNumbersEvidence(key, lists({ [EVIDENCE_KEY]: [] }))).toEqual([]);
+      expect(useNumbersEvidence(key, lists({ [EVIDENCE_KEY]: ['x', null, ev({ innovation_use_related: 'true' })] }))).toEqual([]);
+    }
+  });
+
+  it('an Evidence section that cannot be read: null, nothing to show', () => {
+    for (const key of NUMBERS) expect(useNumbersEvidence(key, lists({}))).toBeNull();
+  });
+
+  it('only http(s) opens: any other address is text', () => {
+    const held = lists({ [EVIDENCE_KEY]: [ev({ link: 'javascript:alert(1)', innovation_use_related: true }), ev({ link: 'www.cgiar.org/report', innovation_use_related: true })] });
+    expect(useNumbersEvidence(NUMBERS[0], held)?.map((i) => [i.label, i.href])).toEqual([
+      ['javascript:alert(1)', null],
+      ['www.cgiar.org/report', null],
+    ]);
+  });
+
+  it('any other field takes none: the 2030 projection, the package current use (own row links), the levels, the rest', () => {
+    const held = lists({ [EVIDENCE_KEY]: [ev({ innovation_use_related: true })] });
+    const others = [
+      'innovation_use.projection_2030.actors',
+      'innovation_use.projection_2030.organizations',
+      'innovation_use.projection_2030.measures',
+      'innovation_use.current_use_update.new_users_added',
+      'ipsr_step_3.core.current_use.actors',
+      IUL,
+      IRL,
+      'general.title',
+      'toString',
+    ];
+    for (const key of others) {
+      expect(useNumbersEvidence(key, held)).toBeNull();
+      expect(takesUseNumbersEvidence(key)).toBe(false);
+    }
+    for (const key of NUMBERS) expect(takesLevelEvidence(key)).toBe(false);
   });
 });

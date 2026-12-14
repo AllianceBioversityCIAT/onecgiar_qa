@@ -150,6 +150,12 @@ export interface FieldVm extends CardStatusVm {
    * cannot be read, a level 0 or a package list with none).
    */
   readonly levelEvidence?: readonly TagEvidenceItem[] | null;
+  /**
+   * The evidence of an Innovation Use result's user numbers (current use: actors, organizations, measures): its
+   * `evidence.items` flagged for use, as for the use level. Same reading as `levelEvidence`: empty = none flagged (one
+   * quiet line), absent / null = nothing to show (another field, no numbers, the Evidence section cannot be read).
+   */
+  readonly useNumbersEvidence?: readonly TagEvidenceItem[] | null;
   /** A list whose rows carry their own evidence link (Innovation Package current use), row by row. Absent / null = the flat text. */
   readonly linkRows?: readonly EvidenceLinkRowVm[] | null;
   /** F-028: an evidence field as one row per evidence (text + the names it is tagged for). Null on any other field. */
