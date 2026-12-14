@@ -13,7 +13,7 @@
 | Source | Santi in chat, 2026-12-14 (no Jira ticket yet); requirement source questions answered in chat |
 | Verified at | `origin/staging` `7632e68e` |
 | Builds on | `changes/move-ahead-early` (step 2 → 3, on staging, PR #23) |
-| Status | Draft — awaiting Santi's approval |
+| Status | Approved (Santi, 2026-12-14): "aprobamos y seguimos con el specify", with decisions D1–D4 in § 12 |
 
 ## 2. Intent
 
@@ -34,7 +34,7 @@ So today a group the assessors already finished still waits for step 1's date, a
 
 ## 4. Proposed Outcome
 
-1. The admin sees, per cell (program × result type) of a timeline in step 1, whether the cell is **ready**: every one of its round-1 results was signed off by all its assessors and would end as *Returned to program* or *Quality assessed*, not as *not finished*.
+1. The admin sees, per cell (program × result type) of a timeline in step 1, whether the cell is **ready**: every one of its round-1 results is *Assessed*, meaning every assessor assigned to that result gave Finish (one assessor or two, whatever the result has: two is never required), and it would end as *Returned to program* or *Quality assessed*, not as *not finished*.
 2. The admin moves chosen ready cells. Each of their results **ends round 1 right away, as the step-1 close would end it**: comments become visible, Reporting is told (returned / QA'd), and the result is stamped as moved early to step 2.
 3. The program **can respond on moved results immediately**, even though step 2 has not started by date, and until step 2 closes by date like everyone else.
 4. **Results left in step 1 are untouched.** Their assessors keep writing and withdrawing, the step-1 close still runs on its date and ends them as today, and their programs see nothing early.
@@ -44,14 +44,15 @@ So today a group the assessors already finished still waits for step 1's date, a
 - A readiness read for step 1 (per cell), mirroring the step-2 matrix of `changes/move-ahead-early`.
 - An early "end of round 1" for chosen ready cells, reusing the step-1 close's own per-result end (`closeOutcome` + `applyEndCore`), scoped to those memberships, with audit and the Reporting release.
 - A per-membership mark ("moved early to step 2") and the program-side gates it opens: comment visibility, respond, the assessor's clarification answer, the QA stage shown, and the round-1 withdraw window (which must stay closed once the assessment has ended).
-- `front-contract.md` for Yeck.
+- **Chaining, one step at a time (D4):** a group moved early to step 2 counts as being in step 2 even while the timeline is still in step 1 by date. Once its program has resubmitted every result, it can be moved to step 3 with the existing early move (`changes/move-ahead-early`). That move's gate is widened from "the timeline's step 2 is in progress and the step-1 close reached every round-1 result" to the same conditions judged **for the chosen cells only**. A group never jumps from step 1 straight to step 3.
+- `front-contract.md` for Yeck, including the **confirmation warning** before a step-1 move (D3): *"These N results close for the assessors and are sent to the program. This cannot be undone."*
 
 ## 6. Non-Goals
 
 - Moving cells that still have a result not signed off or that would end `not_finished` (same rule as Q1 of the previous spec: only complete groups).
 - An automatic move. It is always a manual QA Admin action.
 - Undoing a move: once Reporting is told the result was returned, it cannot be taken back.
-- Moving straight from step 1 to step 3.
+- Moving straight from step 1 to step 3 in one move (D4: always one step at a time).
 - Any change in Reporting (PRMS).
 - The front (Yeck).
 
@@ -63,7 +64,7 @@ So today a group the assessors already finished still waits for step 1's date, a
 | Assessors | Lose write access only on the results of moved cells, which are finished; unchanged on everything else |
 | Science programs (SP view, Reporting embed) | Can answer moved results before step 2's date |
 | Reporting (PRMS) | Receives the returned / QA'd release earlier for moved results; same message as at the close |
-| Lead / step 2→3 early move | Moved results become normal round-1 *returned* results, so they feed the existing step 2→3 matrix (see open question 3) |
+| Lead / step 2→3 early move | Moved results become normal round-1 *returned* results, so they feed the existing step 2→3 matrix (chained per D4) |
 | Specs | `changes/move-ahead-early` (pattern, `moved_early_at`), `changes/round-one-shared-assessment` (two assessors, sign-off), `assessment/step-1-assessment` (close rules), `feat/reopen-step-one` / F-060 (dev only; reopens step 1 — interaction to check) |
 
 ## 8. Visual Reference
@@ -101,12 +102,19 @@ So today a group the assessors already finished still waits for step 1's date, a
 
 ## 12. Risks, Dependencies, And Open Questions
 
-| # | Item | Default in this proposal |
+**Decisions (Santi, 2026-12-14):**
+
+| # | Decision |
+|---|---|
+| D1 | **Ready** = every round-1 result of the cell is *Assessed*: every assessor assigned to it gave Finish. One or two assessors, whatever the result has; two is not required. A result that would end `not_finished` (signed off but with unreviewed fields and no comment) keeps its cell **not ready**. Auto-validated and not-in-QA KPs are not candidates (already released at load) |
+| D2 | **Read-only for assessors after the move**, exactly as after the step-1 close: no new comment, withdraw, validation or Finish on moved results. **Results not moved stay open** to their assessors until step 1 closes by date |
+| D3 | **Extra protection:** readiness is re-checked under lock right before writing. If an assessor edited after Finish and the result is no longer *Assessed*, the move is refused and nothing is written. The front shows the irreversible confirmation warning (§ 5) |
+| D4 | **Chaining, one step at a time:** a group is in the step it was moved to, whatever the timeline's date. Step 1 → 2 (this spec), then 2 → 3 (existing move, gate widened to the chosen cells). Never 1 → 3 in one move |
+
+| # | Item | Note |
 |---|---|---|
-| Q1 | **What does "ready" mean in step 1?** | Every round-1 result of the cell is signed off by **all** its assessors (shared assessment: both) and would end `returned` or `quality_assessed`, not `not_finished`. Auto-validated and not-in-QA KPs are not candidates (already released at load) |
-| Q2 | Do assessors lose writing on moved results? | Yes: the assessment has ended, as after the close. Results not moved: no change |
-| Q3 | Chaining: a group moved early to step 2, then resubmitted by its program — can it also move early to step 3 before step 2's date? | Today's step 2→3 move requires step 2 `in_progress` and the step-1 close done for every round-1 result (`ROUND_ONE_OPEN`). Default: **not in this spec**. It is possible once step 2 starts by date. Confirm |
-| Q4 | Can a group be moved before step 1 closes, i.e. while other groups are still in step 1? | Yes. That is the point of the feature |
+| Q4 | A group can be moved while other groups are still in step 1 | Yes. That is the point of the feature |
+| Q5 | Q3 of `changes/move-ahead-early` (TPB window on moved results) | Still pending with MG; this spec inherits whatever is decided there |
 | R1 | Irreversible: Reporting is told the result was returned or QA'd | Q1 readiness is re-checked under lock before writing; the move is refused with nothing written if any cell is not ready |
 | R2 | `feat/reopen-step-one` (F-060, dev only) reopens step 1 | Check its interaction in specify (premise ledger); its migration also has to be renumbered |
 | R3 | Every SP gate reads the timeline-wide programs step state (`sp-response.service.ts`, `sp-view.service.ts`, `sp-thread.ts`) | All of them must read the stamp, or one screen says "read only" on an answerable result. Enumerated in the design's premise ledger |
