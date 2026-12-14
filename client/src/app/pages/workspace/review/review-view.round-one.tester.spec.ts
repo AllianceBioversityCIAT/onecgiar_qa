@@ -156,7 +156,7 @@ describe('ReviewView, shared round 1 — Tester gaps (changes/round-one-shared-a
       const el = await open();
       await toConfirm(el);
       const confirm = text(el.querySelector('[role="alertdialog"]'));
-      expect(confirm).toContain('Other assessors can still add to this result until step 1 closes.');
+      expect(confirm).toContain('You and the other assessors can keep editing this result until step 1 closes. Finishing tells the team your review is done.');
       expect(confirm).not.toContain('cannot be undone');
       expect(confirm).not.toContain('The result becomes');
       expect(confirm).not.toContain('Quality Assessed');
@@ -171,7 +171,7 @@ describe('ReviewView, shared round 1 — Tester gaps (changes/round-one-shared-a
       byName(el, 'Finish assessment')!.click();
       await settle();
       expect(toasts.success).toHaveBeenCalledTimes(1);
-      expect(toasts.success).toHaveBeenCalledWith('Your assessment is finished.');
+      expect(toasts.success).toHaveBeenCalledWith('Your review is marked as done. You can keep editing this result until step 1 closes.');
       expect(String(toasts.success.mock.calls[0][0])).not.toMatch(/returned|Quality Assessed/i);
       expect(el.querySelector('[data-testid="review-read-only"]')).toBeNull();
     });
