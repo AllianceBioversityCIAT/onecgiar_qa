@@ -257,6 +257,11 @@ export interface StepCardVM {
    * ahead to the Lead step early (move-ahead-early). null on every other step.
    */
   earlyApiId: number | null;
+  /**
+   * The Lead step is still upcoming but already open for the results moved ahead early (an `early` load, front
+   * contract § 3): the card reads "Open early" and when it opens for the rest.
+   */
+  earlyOpen: boolean;
 }
 
 export interface TimelineVM {
@@ -315,7 +320,7 @@ const STATUS_CLASS: Record<string, string> = {
  * Live data has no test or close endpoint yet: those actions show as "Coming soon" (F-061: export has one).
  * `loadable`: the timeline can take a sync now (`loadTargets`) and no load runs; the menu names the round in force.
  */
-export function timelineVM(t: Timeline, loadable = false): TimelineVM {
+export function timelineVM(t: Timeline, loadable = false, earlyOpen = false): TimelineVM {
   const soon = t.apiId != null;
   const n = t.steps.length;
   const closed = t.status === 'Closed';
@@ -347,6 +352,7 @@ export function timelineVM(t: Timeline, loadable = false): TimelineVM {
       hasProgress: !soon && st.kind === 'active' && st.of > 0,
       waiting: held && (i === 0 || (opens != null && opens <= now)),
       nobody: '',
+      earlyOpen: earlyOpen && !closed && st.kind === 'future' && p.audienceKey === 'lead_assessors',
       earlyApiId: t.apiId != null && !closed && st.kind === 'active' && p.audienceKey === 'programs' ? t.apiId : null,
     };
   });

@@ -142,6 +142,27 @@ describe('CycleLoads', () => {
     expect(loads.active()).toMatchObject({ timelineId: 't28', loadId: 4 });
   });
 
+  // @akili-spec changes/move-ahead-early (front contract § 3: step 3 "Open early" from an `early` load in GET loads)
+  it('resume notes the timelines that hold an early move (QA Test 58: load 50 early, load 49 normal)', async () => {
+    const early = { cells: [{ programId: 442, resultTypeKey: 'capacity_sharing' }, { programId: 442, resultTypeKey: 'other_outcome' }] };
+    let calls = 0;
+    listAnswer = () =>
+      ++calls === 1
+        ? of([item({ id: 50, status: 'completed', round: 2, stepPosition: 3, total: 2, early }), item({ id: 49, status: 'completed' })])
+        : of([item({ id: 51, status: 'completed' })]);
+    await loads.resume(timelines());
+    expect([...loads.earlyTimelines()]).toEqual([27]);
+  });
+
+  it('a failed early move does not count; a running one does, and the counter still follows it', async () => {
+    const early = { cells: [{ programId: 3, resultTypeKey: 'policy_change' }] };
+    let calls = 0;
+    listAnswer = () => (++calls === 1 ? of([item({ id: 5, status: 'failed', early })]) : of([item({ id: 6, status: 'running', early })]));
+    await loads.resume(timelines());
+    expect([...loads.earlyTimelines()]).toEqual([28]);
+    expect(loads.active()).toMatchObject({ timelineId: 't28', loadId: 6 });
+  });
+
   it('resume with nothing running leaves the button free', async () => {
     listAnswer = () => of([item({ status: 'completed' })]);
     await loads.resume(timelines());

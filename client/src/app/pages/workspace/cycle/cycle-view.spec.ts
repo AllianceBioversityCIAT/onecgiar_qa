@@ -38,6 +38,7 @@ class FakeLoads {
   readonly finished = signal(null);
   readonly starting = signal(false);
   readonly running = signal(false);
+  readonly earlyTimelines = signal<ReadonlySet<number>>(new Set());
   resume = vi.fn();
 }
 
@@ -48,6 +49,7 @@ class FakeEarly {
   readonly moving = signal(false);
   readonly error = signal(null);
   readonly canMove = signal(true);
+  readonly movedTimelines = signal<ReadonlySet<number>>(new Set());
   stateOf = vi.fn(() => null);
   ensure = vi.fn();
   read = vi.fn();

@@ -73,13 +73,15 @@ export class CycleView implements OnInit {
   protected readonly officialVM = computed(() => {
     const t = this.official();
     this.clock.minute(); // timelineVM reads the clock inside (step states, "Opens today", round in force)
-    return t ? timelineVM(t, this.loadable().has(t.id)) : null;
+    return t ? timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t)) : null;
   });
   /** The Sub-timelines section lists sub-timelines only; the official timeline has its own card. */
   private readonly subs = computed(() => this.timelines().filter((t) => t.kind === 'Sub-timeline'));
   private readonly liveList = computed(() => this.subs().filter((t) => t.status !== 'Closed').sort(byStartDesc));
   private readonly closedList = computed(() => this.subs().filter((t) => t.status === 'Closed').sort(byStartDesc));
-  protected readonly liveVMs = computed(() => (this.clock.minute(), this.liveList().map((t) => timelineVM(t, this.loadable().has(t.id)))));
+  protected readonly liveVMs = computed(() => (this.clock.minute(), this.liveList().map((t) => timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t)))));
+  /** Timelines holding an early move: an `early` load in GET loads, or a readiness read that counts moved results. */
+  private readonly earlyOpenIds = computed(() => new Set([...this.loads.earlyTimelines(), ...this.early.movedTimelines()]));
   protected readonly closedVMs = computed(() => (this.clock.minute(), this.closedList().map((t) => timelineVM(t))));
   /** Ids of the timelines that can take a sync now: until their last step closes (none while a load runs or the cycle is closed). */
   private readonly loadable = computed(
@@ -139,6 +141,10 @@ export class CycleView implements OnInit {
   ngOnInit(): void {
     // Then follow a load of the cycle that is still running (opened in another tab, or before a reload).
     void this.store.load().then(() => this.loads.resume(this.store.timelines()));
+  }
+
+  private isEarlyOpen(t: Timeline): boolean {
+    return t.apiId != null && this.earlyOpenIds().has(t.apiId);
   }
 
   // ---- Lookups ----

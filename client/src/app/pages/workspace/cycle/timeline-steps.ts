@@ -76,7 +76,7 @@ import { EarlyReadyStrip } from './early-ready-strip';
           <li
             [qaReveal]="$index"
             class="relative flex min-h-[164px] min-w-0 flex-col gap-2 rounded-lg border p-[14px] text-left hover:border-(--border-strong) has-[[data-step-open]:focus-visible]:shadow-(--focus-ring)"
-            [class]="s.state === 'active' ? 'border-(--border-accent) bg-(--surface) shadow-(--shadow-card)' : 'border-transparent bg-(--surface-5)'"
+            [class]="s.state === 'active' ? 'border-(--border-accent) bg-(--surface) shadow-(--shadow-card)' : s.earlyOpen ? 'border-(--tint-border) bg-(--tint)' : 'border-transparent bg-(--surface-5)'"
             [attr.aria-current]="s.state === 'active' ? 'step' : null"
           >
             <!-- State dot, only when the rail is hidden (narrow cards) -->
@@ -144,12 +144,16 @@ import { EarlyReadyStrip } from './early-ready-strip';
                   }
                 }
                 @default {
+                  @if (s.earlyOpen) {
+                    <!-- Results moved ahead early already wait here for the Lead assessors (move-ahead-early). -->
+                    <span class="qa-tag qa-dot qa-tag--ok px-2 py-[2px]">Open early</span>
+                  }
                   @if (s.waiting) {
                     <span class="qa-tag qa-dot qa-tag--warn px-2 py-[2px]">Waiting for results</span>
                   } @else if (s.days === 0) {
-                    <span class="text-(length:--fs-12) text-(--text-muted)">Opens today at <span class="font-(family-name:--qa-mono) tabular-nums">{{ s.opensTime }}</span></span>
+                    <span class="text-(length:--fs-12) text-(--text-muted)">Opens@if (s.earlyOpen) { for the rest} today at <span class="font-(family-name:--qa-mono) tabular-nums">{{ s.opensTime }}</span></span>
                   } @else {
-                    <span class="text-(length:--fs-12) text-(--text-muted)">Opens in <span class="font-(family-name:--qa-mono) tabular-nums">{{ s.days }}</span> {{ s.dayWord }}</span>
+                    <span class="text-(length:--fs-12) text-(--text-muted)">Opens@if (s.earlyOpen) { for the rest} in <span class="font-(family-name:--qa-mono) tabular-nums">{{ s.days }}</span> {{ s.dayWord }}</span>
                   }
                 }
               }

@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { LoadsApi } from '../../../core/api/loads-api';
-import { LOAD_ERROR, LoadDetail, LoadItem, LoadStarted, LoadStatus } from '../../../core/api/loads.models';
+import { LOAD_ERROR, LoadDetail, LoadItem, LoadStarted, LoadStatus, isEarlyLoad } from '../../../core/api/loads.models';
 import { toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { CycleStore } from './cycle-store';
@@ -51,6 +51,8 @@ export class CycleLoads {
   /** A start is in flight: the confirm button spins and a second tap does nothing. */
   readonly starting = signal(false);
   readonly running = computed(() => this.active() !== null);
+  /** API ids of the timelines holding an early move (an `early` load that did not fail): their Lead step is open early. */
+  readonly earlyTimelines = signal<ReadonlySet<number>>(new Set());
 
   private timer: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
@@ -87,7 +89,11 @@ export class CycleLoads {
     const lists = await Promise.all(
       withId.map((t) => firstValueFrom(this.api.list(t.apiId)).then((items) => ({ t, items }), () => null)),
     );
-    if (this.active() || this.destroyed) return;
+    if (this.destroyed) return;
+    const early = new Set<number>();
+    for (const entry of lists) if (entry?.items.some((i) => isEarlyLoad(i) && i.status !== 'failed')) early.add(entry.t.apiId);
+    this.earlyTimelines.set(early);
+    if (this.active()) return;
     for (const entry of lists) {
       const newest = entry?.items[0];
       if (entry && newest?.status === 'running') {

@@ -379,6 +379,36 @@ describe('cycle.logic', () => {
     });
   });
 
+  // @akili-spec changes/move-ahead-early (front contract § 3, mockup state 4: step 3 "Open early")
+  describe('timelineVM — the Lead step opened early for moved results', () => {
+    const t58 = (status: Timeline['status'] = 'Live'): Timeline => ({
+      ...timeline(status, [
+        { ...step('Assess', '20 Oct 2026', '30 Oct 2026'), audienceKey: 'assessors', state: 'closed' },
+        { ...step('Programs respond', '01 Nov 2026', '05 Nov 2026'), audienceKey: 'programs', state: 'in_progress' },
+        { ...step('QA open for Lead Assessors', '06 Nov 2026', '08 Nov 2026'), audienceKey: 'lead_assessors' },
+        { ...step('TPB', '09 Nov 2026', '10 Nov 2026'), audienceKey: 'tpb' },
+      ]),
+      apiId: 58,
+    });
+
+    it('the Lead step still upcoming reads "Open early" when the timeline holds an early move', () => {
+      expect(timelineVM(t58(), false, true).steps.map((s) => s.earlyOpen)).toEqual([false, false, true, false]);
+      expect(timelineVM(t58(), false, false).steps.every((s) => !s.earlyOpen)).toBe(true);
+      expect(timelineVM(t58('Closed'), false, true).steps.every((s) => !s.earlyOpen)).toBe(true);
+    });
+
+    it('the card shows the tag and when it opens for the rest', () => {
+      const fixture = TestBed.createComponent(TimelineSteps);
+      fixture.componentRef.setInput('timeline', timelineVM(t58(), false, true));
+      fixture.detectChanges();
+      const cards = [...(fixture.nativeElement as HTMLElement).querySelectorAll('li')];
+      const lead = cards[2].textContent?.replace(/\s+/g, ' ') ?? '';
+      expect(lead).toContain('Open early');
+      expect(lead).toContain('Opens for the rest in 3 days');
+      expect(cards[3].textContent).not.toContain('Open early');
+    });
+  });
+
   describe('parseDate — only real calendar days', () => {
     it('31 Feb and 31 Nov are not dates; 29 Feb only in a leap year', () => {
       expect(parseDate('31 Feb 2026')).toBeNull();
