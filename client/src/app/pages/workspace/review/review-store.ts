@@ -21,7 +21,7 @@ import {
   ValidationsBody,
 } from '../../../core/api/assessment.models';
 import { AccessControl } from '../../../core/access/access-control';
-import { hasOpenComment, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
+import { awaitsLeadDecision, hasOpenComment, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { formatDay, splitMoment } from '../../../core/domain/rome-date';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
@@ -169,6 +169,11 @@ const RESULT_CHANGED = 'This result changed. Look at the fields again, then try 
  * page also says it on the button, which then offers no click (F-068).
  */
 export const NOTHING_TO_CHECK = 'Every core field is already validated or escalated to TPB.';
+/**
+ * Round 2: Approve all found nothing to send because what is left waits for the Lead's decision on a round-1 comment
+ * (the server refuses those whole, `ASSESSMENT_CORE_COMMENT_UNDECIDED`). Said on the button and in a toast (F-068).
+ */
+export const DECIDE_FIRST = 'Decide the round-1 comments first: agree with the program or escalate them.';
 
 /** What the toast says when a write ended the assessment, by the status it ended with. */
 const ENDED_MESSAGES: Readonly<Record<Exclude<AssessmentStatus, 'pending'>, string>> = {
@@ -270,9 +275,9 @@ export class ReviewStore implements OnDestroy {
   /** Field keys with a green/grey write on its way (`ALL_FIELDS` for Check all / Uncheck all). */
   readonly validating = signal<ReadonlySet<string>>(new Set());
   /**
-   * F-068: how many fields "Approve all" turns green, by the same rule `setAllValidated` sends with. Round 2 with an
-   * escalated core field: the keys it would send (0 = nothing to send, the page offers no click). Otherwise (`all`):
-   * every Assessed field not green yet, commented ones too.
+   * F-068: how many fields "Approve all" turns green, by the same rule `setAllValidated` sends with. Round 2 with a
+   * core field escalated or waiting for the Lead's decision: the keys it would send (0 = nothing to send, the page
+   * offers no click). Otherwise (`all`): every Assessed field not green yet, commented ones too.
    */
   readonly approveAllCount = computed(() => {
     const keys = this.checkAllKeys();
@@ -280,6 +285,8 @@ export class ReviewStore implements OnDestroy {
     const page = this.vm();
     return page ? Math.max(0, page.total - page.validated) : 0;
   });
+  /** F-068: why Approve all has nothing to send (round 2), or null when it sends something. Same text as its toast. */
+  readonly approveAllHint = computed(() => this.nothingToCheck(this.checkAllKeys()));
   readonly commenting = signal(false);
   /** Id of the comment being withdrawn. */
   readonly withdrawing = signal<number | null>(null);
@@ -498,16 +505,17 @@ export class ReviewStore implements OnDestroy {
 
   /**
    * Check all / Uncheck all: every Assessed field of the result, in one request. Round 2 (contract § 4.2): Check all is
-   * refused whole once a core field is escalated, so then it sends the grey fields that are not escalated
-   * (`fieldKeys`); a refusal for an escalate the page did not know yet reads the view again and sends those once.
+   * refused whole once a core field is escalated or waits for the Lead's decision on a round-1 comment, so then it
+   * sends the grey fields that are neither (`fieldKeys`, F-068); a refusal for an escalate the page did not know yet reads the view again and sends those once.
    */
   setAllValidated(validated: boolean): Promise<boolean> {
     // @akili-spec changes/review-live-presence
     // FR-3: on an out-of-date page the first tap only reads the result again; nothing is written.
     if (this.rereadIfOutdated()) return Promise.resolve(false);
     const keys = validated ? this.checkAllKeys() : null;
-    if (keys && !keys.length) {
-      this.toasts.info(NOTHING_TO_CHECK);
+    const nothing = this.nothingToCheck(keys);
+    if (nothing) {
+      this.toasts.info(nothing);
       return Promise.resolve(false);
     }
     const roundTwo = this.view()?.round === 2;
@@ -515,19 +523,38 @@ export class ReviewStore implements OnDestroy {
   }
 
   /**
-   * Round 2 with an escalated core field: the actionable fields in scope (core, or all with the `all` scope) that are neither green nor escalated, in page
-   * order. `null` when nothing is escalated (Check all goes as `all`) or in round 1. `named`: the escalated fields the
-   * server named in a refusal (`error.fields`, front contract § 9.3); they count as escalated whatever the view shows.
+   * Round 2 with a core field escalated or waiting for the Lead's decision on a round-1 comment: the actionable fields
+   * in scope (core, or all with the `all` scope) that are neither green, nor escalated, nor waiting, in page order. The
+   * server refuses the whole request when one target is escalated (`ASSESSMENT_FIELD_ESCALATED`) or waiting
+   * (`ASSESSMENT_CORE_COMMENT_UNDECIDED`, F-068), so those never go. `null` when none is (Check all goes as `all`) or in
+   * round 1. `named`: the escalated fields the server named in a refusal (`error.fields`, front contract § 9.3); they
+   * count as escalated whatever the view shows.
    */
   private checkAllKeys(named: readonly string[] = []): readonly string[] | null {
+    const cores = this.approveAllReach();
+    if (!cores) return null;
+    const held = (f: AssessmentField) => named.includes(f.key) || isEscalated(f) || awaitsLeadDecision(f);
+    if (!cores.some(held)) return null;
+    return cores.filter((f) => !isGreen(f) && !held(f)).map((f) => f.key);
+  }
+
+  /**
+   * Why Approve all sends nothing (`keys` from `checkAllKeys`, empty), or null. A grey field waiting for a decision says
+   * so (the Lead can act on it); else everything left is escalated.
+   */
+  private nothingToCheck(keys: readonly string[] | null): string | null {
+    if (!keys || keys.length) return null;
+    const waiting = (this.approveAllReach() ?? []).some((f) => !isGreen(f) && awaitsLeadDecision(f));
+    return waiting ? DECIDE_FIRST : NOTHING_TO_CHECK;
+  }
+
+  /** Round 2: the fields Approve all reaches (actionable, in the Lead's scope), in page order; null in round 1. */
+  private approveAllReach(): readonly AssessmentField[] | null {
     const view = this.view();
     if (view?.round !== 2) return null;
     // P-16 (FR-11): the Lead's scope decides which fields Check all reaches (core only, or every Assessed field).
     const scope = view.leadScope ?? 'core';
-    const cores = view.sections.flatMap((s) => s.fields).filter((f) => inScope(f, scope) && f.actionable !== false);
-    const escalated = (f: AssessmentField) => named.includes(f.key) || isEscalated(f);
-    if (!cores.some(escalated)) return null;
-    return cores.filter((f) => !isGreen(f) && !escalated(f)).map((f) => f.key);
+    return view.sections.flatMap((s) => s.fields).filter((f) => inScope(f, scope) && f.actionable !== false);
   }
 
   /**
@@ -554,8 +581,9 @@ export class ReviewStore implements OnDestroy {
         // Still holding the busy mark: no second tap gets in while the view is read and the keys are sent.
         await this.reload();
         const keys = this.still(at) ? this.checkAllKeys(e.fieldKeys) : null;
-        if (keys && !keys.length) {
-          this.toasts.info(NOTHING_TO_CHECK);
+        const nothing = this.nothingToCheck(keys);
+        if (nothing) {
+          this.toasts.info(nothing);
           return false;
         }
         if (keys) {

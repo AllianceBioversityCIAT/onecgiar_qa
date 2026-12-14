@@ -7,7 +7,7 @@ import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/rout
 import { filter, map } from 'rxjs';
 import { ASSESSMENT_ERROR } from '../../../core/api/assessment.models';
 import { fieldLabel } from '../../../core/domain/field-label';
-import { inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
+import { awaitsLeadDecision, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, skeletonRows } from '../../../ui';
@@ -24,7 +24,7 @@ import { ReviewLeadThread } from './review-lead-thread';
 import { FooterMode, ReviewFooter } from './review-footer';
 import { CardAction, SectionNavVm } from './review-model';
 import { ReviewSkeleton } from './review-skeleton';
-import { ALL_FIELDS, NOTHING_TO_CHECK, ReviewStore } from './review-store';
+import { ALL_FIELDS, ReviewStore } from './review-store';
 import { AiReasonDialog } from './ai/ai-reason-dialog';
 import { AiReasonAsk, REVIEW_AI_PROVIDERS, ReviewAiHook } from './ai/review-ai-hook';
 import { ReviewTocSection, TocCardAction } from './review-toc-section';
@@ -271,13 +271,15 @@ export class ReviewView {
     return !!page && page.total > 0 && page.validated === page.total;
   });
   /**
-   * F-068: how many fields "Approve all" turns green, from the store's own rule (round 2 with an escalated core field it
-   * sends only the grey fields that are not escalated), so the count never promises more or less than the request.
+   * F-068: how many fields "Approve all" turns green, from the store's own rule (round 2 with a core field escalated or
+   * waiting for a decision on a round-1 comment it sends only the grey fields that are neither), so the count never
+   * promises more or less than the request.
    */
   protected readonly approveAllCount = this.store.approveAllCount;
-  /** F-068: not all green, yet Approve all would send nothing (the rest is escalated): no number and no click. */
+  /** F-068: not all green, yet Approve all would send nothing (the rest is escalated or waits for a decision): no number and no click. */
   protected readonly nothingToApprove = computed(() => !this.allGreen() && this.approveAllCount() === 0);
-  protected readonly nothingToApproveHint = NOTHING_TO_CHECK;
+  /** Why, in the button's title: the store's own reason (decide the round-1 comments first, or all escalated). */
+  protected readonly nothingToApproveHint = this.store.approveAllHint;
   /**
    * A green write that leaves every core field green ends the assessment as Quality Assessed, and that cannot be
    * undone (FR-14): the reviewer confirms it first. Holds the field key, or `ALL_FIELDS` for Check all.
@@ -612,8 +614,10 @@ export class ReviewView {
     const cores = (view?.sections ?? []).flatMap((s) => s.fields).filter((f) => inScope(f, scope));
     // Round 2: a field with a round-1 comment still waiting for the Lead's decision cannot turn green (409
     // ASSESSMENT_CORE_COMMENT_UNDECIDED): the write is sent as is and the refusal shows on the card, no confirmation.
-    const undecided = (key: string) => cores.some((f) => f.key === key && f.thread?.some((t) => t.decidable && !t.decision));
+    const undecided = (key: string) => cores.some((f) => f.key === key && awaitsLeadDecision(f));
     if (key !== ALL_FIELDS && undecided(key)) return false;
+    // F-068: Approve all leaves a grey field waiting for a decision out of its request, so it stays grey: no end.
+    if (key === ALL_FIELDS && cores.some((f) => !isGreen(f) && awaitsLeadDecision(f))) return false;
     // Round 2: an escalated core field stays grey whatever is validated, so no green write can end the review.
     if (cores.some(isEscalated)) return false;
     // Round 1 never ends on a green write (FR-3): no confirmation of an end that cannot happen.
