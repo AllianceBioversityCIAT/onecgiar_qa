@@ -29,12 +29,12 @@ Today round 1 ends for every result of a timeline at once, when step 1 closes by
 | Cell | One science program × one result type of a timeline, taken from the round-1 membership (lead program, result type) |
 | Group | A set of cells: a whole program, a whole result type, or single cells |
 | Step-1 candidate | An open round-1 membership of the timeline that the step-1 close would end: pending, not ended, not marked not finished. Auto-validated and not-in-QA results are never candidates |
-| Assessed | A candidate where at least one assessor gave Finish and every assessor who wrote on the result gave Finish after their last change. One assessor or two, whoever worked on it; two is never required. QA has no per-result assignment: it knows who wrote (corrected 2026-12-14, design P-3) |
+| Assessed | A candidate on which every user who wrote on it (an Admin acting as Assessor included) gave Finish, none changed it after their Finish (a change in the same second is not after), and at least one gave Finish. One assessor or two, whoever worked on it; two is never required. QA has no per-result assignment (corrected 2026-12-14, design P-3; Admin rows decided by Santi after judgment W-1) |
 | Would not finish | An Assessed candidate that the step-1 close would mark *not finished*: unreviewed fields and no live comment |
 | Ready cell (step 1) | A cell with at least one candidate where every candidate is Assessed and none would not finish |
 | Move to step 2 | Ending round 1 now for every candidate of chosen ready cells, as the step-1 close would end it |
 | Moved to step 2 | A round-1 membership ended by a move to step 2 |
-| In step 2 (for a cell) | The timeline's step 2 is in progress by date, or every candidate of the cell was moved to step 2 |
+| In step 2 (for a cell) | The timeline's step 2 is in progress by date, or the cell has at least one result moved to step 2 and no step-1 candidate left (judgment C-4) |
 
 ## 4. System Context & Scope
 
@@ -175,7 +175,8 @@ The system SHALL let the program see and answer the comments of a result moved t
 #### Scenario: Step 2 closed
 - GIVEN step 2 has closed by date
 - WHEN SP02 answers on a moved result
-- THEN it is refused, as for any result today
+- THEN the response is refused, as for any result today
+- AND the comments stay visible to SP02, as for any result after step 2 closes
 - BUT it must NOT open step 2 early for any result not moved
 
 #### Scenario: QA stage
