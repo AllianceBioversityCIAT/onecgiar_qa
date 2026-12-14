@@ -362,3 +362,11 @@ spawns: implementer 73 calls, 217869 tokens, ended complete; reviewer (risk/secu
 - **Owed:** 4 (tab close → gone within 70 s), 5 (read-only Admin not seen; this is also the falsifier), 6 (SP view unchanged), NFR-1 p95 from the network panel, U-1, and the T-6 390/768/1440 px screenshots with the AA check.
 - **Product feedback (Santi):** the strip works; its look will be improved later. Not new work in this spec.
 - **Leader note:** `feat/review-presence` was merged to `staging` (`b1544e90`, staging CI run 49312933036 success) with Yeck's OK, given to Santi on 14-Dec, before items 4–6 were walked. The owed checks are not blockers for staging, but they should run before the staging → `main` PR.
+
+**T-7 close (2026-12-14) — `[x]` with Santi's OK**
+- **4. B closes the tab — PASS.** Santi: the other account disappears from the strip after the tab is closed.
+- **6. SP view — PASS.** Santi: the SP view does not change.
+- **5. Read-only Admin not seen (also the falsifier) — waived by Santi, not observed.** It is covered by the T-3 e2e (`writable && !finished` drops the row; the case "removes the row of a caller who turns Act-as to Read only") and by the setup observation on 8634, where read-only callers wrote no row.
+- **NFR-1 p95 and U-1 — not measured on qatest; waived by Santi.** The statement count per beat stays as pinned in T-3 (6 in round 1).
+- **T-6 visual check (390/768/1440 px screenshots, AA) — waived by Santi.** He accepted the strip as it looks on qatest, with the look to be improved later, outside this spec.
+- **Santi's OK:** "todo lo apruebo" (14-Dec). T-6 and T-7 flip to `[x]`.
