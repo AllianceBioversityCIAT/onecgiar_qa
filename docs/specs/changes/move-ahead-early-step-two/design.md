@@ -84,6 +84,8 @@ All under `ADMIN_ACCESS`, new controller, `programId` is the CLARISA id.
 
 `ready` = `notAssessed == 0 && wouldNotFinish == 0 && assessed > 0`. Always 200 for time reasons; 404 / 403 as usual.
 
+The three counts are disjoint and sum to the cell's open candidates: `assessed` = Assessed and the close would end it; `wouldNotFinish` = Assessed but the close would mark it not finished (a subset of the glossary's Assessed, reported apart); `notAssessed` = the rest. `moved` counts separately (already moved, not candidates). Decided by Santi, 2026-12-14 (T-3 gate).
+
 ### 6.2 `POST /api/v1/timelines/:id/step-two-moves` (MAS-R-2)
 
 - Body `{ "earlyCells": [{ programId, resultTypeKey }, …] }`, `Idempotency-Key` required (`@Idempotent({ required: true })`, P-16).
