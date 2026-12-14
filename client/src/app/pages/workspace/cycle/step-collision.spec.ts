@@ -1,4 +1,22 @@
-import { clearRangeLabel, clearableAfter, clearedDates, clearedNote, clearNextLabel, closingCollision, collisionMessage, latestCloseMessage, minuteBefore } from './step-collision';
+import {
+  canShift,
+  clearRangeLabel,
+  clearableAfter,
+  clearedDates,
+  clearedNote,
+  clearNextLabel,
+  closingCollision,
+  closingShift,
+  collisionMessage,
+  latestCloseMessage,
+  minuteBefore,
+  shiftAmount,
+  shiftLabel,
+  shiftPrompt,
+  shiftReachesPast,
+  shiftedDates,
+  shiftedNote,
+} from './step-collision';
 
 const row = (start: string, end: string, startTime = '00:00', endTime = '23:59') => ({ start, end, startTime, endTime });
 
@@ -54,5 +72,45 @@ describe('step collision (a closing that runs into the next opening)', () => {
       endTime: '23:59',
       batch: true,
     });
+  });
+});
+
+describe('moving later steps with a closing (MG via Ángel, 11-Dec)', () => {
+  it('measures the closing change in calendar minutes, both ways; unreadable = 0', () => {
+    expect(closingShift(row('', '14 Dec 2026'), row('', '16 Dec 2026'))).toBe(2880);
+    expect(closingShift(row('', '14 Dec 2026', '00:00', '23:59'), row('', '14 Dec 2026', '00:00', '12:00'))).toBe(-719);
+    expect(closingShift(row('', '14 Dec 2026'), row('', ''))).toBe(0);
+  });
+
+  it('moves opening and closing together (length kept), across months, years and the summer-time change', () => {
+    expect(shiftedDates(row('30 Dec 2026', '31 Dec 2026', '00:00', '23:59'), 1440)).toEqual(row('31 Dec 2026', '01 Jan 2027', '00:00', '23:59'));
+    expect(shiftedDates(row('01 Mar 2027', '05 Mar 2027', '12:01', '12:00'), -1441)).toEqual(row('28 Feb 2027', '04 Mar 2027', '12:00', '11:59'));
+    // 28 Mar 2027 is the summer-time change in Rome: the wall clock moves, the hour stays.
+    expect(shiftedDates(row('27 Mar 2027', '27 Mar 2027', '00:00', '23:59'), 1440)).toEqual(row('28 Mar 2027', '28 Mar 2027', '00:00', '23:59'));
+    expect(shiftedDates(row('', '05 Mar 2027'), 1440)).toEqual(row('', '05 Mar 2027'));
+    expect(canShift(row('', '05 Mar 2027'))).toBe(false);
+    expect(canShift(row('01 Mar 2027', '05 Mar 2027'))).toBe(true);
+  });
+
+  it('says the amount and the steps in plain words', () => {
+    expect(shiftAmount(1440)).toBe('+1 day');
+    expect(shiftAmount(-2880)).toBe('−2 days');
+    expect(shiftAmount(1440 + 270)).toBe('+1 day 4 h 30 min');
+    expect(shiftAmount(30)).toBe('+30 min');
+    expect(shiftLabel([2], 1440)).toBe('Move step 3 too (+1 day)');
+    expect(shiftLabel([1, 2, 3], -2880)).toBe('Move steps 2–4 too (−2 days)');
+    expect(shiftPrompt(0, [1, 2, 3], 2880)).toBe('Step 1 now closes 2 days later. Move steps 2–4 by the same amount, keeping their lengths?');
+    expect(shiftPrompt(1, [2], -60)).toBe('Step 2 now closes 1 h earlier. Move step 3 by the same amount, keeping its length?');
+    expect(shiftedNote([1, 2, 3], 1440)).toBe('Steps 2–4 moved +1 day. Check them, then save.');
+    expect(shiftedNote([2], -60)).toBe('Step 3 moved −1 h. Check it, then save.');
+  });
+});
+
+describe('moving earlier never reaches now', () => {
+  const rows = [row('01 Dec 2026', '14 Dec 2026'), row('15 Dec 2026', '20 Dec 2026'), row('21 Dec 2026', '24 Dec 2026')];
+  it('is refused when a moved opening lands at or before now; later moves are always fine', () => {
+    expect(shiftReachesPast(rows, [1, 2], -4 * 1440, '2026-12-11T09:00')).toBe(true);
+    expect(shiftReachesPast(rows, [1, 2], -3 * 1440, '2026-12-11T09:00')).toBe(false);
+    expect(shiftReachesPast(rows, [1, 2], 2 * 1440, '2026-12-30T00:00')).toBe(false);
   });
 });

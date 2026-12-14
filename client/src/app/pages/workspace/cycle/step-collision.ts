@@ -91,3 +91,92 @@ export function clearedNote(range: readonly number[]): string {
   const who = range.length === 1 ? `Step ${range[0] + 1} dates` : `Steps ${range[0] + 1}–${range[range.length - 1] + 1} dates`;
   return `${who} cleared. Enter them again, then save.`;
 }
+
+/** `2026-12-15T12:00` → whole minutes on the Rome calendar (wall clock, no zone: a summer-time change never moves it). */
+function calendarMinutes(moment: string): number | null {
+  const m = splitMoment(moment);
+  const d = m ? parseDay(m.day) : null;
+  if (!m || !d) return null;
+  return Date.UTC(d.year, d.month - 1, d.day, Number(m.time.slice(0, 2)), Number(m.time.slice(3))) / 60000;
+}
+
+/** Minutes from `from` to `to` (step closings, as the rows hold them), or 0 when either is unreadable. */
+export function closingShift(from: Pick<Dates, 'end' | 'endTime'>, to: Pick<Dates, 'end' | 'endTime'>): number {
+  const a = calendarMinutes(toApiMoment(from.end, from.endTime));
+  const b = calendarMinutes(toApiMoment(to.end, to.endTime));
+  return a == null || b == null ? 0 : b - a;
+}
+
+/** A row's day and time moved by `minutes` on the calendar ("15 Dec 2026", "00:00" + 2 days → "17 Dec 2026", "00:00"). */
+function shiftMoment(day: string, time: string, minutes: number): { day: string; time: string } | null {
+  const at = calendarMinutes(toApiMoment(day, time));
+  if (at == null) return null;
+  const d = new Date((at + minutes) * 60000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return {
+    day: formatDay(`${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`),
+    time: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`,
+  };
+}
+
+/** True when both the opening and the closing can be moved (a row with an empty or mistyped date is left alone). */
+export function canShift(row: Dates): boolean {
+  return !!toApiMoment(row.start, row.startTime) && !!toApiMoment(row.end, row.endTime);
+}
+
+/** The row moved by `minutes`: opening and closing together, so its length stays the same. */
+export function shiftedDates<T extends Dates>(row: T, minutes: number): T {
+  const start = shiftMoment(row.start, row.startTime, minutes);
+  const end = shiftMoment(row.end, row.endTime, minutes);
+  if (!start || !end) return row;
+  return { ...row, start: start.day, startTime: start.time, end: end.day, endTime: end.time };
+}
+
+/** `+2 days`, `−1 day 4 h`, `+30 min` (the amount the later steps move). */
+export function shiftAmount(minutes: number): string {
+  const sign = minutes < 0 ? '−' : '+';
+  let left = Math.abs(minutes);
+  const days = Math.floor(left / 1440);
+  left %= 1440;
+  const hours = Math.floor(left / 60);
+  const mins = left % 60;
+  const parts = [days ? `${days} ${days === 1 ? 'day' : 'days'}` : '', hours ? `${hours} h` : '', mins ? `${mins} min` : ''].filter(Boolean);
+  return `${sign}${parts.join(' ')}`;
+}
+
+/** "Steps 3–4" / "Step 3" (1-based in the text). */
+function stepsName(range: readonly number[]): string {
+  return range.length === 1 ? `step ${range[0] + 1}` : `steps ${range[0] + 1}–${range[range.length - 1] + 1}`;
+}
+
+/** "Move step 3 too (+2 days)" / "Move steps 3–4 too (+2 days)". */
+export function shiftLabel(range: readonly number[], minutes: number): string {
+  return `Move ${stepsName(range)} too (${shiftAmount(minutes)})`;
+}
+
+/** "Step 2 now closes 2 days later (+2 days). Move step 3 the same, keeping its length?" */
+export function shiftPrompt(step: number, range: readonly number[], minutes: number): string {
+  const amount = shiftAmount(minutes).slice(1);
+  const when = minutes > 0 ? `${amount} later` : `${amount} earlier`;
+  const keep = range.length === 1 ? 'its length' : 'their lengths';
+  return `Step ${step + 1} now closes ${when}. Move ${stepsName(range)} by the same amount, keeping ${keep}?`;
+}
+
+/** "Steps 3–4 moved +2 days. Check them, then save." */
+export function shiftedNote(range: readonly number[], minutes: number): string {
+  const who = stepsName(range);
+  return `${who[0].toUpperCase()}${who.slice(1)} moved ${shiftAmount(minutes)}. Check ${range.length === 1 ? 'it' : 'them'}, then save.`;
+}
+
+/**
+ * Moving earlier must never put a later step's opening at or before now: saving would open it at once. Then nothing
+ * is offered (the admin can still type the dates).
+ */
+export function shiftReachesPast(rows: readonly Dates[], range: readonly number[], minutes: number, now: string): boolean {
+  if (minutes >= 0) return false;
+  return range.some((k) => {
+    const moved = shiftedDates(rows[k], minutes);
+    const at = toApiMoment(moved.start, moved.startTime);
+    return !!at && at <= now;
+  });
+}

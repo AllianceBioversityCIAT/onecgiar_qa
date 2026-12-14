@@ -207,7 +207,7 @@ export class CycleView implements OnInit {
     const timeline = this.timelineById(e.timelineId);
     if (!timeline) return;
     this.stepOpen.set(false);
-    this.timelineRequest.set({ timeline, handoff: { step: e.step, row: e.row, clear: e.clear } });
+    this.timelineRequest.set({ timeline, handoff: { step: e.step, row: e.row, clear: e.clear, shift: e.shift } });
     this.timelineFeedback.set(null);
     this.timelineOpen.set(true);
   }
