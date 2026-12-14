@@ -160,7 +160,7 @@ export class SpResponseForm {
       const kind = valueOf(p.kind);
       if (kind === '') return undefined;
       const text = value().trim();
-      if (!text) return kind === 'disagree' ? { kind: 'required', message: 'Explain why the value is right.' } : undefined;
+      if (!text) return kind === 'disagree' ? { kind: 'required', message: 'Write why you disagree.' } : undefined;
       if (charCount(text) > SP_TEXT_MAX) return { kind: 'maxLength', message: `Keep it to ${SP_TEXT_MAX} characters or fewer.` };
       return undefined;
     });
@@ -175,7 +175,7 @@ export class SpResponseForm {
 
   /** Only Disagree requires the text; Accept's note is optional. */
   protected readonly needsText = computed(() => this.f.kind().value() === 'disagree');
-  protected readonly bodyLabel = computed(() => (this.needsText() ? 'Why you disagree' : 'Note'));
+  protected readonly bodyLabel = computed(() => (this.needsText() ? 'Why you disagree' : 'Your comment'));
   /** Counted as it is sent and validated: trimmed. */
   protected readonly length = computed(() => charCount(this.f.body().value().trim()));
   protected readonly over = computed(() => this.length() > SP_TEXT_MAX);

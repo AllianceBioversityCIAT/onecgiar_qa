@@ -176,7 +176,7 @@ describe('SpResultPage', () => {
     http.expectNone(`${SP_API}/sp/comments/501/response`);
     expect(textarea()!.getAttribute('aria-invalid')).toBe('true');
     const error = el().querySelector('[id^=sp-response-body-error]');
-    expect(error?.textContent?.trim()).toBe('Explain why the value is right.');
+    expect(error?.textContent?.trim()).toBe('Write why you disagree.');
     expect(error?.getAttribute('role')).toBe('alert');
     expect(textarea()!.getAttribute('aria-describedby')).toContain(error!.id);
     await type('  It matches the report.  ');
@@ -221,7 +221,7 @@ describe('SpResultPage', () => {
     await type('  ');
     textarea()!.dispatchEvent(new Event('blur'));
     await settle();
-    expect(bodyError()).toBe('Explain why the value is right.');
+    expect(bodyError()).toBe('Write why you disagree.');
   });
 
   it('a clarification the assessor answered is the program\'s turn again: not "Answered", and the form is open', async () => {
