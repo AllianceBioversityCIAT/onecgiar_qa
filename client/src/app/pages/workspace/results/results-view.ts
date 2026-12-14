@@ -12,7 +12,7 @@ import { ResultsSkeleton } from './results-skeleton';
 import { ResultsFiltersMemory, ResultsListPlace } from './results-filters-memory';
 import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
 import { ResultRowVm, ResultsTable, SortDir, SortKey } from './results-table';
-import { STATUS_LABELS, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
+import { STATUS_LABELS, earlyOpenText, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
 
 /** The round-2 statuses the counter line names, in workflow order. */
 const ROUND_TWO_COUNTED: readonly QaStatus[] = ['pending_tpb_review', 'pending_ppu', 'unresolved'];
@@ -306,8 +306,13 @@ export class ResultsView {
   }
 
   // ---------- Table ----------
-  protected readonly rows = computed(() => this.store.rows().map(toRowVm));
+  protected readonly rows = computed(() => {
+    const writable = this.store.writable();
+    return this.store.rows().map((row) => toRowVm(row, writable));
+  });
   protected readonly readOnly = computed(() => readOnlyText(this.store.readOnlyReason()));
+  /** move-ahead-early (§ 4): results moved to the caller's step before it opens; shown instead of the read-only banner. */
+  protected readonly earlyOpen = computed(() => earlyOpenText(this.store.timeline(), this.store.writable()));
   protected readonly isAdmin = computed(() => this.store.timelines().some((t) => t.roles.includes('ADMIN')));
   protected readonly hasFilters = computed(
     () => !!(this.statuses().length || this.programs().length || this.types().length || this.search().trim()),

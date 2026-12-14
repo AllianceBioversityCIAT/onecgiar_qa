@@ -27,6 +27,8 @@ export interface ResultRowVm {
   readonly status: QaStatus;
   readonly statusLabel: string;
   readonly statusClass: string;
+  /** move-ahead-early (§ 4): an unmoved row on a page the caller can write early; `null` = workable or page read only. */
+  readonly lockedNote: string | null;
 }
 
 interface Column {
@@ -197,6 +199,12 @@ const CELL = {
                 <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Updated</span>
               }
               <span class="inline-flex items-center rounded-md px-[10px] py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap @max-[17.5rem]:whitespace-normal" [class]="r.statusClass">{{ r.statusLabel }}</span>
+              @if (r.lockedNote) {
+                <span class="inline-flex items-center gap-1 text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4) @max-[17.5rem]:whitespace-normal">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                  {{ r.lockedNote }}
+                </span>
+              }
             </td>
             <!-- The row menu: only a row with an action has one (FR-10: the Admin's "Release as is" on a Not finished row). -->
             @if (canRelease() && r.status === 'not_finished' && r.round !== 2) {

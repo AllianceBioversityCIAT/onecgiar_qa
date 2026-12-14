@@ -12,8 +12,15 @@ import type { ResultRowVm } from './results-table';
 
 export { STATUS_CLASSES, STATUS_LABELS };
 
-/** API row → table row. Program code always; "· nickname" once someone assessed it ("Assessor #<id>" without one, F-055). */
-export function toRowVm(row: WorklistRow): ResultRowVm {
+/** Mark of an unmoved row on a page the caller can write early (move-ahead-early § 4). */
+const LOCKED_NOTE = 'Read only until your step opens';
+
+/**
+ * API row → table row. Program code always; "· nickname" once someone assessed it ("Assessor #<id>" without one, F-055).
+ * `pageWritable`: on a writable page a row still waiting for the caller's step (`step_upcoming`, move-ahead-early § 4) is
+ * marked read only; on a read-only page the banner says it once, so no row is marked.
+ */
+export function toRowVm(row: WorklistRow, pageWritable = false): ResultRowVm {
   const assessor = row.assessedBy.length ? ` · ${reviewersLabel(row.assessedBy)}` : '';
   return {
     id: row.membershipId,
@@ -28,6 +35,7 @@ export function toRowVm(row: WorklistRow): ResultRowVm {
     status: row.status,
     statusLabel: STATUS_LABELS[row.status] ?? row.status,
     statusClass: STATUS_CLASSES[row.status] ?? STATUS_CLASSES.pending,
+    lockedNote: pageWritable && row.readOnlyReason === 'step_upcoming' ? LOCKED_NOTE : null,
   };
 }
 
@@ -36,6 +44,14 @@ const STEP_STATE: Readonly<Record<WorklistStep['state'], string>> = {
   in_progress: 'Open',
   closed: 'Closed',
 };
+
+/** Tag of a timeline whose results were moved to the caller's step before it opens (move-ahead-early § 4). */
+const OPEN_EARLY = 'Open early';
+
+/** The caller's step has not opened, but the timeline holds results moved to it early (`earlyOpen`, per timeline). */
+function opensEarly(t: WorklistTimeline): boolean {
+  return t.earlyOpen === true && t.step?.state === 'upcoming';
+}
 
 /** `05 Nov 2026, 23:59 CET (Rome)` for a step moment; null when it is not a real `YYYY-MM-DDTHH:mm`. */
 function stepMoment(text: string): string | null {
@@ -47,8 +63,9 @@ function stepMoment(text: string): string | null {
  * Second line of a timeline option: where the caller's step stands and when, on the Rome clock (as wherever a
  * step moment shows). Without a readable moment it is the state alone; no date is invented.
  */
-function stepNote(step: WorklistStep): string {
+function stepNote(step: WorklistStep, early: boolean): string {
   const at = stepMoment(step.state === 'upcoming' ? step.opensAt : step.closesAt);
+  if (early) return at ? `${OPEN_EARLY} · step opens ${at}` : OPEN_EARLY;
   if (!at) return STEP_STATE[step.state];
   if (step.state === 'upcoming') return `Opens ${at}`;
   return step.state === 'closed' ? `Closed ${at}` : `Open · closes ${at}`;
@@ -66,8 +83,8 @@ export function timelineOptions(timelines: readonly WorklistTimeline[]): readonl
       value: String(t.id),
       label: t.name,
       group: t.kind === 'official' ? 'Main batch' : 'Complementary batches',
-      description: t.step ? stepNote(t.step) : undefined,
-      tag: t.step ? STEP_STATE[t.step.state] : undefined,
+      description: t.step ? stepNote(t.step, opensEarly(t)) : undefined,
+      tag: t.step ? (opensEarly(t) ? OPEN_EARLY : STEP_STATE[t.step.state]) : undefined,
     }));
 }
 
@@ -85,6 +102,15 @@ export function readOnlyReasonOf(
   if (timeline.step.state === 'upcoming') return 'step_upcoming';
   if (timeline.step.state === 'closed') return 'step_closed';
   return null;
+}
+
+/**
+ * move-ahead-early (§ 4): the note of a page the caller may write before their step opens (results moved early).
+ * Only when the server says the page is writable; otherwise the step-upcoming banner stays. `null` = no note.
+ */
+export function earlyOpenText(timeline: WorklistTimeline | null, writable: boolean): string | null {
+  if (!writable || !timeline || !opensEarly(timeline)) return null;
+  return 'Some results were moved to your step early: you can assess those now; the rest open when your step does.';
 }
 
 /** Read-only banner text per reason. */

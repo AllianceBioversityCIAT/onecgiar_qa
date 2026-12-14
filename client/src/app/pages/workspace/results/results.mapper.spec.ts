@@ -1,5 +1,5 @@
 import { QA_STATUSES, WorklistRow, WorklistTimeline } from '../../../core/api/assessment.models';
-import { STATUS_CLASSES, STATUS_LABELS, readOnlyReasonOf, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
+import { STATUS_CLASSES, STATUS_LABELS, earlyOpenText, readOnlyReasonOf, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
 
 const row = (patch: Partial<WorklistRow> = {}): WorklistRow => ({
   membershipId: 1,
@@ -150,5 +150,46 @@ describe('results.mapper', () => {
     expect(readOnlyText('step_upcoming')).toBe('Your assessment step has not opened yet: results open read only until it does.');
     expect(readOnlyText('step_closed')).toBe('Your assessment step has closed: results open read only.');
     expect(readOnlyText('no_step')).toBe('This timeline has no step for your role: results open read only.');
+  });
+
+  describe('move-ahead-early (front contract § 4): results moved to the Lead / TPB step before it opens', () => {
+    const upcoming = { ...timeline().step!, position: 3, name: 'Lead assessment', state: 'upcoming' as const, opensAt: '2026-12-20T09:00' };
+    const early = (patch: Partial<WorklistTimeline> = {}) => timeline({ roles: ['LEAD_ASSESSOR'], step: upcoming, earlyOpen: true, ...patch });
+
+    it('a writable page on an early-open timeline has no read-only banner, it explains the early open instead', () => {
+      expect(readOnlyReasonOf(early(), true)).toBeNull();
+      expect(readOnlyText(readOnlyReasonOf(early(), true))).toBeNull();
+      expect(earlyOpenText(early(), true)).toBe(
+        'Some results were moved to your step early: you can assess those now; the rest open when your step does.',
+      );
+    });
+
+    it('no early note without earlyOpen, without an upcoming step, or when the server says the page is not writable', () => {
+      expect(earlyOpenText(timeline({ step: upcoming }), true)).toBeNull();
+      expect(earlyOpenText(early({ step: { ...upcoming, state: 'in_progress' } }), true)).toBeNull();
+      expect(earlyOpenText(early({ step: null }), true)).toBeNull();
+      expect(earlyOpenText(null, true)).toBeNull();
+      // Not writable (a role the server does not open early): the step-upcoming banner stays, no early note.
+      expect(earlyOpenText(early(), false)).toBeNull();
+      expect(readOnlyReasonOf(early(), false)).toBe('step_upcoming');
+    });
+
+    it('picker: an early-open timeline with the step upcoming reads "Open early", with when the step opens', () => {
+      const [option] = timelineOptions([early()]);
+      expect(option.tag).toBe('Open early');
+      expect(option.description).toBe('Open early · step opens 20 Dec 2026, 09:00 CET (Rome)');
+      // earlyOpen once the step is open is just "Open".
+      expect(timelineOptions([early({ step: { ...upcoming, state: 'in_progress', closesAt: '2026-12-30T18:00' } })])[0].tag).toBe('Open');
+      // Without a readable moment: the words alone.
+      expect(timelineOptions([early({ step: { ...upcoming, opensAt: '' } })])[0].description).toBe('Open early');
+    });
+
+    it('row: on a writable page, an unmoved row (step_upcoming) is marked read only; a moved row (null) is not', () => {
+      expect(toRowVm(row({ readOnlyReason: 'step_upcoming' }), true).lockedNote).toBe('Read only until your step opens');
+      expect(toRowVm(row({ readOnlyReason: null }), true).lockedNote).toBeNull();
+      // A read-only page already says it in its banner: no mark on every row.
+      expect(toRowVm(row({ readOnlyReason: 'step_upcoming' }), false).lockedNote).toBeNull();
+      expect(toRowVm(row({ readOnlyReason: 'step_upcoming' })).lockedNote).toBeNull();
+    });
   });
 });
