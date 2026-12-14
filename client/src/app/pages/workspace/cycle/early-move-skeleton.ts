@@ -18,8 +18,8 @@ import { QaLoadingImports, skeletonRows } from '../../../ui';
         </div>
         <ul class="m-0 flex list-none flex-col overflow-hidden rounded-[10px] border border-(--border) p-0">
           @for (i of rows; track i) {
-            <li class="grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 border-t border-(--surface-4) px-3.5 py-3 first:border-t-0">
-              <qa-skeleton class="h-[18px] w-8 rounded-full" />
+            <li class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-t border-(--surface-4) px-3.5 py-3 first:border-t-0">
+              <qa-skeleton class="h-[1.125rem] w-8 rounded-full" />
               <div class="flex min-w-0 flex-col gap-1.5">
                 <qa-skeleton class="h-3.5 w-48 max-w-full" />
                 <qa-skeleton class="h-3 w-32 max-w-full" />

@@ -97,6 +97,10 @@ describe('EarlyMoveDrawer', () => {
     expect(document.querySelector('table')!.parentElement!.classList).toContain('flex-none');
   });
 
+  it('the switch column of a group row follows the switch (it grows in rem with large text)', () => {
+    for (const r of rows()) expect([...r.classList].some((c) => /grid-cols-\[\d+px/.test(c))).toBe(false);
+  });
+
   it('every switch has an accessible name', () => {
     const switches = document.querySelectorAll('[role="switch"]');
     expect(switches.length).toBe(3);

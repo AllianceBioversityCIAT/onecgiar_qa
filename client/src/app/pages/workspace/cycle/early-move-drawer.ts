@@ -128,7 +128,7 @@ export const CONFIRM_ARM_MS = 600;
                   <li
                     data-testid="early-group"
                     [qaReveal]="$index"
-                    class="grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-t border-(--surface-4) px-3.5 py-3 first:border-t-0 max-[520px]:grid-cols-[32px_minmax(0,1fr)]"
+                    class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-t border-(--surface-4) px-3.5 py-3 first:border-t-0 max-[520px]:grid-cols-[auto_minmax(0,1fr)]"
                     [class.bg-(--tint)]="isGroupOn(g)"
                   >
                     <qa-switch
