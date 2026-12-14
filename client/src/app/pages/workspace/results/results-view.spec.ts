@@ -778,13 +778,14 @@ describe('ResultsView on the worklist API', () => {
       pill ? [...pill.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim() : null;
     const totalOf = (n: number) => ({ counters: { pending: n, finished: 0, total: n } });
 
-    it('each row reads "Updated result" (true) or "New result" (false) with a tooltip; nothing when null or absent', async () => {
+    it('each row reads "Updated result" (true) or "New result" (false), with a screen-reader hint; nothing when null or absent', async () => {
       api.pageAnswer = () =>
         of(page([row('9890', { isReplicated: true }), row('9891', { isReplicated: false }), row('9892', { isReplicated: null }), row('9893')]));
       const harness = await open('/results');
       const pills = [...harness.routeNativeElement!.querySelectorAll('tbody tr')].map((tr) => tr.querySelector<HTMLElement>('[data-origin]'));
       expect(pills.map(label)).toEqual(['Updated result', 'New result', null, null]);
-      expect(pills.map((p) => p?.getAttribute('title') ?? null)).toEqual(['Updated from an earlier report', 'First time reported', null, null]);
+      // Under the row link (no z-index, no tooltip): a click on the pill opens the result like the rest of the row.
+      expect(pills.slice(0, 2).map((p) => [p!.getAttribute('title'), /\bz-|relative/.test(p!.className)])).toEqual([[null, false], [null, false]]);
       expect(pills.map((p) => p?.querySelector('.sr-only')?.textContent?.trim() ?? null)).toEqual([
         ': Updated from an earlier report',
         ': First time reported',

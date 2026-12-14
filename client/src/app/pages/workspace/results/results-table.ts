@@ -173,9 +173,9 @@ const CELL = {
                 [class]="last && !footer() ? 'after:rounded-b-[11px]' : ''"
               >{{ r.code }}</a>
               @if (r.origin; as origin) {
-                <!-- One line on cards, where a tap on it opens the result like the rest of the row. From 640px it sits above the row
-                     link (z-10) so its tooltip shows on hover, and wraps (large text) rather than overflow the 96px column. -->
-                <span data-origin [attr.title]="origin.hint" class="inline-flex cursor-help items-center rounded-md border border-(--border-strong) px-1.5 text-(length:--fs-11) leading-4 font-medium whitespace-nowrap text-(--text-3) @min-[640px]:relative @min-[640px]:z-10 @min-[640px]:max-w-full @min-[640px]:whitespace-normal">{{ origin.label }}<span class="sr-only">: {{ origin.hint }}</span></span>
+                <!-- Under the row link like the rest of the row, so a click on it opens the result too (the words say it all; the
+                     hint is for screen readers). One line on cards; from 640px it wraps (large text) rather than overflow the 96px column. -->
+                <span data-origin class="inline-flex items-center rounded-md border border-(--border-strong) px-1.5 text-(length:--fs-11) leading-4 font-medium whitespace-nowrap text-(--text-3) @min-[640px]:max-w-full @min-[640px]:whitespace-normal">{{ origin.label }}<span class="sr-only">: {{ origin.hint }}</span></span>
               }
             </td>
             <td class="flex min-w-0 flex-col justify-center gap-0.5 self-stretch" [class]="cell.title">
