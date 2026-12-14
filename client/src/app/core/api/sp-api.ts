@@ -17,6 +17,9 @@ import {
   SpTimelines,
 } from './sp.models';
 
+/** The list filters of `results`, in the order they go on the URL. */
+const LIST_PARAMS = ['status', 'resultTypeKey', 'mine', 'center', 'submittedBy', 'editedBy'] as const satisfies readonly (keyof SpResultsQuery)[];
+
 /** Same as the request-safety interceptor's default: no eternal spinner. */
 const SP_TIMEOUT_MS = 30_000;
 
@@ -55,8 +58,10 @@ export class SpApi {
   /** Filters are applied by the server; lists go as csv and empty ones are left out. */
   results(timelineId: number, query: SpResultsQuery = {}): Observable<SpResults> {
     let params = programParams(query.programId ?? null);
-    if (query.status?.length) params = params.set('status', query.status.join(','));
-    if (query.resultTypeKey?.length) params = params.set('resultTypeKey', query.resultTypeKey.join(','));
+    for (const key of LIST_PARAMS) {
+      const values = query[key];
+      if (values?.length) params = params.set(key, values.join(','));
+    }
     return this.call((headers) =>
       this.http
         .get<ApiEnvelope<SpResults>>(`${this.base}/sp/timelines/${timelineId}/results`, { headers, params })
