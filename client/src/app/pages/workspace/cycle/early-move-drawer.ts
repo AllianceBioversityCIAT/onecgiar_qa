@@ -71,7 +71,7 @@ let nextId = 0;
             </div>
 
             @if (mode() === 'cell') {
-              <div class="overflow-x-auto rounded-[10px] border border-(--border)">
+              <div class="flex-none overflow-x-auto rounded-[10px] border border-(--border)">
                 <table class="w-full min-w-[560px] border-collapse text-(length:--fs-13)">
                   <caption class="sr-only">Resubmitted results by science program and result type</caption>
                   <thead>
@@ -116,7 +116,7 @@ let nextId = 0;
                 </table>
               </div>
             } @else {
-              <ul class="m-0 flex list-none flex-col overflow-hidden rounded-[10px] border border-(--border) p-0" [attr.aria-label]="mode() === 'type' ? 'Result types' : 'Science programs'">
+              <ul class="m-0 flex flex-none list-none flex-col overflow-hidden rounded-[10px] border border-(--border) p-0" [attr.aria-label]="mode() === 'type' ? 'Result types' : 'Science programs'">
                 @for (g of groups(); track g.kind + g.id) {
                   <li
                     data-testid="early-group"
@@ -203,11 +203,12 @@ let nextId = 0;
             </ul>
           </details>
         }
-        @if (error(); as message) {
-          <p data-testid="early-error" role="alert" class="m-0 rounded-lg bg-(--st-editing-bg) px-3 py-2 text-(length:--fs-13) text-(--st-editing-fg)">{{ message }}</p>
-        }
       }
       <div qaDrawerFooter class="contents">
+        <!-- A refused move shows where the admin just clicked: below a long list it was out of sight. -->
+        @if (error(); as message) {
+          <p data-testid="early-error" role="alert" class="m-0 w-full rounded-lg bg-(--st-editing-bg) px-3 py-2 text-(length:--fs-13) leading-[1.5] text-pretty text-(--st-editing-fg)">{{ message }}</p>
+        }
         @if (movable()) {
           @if (confirming()) {
             <div role="alertdialog" aria-label="Confirm the move" class="flex w-full flex-wrap items-center justify-end gap-[10px]">

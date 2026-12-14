@@ -85,6 +85,13 @@ describe('EarlyMoveDrawer', () => {
     expect(document.querySelector('input[type="checkbox"]')).toBeNull();
   });
 
+  it('the group list and the matrix never shrink in the drawer column (they clip their rows; the panel scrolls)', async () => {
+    // QA Test 14-dic, 390 px: the drawer body is a flex column; an overflow box in it shrank to a sliver and hid the groups.
+    expect(document.querySelector('ul[aria-label="Science programs"]')!.classList).toContain('flex-none');
+    await mode(/Program and type/);
+    expect(document.querySelector('table')!.parentElement!.classList).toContain('flex-none');
+  });
+
   it('every switch has an accessible name', () => {
     const switches = document.querySelectorAll('[role="switch"]');
     expect(switches.length).toBe(3);
@@ -211,6 +218,12 @@ describe('EarlyMoveDrawer', () => {
     await settle();
     expect(squash(document.querySelector('[data-testid="early-error"]'))).toContain('no longer ready');
     expect(document.querySelector('[data-testid="early-error"]')?.getAttribute('role')).toBe('alert');
+  });
+
+  it('a refused move shows next to the buttons, never below the fold of a long list', async () => {
+    fixture.componentInstance.error.set('We could not reach the QA service.');
+    await settle();
+    expect(document.querySelector('[data-drawer-footer] [data-testid="early-error"]')).not.toBeNull();
   });
 
   // QA Test, timeline 58 (14-dic): only SP02 x knowledge_product is ready. SP03 has no knowledge_product, so under Q1
