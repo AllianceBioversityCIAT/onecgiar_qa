@@ -1,6 +1,6 @@
 import { AvailableSuggestionView } from '../../../../core/api/ai-suggestions.models';
 import type { AssessmentField } from '../../../../core/api/assessment.models';
-import { isLevelField } from './ai-chip.vm';
+import { isLevelField, shownQuoteOf } from './ai-chip.vm';
 import type { AiSuggestionsStore } from './ai-suggestions-store';
 
 /** A stored reason is one line of at most this many characters (server `ai-suggestion-event.schema.json`). */
@@ -17,7 +17,8 @@ export function needsReason(
 ): boolean {
   // IRL / IUL only: an indicative field (category, use numbers) never asks for a reason.
   if (!isLevelField(fieldKey) || ai === null || reportedLevel === null) return false;
-  if (ai.valueKind !== 'level') return false;
+  // QA-14: only a level the chip shows (verified, non-blank quote); a chip drawn "Suggestion not available" never asks.
+  if (ai.valueKind !== 'level' || shownQuoteOf(ai) === null) return false;
   return reportedLevel - ai.suggestedValue >= 2;
 }
 
