@@ -23,7 +23,9 @@ Status per item: **Back** = what the server does (Santi, this branch) · **Front
 
 - `PUT …/assessment/decisions/:commentId` with `{ decision: 'escalate', body }` on an accepted comment: 200, same `DecisionResult` as today. The field turns grey (same as any escalate). `DELETE` clears it as today.
 - `agree_program` on an accepted comment: 409 `ASSESSMENT_DECISION_INVALID` (not offered; the Lead validates the field instead).
-- An accepted comment **never blocks**: validating the field and *Finish review* do not ask for a decision on it. `ASSESSMENT_CORE_COMMENT_UNDECIDED` and `ASSESSMENT_CORE_UNDECIDED` count only `decisionRequired` items.
+- An accepted comment **never blocks validation**: `ASSESSMENT_CORE_COMMENT_UNDECIDED` counts only `decisionRequired` items, so a field whose only comment is accepted validates green without a decision.
+- *Finish review* is **field-level and unchanged**: every grey core field still needs a live `escalate` (409 `ASSESSMENT_CORE_UNDECIDED`, `error.fields`). A grey field whose only comment is accepted is in that list until the Lead validates it or escalates the comment. The "to decide" counter does not predict this 409; show `error.fields` as today.
+- Existing rule, now met more often: once any comment on a field is escalated, `agree_program` is not offered on the other comments of that field (they can only be escalated), and *Check all* is refused whole with 409 `ASSESSMENT_FIELD_ESCALATED` — validate by `fieldKeys` instead (round-2 contract § 3.1, unchanged).
 - At the end, an escalated accepted comment becomes `escalated` and shows to the TPB like any other escalation (no TPB contract change).
 
 **Front.**

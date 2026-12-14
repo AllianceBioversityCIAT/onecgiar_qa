@@ -51,7 +51,9 @@ No new route. Statuses, the finish rule and the TPB / PPU flow are unchanged.
 
 **In scope:** the three changes above, their tests, the OpenAPI text of the two routes, `front-contract.md` back-end notes, `escalation/round-2/front-contract.md` § 3.1 note, `docs/qa-context.md` § Lead.
 
-**Out of scope:** any front file (Yeck); TPB and PPU rules; statuses; the comments export; removing `request_clarification` from the schema; any migration (see LRM-R-6).
+**Out of scope:** any front file (Yeck); TPB and PPU rules; statuses; comments-export columns and layout (only its read of a decision body follows LRM-R-6, so an empty agree exports as an empty cell — scope amended after judgment JD-8, 2026-12-14); removing `request_clarification` from the schema; any migration (see LRM-R-6).
+
+**Known rule kept (judgment JD-4, recommended option "a" applied as default, 2026-12-14; Santi may switch to "b"):** once a comment on a field is escalated, the other comments of that field can only be escalated (no `agree_program`), and *Check all* is refused while a field is escalated. Unchanged here; recorded in `docs/ideas.md` to review with MG.
 
 ## 5. Stakeholders / Personas
 
