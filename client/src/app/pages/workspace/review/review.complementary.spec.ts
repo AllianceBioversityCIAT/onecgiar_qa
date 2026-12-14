@@ -107,6 +107,36 @@ describe('ReviewFieldCard: complementary innovations table (F-066)', () => {
     expect(anchors.every((a) => a.closest('.wrap-anywhere') !== null)).toBe(true);
   });
 
+  // QA-15 visual review (14-dic-2026): two stacked addresses shared ONE copy button (it copied both, with the space)
+  // and had no open-in-new-tab icon. Each address gets its own open icon and its own copy, named after it.
+  it('two addresses in one evidence: each one its own open icon and its own copy button, named after it', async () => {
+    const written: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t: string) => (written.push(t), Promise.resolve()) } });
+    const two = 'https://hdl.handle.net/10568/185065 https://hdl.handle.net/10568/181712';
+    const fixture = TestBed.createComponent(ReviewComplementaryTable);
+    fixture.componentRef.setInput('entries', vmOf(complementary([entry({ readiness_evidences: [link(two)] })])).complementary);
+    fixture.detectChanges();
+    const side = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="readiness"]')!;
+    const anchors = Array.from(side.querySelectorAll<HTMLAnchorElement>('a'));
+    expect(anchors.length).toBe(2);
+    expect(anchors.every((a) => a.querySelector('svg[aria-hidden="true"]') !== null && clean(a.querySelector('.sr-only')) === '(opens in a new tab)')).toBe(true);
+    const copies = Array.from(side.querySelectorAll<HTMLButtonElement>('button'));
+    expect(copies.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Copy link https://hdl.handle.net/10568/185065',
+      'Copy link https://hdl.handle.net/10568/181712',
+    ]);
+    // Each copy button sits right after its own address.
+    expect(anchors.every((a, i) => a.compareDocumentPosition(copies[i]) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(copies[1].compareDocumentPosition(anchors[0]) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    copies[1].click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(written).toEqual(['https://hdl.handle.net/10568/181712']);
+    // Only the copied one turns into a check.
+    expect(copies.map((b) => b.querySelector('path')?.getAttribute('d') === 'M20 6 9 17l-5-5')).toEqual([false, true]);
+    expect(side.querySelector('[role="status"]')!.textContent).toContain('Copied the link https://hdl.handle.net/10568/181712');
+  });
+
   it('an address inside text keeps the text and makes only the address an anchor', () => {
     const el = render(complementary([entry({ use_evidences: [link('Report: https://hdl.handle.net/10568/181712, page 4')] })]));
     const use = el.querySelector('[data-testid="use"]')!;
@@ -114,7 +144,7 @@ describe('ReviewFieldCard: complementary innovations table (F-066)', () => {
     expect(clean(use)).toContain('Report:');
     expect(clean(use)).toContain('page 4');
     // Read as Reporting holds it (ev3 shots: "…/181712 , page 4" had a space the value does not hold).
-    const value = use.querySelector('qa-review-evidence-link')!.cloneNode(true) as Element;
+    const value = use.querySelector('[data-testid="evidence-value"]')!.cloneNode(true) as Element;
     value.querySelectorAll('.sr-only').forEach((n) => n.remove());
     expect(clean(value)).toBe('Report: https://hdl.handle.net/10568/181712, page 4');
   });
