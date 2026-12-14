@@ -279,7 +279,8 @@ describe('Round-2 view of the Lead (e2e)', () => {
       expect(fields[PLAIN]!.thread).toEqual([]);
     });
 
-    it('a decided closed state (accepted) is listed but not decidable', async () => {
+    // @akili-spec changes/lead-review-mg-feedback (LRM-R-1): an accepted comment on a core field is escalable, never agreeable.
+    it('an accepted comment on a core field is listed and decidable with escalate only', async () => {
       comment(7001, { state: 'accepted' });
       respond(3001, 7001, 'accept', null, 12);
       const thread = fieldsOf((await open()).body)[COMMENTED]!.thread;
@@ -288,8 +289,8 @@ describe('Round-2 view of the Lead (e2e)', () => {
       expect(item).toMatchObject({
         state: 'accepted',
         response: { kind: 'accept', body: null },
-        decidable: false,
-        choices: [],
+        decidable: true,
+        choices: ['escalate'],
       });
     });
 

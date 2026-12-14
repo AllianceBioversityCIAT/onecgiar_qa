@@ -28,7 +28,7 @@ Red runs: every falsifier target exists at specify time (no greenfield). The bas
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (≈40 prod LOC, ≈90 test LOC) |
 | Depends on | — |
 | Requirements | LRM-R-1 (all scenarios), LRM-R-2 (all scenarios, incl. the Finish BUT), LRM-R-3 (all clauses incl. the BUT "never → `lead_sided_program`") |

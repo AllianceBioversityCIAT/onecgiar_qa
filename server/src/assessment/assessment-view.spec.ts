@@ -995,7 +995,21 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
       });
     });
 
-    it('a closed state (accepted) is listed but not decidable', () => {
+    it('a closed state (withdrawn) is listed but not decidable', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({ thread: [line({ state: 'withdrawn' })] }),
+        ),
+      );
+      expect(out[CORE]!.thread[0]).toMatchObject({
+        decidable: false,
+        choices: [],
+      });
+    });
+
+    // @akili-spec changes/lead-review-mg-feedback (LRM-R-1): an accepted comment on a core field may be escalated, never agreed.
+    it('an accepted comment on a core field is decidable with escalate only', () => {
       const out = fieldsOf(
         annotateForRound(
           roundView(),
@@ -1003,8 +1017,8 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
         ),
       );
       expect(out[CORE]!.thread[0]).toMatchObject({
-        decidable: false,
-        choices: [],
+        decidable: true,
+        choices: ['escalate'],
       });
     });
 
@@ -1073,12 +1087,12 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
           choices: ['agree_program', 'escalate'],
         },
         { commentId: 7003, decidable: true, choices: ['escalate'] },
-        { commentId: 7004, decidable: false, choices: [] },
+        { commentId: 7004, decidable: true, choices: ['escalate'] },
       ]);
       expect(items(false)).toMatchObject([
         { commentId: 7001, choices: ['agree_program', 'escalate'] },
         { commentId: 7003, choices: ['agree_program', 'escalate'] },
-        { commentId: 7004, choices: [] },
+        { commentId: 7004, choices: ['escalate'] },
       ]);
     });
 
