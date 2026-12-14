@@ -5,7 +5,7 @@ import { LoadsApi } from '../../../core/api/loads-api';
 import { EarlyCellRef, EarlyReadiness, LoadStarted } from '../../../core/api/loads.models';
 import { ApiError, CLIENT_ERROR } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
-import { CycleLoads, FinishedLoad } from './cycle-loads';
+import { CycleLoads, EndedLoad } from './cycle-loads';
 import { CycleStore } from './cycle-store';
 import { Timeline } from './cycle.mock';
 import { EarlyMove } from './early-move';
@@ -33,7 +33,7 @@ describe('EarlyMove', () => {
   let readAnswer: () => Observable<EarlyReadiness>;
   let startAnswer: () => Observable<LoadStarted>;
   let api: { earlyReadiness: ReturnType<typeof vi.fn>; startEarly: ReturnType<typeof vi.fn> };
-  let loads: { running: ReturnType<typeof signal<boolean>>; finished: ReturnType<typeof signal<FinishedLoad | null>>; track: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn> };
+  let loads: { running: ReturnType<typeof signal<boolean>>; ended: ReturnType<typeof signal<EndedLoad | null>>; track: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn> };
   let store: { canWrite: ReturnType<typeof signal<boolean>>; timelines: ReturnType<typeof signal<readonly Timeline[]>>; load: ReturnType<typeof vi.fn> };
   let toasts: { error: ReturnType<typeof vi.fn>; success: ReturnType<typeof vi.fn> };
   let early: EarlyMove;
@@ -50,7 +50,7 @@ describe('EarlyMove', () => {
       earlyReadiness: vi.fn(() => readAnswer()),
       startEarly: vi.fn(() => startAnswer()),
     };
-    loads = { running: signal(false), finished: signal<FinishedLoad | null>(null), track: vi.fn(), resume: vi.fn(async () => undefined) };
+    loads = { running: signal(false), ended: signal<EndedLoad | null>(null), track: vi.fn(), resume: vi.fn(async () => undefined) };
     store = { canWrite: signal(true), timelines: signal<readonly Timeline[]>([T58]), load: vi.fn(async () => true) };
     toasts = { error: vi.fn(), success: vi.fn() };
     TestBed.configureTestingModule({
@@ -311,14 +311,17 @@ describe('EarlyMove', () => {
     });
   });
 
-  it('re-reads the matrix of a timeline when its early move ends', async () => {
-    loads.finished.set({
-      timelineName: 'December batch',
-      apiId: 58,
-      detail: { id: 50, status: 'completed', total: 2, processed: 2, startedAt: '', finishedAt: '', startedBy: { id: 1, nickname: null }, failureReason: null, round: 2, stepPosition: 3, early: { cells: SP03 }, summary: {} as never },
-    });
+  it('re-reads the matrix of a timeline when its early move ends, summary read or not', async () => {
+    loads.ended.set({ apiId: 58, early: true });
     TestBed.tick();
     await flush();
     expect(api.earlyReadiness).toHaveBeenCalledWith(58);
+  });
+
+  it('a normal load that ends does not read the matrix', async () => {
+    loads.ended.set({ apiId: 58, early: false });
+    TestBed.tick();
+    await flush();
+    expect(api.earlyReadiness).not.toHaveBeenCalled();
   });
 });

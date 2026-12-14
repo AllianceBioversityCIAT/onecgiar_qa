@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { LoadsApi } from '../../../core/api/loads-api';
-import { EarlyCellRef, EarlyReadiness, LOAD_ERROR, isEarlyLoad } from '../../../core/api/loads.models';
+import { EarlyCellRef, EarlyReadiness, LOAD_ERROR } from '../../../core/api/loads.models';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { newId } from '../../../core/http/unsent-queue';
@@ -74,10 +74,10 @@ export class EarlyMove {
   private pending: { readonly signature: string; readonly key: string } | null = null;
 
   constructor() {
-    // An early move ended: its timeline's matrix changed (moved counts, ready groups).
+    // An early move ended (failed or not, summary read or not): its timeline's matrix changed (moved counts, ready groups).
     effect(() => {
-      const f = this.loads.finished();
-      if (f && isEarlyLoad(f.detail)) untracked(() => void this.read(f.apiId));
+      const e = this.loads.ended();
+      if (e?.early) untracked(() => void this.read(e.apiId));
     });
   }
 

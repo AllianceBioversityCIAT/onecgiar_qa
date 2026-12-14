@@ -33,6 +33,12 @@ export interface FinishedLoad {
   readonly detail: LoadDetail;
 }
 
+/** A load that ended, summary read or not: what the early-move matrix needs to read again. */
+export interface EndedLoad {
+  readonly apiId: number;
+  readonly early: boolean;
+}
+
 export type LoadStartOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
 /**
@@ -51,6 +57,8 @@ export class CycleLoads {
   /** A start is in flight: the confirm button spins and a second tap does nothing. */
   readonly starting = signal(false);
   readonly running = computed(() => this.active() !== null);
+  /** Every load that ends, even when its summary could not be read (then `finished` stays empty). */
+  readonly ended = signal<EndedLoad | null>(null);
   /** API ids of the timelines holding an early move (an `early` load that did not fail): their Lead step is open early. */
   readonly earlyTimelines = signal<ReadonlySet<number>>(new Set());
 
@@ -168,6 +176,7 @@ export class CycleLoads {
     // An early move that did not fail opens the Lead step early, as `resume` reads it from GET loads: marked from the
     // polled row (not the summary, which may be unreadable), so the step-3 badge never hangs on a later matrix read.
     if (isEarlyLoad(item) && item.status !== 'failed') this.earlyTimelines.update((s) => new Set(s).add(a.apiId));
+    this.ended.set({ apiId: a.apiId, early: isEarlyLoad(item) });
     if (detail) this.finished.set({ timelineName: a.name, apiId: a.apiId, detail });
     void this.store.load(true);
   }

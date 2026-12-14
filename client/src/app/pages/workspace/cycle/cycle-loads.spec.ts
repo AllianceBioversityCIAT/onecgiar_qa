@@ -193,6 +193,13 @@ describe('CycleLoads', () => {
       expect([...loads.earlyTimelines()].sort()).toEqual([27, 28]);
     });
 
+    it('reports that it ended even when its summary cannot be read (the matrix reads again on it)', async () => {
+      getAnswer = () => throwError(() => new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'down' }));
+      await endWith(item({ status: 'completed', total: 2, processed: 2, early }));
+      expect(loads.finished()).toBeNull();
+      expect(loads.ended()).toEqual({ apiId: 27, early: true });
+    });
+
     it('a failed early move or a normal load marks nothing', async () => {
       await endWith(item({ status: 'failed', failureReason: 'ABANDONED', early }));
       await endWith(item({ id: 9, status: 'completed' }));
