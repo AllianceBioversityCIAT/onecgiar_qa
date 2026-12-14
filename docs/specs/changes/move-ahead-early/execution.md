@@ -148,7 +148,7 @@
   - Evidence re-run (Leader, inline): **VERIFIED.** lint 0, build 0, unit `Tests 6 failed | 5312 passed | 9 skipped` (only the 2 baseline files), e2e `Tests 1648 passed (1648)`.
   - Reviewer: **PASS**. Issue 1 fixed; both withdraw callers pass the stored stamp; the § 7.4 named check matches; no regressions; no existing spec edited.
   - runtime events: none
-- **spawns:** implementer (attempt 1) 77 calls, 242062 tokens, ended complete; reviewer 14 calls, 74313 tokens, ended fail; implementer (attempt 2, resumed) 6 calls, 251059 tokens cumulative, ended complete; reviewer (attempt 2, resumed) not reported by host, ended complete
+- **spawns:** implementer (attempt 1) 77 calls, 242062 tokens, ended complete; reviewer 14 calls, 74313 tokens, ended fail; implementer (attempt 2, resumed) 6 calls, 251059 tokens cumulative, ended complete; reviewer (attempt 2, resumed) 7 calls, 84406 tokens cumulative, ended complete
 - **ADVISORY (Reviewer, advisory only):**
   - Risk: the page-level `writable` is a front hint, not authorization; `front-contract.md` (T-7) must say so. It is true for any `earlyOpen` role on a timeline with any stamped membership.
   - Reliability: the `EXISTS` / `IS NOT NULL` SQL is proven as text only. Add it to the T-8 qatest walk.
@@ -157,3 +157,4 @@
 - **Requirements covered:** MAE-R-3 (4 scenarios), MAE-R-4, MAE-R-5 (same program, partly moved).
 - **Running totals vs budget (~5000 LOC):** tasks 5/8 · LOC ≈ 6300 (T-5 ≈ +1600, of which ≈ 1350 tests) · review rounds 6/~12 (plus 1 for the T-1 correction). **Budget tripwire: LOC is over ~5000.** Santi said "sigue con todo" with the raised budget; this overrun is reported at the T-5 gate.
 - **Final verification:** VERIFIED.
+- **T-5 gate (2026-12-14):** Santi: "si sigue con T-6 Y T-7 sube el presupuest si necesitas". Budget raised to ~7000 LOC (design.md § 10, tasks.md). The leading "si" is read as yes to the pending DD-9 question. MAE-NFR-1, MAE-R-8 (load suites) and T-6 Verification are amended to also allow the pinned sweep predicate at `loads.store.reporting-state.spec.ts:87`, which DD-9 changes on purpose. design.md § 7.4 withdraw-window correction (T-5 attempt 2) reported at this gate. Carried to the T-6 Reviewer as named conformance checks.

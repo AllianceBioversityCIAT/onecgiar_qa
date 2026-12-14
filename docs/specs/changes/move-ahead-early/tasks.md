@@ -4,7 +4,7 @@
 |---|---|
 | Spec | `docs/specs/changes/move-ahead-early` (requirements and design approved; `judgment.md` APPROVED) |
 | Branch | `feat/move-ahead-early` (from `origin/staging` `a5045fd2`) |
-| Budget | 8 tasks · ~5000 LOC · ~12 review rounds (design.md § 10; raised from ~800 by Santi, 2026-12-14) |
+| Budget | 8 tasks · ~7000 LOC · ~12 review rounds (design.md § 10; raised from ~800, then ~5000, by Santi, 2026-12-14) |
 | Verification (server) | `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` (AGENTS.md) |
 | Shared boundary | `server/src/database/**` changes only in T-1 |
 | Heads-up | T-5 touches `assessment.service.ts`, `assessment.store.ts`, `worklist.*`, which were in the 10-Dec work split with Yeck. F-061/F-064 are merged, but confirm with Yeck before T-5 |
@@ -148,7 +148,7 @@ T-1 → T-5 ─────────────┼→ T-6 → T-7
 - **Design refs:** design.md § 2, DD-8, P-3
 - **Scope:** regression tests only, no production code: start with `{}` → same 202 and same inserted row as before (round, step, scope, no `early_cells`); load list/detail of a normal load → exact key set as today; `writeDecision` with `movedEarly` absent equals today's result for every role × step state. Run the full server and e2e suites.
 - **Tests:** `loads.service` / e2e shape tests; a table-driven `scope` regression.
-- **Verification:** server command, then `cd server && pnpm test:e2e --reporter=dot`; `git diff d9f78f5c -- 'server/**/*.spec.ts'` (the T-1 commit) shows existing specs only added to, never edited or deleted (except the new files); T-1 itself changed only the schema-shape pins MAE-NFR-1 allows (amended Santi, 2026-12-14).
+- **Verification:** server command, then `cd server && pnpm test:e2e --reporter=dot`; `git diff d9f78f5c -- 'server/**/*.spec.ts'` (the T-1 commit) shows existing specs only added to, never edited or deleted (except the new files and the DD-9 sweep predicate pin at `loads.store.reporting-state.spec.ts:87`, allowed by MAE-NFR-1); T-1 itself changed only the schema-shape pins MAE-NFR-1 allows (amended Santi, 2026-12-14).
 - **Falsifier:** always emit `early: null` in `loadItem` → the exact-key-set test goes red. Second: default `movedEarly` to `true` → the table-driven regression goes red.
 - **Red run:** predicted — greenfield artifact (observed in T-6)
 - **Disqualifier:** a shape test that uses `toMatchObject` (passes with extra keys); an existing behaviour assertion edited to pass.

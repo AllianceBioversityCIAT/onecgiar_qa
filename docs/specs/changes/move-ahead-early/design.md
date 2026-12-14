@@ -192,7 +192,7 @@ Out of scope (Yeck). `front-contract.md` maps the mockup to the routes:
 
 **Reversion challenge (Step 2.3):** no DD removes or inverts delivered behavior. DD-9 keeps today's behavior (no check during step 2) instead of adding one. Not run.
 
-**Budget (tripwire):** 8 tasks · ~5000 LOC · ~12 review rounds. Raised by Santi on 2026-12-14 after T-2 reached ≈2040 LOC. The first estimate was ~800 LOC (≈320 production, ≈480 tests) and did not size the OpenAPI models, the in-memory fakes, or one suite per defect-class gate.
+**Budget (tripwire):** 8 tasks · ~7000 LOC · ~12 review rounds. Raised by Santi on 2026-12-14 to ~5000 after T-2 reached ≈2040 LOC, then to ~7000 after T-5 reached ≈6300. The first estimate was ~800 LOC (≈320 production, ≈480 tests) and did not size the OpenAPI models, the in-memory fakes, or one suite per defect-class gate.
 
 ## 11. Premise Ledger
 

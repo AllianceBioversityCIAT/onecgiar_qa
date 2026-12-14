@@ -230,7 +230,7 @@ The system SHALL answer every existing route and apply every existing role gate 
 - GIVEN any timeline
 - WHEN the admin previews or starts a load with no cells (as the current front does)
 - THEN the answer, the round and step chosen, the counts and the skips are identical to today's
-- AND IT MUST be proven by the existing load test suites passing with no behaviour assertion edited (only edits forced by the schema shape: INSERT column lists, positional row stubs, migration counts, last-journal-entry pins, column maps — amended Santi, 2026-12-14), plus a regression test on the response shape
+- AND IT MUST be proven by the existing load test suites passing with no behaviour assertion edited (only edits forced by the schema shape: INSERT column lists, positional row stubs, migration counts, last-journal-entry pins, column maps; and a pinned SQL predicate the design changes on purpose, DD-9 — amended Santi, 2026-12-14), plus a regression test on the response shape
 
 #### Scenario: Round-2 membership not moved early
 - GIVEN a round-2 membership taken by a normal load
@@ -245,7 +245,7 @@ The system SHALL ship `front-contract.md` describing the matrix read, the early 
 
 | ID | Attribute | Scenario (source → stimulus → response) | Measure | TRD ref |
 |---|---|---|---|---|
-| MAE-NFR-1 | Compatibility | Current front → load preview/start without cells → same answer | Existing load, scope and role-step suites green with no behaviour assertion edited; only schema-shape pins may change (column lists, positional stubs, migration counts, journal pins, column maps — amended Santi, 2026-12-14) | — |
+| MAE-NFR-1 | Compatibility | Current front → load preview/start without cells → same answer | Existing load, scope and role-step suites green with no behaviour assertion edited; only schema-shape pins may change (column lists, positional stubs, migration counts, journal pins, column maps, and a pinned SQL predicate the design changes on purpose (DD-9) — amended Santi, 2026-12-14) | — |
 | MAE-NFR-2 | Performance | Admin → reads the matrix of a 500-result timeline → answered | No slower than today's load preview (one Reporting feed read) | ingestion `QAS` of the load preview |
 | MAE-NFR-3 | Integrity | Two admins → start an early move at once → one load | The existing "one load per cycle" lock holds | — |
 | MAE-NFR-4 | Auditability | Anyone → reads a moved membership → knows it was moved early, by whom, when | Mark carries user, time and load id | — |
