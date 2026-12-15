@@ -1,5 +1,23 @@
 # Count the Lead's round-2 work by result state — Execution Log
 
+## HANDOVER (2026-12-15 — Santi on vacation until ~2027-01-01)
+
+| Item | State |
+|---|---|
+| Code | Done: T-1, T-2 Reviewer PASS. Branch `feat/lead-round-two-counts` pushed (base `origin/staging` `fbd41d10`) |
+| dev / qatest | Merged to dev (`76e0949b`); `qa-dev-cicd` green on that commit. **No migration** |
+| qatest walk | **Pending** — owner `onecgiar-qa-a1`, after timeline 58 step-3 load (2026-12-15 18:00 Bogotá). Check: `counters.roundTwoLead` present on any timeline (proves the MySQL statement runs — ONLY_FULL_GROUP_BY, DECIMAL sums); on timeline 58 a Lead finish moves a result from `notYetAssessed` to `validated` / `escalated`; an escalated one stays `escalated` after TPB/PPU act; filters do not change it. Results to be recorded below this table |
+| Staging | **Not merged** — staging frozen until PR #23 (staging → main) is in main. Then, with Yeck's OK, **after QA-11**: `git merge --no-ff feat/lead-round-two-counts` into staging |
+| Migration order on staging | This spec adds none. Order for the others: QA-11 **0024** → move-ahead-early step two **0025** → reopen-step-one **0026** |
+| Conflicts | Same worklist files as QA-11 (`worklist.store.ts`, `worklist.service.ts`, `models/worklist.model.ts`, `test/support/in-memory-assessment.ts`, worklist/openapi e2e); both additive — resolve the trivial conflict when the second lands. dev already holds both with no text conflict |
+| PROD | Its own release PR after staging (no external dependency) |
+| Close-out | After staging: `/akili-archive changes/lead-round-two-counts` |
+| Contacts | Coordination: `onecgiar-qa-a1` (Slack with Yeck). Front: Yeck (counts + pie, `front-contract.md`) |
+
+### qatest walk results
+
+_Pending — to be filled from `onecgiar-qa-a1`'s walk._
+
 ## Document Control
 
 | Field | Value |
