@@ -10,6 +10,7 @@
 
 import type { ActingRole } from './acting-role';
 import type { StepAudience } from './cycles.models';
+import type { MovedToStepTwo } from './step-two-moves.models';
 
 /** The 12 QA statuses (contract § 3.1 plus `not_finished`). Closed set, in display order. */
 export const QA_STATUSES = [
@@ -553,6 +554,11 @@ export interface AssessmentView {
   readonly actingRoles?: readonly ActingRole[];
   /** ADMIN only (§ 2.1): the `X-Acting-Role` the view was built for; `null` = read only. */
   readonly actingRole?: ActingRole | null;
+  /**
+   * move-ahead-early-step-two (front contract § 6): the result was moved to step 2 early. Present only when it was;
+   * otherwise the key is absent. The assessor's writes on it are refused (409), the round-1 withdraw included.
+   */
+  readonly movedToStepTwo?: MovedToStepTwo;
 }
 
 // ── Writes (§ 6) ────────────────────────────────────────────────────────────

@@ -133,7 +133,10 @@ const NO_READER: ThreadReader = { me: null, canWithdraw: false };
  * A comment can be taken back while the caller writes on the assessment, and also after it ended (the server allows
  * it while step 1 or 2 is open, FR-13). Any other read-only reason (admin, step closed, no step) offers nothing.
  */
-export function withdrawOpen(view: Pick<AssessmentView, 'writable' | 'readOnlyReason'> & Pick<Partial<AssessmentView>, 'round'>): boolean {
+export function withdrawOpen(view: Pick<AssessmentView, 'writable' | 'readOnlyReason'> & Pick<Partial<AssessmentView>, 'round' | 'movedToStepTwo'>): boolean {
+  // Moved to step 2 early: the server refuses the round-1 withdraw (409 ASSESSMENT_STEP_CLOSED), for an acting Admin too
+  // (move-ahead-early-step-two, front contract § 6).
+  if (view.movedToStepTwo && view.round !== 2) return false;
   // Round 2: after the Lead's end the server refuses it (an escalated comment is no longer open; contract § 4.5).
   return view.writable || (view.readOnlyReason === 'finished' && view.round !== 2);
 }
