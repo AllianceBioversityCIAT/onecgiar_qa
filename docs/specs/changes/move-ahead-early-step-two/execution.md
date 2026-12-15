@@ -263,3 +263,29 @@
 - **Requirements covered:** MAS-R-8, MAS-NFR-1.
 - **Running totals vs budget:** tasks 8/10 · LOC ≈ 9,500 (overrun approved) · review rounds 11/~16.
 - **Final verification:** VERIFIED; Reviewer PASS.
+
+### T-9: Write the front contract for Yeck — PASS
+
+- **Attempt 1** (2026-12-14, effort medium)
+  - files changed: new `docs/specs/changes/move-ahead-early-step-two/front-contract.md` (200 lines, MAE contract format).
+  - Implementer verification: name check 52 backticked names, 0 misses; 11 JSON blocks parse; falsifier `fakeFieldNameZzz` → miss, exit 1; restored → exit 0.
+  - Evidence re-run (Leader-inline, own extraction): 51 names, 0 misses; 11 JSON blocks, 0 failed → **VERIFIED**.
+  - Reviewer verdict: **FAIL** (verbatim):
+    > 1. **Discovered Issue:** Section 5 (line 136) says a cell gets `inStepTwo: true` when "every **pending** round-1 result of the cell is moved to step 2". The code and spec count every round-1 membership that is under assessment, not only pending ones. A result ended by the step-1 close is not pending, but it still keeps the flag off. The sentence also leaves out "at least one". `cellsInStepTwoByMove` (`server/src/ingestion/early-readiness.ts:128-137`) requires `stamped > 0 && stamped === total`, where `total` = all round-1 memberships that are neither auto-validated nor not-in-QA. Yeck would read a mixed cell (some results moved, some ended by the close, in the gap before step 2 opens) as chained, but the server sends no key and refuses the start.
+    > **Violated Rule:** `requirements.md:37` (glossary "In step 2 (for a cell)"); `design.md` § 7.5 (line 166).
+    > **Remediation Suggestion:** Replace the bullet with: "at least one round-1 result of the cell was moved to step 2 and every round-1 result of the cell under assessment (auto-validated and not-in-QA excluded) was moved; a cell that mixes moved results with results ended by the step-1 close is not `inStepTwo` and waits for step 2 to open by date." Rerun the name-check script afterwards.
+  - Leader note: the wrong word "pending" came from the Leader's own brief (forward pointer 4) — brief error, not the implementer's.
+  - ADVISORY: mark the hero count as derived from § 6.1 (lines 43, 124) and say the move response's `counts` is the real number moved; align line 132 with the window ("in step 1 or before step 2 opens"); drawer can show `available: true` for a start refused per cell (already stated).
+  - runtime events: none
+- **Attempt 2** (2026-12-14, effort high — bumped after FAIL; rework, override e)
+  - files changed: `front-contract.md` (200 → 202 lines): § 5 `inStepTwo` rule rewritten per the FAIL remediation (at least one moved, every round-1 result under assessment moved, auto-validated/not-in-QA excluded; a mixed cell waits for step 2 by date); § 5 intro aligned to the by-move window; § 1 and § 4 hero count marked as derived from § 6.1, with `counts.returned + counts.qualityAssessed` as the real number moved. `grep -c pending` = 0.
+  - Implementer verification: 59 names, 0 missing (rewritten script); 11 JSON blocks parse.
+  - Evidence re-run (Leader-inline): 51 names, 0 misses; 11 JSON blocks, 0 failed → **VERIFIED**.
+  - Reviewer verdict: **PASS** — rule matches `requirements.md:37`, `design.md` § 7.5 and `cellsInStepTwoByMove`; window matches `inByMoveWindow`/DD-6; rest of the document undisturbed.
+  - ADVISORY: line 143 names only step 3 as "outside the window" — reword to "Outside the by-move window (step 2 in progress by date, or step 3 or later in force) …".
+  - runtime events: none
+- **spawns:** implementer (a1) 26 calls, 131,989 tokens, ended complete; reviewer (a1) 27 calls, 75,160 tokens, ended fail; implementer (a2) 13 calls, 77,237 tokens, ended complete; reviewer (a2) not reported by host, ended complete
+- **Not Done / Assumptions (attempt 1, verbatim summary):** run-dependent ids (`movedBy.id: 1`, `moveId: 1`) read, not printed, labelled run-dependent; 409 `message` is the catalog text (tests assert code + cells); no 503 row (no Reporting read, MAS-NFR-4); hero count derived (now marked). — Leader: closable.
+- **Requirements covered:** MAS-R-9.
+- **Running totals vs budget:** tasks 9/10 · LOC ≈ 9,700 (overrun approved) · review rounds 13/~16.
+- **Final verification:** VERIFIED; Reviewer PASS (attempt 2).

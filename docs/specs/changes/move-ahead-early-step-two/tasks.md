@@ -190,7 +190,7 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 
 ## T-9: Write the front contract for Yeck
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S · **Depends on:** T-8
 - **Requirements:** MAS-R-9
 - **Design refs:** § 6, § 8, § 9
