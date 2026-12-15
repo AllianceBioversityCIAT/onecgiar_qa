@@ -43,6 +43,7 @@ import {
   openComments,
 } from '../../../core/domain/field-state';
 import { fieldLabel } from '../../../core/domain/field-label';
+import { mergeLabels } from '../../../core/domain/merge-labels';
 import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../../core/domain/toc-statement-label';
 import { formatDay, romeInstantLabel, todayInRome } from '../../../core/domain/rome-date';
 import { STATUS_LABELS, qaStatusPill } from '../results/qa-status';
@@ -458,17 +459,6 @@ export function formatValue(
 }
 
 /**
- * FR-7: the field's labels plus those sent with the current Reporting value, list by list. The field's own only hold the
- * snapshot's options, so a value Reporting holds now may be named only in the ones sent with it.
- */
-function withLabels(own: FieldLabels | null, sent: FieldLabels | null | undefined): FieldLabels | null {
-  if (!sent) return own;
-  const merged: Record<string, Readonly<Record<string, string | null>>> = { ...own };
-  for (const [list, names] of Object.entries(sent)) merged[list] = { ...own?.[list], ...names };
-  return merged;
-}
-
-/**
  * F-064: the text of what the previous load held for an updated round-2 field, for the card's Before / Now block. Same
  * formatter as the field's value, with the previous labels merged over the current ones (an id only the current labels
  * name still gets its name). `null` with no `previous`, on a field that is not updated, or when the text equals the
@@ -477,7 +467,7 @@ function withLabels(own: FieldLabels | null, sent: FieldLabels | null | undefine
 function beforeOf(f: AssessmentField): string | null {
   const p = f.previous;
   if (!f.updated || !p) return null;
-  const text = formatValue({ ...f, value: p.value, labels: withLabels(f.labels, p.labels), notApplicable: p.notApplicable });
+  const text = formatValue({ ...f, value: p.value, labels: mergeLabels(f.labels, p.labels), notApplicable: p.notApplicable });
   return text === formatValue(f) ? null : text;
 }
 
@@ -614,7 +604,7 @@ function cardStatus(f: AssessmentField, writable: boolean, id: string = f.key): 
             ...f,
             notApplicable: false,
             value: f.changedInReporting.value,
-            labels: withLabels(f.labels, f.changedInReporting.labels),
+            labels: mergeLabels(f.labels, f.changedInReporting.labels),
           })
         : '',
     // AI is not connected in step 1 (DD-13); P2-3918 sets this entry.
@@ -1182,7 +1172,7 @@ export function toTocVm(
     // the previous load win over the current ones, as on a field card's Before.
     const p = f.updated ? f.previous : undefined;
     const was = p ? tocEntries(p.value, p.notApplicable) : null;
-    const wasLabels = p ? withLabels(f.labels, p.labels) : null;
+    const wasLabels = p ? mergeLabels(f.labels, p.labels) : null;
     if (!entries.length) {
       // Every contribution gone: the empty card plus "Removed in Reporting Tool:". A plain answer (Yes/No, a
       // narrative) keeps the field card's whole-value Before / Now: one value, nothing to pair.
