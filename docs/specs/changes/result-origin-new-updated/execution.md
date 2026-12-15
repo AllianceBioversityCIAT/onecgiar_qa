@@ -33,6 +33,8 @@
 
 **Fresh-load `true` path — PASSED, 2026-12-15** (reported by `onecgiar-qa-a1`, dev build `76e0949b` / `0770aa27`): Reporting forced `is_replicated = 1` on result 8674 in prtest and the group was resubmitted; then an **early move** of cell SP03 × Capacity sharing in timeline 58 (7 results) created the round-2 memberships. Results list of timeline 58 with `origin=new,updated`: 8674 R2 "Updated result: Updated from an earlier report"; 9126, 9127, 9410, 9413, 10113, 10215 R2 "New result: First time reported". Counters line unchanged in behaviour ("15 pending · 11 finished · 27 in this timeline"). So a load stores `true` / `false` on the new membership and the front shows both pills. Not observed by this session directly (relayed result).
 
+Also on timeline 58: `origin=updated` returns only 8674 (relayed by `onecgiar-qa-a1`).
+
 **QA-11 qatest walk: complete.** The 4 `false` rows of timeline 57 already showed the load path writes the column on TEST.
 
 Bonus (QA-03, same responses): `counters.roundTwoLead` present (`0/0/0` on this round-1 timeline) — the new counters statement runs on TEST MySQL.
