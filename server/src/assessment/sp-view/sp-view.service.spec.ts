@@ -1,5 +1,6 @@
 // @akili-spec changes/cycle-reporting-phase (FR-3)
-import { describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   applicableFields,
@@ -24,6 +25,7 @@ const serviceWith = (reportingResultUrl: string | undefined) =>
       reportingResultUrl,
       reportingIpsrResultUrl: undefined,
     },
+    {} as never,
   );
 
 describe('SpViewService.reportingUrlOf', () => {
@@ -151,6 +153,7 @@ describe('SpViewService.result: header.reportingUrl of an innovation package', (
         reportingIpsrResultUrl:
           'https://reporting.cgiar.org/ipsr/detail/{resultCode}/general-information',
       },
+      {} as never,
     );
     const stub = service as unknown as Record<string, unknown>;
     stub['assessment'] = {
@@ -189,5 +192,289 @@ describe('SpViewService.result: header.reportingUrl of an innovation package', (
     expect(await headerUrl()).toBe(
       'https://reporting.cgiar.org/ipsr/detail/28866/general-information?phase=9',
     );
+  });
+});
+
+// @akili-spec changes/sp-changed-in-reporting (CIR-R-1..R-6)
+describe('SpViewService.result: accepted fields changed in Reporting', () => {
+  const catalog = shapeCatalog(
+    JSON.parse(
+      readFileSync(
+        new URL(
+          '../../admin-config/field-config/fixtures/reporting-qa-catalog-2026.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ),
+  );
+  const TYPE = 'innovation_development';
+  const A = 'general.title';
+  const B = 'innovation_dev.readiness_level';
+  const C = 'innovation_dev.readiness_level_number';
+  const L = 'contributors.lead_center';
+  const SNAPSHOT: Record<string, unknown> = {
+    [A]: 'Old',
+    [B]: 18,
+    [C]: 7,
+    [L]: 'CENTER-01',
+  };
+  const CLOCK = new Date('2026-12-15T10:20:30.789Z');
+  const FIRST = '2026-12-01T08:00:00.000Z';
+
+  interface Stored {
+    membershipId: number;
+    fieldKey: string;
+    detectedAt: Date;
+  }
+  class BoomError extends Error {
+    override name = 'BoomError';
+  }
+  const storedA = (membershipId = 77): Stored[] => [
+    { membershipId, fieldKey: A, detectedAt: new Date(FIRST) },
+  ];
+
+  async function run(
+    o: {
+      states?: Record<string, string>;
+      now?: Record<string, unknown>;
+      labels?: unknown;
+      stepState?: string;
+      hasRoundTwo?: boolean;
+      reportingState?: string | null;
+      throws?: boolean;
+      noFeed?: boolean;
+      stored?: Stored[];
+    } = {},
+  ) {
+    const stored: Stored[] = o.stored ?? [];
+    const calls: string[][] = [];
+    let reads = 0;
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    // Returns only the asked keys (the Disqualifier: never every value).
+    const feed = {
+      details: async (q: { fieldKeys: string[] }) => {
+        calls.push(q.fieldKeys);
+        if (o.throws) throw new BoomError('secret-body');
+        const now = o.now ?? SNAPSHOT;
+        return {
+          results: [
+            {
+              resultId: 900,
+              values: Object.fromEntries(
+                q.fieldKeys.filter((k) => k in now).map((k) => [k, now[k]]),
+              ),
+              ...(o.labels === undefined ? {} : { labels: o.labels }),
+            },
+          ],
+        };
+      },
+    };
+    // Insert-ignore: the first date stays.
+    const unitOfWork = {
+      run: async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          assessments: {
+            recordReportingChanges: async (
+              id: number,
+              keys: string[],
+              at: Date,
+            ) => {
+              for (const fieldKey of keys) {
+                if (
+                  !stored.some(
+                    (r) => r.membershipId === id && r.fieldKey === fieldKey,
+                  )
+                ) {
+                  stored.push({ membershipId: id, fieldKey, detectedAt: at });
+                }
+              }
+            },
+          },
+        }),
+    };
+    const service = new SpViewService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      (() => CLOCK) as never,
+      {
+        apiKey: undefined,
+        reportingResultUrl: undefined,
+        reportingIpsrResultUrl: undefined,
+      },
+      unitOfWork as never,
+      (o.noFeed ? undefined : feed) as never,
+    );
+    const stub = service as unknown as Record<string, unknown>;
+    stub['assessment'] = {
+      viewInputsFor: async () => ({
+        config: applicableFields(catalog, TYPE).map((f) => ({
+          resultTypeKey: TYPE,
+          fieldKey: f.key,
+          visibility: 'assessed',
+          isCore: false,
+          isAiInput: false,
+        })),
+        catalog,
+        snapshot: { values: SNAPSHOT, labels: undefined },
+      }),
+    };
+    stub['assessments'] = {
+      findValidations: async () => [],
+      findReportingChanges: async (membershipId: number) => {
+        reads += 1;
+        return stored.filter((r) => r.membershipId === membershipId);
+      },
+    };
+    stub['catalog'] = { listResultTypes: async () => [] };
+    service.resolveProgram = (async () => ({ program: { id: 1 } })) as never;
+    service.timelineFor = (async () => ({
+      timeline: { id: 1, name: 'T' },
+      step: null,
+      stepState: o.stepState ?? 'in_progress',
+      assessmentStepPosition: null,
+    })) as never;
+    service.ownerOf = (async () =>
+      o.hasRoundTwo ? { programId: 1, hasRoundTwo: true } : null) as never;
+    service.membershipFor = (async () => ({
+      membershipId: 77,
+      resultId: 900,
+      phaseYear: 2026,
+      resultCode: 5001,
+      resultTypeKey: TYPE,
+      title: 'T',
+      assessment: null,
+      status: 'pending',
+      endReason: null,
+      reportingState: o.reportingState ?? null,
+      reportingPhaseId: null,
+    })) as never;
+    service.commentsOf = (async () =>
+      Object.entries(o.states ?? {}).map(([fieldKey, state], n) => ({
+        id: n + 1,
+        fieldKey,
+        state,
+      }))) as never;
+    const out = await service.result({} as never, 1, 5001, 1);
+    const fields = out.sections.flatMap((s) => s.fields).concat(out.other);
+    const warnings = warn.mock.calls.map((c) => String(c[0]));
+    warn.mockRestore();
+    return {
+      field: (key: string) => fields.find((f) => f.key === key),
+      calls,
+      reads: () => reads,
+      stored,
+      warnings,
+    };
+  }
+
+  const changed = { ...SNAPSHOT, [A]: 'New' };
+
+  it('marks an accepted field that changed, with the whole-second time and the read value', async () => {
+    const r = await run({ states: { [A]: 'accepted' }, now: changed });
+    expect(r.calls).toEqual([[A]]);
+    expect(r.field(A)?.changedInReporting).toEqual({
+      detectedAt: '2026-12-15T10:20:30.000Z',
+      value: 'New',
+    });
+  });
+
+  it('keeps the first date on a second open and shows the new value', async () => {
+    const r = await run({
+      states: { [A]: 'accepted' },
+      now: { ...changed, [A]: 'Newer' },
+      stored: storedA(),
+    });
+    expect(r.field(A)?.changedInReporting).toEqual({
+      detectedAt: FIRST,
+      value: 'Newer',
+    });
+  });
+
+  it('writes nothing and shows nothing when nothing differs', async () => {
+    const r = await run({ states: { [A]: 'accepted' } });
+    expect(r.stored).toEqual([]);
+    expect(r.field(A)?.changedInReporting).toBeUndefined();
+  });
+
+  it('asks only for the accepted fields, and not at all with none', async () => {
+    const r = await run({
+      states: { [A]: 'accepted_with_comment', [B]: 'disagreed', [C]: 'open' },
+      now: changed,
+    });
+    expect(r.calls).toEqual([[A]]);
+    const none = await run({
+      states: { [B]: 'disagreed', [C]: 'open' },
+      now: changed,
+    });
+    expect(none.calls).toEqual([]);
+    expect(none.reads()).toBe(0);
+  });
+
+  it('does not ask when the window is closed and shows the stored date only', async () => {
+    for (const o of [
+      { stepState: 'closed' },
+      { hasRoundTwo: true },
+      { reportingState: 'removed' },
+    ]) {
+      const r = await run({
+        ...o,
+        states: { [A]: 'accepted' },
+        now: changed,
+        stored: storedA(),
+      });
+      expect(r.calls).toEqual([]);
+      expect(r.field(A)?.changedInReporting).toEqual({ detectedAt: FIRST });
+    }
+  });
+
+  it('survives a feed error and logs the ids and the error name only', async () => {
+    const r = await run({
+      states: { [A]: 'accepted' },
+      throws: true,
+      stored: storedA(),
+    });
+    expect(r.field(A)?.changedInReporting).toEqual({ detectedAt: FIRST });
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toContain('sp_reporting_change_check_failed');
+    expect(r.warnings[0]).toContain('77');
+    expect(r.warnings[0]).toContain('BoomError');
+    expect(r.warnings[0]).not.toContain('secret-body');
+  });
+
+  it('cuts the read labels to the field lists', async () => {
+    const r = await run({
+      states: { [L]: 'accepted' },
+      now: { ...SNAPSHOT, [L]: 'CENTER-05' },
+      labels: { centers: { 'CENTER-05': 'CIAT' }, other: { x: 'y' } },
+    });
+    expect(r.field(L)?.changedInReporting).toMatchObject({
+      value: 'CENTER-05',
+      labels: { centers: { 'CENTER-05': 'CIAT' } },
+    });
+  });
+
+  it('reads the round-1 membership only', async () => {
+    const r = await run({ states: { [A]: 'accepted' }, stored: storedA(88) });
+    expect(r.field(A)?.changedInReporting).toBeUndefined();
+  });
+
+  it('shows nothing on a field whose accepted comment is withdrawn', async () => {
+    const r = await run({ states: { [B]: 'accepted' }, stored: storedA() });
+    expect(r.field(A)?.changedInReporting).toBeUndefined();
+  });
+
+  it('shows stored dates and does not throw without a feed', async () => {
+    const r = await run({
+      states: { [A]: 'accepted' },
+      noFeed: true,
+      stored: storedA(),
+    });
+    expect(r.field(A)?.changedInReporting).toEqual({ detectedAt: FIRST });
   });
 });
