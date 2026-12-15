@@ -118,16 +118,16 @@
          code or title (`searchResults`, the page's own `?q=`); only for whoever can open that page. -->
     @if (canSearch()) {
       <form role="search" class="min-w-0 flex-1 sm:ml-3 sm:flex" [class.hidden]="!mobileSearchOpen()" [class.flex]="mobileSearchOpen()" (submit)="searchResults($event, searchBox)">
-        <label class="flex h-9 w-full max-w-[520px] items-center gap-2 rounded-lg border border-(--border) bg-(--surface) px-3 text-(--text-3) focus-within:shadow-(--focus-ring)">
+        <label class="flex h-9 w-full min-w-0 flex-1 max-w-[520px] items-center gap-2 rounded-lg border border-(--border) bg-(--surface) px-3 text-(--text-3) focus-within:shadow-(--focus-ring)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          <input #searchBox type="search" name="q" maxlength="200" enterkeyhint="search" [placeholder]="mobileSearchOpen() ? 'Code or title' : 'Search results by code or title'" aria-label="Search results by code or title" class="min-w-0 flex-1 border-0 bg-transparent p-0 text-(length:--fs-14) text-(--text) outline-none placeholder:text-(--text-muted)" />
+          <input #searchBox type="search" name="q" maxlength="200" enterkeyhint="search" [placeholder]="mobileSearchOpen() ? 'Search' : 'Search results by code or title'" aria-label="Search results by code or title" class="min-w-0 flex-1 border-0 bg-transparent p-0 text-(length:--fs-14) text-(--text) outline-none placeholder:text-(--text-muted)" />
         </label>
         <!-- Phones have no Escape key: the open box closes from here and gives the bar back to the bell and the user menu. -->
         <button
           type="button"
           data-testid="mobile-search-close"
           aria-label="Close search"
-          class="mr-0.5 ml-2 flex size-9 flex-none items-center justify-center self-center rounded-lg text-(--text-3) hover:bg-(--surface-4) sm:hidden"
+          class="mr-0.5 ml-1.5 flex size-8 flex-none items-center justify-center self-center rounded-lg text-(--text-3) hover:bg-(--surface-4) sm:hidden"
           (click)="closeMobileSearch()"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>

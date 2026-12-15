@@ -222,7 +222,9 @@ describe('QaShell — phones and large text (UX sweep 15-Dec)', () => {
     expect(form.classList.contains('flex')).toBe(true);
     expect(document.activeElement).toBe(form.querySelector('input'));
     // Short words on a phone (the long ones were cut with 2x text); the full name stays for screen readers.
-    expect(form.querySelector('input')!.placeholder).toBe('Code or title');
+    expect(form.querySelector('input')!.placeholder).toBe('Search');
+    // The box shrinks so its X fits inside the bar (with 2x text the X was pushed past the right edge).
+    expect([...form.querySelector('label')!.classList]).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']));
     expect(form.querySelector('input')!.getAttribute('aria-label')).toBe('Search results by code or title');
     expect(el.querySelector('[data-testid="mobile-search-open"]')).toBeNull();
     // The open box takes the bar on phones: the bell and the user menu step aside.
