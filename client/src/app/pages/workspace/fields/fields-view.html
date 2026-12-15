@@ -109,7 +109,7 @@
       }
       @if (isCommon()) {
         <p class="m-0 max-w-[72ch] text-(length:--fs-14) text-pretty text-(--text-3)">
-          Set these fields once: a change here applies to every result type that has the field. To make an exception, choose that result type and change the field there.
+          Set these fields once: a change here applies to every result type that follows the common setting. A result type with an exception keeps its own; to make or reset one, choose that result type and open Shared fields.
         </p>
       } @else {
         <!-- P2-4254 AC3: a result type lists only its own fields; the shared ones live in Common fields (the baseline). -->
@@ -129,6 +129,8 @@
         @if (!compact()) {
           <qa-fields-column-header [stuck]="headerStuck()" />
         }
+        <!-- F-069: a block of its own, so a stuck section bar lets go when its rows end and does not ride over "Shared fields". -->
+        <div data-testid="fields-own">
         @for (section of sections(); track section.id) {
           <qa-fields-section
             [section]="section"
@@ -158,6 +160,49 @@
             </button>
           </div>
           }
+        }
+        </div>
+        <!-- F-069: the type's common fields, folded by default (P2-4254: the type lists its own fields). A change in here
+             is an exception for this type only; the bar says how many it has, also folded. -->
+        @if (sharedSections().length > 0) {
+          @let shared = sharedSummary();
+          <button
+            type="button"
+            id="fields-shared-toggle"
+            [attr.aria-expanded]="sharedOpen()"
+            aria-controls="fields-shared"
+            (click)="toggleShared()"
+            class="flex min-h-12 w-full cursor-pointer flex-wrap items-center gap-x-2.5 gap-y-1 border-0 border-t border-solid border-(--border) bg-(--surface-4) px-5 py-2 text-left select-none hover:bg-(--surface-6) focus-visible:shadow-(--focus-ring) focus-visible:outline-none"
+            [class.border-b]="sharedOpen()"
+            [class.rounded-b-xl]="!sharedOpen()"
+          >
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-none transition-transform duration-[140ms]" [class.-rotate-90]="!sharedOpen()"><path d="M6 9l6 6 6-6"></path></svg>
+            <span class="flex-[1_1_auto] text-(length:--fs-14) font-medium text-(--text-2)">Shared fields <span class="font-normal text-(--text-3)">(set in Common fields)</span></span>
+            @if (shared.exceptions > 0) {
+              <span class="qa-tag qa-tag--indigo flex-none">{{ shared.exceptions }} {{ shared.exceptions === 1 ? 'exception' : 'exceptions' }}</span>
+            }
+            <span class="ml-auto flex-none text-(length:--fs-12) font-normal whitespace-nowrap text-(--text-muted)"><span class="font-(family-name:--qa-mono) font-semibold text-(--text-3) tabular-nums">{{ shared.assessed }}</span> of <span class="font-(family-name:--qa-mono) font-semibold text-(--text-3) tabular-nums">{{ shared.total }}</span> assessed</span>
+          </button>
+          <div id="fields-shared" data-testid="fields-shared" class="contents">
+            @if (sharedOpen()) {
+              <p class="m-0 border-b border-(--surface-4) bg-(--surface) px-5 py-3 text-(length:--fs-13) text-pretty text-(--text-3)">
+                These fields follow Common fields. Change one here to make an exception for this result type only.
+              </p>
+              @for (section of sharedSections(); track section.id) {
+                <qa-fields-section
+                  [section]="section"
+                  [revealFrom]="sharedRevealFrom()[$index]"
+                  [compact]="compact()"
+                  (toggle)="toggleSection(section.id)"
+                  (stateChange)="setState($event)"
+                  (coreChange)="setCore($event)"
+                  (aiChange)="setAi($event)"
+                  (resetToCommon)="resetToCommon($event)"
+                  [readOnly]="readOnly()"
+                />
+              }
+            }
+          </div>
         }
       </div>
       @if (notInCatalog().length > 0) {

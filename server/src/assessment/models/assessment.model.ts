@@ -278,6 +278,13 @@ export class AssessmentThreadItemModel {
   decidable!: boolean;
 
   @ApiProperty({
+    type: Boolean,
+    description:
+      'The comment must be decided before the Lead can finish: it is in `disagreed`, `open` or `clarification_requested` AND decidable for the caller. False for an accepted comment (`accepted`, `accepted_with_comment`: escalating it is optional), for a comment that is not decidable, and always for a TPB, a PPU and an ADMIN without `X-Acting-Role`',
+  })
+  decisionRequired!: boolean;
+
+  @ApiProperty({
     type: [String],
     enum: [
       'agree_program',
@@ -287,7 +294,7 @@ export class AssessmentThreadItemModel {
       'ppu_done',
     ],
     description:
-      'The decisions the caller may set; empty for ADMIN, for a comment that is not decidable and always once the review ended (`decision` is kept). Lead: `agree_program` / `escalate` (`agree_program` is left out while another live comment on the same field carries an `escalate`). TPB, on an escalated comment: `tpb_agree_program` / `tpb_agree_assessor`. PPU, on a case: `ppu_done`',
+      'The decisions the caller may set; empty for ADMIN, for a comment that is not decidable and always once the review ended (`decision` is kept). Lead: `agree_program` / `escalate` on a `disagreed`, `open` or `clarification_requested` comment (`agree_program` is left out while another live comment on the same field carries an `escalate`); `escalate` only on an accepted core comment (`accepted`, `accepted_with_comment`). TPB, on an escalated comment: `tpb_agree_program` / `tpb_agree_assessor`. PPU, on a case: `ppu_done`',
   })
   choices!: string[];
 }
@@ -319,6 +326,34 @@ export class AssessmentReportingChangeModel {
       "The Reporting labels of the same read as `value`, as `{ control list: { id: label } }`, cut to the lists the field names (the field's own `labels` hold only what the snapshot had). Present only next to `value` and only when Reporting sent labels for those lists; the client merges them over the field's `labels` to format `value`",
   })
   labels?: Record<string, Record<string, string | null>>;
+}
+
+/** F-064: the value the previous load held for an updated round-2 field. */
+export class AssessmentPreviousValueModel {
+  @ApiProperty({
+    description:
+      "The raw value the previous membership's snapshot held (the snapshot `changed_fields` was computed against); `null` when that snapshot had no key for the field. The client formats it with `labels`",
+    nullable: true,
+  })
+  value!: unknown;
+
+  @ApiProperty({
+    type: 'object',
+    nullable: true,
+    additionalProperties: {
+      type: 'object',
+      additionalProperties: { type: 'string', nullable: true },
+    },
+    description:
+      "The labels of that earlier snapshot, as `{ control list: { id: label } }`, cut to the lists the field names; `null` when it has none. The client merges them over the field's `labels`",
+  })
+  labels!: Record<string, Record<string, string | null>> | null;
+
+  @ApiProperty({
+    type: Boolean,
+    description: 'The earlier snapshot had no key for the field',
+  })
+  notApplicable!: boolean;
 }
 
 /** The Lead's own round-2 comment (round 2, Lead only): the comment plus the members of a `thread[]` item (T-16). */
@@ -465,6 +500,13 @@ export class AssessmentFieldModel {
       "Round 2: the field's key is in the membership's `changed_fields`. Always false in round 1 and on a new round-2 membership",
   })
   updated!: boolean;
+
+  @ApiPropertyOptional({
+    type: AssessmentPreviousValueModel,
+    description:
+      'Round 2, only when `updated` is true: the value the previous load held (F-064). Absent otherwise, and when the earlier snapshot could not be read',
+  })
+  previous?: AssessmentPreviousValueModel;
 
   @ApiProperty({
     type: Boolean,
@@ -614,7 +656,7 @@ export class AssessmentViewModel {
     nullable: true,
     example: 4012,
     description:
-      "The id of the membership this one replaced: set on a round-2 membership that follows a round-1 membership of the same result, null on a round-1 membership or a new round-2 membership. The Admin's Round 1 / Round 2 switch is offered when it is set (read the earlier round with `?round=1`)",
+      "The id of the membership this one replaced: set on a round-2 membership that follows the round-1 membership of the same result in this timeline (a re-submission or a carry), null on a round-1 membership or a new round-2 membership (even when the load compared it with a membership of another timeline of the cycle). The Admin's Round 1 / Round 2 switch is offered when it is set (read the earlier round with `?round=1`)",
   })
   previousMembershipId!: number | null;
 
@@ -682,4 +724,13 @@ export class AssessmentViewModel {
       'ADMIN only: the role this view was built for (the `X-Acting-Role` header that was honored); null when the Admin reads without one, or the role does not fit this result. `writable`, `decidable` and `choices` follow it. Absent for any other caller',
   })
   actingRole?: string | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    example: '2026-12-11T15:04:05.000Z',
+    description:
+      'The clock read before the view was built, cut to the second, minus 2 seconds. The page sends it back as `since` to `PUT …/assessment/presence`, so a change made while this view was being read still counts as a change',
+  })
+  readAt!: string;
 }

@@ -1,5 +1,5 @@
 // @akili-spec assessment/step-1-assessment
-import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Injectable, OnDestroy, computed, inject, linkedSignal, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { ActingRole, ActingRoleState } from '../../../core/api/acting-role';
 import { AssessmentApi } from '../../../core/api/assessment-api';
@@ -21,13 +21,14 @@ import {
   ValidationsBody,
 } from '../../../core/api/assessment.models';
 import { AccessControl } from '../../../core/access/access-control';
-import { hasOpenComment, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
+import { awaitsLeadDecision, hasOpenComment, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { formatDay, splitMoment } from '../../../core/domain/rome-date';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
 import { ReviewerMode, isRemoved, reviewerModeOf, toReviewVm } from './review.mapper';
+import type { RoundSummaries } from './review-round-switch';
 
 export type ReviewLoadState = 'loading' | 'ready' | 'error';
 
@@ -56,6 +57,7 @@ export type FinishOutcome =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string; readonly code?: string; readonly coreKeys?: readonly string[] };
 /** Round 2 (Lead): a decision or its clear. A refusal's `message` is also in `decisionErrors`, next to the control. */
+export type QuickCommentOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
 export type DecisionOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
 /** The Lead's decision write on its way: which comment, and whether it decides or clears. */
 export interface DecidingState {
@@ -99,6 +101,8 @@ const OUT_OF_DATE: ReadonlySet<string> = new Set([
 /** Longest decision comment the API takes, counted by character (round-2 contract § 4). */
 const MAX_DECISION = 2000;
 const DECISION_EMPTY = 'Write a comment before saving the decision.';
+/** The decisions whose comment may be left empty: a PPU's Done and a Lead's agree (an escalate and the TPB's need one). */
+export const commentOptional = (decision: DecisionKind): boolean => decision === 'ppu_done' || decision === 'agree_program';
 
 /**
  * Round 2 (Lead): what a refused decision says next to its control, by `error.code` (never the server's text, except
@@ -148,8 +152,8 @@ const FIELD_REFUSALS: Readonly<Record<string, string>> = {
   [ASSESSMENT_ERROR.FIELD_ESCALATED]: 'This field is escalated to TPB, so it cannot be validated.',
 };
 
-/** FR-2: the toast of a round-1 sign-off. */
-const SIGNED_OFF = 'Your assessment is finished.';
+/** FR-2: the toast of a round-1 sign-off: the result stays editable until step 1 closes, so it never sounds final. */
+const SIGNED_OFF = 'Your review is marked as done. You can keep editing this result until step 1 closes.';
 /** FR-10: the toast after "Release as is". */
 export const RELEASED_AS_IS = 'Released as is: the result is now Quality Assessed.';
 export const NOT_UNFINISHED_ANYMORE = 'This result is no longer "Not finished in round 1". The page now shows it as it is.';
@@ -160,8 +164,18 @@ export interface StepOneInfo {
   readonly closesOn: string;
 }
 
-/** Round 2: Check all found nothing to send (every core field is green or escalated). */
-const NOTHING_TO_CHECK = 'Every core field is already validated or escalated to TPB.';
+/** The page is outdated (someone else saved meanwhile, live presence T-5): Approve all re-reads instead of sending. */
+const RESULT_CHANGED = 'This result changed. Look at the fields again, then try again.';
+/**
+ * Round 2: Approve all (internally "check all") found nothing to send (every core field is green or escalated). The
+ * page also says it on the button, which then offers no click (F-068).
+ */
+export const NOTHING_TO_CHECK = 'Every core field is already validated or escalated to TPB.';
+/**
+ * Round 2: Approve all found nothing to send because what is left waits for the Lead's decision on a round-1 comment
+ * (the server refuses those whole, `ASSESSMENT_CORE_COMMENT_UNDECIDED`). Said on the button and in a toast (F-068).
+ */
+export const DECIDE_FIRST = 'Decide the round-1 comments first: agree with the program or escalate them.';
 
 /** What the toast says when a write ended the assessment, by the status it ended with. */
 const ENDED_MESSAGES: Readonly<Record<Exclude<AssessmentStatus, 'pending'>, string>> = {
@@ -193,11 +207,24 @@ export class ReviewStore implements OnDestroy {
   readonly error = signal<ReviewError | null>(null);
   readonly view = signal<AssessmentView | null>(null);
   readonly timelineId = signal<number | null>(null);
+  /**
+   * Another reviewer changed this result after the page read it (set by the presence beat, round 1 only). Check all / Uncheck all
+   * read the result again instead of writing while it is true; a single green/grey tap leaves it as is.
+   */
+  // @akili-spec changes/review-live-presence
+  readonly outdated = signal(false);
+  /** The result is being read again on the user's request (the Refresh button). */
+  readonly refreshing = signal(false);
   readonly resultCode = signal<number | null>(null);
   /** The page's view models, rebuilt from the API answer only (never by hand). */
   readonly vm = computed(() => {
     const view = this.view();
-    return view ? toReviewVm(view, !this.readOnly(), this.me(), this.mode()) : null;
+    if (!view) return null;
+    // The server asks every Assessed field on Finish once step 1 is closed (an Admin acting as Assessor). Unknown step: an
+    // acting Admin is taken for that case, like `signoffMode`.
+    const one = this.stepOne();
+    const closed = view.round !== 2 && (one ? one.state === 'closed' : this.actingRoles().length > 0);
+    return toReviewVm(view, !this.readOnly(), this.me(), this.mode(), closed);
   });
 
   /**
@@ -211,11 +238,31 @@ export class ReviewStore implements OnDestroy {
 
   /** An Admin reads the earlier round (`?round=1`): the page shows it read only, whatever the API says (LRL-R-4). */
   readonly viewingEarlier = signal(false);
-  /** The result has an earlier round (the latest view carried `previousMembershipId`); kept while round 1 is on screen. */
+  /** The result has an earlier round (`hasEarlierRound` of the latest view); kept while round 1 is on screen. */
   private readonly hasEarlier = signal(false);
   readonly switchingRound = signal(false);
   /** The Round 1 / Round 2 switch is offered to an Admin only, on a result that has an earlier round. */
   readonly canSwitchRound = computed(() => canSwitchRound(this.isAdmin(), this.hasEarlier()));
+  /**
+   * The round on screen, read from the view the page shows (absent = 1): the switch draws this one as picked, so its
+   * label and the content can never disagree (qatest 10-dic: a round-1 page drew "Round 2" as picked).
+   */
+  readonly shownRound = computed<1 | 2>(() => (this.view()?.round === 2 ? 2 : 1));
+  /**
+   * How each round stands for the Round tabs: the assessment of every round view the page read for this result (the
+   * latest on load, round 1 once the Admin opened it), the newest read of a round winning. Another result starts over.
+   * Only views that landed count, so a failed switch adds nothing.
+   */
+  readonly roundSummaries = computed<RoundSummaries>(() => this.roundsRead().rounds);
+  private readonly roundsRead = linkedSignal<AssessmentView | null, { readonly result: string; readonly rounds: RoundSummaries }>({
+    source: this.view,
+    computation: (view, before) => {
+      if (!view) return { result: '', rounds: {} };
+      const result = `${view.header.timeline.id}:${view.header.resultCode}`;
+      const kept = before?.value.result === result ? before.value.rounds : {};
+      return { result, rounds: { ...kept, [view.round === 2 ? 2 : 1]: view.assessment } };
+    },
+  });
   private readonly isAdmin = inject(AccessControl).isAdmin;
   /**
    * One flag for every write control of the page (cards, finish, withdraw, clarification answer, role picker): round 1
@@ -229,6 +276,19 @@ export class ReviewStore implements OnDestroy {
 
   /** Field keys with a green/grey write on its way (`ALL_FIELDS` for Check all / Uncheck all). */
   readonly validating = signal<ReadonlySet<string>>(new Set());
+  /**
+   * F-068: how many fields "Approve all" turns green, by the same rule `setAllValidated` sends with. Round 2 with a
+   * core field escalated or waiting for the Lead's decision: the keys it would send (0 = nothing to send, the page
+   * offers no click). Otherwise (`all`): every Assessed field not green yet, commented ones too.
+   */
+  readonly approveAllCount = computed(() => {
+    const keys = this.checkAllKeys();
+    if (keys) return keys.length;
+    const page = this.vm();
+    return page ? Math.max(0, page.total - page.validated) : 0;
+  });
+  /** F-068: why Approve all has nothing to send (round 2), or null when it sends something. Same text as its toast. */
+  readonly approveAllHint = computed(() => this.nothingToCheck(this.checkAllKeys()));
   readonly commenting = signal(false);
   /** Id of the comment being withdrawn. */
   readonly withdrawing = signal<number | null>(null);
@@ -266,6 +326,8 @@ export class ReviewStore implements OnDestroy {
   readonly clarifyClosed = signal(false);
   readonly quickComments = signal<readonly QuickComment[]>([]);
   readonly savingQuick = signal(false);
+  /** The quick comment whose edit or delete is on its way (one at a time: a second tap, or another row, waits). */
+  readonly quickBusy = signal<{ readonly id: number; readonly kind: 'edit' | 'delete' } | null>(null);
   /**
    * The QA Admin acting as a reviewer (admin/acts-as-reviewer): the roles the server offers on this result (empty for
    * anyone else) and the one the view was built for (`null` = reading only).
@@ -371,10 +433,13 @@ export class ReviewStore implements OnDestroy {
       }
       this.timelineId.set(timelineId);
       this.resultCode.set(resultCode);
-      this.hasEarlier.set(!!view.previousMembershipId);
+      this.hasEarlier.set(hasEarlierRound(view));
       this.view.set(view);
       this.state.set('ready');
       void this.loadThreads({ timelineId, resultCode }, view);
+      // An Admin acting: until step 1 is known the page takes it for closed and hides nothing (`vm`), so read it now, not
+      // only when Finish is pressed. Best effort and once (`stepOneAsked`); a failed read keeps the cautious reading.
+      if (view.round !== 2 && (view.actingRoles?.length ?? 0) > 0) void this.loadStepOne();
     } catch (error) {
       const e = toApiError(error);
       // 404 / 403: the result does not exist or is not in the caller's scope; reading it again gives the same answer.
@@ -385,8 +450,8 @@ export class ReviewStore implements OnDestroy {
   }
 
   /**
-   * Best effort, once per result, when the caller starts to finish (a failed read leaves the confirm text without a
-   * date): step 1 of the timeline, from the caller's step list. The Admin's own step may be another one; then nothing
+   * Best effort, once per result: when the page opens for an Admin acting, else when the caller starts to finish (a failed
+   * read leaves the confirm text without a date): step 1 of the timeline, from the caller's step list. The Admin's own step may be another one; then nothing
    * is known and the page keeps the neutral wording.
    */
   async loadStepOne(): Promise<void> {
@@ -406,6 +471,17 @@ export class ReviewStore implements OnDestroy {
     }
   }
 
+  /** Reads the result again in place (the Refresh button of the change notice); a second call while one is on its way does nothing. */
+  async refresh(): Promise<void> {
+    if (this.refreshing()) return;
+    this.refreshing.set(true);
+    try {
+      await this.reload();
+    } finally {
+      this.refreshing.set(false);
+    }
+  }
+
   /** Retry after an error, with the same URL values. */
   retry(code: string | null, timeline: string | null, round: string | null = null): Promise<void> {
     return this.load(code, timeline, round);
@@ -419,14 +495,29 @@ export class ReviewStore implements OnDestroy {
   }
 
   /**
+   * Live presence FR-3 (T-5): someone saved this result since the page read it. Reads it again with a toast and says
+   * true, so the caller sends nothing; the page also asks this before any question of its own (F-068, Santi 14-Dec).
+   */
+  rereadIfOutdated(): boolean {
+    if (!this.outdated()) return false;
+    void this.refresh();
+    this.toasts.info(RESULT_CHANGED);
+    return true;
+  }
+
+  /**
    * Check all / Uncheck all: every Assessed field of the result, in one request. Round 2 (contract § 4.2): Check all is
-   * refused whole once a core field is escalated, so then it sends the grey fields that are not escalated
-   * (`fieldKeys`); a refusal for an escalate the page did not know yet reads the view again and sends those once.
+   * refused whole once a core field is escalated or waits for the Lead's decision on a round-1 comment, so then it
+   * sends the grey fields that are neither (`fieldKeys`, F-068); a refusal for an escalate the page did not know yet reads the view again and sends those once.
    */
   setAllValidated(validated: boolean): Promise<boolean> {
+    // @akili-spec changes/review-live-presence
+    // FR-3: on an out-of-date page the first tap only reads the result again; nothing is written.
+    if (this.rereadIfOutdated()) return Promise.resolve(false);
     const keys = validated ? this.checkAllKeys() : null;
-    if (keys && !keys.length) {
-      this.toasts.info(NOTHING_TO_CHECK);
+    const nothing = this.nothingToCheck(keys);
+    if (nothing) {
+      this.toasts.info(nothing);
       return Promise.resolve(false);
     }
     const roundTwo = this.view()?.round === 2;
@@ -434,19 +525,38 @@ export class ReviewStore implements OnDestroy {
   }
 
   /**
-   * Round 2 with an escalated core field: the actionable fields in scope (core, or all with the `all` scope) that are neither green nor escalated, in page
-   * order. `null` when nothing is escalated (Check all goes as `all`) or in round 1. `named`: the escalated fields the
-   * server named in a refusal (`error.fields`, front contract § 9.3); they count as escalated whatever the view shows.
+   * Round 2 with a core field escalated or waiting for the Lead's decision on a round-1 comment: the actionable fields
+   * in scope (core, or all with the `all` scope) that are neither green, nor escalated, nor waiting, in page order. The
+   * server refuses the whole request when one target is escalated (`ASSESSMENT_FIELD_ESCALATED`) or waiting
+   * (`ASSESSMENT_CORE_COMMENT_UNDECIDED`, F-068), so those never go. `null` when none is (Check all goes as `all`) or in
+   * round 1. `named`: the escalated fields the server named in a refusal (`error.fields`, front contract § 9.3); they
+   * count as escalated whatever the view shows.
    */
   private checkAllKeys(named: readonly string[] = []): readonly string[] | null {
+    const cores = this.approveAllReach();
+    if (!cores) return null;
+    const held = (f: AssessmentField) => named.includes(f.key) || isEscalated(f) || awaitsLeadDecision(f);
+    if (!cores.some(held)) return null;
+    return cores.filter((f) => !isGreen(f) && !held(f)).map((f) => f.key);
+  }
+
+  /**
+   * Why Approve all sends nothing (`keys` from `checkAllKeys`, empty), or null. A grey field waiting for a decision says
+   * so (the Lead can act on it); else everything left is escalated.
+   */
+  private nothingToCheck(keys: readonly string[] | null): string | null {
+    if (!keys || keys.length) return null;
+    const waiting = (this.approveAllReach() ?? []).some((f) => !isGreen(f) && awaitsLeadDecision(f));
+    return waiting ? DECIDE_FIRST : NOTHING_TO_CHECK;
+  }
+
+  /** Round 2: the fields Approve all reaches (actionable, in the Lead's scope), in page order; null in round 1. */
+  private approveAllReach(): readonly AssessmentField[] | null {
     const view = this.view();
     if (view?.round !== 2) return null;
     // P-16 (FR-11): the Lead's scope decides which fields Check all reaches (core only, or every Assessed field).
     const scope = view.leadScope ?? 'core';
-    const cores = view.sections.flatMap((s) => s.fields).filter((f) => inScope(f, scope) && f.actionable !== false);
-    const escalated = (f: AssessmentField) => named.includes(f.key) || isEscalated(f);
-    if (!cores.some(escalated)) return null;
-    return cores.filter((f) => !isGreen(f) && !escalated(f)).map((f) => f.key);
+    return view.sections.flatMap((s) => s.fields).filter((f) => inScope(f, scope) && f.actionable !== false);
   }
 
   /**
@@ -473,8 +583,9 @@ export class ReviewStore implements OnDestroy {
         // Still holding the busy mark: no second tap gets in while the view is read and the keys are sent.
         await this.reload();
         const keys = this.still(at) ? this.checkAllKeys(e.fieldKeys) : null;
-        if (keys && !keys.length) {
-          this.toasts.info(NOTHING_TO_CHECK);
+        const nothing = this.nothingToCheck(keys);
+        if (nothing) {
+          this.toasts.info(nothing);
           return false;
         }
         if (keys) {
@@ -490,7 +601,12 @@ export class ReviewStore implements OnDestroy {
         }
       }
       if (this.fieldRefusal(busyKey, e)) return false;
-      await this.resync(e);
+      const outOfDate = await this.resync(e);
+      // F-067: one field's write that did not go through also says so on its card, where the reviewer is looking. Not
+      // when the page was out of date (the reload shows what changed), nor when the reload found it saved after all.
+      if (busyKey !== ALL_FIELDS && !outOfDate && this.still(at) && this.fieldOf(busyKey)?.validated !== body.validated) {
+        this.fieldErrors.update((map) => new Map(map).set(busyKey, `Not saved. ${e.message}`));
+      }
       this.toasts.error(e.message);
       return false;
     } finally {
@@ -688,15 +804,17 @@ export class ReviewStore implements OnDestroy {
   // ---------- Round 2: the Lead's decisions (round-2 contract § 4.1) ----------
 
   /**
-   * The Lead agrees with the program or escalates a round-1 comment, with a required comment (1 to 2,000 characters).
+   * The Lead agrees with the program or escalates a round-1 comment: the comment is required for an escalate and the
+   * TPB's decisions (1 to 2,000 characters), optional for an agree and a PPU's Done (left out = no `body`).
    * A second PUT replaces the decision. The answer is painted at once (decision and stored marks), then the view is
    * read again: the answer carries no `effectiveValidated` and the other comments' `choices` may have changed. When the
    * call ended the review (`status` not `pending`), the page turns read only and says so.
    */
   async decide(commentId: number, decision: DecisionKind, body: string): Promise<DecisionOutcome> {
     const text = body.trim();
-    // A PPU's Done takes an optional comment (P2-3917 § 5): none = no `body`. Every other decision needs one.
-    if (!text && decision !== 'ppu_done') return this.decisionRefused(commentId, DECISION_EMPTY);
+    // A PPU's Done (P2-3917 § 5) and a Lead's agree (lead-review-mg-feedback item 5) take an optional comment: none = no
+    // `body`. Every other decision needs one.
+    if (!text && !commentOptional(decision)) return this.decisionRefused(commentId, DECISION_EMPTY);
     const length = [...text].length;
     if (length > MAX_DECISION)
       return this.decisionRefused(commentId, `Keep the comment within 2,000 characters (it has ${length.toLocaleString('en-US')}).`);
@@ -742,6 +860,11 @@ export class ReviewStore implements OnDestroy {
   private decisionRefused(commentId: number, message: string): DecisionOutcome {
     this.decisionErrors.update((map) => new Map(map).set(commentId, message));
     return { ok: false, message };
+  }
+
+  /** A decision starts or is cancelled on the comment: the refusal of an earlier attempt goes away with it. */
+  forgetDecisionError(commentId: number): void {
+    this.dropDecisionError(commentId);
   }
 
   private dropDecisionError(commentId: number): void {
@@ -857,13 +980,17 @@ export class ReviewStore implements OnDestroy {
           ? names.length
             ? `Decide the round-1 comments first on: ${names.join(', ')}.`
             : message
-          : // Check all by keys still refused (another escalate landed meanwhile, contract § 4.2): one by one.
+          : // Approve all by keys still refused (another escalate landed meanwhile, contract § 4.2): one by one.
             names.length
-            ? `Escalated to TPB: ${names.join(', ')}. Check all cannot run; validate the other fields one by one.`
-            : 'A core field is escalated to TPB, so Check all cannot run. Validate the other fields one by one.',
+            ? `Escalated to TPB: ${names.join(', ')}. Approve all cannot run; validate the other fields one by one.`
+            : 'A core field is escalated to TPB, so Approve all cannot run. Validate the other fields one by one.',
       );
     }
     return true;
+  }
+
+  private fieldOf(key: string): AssessmentField | undefined {
+    return this.view()?.sections.flatMap((s) => s.fields).find((f) => f.key === key);
   }
 
   /** Drops the refusal shown on one field (`null` = on every field). */
@@ -914,6 +1041,55 @@ export class ReviewStore implements OnDestroy {
     }
   }
 
+  /**
+   * Edits a text the caller saved (F-006): the entry keeps its place, and the role sees the new text on its next read.
+   * A refusal comes back as `message` for the picker to show under the row; a gone entry (404) leaves the list and a
+   * colleague's (403) stops being offered for editing, so the list never keeps a control the server refuses.
+   */
+  async editQuickComment(id: number, body: string): Promise<QuickCommentOutcome> {
+    const text = body.trim();
+    if (!text || this.quickBusy() !== null) return { ok: false, message: '' };
+    this.quickBusy.set({ id, kind: 'edit' });
+    try {
+      const saved = await firstValueFrom(this.api.editQuickComment(id, text));
+      this.quickComments.update((list) => list.map((q) => (q.id === saved.id ? saved : q)));
+      return { ok: true };
+    } catch (error) {
+      const e = toApiError(error);
+      this.dropStaleQuickComment(id, e.code);
+      return { ok: false, message: e.message };
+    } finally {
+      this.quickBusy.set(null);
+    }
+  }
+
+  /** Deletes a text the caller saved, for the whole role. An entry that is already gone (404) counts as deleted. */
+  async deleteQuickComment(id: number): Promise<QuickCommentOutcome> {
+    if (this.quickBusy() !== null) return { ok: false, message: '' };
+    this.quickBusy.set({ id, kind: 'delete' });
+    try {
+      await firstValueFrom(this.api.deleteQuickComment(id));
+      this.quickComments.update((list) => list.filter((q) => q.id !== id));
+      return { ok: true };
+    } catch (error) {
+      const e = toApiError(error);
+      if (e.code === ASSESSMENT_ERROR.QUICK_COMMENT_NOT_FOUND) {
+        this.quickComments.update((list) => list.filter((q) => q.id !== id));
+        return { ok: true };
+      }
+      this.dropStaleQuickComment(id, e.code);
+      return { ok: false, message: e.message };
+    } finally {
+      this.quickBusy.set(null);
+    }
+  }
+
+  /** What a refusal says about the entry itself: gone (404) leaves the list; not the caller's (403) stops being editable. */
+  private dropStaleQuickComment(id: number, code: string): void {
+    if (code === ASSESSMENT_ERROR.QUICK_COMMENT_NOT_FOUND) this.quickComments.update((list) => list.filter((q) => q.id !== id));
+    else if (code === ASSESSMENT_ERROR.QUICK_COMMENT_NOT_OWNER) this.quickComments.update((list) => list.map((q) => (q.id === id ? { ...q, editable: false } : q)));
+  }
+
   // ---------- Shared ----------
 
   // ---------- The Admin acting as a reviewer (admin/acts-as-reviewer) ----------
@@ -941,7 +1117,7 @@ export class ReviewStore implements OnDestroy {
   /** The Admin opens round 1 (read only) or goes back to the latest round. */
   async selectRound(round: 1 | 2): Promise<void> {
     const at = this.target();
-    if (!at || !this.canSwitchRound() || this.switchingRound() || (round === 1) === this.viewingEarlier()) return;
+    if (!at || !this.canSwitchRound() || this.switchingRound() || round === this.shownRound()) return;
     this.switchingRound.set(true);
     try {
       // The label and the content move together: `viewingEarlier` changes only once that round's view has landed.
@@ -951,7 +1127,7 @@ export class ReviewStore implements OnDestroy {
       this.askedRound = null;
       this.viewingEarlier.set(round === 1);
       this.view.set(view);
-      if (round === 2) this.hasEarlier.set(!!view.previousMembershipId);
+      if (round === 2) this.hasEarlier.set(hasEarlierRound(view));
       void this.loadThreads(at, view);
     } catch (error) {
       if (this.still(at)) this.toasts.error(toApiError(error).message);
@@ -1071,7 +1247,7 @@ export class ReviewStore implements OnDestroy {
       if (!this.still(at) || earlier !== this.viewingEarlier()) return true;
       if (!fresh()) return false;
       this.view.set(view);
-      if (!this.viewingEarlier()) this.hasEarlier.set(!!view.previousMembershipId);
+      if (!this.viewingEarlier()) this.hasEarlier.set(hasEarlierRound(view));
       void this.loadThreads(at, view);
       return true;
     } catch (error) {
@@ -1127,8 +1303,19 @@ function labelOf(view: AssessmentView, key: string): string | null {
 }
 
 /** The Round 1 / Round 2 switch (LRL-R-4): an Admin only, and only on a result that has an earlier round. */
-export function canSwitchRound(isAdmin: boolean, hasEarlierRound: boolean): boolean {
-  return isAdmin && hasEarlierRound;
+export function canSwitchRound(isAdmin: boolean, hasEarlier: boolean): boolean {
+  return isAdmin && hasEarlier;
+}
+
+/**
+ * LRL-R-4: the result has an earlier round to switch to. Only a round-2 view says so (`previousMembershipId`, the
+ * round-1 membership of this timeline it follows); the server names nothing else there (`earlierRoundOf`). An older
+ * server also sent a round-1 view the membership of an earlier timeline of the cycle (qatest 10-dic: 8575 TL51, 8565
+ * TL57, 9637 TL55, round 1 only): the round check stays as a guard against it. A new round-2 view carrying such a
+ * membership cannot be told apart here; only the server's check keeps the switch off it.
+ */
+export function hasEarlierRound(view: AssessmentView): boolean {
+  return view.round === 2 && !!view.previousMembershipId;
 }
 
 /** The reviewer roles an Admin opens a result as by default, in the order a round prefers them (TPB / PPU never). */

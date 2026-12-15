@@ -1,9 +1,10 @@
 import type { QaBadgeStatus } from '../../ui';
 import type { QaStatus, StepState } from '../../core/api/assessment.models';
 import { formatMoment, nowInRome, splitMoment } from '../../core/domain/rome-date';
-import type { SpFieldLabels, SpResponseKind, SpStep } from '../../core/api/sp.models';
+import type { SpField, SpFieldLabels, SpResponseKind, SpStep } from '../../core/api/sp.models';
 import { evidenceEntry } from '../../core/domain/evidence-entry';
 import { evidenceTags } from '../../core/domain/tag-evidence';
+import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../core/domain/toc-statement-label';
 
 /** QA status labels of the SP view (P2-3911 AC5). */
 export const SP_STATUS_LABEL: Readonly<Record<QaStatus, string>> = {
@@ -71,12 +72,17 @@ export function romeMoment(text: string): string {
   return Number.isNaN(at.getTime()) ? text : formatMoment(nowInRome(at));
 }
 
+/**
+ * What the program picks in the response form (MG and Santi, 14 Dec 2026): Accept, with an optional note, or
+ * Disagree, with a required text. Accept is sent as `accept` without a note and `accept_with_comment` with one;
+ * `request_clarification` is no longer offered, though saved ones still read through RESPONSE_KIND_LABEL.
+ */
+export type SpResponseChoice = 'accept' | 'disagree';
+
 /** Choices of the response form, in the order the form shows them. */
-export const RESPONSE_OPTIONS: readonly { readonly kind: SpResponseKind; readonly label: string; readonly hint: string }[] = [
-  { kind: 'accept', label: 'Accept', hint: 'You agree and will correct it in Reporting.' },
-  { kind: 'accept_with_comment', label: 'Accept with comment', hint: 'You agree and add a note.' },
+export const RESPONSE_OPTIONS: readonly { readonly kind: SpResponseChoice; readonly label: string; readonly hint: string }[] = [
+  { kind: 'accept', label: 'Accept', hint: 'You agree and will correct it in Reporting. A note is optional.' },
   { kind: 'disagree', label: 'Disagree', hint: 'Explain why the value is right.' },
-  { kind: 'request_clarification', label: 'Request clarification', hint: 'Ask the assessor what they mean.' },
 ];
 
 /** How a saved response reads. */
@@ -114,7 +120,7 @@ export function valueLines(value: unknown, labels: SpFieldLabels | null | undefi
   if (isPlainObject(value)) {
     return Object.entries(value)
       .filter(([, v]) => !isEmpty(v))
-      .map(([key, v]) => ({ label: humanize(key), text: Array.isArray(v) || isPlainObject(v) ? nestedText(v, labels) : scalarText(v, labels) }));
+      .map(([key, v]) => ({ label: memberLabel(key, value, labels), text: Array.isArray(v) || isPlainObject(v) ? nestedText(v, labels) : scalarText(v, labels) }));
   }
   return [{ label: null, text: scalarText(value, labels) }];
 }
@@ -140,7 +146,7 @@ function objectText(value: Readonly<Record<string, unknown>>, labels: SpFieldLab
   // F-022: an evidence reads without its *_related flags, with "(Private)" and "Where to find it".
   const parts = Object.entries(evidenceEntry(value))
     .filter(([, v]) => !isEmpty(v))
-    .map(([k, v]) => `${humanize(k)}: ${Array.isArray(v) || isPlainObject(v) ? nestedText(v, labels) : scalarText(v, labels)}`);
+    .map(([k, v]) => `${memberLabel(k, value, labels)}: ${Array.isArray(v) || isPlainObject(v) ? nestedText(v, labels) : scalarText(v, labels)}`);
   // F-028: no chips here, so the tags an evidence is marked for (Impact Areas, result types) read as one last part.
   const tags = evidenceTags(value);
   if (tags.length) parts.push(`Tagged for: ${tags.join(', ')}`);
@@ -163,6 +169,18 @@ function lookup(id: string, labels: SpFieldLabels | null | undefined): string | 
   return null;
 }
 
+/**
+ * The label of an object's member. The ToC statement is named after the level of the same entry, by the shared rule
+ * (`core/domain/toc-statement-label.ts`, F-025 / F-012); no level: the key, as before.
+ */
+function memberLabel(key: string, entry: Readonly<Record<string, unknown>>, labels: SpFieldLabels | null | undefined): string {
+  if (key === TOC_STATEMENT_KEY) {
+    const title = tocStatementLabel(entry['level'], labels?.[TOC_LEVELS_LIST]);
+    if (title) return title;
+  }
+  return humanize(key);
+}
+
 /** `result_type_id` → `Result type id`. */
 function humanize(key: string): string {
   const words = key
@@ -180,4 +198,20 @@ export function sameValue(a: unknown, b: unknown): boolean {
   } catch {
     return false;
   }
+}
+
+/** Comment states where the program accepted the change and nobody closed it yet (`done` = the PPU marked it made). */
+const ACCEPTED_STATES: readonly string[] = ['accepted', 'accepted_with_comment'];
+
+/**
+ * MG, 14-Dec: "prompts them to implement the changes they accepted, as before". As in the old QA ("This field has not
+ * been updated": the value still equal to the one the comment was written on), a field asks for its update while one of
+ * its accepted comments was written on the value it still shows. A shortened copy cannot be compared: it still asks.
+ * The value is the result's load snapshot, not a live read of the Reporting Tool, so an edit made there shows only after
+ * a new load.
+ */
+export function pendingUpdate(field: Pick<SpField, 'value' | 'comments'>): boolean {
+  return field.comments.some(
+    (c) => ACCEPTED_STATES.includes(c.state) && (c.valueTruncated || sameValue(c.valueCopy.value, field.value)),
+  );
 }

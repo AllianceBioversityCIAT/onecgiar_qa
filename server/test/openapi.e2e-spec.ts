@@ -35,6 +35,8 @@ const isSpRoute = (key: string) => key.split(' ')[1].startsWith('/api/v1/sp/');
 const CSV_ROUTES = [
   'GET /api/v1/sp/timelines/:timelineId/results/:resultCode/comments.csv',
 ];
+/** F-061: the Admin's comments export answers an .xlsx file instead of the JSON envelope. */
+const XLSX_ROUTES = ['GET /api/v1/timelines/:timelineId/comments.xlsx'];
 const SESSION_ROUTES = [
   'POST /api/v1/auth/session/refresh',
   'POST /api/v1/auth/session/logout',
@@ -247,6 +249,16 @@ describe('OpenAPI document (e2e)', () => {
             (response as { content?: Record<string, unknown> }).content,
             key,
           ).toEqual({ 'text/csv': { schema: { type: 'string' } } });
+          continue;
+        }
+        if (XLSX_ROUTES.includes(key)) {
+          expect(
+            (response as { content?: Record<string, unknown> }).content,
+            key,
+          ).toEqual({
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':
+              { schema: { type: 'string', format: 'binary' } },
+          });
           continue;
         }
         const schema = (

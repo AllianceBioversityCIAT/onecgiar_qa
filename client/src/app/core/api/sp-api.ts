@@ -1,8 +1,9 @@
-import { HttpErrorResponse, HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
+import { HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
 import { Observable, catchError, defer, from, switchMap, throwError, timeout } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiEnvelope, ApiError, toApiError, unwrap } from '../http/api-envelope';
+import { blobError } from '../http/blob-error';
 import { SpSession } from '../sp/sp-session';
 import { SpHttp } from './sp-http';
 import {
@@ -15,6 +16,9 @@ import {
   SpResultsQuery,
   SpTimelines,
 } from './sp.models';
+
+/** The list filters of `results`, in the order they go on the URL. */
+const LIST_PARAMS = ['status', 'resultTypeKey', 'mine', 'center', 'submittedBy', 'editedBy'] as const satisfies readonly (keyof SpResultsQuery)[];
 
 /** Same as the request-safety interceptor's default: no eternal spinner. */
 const SP_TIMEOUT_MS = 30_000;
@@ -54,8 +58,10 @@ export class SpApi {
   /** Filters are applied by the server; lists go as csv and empty ones are left out. */
   results(timelineId: number, query: SpResultsQuery = {}): Observable<SpResults> {
     let params = programParams(query.programId ?? null);
-    if (query.status?.length) params = params.set('status', query.status.join(','));
-    if (query.resultTypeKey?.length) params = params.set('resultTypeKey', query.resultTypeKey.join(','));
+    for (const key of LIST_PARAMS) {
+      const values = query[key];
+      if (values?.length) params = params.set(key, values.join(','));
+    }
     return this.call((headers) =>
       this.http
         .get<ApiEnvelope<SpResults>>(`${this.base}/sp/timelines/${timelineId}/results`, { headers, params })
@@ -118,19 +124,4 @@ export class SpApi {
 
 function programParams(programId: number | null): HttpParams {
   return programId === null ? new HttpParams() : new HttpParams().set('programId', String(programId));
-}
-
-/** A `blob` request gets its error body as a Blob: read it so the envelope (code, message) is kept. */
-async function blobError(error: unknown): Promise<ApiError> {
-  if (error instanceof HttpErrorResponse && error.error instanceof Blob) {
-    try {
-      const body: unknown = JSON.parse(await error.error.text());
-      return toApiError(
-        new HttpErrorResponse({ error: body, status: error.status, statusText: error.statusText, headers: error.headers, url: error.url ?? undefined }),
-      );
-    } catch {
-      return toApiError(error);
-    }
-  }
-  return toApiError(error);
 }

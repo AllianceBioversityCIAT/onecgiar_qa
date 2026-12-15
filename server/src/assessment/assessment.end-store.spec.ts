@@ -33,7 +33,7 @@ describe('the end writes (FR-14, FR-15, FR-17, FR-18; design 7.5)', () => {
       '`status` = ?, `finished_at` = ?, `finished_by` = ?, `finished_as_admin` = ?',
     );
     expect(text).toContain(
-      "where (`result_assessments`.`id` = ? and `result_assessments`.`status` = ?)",
+      'where (`result_assessments`.`id` = ? and `result_assessments`.`status` = ?)',
     );
     expect(params).toEqual([
       'returned',
@@ -134,5 +134,39 @@ describe('the quick-comment statements (FR-12)', () => {
       'order by `quick_comments`.`created_at` desc, `quick_comments`.`id` desc',
     );
     expect(params).toEqual(['ASSESSOR']);
+  });
+});
+
+describe('the quick-comment edit and delete statements (F-006)', () => {
+  it('locks one saved row by id FOR UPDATE, with its owner and role', () => {
+    const { sql: text, params } = store.buildLockQuickComment(12).toSQL();
+    expect(text).toContain('`created_by`');
+    expect(text).toContain('`role_code`');
+    expect(text).toContain('where `quick_comments`.`id` = ?');
+    expect(text).toMatch(/for update$/);
+    expect(params).toEqual([12, 1]);
+  });
+
+  it('updates only the text and its hash of one row: the owner, the role and the date stay', () => {
+    const { sql: text, params } = store
+      .buildUpdateQuickComment(12, 'New text', 'h'.repeat(64))
+      .toSQL();
+    expect(text).toBe(
+      'update `quick_comments` set `body` = ?, `body_hash` = ? where `quick_comments`.`id` = ?',
+    );
+    expect(params).toEqual(['New text', 'h'.repeat(64), 12]);
+  });
+
+  it('deletes one row by id', () => {
+    const { sql: text, params } = store.buildDeleteQuickComment(12).toSQL();
+    expect(text).toBe(
+      'delete from `quick_comments` where `quick_comments`.`id` = ?',
+    );
+    expect(params).toEqual([12]);
+  });
+
+  it('the list reads the owner of each row (`createdBy`), which `editable` is computed from', () => {
+    const { sql: text } = reads.buildQuickCommentsQuery('ASSESSOR').toSQL();
+    expect(text).toContain('`created_by`');
   });
 });

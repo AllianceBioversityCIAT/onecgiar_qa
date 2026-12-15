@@ -37,6 +37,7 @@ Per field (all present in both rounds, with the round-1 values in the last colum
 | `effectiveValidated` | The stored mark, else the carried green | equals `validated` |
 | `carried` | The green is the round-1 one, because the Lead stored nothing | `false` |
 | `thread` | The round-1 thread of a core field | `[]` |
+| `previous` (optional, F-064) | Only with `updated: true`: `{ value, labels, notApplicable }`, what the previous load held (the snapshot of `previous_membership_id`, the one `changed_fields` was computed against). `value` is raw (`null` + `notApplicable: true` when that snapshot had no key); `labels` are cut to the field's lists, `null` when it has none: merge them over the field's `labels` to format `value`. Absent when the earlier snapshot could not be read | absent |
 
 `validated` stays the stored mark. Draw the check from `effectiveValidated`, and the hint "Green in round 1, unchanged" when `carried`. A field is carried green only when it was green in round 1, had no round-1 comment and is not in the changed fields.
 
@@ -64,6 +65,8 @@ Comments neither withdrawn nor deleted, ordered by comment.
 | `choices` | The decisions to offer. `[]` when not decidable and always for an ADMIN without `X-Acting-Role` (acting as the Lead, the Lead's) |
 
 Decidable round-1 comments are those in state `disagreed`, `open` or `clarification_requested` on an actionable field: `choices` is `['agree_program', 'escalate']`. The Lead's own round-2 comment takes `['escalate']` only. Gate every decision control on **`decidable`** alone, for `thread[]` items and for the Lead's own comments in `comments[]` (§ 3.2): `decidable` already folds in the end of the review and a read-only view, so do not combine it with `writable`. `choices` also folds in the escalate rule: while ANOTHER live comment on the same field carries an `escalate` (a round-1 item or the Lead's own comment), `agree_program` is not offered, so `choices` is `['escalate']` and `decidable` stays `true`. An item's own escalate does not count, and clearing the escalate restores both choices. Offer exactly `choices`; never add `agree_program` back (the route would answer 409 `ASSESSMENT_FIELD_ESCALATED`).
+
+> Updated by `changes/lead-review-mg-feedback`: on a core field, accepted states (`accepted`, `accepted_with_comment`) are now decidable with `choices: ['escalate']` (optional); each item also carries `decisionRequired`; the `agree_program` body is optional.
 
 ### 3.2 The Lead's own round-2 comments in `comments[]`
 

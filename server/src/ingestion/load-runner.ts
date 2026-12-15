@@ -26,6 +26,7 @@ import {
   AiTally,
   type AiEnqueuePort,
 } from './ai-enqueue.service.js';
+import { earlyCandidateRoundOne } from './early-readiness.js';
 import { listEveryPage } from './feed-paging.js';
 import {
   KP_RULES,
@@ -244,10 +245,17 @@ export class LoadRunner implements LoadRunnerPort {
         ? {}
         : { resultTypeKeys: load.scope.resultTypeKeys }),
     };
-    const items = await listEveryPage(
+    const listedItems = await listEveryPage(
       { list: (q) => this.reporting(load.id, () => this.feed.list(q)) },
       query,
     );
+    // @akili-spec changes/move-ahead-early (design 7.3, DD-4, P-16): an early
+    // move keeps only the candidates of its chosen cells, before `setTotal`, so
+    // the total, the progress, the takes and the skips describe the move alone.
+    // A normal load (`early_cells` NULL) keeps every listed item, as before.
+    const items = load.earlyCells
+      ? await this.keepEarlyCandidates(run, load.earlyCells, listedItems)
+      : listedItems;
     if (
       !(await this.store(load.id, () =>
         this.unitOfWork.setTotal(load.id, items.length),
@@ -284,7 +292,12 @@ export class LoadRunner implements LoadRunnerPort {
     // returned, not-resubmitted results. It runs before the end so the lease
     // still covers it; whatever it throws is logged here and never fails the
     // load or stops the timer (LRL-NFR-3).
-    if (load.round === 2) await this.checkReportingState(run);
+    // Move-ahead-early DD-9, J-1: an early move never asks Reporting about the
+    // waiting results of the cells it left alone; the check starts with the first
+    // normal round-2 load, as today.
+    if (load.round === 2 && !load.earlyCells) {
+      await this.checkReportingState(run);
+    }
     // Design 7.3 step 7: the end counts the returned results itself, from QA's
     // own rows and inside its transaction (DD-7; step-1-assessment FR-24,
     // design 7.8): a count read here, before it, could be stale at the commit.
@@ -300,6 +313,52 @@ export class LoadRunner implements LoadRunnerPort {
       round: load.round,
       lots: Math.ceil(items.length / LOT_SIZE),
     });
+  }
+
+  /**
+   * Move-ahead-early design 7.3: the feed items whose code is a CANDIDATE of one
+   * of the chosen cells. The candidate definition is the readiness matrix's own
+   * (`findEarlyCandidateCodes`, then the load's `findMemberships`, then
+   * `earlyCandidateRoundOne`), and the cell of a code is its round-1 membership's
+   * program and type (DD-2), never the feed's current ones. A code that is no
+   * candidate (a result new to QA, one in no chosen cell) is dropped.
+   */
+  private async keepEarlyCandidates(
+    run: Run,
+    cells: ReadonlyArray<{ programId: number; resultTypeKey: string }>,
+    items: FeedListItem[],
+  ): Promise<FeedListItem[]> {
+    const { load } = run;
+    const codes = await this.store(load.id, () =>
+      this.loads.findEarlyCandidateCodes(load.timelineId),
+    );
+    if (codes.length === 0) return [];
+    const memberships = await this.store(load.id, () =>
+      this.loads.findMemberships(load.cycleId, codes),
+    );
+    const held = new Map<number, CycleMembershipRow[]>();
+    for (const row of memberships) {
+      held.set(row.resultCode, [...(held.get(row.resultCode) ?? []), row]);
+    }
+    const cellKey = (programId: number, resultTypeKey: string) =>
+      JSON.stringify([programId, resultTypeKey]);
+    const chosen = new Set(
+      cells.map((cell) => cellKey(cell.programId, cell.resultTypeKey)),
+    );
+    const keep = new Set<number>();
+    for (const code of new Set(codes)) {
+      const roundOne = earlyCandidateRoundOne(
+        load.timelineId,
+        held.get(code) ?? [],
+      );
+      if (
+        roundOne &&
+        chosen.has(cellKey(roundOne.programClarisaId, roundOne.resultTypeKey))
+      ) {
+        keep.add(code);
+      }
+    }
+    return items.filter((item) => keep.has(item.resultCode));
   }
 
   // @akili-spec escalation/round-2-live-result-list
@@ -484,6 +543,9 @@ export class LoadRunner implements LoadRunnerPort {
         // Filled below, once the comparison is done (null without a previous).
         changedFields: null,
         title: titleOf(result.values),
+        // Move-ahead-early MAE-NFR-4: the stamp of the round-2 row an early
+        // move creates (who: the load's `started_by`). Left out otherwise.
+        ...(load.earlyCells ? { movedEarlyAt: now } : {}),
       };
       return { snapshot, membership, previous: take.previous };
     });

@@ -1,5 +1,5 @@
 import { Service, computed, signal } from '@angular/core';
-import { SpMe } from '../../core/api/sp.models';
+import { SP_EXTRA_FILTERS, SpExtraFilter, SpMe, SpResults } from '../../core/api/sp.models';
 
 /**
  * What the SP pages share while the iframe lives (memory only): who is in, the chosen program, the
@@ -13,6 +13,13 @@ export class SpContext {
   readonly timelineId = signal<number | null>(null);
   readonly statuses = signal<readonly string[]>([]);
   readonly resultTypes = signal<readonly string[]>([]);
+  /** QA-24 picks (my results, center, submitted by, edited by); sent only for a filter the server offers. */
+  readonly extraFilters = signal<Readonly<Partial<Record<SpExtraFilter, readonly string[]>>>>({});
+  /**
+   * The QA-24 filters the last answer offered (its `options` carried the key). Kept here so a page opened again
+   * (back from a result) sends a kept pick with its first request; equal lists do not notify.
+   */
+  readonly serverFilters = signal<readonly SpExtraFilter[]>([], { equal: (a, b) => a.join() === b.join() });
 
   readonly isAdmin = computed(() => this.me()?.isReportingAdmin ?? false);
 
@@ -32,6 +39,14 @@ export class SpContext {
   /** `programId` to send: always for an admin (required there), never needed for a non-admin. */
   readonly programParam = computed<number | null>(() => (this.isAdmin() ? this.programId() : null));
 
+  /**
+   * Remembers which QA-24 filters an answer of the results list offered with something to pick: the same rule that
+   * shows the filter, so a pick is never sent from a filter the screen hides.
+   */
+  learnFilters(options: SpResults['options']): void {
+    this.serverFilters.set(SP_EXTRA_FILTERS.filter((key) => (options[key]?.length ?? 0) > 0));
+  }
+
   /** First time `me` lands: an admin opens on the program Reporting named, if any. */
   setMe(me: SpMe): void {
     this.me.set(me);
@@ -47,5 +62,6 @@ export class SpContext {
     this.timelineId.set(null);
     this.statuses.set([]);
     this.resultTypes.set([]);
+    this.extraFilters.set({});
   }
 }

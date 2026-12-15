@@ -27,6 +27,9 @@ const signoff = (over: Partial<Signoff> = {}): Signoff => ({ id: 7, nickname: 'a
 const summary = (over: Partial<ValidationSummary> = {}): ValidationSummary => ({ status: 'pending', assessedBy: [], finishedAt: null, validations: [], ...over });
 
 class FakeApi {
+  // review-live-presence: the page beats and leaves; no one else is here in these specs.
+  beat = vi.fn(() => of({ present: [], changes: [] }));
+  leave = vi.fn(() => of(undefined));
   view = vi.fn<(timelineId: number, code: number, round?: 1 | 2) => Observable<AssessmentView>>(() => of(viewFixture()));
   timelines = vi.fn<(silent?: boolean) => Observable<WorklistTimelines>>(() => of({ timelines: [], defaultTimelineId: 29, timeZone: 'Europe/Rome' }));
   setValidations = vi.fn<(timelineId: number, code: number, body: ValidationsBody) => Observable<ValidationSummary>>(() => of(summary()));
@@ -153,7 +156,7 @@ describe('ReviewView, shared round 1 — Tester gaps (changes/round-one-shared-a
       const el = await open();
       await toConfirm(el);
       const confirm = text(el.querySelector('[role="alertdialog"]'));
-      expect(confirm).toContain('Other assessors can still add to this result until step 1 closes.');
+      expect(confirm).toContain('You and the other assessors can keep editing this result until step 1 closes. Finishing tells the team your review is done.');
       expect(confirm).not.toContain('cannot be undone');
       expect(confirm).not.toContain('The result becomes');
       expect(confirm).not.toContain('Quality Assessed');
@@ -168,7 +171,7 @@ describe('ReviewView, shared round 1 — Tester gaps (changes/round-one-shared-a
       byName(el, 'Finish assessment')!.click();
       await settle();
       expect(toasts.success).toHaveBeenCalledTimes(1);
-      expect(toasts.success).toHaveBeenCalledWith('Your assessment is finished.');
+      expect(toasts.success).toHaveBeenCalledWith('Your review is marked as done. You can keep editing this result until step 1 closes.');
       expect(String(toasts.success.mock.calls[0][0])).not.toMatch(/returned|Quality Assessed/i);
       expect(el.querySelector('[data-testid="review-read-only"]')).toBeNull();
     });

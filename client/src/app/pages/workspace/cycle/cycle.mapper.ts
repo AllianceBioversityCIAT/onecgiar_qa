@@ -222,6 +222,8 @@ export function toUpdateBody(before: Timeline, d: CreateDraft, cat: CycleCatalog
 export interface StepDateIssue {
   readonly start?: string;
   readonly end?: string;
+  /** The opening problem is the order rule: this step opens on or before the previous step's closing minute. */
+  readonly startOrder?: boolean;
 }
 
 /**
@@ -257,7 +259,7 @@ export function stepDateIssues(
   opts: { readonly now?: string } = {},
 ): StepDateIssue[] {
   return rows.map((r, i) => {
-    const issue: { start?: string; end?: string } = {};
+    const issue: { start?: string; end?: string; startOrder?: boolean } = {};
     const step = i + 1;
     issue.start = boundaryIssue(r.start, r.startTime, 'opening', step);
     issue.end = boundaryIssue(r.end, r.endTime, 'closing', step);
@@ -265,7 +267,10 @@ export function stepDateIssues(
     const end = toApiMoment(r.end, r.endTime);
     if (start && end && end <= start) issue.end ??= `Step ${step} must close after it opens (${formatMoment(start)}). Choose a later closing date or time.`;
     const prev = i > 0 ? toApiMoment(rows[i - 1].end, rows[i - 1].endTime) : '';
-    if (start && prev && start <= prev) issue.start ??= `Step ${step} must open after step ${i} closes (${formatMoment(prev)}). Choose a later opening date or time.`;
+    if (start && prev && start <= prev && !issue.start) {
+      issue.start = `Step ${step} must open after step ${i} closes (${formatMoment(prev)}). Choose a later opening date or time.`;
+      issue.startOrder = true;
+    }
     const now = opts.now ? splitMoment(opts.now) : null;
     if (i === 0 && start && opts.now && now && start < opts.now) {
       issue.start ??= `Step 1 can't open in the past. It is ${now.time} in Rome now (${formatDay(now.day)}): choose that time or later.`;

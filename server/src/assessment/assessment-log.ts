@@ -17,7 +17,9 @@ export type AssessmentWriteAction =
   | 'decide'
   | 'decision_clear'
   | 'delete'
-  | 'quick_comment_save';
+  | 'quick_comment_save'
+  | 'quick_comment_edit'
+  | 'quick_comment_delete';
 
 export interface WriteLogContext {
   action: AssessmentWriteAction;

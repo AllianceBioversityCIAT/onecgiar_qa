@@ -1,3 +1,4 @@
+import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   AI_INDICATIVE_META,
@@ -63,7 +64,12 @@ describe('indicative AI chip (contract 2.0.0)', () => {
       expect(el.innerHTML).not.toMatch(STATUS_BADGES);
       expect(el.querySelector('[data-testid="ai-signal"] .rounded-full')).toBeNull();
       expect(el.querySelector('blockquote')).toBeNull();
+      // F-068: the reasoning starts collapsed, the category pair stays in sight.
+      expect(el.querySelector('[data-testid="ai-explanation"]')).toBeNull();
+      el.querySelector<HTMLButtonElement>('[data-testid="ai-toggle"]')!.click();
+      TestBed.inject(ApplicationRef).tick();
       expect(el.querySelector('[data-testid="ai-explanation"]')!.textContent).toContain('Novelty');
+      expect(el.querySelector('blockquote')).toBeNull();
       expect(
         [...el.querySelectorAll('button')].some((b) => b.textContent!.includes('Use as comment')),
       ).toBe(true);

@@ -1,6 +1,12 @@
 // @akili-spec ingestion/step-1-loads
 // @akili-spec ingestion/timeline-sync
-import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  HttpException,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import {
   ADMIN_CONFIG_CLOCK,
   type AdminConfigClock,
@@ -16,8 +22,22 @@ import {
   type TimelinesStore,
 } from '../admin-config/timelines/timelines.store.js';
 import type { Timeline } from '../database/drizzle/schema/timelines.js';
-import type { TimelineLoad } from '../database/drizzle/schema/timeline-loads.js';
+import type {
+  TimelineLoad,
+  TimelineLoadEarlyCell,
+} from '../database/drizzle/schema/timeline-loads.js';
 import { UpstreamUnavailableError } from '../users/catalogs/catalogs.errors.js';
+import {
+  SCIENCE_PROGRAM_SOURCE,
+  type ScienceProgramSource,
+} from '../users/catalogs/catalogs.ports.js';
+import {
+  earlyReadiness,
+  earlyTimeGate,
+  earlyTotals,
+  type EarlyTarget,
+  type EarlyUnavailableReason,
+} from './early-readiness.js';
 import { listEveryPage } from './feed-paging.js';
 import {
   KP_RULE_KEYS,
@@ -37,6 +57,9 @@ import {
   type TakeVerdict,
 } from './load-rules.js';
 import {
+  EarlyCellsNotReadyError,
+  EarlyNoLeadStepError,
+  EarlyStepNotProgramsError,
   LoadAlreadyRunningError,
   LoadCatalogMissingError,
   LoadNotFoundError,
@@ -48,6 +71,7 @@ import {
   type CycleMembershipRow,
   type LoadRow,
   type LoadsStore,
+  type LockedCycle,
 } from './loads.store.js';
 import { LoadsUnitOfWork } from './loads.unit-of-work.js';
 import {
@@ -151,6 +175,12 @@ export interface LoadItem {
   /** FR-10: the round and step position the sync was recorded with; a load from before the 0008 migration reads 1 and 1. */
   round: number;
   stepPosition: number;
+  /**
+   * Move-ahead-early MAE-R-7, design 6.3, DD-8: the cells an early move was
+   * started for. Present ONLY on an early load; a normal load carries no key,
+   * so today's answers stay byte-identical (the pattern `carried` uses).
+   */
+  early?: { cells: Array<{ programId: number; resultTypeKey: string }> };
 }
 
 export interface LoadSummaryView {
@@ -170,7 +200,46 @@ export interface LoadDetail extends LoadItem {
   summary: LoadSummaryView;
 }
 
-type LoadRoute = 'preview' | 'start' | 'list' | 'get';
+/**
+ * Move-ahead-early MAE-R-1, design 6.1: one cell of the readiness matrix, a
+ * science program (the round-1 lead) by a result type.
+ */
+export interface EarlyReadinessCellView {
+  /** The CLARISA id of the round-1 lead program. */
+  programId: number;
+  /** From the feed when it lists a result of the program, else the catalog; `null` when neither knows it. */
+  programCode: string | null;
+  resultTypeKey: string;
+  resubmitted: number;
+  carried: number;
+  waiting: number;
+  moved: number;
+  ready: boolean;
+}
+
+/**
+ * Move-ahead-early MAE-R-1, design 6.1: whether an early move may start now and
+ * the candidates of each cell. The matrix is returned also when no move is
+ * possible, so the admin can read it.
+ */
+export interface EarlyReadinessView {
+  available: boolean;
+  /** Left out when `available`. */
+  reason?: EarlyUnavailableReason;
+  /** Only with `ROUND_ONE_OPEN`. */
+  roundOneOpen?: number;
+  /** The Lead's step; `null` with `NO_LEAD_STEP`. */
+  target: EarlyTarget | null;
+  cells: EarlyReadinessCellView[];
+  totals: {
+    resubmitted: number;
+    carried: number;
+    waiting: number;
+    moved: number;
+  };
+}
+
+type LoadRoute = 'preview' | 'start' | 'list' | 'get' | 'early_readiness';
 
 const byNumber = (a: number, b: number) => a - b;
 
@@ -265,6 +334,16 @@ function loadItem({ load, startedBy }: LoadRow, now: Date): LoadItem {
     failureReason: effective.failureReason ?? load.failureReason,
     round: load.round,
     stepPosition: load.stepPosition,
+    ...(load.earlyCells
+      ? {
+          early: {
+            cells: load.earlyCells.map(({ programId, resultTypeKey }) => ({
+              programId,
+              resultTypeKey,
+            })),
+          },
+        }
+      : {}),
   };
 }
 
@@ -305,6 +384,10 @@ export class LoadsService {
     @Inject(KP_RULES) private readonly kpRules: KpRules,
     @Inject(LOAD_RUNNER) private readonly runner: LoadRunnerPort,
     @Inject(ADMIN_CONFIG_CLOCK) private readonly clock: AdminConfigClock,
+    // Only to name the program of a cell the feed does not list (early readiness).
+    @Optional()
+    @Inject(SCIENCE_PROGRAM_SOURCE)
+    private readonly programCatalog?: ScienceProgramSource,
   ) {}
 
   /**
@@ -512,20 +595,137 @@ export class LoadsService {
   }
 
   /**
+   * Move-ahead-early MAE-R-1, design 6.1, 7.1. Never refuses for a time reason:
+   * the matrix is always read (one feed read, the candidates through the load's
+   * own `findMemberships` and `skipVerdict` of round 2) and `available` /
+   * `reason` say whether a move may start. Writes nothing.
+   */
+  earlyReadiness(
+    ctx: AdminConfigContext,
+    timelineId: number,
+  ): Promise<EarlyReadinessView> {
+    return this.logged('early_readiness', ctx, timelineId, async () => {
+      const nowMinute = nowInRome(this.clock());
+      const bundle = await this.timelines.findBundle(timelineId);
+      if (!bundle) throw new TimelineNotFoundError(timelineId);
+      const { timeline, steps } = bundle;
+      const cycle = await this.cycleOf(timeline);
+
+      const gate = earlyTimeGate({
+        cycleStatus: cycle.status,
+        steps,
+        now: nowMinute,
+      });
+      let reason: EarlyUnavailableReason | null = gate.reason;
+      let roundOneOpen = 0;
+      // The step-1 close matters only once the time gate is open (LOAD_ROUND_ONE_OPEN).
+      if (reason === null) {
+        roundOneOpen = await this.loads.countOpenRoundOne(timeline.id);
+        if (roundOneOpen > 0) reason = 'ROUND_ONE_OPEN';
+      }
+
+      const { items, counted } = await this.countEarlyCells(
+        bundle,
+        cycle.year,
+        nowMinute,
+      );
+
+      const codes = new Map(
+        items.map((item) => [item.program.clarisaId, item.program.code]),
+      );
+      if (counted.some((cell) => !codes.has(cell.programId))) {
+        for (const program of await this.catalogPrograms()) {
+          if (!codes.has(program.id)) codes.set(program.id, program.code);
+        }
+      }
+
+      return {
+        available: reason === null,
+        ...(reason === null ? {} : { reason }),
+        ...(reason === 'ROUND_ONE_OPEN' ? { roundOneOpen } : {}),
+        target: gate.target,
+        cells: counted.map((cell) => ({
+          ...cell,
+          programCode: codes.get(cell.programId) ?? null,
+        })),
+        totals: earlyTotals(counted),
+      };
+    });
+  }
+
+  /**
+   * The one readiness read, shared by the matrix and the early start (DD-3,
+   * S-2): the same scope and paging as the preview and the run (one feed read),
+   * the candidates through the load's own `findMemberships`, the verdicts of
+   * `earlyReadiness`. Never a second implementation.
+   */
+  private async countEarlyCells(
+    bundle: NonNullable<Awaited<ReturnType<TimelinesStore['findBundle']>>>,
+    year: number,
+    nowMinute: ReturnType<typeof nowInRome>,
+  ) {
+    const { timeline } = bundle;
+    const items = await this.reporting(year, () =>
+      listEveryPage(this.feed, {
+        phaseYear: year,
+        ...(timeline.allPrograms ? {} : { programIds: bundle.programIds }),
+        ...(timeline.allResultTypes
+          ? {}
+          : { resultTypeKeys: bundle.resultTypeKeys }),
+      }),
+    );
+    const candidateCodes = await this.loads.findEarlyCandidateCodes(
+      timeline.id,
+    );
+    const memberships =
+      candidateCodes.length === 0
+        ? []
+        : await this.loads.findMemberships(timeline.cycleId, candidateCodes);
+    const moved = await this.loads.findMovedEarlyCells(timeline.id);
+    const counted = earlyReadiness({
+      timelineId: timeline.id,
+      now: nowMinute,
+      candidateCodes,
+      memberships,
+      feed: items,
+      moved,
+    });
+    return { items, counted };
+  }
+
+  /** The program catalog, only to name a cell's program; an outage never fails the read. */
+  private async catalogPrograms() {
+    try {
+      return (await this.programCatalog?.list()) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * FR-2, design 7.2. The timeline (404), then one cheap list call to prove
    * Reporting answers (DD-13: a 503 with no row written), then the unit of
    * work, which refuses with a typed result and writes nothing. The runner
    * starts only after the commit and is not awaited.
    */
-  start(ctx: AdminConfigContext, timelineId: number): Promise<StartedLoad> {
+  start(
+    ctx: AdminConfigContext,
+    timelineId: number,
+    earlyCells?: readonly TimelineLoadEarlyCell[],
+  ): Promise<StartedLoad> {
     return this.logged('start', ctx, timelineId, async () => {
       const now = this.clock();
       const timeline = await this.timelines.findById(timelineId);
       if (!timeline) throw new TimelineNotFoundError(timelineId);
       const cycle = await this.cycleOf(timeline);
-      await this.reporting(cycle.year, () =>
-        this.feed.list({ phaseYear: cycle.year, page: 1, pageSize: 1 }),
-      );
+      if (earlyCells) {
+        // The early read is its own Reporting check: one feed listing.
+        await this.judgeEarlyStart(timelineId, cycle, now, earlyCells);
+      } else {
+        await this.reporting(cycle.year, () =>
+          this.feed.list({ phaseYear: cycle.year, page: 1, pageSize: 1 }),
+        );
+      }
 
       let result;
       try {
@@ -536,6 +736,7 @@ export class LoadsService {
           requestId: ctx.requestId,
           now,
           reservation: ctx.idempotency?.reservation,
+          ...(earlyCells ? { earlyCells } : {}),
         });
       } catch (error) {
         // A start that lost a deadlock was rolled back whole, and the load
@@ -550,6 +751,12 @@ export class LoadsService {
       if (result.kind === 'window_closed') throw new LoadWindowClosedError();
       if (result.kind === 'round_one_open') {
         throw new LoadRoundOneOpenError(result.count);
+      }
+      if (result.kind === 'early_step_not_programs') {
+        throw new EarlyStepNotProgramsError();
+      }
+      if (result.kind === 'early_no_lead_step') {
+        throw new EarlyNoLeadStepError();
       }
       if (result.kind === 'already_running')
         throw new LoadAlreadyRunningError();
@@ -571,6 +778,53 @@ export class LoadsService {
       }
       return { id: result.loadId, status: 'running' };
     });
+  }
+
+  /**
+   * Move-ahead-early design 7.2 step 2, before anything is locked or written:
+   * the time gate first (cycle, window, programs step in progress, Lead step,
+   * then `LOAD_ROUND_ONE_OPEN`), the readiness of the chosen cells second.
+   * The unit of work judges the gate again under the lock.
+   */
+  private async judgeEarlyStart(
+    timelineId: number,
+    cycle: LockedCycle,
+    now: Date,
+    earlyCells: readonly TimelineLoadEarlyCell[],
+  ) {
+    const nowMinute = nowInRome(now);
+    const bundle = await this.timelines.findBundle(timelineId);
+    if (!bundle) throw new TimelineNotFoundError(timelineId);
+    const gate = earlyTimeGate({
+      cycleStatus: cycle.status,
+      steps: bundle.steps,
+      now: nowMinute,
+    });
+    if (gate.reason === 'CYCLE_CLOSED') throw new CycleClosedError();
+    if (gate.reason === 'WINDOW_CLOSED') throw new LoadWindowClosedError();
+    if (gate.reason === 'STEP_NOT_PROGRAMS') {
+      throw new EarlyStepNotProgramsError();
+    }
+    if (gate.reason === 'NO_LEAD_STEP') throw new EarlyNoLeadStepError();
+    const open = await this.loads.countOpenRoundOne(timelineId);
+    if (open > 0) throw new LoadRoundOneOpenError(open);
+
+    const { counted } = await this.countEarlyCells(
+      bundle,
+      cycle.year,
+      nowMinute,
+    );
+    const keyOf = (cell: TimelineLoadEarlyCell) =>
+      JSON.stringify([cell.programId, cell.resultTypeKey]);
+    const ready = new Set(
+      counted.filter((cell) => cell.ready).map((cell) => keyOf(cell)),
+    );
+    // Everything that depends on data: no candidate, a waiting result, or a
+    // cell outside the scope all read as "not ready", in the order sent.
+    const notReady = earlyCells
+      .filter((cell) => !ready.has(keyOf(cell)))
+      .map(({ programId, resultTypeKey }) => ({ programId, resultTypeKey }));
+    if (notReady.length > 0) throw new EarlyCellsNotReadyError(notReady);
   }
 
   /** FR-10: the loads of a timeline, newest first, the lease applied. */

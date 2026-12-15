@@ -12,7 +12,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/mysql-core';
+import { alias, type AnyMySqlColumn } from 'drizzle-orm/mysql-core';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import {
@@ -71,6 +71,13 @@ import {
 
 export const ASSESSMENT_STORE = Symbol('ASSESSMENT_STORE');
 
+/**
+ * A decision body as the readers see it (LRM-R-6, DD-5): an agree with no text
+ * is stored as `''` (the table's CHECK refuses NULL for it), read back as null.
+ */
+const nullIfEmpty = (column: AnyMySqlColumn) =>
+  sql<string | null>`nullif(${column}, '')`;
+
 export interface MembershipCriteria {
   timelineId: number;
   resultCode: number;
@@ -114,6 +121,12 @@ export interface MembershipRecord {
    */
   roundOneUnfinished: boolean;
   /**
+   * @akili-spec changes/move-ahead-early (DD-6, design 7.4): `timeline_results.moved_early_at`
+   * is set, so the membership was moved ahead to step 3 early. An input of the
+   * write gate (`MembershipFacts.movedEarly`); absent reads `false`.
+   */
+  movedEarly?: boolean;
+  /**
    * @akili-spec changes/round-one-shared-assessment (FR-2, design 7.6): the
    * current assessment holds a sign-off (`assessment_reviewers.signed_at`). An
    * input of the status (the sign-off `assessed`); the SP view never reads it.
@@ -127,8 +140,28 @@ export interface MembershipRecord {
   reportingPhaseId: number | null;
   /** The PRMS IPSR phase id of the membership's cycle, used for Innovation Packages; `null` = none set (bugfix/open-in-reporting-ipsr FR-3). */
   reportingIpsrPhaseId: number | null;
-  /** The returned round-1 membership a round-2 one follows; `null` for a new one (round-2 FR-4). */
+  /**
+   * `timeline_results.previous_membership_id`: for a re-submitted or carried
+   * round-2 membership, the round-1 membership of this timeline it follows; for
+   * a new one, the cycle's latest membership of the code (load-rules DD-6, the
+   * snapshot comparison), on another timeline. `null` when the cycle had none.
+   * The view names it only in the first case (`earlierRoundOf`, LRL-R-4).
+   */
   previousMembershipId: number | null;
+  /**
+   * @akili-spec escalation/round-2-live-result-list (LRL-R-4): the previous
+   * membership's own timeline and entry round (`prev_membership`, the same
+   * statement): only a round-1 membership of this timeline is an earlier round
+   * of it. `null` with no previous membership.
+   */
+  previousTimelineId: number | null;
+  previousRound: number | null;
+  /**
+   * F-064: the previous membership's `snapshot_sk` (with the `SNAP#` prefix),
+   * the snapshot `changedFields` was computed against; `null` with no previous
+   * membership. Joined in the membership statement (no new JOIN).
+   */
+  previousSnapshotSk: string | null;
   /** Keys whose value changed since the previous membership; `null` = none (round-2 FR-5). */
   changedFields: string[] | null;
   /** The previous membership's step-1 assessment, joined in the membership statement (round-2 DD-4); `null` when there is none. */
@@ -351,7 +384,17 @@ export interface QuickCommentRecord {
   id: number;
   body: string;
   createdAt: Date;
+  /** Who saved it: the only user who may edit or delete it (F-006). */
+  createdBy: number;
 }
+
+/** A saved quick comment locked for an edit or a delete: the row plus its role. */
+export interface LockedQuickComment extends QuickCommentRecord {
+  roleCode: string;
+}
+
+/** What an edit of a quick comment's text did: `duplicate` is the 1062 of `uq_quick_comments_role_hash`. */
+export type QuickCommentUpdate = 'updated' | 'duplicate';
 
 // ---- Write port (T-10) -----------------------------------------------------
 
@@ -637,6 +680,21 @@ export interface AssessmentWriteStore {
    * `created: false`.
    */
   saveQuickComment(row: NewQuickCommentRow): Promise<SavedQuickComment>;
+  /** One statement: the saved quick comment `FOR UPDATE`; `undefined` when there is none (F-006). */
+  lockQuickComment(id: number): Promise<LockedQuickComment | undefined>;
+  /**
+   * One `UPDATE` of the text and its hash (the row keeps its id, owner and
+   * `created_at`, so it keeps its place in the list). `duplicate` when the
+   * role already holds that text (the 1062 of `uq_quick_comments_role_hash`);
+   * nothing is written then.
+   */
+  updateQuickComment(
+    id: number,
+    body: string,
+    bodyHash: string,
+  ): Promise<QuickCommentUpdate>;
+  /** One `DELETE` by id: a hard delete, the table carries no soft-delete column and no row refers to it. */
+  deleteQuickComment(id: number): Promise<void>;
   /** One statement: the comment `FOR UPDATE`; `undefined` when there is none. Taken after the assessment lock. */
   lockDecisionTarget(commentId: number): Promise<DecisionTarget | undefined>;
   /** One statement: every decision whose `assessment_id` is this assessment, with its comment's field and state. */
@@ -724,6 +782,8 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           reportingState: t.reportingState,
           // FR-9: `round_one_unfinished_at` is set (a boolean on purpose: the date is not read here).
           roundOneUnfinished: sql<number>`(${t.roundOneUnfinishedAt} IS NOT NULL)`,
+          // changes/move-ahead-early (DD-6): a boolean on purpose, the date is not read here.
+          movedEarly: sql<number>`(${t.movedEarlyAt} IS NOT NULL)`,
           // FR-2: the current assessment holds a sign-off (design 7.6), in this same statement.
           signedOff: sql<number>`${signedOffSql(a.id)}`,
           snapshotSk: t.snapshotSk,
@@ -731,8 +791,12 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           reportingPhaseId: cycles.reportingPhaseId,
           reportingIpsrPhaseId: cycles.reportingIpsrPhaseId,
           previousMembershipId: t.previousMembershipId,
+          // F-064: the snapshot `changed_fields` was computed against, on the prevT JOIN below.
+          previousSnapshotSk: prevT.snapshotSk,
           changedFields: t.changedFields,
           previousAssessmentId: prevA.id,
+          previousTimelineId: prevT.timelineId,
+          previousRound: prevT.entryRound,
           previousEndReason: prevT.endReason,
           previousUnreviewedKeys: prevT.roundOneUnreviewedKeys,
           leadAssessmentId: leadA.id,
@@ -857,14 +921,18 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       endReason: row.endReason,
       reportingState: row.reportingState,
       roundOneUnfinished: Number(row.roundOneUnfinished) === 1,
+      movedEarly: Number(row.movedEarly) === 1,
       signedOff: Number(row.signedOff) === 1,
       snapshotSk: row.snapshotSk,
       cycleYear: row.cycleYear,
       reportingPhaseId: row.reportingPhaseId,
       reportingIpsrPhaseId: row.reportingIpsrPhaseId,
       previousMembershipId: row.previousMembershipId,
+      previousSnapshotSk: row.previousSnapshotSk,
       changedFields: row.changedFields,
       previousAssessmentId: row.previousAssessmentId,
+      previousTimelineId: row.previousTimelineId,
+      previousRound: row.previousRound,
       previousEndReason: row.previousEndReason,
       previousUnreviewedKeys: row.previousUnreviewedKeys,
       leadAssessment:
@@ -1001,7 +1069,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         commentId: commentDecisions.commentId,
         fieldKey: assessmentComments.fieldKey,
         decision: commentDecisions.decision,
-        body: commentDecisions.body,
+        body: nullIfEmpty(commentDecisions.body),
         decidedAt: commentDecisions.decidedAt,
         commentState: assessmentComments.state,
         commentDeletedAt: assessmentComments.deletedAt,
@@ -1059,7 +1127,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         answerBody: commentClarificationAnswers.body,
         answeredAt: commentClarificationAnswers.createdAt,
         decision: commentDecisions.decision,
-        decisionBody: commentDecisions.body,
+        decisionBody: nullIfEmpty(commentDecisions.body),
         decidedAt: commentDecisions.decidedAt,
       })
       .from(assessmentComments)
@@ -1140,13 +1208,13 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         answerBody: commentClarificationAnswers.body,
         answeredAt: commentClarificationAnswers.createdAt,
         decision: commentDecisions.decision,
-        decisionBody: commentDecisions.body,
+        decisionBody: nullIfEmpty(commentDecisions.body),
         decidedAt: commentDecisions.decidedAt,
         leadDecision: contextDecision.decision,
-        leadDecisionBody: contextDecision.body,
+        leadDecisionBody: nullIfEmpty(contextDecision.body),
         leadDecidedAt: contextDecision.decidedAt,
         tpbDecision: tpbDecision.decision,
-        tpbDecisionBody: tpbDecision.body,
+        tpbDecisionBody: nullIfEmpty(tpbDecision.body),
         tpbDecidedAt: tpbDecision.decidedAt,
       })
       .from(assessmentComments)
@@ -1274,6 +1342,7 @@ export class DrizzleAssessmentStore implements AssessmentStore {
         id: quickComments.id,
         body: quickComments.body,
         createdAt: quickComments.createdAt,
+        createdBy: quickComments.createdBy,
       })
       .from(quickComments)
       .where(eq(quickComments.roleCode, roleCode))
@@ -1718,6 +1787,7 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
         id: quickComments.id,
         body: quickComments.body,
         createdAt: quickComments.createdAt,
+        createdBy: quickComments.createdBy,
       })
       .from(quickComments)
       .where(
@@ -1736,6 +1806,7 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
         id: header.insertId,
         body: row.body,
         createdAt: row.at,
+        createdBy: row.createdBy,
         created: true,
       };
     } catch (error) {
@@ -1748,6 +1819,55 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
       if (existing === undefined) throw error;
       return { ...existing, created: false };
     }
+  }
+
+  buildLockQuickComment(id: number) {
+    return this.db
+      .select({
+        id: quickComments.id,
+        roleCode: quickComments.roleCode,
+        body: quickComments.body,
+        createdAt: quickComments.createdAt,
+        createdBy: quickComments.createdBy,
+      })
+      .from(quickComments)
+      .where(eq(quickComments.id, id))
+      .limit(1)
+      .for('update');
+  }
+
+  async lockQuickComment(id: number): Promise<LockedQuickComment | undefined> {
+    const [row] = await this.buildLockQuickComment(id);
+    return row;
+  }
+
+  buildUpdateQuickComment(id: number, body: string, bodyHash: string) {
+    return this.db
+      .update(quickComments)
+      .set({ body, bodyHash })
+      .where(eq(quickComments.id, id));
+  }
+
+  async updateQuickComment(
+    id: number,
+    body: string,
+    bodyHash: string,
+  ): Promise<QuickCommentUpdate> {
+    try {
+      await this.buildUpdateQuickComment(id, body, bodyHash);
+      return 'updated';
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) throw error;
+      return 'duplicate';
+    }
+  }
+
+  buildDeleteQuickComment(id: number) {
+    return this.db.delete(quickComments).where(eq(quickComments.id, id));
+  }
+
+  async deleteQuickComment(id: number): Promise<void> {
+    await this.buildDeleteQuickComment(id);
   }
 
   buildDecisionTargetLock(commentId: number) {
@@ -1825,7 +1945,12 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
           assessmentId: write.assessmentId,
           roleCode: write.roleCode,
           decision: write.decision,
-          body: write.body,
+          // LRM-R-6, DD-5: the CHECK refuses NULL for every decision but
+          // `ppu_done`, so an agree with no text is stored as '' (read back as null).
+          body:
+            write.body === null && write.decision === 'agree_program'
+              ? ''
+              : write.body,
           decidedBy: write.actorId,
           actedAsAdmin: write.asAdmin ?? false,
           decidedAt: write.at,

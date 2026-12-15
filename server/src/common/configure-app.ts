@@ -87,6 +87,9 @@ export function configureApp(app: NestExpressApplication): void {
       callback(null, origin !== undefined && allowedOrigins.includes(origin));
     },
     credentials: true,
+    // The client runs on another origin and names a downloaded file (the
+    // comments .xlsx, the SP .csv) after this header; unexposed, it reads null.
+    exposedHeaders: ['Content-Disposition'],
   });
 
   // Body parsing (FR-4, login CSRF). The JSON-only rule comes first, mounted

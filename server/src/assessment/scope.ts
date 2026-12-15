@@ -215,6 +215,13 @@ export interface MembershipFacts {
    * is `false`, so a PPU row covers nothing.
    */
   tpbEscalated?: boolean;
+  /**
+   * changes/move-ahead-early (DD-6, DD-7): the membership was moved early
+   * (`timeline_results.moved_early_at` is set). Only a row whose role is
+   * `earlyOpen` reads it, to write while its step is `upcoming`; left out it is
+   * `false`, today's gate.
+   */
+  movedEarly?: boolean;
 }
 
 /**
@@ -421,6 +428,15 @@ export function writeDecision(
     state.state === 'in_progress' ||
     row.byAdmin === true ||
     roleStep?.dateBound === false
+  ) {
+    return { writable: true, row, stepPosition: state.position };
+  }
+  // changes/move-ahead-early (DD-7): `upcoming` opens only for a stamped
+  // membership of an `earlyOpen` role. `closed` never opens.
+  if (
+    state.state === 'upcoming' &&
+    roleStep?.earlyOpen === true &&
+    facts.movedEarly === true
   ) {
     return { writable: true, row, stepPosition: state.position };
   }

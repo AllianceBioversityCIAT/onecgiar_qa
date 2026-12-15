@@ -36,5 +36,6 @@ export * from './sp-comment-responses.js';
 export * from './comment-clarification-answers.js';
 export * from './reporting-field-changes.js';
 export * from './timeline-step-jobs.js';
+export * from './review-presence.js';
 export * from './timeline-reopens.js';
 export * from './assessment-relocks.js';

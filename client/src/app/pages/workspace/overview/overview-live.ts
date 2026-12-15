@@ -2,6 +2,7 @@
 // prototype's figures under a "Sample" tag (ov-sample.ts). Built only on endpoints that exist today:
 // GET /cycles, GET /cycles/:id/timelines (admin), GET /worklist/timelines and GET /timelines/:t/worklist (every role).
 import { EMPTY, Observable, expand, forkJoin, map, of, reduce, switchMap } from 'rxjs';
+import { reviewersLabel } from '../../../core/api/acting-role';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { KeyLabel, ProgramRef, QaStatus, WorklistRow, WorklistTimeline } from '../../../core/api/assessment.models';
 import { CyclesApi } from '../../../core/api/cycles-api';
@@ -87,16 +88,39 @@ export const ROLE_PENDING: Readonly<Record<ReviewRole, readonly QaStatus[]>> = {
   PPU: ['pending_ppu', 'unresolved'],
 };
 
+/** The round each reviewing role works in; TPB and PPU only ever see round 2. */
+const ROLE_ROUND: Readonly<Partial<Record<ReviewRole, 1 | 2>>> = { ASSESSOR: 1, LEAD_ASSESSOR: 2 };
+
 /**
- * Does this row still need the role's work? The status list above, plus one case the status
- * alone cannot tell (design 7.6): an Assessor's `assessed` from a round-1 sign-off is still
+ * F-056: is the row in the round of the role? A Lead's worklist lists one result in both rounds (F-036), and `pending`
+ * is the status of both: a round-1 pending waits for the assessors, a round-2 one for the Lead. A row without `round`
+ * (an older server) counts for every role, as before.
+ */
+export function inRoleRound(role: ReviewRole, row: Pick<OvRow, 'round'>): boolean {
+  const round = ROLE_ROUND[role];
+  return row.round === undefined || round === undefined || row.round === round;
+}
+
+/**
+ * Does this row still need the role's work? The status list above, in the role's own round (F-056), plus one case the
+ * status alone cannot tell (design 7.6): an Assessor's `assessed` from a round-1 sign-off is still
  * pending work in step 1, while an F-034 `assessed` (the assessment ended, or the step closed)
  * is not. A sign-off leaves the page writable (`open`); an ended one reads read-only.
  */
-export function isPendingFor(role: ReviewRole, row: Pick<OvRow, 'status' | 'open'>): boolean {
+export function isPendingFor(role: ReviewRole, row: Pick<OvRow, 'status' | 'open' | 'round'>): boolean {
+  if (!inRoleRound(role, row)) return false;
   if (ROLE_PENDING[role].includes(row.status)) return true;
   return role === 'ASSESSOR' && row.status === 'assessed' && row.open;
 }
+
+/** Statuses an older server's row (no `round`) is counted in Round 1 by; every other one is Round 2. */
+const ROUND_ONE_STATUSES: readonly QaStatus[] = ['pending', 'assessed', 'not_finished', 'returned_to_program', 'clarification_requested'];
+
+/** F-056: the row's round, from the server (F-036); by its status only on an older server without it. */
+export const roundOf = (r: Pick<OvRow, 'round' | 'status'>): 1 | 2 => r.round ?? (ROUND_ONE_STATUSES.includes(r.status) ? 1 : 2);
+
+/** Round 1 results nobody has signed off yet: pending or not finished, the same reading as the FR-13 reminder. */
+const isRoundOnePending = (r: OvRow) => roundOf(r) === 1 && (r.status === 'pending' || r.status === 'not_finished');
 
 const PAGE = 100;
 /** Safety stop: 50 pages of 100 results per timeline. */
@@ -120,7 +144,7 @@ function toRow(timelineId: number, r: WorklistRow): OvRow {
     status: r.status,
     program: r.program,
     type: r.resultType,
-    assessedBy: r.assessedBy.length ? r.assessedBy.map((p) => p.nickname ?? '—').join(', ') : null,
+    assessedBy: r.assessedBy.length ? reviewersLabel(r.assessedBy) : null,
     open: r.readOnlyReason === null,
   };
 }
@@ -230,18 +254,13 @@ export const inQa = (rows: readonly OvRow[]) => rows.filter((r) => r.status !== 
 export function stepProgress(t: OvTimeline, rows: readonly OvRow[]): { done: number; of: number; pct: number } | null {
   const now = currentStep(t);
   if (!now || now.audience !== 'assessors') return null;
-  const mine = inQa(rows.filter((r) => r.timelineId === t.id));
+  // F-056: the step measures round 1 only; a round-2 pending waits for the Lead, not for the assessors.
+  const mine = inQa(rows.filter((r) => r.timelineId === t.id && roundOf(r) === 1));
   if (!mine.length) return null;
   const done = mine.filter((r) => r.status !== 'pending').length;
   return { done, of: mine.length, pct: Math.round((done / mine.length) * 100) };
 }
 
-/**
- * "pending" cannot be split by round today: the worklist row does not carry its membership's round (the store reads
- * `entry_round` but the API leaves it out, server/src/assessment/worklist.service.ts WorklistRow). Every "pending"
- * is counted where Round 1 shows it; a Round-2 re-entry waiting for the lead assessor is counted there too.
- * TODO(api): expose `round` on the worklist row, then show "Pending lead assessor review" in Round 2.
- */
 export interface StatusBucket {
   readonly key: string;
   readonly label: string;
@@ -249,11 +268,14 @@ export interface StatusBucket {
   readonly n: number;
 }
 
-/** Counts by status for the hero. */
+/** Counts by status for the hero; `pending` split by round (F-056). */
 export function heroCounts(rows: readonly OvRow[]) {
   const count = (s: QaStatus) => rows.filter((r) => r.status === s).length;
+  const pendingIn = (round: 1 | 2) => rows.filter((r) => r.status === 'pending' && roundOf(r) === round).length;
   return {
-    pending: count('pending'),
+    pending: pendingIn(1),
+    // F-056: a round-2 re-entry waiting for the lead assessor (step 3).
+    leadPending: pendingIn(2),
     // F-034: finished by the assessor, step 2 not started.
     assessed: count('assessed'),
     // FR-9: a round-1 result nobody finished before the step-1 close (the Admin's worklist only).
@@ -268,20 +290,24 @@ export function heroCounts(rows: readonly OvRow[]) {
   };
 }
 
-/** "Progress by result type" from real rows: Round 1, Round 2 and quality assessed per type, least advanced first. */
+/**
+ * "Progress by result type" from real rows: Round 1, Round 2 and quality assessed per type, least advanced first.
+ * F-056: by the row's round, not its status (a round-2 pending is Round 2), plus the round-1 results nobody signed off.
+ */
 export function typeRows(rows: readonly OvRow[]) {
-  const by = new Map<string, { key: string; type: string; r1: number; r2: number; qa: number }>();
+  const by = new Map<string, { key: string; type: string; r1: number; r2: number; qa: number; r1Pending: number }>();
   for (const r of inQa(rows)) {
-    const row = by.get(r.type.key) ?? { key: r.type.key, type: r.type.label, r1: 0, r2: 0, qa: 0 };
+    const row = by.get(r.type.key) ?? { key: r.type.key, type: r.type.label, r1: 0, r2: 0, qa: 0, r1Pending: 0 };
     if (r.status === 'quality_assessed') row.qa++;
-    else if (r.status === 'pending' || r.status === 'assessed' || r.status === 'not_finished' || r.status === 'returned_to_program' || r.status === 'clarification_requested') row.r1++;
+    else if (roundOf(r) === 1) row.r1++;
     else row.r2++;
+    if (isRoundOnePending(r)) row.r1Pending++;
     by.set(r.type.key, row);
   }
   return [...by.values()]
     .map((c) => {
       const total = c.r1 + c.r2 + c.qa;
-      return { ...c, total: fmt(total), qaText: fmt(c.qa), pct: Math.round((c.qa / (total || 1)) * 100) };
+      return { ...c, total: fmt(total), qaText: fmt(c.qa), r1PendingText: fmt(c.r1Pending), pct: Math.round((c.qa / (total || 1)) * 100) };
     })
     .sort((a, b) => a.pct - b.pct);
 }

@@ -198,6 +198,14 @@ describe('DrizzleAssessmentStore.buildMembershipQuery', () => {
     expect(text).toContain('`field_config_versions`.`id`');
   });
 
+  // F-064: the previous membership's snapshot key rides on the JOIN that already exists.
+  it('selects the previous membership snapshot_sk with no new JOIN (NFR-2)', () => {
+    const { sql: text } = membershipSql(criteria());
+    expect(text).toContain('`prev_membership`.`snapshot_sk`');
+    expect(count(text, ' join `timeline_results` `prev_membership`')).toBe(1);
+    expect(count(text, ' join ')).toBe(12);
+  });
+
   it('is one SELECT, which never writes', () => {
     const { sql: text } = membershipSql(criteria());
     expect(text.startsWith('select ')).toBe(true);
@@ -273,6 +281,16 @@ describe('the round-2 additions to the membership statement (escalation/round-2 
     expect(params.slice(0, 4)).toEqual([1, 0, 7, 5001]);
     expect(text.startsWith('select ')).toBe(true);
   });
+
+  // escalation/round-2-live-result-list (LRL-R-4): an earlier round of this membership is a round-1 row of ITS timeline.
+  it("reads the previous membership's timeline and entry round from the joined row, binding nothing new", () => {
+    const { sql: text, params } = membershipSql(criteria());
+    expect(text).toContain('`prev_membership`.`timeline_id`');
+    expect(text).toContain('`prev_membership`.`entry_round`');
+    // One join of the previous row, the one FR-11 already had: no new statement, no new parameter.
+    expect(text.match(/`timeline_results` `prev_membership`/g)).toHaveLength(1);
+    expect(params.slice(0, 4)).toEqual([1, 0, 7, 5001]);
+  });
 });
 
 describe('DrizzleAssessmentStore.buildRoundOneThreadQuery (round-2 NFR-1, design 7 Thread read)', () => {
@@ -342,5 +360,14 @@ describe('DrizzleAssessmentStore.buildRoundOneThreadQuery (round-2 NFR-1, design
     expect(text).toContain('`responder_name`');
     expect(text).not.toContain('responder_email');
     expect(text).not.toContain('`email`');
+  });
+});
+
+describe('empty agree: the read seam of the thread (LRM-R-6, DD-5)', () => {
+  it("reads the decision body through NULLIF(body, '') so a stored '' shows as no text", () => {
+    const { sql: text } = store
+      .buildRoundOneThreadQuery(70, 'LEAD_ASSESSOR')
+      .toSQL();
+    expect(text).toContain("nullif(`comment_decisions`.`body`, '')");
   });
 });

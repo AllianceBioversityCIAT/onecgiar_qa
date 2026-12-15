@@ -3,18 +3,9 @@ import { HttpResponse } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { SpApi } from '../../core/api/sp-api';
+import { fileNameFrom, saveBlob } from '../../core/http/save-file';
 
-/** `attachment; filename="result-123-qa-comments.csv"` → `result-123-qa-comments.csv`. */
-export function fileNameFrom(disposition: string | null, fallback: string): string {
-  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition ?? '');
-  const name = match?.[1]?.trim();
-  if (!name) return fallback;
-  try {
-    return decodeURIComponent(name).replace(/[\\/]/g, '_');
-  } catch {
-    return name.replace(/[\\/]/g, '_');
-  }
-}
+export { fileNameFrom } from '../../core/http/save-file';
 
 /**
  * "Export comments" of the SP view: the CSV comes through the SP client (it needs the bearer, so a
@@ -31,19 +22,6 @@ export class SpCsvDownload {
     const response: HttpResponse<Blob> = await firstValueFrom(this.api.commentsCsv(timelineId, resultCode, programId));
     const blob = response.body ?? new Blob([], { type: 'text/csv' });
     const name = fileNameFrom(response.headers.get('Content-Disposition'), `result-${resultCode}-qa-comments.csv`);
-    const url = URL.createObjectURL(blob);
-    const link = this.document.createElement('a');
-    link.href = url;
-    link.download = name;
-    link.rel = 'noopener';
-    link.style.display = 'none';
-    this.document.body.appendChild(link);
-    try {
-      link.click();
-    } finally {
-      link.remove();
-      // Give the browser a tick to start the download before the URL goes away.
-      setTimeout(() => URL.revokeObjectURL(url), 0);
-    }
+    saveBlob(this.document, blob, name);
   }
 }

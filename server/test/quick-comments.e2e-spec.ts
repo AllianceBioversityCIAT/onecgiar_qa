@@ -66,6 +66,7 @@ describe('quick comments (e2e)', () => {
         id: saved.body.data.id,
         body: 'Please add the evidence link',
         createdAt: '2026-11-13T10:00:00.000Z',
+        editable: false,
       },
     ]);
 
@@ -91,7 +92,8 @@ describe('quick comments (e2e)', () => {
     });
     expect(first.status).toBe(201);
     expect(second.status).toBe(200);
-    expect(second.body.data).toEqual(first.body.data);
+    // Same entry; `editable` is per caller (the second caller did not save it).
+    expect(second.body.data).toEqual({ ...first.body.data, editable: false });
     expect(a.world.quickComments).toHaveLength(1);
     expect(a.world.audits.map((x) => x.action)).toEqual(['quick_comment_save']);
   });
@@ -101,7 +103,10 @@ describe('quick comments (e2e)', () => {
     ['a role that is not a reviewer role', { role: 'ADMIN', body: 'Text' }],
     ['an unknown role', { role: 'NOPE', body: 'Text' }],
     ['an empty body', { role: 'ASSESSOR', body: '   ' }],
-    ['a body over 2,000 characters', { role: 'ASSESSOR', body: 'x'.repeat(2001) }],
+    [
+      'a body over 2,000 characters',
+      { role: 'ASSESSOR', body: 'x'.repeat(2001) },
+    ],
     ['an unknown field', { role: 'ASSESSOR', body: 'Text', extra: 1 }],
   ])('400 VALIDATION_FAILED for %s', async (_label, body) => {
     const res = await a.send('post', '/quick-comments', {
@@ -137,5 +142,170 @@ describe('quick comments (e2e)', () => {
       token: bearer('sub-admin'),
     });
     expect(res.status).toBe(400);
+  });
+
+  describe('PATCH and DELETE /quick-comments/:id (F-006)', () => {
+    const save = async (token: string, text: string, role = 'ASSESSOR') =>
+      (
+        await a.send('post', '/quick-comments', {
+          token,
+          body: { role, body: text },
+        })
+      ).body.data as { id: number };
+
+    it('401 without a token', async () => {
+      expectError(
+        await a.send('patch', '/quick-comments/1', {
+          token: null,
+          body: { body: 'x' },
+        }),
+        401,
+        'AUTH_TOKEN_INVALID',
+      );
+      expectError(
+        await a.send('delete', '/quick-comments/1', { token: null }),
+        401,
+        'AUTH_TOKEN_INVALID',
+      );
+    });
+
+    it('the list marks editable per caller: true for the author, false for the colleague and for fixed texts', async () => {
+      await save(assessorA(), 'By A');
+      const forA = await a.send('get', '/quick-comments?role=ASSESSOR', {
+        token: assessorA(),
+      });
+      const forB = await a.send('get', '/quick-comments?role=ASSESSOR', {
+        token: assessorB(),
+      });
+      expect(forA.body.data[0]).toMatchObject({ body: 'By A', editable: true });
+      expect(forB.body.data[0]).toMatchObject({
+        body: 'By A',
+        editable: false,
+      });
+      expect(
+        forA.body.data
+          .filter((q: { id: number }) => q.id < 0)
+          .every((q: { editable: boolean }) => q.editable === false),
+      ).toBe(true);
+    });
+
+    it('PATCH: the author edits (200, trimmed), the colleague gets 403, the text is changed for everyone', async () => {
+      const { id } = await save(assessorA(), 'Before');
+      const denied = await a.send('patch', `/quick-comments/${id}`, {
+        token: assessorB(),
+        body: { body: 'Hijack' },
+      });
+      expectError(denied, 403, 'ASSESSMENT_QUICK_COMMENT_NOT_OWNER');
+      const ok = await a.send('patch', `/quick-comments/${id}`, {
+        token: assessorA(),
+        body: { body: '  After  ' },
+      });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({
+        success: true,
+        data: { id, body: 'After', editable: true },
+      });
+      const list = await a.send('get', '/quick-comments?role=ASSESSOR', {
+        token: assessorB(),
+      });
+      expect(list.body.data[0]).toMatchObject({ id, body: 'After' });
+    });
+
+    it('PATCH: 409 on a fixed text, 409 on a duplicate, 404 when gone, 403 for a TPB user', async () => {
+      const first = await save(assessorA(), 'First');
+      await save(assessorA(), 'Second');
+      expectError(
+        await a.send('patch', '/quick-comments/-1', {
+          token: assessorA(),
+          body: { body: 'Changed' },
+        }),
+        409,
+        'ASSESSMENT_QUICK_COMMENT_FIXED',
+      );
+      expectError(
+        await a.send('patch', `/quick-comments/${first.id}`, {
+          token: assessorA(),
+          body: { body: 'Second' },
+        }),
+        409,
+        'ASSESSMENT_QUICK_COMMENT_DUPLICATE',
+      );
+      expectError(
+        await a.send('patch', '/quick-comments/987654', {
+          token: assessorA(),
+          body: { body: 'Text' },
+        }),
+        404,
+        'ASSESSMENT_QUICK_COMMENT_NOT_FOUND',
+      );
+      expectError(
+        await a.send('patch', `/quick-comments/${first.id}`, {
+          token: tpb(),
+          body: { body: 'Text' },
+        }),
+        403,
+        'AUTH_PERMISSION_DENIED',
+      );
+    });
+
+    it.each([
+      ['an empty body', { body: '   ' }],
+      ['a body over 2,000 characters', { body: 'x'.repeat(2001) }],
+      ['a missing body', {}],
+      ['an unknown field', { body: 'Text', role: 'TPB' }],
+    ])('PATCH: 400 VALIDATION_FAILED for %s', async (_label, body) => {
+      const { id } = await save(assessorA(), 'Keep');
+      expectError(
+        await a.send('patch', `/quick-comments/${id}`, {
+          token: assessorA(),
+          body,
+        }),
+        400,
+        'VALIDATION_FAILED',
+      );
+      expect(a.world.quickComments[0]!.body).toBe('Keep');
+    });
+
+    it('400 VALIDATION_FAILED for an id that is not an integer', async () => {
+      expectError(
+        await a.send('delete', '/quick-comments/abc', { token: assessorA() }),
+        400,
+        'VALIDATION_FAILED',
+      );
+      expectError(
+        await a.send('patch', '/quick-comments/1.5', {
+          token: assessorA(),
+          body: { body: 'Text' },
+        }),
+        400,
+        'VALIDATION_FAILED',
+      );
+    });
+
+    it('DELETE: the author deletes (200 with the id); a repeat is 404; the colleague is 403; a fixed text is 409', async () => {
+      const { id } = await save(assessorA(), 'To delete');
+      expectError(
+        await a.send('delete', `/quick-comments/${id}`, { token: assessorB() }),
+        403,
+        'ASSESSMENT_QUICK_COMMENT_NOT_OWNER',
+      );
+      expect(a.world.quickComments).toHaveLength(1);
+      const ok = await a.send('delete', `/quick-comments/${id}`, {
+        token: assessorA(),
+      });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({ success: true, data: { id } });
+      expect(a.world.quickComments).toEqual([]);
+      expectError(
+        await a.send('delete', `/quick-comments/${id}`, { token: assessorA() }),
+        404,
+        'ASSESSMENT_QUICK_COMMENT_NOT_FOUND',
+      );
+      expectError(
+        await a.send('delete', '/quick-comments/-3', { token: assessorA() }),
+        409,
+        'ASSESSMENT_QUICK_COMMENT_FIXED',
+      );
+    });
   });
 });

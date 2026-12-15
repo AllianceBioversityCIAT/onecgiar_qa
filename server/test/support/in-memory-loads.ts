@@ -18,6 +18,7 @@ import type { Timeline } from '../../src/database/drizzle/schema/timelines.js';
 import type { ReturnedNotResubmitted } from '../../src/ingestion/load-rules.js';
 import type {
   CycleMembershipRow,
+  EarlyGateStep,
   EndAsReleasedQaedOutcome,
   EndAsReturnedOutcome,
   LoadEndValues,
@@ -27,6 +28,7 @@ import type {
   LoadsStore,
   LockedCycle,
   MembershipInsertOutcome,
+  MovedEarlyCell,
   NewLoadValues,
   NewMembershipValues,
   ReportingCheckable,
@@ -234,6 +236,43 @@ export class InMemoryLoadsStore implements LoadsStore {
     ).length;
   }
 
+  /** Move-ahead-early 7.1 step 1: round-1 rows ended `returned` with no round-2 row of the code here, or open and marked; distinct codes. */
+  async findEarlyCandidateCodes(timelineId: number): Promise<number[]> {
+    const here = this.t.results.filter((r) => r.timelineId === timelineId);
+    const codes = new Set<number>();
+    for (const row of here) {
+      if ((row.entryRound ?? 1) !== 1) continue;
+      const returned =
+        row.endReason === 'returned' &&
+        !here.some(
+          (r) => r.resultCode === row.resultCode && (r.entryRound ?? 1) === 2,
+        );
+      const marked = row.endedAt === null && !!row.roundOneUnfinishedAt;
+      if (returned || marked) codes.add(row.resultCode);
+    }
+    return [...codes].sort((a, b) => a - b);
+  }
+
+  /** Move-ahead-early 7.1 step 4: round-2 rows stamped `movedEarlyAt`, as the cell of their previous membership. */
+  async findMovedEarlyCells(timelineId: number): Promise<MovedEarlyCell[]> {
+    return this.t.results
+      .filter(
+        (r) =>
+          r.timelineId === timelineId &&
+          (r.entryRound ?? 1) === 2 &&
+          r.movedEarlyAt != null,
+      )
+      .map((r) => {
+        const previous = this.t.results.find(
+          (p) => p.id === r.previousMembershipId,
+        );
+        return {
+          programClarisaId: (previous ?? r).programClarisaId,
+          resultTypeKey: (previous ?? r).resultTypeKey,
+        };
+      });
+  }
+
   private starter(load: TimelineLoad): LoadRow {
     const user = this.world.admin.base.users.find(
       (u) => u.id === load.startedBy,
@@ -278,6 +317,21 @@ export class InMemoryLoadsStore implements LoadsStore {
       .map((s) => ({
         id: s.id,
         position: s.position,
+        opensAt: s.opensAt,
+        closesAt: s.closesAt,
+        round: s.round,
+      }));
+  }
+
+  async findEarlySteps(timelineId: number): Promise<EarlyGateStep[]> {
+    return this.t.steps
+      .filter((s) => s.timelineId === timelineId)
+      .sort((a, b) => a.position - b.position)
+      .map((s) => ({
+        id: s.id,
+        position: s.position,
+        name: s.name,
+        audience: s.audience,
         opensAt: s.opensAt,
         closesAt: s.closesAt,
         round: s.round,
@@ -370,6 +424,7 @@ export class InMemoryLoadsStore implements LoadsStore {
       heartbeatAt: values.startedAt,
       finishedAt: null,
       requestId: values.requestId,
+      earlyCells: values.earlyCells ? structuredClone(values.earlyCells) : null,
     };
     this.world.history.push(`load:insert:${row.id}`);
     this.t.loads.push(row);
@@ -463,6 +518,8 @@ export class InMemoryLoadsStore implements LoadsStore {
       changedFields: values.changedFields && [...values.changedFields],
       // The column is nullable: a membership written without a title reads null.
       title: values.title ?? null,
+      // Move-ahead-early: only an early move's run stamps a row; left out otherwise, as before.
+      ...(values.movedEarlyAt ? { movedEarlyAt: values.movedEarlyAt } : {}),
     };
     this.world.history.push(
       `result:insert:${values.resultCode}@${values.timelineId}`,
@@ -625,7 +682,11 @@ export class InMemoryLoadsStore implements LoadsStore {
       if (cycle?.status !== 'active') continue;
       const round2 = this.t.loads.some(
         (l) =>
-          l.timelineId === t.id && l.round === 2 && l.status === 'completed',
+          l.timelineId === t.id &&
+          l.round === 2 &&
+          l.status === 'completed' &&
+          // Move-ahead-early DD-9: an early load does not make a timeline sweepable.
+          l.earlyCells == null,
       );
       const closes = this.t.steps
         .filter((s) => s.timelineId === t.id)
@@ -736,6 +797,10 @@ export class TransactionalLoadsStore extends InMemoryLoadsStore {
 
   override findSteps(timelineId: number) {
     return this.statement({}, () => super.findSteps(timelineId));
+  }
+
+  override findEarlySteps(timelineId: number) {
+    return this.statement({}, () => super.findEarlySteps(timelineId));
   }
 
   override findScope(timelineId: number) {

@@ -2,7 +2,7 @@
   "version": "5",
   "dialect": "mysql",
   "id": "ba926670-fd1e-4cbf-9a65-8b8c6a6234f7",
-  "prevId": "cb3bf096-4279-4acd-9127-0f65549a0201",
+  "prevId": "b89fe66b-267b-4180-9a60-3f9e87697de7",
   "tables": {
     "users": {
       "name": "users",
@@ -4888,6 +4888,94 @@
           ]
         }
       },
+      "checkConstraint": {}
+    },
+    "review_presence": {
+      "name": "review_presence",
+      "columns": {
+        "membership_id": {
+          "name": "membership_id",
+          "type": "bigint unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "as_admin": {
+          "name": "as_admin",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "arrived_at": {
+          "name": "arrived_at",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_review_presence_seen": {
+          "name": "idx_review_presence_seen",
+          "columns": [
+            "seen_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "review_presence_membership_id_timeline_results_id_fk": {
+          "name": "review_presence_membership_id_timeline_results_id_fk",
+          "tableFrom": "review_presence",
+          "tableTo": "timeline_results",
+          "columnsFrom": [
+            "membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "review_presence_user_id_users_id_fk": {
+          "name": "review_presence_user_id_users_id_fk",
+          "tableFrom": "review_presence",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "review_presence_membership_id_user_id_pk": {
+          "name": "review_presence_membership_id_user_id_pk",
+          "columns": [
+            "membership_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
       "checkConstraint": {}
     }
   },

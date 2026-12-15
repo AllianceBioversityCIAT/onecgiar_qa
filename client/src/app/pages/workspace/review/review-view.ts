@@ -6,13 +6,17 @@ import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { ASSESSMENT_ERROR } from '../../../core/api/assessment.models';
-import { inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
+import { fieldLabel } from '../../../core/domain/field-label';
+import { awaitsLeadDecision, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
-import { QaButtonImports, QaDialogImports, QaDrawerImports, QaReveal, QaStateCard } from '../../../ui';
+import { QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, skeletonRows } from '../../../ui';
 import { AdminRolePicker } from './admin-role-picker';
+import { ReviewPresence } from './review-presence';
+import { ReviewPresenceStrip } from './review-presence-strip';
 import { ReviewRoundSwitch } from './review-round-switch';
 import { ReviewAside } from './review-aside';
+import { ReviewCommentFinder } from './review-comment-finder';
 import { ReviewCodeInfo } from './review-code-info';
 import { CommentsDrawerMode, CommentsDrawerVm, ReviewCommentsDrawer } from './review-comments-drawer';
 import { ReviewFieldCard } from './review-field-card';
@@ -24,8 +28,10 @@ import { ALL_FIELDS, ReviewStore } from './review-store';
 import { AiReasonDialog } from './ai/ai-reason-dialog';
 import { AiReasonAsk, REVIEW_AI_PROVIDERS, ReviewAiHook } from './ai/review-ai-hook';
 import { ReviewTocSection, TocCardAction } from './review-toc-section';
-import { PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, fieldsUndecidedMessage, fieldsUnreviewedMessage, findField, pendingAnswers, pendingAnswersBanner, returnsOnAnyComment, toDrawerVm, withPendingAnswers, withdrawOpen } from './review.mapper';
+import { FinderRound, PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, fieldsUndecidedMessage, fieldsUnreviewedMessage, findField, pendingAnswers, pendingAnswersBanner, PreviousCommentStep, returnsOnAnyComment, toDrawerVm, viewRound, withPendingAnswers, withdrawOpen } from './review.mapper';
 import { QA_GUIDANCE } from './qa-guidance';
+// F-067, on its own line: the long import above changes on other branches.
+import { nextPending } from './review.mapper';
 
 /** The review area stacks its navigator on top below this width (container). */
 const NARROW_PX = 900;
@@ -33,8 +39,18 @@ const NARROW_PX = 900;
 const MAX_COMMENT = 2000;
 /** Toasts sit above the footer of this page (72px; two rows on a phone), where "Finish assessment" is. */
 const TOAST_ABOVE_FOOTER = { desktop: '96px', phone: '148px' } as const;
+/** F-067: the footer is one line taller on a phone while it shows the reviewer's progress. */
+const TOAST_ABOVE_PROGRESS = { desktop: '96px', phone: '174px' } as const;
 /** Below this viewport width the navigator is a drawer (FR-23). */
 const COMPACT_QUERY = '(max-width: 767.98px)';
+/** F-067: how long the card "Next to validate" lands on keeps its ring. */
+const PENDING_LIT_MS = 4000;
+/** F-067: the air above a card too tall to be centred, when "Next to validate" shows it from its top. */
+const CARD_TOP_GAP_PX = 12;
+/** F-068: a focused element the reviewer types in; the jump after an Approve never takes the focus from it. */
+const TYPING = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
+/** F-068: an in-page dialog the focus may be in (e.g. a footer confirm); no jump out of it either. */
+const INLINE_DIALOG = '[role="dialog"], [role="alertdialog"]';
 
 /**
  * "Result review" (/results/:code?timeline=:id): the assessor goes through each section of one result and marks
@@ -44,6 +60,11 @@ const COMPACT_QUERY = '(max-width: 767.98px)';
 /** The banner's bottom margin (`mb-4`). */
 const BANNER_GAP_PX = 16;
 /** The route's title, if the route ever comes without one. */
+/** F-051: how long the card the reviewer jumped to keeps its ring. */
+const FLASH_MS = 4000;
+
+const prefersReducedMotion = (): boolean =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEFAULT_TITLE = 'Review · PRMS Quality Assurance';
 
 /** `?section=2` → index 1; missing, not a whole number or below 1 → the first section. */
@@ -59,7 +80,9 @@ function sectionFromUrl(raw: string | null): number {
     QaButtonImports,
     QaDialogImports,
     QaDrawerImports,
+    QaMenuImports,
     QaReveal,
+    QaSkeleton,
     RouterLink,
     ReviewAside,
     ReviewCodeInfo,
@@ -72,8 +95,9 @@ function sectionFromUrl(raw: string | null): number {
     AiReasonDialog,
     AdminRolePicker,
     ReviewRoundSwitch,
+    ReviewPresenceStrip,
   ],
-  providers: [ReviewStore, ...REVIEW_AI_PROVIDERS],
+  providers: [ReviewStore, ReviewCommentFinder, ReviewPresence, ...REVIEW_AI_PROVIDERS],
   // A block, so the host has the width of the area (it is what the layout measures).
   host: { class: 'block' },
 })
@@ -127,6 +151,16 @@ export class ReviewView {
   /** Viewport under 768px: the navigator opens as a drawer. */
   protected readonly compact = signal(false);
   protected readonly navOpen = signal(false);
+  /**
+   * F-055: the header line adds "· Assessed by …" only when the read-only notice lists the sign-off lines instead of its
+   * "Finished by <every assessor>" sentence (`signoffsInBanner`) AND no navigator shows "Assessed by": a phone (the
+   * navigator is a drawer) or desktop focus mode (the navigator is a rail; a stacked, narrow one still shows it).
+   */
+  protected readonly assessedByInHeader = computed(() => {
+    const page = this.vm();
+    if (!page?.signoffsInBanner || !page.header.showAssessedBy) return false;
+    return this.compact() || (this.layout.navigatorCollapsed() && !this.narrow());
+  });
 
   /** Another result, or the same result on another timeline: the page starts again from its first section. */
   private readonly routeKey = computed(() => `${this.routeCode()}|${this.routeTimeline()}`);
@@ -134,6 +168,29 @@ export class ReviewView {
   protected readonly sectionIdx = linkedSignal<string, number>({ source: this.routeKey, computation: () => sectionFromUrl(untracked(this.routeSection)) });
   protected readonly finishStep = linkedSignal<string, 'none' | 'warn' | 'confirm'>({ source: this.routeKey, computation: () => 'none' });
   private readonly skipped = linkedSignal<string, number>({ source: this.routeKey, computation: () => 0 });
+  /** F-067: the field "Next to validate" last took the reviewer to; the next jump goes on from there. */
+  private readonly pendingAt = linkedSignal<string, string | null>({ source: this.routeKey, computation: () => null });
+  /** F-067: what the last validation did ("Countries validated · 2 to go"), read out by a polite live region. */
+  protected readonly announcement = linkedSignal<string, string>({ source: this.routeKey, computation: () => '' });
+
+  /** F-051: every comment of the result, by round (`ReviewCommentFinder`): the menu and its number. */
+  protected readonly finder = inject(ReviewCommentFinder);
+  /**
+   * F-051: placeholder rows of a round whose comments are on their way. 4, not the page lists' 10: the menu is 440 px
+   * high, and the menu focuses its first real item on open (the round below the skeleton), so 10 rows scrolled the
+   * menu past its own "Round 1" heading. With 4 the menu opens at its top with that item in view (qa-visual, 11-Dec).
+   */
+  protected readonly finderSkeleton = skeletonRows(4);
+  /** F-051: what the menu's button says to a screen reader after its name (the menu's own note included). */
+  protected readonly finderHint = computed(() => {
+    const note = this.finder.notice();
+    const pending = this.finder.pending() ? ` Round ${this.finder.otherRound()} comments are still loading.` : '';
+    return `: choose a comment to go to.${pending}${note ? ` ${note}` : ''}`;
+  });
+  /** F-051: the comment the finder took the reviewer to; the drawer marks it and scrolls to it. */
+  protected readonly previousHit = signal<number | null>(null);
+  /** F-051: a comment of the other round the finder goes to once that round is on screen (one at a time). */
+  private readonly pendingJump = signal<{ readonly commentId: number; readonly round: FinderRound; readonly route: string; readonly by: 'switch' | 'link' } | null>(null);
 
   protected readonly sections = computed(() => this.vm()?.sections ?? []);
   /** A section the result does not have (a stale or edited link) falls back to the first one. */
@@ -146,6 +203,11 @@ export class ReviewView {
   protected readonly resolvedCount = computed(() => this.vm()?.resolved ?? 0);
   protected readonly totalCount = computed(() => this.vm()?.total ?? 0);
   protected readonly openCount = computed(() => this.totalCount() - this.resolvedCount());
+  /** F-067: the footer's progress, only for the reader who validates and when there is something to review. */
+  protected readonly progress = computed(() => {
+    const page = this.vm();
+    return page?.canValidate && page.total > 0 ? { resolved: page.resolved, total: page.total } : null;
+  });
 
   // ---- Footer ----
   protected readonly footerMode = computed<FooterMode>(() => {
@@ -209,21 +271,30 @@ export class ReviewView {
     return !!page && page.total > 0 && page.validated === page.total;
   });
   /**
+   * F-068: how many fields "Approve all" turns green, from the store's own rule (round 2 with a core field escalated or
+   * waiting for a decision on a round-1 comment it sends only the grey fields that are neither), so the count never
+   * promises more or less than the request.
+   */
+  protected readonly approveAllCount = this.store.approveAllCount;
+  /** F-068: not all green, yet Approve all would send nothing (the rest is escalated or waits for a decision): no number and no click. */
+  protected readonly nothingToApprove = computed(() => !this.allGreen() && this.approveAllCount() === 0);
+  /** Why, in the button's title: the store's own reason (decide the round-1 comments first, or all escalated). */
+  protected readonly nothingToApproveHint = this.store.approveAllHint;
+  /**
    * A green write that leaves every core field green ends the assessment as Quality Assessed, and that cannot be
    * undone (FR-14): the reviewer confirms it first. Holds the field key, or `ALL_FIELDS` for Check all.
    */
-  private readonly endingWrite = signal<{ readonly key: string; readonly route: string } | null>(null);
+  private readonly endingWrite = signal<{ readonly key: string; readonly route: string; readonly noteLost?: boolean } | null>(null);
   protected readonly confirmEndOpen = signal(false);
   /** FR-10: the Admin's "Release as is" waits for this confirmation before the call. */
   protected readonly releaseOpen = signal(false);
   /**
-   * P2-3918 T-10 (FR-10): an IRL / IUL green write 2+ levels above the AI asks a one-line reason first. Order:
-   * reason → `validated_above_ai` → the confirmation above when the write ends the assessment → the validation.
+   * P2-3918 T-10 (FR-10): an IRL / IUL green write 2+ levels above the AI asks an optional reason first. Order:
+   * reason → `validated_above_ai` (only when one was written; never blocks) → the confirmation above when the write ends the assessment → the validation.
    */
   protected readonly reasonAsk = signal<(AiReasonAsk & { readonly key: string; readonly route: string }) | null>(null);
   protected readonly reasonOpen = signal(false);
   protected readonly reasonBusy = signal(false);
-  protected readonly reasonFailure = signal('');
 
   // ---- Comments drawer ----
   protected readonly drawerOpen = signal(false);
@@ -251,7 +322,6 @@ export class ReviewView {
       this.store.threads(),
     );
   });
-  protected readonly quickComments = computed(() => this.store.quickComments().map((q) => ({ id: q.id, text: q.body })));
   /** Add was tried with an empty box. */
   private readonly addTried = signal(false);
   protected readonly showCommentError = computed(() => this.addTried() && !this.commentModel().text.trim());
@@ -277,6 +347,7 @@ export class ReviewView {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => clearTimeout(this.litTimer));
     // An answer typed for a clarification never stays in the box as the draft of something else (the form left
     // because another tab answered, or the step closed): the box empties when the drawer leaves that mode.
     let lastMode: CommentsDrawerMode | null = null;
@@ -300,6 +371,7 @@ export class ReviewView {
         // Nothing typed or asked on the result left behind travels to the next one (the same field keys repeat).
         this.drawerOpen.set(false);
         this.drawerKey.set(null);
+        this.previousHit.set(null);
         this.commentModel.set({ text: '' });
         this.addTried.set(false);
         this.refusedText.set(null);
@@ -313,6 +385,30 @@ export class ReviewView {
         void this.store.load(code, timeline, round);
       });
     });
+    // F-051: once the round the finder asked for is on screen, go to the comment there (same as a pick on that page).
+    effect(() => {
+      const pending = this.pendingJump();
+      const state = this.store.state();
+      const view = this.store.view();
+      const switching = this.store.switchingRound();
+      if (!pending) return;
+      untracked(() => {
+        // Another result, or the round could not be opened: nothing to go to.
+        if (pending.route !== this.routeKey() || state === 'error') {
+          this.pendingJump.set(null);
+          return;
+        }
+        if (state !== 'ready' || switching || !view) return;
+        if (viewRound(view) !== pending.round) {
+          // By the link, the round asked for loaded and the server answered another one (the reader's scope): give up.
+          if (pending.by === 'link' && this.routeRound() === String(pending.round)) this.pendingJump.set(null);
+          return;
+        }
+        this.pendingJump.set(null);
+        const step = this.finder.groups().flatMap((g) => g.items).find((s) => s.commentId === pending.commentId && s.via !== null);
+        if (step) this.pickPrevious(step);
+      });
+    });
     // UX-23: the browser tab names the result ("8565 · Review · PRMS Quality Assurance"); the route's own title
     // (set by the router on every navigation, `?section` writes included) comes back while loading and when leaving.
     effect(() => {
@@ -323,8 +419,9 @@ export class ReviewView {
     });
     this.destroyRef.onDestroy(() => this.title.setTitle(this.route.snapshot.title ?? DEFAULT_TITLE));
     // The footer with "Finish assessment" is at the bottom right, where the toasts land: lift them while here.
-    this.toasts.bottomOffset.set(TOAST_ABOVE_FOOTER);
+    effect(() => this.toasts.bottomOffset.set(this.progress() ? TOAST_ABOVE_PROGRESS : TOAST_ABOVE_FOOTER));
     this.destroyRef.onDestroy(() => this.toasts.bottomOffset.set(null));
+    this.destroyRef.onDestroy(() => clearTimeout(this.flashTimer));
     afterNextRender(() => {
       // The host itself: its first child is the skeleton on the first render, and that one leaves the page.
       const el = this.host.nativeElement;
@@ -379,19 +476,21 @@ export class ReviewView {
     const key = id.split('#')[0];
     if (action === 'comment') this.openDrawer(key);
     else if (action === 'approve') this.setGreen(key);
-    else if (action === 'undo') void this.store.setValidated(key, false);
+    else if (action === 'undo') void this.writeGrey(key);
   }
 
-  /** Check all, or Uncheck all once every Assessed field is green. */
+  /** Approve all (F-068; was "Check all"), or Uncheck all once every Assessed field is green. */
   protected toggleAll(): void {
-    if (this.allGreen()) void this.store.setAllValidated(false);
+    // Santi, 14-Dec: an outdated page reads the result again before any question (an AI reason, Finish as Quality
+    // Assessed?), not after the reviewer answered it.
+    if (this.store.rereadIfOutdated()) return;
+    if (this.allGreen()) void this.writeGrey(ALL_FIELDS);
     else this.setGreen(ALL_FIELDS);
   }
 
   private setGreen(key: string): void {
     const ask = this.ai.reasonAsk(key);
     if (ask) {
-      this.reasonFailure.set('');
       this.reasonAsk.set({ ...ask, key, route: this.routeKey() });
       this.reasonOpen.set(true);
       return;
@@ -399,37 +498,99 @@ export class ReviewView {
     this.greenOrConfirm(key);
   }
 
-  /** P2-3918 T-10: post the reason; only once the server stored it, go on to the confirmation and the validation. */
+  /**
+   * P2-3918 T-10: the reason is optional and never blocks the validation (assessor feedback 14-Dec-2026). A
+   * non-empty reason is posted first; empty, failed or stored, the validation goes on. A lost note is told in a toast.
+   */
   protected async saveReason(reason: string): Promise<void> {
     const asked = this.reasonAsk();
     if (!asked || this.reasonBusy()) return;
     this.reasonBusy.set(true);
-    this.reasonFailure.set('');
-    const stored = await this.ai.recordReason(asked, reason);
+    const noteLost = reason.trim() !== '' && !(await this.ai.recordReason(asked, reason));
     this.reasonBusy.set(false);
-    if (!stored) {
-      // Nothing validated; the reason stays in the box for another try.
-      if (this.reasonAsk() === asked) this.reasonFailure.set('The reason could not be saved, so nothing was validated. Try again.');
-      return;
-    }
-    // Dismissed meanwhile, or another result: the reason is kept, nothing is validated.
+    // Dismissed meanwhile, or another result: nothing is validated.
     const go = this.reasonAsk() === asked && this.reasonOpen() && asked.route === this.routeKey();
     this.reasonOpen.set(false);
     this.reasonAsk.set(null);
-    if (go) this.greenOrConfirm(asked.key);
+    if (go) this.greenOrConfirm(asked.key, noteLost);
   }
 
-  private greenOrConfirm(key: string): void {
+  private greenOrConfirm(key: string, noteLost = false): void {
     if (this.wouldEnd(key)) {
-      this.endingWrite.set({ key, route: this.routeKey() });
+      this.endingWrite.set({ key, route: this.routeKey(), noteLost });
       this.confirmEndOpen.set(true);
       return;
     }
-    void this.writeGreen(key);
+    void this.writeGreen(key, noteLost);
   }
 
-  private writeGreen(key: string): Promise<boolean> {
-    return key === ALL_FIELDS ? this.store.setAllValidated(true) : this.store.setValidated(key, true);
+  private async writeGreen(key: string, noteLost = false): Promise<boolean> {
+    const route = this.routeKey();
+    // F-068: the section the reviewer approved from; the jump after the write only goes if they are still on it.
+    const section = this.idx();
+    const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(true) : this.store.setValidated(key, true));
+    if (saved && route === this.routeKey()) {
+      this.announce(key, 'validated');
+      if (key !== ALL_FIELDS && this.stillWhereApproved(section)) this.goOnFrom(key);
+    }
+    if (saved && noteLost) this.toasts.info('Validated. Your note about the AI could not be saved.');
+    return saved;
+  }
+
+  /**
+   * F-068: the reviewer has not moved on while the write was on its way: same section, no drawer or dialog of the page
+   * open (comments, sections, AI reason, end or release confirmation), Finish not asked, and not typing in a box of the
+   * page or in a menu (the Lead's decision, the comment finder). Else the jump would pull them out of the section they
+   * opened or take the focus, and the typing, from what they opened meanwhile.
+   */
+  private stillWhereApproved(section: number): boolean {
+    if (this.idx() !== section || this.finishStep() !== 'none') return false;
+    if (this.drawerOpen() || this.navOpen() || this.reasonOpen() || this.confirmEndOpen() || this.releaseOpen()) return false;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return true;
+    // An overlay (drawer, dialog, menu) answers by its signal above, not by the focus: one closing keeps the focus for its
+    // exit animation (~150 ms), and a fast write after "Save and validate" must still go on. A menu has no signal here.
+    if (active.closest('.cdk-overlay-container')) return !active.closest('[role="menu"]');
+    return !active.matches(TYPING) && !active.closest(INLINE_DIALOG);
+  }
+
+  /**
+   * F-068: a saved Approve goes on to the next field still pending, so field by field costs one click each (it was
+   * Approve + "Next to validate"). Only reached after the write went through (an AI reason saved first, an end
+   * confirmed first); nothing left pending, read only or a reader who does not validate: it stays put, and the footer
+   * offers Finish.
+   */
+  private goOnFrom(key: string): void {
+    if (!this.vm()?.canValidate || this.store.readOnly() || this.openCount() === 0) return;
+    // From the approved card in page order, when it is in the open section (it always is: Approve is on its card).
+    const here = this.current();
+    if (here && (here.toc ? here.toc.groups.some((g) => g.items.some((c) => c.id === key)) : here.fields.some((f) => f.id === key))) this.pendingAt.set(key);
+    this.goNextPending();
+  }
+
+  /** Undo, or Uncheck all. */
+  private async writeGrey(key: string): Promise<void> {
+    const route = this.routeKey();
+    const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(false) : this.store.setValidated(key, false));
+    if (saved && route === this.routeKey()) this.announce(key, 'no longer validated');
+  }
+
+  /**
+   * F-067: says what a saved validation did and how many fields are left, with the footer's own count. Only for the
+   * reader who validates; a write that did not go through says nothing here (its card shows why).
+   */
+  private announce(key: string, did: 'validated' | 'no longer validated'): void {
+    const view = this.store.view();
+    if (!view || !this.vm()?.canValidate) return;
+    const left = this.openCount();
+    const rest = left > 0 ? `${left} to go` : 'all fields reviewed';
+    if (key === ALL_FIELDS) {
+      // Check all / Uncheck all.
+      this.announcement.set(did === 'validated' ? (left > 0 ? `Fields validated · ${rest}` : 'All fields validated') : `All validations removed · ${rest}`);
+      return;
+    }
+    const field = findField(view, key)?.field;
+    this.announcement.set(`${field ? fieldLabel(field.key, field.label) : 'Field'} ${did} · ${rest}`);
   }
 
   protected confirmEnd(): void {
@@ -437,7 +598,7 @@ export class ReviewView {
     this.confirmEndOpen.set(false);
     this.endingWrite.set(null);
     // Only on the result it was asked for.
-    if (asked && asked.route === this.routeKey()) void this.writeGreen(asked.key);
+    if (asked && asked.route === this.routeKey()) void this.writeGreen(asked.key, asked.noteLost);
   }
 
   /**
@@ -453,8 +614,10 @@ export class ReviewView {
     const cores = (view?.sections ?? []).flatMap((s) => s.fields).filter((f) => inScope(f, scope));
     // Round 2: a field with a round-1 comment still waiting for the Lead's decision cannot turn green (409
     // ASSESSMENT_CORE_COMMENT_UNDECIDED): the write is sent as is and the refusal shows on the card, no confirmation.
-    const undecided = (key: string) => cores.some((f) => f.key === key && f.thread?.some((t) => t.decidable && !t.decision));
+    const undecided = (key: string) => cores.some((f) => f.key === key && awaitsLeadDecision(f));
     if (key !== ALL_FIELDS && undecided(key)) return false;
+    // F-068: Approve all leaves a grey field waiting for a decision out of its request, so it stays grey: no end.
+    if (key === ALL_FIELDS && cores.some((f) => !isGreen(f) && awaitsLeadDecision(f))) return false;
     // Round 2: an escalated core field stays grey whatever is validated, so no green write can end the review.
     if (cores.some(isEscalated)) return false;
     // Round 1 never ends on a green write (FR-3): no confirmation of an end that cannot happen.
@@ -496,6 +659,7 @@ export class ReviewView {
       this.refusedText.set(null);
       this.threadError.set('');
     }
+    this.previousHit.set(null);
     this.drawerKey.set(key);
     this.drawerOpen.set(true);
     this.focusTick.update((n) => n + 1);
@@ -522,6 +686,49 @@ export class ReviewView {
   protected reviewThem(): void {
     this.goSection(Math.max(0, this.sectionNav().findIndex((s) => s.open > 0)));
   }
+
+  /**
+   * F-067 "Next to validate": to the next field the footer still counts as open, in page order (its section opens, the
+   * card scrolls into view and takes the focus) and a ring on it for a moment, so the eye finds it.
+   */
+  protected goNextPending(): void {
+    const page = this.vm();
+    const target = page && nextPending(page, this.pendingAt(), this.current()?.key ?? null);
+    if (!target) return;
+    this.pendingAt.set(target.key);
+    this.goField(target.key);
+    afterNextRender(
+      () => {
+        const card = document.getElementById(`review-field-${target.key}`);
+        if (!card) return;
+        // `goField` centres the card; one taller than the room on screen would hide its name and its mark above the
+        // top edge, so that one shows from its top instead.
+        const stacked = this.narrow() || this.compact();
+        const box = stacked ? card.closest('main') : this.scroller()?.nativeElement;
+        const footer = stacked ? (this.host.nativeElement.querySelector<HTMLElement>('qa-review-footer')?.offsetHeight ?? 0) : 0;
+        if (box && card.offsetHeight > box.clientHeight - footer - 2 * CARD_TOP_GAP_PX) {
+          card.style.scrollMarginTop = `${CARD_TOP_GAP_PX}px`;
+          card.scrollIntoView?.({ block: 'start' });
+        }
+        this.lightCard(card);
+      },
+      { injector: this.injector },
+    );
+  }
+
+  /** One card lit at a time, read by `data-flash` in the card's classes. */
+  private lightCard(card: HTMLElement): void {
+    this.litCard?.removeAttribute('data-flash');
+    clearTimeout(this.litTimer);
+    card.setAttribute('data-flash', 'true');
+    this.litCard = card;
+    this.litTimer = setTimeout(() => {
+      card.removeAttribute('data-flash');
+      if (this.litCard === card) this.litCard = null;
+    }, PENDING_LIT_MS);
+  }
+  private litCard: HTMLElement | null = null;
+  private litTimer: ReturnType<typeof setTimeout> | undefined;
 
   protected keepWorking(): void {
     this.finishError.set('');
@@ -558,8 +765,62 @@ export class ReviewView {
     this.finishError.set(outcome.message);
   }
 
+  /** F-051: an item of the finder menu: to its field (ring + lit comments button) and its comments drawer on that comment. */
+  protected pickPrevious(step: PreviousCommentStep): void {
+    if (step.via === null) {
+      this.openInRound(step);
+      return;
+    }
+    // The page may have changed under the open menu (reload, "Act as"): a field no longer there opens nothing.
+    const view = this.store.view();
+    if (!view || !findField(view, step.key)) return;
+    if (step.via === 'drawer') {
+      this.goField(step.key, true, false);
+      this.openDrawer(step.key);
+      this.previousHit.set(step.commentId);
+      return;
+    }
+    // The Lead's round-1 block sits inside the card, so the drawer stays out of it: open the block and mark the comment.
+    if (this.drawerOpen() && !this.commentModel().text.trim()) this.drawerOpen.set(false);
+    this.goField(step.key, true, false, (card) => this.showThreadComment(card, step.commentId));
+  }
+
+  /**
+   * F-051: a comment only the other round's page shows. The Admin changes round as the Round switch does; anyone else
+   * by the link (`?round=`, how each Results row opens its round). The jump waits for that round (`pendingJump`).
+   */
+  private openInRound(step: PreviousCommentStep): void {
+    // One round change at a time: a second pick while one is on its way does nothing.
+    if (this.pendingJump() || this.store.switchingRound()) return;
+    const by = this.store.canSwitchRound() ? 'switch' : 'link';
+    this.pendingJump.set({ commentId: step.commentId, round: step.round, route: this.routeKey(), by });
+    if (by === 'switch') {
+      void this.store.selectRound(step.round).then(() => {
+        // Refused or failed (the store says why): the round on screen did not change.
+        if (viewRound(this.store.view()) !== step.round) this.pendingJump.set(null);
+      });
+      return;
+    }
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { round: step.round }, queryParamsHandling: 'merge' }).then((ok) => {
+      if (!ok) this.pendingJump.set(null);
+    });
+  }
+
+  /** F-051: opens the card's round-1 block, rings the comment (same ring as the drawer's) and scrolls to it. */
+  private showThreadComment(card: HTMLElement, commentId: number): void {
+    this.hitRow?.removeAttribute('data-hit');
+    const row = card.querySelector<HTMLElement>(`[data-testid="lead-thread"] [data-comment-id="${commentId}"]`);
+    const block = row?.closest('details');
+    if (!row || !block) return;
+    block.open = true;
+    row.setAttribute('data-hit', 'true');
+    this.hitRow = row;
+    row.scrollIntoView?.({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  }
+  private hitRow: HTMLElement | null = null;
+
   /** A field named under the footer's reason: its section opens and the focus moves to its card. */
-  protected goField(key: string): void {
+  protected goField(key: string, flash = false, focus = true, after?: (card: HTMLElement) => void): void {
     const view = this.store.view();
     // By section key: the page may show fewer sections than the API sends (F-033 drops one left with no field).
     const sectionKey = view?.sections.find((s) => s.fields.some((f) => f.key === key))?.key;
@@ -570,12 +831,32 @@ export class ReviewView {
       () => {
         const card = document.getElementById(`review-field-${key}`);
         if (!card) return;
-        card.scrollIntoView?.({ block: 'center' });
-        card.focus({ preventScroll: true });
+        card.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+        if (focus) card.focus({ preventScroll: true });
+        if (flash) this.flashCard(card);
+        after?.(card);
       },
       { injector: this.injector },
     );
   }
+
+  /** F-051: the card the reviewer was taken to shows a ring for a moment, so the eye finds it (read by `data-flash`). */
+  private flashCard(card: HTMLElement): void {
+    this.flashing?.removeAttribute('data-flash');
+    this.flashing?.querySelector('[data-comments-button]')?.removeAttribute('data-lit');
+    clearTimeout(this.flashTimer);
+    card.setAttribute('data-flash', 'true');
+    // The card's "View comments" button glows too (pulse only without prefers-reduced-motion, in its classes).
+    card.querySelector('[data-comments-button]')?.setAttribute('data-lit', 'true');
+    this.flashing = card;
+    this.flashTimer = setTimeout(() => {
+      card.removeAttribute('data-flash');
+      card.querySelector('[data-comments-button]')?.removeAttribute('data-lit');
+      if (this.flashing === card) this.flashing = null;
+    }, FLASH_MS);
+  }
+  private flashing: HTMLElement | null = null;
+  private flashTimer: ReturnType<typeof setTimeout> | undefined;
 
   /**
    * A refused write can turn the page read only: the banner appears on top and the content under it moves down. The
@@ -586,12 +867,15 @@ export class ReviewView {
     const box = this.narrow() ? el.closest('main') : this.scroller()?.nativeElement;
     const before = box?.scrollTop ?? 0;
     const hadBanner = !!el.querySelector('[data-testid="review-read-only"]');
+    const signoffsHeight = el.querySelector<HTMLElement>('[data-testid="review-signoffs"]')?.offsetHeight ?? 0;
     const result = await write();
     afterNextRender(
       () => {
         // Only the read-only switch moves the page; a saved comment leaves the scroll where the reviewer put it.
         const banner = hadBanner ? null : el.querySelector<HTMLElement>('[data-testid="review-read-only"]');
-        if (box && banner) box.scrollTop = before + banner.offsetHeight + BANNER_GAP_PX;
+        // F-055: the sign-off notice may have moved into the banner (one notice): the page grew only by the difference.
+        const merged = signoffsHeight && !el.querySelector('[data-testid="review-signoffs"]') ? signoffsHeight + BANNER_GAP_PX : 0;
+        if (box && banner) box.scrollTop = before + banner.offsetHeight + BANNER_GAP_PX - merged;
       },
       { injector: this.injector },
     );
@@ -631,7 +915,11 @@ export class ReviewView {
       // P2-3918 T-9: the AI side reports it only when a suggestion was copied to this field's comment box.
       this.ai.commentSaved(key, outcome.comment.id);
       // Only clear what was sent: the reviewer may already be on another field or typing the next comment.
-      if (this.drawerKey() === key && this.commentModel().text === text) this.commentModel.set({ text: '' });
+      if (this.drawerKey() === key && this.commentModel().text === text) {
+        this.commentModel.set({ text: '' });
+        // F-068: the card already says "Commented"; the drawer closes instead of waiting for one more click.
+        this.drawerOpen.set(false);
+      }
       this.addTried.set(false);
       this.refusedText.set(null);
     } else if (outcome.message) {

@@ -6,6 +6,8 @@ import { QaButtonImports, QaReveal, QaTabsImports, QaStateCard } from '../../../
 import { CycleSkeleton } from './cycle-skeleton';
 import { CycleStore, TimelineSaveOutcome } from './cycle-store';
 import { CycleLoads } from './cycle-loads';
+import { EarlyMove } from './early-move';
+import { EarlyMoveDrawer } from './early-move-drawer';
 import { Timeline } from './cycle.mock';
 import { MenuAction, formatNumber, isStepInForce, loadTargets, stepRow, stepState, timelineStart, timelineVM } from './cycle.logic';
 import { RomeClock } from '../../../core/domain/rome-clock';
@@ -15,7 +17,7 @@ import { LoadSummaryDrawer } from './load-summary-drawer';
 import { PeopleDrawer } from './people-drawer';
 import { ExportCommentsDrawer, ExportCommentsPreset } from '../export/export-comments-drawer';
 import { ProgressDrawer, StepProgress } from './progress-drawer';
-import { StepDrawer, StepRequest, StepSaveEvent } from './step-drawer';
+import { StepClearEvent, StepDrawer, StepRequest, StepSaveEvent } from './step-drawer';
 import { TimelineActions } from './timeline-actions';
 import { TimelineCard } from './timeline-card';
 import { TimelineDrawer, TimelineRequest, TimelineSaveEvent, TimelineSaveFeedback } from './timeline-drawer';
@@ -35,18 +37,24 @@ const EMPTY_TIMELINE: Timeline = { id: '', name: '', kind: 'Sub-timeline', statu
  * "Cycle" view: the active cycle's official timeline, its live / closed sub-timelines and their
  * drawers, on the cycles API (P2-3934 create and view, P2-3937 edit) and the loads API: step-1 loads (P2-4064),
  * then sync at any step into the round in force (P2-3906, contract timeline-sync).
- * Results, export, test timelines, close, reopen and extended access have no API yet: "Coming soon".
+ * Results, test timelines, close, reopen and extended access have no API yet: "Coming soon" (export has one, F-061).
  */
 @Component({
   selector: 'qa-cycle-view',
-  imports: [QaButtonImports, HlmField, HlmFieldDescription, HlmInput, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer],
-  providers: [CycleStore, CycleLoads],
+  imports: [QaButtonImports, HlmField, HlmFieldDescription, HlmInput, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer, EarlyMoveDrawer],
+  providers: [CycleStore, CycleLoads, EarlyMove],
   templateUrl: './cycle-view.html',
 })
 export class CycleView implements OnInit {
   protected readonly fmt = formatNumber;
   protected readonly store = inject(CycleStore);
   protected readonly loads = inject(CycleLoads);
+  /** Move ready groups ahead to the Lead step early (move-ahead-early): the step-2 strip and its drawer. */
+  protected readonly early = inject(EarlyMove);
+  protected readonly earlyState = computed(() => {
+    const id = this.early.timeline()?.apiId;
+    return id != null ? this.early.stateOf(id) : null;
+  });
   private readonly toasts = inject(Toasts);
   private readonly injector = inject(Injector);
   /** Minute in Rome: the cards, menus and load offers below run again when it moves (N-3). */
@@ -65,13 +73,15 @@ export class CycleView implements OnInit {
   protected readonly officialVM = computed(() => {
     const t = this.official();
     this.clock.minute(); // timelineVM reads the clock inside (step states, "Opens today", round in force)
-    return t ? timelineVM(t, this.loadable().has(t.id)) : null;
+    return t ? timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t)) : null;
   });
   /** The Sub-timelines section lists sub-timelines only; the official timeline has its own card. */
   private readonly subs = computed(() => this.timelines().filter((t) => t.kind === 'Sub-timeline'));
   private readonly liveList = computed(() => this.subs().filter((t) => t.status !== 'Closed').sort(byStartDesc));
   private readonly closedList = computed(() => this.subs().filter((t) => t.status === 'Closed').sort(byStartDesc));
-  protected readonly liveVMs = computed(() => (this.clock.minute(), this.liveList().map((t) => timelineVM(t, this.loadable().has(t.id)))));
+  protected readonly liveVMs = computed(() => (this.clock.minute(), this.liveList().map((t) => timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t)))));
+  /** Timelines holding an early move: an `early` load in GET loads, or a readiness read that counts moved results. */
+  private readonly earlyOpenIds = computed(() => new Set([...this.loads.earlyTimelines(), ...this.early.movedTimelines()]));
   protected readonly closedVMs = computed(() => (this.clock.minute(), this.closedList().map((t) => timelineVM(t))));
   /** Ids of the timelines that can take a sync now: until their last step closes (none while a load runs or the cycle is closed). */
   private readonly loadable = computed(
@@ -133,6 +143,10 @@ export class CycleView implements OnInit {
     void this.store.load().then(() => this.loads.resume(this.store.timelines()));
   }
 
+  private isEarlyOpen(t: Timeline): boolean {
+    return t.apiId != null && this.earlyOpenIds().has(t.apiId);
+  }
+
   // ---- Lookups ----
   private timelineById(id: string): Timeline | undefined {
     return (id === 'official' ? this.official() : this.timelines().find((t) => t.id === id)) ?? undefined;
@@ -160,6 +174,11 @@ export class CycleView implements OnInit {
     else this.toasts.error(outcome.message);
     // Another load runs: the page counter now follows it, so the drawer has nothing more to do.
     if (this.loads.running()) this.loadOpen.set(false);
+  }
+
+  protected retryEarly(): void {
+    const id = this.early.timeline()?.apiId;
+    if (id != null) void this.early.read(id);
   }
 
   protected closeSummary(open: boolean): void {
@@ -197,6 +216,20 @@ export class CycleView implements OnInit {
     this.settle(outcome, asked === this.stepRequest() && this.stepOpen(), this.stepOpen, this.stepFeedback);
   }
 
+
+  /**
+   * "Clear step N dates" in the step editor: it saves only its own step, so the timeline editor (the one place that
+   * edits every step) opens with that step's edits and the later dates emptied, focused on the first one. Nothing is
+   * saved until the admin saves there.
+   */
+  protected clearLaterSteps(e: StepClearEvent): void {
+    const timeline = this.timelineById(e.timelineId);
+    if (!timeline) return;
+    this.stepOpen.set(false);
+    this.timelineRequest.set({ timeline, handoff: { step: e.step, row: e.row, clear: e.clear, shift: e.shift } });
+    this.timelineFeedback.set(null);
+    this.timelineOpen.set(true);
+  }
 
   protected loadIntoStep(): void {
     const r = this.stepRequest();
@@ -296,8 +329,9 @@ export class CycleView implements OnInit {
         this.openPeople(id);
         break;
       case 'export':
-        // TODO(api): the drawer's Download calls the P2-3914 endpoint.
-        this.exportPreset.set({ timelineId: t.id, timelineName: t.name });
+        // F-061: the server builds the .xlsx; a sample timeline (no API id) has nothing to export.
+        if (t.apiId == null) break;
+        this.exportPreset.set({ apiTimelineId: t.apiId, timelineName: t.name, steps: t.steps.map((s) => s.name) });
         this.exportOpen.set(true);
         break;
       case 'clear-test':

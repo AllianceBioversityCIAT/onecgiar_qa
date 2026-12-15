@@ -46,6 +46,9 @@ describe('comment transitions (FR-19, design 7.7, P2-3911)', () => {
     ...LEAD_FROM.map((from): Move => [from, 'lead_sided_program', 'lead']),
     // Round 2 (T-9): the Lead's escalate moves the comment when the review ends `escalated`.
     ...LEAD_FROM.map((from): Move => [from, 'escalated', 'lead']),
+    // @akili-spec changes/lead-review-mg-feedback (LRM-R-3, DD-3): an accepted comment the Lead escalates reaches the TPB.
+    ['accepted', 'escalated', 'lead'],
+    ['accepted_with_comment', 'escalated', 'lead'],
     // Round 2, step 4 (P2-3916): the TPB's decisions move an escalated comment when its review ends.
     ['escalated', 'tpb_sided_program', 'tpb'],
     ['escalated', 'tpb_sided_assessor', 'tpb'],
@@ -74,7 +77,7 @@ describe('comment transitions (FR-19, design 7.7, P2-3911)', () => {
     ['accepted', 'open', 'program'],
     // The Lead closes only a comment it can decide; and it is the only one to write this state.
     ['accepted', 'lead_sided_program', 'lead'],
-    ['accepted_with_comment', 'lead_sided_program', 'lead'],
+    ['accepted_with_comment', 'lead_sided_program', 'lead'], // LRM-R-3: never by any path
     ['withdrawn', 'lead_sided_program', 'lead'],
     ['escalated', 'lead_sided_program', 'lead'],
     ['lead_sided_program', 'lead_sided_program', 'lead'],
@@ -84,8 +87,6 @@ describe('comment transitions (FR-19, design 7.7, P2-3911)', () => {
     ['disagreed', 'accepted', 'lead'],
     ['disagreed', 'open', 'lead'],
     // The Lead escalates only a comment it can decide.
-    ['accepted', 'escalated', 'lead'],
-    ['accepted_with_comment', 'escalated', 'lead'],
     ['withdrawn', 'escalated', 'lead'],
     ['escalated', 'escalated', 'lead'],
     [null, 'escalated', 'lead'],
@@ -114,9 +115,9 @@ describe('comment transitions (FR-19, design 7.7, P2-3911)', () => {
     }
   });
 
-  it('has exactly the 32 reachable moves: 3 by the author, 20 by the program, 6 by the Lead, 2 by the TPB, 1 by the PPU', () => {
+  it('has exactly the 34 reachable moves: 3 by the author, 20 by the program, 8 by the Lead, 2 by the TPB, 1 by the PPU', () => {
     const reachable = COMMENT_TRANSITIONS.filter((row) => row.reachable);
-    expect(reachable).toHaveLength(32);
+    expect(reachable).toHaveLength(34);
     expect(
       reachable
         .filter((row) => row.by === 'ppu')
@@ -148,6 +149,8 @@ describe('comment transitions (FR-19, design 7.7, P2-3911)', () => {
       'disagreed->escalated',
       'open->escalated',
       'clarification_requested->escalated',
+      'accepted->escalated',
+      'accepted_with_comment->escalated',
     ]);
   });
 

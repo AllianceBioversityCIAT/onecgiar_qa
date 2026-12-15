@@ -1,6 +1,7 @@
 // View models and pure helpers for the Review page. One page for every reviewing role; only the buttons change.
 import type { DecisionKind } from '../../../core/api/assessment.models';
-import type { TagEvidence } from '../../../core/domain/tag-evidence';
+import type { ComplementaryEntry } from '../../../core/domain/complementary-innovations';
+import type { EvidenceLink, TagEvidence, TagEvidenceItem } from '../../../core/domain/tag-evidence';
 import {
   AiMatch,
   FieldDef,
@@ -78,6 +79,17 @@ export interface CardStatusVm {
   readonly nowInReporting?: string;
   readonly ai: AiVm | null;
   readonly actions: FieldActions | null;
+  /**
+   * F-067: the reader still has to review this field (what the footer counts as open, `ReviewVm.pendingFields`): the
+   * card draws its rail and its mark in amber. Absent / false on a read-only page and for the TPB and the PPU.
+   */
+  readonly pending?: boolean;
+  /**
+   * QA-02 (c) (MG, 14-dic-2026): the Lead in round 2, on a core field: the program accepted a round-1 comment, yet the
+   * field did not change since round 1, so the card head shows a warning icon. Absent / false anywhere else (the TPB,
+   * the PPU, an assessor, round 1, a field that is not core, or an older server that does not send `updated`).
+   */
+  readonly acceptedUnchanged?: boolean;
 }
 
 export interface ScaleCell {
@@ -93,6 +105,26 @@ export interface EvidenceRowVm {
   readonly tags: readonly string[];
 }
 
+/**
+ * F-052: one subfield of a list entry that holds levels (Innovation Package complementary innovations), as the flat text
+ * reads it ("Readiness level: Semi-Controlled Testing"), with the level number to show before the value (null = none).
+ */
+export interface EntryPartVm {
+  readonly label: string;
+  readonly level: number | null;
+  readonly text: string;
+}
+
+/**
+ * A row of a list whose entries carry their own evidence link (the current use of the core innovation of an Innovation
+ * Package: actors, organizations, measures): the row as text, without the link, and the link beside it.
+ */
+export interface EvidenceLinkRowVm {
+  readonly text: string;
+  /** The row's `evidence_link`; null when Reporting holds none for the row (nothing is drawn). */
+  readonly evidence: EvidenceLink | null;
+}
+
 export interface FieldVm extends CardStatusVm {
   readonly label: string;
   readonly tip: string;
@@ -103,11 +135,39 @@ export interface FieldVm extends CardStatusVm {
   /** Previous value, when the field shows the Before / Now compare. */
   readonly before: string | null;
   readonly scale: readonly ScaleCell[] | null;
+  /**
+   * F-052: level fields only (IRL, IUL, Innovation Package step 3 core levels): the PRMS level number (0-9), shown
+   * beside the level's name so the reviewer reads "Level 5" and not only the name (`displayLevelOf`). Absent / null = no
+   * number to show (any other field, or no number and a name that does not tell one).
+   */
+  readonly levelNumber?: number | null;
+  /**
+   * F-052: a list field whose entries hold levels (IP complementary innovations), one entry per row, each subfield with
+   * its level number. Absent / null = the field reads as its flat `value` text.
+   */
+  readonly levelEntries?: readonly (readonly EntryPartVm[])[] | null;
   readonly iaGroupStart: boolean;
   /** F-028: under an Impact Area tag set to Principal, the evidence Reporting tagged for it (empty items = none, warn). Null = nothing to show. */
   readonly tagEvidence: TagEvidence | null;
+  /**
+   * A readiness or use level (Innovation Development, Innovation Use, the core innovation of an Innovation Package):
+   * the evidence Reporting keeps for that level, listed under it like a tag's. Empty = the Evidence section was read
+   * and none is flagged for the level (one quiet line). Absent / null = nothing to show (another field, a source that
+   * cannot be read, a level 0 or a package list with none).
+   */
+  readonly levelEvidence?: readonly TagEvidenceItem[] | null;
+  /**
+   * The evidence of an Innovation Use result's user numbers (current use: actors, organizations, measures): its
+   * `evidence.items` flagged for use, as for the use level. Same reading as `levelEvidence`: empty = none flagged (one
+   * quiet line), absent / null = nothing to show (another field, no numbers, the Evidence section cannot be read).
+   */
+  readonly useNumbersEvidence?: readonly TagEvidenceItem[] | null;
+  /** A list whose rows carry their own evidence link (Innovation Package current use), row by row. Absent / null = the flat text. */
+  readonly linkRows?: readonly EvidenceLinkRowVm[] | null;
   /** F-028: an evidence field as one row per evidence (text + the names it is tagged for). Null on any other field. */
   readonly evidenceRows: readonly EvidenceRowVm[] | null;
+  /** F-066: the complementary innovations as one entry per innovation (readiness and use side by side). Null on any other field, or when the value has no entries (the flat text stays). */
+  readonly complementary: readonly ComplementaryEntry[] | null;
   /**
    * Round 2 (Lead): the green is the one carried from round 1, because the Lead stored nothing. Always false in
    * round 1. TODO(design): the card shows it today as a neutral state chip; Juanpa decides its final look.
@@ -144,6 +204,9 @@ export interface DecisionNoteVm {
   readonly date: string;
 }
 
+/** How the program's answer reads: agreed (green), disagreed (red), or neither (a clarification). */
+export type ResponseTone = 'agreed' | 'disagreed' | 'neutral';
+
 /** One round-1 comment as the Lead reads it in the card (round-2 contract § 3.1). */
 export interface ThreadItemVm {
   readonly commentId: number;
@@ -157,9 +220,16 @@ export interface ThreadItemVm {
   readonly response: {
     readonly who: string;
     readonly label: string;
+    /** The answer's colour (lead-review-mg-feedback item 2): Accepted green, Disagreed red, a clarification neutral. */
+    readonly tone: ResponseTone;
     readonly date: string;
     readonly text: string;
   } | null;
+  /**
+   * Lead (lead-review-mg-feedback item 2): the program accepted the comment (with or without a text) but the field is
+   * not `updated` since round 1, so the card says "Not changed since round 1". Always false for the TPB and the PPU.
+   */
+  readonly unchanged: boolean;
   /** Every clarification request with its answer, oldest first. */
   readonly clarifications: readonly {
     readonly question: string;
@@ -176,7 +246,7 @@ export interface ThreadItemVm {
   } | null;
   /** Exactly the server's `choices` while the comment is decidable (and the page offers writes); `[]` otherwise. */
   readonly choices: readonly DecisionChoiceVm[];
-  /** Still waits for the Lead: decidable, no decision yet. */
+  /** Still waits for the reader: its decision is due (`isPendingItem`) and none is taken. An accepted comment never waits. */
   readonly pending: boolean;
   /**
    * An agree here would leave every core field green, so the review finishes in the same call (contract § 4.1).
@@ -201,6 +271,11 @@ export interface TocLinkVm {
   readonly label: string;
   readonly code: string;
   readonly value: string;
+  /**
+   * F-064, round 2: what the paired previous entry held for this subfield, when it reads differently ('—' = it was
+   * empty). Absent = unchanged, or nothing to compare with.
+   */
+  readonly before?: string;
 }
 
 export interface TocCardVm extends CardStatusVm {
@@ -214,6 +289,17 @@ export interface TocCardVm extends CardStatusVm {
    * general note about contributions instead.
    */
   readonly tip?: string;
+  /**
+   * F-064, round 2: what the previous load held for the field, as text, on an ANSWER card only (a Yes/No, a narrative:
+   * one value, shown as the field card's Before / Now block). Null or absent = none. A contribution card never carries
+   * it: its changes are marked per subfield (`TocLinkVm.before`, `targetBefore`, `contribBefore`, `isNew`).
+   */
+  readonly before?: string | null;
+  /** F-064: the paired previous entry's Indicator target / Contribution to target, when they read differently. */
+  readonly targetBefore?: string;
+  readonly contribBefore?: string;
+  /** F-064: the previous load had no entry matching this contribution ("New contribution" tag). */
+  readonly isNew?: boolean;
   /** Round 2 (Lead): on the field's first card only, its round-1 thread and the Lead's own comments (as `FieldVm`). */
   readonly leadThread?: readonly ThreadItemVm[];
   readonly leadOwn?: readonly ThreadItemVm[];
@@ -410,6 +496,7 @@ export function buildFieldVm(
     iaGroupStart: d.id === 'iagender',
     tagEvidence: null,
     evidenceRows: null,
+    complementary: null,
     carried: false,
     updated: false,
     leadThread: [],

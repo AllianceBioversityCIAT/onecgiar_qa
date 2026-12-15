@@ -10,8 +10,11 @@ import type { FieldVisibility } from '../admin-config/field-config/field-config-
 import {
   annotateForRound,
   buildAssessmentView,
+  previousValuesOf,
+  toThreadItems,
   TOC_SECTION_KEY,
   TOC_SECTION_LABEL,
+  type PreviousValue,
   type RoundViewInput,
   type ViewComment,
 } from './assessment-view.js';
@@ -702,6 +705,113 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
     });
   });
 
+  // F-064: the value the previous load held rides on an updated round-2 field.
+  describe('F-064 previous value', () => {
+    const before: PreviousValue = {
+      value: 'Old title',
+      labels: null,
+      notApplicable: false,
+    };
+    const previousValues = new Map<string, PreviousValue>([
+      [CORE, before],
+      [CORE_2, { value: 'Old D', labels: null, notApplicable: false }],
+      [PLAIN, { value: 0, labels: null, notApplicable: false }],
+    ]);
+
+    it('an updated round-2 field carries `previous` equal to the earlier value', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({ changedFields: [CORE], previousValues }),
+        ),
+      );
+      expect(out[CORE]!.previous).toEqual(before);
+    });
+
+    it('BUT a field that is not updated never carries it, even if the map has it', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({ changedFields: [CORE], previousValues }),
+        ),
+      );
+      expect(Object.hasOwn(out[CORE_2]!, 'previous')).toBe(false);
+    });
+
+    it('BUT round 1 never carries it', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({ round: 1, changedFields: [CORE], previousValues }),
+        ),
+      );
+      expect(Object.hasOwn(out[CORE]!, 'previous')).toBe(false);
+    });
+
+    it('a non-actionable (non-core) updated field carries it too', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({ changedFields: [PLAIN], previousValues }),
+        ),
+      );
+      expect(out[PLAIN]!.actionable).toBe(false);
+      expect(out[PLAIN]!.previous).toEqual({
+        value: 0,
+        labels: null,
+        notApplicable: false,
+      });
+    });
+
+    // The ToC cards (front) read it from the virtual Theory of Change section, like any other field.
+    it('an updated ToC field carries it inside the Theory of Change section', () => {
+      const old: PreviousValue = {
+        value: [{ level: 2, toc_result: 802 }],
+        labels: { toc_results: { '802': 'Seed sold' } },
+        notApplicable: false,
+      };
+      const out = annotateForRound(
+        roundView(),
+        input({
+          changedFields: ['toc.entries', 'contributors.science_programs'],
+          previousValues: new Map([
+            ['toc.entries', old],
+            [
+              'contributors.science_programs',
+              { value: null, labels: null, notApplicable: true },
+            ],
+          ]),
+        }),
+      );
+      const toc = out.sections.find((s) => s.key === TOC_SECTION_KEY)!;
+      const byKey = Object.fromEntries(toc.fields.map((f) => [f.key, f]));
+      expect(byKey['toc.entries']!.previous).toEqual(old);
+      expect(byKey['contributors.science_programs']!.previous).toEqual({
+        value: null,
+        labels: null,
+        notApplicable: true,
+      });
+      expect(Object.hasOwn(byKey['toc.narrative']!, 'previous')).toBe(false);
+    });
+
+    it('BUT a Hidden updated field leaves nothing: no field, no previous value in the JSON', () => {
+      const view = build({
+        config: config({ [CORE]: 'hidden' }),
+        values: { [CORE]: 'T' },
+      });
+      const out = annotateForRound(
+        view,
+        input({
+          changedFields: [CORE],
+          previousValues: new Map([
+            [CORE, { value: 'SECRET-OLD', labels: null, notApplicable: false }],
+          ]),
+        }),
+      );
+      expect(JSON.stringify(out)).not.toContain('SECRET-OLD');
+    });
+  });
+
   describe('FR-7 carried greens', () => {
     it('Carried green: green in round 1, uncommented, unchanged shows green before any write', () => {
       const out = fieldsOf(
@@ -830,6 +940,7 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
           ],
           decidable: true,
           choices: ['agree_program', 'escalate'],
+          decisionRequired: true,
         },
       ]);
     });
@@ -886,7 +997,21 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
       });
     });
 
-    it('a closed state (accepted) is listed but not decidable', () => {
+    it('a closed state (withdrawn) is listed but not decidable', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({ thread: [line({ state: 'withdrawn' })] }),
+        ),
+      );
+      expect(out[CORE]!.thread[0]).toMatchObject({
+        decidable: false,
+        choices: [],
+      });
+    });
+
+    // @akili-spec changes/lead-review-mg-feedback (LRM-R-1): an accepted comment on a core field may be escalated, never agreed.
+    it('an accepted comment on a core field is decidable with escalate only', () => {
       const out = fieldsOf(
         annotateForRound(
           roundView(),
@@ -894,8 +1019,69 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
         ),
       );
       expect(out[CORE]!.thread[0]).toMatchObject({
-        decidable: false,
-        choices: [],
+        decidable: true,
+        choices: ['escalate'],
+      });
+    });
+
+    // @akili-spec changes/lead-review-mg-feedback (LRM-R-4): decisionRequired = required state AND decidable for the caller.
+    describe('LRM-R-4 decisionRequired', () => {
+      const itemOf = (
+        over: Partial<RoundOneThreadRow>,
+        inp: Partial<RoundViewInput> = {},
+      ) =>
+        fieldsOf(
+          annotateForRound(
+            roundView(),
+            input({ thread: [line(over)], ...inp }),
+          ),
+        )[over.fieldKey ?? CORE]!.thread[0]!;
+
+      it.each(['disagreed', 'open', 'clarification_requested'] as const)(
+        'a %s core comment is required',
+        (state) => {
+          expect(itemOf({ state }).decisionRequired).toBe(true);
+        },
+      );
+      it.each(['accepted', 'accepted_with_comment'] as const)(
+        'an %s core comment is decidable (escalate) but not required',
+        (state) => {
+          const item = itemOf({ state });
+          expect(item.decidable).toBe(true);
+          expect(item.decisionRequired).toBe(false);
+        },
+      );
+      it('an accepted comment on a non-core field is not decidable and not required', () => {
+        const item = toThreadItems(
+          [line({ state: 'accepted', fieldKey: PLAIN })],
+          'LEAD_ASSESSOR',
+          () => ({ visibility: 'assessed', isCore: false }),
+        ).get(PLAIN)![0]!;
+        expect(item.decidable).toBe(false);
+        expect(item.decisionRequired).toBe(false);
+      });
+      it('a withdrawn comment is not required', () => {
+        expect(itemOf({ state: 'withdrawn' }).decisionRequired).toBe(false);
+      });
+      it('an ended review requires nothing, even a disagreed comment', () => {
+        expect(
+          itemOf({ state: 'disagreed' }, { ended: true }).decisionRequired,
+        ).toBe(false);
+      });
+      it('a read-only view (ADMIN without a role) requires nothing', () => {
+        expect(
+          itemOf({ state: 'disagreed' }, { role: null }).decisionRequired,
+        ).toBe(false);
+      });
+      it('a TPB reading an escalated comment (decidable for it) is never required', () => {
+        const item = itemOf({ state: 'escalated' }, { role: 'TPB' });
+        expect(item.decidable).toBe(true);
+        expect(item.decisionRequired).toBe(false);
+      });
+      it('a PPU reading a case (decidable for it) is never required', () => {
+        const item = itemOf({ state: 'tpb_sided_assessor' }, { role: 'PPU' });
+        expect(item.decidable).toBe(true);
+        expect(item.decisionRequired).toBe(false);
       });
     });
 
@@ -964,12 +1150,12 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
           choices: ['agree_program', 'escalate'],
         },
         { commentId: 7003, decidable: true, choices: ['escalate'] },
-        { commentId: 7004, decidable: false, choices: [] },
+        { commentId: 7004, decidable: true, choices: ['escalate'] },
       ]);
       expect(items(false)).toMatchObject([
         { commentId: 7001, choices: ['agree_program', 'escalate'] },
         { commentId: 7003, choices: ['agree_program', 'escalate'] },
-        { commentId: 7004, choices: [] },
+        { commentId: 7004, choices: ['escalate'] },
       ]);
     });
 
@@ -1220,5 +1406,57 @@ describe('buildAssessmentView: the AI level fields carry the PRMS level number (
     });
     const title = fieldOf(view, 'general.title');
     expect(Object.hasOwn(title, 'reportedLevel')).toBe(false);
+  });
+});
+
+// F-064: the earlier snapshot's value of each changed key, cut like the view's own labels.
+describe('previousValuesOf (F-064)', () => {
+  const listsOf = (key: string) =>
+    key === 'general.primary_program' ? ['initiatives'] : [];
+
+  it('gives the earlier value with the labels of the field own lists only', () => {
+    const out = previousValuesOf(
+      {
+        values: { 'general.primary_program': 7, 'general.title': 'Old' },
+        labels: {
+          initiatives: { '7': 'SP07' },
+          centers: { '1': 'CIAT' },
+        },
+      },
+      ['general.primary_program', 'general.title'],
+      listsOf,
+    );
+    expect(out.get('general.primary_program')).toEqual({
+      value: 7,
+      labels: { initiatives: { '7': 'SP07' } },
+      notApplicable: false,
+    });
+    expect(out.get('general.title')).toEqual({
+      value: 'Old',
+      labels: null,
+      notApplicable: false,
+    });
+  });
+
+  it('a key missing from the earlier snapshot reads Not applicable, with no labels', () => {
+    const out = previousValuesOf(
+      { values: {}, labels: { initiatives: { '7': 'SP07' } } },
+      ['general.primary_program'],
+      listsOf,
+    );
+    expect(out.get('general.primary_program')).toEqual({
+      value: null,
+      labels: null,
+      notApplicable: true,
+    });
+  });
+
+  it('an earlier snapshot with no labels (loaded before FR-20) gives null labels', () => {
+    const out = previousValuesOf(
+      { values: { 'general.primary_program': 7 } },
+      ['general.primary_program'],
+      listsOf,
+    );
+    expect(out.get('general.primary_program')!.labels).toBeNull();
   });
 });

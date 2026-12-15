@@ -96,6 +96,11 @@ export interface WorklistTimeline {
   readonly step: WorklistStep | null;
   /** F-036: the step of each reviewer role of the caller (a Lead: `ASSESSOR` step 1, `LEAD_ASSESSOR` step 3). Absent on an older server. */
   readonly roleSteps?: readonly (WorklistStep & { readonly role: string })[];
+  /**
+   * move-ahead-early (front contract § 4): `true` when the timeline holds results moved early to step 3; absent
+   * otherwise. Per timeline, not per caller role: it explains "open early" while the caller's step reads `upcoming`.
+   */
+  readonly earlyOpen?: boolean;
 }
 
 export interface WorklistTimelines {
@@ -107,10 +112,15 @@ export interface WorklistTimelines {
 export type WorklistSort =
   'code' | 'title' | 'program' | 'resultType' | 'comments' | 'answered' | 'assessedBy' | 'status';
 
+/** The worklist `origin` filter: first reported (`isReplicated` false) or updated from an earlier report (true). */
+export type WorklistOrigin = 'new' | 'updated';
+
 export interface WorklistQuery {
   readonly status?: readonly QaStatus[];
   readonly programId?: readonly number[];
   readonly resultTypeKey?: readonly string[];
+  /** MG, 14-Dec: new and/or updated results (`isReplicated`). Send only to a server whose rows carry `isReplicated`. */
+  readonly origin?: readonly WorklistOrigin[];
   /** Result code (exact or prefix) or title (contains), at most 200 characters. */
   readonly q?: string;
   readonly sort?: WorklistSort;
@@ -119,6 +129,15 @@ export interface WorklistQuery {
   readonly limit?: number;
   /** The previous `nextCursor`; valid only with the same `sort` and `dir`. */
   readonly cursor?: string;
+}
+
+/** What a worklist row says about a Knowledge Product. Each value can be unknown (`null`). */
+export interface WorklistKp {
+  /** As Reporting names it: "Journal Article", "Working Paper"… */
+  readonly type: string | null;
+  readonly isMelia: boolean | null;
+  /** Sent by the server, not shown yet. */
+  readonly group: string | null;
 }
 
 export interface WorklistRow {
@@ -132,8 +151,19 @@ export interface WorklistRow {
   readonly round?: 1 | 2;
   /** A round-2 re-entry whose fields changed since the previous round. */
   readonly updated: boolean;
+  /**
+   * MG, 14-Dec (contract with Santi): Reporting's `is_replicated`, true = updated from an earlier report, false = reported
+   * for the first time. Not `updated` above (round 2). `null` when unknown; absent on an older server, which also does
+   * not take the `origin` filter.
+   */
+  readonly isReplicated?: boolean | null;
   readonly program: ProgramRef;
   readonly resultType: KeyLabel;
+  /**
+   * Knowledge Products only (Sara, 14-Dec; worklist contract with Santi): the KP type and whether it is MELIA.
+   * `null` on any other result; absent on an older server.
+   */
+  readonly kp?: WorklistKp | null;
   /** Every comment on the result, in any state. */
   readonly comments: number;
   /**
@@ -148,6 +178,7 @@ export interface WorklistRow {
   readonly assessedBy: readonly Person[];
   readonly status: QaStatus;
   readonly canOpen: true;
+  /** move-ahead-early (§ 4): `null` on a moved row while the step is `upcoming`, `'step_upcoming'` on an unmoved one. */
   readonly readOnlyReason: WorklistReadOnlyReason | null;
 }
 
@@ -174,6 +205,10 @@ export interface Worklist {
   readonly rows: readonly WorklistRow[];
   /** Ignore the filters and the page. */
   readonly counters: WorklistCounters;
+  /**
+   * A UI hint, never authorization. move-ahead-early (§ 4): also `true` for a Lead or TPB while their step is
+   * `upcoming` and the timeline has a moved result; each row's `readOnlyReason` then tells which rows can be worked.
+   */
   readonly writable: boolean;
   /** Assigned to the timeline, but no enabled role of theirs has a worklist. Beyond § 6. */
   readonly noActiveRole: boolean;
@@ -182,6 +217,16 @@ export interface Worklist {
 /** One worklist page plus the cursor of the next one (`null` on the last page). */
 export interface WorklistPage extends Worklist {
   readonly nextCursor: string | null;
+}
+
+/** F-061: the filters of `GET /timelines/:id/comments.xlsx`; lists go as csv, empty ones are left out. */
+export interface CommentsExportQuery {
+  readonly status?: readonly QaStatus[];
+  readonly programId?: readonly number[];
+  readonly resultTypeKey?: readonly string[];
+  /** 1..5; 2 (Programs) = the step-1 comments the program saw. */
+  readonly step?: number;
+  readonly includeDeleted?: boolean;
 }
 
 export interface WorklistOptions {
@@ -237,8 +282,9 @@ export type PpuDecisionKind = 'ppu_done';
 export type DecisionKind = LeadDecisionKind | TpbDecisionKind | PpuDecisionKind;
 
 /**
- * Body of `PUT …/assessment/decisions/:commentId`. `body` is trimmed by the server, 1 to 2,000 characters; required
- * for a Lead or TPB decision, optional for `ppu_done` (left out = no comment; a blank string is a 400).
+ * Body of `PUT …/assessment/decisions/:commentId`. `body` is trimmed by the server, up to 2,000 characters; required
+ * for an `escalate` and a TPB decision, optional for `agree_program` (lead-review-mg-feedback item 5) and `ppu_done`
+ * (the page leaves it out when empty).
  */
 export interface DecisionBody {
   readonly decision: DecisionKind;
@@ -290,6 +336,13 @@ export interface ThreadItem {
    * while ANOTHER live comment on the field carries an `escalate`. Never add `agree_program` back (409).
    */
   readonly choices: readonly DecisionKind[];
+  /**
+   * The decision is due (lead-review-mg-feedback item 1): `true` for a `disagreed` / `open` / `clarification_requested`
+   * comment, `false` for an accepted one (escalate optional) and when not decidable. Only undecided `decisionRequired`
+   * items block a green write or Finish. Absent on a server before that change: read it as `decidable`
+   * (`isPendingItem`).
+   */
+  readonly decisionRequired?: boolean;
   /** TPB and PPU views only: 1 for an assessor's round-1 comment, 2 for the Lead's own escalated one. */
   readonly round?: 1 | 2;
   /** TPB and PPU views only: the Lead's ruling; on an escalated item `body` is the Lead's reason. Absent when none. */
@@ -327,6 +380,16 @@ export interface AssessmentField {
   // Round 2 (absent on a step-1 server; read absent as the round-1 value noted on each).
   /** The key changed since round 1. Round 1: `false`. */
   readonly updated?: boolean;
+  /**
+   * F-064, round 2, only with `updated: true`: what the previous load held for the field. `value` is raw (`null` with
+   * `notApplicable` when that load had no key); `labels` are that load's, in the field's own lists. Absent otherwise,
+   * when the server could not read the earlier load, and on an older server: read absent as "no previous value".
+   */
+  readonly previous?: {
+    readonly value: unknown;
+    readonly labels: FieldLabels | null;
+    readonly notApplicable: boolean;
+  };
   /**
    * Round 2, Lead (FR-12): nobody reviewed the field in round 1 ("Not reviewed in round 1"), from the keys kept at the
    * round-1 end. Only an actionable field carries it. Absent or `false` otherwise, and always in round 1.
@@ -394,7 +457,15 @@ export interface AssessmentSummary {
 /** How far the Lead's round-2 review reaches (FR-11): `all` for a result not finished in round 1, else `core`. */
 export type LeadScope = 'core' | 'all';
 
+/** Answer of a presence beat (review-live-presence design § 6): who is on the result now and who changed it since `since`. */
+export interface PresenceAnswer {
+  readonly present: readonly Person[];
+  readonly changes: readonly { readonly author: Person; readonly at: string }[];
+}
+
 export interface AssessmentView {
+  /** ISO time the server read this view, minus a 2 s margin; sent back as `since` by the presence beat. Absent on an older server. */
+  readonly readAt?: string;
   /** The membership's round: 1 for an assessor, 2 for a Lead Assessor (an ADMIN reads the latest). Absent = 1. */
   readonly round?: 1 | 2;
   /** The membership this one replaced (round 2 only); the Round 1 / Round 2 switch is offered when it is set. */
@@ -470,6 +541,13 @@ export interface QuickComment {
   readonly id: number;
   readonly body: string;
   readonly createdAt: string;
+  /** True only on a text the caller saved: it can be edited and deleted. False on a colleague's text and on every fixed text (F-006). */
+  readonly editable: boolean;
+}
+
+/** Answer of `DELETE /quick-comments/:id`: the id that went. */
+export interface QuickCommentDeleted {
+  readonly id: number;
 }
 
 // ── Release outbox (§ 8, admin) ─────────────────────────────────────────────
@@ -569,4 +647,13 @@ export const ASSESSMENT_ERROR = {
   FIELDS_UNREVIEWED: 'ASSESSMENT_FIELDS_UNREVIEWED',
   /** "Release as is" on a result that is not "Not finished in round 1", or whose round-1 membership already ended. */
   NOT_UNFINISHED: 'ASSESSMENT_NOT_UNFINISHED',
+  // Quick comments, edit and delete (F-006).
+  /** 404: the entry is gone (deleted by its author meanwhile). */
+  QUICK_COMMENT_NOT_FOUND: 'ASSESSMENT_QUICK_COMMENT_NOT_FOUND',
+  /** 403: a text another user saved. */
+  QUICK_COMMENT_NOT_OWNER: 'ASSESSMENT_QUICK_COMMENT_NOT_OWNER',
+  /** 409: a fixed text of the old platform. */
+  QUICK_COMMENT_FIXED: 'ASSESSMENT_QUICK_COMMENT_FIXED',
+  /** 409: the new text is already another entry of the role. */
+  QUICK_COMMENT_DUPLICATE: 'ASSESSMENT_QUICK_COMMENT_DUPLICATE',
 } as const;

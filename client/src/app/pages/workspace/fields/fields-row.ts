@@ -25,6 +25,8 @@ export class FieldsRow {
   readonly stateChange = output<FieldState>();
   readonly coreChange = output<boolean>();
   readonly aiChange = output<boolean>();
+  /** "Reset to common" on a shared field with an exception (F-069). */
+  readonly resetToCommon = output<void>();
 
   protected readonly states = FIELD_STATES;
   protected readonly requiredHiddenHelp = REQUIRED_HIDDEN_HELP;

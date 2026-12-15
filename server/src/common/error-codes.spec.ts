@@ -46,6 +46,10 @@ import {
   AssessmentNoFieldConfigError,
   AssessmentNotCommentAuthorError,
   AssessmentNotFoundError,
+  AssessmentQuickCommentDuplicateError,
+  AssessmentQuickCommentFixedError,
+  AssessmentQuickCommentNotFoundError,
+  AssessmentQuickCommentNotOwnerError,
   AssessmentReadOnlyError,
   AssessmentStepClosedError,
 } from '../assessment/assessment.errors.js';
@@ -270,6 +274,26 @@ describe('assessment errors (step-1-assessment FR-25, design 6)', () => {
       'ASSESSMENT_NOT_COMMENT_AUTHOR',
     ],
     [new AssessmentCommentNotOpenError(), 409, 'ASSESSMENT_COMMENT_NOT_OPEN'],
+    [
+      new AssessmentQuickCommentNotFoundError(),
+      404,
+      'ASSESSMENT_QUICK_COMMENT_NOT_FOUND',
+    ],
+    [
+      new AssessmentQuickCommentNotOwnerError(),
+      403,
+      'ASSESSMENT_QUICK_COMMENT_NOT_OWNER',
+    ],
+    [
+      new AssessmentQuickCommentFixedError(),
+      409,
+      'ASSESSMENT_QUICK_COMMENT_FIXED',
+    ],
+    [
+      new AssessmentQuickCommentDuplicateError(),
+      409,
+      'ASSESSMENT_QUICK_COMMENT_DUPLICATE',
+    ],
   ])('%s answers %i %s with its catalog text', (error, status, code) => {
     expect(error.getStatus()).toBe(status);
     expect(error.getResponse()).toEqual({
@@ -292,7 +316,7 @@ describe('assessment errors (step-1-assessment FR-25, design 6)', () => {
     expect(ERROR_CATALOG.ASSESSMENT_CORE_UNCOMMENTED.status).toBe(409);
   });
 
-  it('lists exactly the sixteen assessment codes in the catalog', () => {
+  it('lists exactly the assessment codes in the catalog', () => {
     expect(
       ERROR_CODES.filter((code) => code.startsWith('ASSESSMENT_')).sort(),
     ).toEqual([
@@ -310,6 +334,10 @@ describe('assessment errors (step-1-assessment FR-25, design 6)', () => {
       'ASSESSMENT_NOT_FOUND',
       'ASSESSMENT_NOT_UNFINISHED',
       'ASSESSMENT_NO_FIELD_CONFIG',
+      'ASSESSMENT_QUICK_COMMENT_DUPLICATE',
+      'ASSESSMENT_QUICK_COMMENT_FIXED',
+      'ASSESSMENT_QUICK_COMMENT_NOT_FOUND',
+      'ASSESSMENT_QUICK_COMMENT_NOT_OWNER',
       'ASSESSMENT_READ_ONLY',
       'ASSESSMENT_STEP_CLOSED',
     ]);

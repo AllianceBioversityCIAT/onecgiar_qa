@@ -101,6 +101,17 @@ import {
   SP_RESPONSE_UNIT_OF_WORK,
 } from './sp-view/sp-response.unit-of-work.js';
 import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
+import { PresenceController } from './presence.controller.js';
+import { PresenceService } from './presence.service.js';
+import { PresenceSweeper } from './presence-sweeper.js';
+import { presenceConfig } from '../config/presence.config.js';
+import { DrizzlePresenceStore, PRESENCE_STORE } from './presence.store.js';
+import { CommentsExportController } from './comments-export/comments-export.controller.js';
+import { CommentsExportService } from './comments-export/comments-export.service.js';
+import {
+  COMMENTS_EXPORT_STORE,
+  DrizzleCommentsExportStore,
+} from './comments-export/comments-export.store.js';
 
 /**
  * Step-1 assessment (spec assessment/step-1-assessment, DD-1). Imports
@@ -123,6 +134,10 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
     SpAccessController,
     SpViewController,
     SpAssessorController,
+    // The live presence of the review page (changes/review-live-presence).
+    PresenceController,
+    // F-061: the Admin's .xlsx of a timeline's comments.
+    CommentsExportController,
   ],
   imports: [
     DrizzleModule,
@@ -130,6 +145,7 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
     ConfigModule.forFeature(catalogsConfig),
     ConfigModule.forFeature(spAccessConfig),
     ConfigModule.forFeature(releaseConfig),
+    ConfigModule.forFeature(presenceConfig),
     ConfigModule.forFeature(stepCloseConfig),
     // The step-1 reminder (T-10): `EmailClient` and the app origin of the links.
     ConfigModule.forFeature(notificationsConfig),
@@ -152,6 +168,9 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
     { provide: WORKLIST_STORE, useClass: DrizzleWorklistStore },
     { provide: TIMELINE_LOADS, useClass: DrizzleTimelineLoads },
     WorklistService,
+    // F-061: the comments export reads the worklist page by page plus one statement of comments per page.
+    { provide: COMMENTS_EXPORT_STORE, useClass: DrizzleCommentsExportStore },
+    CommentsExportService,
     // The assessment view (T-9): its read port, and the service. The write side (T-10) is the unit of work below.
     { provide: ASSESSMENT_STORE, useClass: DrizzleAssessmentStore },
     // The write side (T-10): one READ COMMITTED transaction per write, in the lock order of design 5.
@@ -214,6 +233,10 @@ import { DrizzleSpViewStore, SP_VIEW_STORE } from './sp-view/sp-view.store.js';
       useClass: DrizzleSpResponseUnitOfWork,
     },
     SpResponseService,
+    // The live presence of the review page (changes/review-live-presence): its port, the service and the idle-row sweeper (`PRESENCE_SWEEP_INTERVAL_MS=0` turns its timer off, H-2).
+    { provide: PRESENCE_STORE, useClass: DrizzlePresenceStore },
+    PresenceService,
+    PresenceSweeper,
   ],
 })
 export class AssessmentModule {}

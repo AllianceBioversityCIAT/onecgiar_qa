@@ -45,6 +45,7 @@ import {
   OvRow,
   OvTimeline,
   ROLE_AUDIENCE,
+  inRoleRound,
   isPendingFor,
   ReviewRole,
   currentStep,
@@ -484,7 +485,9 @@ export class OverviewView {
     const live = this.shown().filter((t) => t.status === 'live').length;
     const now = one && currentStep(one);
     const round = (id: RoundVm['id'], title: string, who: string, steps: readonly RoundStepVm[]): RoundVm => {
-      const kept = steps.filter((s) => used.has(AUDIENCE_OF_STEP[s.n]));
+      // A step the timelines in view do not use is left out, unless it holds results (F-056: a round-2 pending in a
+      // timeline with no Lead step), so Round 1 + Round 2 + Quality assessed always add up to the total.
+      const kept = steps.filter((s) => used.has(AUDIENCE_OF_STEP[s.n]) || s.stages.some((x) => x.n > 0));
       return { id, title, who, total: fmt(kept.reduce((a, s) => a + s.stages.reduce((b, x) => b + x.n, 0), 0)), steps: kept };
     };
     const stage = (key: string, label: string, n: number, color: string, status: string | null) => ({ key, label, n, count: fmt(n), color, status });
@@ -502,7 +505,9 @@ export class OverviewView {
             n: 1,
             name: AUDIENCE_SHORT.assessors,
             stages: [
-              stage('pending', 'Pending', c.pending, 'bg-(--surface-6)', 'pending'),
+              // F-056: Results has no round filter, so while a round-2 pending exists `?status=pending` would list both
+              // rounds and not match this round-1 count: the row is then not a link.
+              stage('pending', 'Pending', c.pending, 'bg-(--surface-6)', c.leadPending ? null : 'pending'),
               stage('assessed', 'Assessed', c.assessed, 'bg-(--chart-1)', 'assessed'),
               // FR-9: only the Admin's worklist carries it; hidden at 0 so the other roles never see the stage.
               ...(c.notFinished ? [stage('not-finished', 'Not finished in round 1', c.notFinished, 'bg-(--st-editing-fg)', 'not_finished')] : []),
@@ -518,7 +523,9 @@ export class OverviewView {
           },
         ]),
         round('r2', 'Round 2', 'Lead assessors, third-party brokers and PPU', [
-          // No "Pending lead assessor review" yet: the worklist row has no round (overview-live.ts, heroCounts).
+          // F-056: a round-2 pending waits for the lead assessor. Shown when the timelines use the Lead step (at 0 too)
+          // or when it holds results; not a link, since Results cannot filter `pending` by round.
+          { n: 3, name: AUDIENCE_SHORT.lead_assessors, stages: [stage('lead-pending', 'Pending lead assessor review', c.leadPending, 'bg-(--surface-6)', null)] },
           { n: 4, name: AUDIENCE_SHORT.tpb, stages: [stage('tpb-pending', 'Pending third-party review', c.tpbPending, 'bg-(--chart-1)', 'pending_tpb_review')] },
           {
             n: 5,
@@ -630,7 +637,11 @@ export class OverviewView {
   protected readonly yourWork = computed<YourWorkVm | null>(() => {
     const role = this.reviewRole();
     if (!role || this.loading()) return null;
-    const rows = inQa(this.loaded().rows);
+    // F-056: a Lead's worklist lists both rounds (F-036); each role counts only the rows of its own round.
+    const all = inQa(this.loaded().rows);
+    const rows = all.filter((r) => inRoleRound(role, r));
+    // Statuses the other round holds too: Results has no round filter, so a link would list more than the row counts.
+    const elsewhere = new Set(all.filter((r) => !inRoleRound(role, r)).map((r) => r.status));
     const todo = rows.filter((r) => isPendingFor(role, r));
     const done = rows.length - todo.length;
     const copy = ROLE_COPY[role];
@@ -644,8 +655,13 @@ export class OverviewView {
       noun: todo.length === 1 ? copy.one : copy.many,
       ...this.roleStep(role),
       progress: rows.length ? { done, of: rows.length, label: copy.done } : null,
-      // The row counts every status it names, so its link filters by all of them (?status=a,b; UX-28).
-      rows: copy.rows.map((r) => ({ label: r.label, count: fmt(count(r.statuses)), link: results(r.statuses.join(',')) })),
+      // The row counts every status it names, so its link filters by all of them (?status=a,b; UX-28). No link while
+      // the other round holds one of them (F-056): the count would not match what Results lists.
+      rows: copy.rows.map((r) => ({
+        label: r.label,
+        count: fmt(count(r.statuses)),
+        link: r.statuses.some((s) => elsewhere.has(s)) ? null : results(r.statuses.join(',')),
+      })),
       action: next
         ? { label: copy.action, link: { path: ['/results', String(next.code)], query: { timeline: String(next.timelineId), round: next.round ? String(next.round) : null } } }
         : { label: 'Open your results', link: results(null) },
@@ -654,8 +670,11 @@ export class OverviewView {
 
   /** Assessor: their own pace in the assessors' step. Sample: TODO(api) their daily history. */
   protected readonly myPace = computed<PaceVm[]>(() => samplePace(ME_SHARE, true));
-  /** Their results by type, from their own worklist. */
-  protected readonly myTypes = computed<TypeProgressVm[]>(() => typeRows(this.loaded().rows));
+  /** Their results by type, from their own worklist, in their role's round (F-056: a Lead's lists both, F-036). */
+  protected readonly myTypes = computed<TypeProgressVm[]>(() => {
+    const role = this.reviewRole();
+    return typeRows(role ? this.loaded().rows.filter((r) => inRoleRound(role, r)) : this.loaded().rows);
+  });
   protected readonly myQuery = computed(() => ({ timeline: this.timelines().length === 1 ? String(this.timelines()[0].id) : null }));
 
   // ---------- Progress by result type (admin, real) ----------

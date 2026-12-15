@@ -84,7 +84,7 @@ describe('the sweeper timeline selection (design 7.6, D-6)', () => {
     expect(text).toContain('`cycles`.`status` = ?');
     // Round 2, completed: a round-2 load of the timeline.
     expect(text).toContain(
-      'exists (select 1 from `timeline_loads` where (`timeline_loads`.`timeline_id` = `timelines`.`id` and `timeline_loads`.`round` = ? and `timeline_loads`.`status` = ?))',
+      'exists (select 1 from `timeline_loads` where (`timeline_loads`.`timeline_id` = `timelines`.`id` and `timeline_loads`.`round` = ? and `timeline_loads`.`status` = ? and `timeline_loads`.`early_cells` is null))',
     );
     // Closed: the LAST step's closes_at is before now (Rome wall clock, database form).
     expect(text).toContain(

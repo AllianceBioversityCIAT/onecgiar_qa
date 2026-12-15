@@ -26,6 +26,7 @@ pnpm exec vitest run --config ./vitest.config.e2e.ts test/auth-session.e2e-spec.
 | `users-admin-idempotency-privacy.e2e-spec.ts` | NFR-2 / FR-9 log spy over keyed writes: first run = one `users_admin` line with `idempotency=none`; replay, in-flight and reused = exactly one `event:"idempotency"` line and no service line; take-over = `idempotency=taken_over`; no body, email, name or key in any line |
 | `catalogs.e2e-spec.ts` | `/catalogs/*`: ADMIN-only shapes (roles never include PROGRAM), cached copy served when the source fails |
 | `assessment-worklist.e2e-spec.ts` | The three worklist routes: scope by role and assignment, filters, sort and cursor, counters, `noActiveRole`, the byte-equal 404 |
+| `comments-export.e2e-spec.ts` | F-061: the Admin's `.xlsx` of a timeline's comments: 200 with name and type, rows opened with exceljs, no email planted in the sheet, `includeDeleted`, `step`, 403 for Assessor and Lead, 401, 404, 400, 503 before any byte (fake `support/in-memory-comments-export.ts`) |
 | `assessment-view.e2e-spec.ts` | The assessment view: sections, Hidden fields removed, labels, `readOnlyReason`, ADMIN `round`, a read never creates the assessment |
 | `assessment-validations.e2e-spec.ts` | `PUT …/assessment/validations`: single, many and `all`, refusals, the end by core fields |
 | `assessment-comments.e2e-spec.ts` | Comment create (value copy, truncation, `Idempotency-Key` replay) and withdraw (author, window, byte-equal 404) |

@@ -8,12 +8,20 @@ import {
 import { isLiveAssignment } from '../users/current-user.cache.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
 import { RoleCode, roleCovers } from '../users/permissions.js';
-import { AssessmentQuickCommentsForbiddenError } from './assessment.errors.js';
+import {
+  AssessmentQuickCommentDuplicateError,
+  AssessmentQuickCommentFixedError,
+  AssessmentQuickCommentNotFoundError,
+  AssessmentQuickCommentNotOwnerError,
+  AssessmentQuickCommentsForbiddenError,
+} from './assessment.errors.js';
 import { loggedWrite } from './assessment-log.js';
 import { fixedQuickComments } from './quick-comments.fixed.js';
 import {
   ASSESSMENT_STORE,
   type AssessmentStore,
+  type AssessmentWriteStore,
+  type LockedQuickComment,
   type QuickCommentRecord,
 } from './assessment.store.js';
 import {
@@ -32,6 +40,8 @@ export interface QuickCommentView {
   id: number;
   body: string;
   createdAt: string;
+  /** True when the caller saved it and may edit or delete it; false for another user's text and for every fixed text (F-006). */
+  editable: boolean;
 }
 
 /** The answer of a save: the row, and whether this call made it (201) or it already existed (200). */
@@ -40,11 +50,18 @@ export interface QuickCommentSaved {
   created: boolean;
 }
 
-const toView = (row: QuickCommentRecord): QuickCommentView => ({
+const toView = (
+  row: QuickCommentRecord,
+  callerId: number,
+): QuickCommentView => ({
   id: row.id,
   body: row.body,
   createdAt: row.createdAt.toISOString(),
+  editable: row.createdBy === callerId,
 });
+
+const sha256 = (text: string): string =>
+  createHash('sha256').update(text).digest('hex');
 
 /** A datetime column keeps whole seconds, so a stamp is cut to them: what an answer says is then what a re-read gives. */
 const wholeSecond = (at: Date): Date =>
@@ -72,13 +89,19 @@ export class QuickCommentsService {
    * list of the old platform in its order (F-006). A saved text equal to a
    * fixed one is shown once, as the fixed entry. One statement.
    */
-  async list(user: AuthenticatedUser, role: string): Promise<QuickCommentView[]> {
+  async list(
+    user: AuthenticatedUser,
+    role: string,
+  ): Promise<QuickCommentView[]> {
     this.assertGrant(user, role);
-    const fixed = fixedQuickComments(role);
+    const fixed = fixedQuickComments(role).map((text) => ({
+      ...text,
+      editable: false,
+    }));
     const fixedBodies = new Set(fixed.map((text) => text.body));
     const saved = (await this.store.listQuickComments(role))
       .filter((row) => !fixedBodies.has(row.body))
-      .map(toView);
+      .map((row) => toView(row, user.id));
     return [...saved, ...fixed];
   }
 
@@ -113,13 +136,14 @@ export class QuickCommentsService {
     const text = body.trim();
     // A text of the fixed list is already there: answer it, write nothing.
     const fixed = fixedQuickComments(role).find((entry) => entry.body === text);
-    if (fixed) return { comment: fixed, created: false };
+    if (fixed)
+      return { comment: { ...fixed, editable: false }, created: false };
     const at = this.clock();
     const saved = await this.unitOfWork.run(async ({ assessments }) => {
       const row = await assessments.saveQuickComment({
         roleCode: role,
         body: text,
-        bodyHash: createHash('sha256').update(text).digest('hex'),
+        bodyHash: sha256(text),
         createdBy: user.id,
         at: wholeSecond(at),
       });
@@ -136,7 +160,104 @@ export class QuickCommentsService {
       }
       return row;
     });
-    return { comment: toView(saved), created: saved.created };
+    return { comment: toView(saved, user.id), created: saved.created };
+  }
+
+  /**
+   * Edits the text of a quick comment the caller saved (F-006). The row is
+   * locked, so an edit and a delete of the same row serialise; the caller needs
+   * a grant of the row's role (`assertGrant`) and must be the one who saved it:
+   * the list is shared by role, so another user's text answers 403, not 404. A
+   * negative id is a fixed text of the old platform (code, not a row): 409. The
+   * body is trimmed again; a text equal to another entry of the role, saved or
+   * fixed, is a 409 and nothing is written; the same text as now is a no-op
+   * that answers the row. The row keeps its id and its place in the list. One
+   * `assessment` log line, no audit row (`assessment_audit_events.action` is an
+   * enum that has no value for it yet). No clock read: `created_at` stays.
+   */
+  async edit(
+    user: AuthenticatedUser,
+    id: number,
+    body: string,
+    requestId: string,
+  ): Promise<QuickCommentView> {
+    return await loggedWrite(
+      this.logger,
+      { action: 'quick_comment_edit', actorId: user.id, requestId },
+      () => this.editAt(user, id, body),
+    );
+  }
+
+  private async editAt(
+    user: AuthenticatedUser,
+    id: number,
+    body: string,
+  ): Promise<QuickCommentView> {
+    if (id < 0) throw new AssessmentQuickCommentFixedError();
+    const text = body.trim();
+    return await this.unitOfWork.run(async ({ assessments }) => {
+      const row = await this.lockOwned(assessments, user, id);
+      if (row.body === text) return toView(row, user.id);
+      // A fixed text of the role is already in the list: the same duplicate as a saved one.
+      if (
+        fixedQuickComments(row.roleCode).some((entry) => entry.body === text)
+      ) {
+        throw new AssessmentQuickCommentDuplicateError();
+      }
+      const outcome = await assessments.updateQuickComment(
+        row.id,
+        text,
+        sha256(text),
+      );
+      if (outcome === 'duplicate')
+        throw new AssessmentQuickCommentDuplicateError();
+      return toView({ ...row, body: text }, user.id);
+    });
+  }
+
+  /**
+   * Deletes a quick comment the caller saved (F-006): the row goes (hard
+   * delete; nothing refers to it, a comment copies the text when it is used).
+   * Same checks as `edit`. A row that is already gone is a 404, so a repeat of
+   * the call is refused, never a second delete.
+   */
+  async remove(
+    user: AuthenticatedUser,
+    id: number,
+    requestId: string,
+  ): Promise<{ id: number }> {
+    return await loggedWrite(
+      this.logger,
+      { action: 'quick_comment_delete', actorId: user.id, requestId },
+      () => this.removeAt(user, id),
+    );
+  }
+
+  private async removeAt(
+    user: AuthenticatedUser,
+    id: number,
+  ): Promise<{ id: number }> {
+    if (id < 0) throw new AssessmentQuickCommentFixedError();
+    return await this.unitOfWork.run(async ({ assessments }) => {
+      const row = await this.lockOwned(assessments, user, id);
+      await assessments.deleteQuickComment(row.id);
+      return { id: row.id };
+    });
+  }
+
+  /** The saved row `FOR UPDATE`, once the caller is known to hold a grant of its role and to have saved it. */
+  private async lockOwned(
+    assessments: AssessmentWriteStore,
+    user: AuthenticatedUser,
+    id: number,
+  ): Promise<LockedQuickComment> {
+    const row = await assessments.lockQuickComment(id);
+    if (row === undefined) throw new AssessmentQuickCommentNotFoundError();
+    // A caller with no grant of the row's role learns nothing about it: the 403 of the list.
+    this.assertGrant(user, row.roleCode);
+    if (row.createdBy !== user.id)
+      throw new AssessmentQuickCommentNotOwnerError();
+    return row;
   }
 
   /**

@@ -83,6 +83,17 @@ describe('HTTP surface (e2e)', () => {
       expect(res.headers['access-control-allow-credentials']).toBeUndefined();
     });
 
+    // F-061: the client (another origin) reads the name of a downloaded file (.xlsx, .csv) from it.
+    it('lets an allowed origin read Content-Disposition', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/health')
+        .set('Origin', ALLOWED)
+        .expect(200);
+      expect(res.headers['access-control-expose-headers']).toBe(
+        'Content-Disposition',
+      );
+    });
+
     it('never answers with a wildcard origin', async () => {
       const res = await request(app.getHttpServer())
         .get('/api/v1/health')

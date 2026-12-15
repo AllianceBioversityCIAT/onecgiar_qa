@@ -32,18 +32,19 @@ export class UsersApi {
   private readonly http = inject(HttpClient);
   private readonly base = `${inject(APP_CONFIG).apiBaseUrl}/users`;
 
-  list(query: ListUsersQuery = {}): Observable<ApiPage<UserSummary>> {
+  /** `context`: e.g. `silentErrors()` for a caller that falls back by itself instead of showing a toast. */
+  list(query: ListUsersQuery = {}, context?: HttpContext): Observable<ApiPage<UserSummary>> {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== '') params = params.set(key, String(value));
     }
-    return this.http.get<ApiEnvelope<readonly UserSummary[]>>(this.base, { params }).pipe(unwrapPage<UserSummary>());
+    return this.http.get<ApiEnvelope<readonly UserSummary[]>>(this.base, { params, context }).pipe(unwrapPage<UserSummary>());
   }
 
   /** Every page of the list, in order (the team is small: tens of people, see design D1). */
-  listAll(query: Omit<ListUsersQuery, 'cursor' | 'limit'> = {}): Observable<readonly UserSummary[]> {
-    return this.list({ ...query, limit: MAX_PAGE }).pipe(
-      expand((page) => (page.nextCursor ? this.list({ ...query, limit: MAX_PAGE, cursor: page.nextCursor }) : EMPTY)),
+  listAll(query: Omit<ListUsersQuery, 'cursor' | 'limit'> = {}, context?: HttpContext): Observable<readonly UserSummary[]> {
+    return this.list({ ...query, limit: MAX_PAGE }, context).pipe(
+      expand((page) => (page.nextCursor ? this.list({ ...query, limit: MAX_PAGE, cursor: page.nextCursor }, context) : EMPTY)),
       reduce((all, page) => [...all, ...page.items], [] as readonly UserSummary[]),
     );
   }

@@ -21,6 +21,9 @@ import { ReviewView } from './review-view';
 import { judgeDecisionResult, ppuItem, ppuViewFixture, tpbItem, tpbLeadOwnItem, tpbViewFixture } from './review.round2-judge-fixture';
 
 class FakeApi {
+  // review-live-presence: the page beats and leaves; no one else is here in these specs.
+  beat = vi.fn(() => of({ present: [], changes: [] }));
+  leave = vi.fn(() => of(undefined));
   view = vi.fn<(t: number, c: number) => Observable<AssessmentView>>(() => of(tpbViewFixture()));
   timelines = vi.fn(() => of({ timelines: [], defaultTimelineId: 29, timeZone: 'Europe/Rome' as const }));
   decide = vi.fn<(t: number, c: number, id: number, d: DecisionKind, body: string | null) => Observable<DecisionResult>>(() => of(judgeDecisionResult()));
@@ -28,8 +31,12 @@ class FakeApi {
   finish = vi.fn<(t: number, c: number) => Observable<ValidationSummary>>(() => of({ status: 'escalated', assessedBy: [], finishedAt: null, validations: [] }));
   quickComments = vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([]));
   saveQuickComment = vi.fn<(role: string, body: string) => Observable<QuickComment>>((_role, body) =>
-    of({ id: 900, body, createdAt: '2026-11-27T10:00:00.000Z' }),
+    of({ id: 900, body, createdAt: '2026-11-27T10:00:00.000Z', editable: true }),
   );
+  editQuickComment = vi.fn<(id: number, body: string) => Observable<QuickComment>>((id, body) =>
+    of({ id, body, createdAt: '2026-11-27T09:00:00.000Z', editable: true }),
+  );
+  deleteQuickComment = vi.fn<(id: number) => Observable<{ id: number }>>((id) => of({ id }));
   programResponses = vi.fn<(t: number, c: number) => Observable<readonly CommentThread[]>>(() => of([]));
   setValidations = vi.fn();
   addComment = vi.fn();
@@ -81,6 +88,8 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
   const text = (el: Element) => el.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const buttons = (el: Element) => [...el.querySelectorAll('button')];
   const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
+  /** F-068: "Approve all" (was "Check all") carries the pending count in its name. */
+  const approveAll = (el: Element) => buttons(el).find((b) => /^Approve all( \(\d+\))?$/.test(text(b)));
   const card = (el: Element, label: string) => [...el.querySelectorAll('qa-review-field-card')].find((c) => text(c).startsWith(label))!;
   const thread = (el: Element) => card(el, 'Description of Result').querySelector('[data-testid="lead-thread"]')!;
   const footer = (el: Element) => el.querySelector('qa-review-footer')!;
@@ -116,12 +125,12 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
       const a = el.querySelector<HTMLAnchorElement>('[data-testid="review-open-in-reporting"]')!;
       expect(a.getAttribute('href')).toBe('https://reporting.example/result/9890');
       expect(a.getAttribute('rel')).toBe('noopener noreferrer');
-      expect(byName(el, 'Check all')).toBeUndefined();
+      expect(approveAll(el)).toBeUndefined();
     });
 
     it('no check, no Check all, no comment button: the escalated items with the Lead\'s reason and the two choices', async () => {
       const el = await open();
-      expect(byName(el, 'Check all')).toBeUndefined();
+      expect(approveAll(el)).toBeUndefined();
       const description = card(el, 'Description of Result');
       expect(byName(description, 'Add comment for Description of Result')).toBeUndefined();
       expect(buttons(description).some((b) => /Approve|Validate/.test(text(b)))).toBe(false);
@@ -185,7 +194,7 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
     });
 
     it('P2-3916: the TPB\'s editor offers the TPB quick comments; one picked fills the box and goes with the decision', async () => {
-      api.quickComments.mockReturnValue(of([{ id: 7, body: 'The evidence supports the assessor.', createdAt: '2026-11-27T09:00:00.000Z' }]));
+      api.quickComments.mockReturnValue(of([{ id: 7, body: 'The evidence supports the assessor.', createdAt: '2026-11-27T09:00:00.000Z', editable: false }]));
       const el = await open();
       byName(thread(el), 'Agree with the assessor')!.click();
       await settle();
@@ -200,6 +209,40 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
       byName(thread(el), 'Save decision')!.click();
       await settle();
       expect(api.decide).toHaveBeenCalledWith(29, 9890, 41, 'tpb_agree_assessor', 'The evidence supports the assessor.');
+    });
+
+    it('F-006: the TPB\'s editor offers Edit and Delete on the TPB\'s own text only, and both go through the API', async () => {
+      api.quickComments.mockReturnValue(
+        of([
+          { id: 7, body: 'The evidence supports the assessor.', createdAt: '2026-11-27T09:00:00.000Z', editable: true },
+          { id: 8, body: 'A colleague\'s text.', createdAt: '2026-11-27T08:00:00.000Z', editable: false },
+        ]),
+      );
+      const el = await open();
+      byName(thread(el), 'Agree with the assessor')!.click();
+      await settle();
+      byName(thread(el), 'Quick comment')!.click();
+      await settle();
+      const labelled = (prefix: string) => [...document.querySelectorAll('button')].filter((b) => b.getAttribute('aria-label')?.startsWith(prefix));
+      expect(labelled('Edit quick comment:').map((b) => b.getAttribute('aria-label'))).toEqual(['Edit quick comment: The evidence supports the assessor.']);
+      expect(labelled('Delete quick comment:')).toHaveLength(1);
+
+      labelled('Edit quick comment:')[0].click();
+      await settle();
+      const box = document.querySelector<HTMLTextAreaElement>('#quick-edit-7')!;
+      box.value = 'The evidence fully supports the assessor.';
+      box.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+      [...document.querySelectorAll('button')].find((b) => text(b) === 'Save')!.click();
+      await settle();
+      expect(api.editQuickComment).toHaveBeenCalledWith(7, 'The evidence fully supports the assessor.');
+
+      labelled('Delete quick comment:')[0].click();
+      await settle();
+      [...document.querySelectorAll('button')].find((b) => text(b) === 'Delete quick comment')!.click();
+      await settle();
+      expect(api.deleteQuickComment).toHaveBeenCalledWith(7);
+      expect(labelled('Edit quick comment:')).toHaveLength(0);
     });
 
     it('P2-3916: "Save as quick comment" saves the TPB\'s reason to the TPB list (and only once)', async () => {
@@ -226,14 +269,14 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
       const el = await open();
       const a = el.querySelector<HTMLAnchorElement>('[data-testid="review-open-in-reporting"]')!;
       expect(a.getAttribute('href')).toBe('https://reporting.example/result/9890');
-      expect(byName(el, 'Check all')).toBeUndefined();
+      expect(approveAll(el)).toBeUndefined();
     });
 
     it('no Finish and no AI; the case shows the Lead\'s and the TPB\'s decisions and the Reporting change', async () => {
       ai.list.mockReturnValue(of([SUGGESTION]));
       const el = await open();
       expect(byName(el, 'Finish assessment')).toBeUndefined();
-      expect(byName(el, 'Check all')).toBeUndefined();
+      expect(approveAll(el)).toBeUndefined();
       expect(ai.list).not.toHaveBeenCalled();
       expect(card(el, 'Description of Result').querySelector('qa-ai-chip')).toBeNull();
       expect(text(card(el, 'Description of Result'))).toContain('Changed in Reporting Tool on 03 Dec 2026');

@@ -257,6 +257,15 @@ describe('round 2 display labels (UAT 2026-12-03: D1 confirm counts, D6 thread h
     expect(other.pending).toBe(false);
   });
 
+  it('lead-review-mg-feedback item 1: decisionRequired is the Lead\'s; a TPB / PPU open case counts even if the item says false', () => {
+    // The server builds every role's thread in one function (toThreadItems); a Lead-only "required states" list would
+    // send `decisionRequired: false` on an escalated item. The judges' counters keep their own case rule.
+    const tpb = toReviewVm(tpbViewFixture([tpbItem({ decisionRequired: false })]), true, ME, 'tpb');
+    expect(fieldOf(tpb, 'Description of Result').leadThread[0].pending).toBe(true);
+    const ppu = toReviewVm(ppuViewFixture([ppuItem({ decisionRequired: false })]), true, ME, 'ppu');
+    expect(fieldOf(ppu, 'Description of Result').leadThread[0].pending).toBe(true);
+  });
+
   it('D6: the Lead keeps "Round 1 comments" on every field', () => {
     const page = toReviewVm(roundTwoViewFixture(), true, ME, 'lead');
     expect(fieldOf(page, 'Description of Result').threadTitle).toBe('Round 1 comments');

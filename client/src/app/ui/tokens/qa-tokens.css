@@ -17,6 +17,9 @@
   --border:#E2E6E4;
   --border-soft:#ECEFED;
   --border-strong:#CFD5D2;
+  /* F-068: the contour of a control (secondary / danger-quiet buttons), 3:1 or more on every ground (WCAG 1.4.11). */
+  --control-border:#7D8885;
+  --control-border-hover:#5F6A67;
   --border-accent:#C3D6D1;
   --text:#15201E;
   --text-2:#26302E;
@@ -124,6 +127,8 @@
   --border:#2C3B38;
   --border-soft:#233130;
   --border-strong:#3E524D;
+  --control-border:#6B807A;
+  --control-border-hover:#9AACA7;
   --border-accent:#2E625C;
   --text:#EDF2F1;
   --text-2:#DEE6E5;

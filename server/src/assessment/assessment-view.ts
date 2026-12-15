@@ -22,6 +22,7 @@ import {
   type LeadScope,
   isCarriedGreen,
   isDecidable,
+  isDecisionRequired,
   isPpuDecidable,
   isTpbDecidable,
   type DecisionChoice,
@@ -129,6 +130,46 @@ export function reportingNowOf(
     [...values].map(([key, value]) => {
       const labels = labelsForField(held, listsOf(key));
       return [key, labels === null ? { value } : { value, labels }];
+    }),
+  );
+}
+
+/**
+ * F-064: what the previous load held for a field, the snapshot its round-2
+ * `changed_fields` were computed against. `notApplicable` = that snapshot had
+ * no key for the field (`value` is `null` then).
+ */
+export interface PreviousValue {
+  value: unknown;
+  labels: ViewLabels | null;
+  notApplicable: boolean;
+}
+
+/**
+ * F-064: the earlier snapshot's value of each key, its labels cut to the
+ * field's own control lists with the same rule as the view (`labelsForField`).
+ * Pure: the caller reads the snapshot and names the keys (the changed ones).
+ */
+export function previousValuesOf(
+  earlier: {
+    values: Readonly<Record<string, unknown>>;
+    labels?: Readonly<ViewLabels>;
+  },
+  keys: readonly string[],
+  listsOf: (fieldKey: string) => readonly string[],
+): ReadonlyMap<string, PreviousValue> {
+  return new Map(
+    keys.map((key) => {
+      const present = Object.hasOwn(earlier.values, key);
+      return [
+        key,
+        {
+          value: present ? earlier.values[key] : null,
+          // No value, nothing to label (the view's own rule).
+          labels: present ? labelsForField(earlier.labels, listsOf(key)) : null,
+          notApplicable: !present,
+        },
+      ];
     }),
   );
 }
@@ -374,6 +415,8 @@ export interface ThreadItem {
   /** The reading role's decision (the Lead's, or the TPB's for a TPB), when one is set. */
   decision?: ThreadDecision;
   decidable: boolean;
+  /** LRM-R-4: the comment is a required one (`disagreed`, `open`, `clarification_requested`) and decidable for the caller; false for an accepted one, a TPB, a PPU and a read-only view. */
+  decisionRequired: boolean;
   choices: Array<DecisionChoice | TpbChoice | PpuChoice>;
   /** TPB and PPU views (P2-3916 FR-4): 1 for a round-1 comment, 2 for the Lead's own escalated one. */
   round?: number;
@@ -436,6 +479,11 @@ export interface RoundViewField extends Omit<ViewField, 'comments'> {
     value?: unknown;
     labels?: ViewLabels;
   };
+  /**
+   * F-064: round 2, only on an `updated` field: the value the previous load
+   * held. Absent when the earlier snapshot could not be read.
+   */
+  previous?: PreviousValue;
 }
 
 export interface RoundViewSection extends Omit<ViewSection, 'fields'> {
@@ -489,6 +537,11 @@ export interface RoundViewInput {
    * Absent or empty = no tag.
    */
   roundOneUnreviewedKeys?: readonly string[];
+  /**
+   * F-064: field key -> the value the previous membership's snapshot held, for
+   * the keys in `changed_fields`. Absent when that snapshot was not read.
+   */
+  previousValues?: ReadonlyMap<string, PreviousValue>;
 }
 
 /**
@@ -600,6 +653,12 @@ export function toThreadItems(
             },
           }),
       decidable: choices.length > 0,
+      // @akili-spec changes/lead-review-mg-feedback (LRM-R-4): only a Lead choice list can make it true, never a TPB's or PPU's.
+      decisionRequired:
+        choices.length > 0 &&
+        role !== RoleCode.TPB &&
+        role !== RoleCode.PPU &&
+        isDecisionRequired(head.state),
       choices,
       // TPB read only (DD-T5): the comment's round and the Lead's decision as context.
       ...(head.round === undefined ? {} : { round: head.round }),
@@ -748,6 +807,10 @@ export function annotateForRound(
               ...input.reportingNow?.get(field.key),
             },
           };
+    // F-064: only a round-2 field marked updated carries the previous value.
+    const before =
+      roundTwo && updated ? input.previousValues?.get(field.key) : undefined;
+    const withBefore = before === undefined ? {} : { previous: before };
     if (!roundTwo || !actionable) {
       return {
         ...field,
@@ -760,6 +823,7 @@ export function annotateForRound(
         thread: [],
         // reopen-step-one FR-6: a round-1 view carries it; round 2 keeps the tag on actionable fields only.
         ...(roundTwo ? {} : tag),
+        ...withBefore,
       };
     }
     const facts = {
@@ -787,6 +851,7 @@ export function annotateForRound(
       carried: isCarriedGreen(below, facts),
       thread: threads.get(field.key) ?? [],
       ...tag,
+      ...withBefore,
     };
   };
 
