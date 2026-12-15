@@ -1,10 +1,37 @@
 import { EarlyCellRef, EarlyReadinessCell } from '../../../core/api/loads.models';
+import { StepTwoReadinessCell } from '../../../core/api/step-two-moves.models';
 
 /**
  * @akili-spec changes/move-ahead-early (front contract § 1, Q1)
- * Groups of the early move, computed in the front from the readiness cells (the server sends no group fields).
+ * @akili-spec changes/move-ahead-early-step-two (front contract § 1, § 5)
+ * Groups of an early move, computed in the front from the readiness cells (the server sends no group fields).
  * A cell is one science program x one result type. A group is a whole program or a whole result type.
+ * The same rules serve both moves: step 2 → 3 (`EarlyReadinessCell`: resubmitted / carried / waiting) and
+ * step 1 → 2 (`StepTwoReadinessCell`: assessed / notAssessed / wouldNotFinish).
  */
+
+/** A readiness cell of either early move. */
+export type MoveCell = EarlyReadinessCell | StepTwoReadinessCell;
+
+const isStepTwo = (c: MoveCell): c is StepTwoReadinessCell => 'assessed' in c;
+
+/**
+ * Results a move of the cell takes now. Step 2 → 3: `resubmitted + carried`. Step 1 → 2: `assessed` alone (its counts
+ * are disjoint: `wouldNotFinish` is never added on top).
+ */
+export function cellBack(c: MoveCell): number {
+  return isStepTwo(c) ? c.assessed : c.resubmitted + c.carried;
+}
+
+/** Candidates a move would NOT take now: they hold the cell. Step 2 → 3: `waiting`. Step 1 → 2: `notAssessed + wouldNotFinish`. */
+export function cellWaiting(c: MoveCell): number {
+  return isStepTwo(c) ? c.notAssessed + c.wouldNotFinish : c.waiting;
+}
+
+/** Step 1 → 2 only: assessed results the step close would mark not finished (part of `cellWaiting`, shown as its own count). */
+export function cellWouldNotFinish(c: MoveCell): number {
+  return isStepTwo(c) ? c.wouldNotFinish : 0;
+}
 
 export interface EarlyGroup {
   readonly kind: 'program' | 'type';
@@ -12,15 +39,19 @@ export interface EarlyGroup {
   readonly id: string;
   /** Program code of a program group (`null` when the server does not know it, or on a type group). */
   readonly programCode: string | null;
-  readonly cells: readonly EarlyReadinessCell[];
-  /** `resubmitted + carried`: what moving the group takes now. */
+  readonly cells: readonly MoveCell[];
+  /** What moving the group takes now (`cellBack` summed). */
   readonly back: number;
-  /** Shown as "N not resubmitted". */
+  /** What holds the group (`cellWaiting` summed): "N not resubmitted" / "N not assessed" (and "N would not finish"). */
   readonly waiting: number;
+  /** The part of `waiting` that would not finish at the step close (step 1 → 2; always 0 on step 2 → 3). */
+  readonly wouldNotFinish: number;
   readonly moved: number;
   readonly ready: boolean;
+  /** By-move window: a cell with candidates is not in step 2 yet, so the group waits for step 2 to open by date. */
+  readonly held: boolean;
   /** The cells a move of this group sends: its ready cells, only when the whole group is ready. */
-  readonly movable: readonly EarlyReadinessCell[];
+  readonly movable: readonly MoveCell[];
 }
 
 export interface EarlyReadyCounts {
@@ -33,43 +64,64 @@ export interface EarlyReadyCounts {
 /** One key per cell: program id + result type key. */
 export const cellKey = (c: EarlyCellRef): string => `${c.programId}|${c.resultTypeKey}`;
 
-const back = (c: EarlyReadinessCell): number => c.resubmitted + c.carried;
 /** Candidate = a result the move could take now or later (`moved` ones are no longer candidates). */
-const hasCandidate = (c: EarlyReadinessCell): boolean => back(c) + c.waiting > 0;
+const hasCandidate = (c: MoveCell): boolean => cellBack(c) + cellWaiting(c) > 0;
 
 /**
- * Ready = the server says so AND the counts agree (`waiting == 0`, `resubmitted + carried > 0`). A cell with only
- * `moved` results is not ready.
+ * Ready = the server says so AND the counts agree: nothing holds the cell and there is something to take
+ * (step 2 → 3: `waiting == 0`, `resubmitted + carried > 0`; step 1 → 2: `notAssessed == 0`, `wouldNotFinish == 0`,
+ * `assessed > 0`). A cell with only `moved` results is not ready.
  */
-export function cellReady(c: EarlyReadinessCell): boolean {
-  return c.ready === true && c.waiting === 0 && back(c) > 0;
+export function cellReady(c: MoveCell): boolean {
+  return c.ready === true && cellWaiting(c) === 0 && cellBack(c) > 0;
+}
+
+const inStepTwo = (c: MoveCell): boolean => !isStepTwo(c) && c.inStepTwo === true;
+
+/**
+ * Step 2 → 3 while step 1 is in force (the by-move window, step-two front contract § 5): the matrix then marks the
+ * cells already in step 2 by an early move with `inStepTwo`, and only those can go on. Every other cell is held until
+ * step 2 opens by date, whatever its counts say. Outside the window no cell carries the mark and nothing is held.
+ */
+export function heldKeys(cells: readonly MoveCell[]): ReadonlySet<string> {
+  if (!cells.some(inStepTwo)) return new Set();
+  return new Set(cells.filter((c) => !inStepTwo(c)).map(cellKey));
+}
+
+/** The cells a move can send now: ready and not held. */
+export function movableKeys(cells: readonly MoveCell[]): ReadonlySet<string> {
+  const held = heldKeys(cells);
+  return new Set(cells.filter((c) => cellReady(c) && !held.has(cellKey(c))).map(cellKey));
 }
 
 /**
  * Q1: a group is ready when every cell of it that has a candidate is ready AND at least one cell is ready. A group
- * whose cells are all `moved` is not ready.
+ * whose cells are all `moved` is not ready. `movable` narrows "ready" in the by-move window (`movableKeys`).
  */
-export function groupReady(cells: readonly EarlyReadinessCell[]): boolean {
-  return cells.filter(hasCandidate).every(cellReady) && cells.some(cellReady);
+export function groupReady(cells: readonly MoveCell[], movable: (c: MoveCell) => boolean = cellReady): boolean {
+  return cells.filter(hasCandidate).every(movable) && cells.some(movable);
 }
 
-function group(kind: EarlyGroup['kind'], id: string, cells: readonly EarlyReadinessCell[]): EarlyGroup {
-  const ready = groupReady(cells);
+function group(kind: EarlyGroup['kind'], id: string, cells: readonly MoveCell[], held: ReadonlySet<string>): EarlyGroup {
+  const movable = (c: MoveCell): boolean => cellReady(c) && !held.has(cellKey(c));
+  const ready = groupReady(cells, movable);
   return {
     kind,
     id,
     programCode: kind === 'program' ? (cells.find((c) => c.programCode)?.programCode ?? null) : null,
     cells,
-    back: cells.reduce((n, c) => n + back(c), 0),
-    waiting: cells.reduce((n, c) => n + c.waiting, 0),
+    back: cells.reduce((n, c) => n + cellBack(c), 0),
+    waiting: cells.reduce((n, c) => n + cellWaiting(c), 0),
+    wouldNotFinish: cells.reduce((n, c) => n + cellWouldNotFinish(c), 0),
     moved: cells.reduce((n, c) => n + c.moved, 0),
     ready,
-    movable: ready ? cells.filter(cellReady) : [],
+    held: cells.some((c) => hasCandidate(c) && held.has(cellKey(c))),
+    movable: ready ? cells.filter(movable) : [],
   };
 }
 
-function groupBy(cells: readonly EarlyReadinessCell[], key: (c: EarlyReadinessCell) => string): Map<string, EarlyReadinessCell[]> {
-  const out = new Map<string, EarlyReadinessCell[]>();
+function groupBy(cells: readonly MoveCell[], key: (c: MoveCell) => string): Map<string, MoveCell[]> {
+  const out = new Map<string, MoveCell[]>();
   for (const c of cells) {
     const k = key(c);
     const list = out.get(k);
@@ -80,27 +132,29 @@ function groupBy(cells: readonly EarlyReadinessCell[], key: (c: EarlyReadinessCe
 }
 
 /** One group per program, in program-code order (then CLARISA id). */
-export function programGroups(cells: readonly EarlyReadinessCell[]): EarlyGroup[] {
+export function programGroups(cells: readonly MoveCell[]): EarlyGroup[] {
+  const held = heldKeys(cells);
   return [...groupBy(cells, (c) => String(c.programId))]
-    .map(([id, list]) => group('program', id, list))
+    .map(([id, list]) => group('program', id, list, held))
     .sort((a, b) => (a.programCode ?? '~').localeCompare(b.programCode ?? '~') || Number(a.id) - Number(b.id));
 }
 
 /** One group per result type, in the order the matrix first lists them. */
-export function typeGroups(cells: readonly EarlyReadinessCell[]): EarlyGroup[] {
-  return [...groupBy(cells, (c) => c.resultTypeKey)].map(([id, list]) => group('type', id, list));
+export function typeGroups(cells: readonly MoveCell[]): EarlyGroup[] {
+  const held = heldKeys(cells);
+  return [...groupBy(cells, (c) => c.resultTypeKey)].map(([id, list]) => group('type', id, list, held));
 }
 
-export function readyCounts(cells: readonly EarlyReadinessCell[]): EarlyReadyCounts {
+export function readyCounts(cells: readonly MoveCell[]): EarlyReadyCounts {
   return {
     programs: programGroups(cells).filter((g) => g.ready).length,
     types: typeGroups(cells).filter((g) => g.ready).length,
-    cells: cells.filter(cellReady).length,
+    cells: movableKeys(cells).size,
   };
 }
 
 /**
- * The step-2 strip: "N groups ready", a group being one program x one result type (what a move sends). A result
+ * The strip of a step card: "N groups ready", a group being one program x one result type (what a move sends). A result
  * falls in one group only, so it is never counted twice (Santi, 14-dic; it used to add whole programs + whole types).
  */
 export function earlyStripLabel(c: EarlyReadyCounts): string | null {
@@ -116,14 +170,18 @@ export function earlyStripWhole(c: EarlyReadyCounts): string | null {
   return parts.length ? parts.join(' · ') : null;
 }
 
-/** Hero figure of the drawer: `resubmitted + carried` over the chosen cells. */
-export function heroCount(cells: readonly EarlyReadinessCell[], keys: ReadonlySet<string>): number {
-  return cells.reduce((n, c) => (keys.has(cellKey(c)) ? n + back(c) : n), 0);
+/**
+ * Hero figure of the drawer: what the move takes over the chosen cells (step 2 → 3: `resubmitted + carried`;
+ * step 1 → 2: `assessed`, since a ready cell's candidates are all assessed).
+ */
+export function heroCount(cells: readonly MoveCell[], keys: ReadonlySet<string>): number {
+  return cells.reduce((n, c) => (keys.has(cellKey(c)) ? n + cellBack(c) : n), 0);
 }
 
-/** The body of the move: the chosen cells that are still ready (a re-read may have changed them), in matrix order. */
-export function selectedCells(cells: readonly EarlyReadinessCell[], keys: ReadonlySet<string>): EarlyCellRef[] {
+/** The body of the move: the chosen cells that can still move (a re-read may have changed them), in matrix order. */
+export function selectedCells(cells: readonly MoveCell[], keys: ReadonlySet<string>): EarlyCellRef[] {
+  const movable = movableKeys(cells);
   return cells
-    .filter((c) => keys.has(cellKey(c)) && cellReady(c))
+    .filter((c) => keys.has(cellKey(c)) && movable.has(cellKey(c)))
     .map((c) => ({ programId: c.programId, resultTypeKey: c.resultTypeKey }));
 }

@@ -4,6 +4,7 @@
  * assessor: the SP view never names who wrote a comment.
  */
 import type { QaStatus, StepState } from './assessment.models';
+import type { MovedToStepTwo } from './step-two-moves.models';
 
 export interface SpProgram {
   /** CLARISA id: what `programId` sends. */
@@ -201,6 +202,11 @@ export interface SpResult {
   readonly writable: boolean;
   readonly readOnlyReason: SpReadOnlyReason | null;
   readonly counts: SpCounts;
+  /**
+   * move-ahead-early-step-two (front contract § 6): the result was moved to step 2 early. Present only when it was.
+   * It is then answerable (`writable: true`) while `step` still shows the timeline's dates (step 2 upcoming).
+   */
+  readonly movedToStepTwo?: MovedToStepTwo;
 }
 
 /** `PUT /sp/comments/:id/response` body: `accept` carries no text, every other kind does. */
