@@ -69,3 +69,21 @@
 | Running totals | Tasks 3/6 · prod LOC ~430 (budget 470) · review rounds 4/7. Projection: T-4 ~150 + T-5 ~50 gives ~630, about 34% over. Budget tripwire raised to Santi |
 
 **Budget decision, 2026-12-15:** Santi raised the production LOC budget from ~470 to ~650 at the T-3 gate. The scope is unchanged. Recorded in `design.md` § 12.
+
+### T-4 — SP export core (statement, rows, service) · PASS · 2026-12-15
+
+| Field | Value |
+|---|---|
+| Final status | PASS (attempt 1) |
+| Commit | `844d4b03` |
+| Requirements | SVF-R-7, R-8, R-10, SVF-NFR-2, NFR-4 |
+| Files changed | New: `sp-view/sp-export.rows.ts`, `sp-export.rows.spec.ts`, `sp-export.service.ts`, `sp-export.service.spec.ts`. Changed: `sp-view.store.ts`, `sp-view.store.spec.ts`, `sp-view.service.ts` (the exported `SpListed` type, from the T-3 advisory), `comments-export.service.ts` (`export` on `fieldLabels` only), `assessment.module.ts`, `test/support/in-memory-sp.ts` |
+| Red run | Store, with the builder stubbed: `expected [ '\`id\`' ] to deeply equal [ '\`assessment_comments\`.\`id\`', …(10) ]`. Rows, stubbed: 8/8 red, e.g. `expected [] to deeply equal [ 'Result code', 'Title', …(12) ]`. Service, stubbed: 6/6 red, e.g. `expected [] to deeply equal [ 200, 200, 50 ]` |
+| Falsifiers | F1 (a cell reads `authorNickname`): `expected '[[4512,…' not to contain 'ASSESSOR-MARK'`. F1b (`users.nickname` selected in the store): 2 red. F2 (stored state used): `expected 'Escalated' to be 'Disagreed'`. F3 (answer joined by comment id): the store spec went red on the `response_id` join. F4 (`row.membershipId`): `TS2339`, a compile red. All reverted |
+| Implementer verification | lint 0, build 0, unit 5542 passed with 7 known failures, e2e 1676 passed (incl. `comments-export.e2e-spec.ts`, unchanged; SVF-R-10) |
+| Evidence re-run (Leader inline) | VERIFIED: build exit 0; `sp-view` + `comments-export` specs 116 passed; e2e `comments-export` + `sp-view` 37 passed |
+| Reviewer | `akili-reviewer`, full: **PASS**. Privacy: no `users` join and no author column; the fixture is typed as `CommentExportRecord`, so every admin field must be present, with the marker in all assessor fields. State is program-side. The answer is joined on the latest response id. The JD-6 skip, paging, the 14 header columns, plain values, the admin export and the § 7.5 log all conform. The `catalogOf` copy was the right choice under the scope rule |
+| Spec correction | tasks.md T-4 said "exactly the 10" columns. Design § 7.4 lists 11 (6 + 4 + the answer body). The Reviewer confirmed this, and tasks.md is corrected. T-6's qatest walk gains the clarification → answer → disagree export check, because the JD-7 behaviour test runs only on the fake |
+| ADVISORY | The orphaned "Who owns a result" JSDoc at `sp-view.store.ts:151-155`. `[...get, record]` copies an array per record (`sp-export.service.ts:104-110`). The `ms` in the log excludes `listed()` and the catalog read, and is logged only on a full drain |
+| Spawns | Implementer: 52 calls, 164,733 tokens · Reviewer: 25 calls, 62,653 tokens |
+| Running totals | Tasks 4/6 · prod LOC ~750 (budget 650) · review rounds 5/7. Projection with T-5 (~50): ~800, about 23% over the raised budget. Budget tripwire raised to Santi again |

@@ -180,7 +180,7 @@ T-1 → T-2 → T-3 → T-4 → T-5 → T-6
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (~150 prod LOC · ~140 test LOC) |
 | Depends on | T-3 |
 | Requirements | SVF-R-7 (Whole timeline, incl. ordering; Filters apply; Before the programs step; No assessors' step; Answer to an older response), SVF-R-8 (Privacy, all BUT clauses and the plain-value MUST), SVF-R-10, SVF-NFR-2, SVF-NFR-4 |
@@ -208,7 +208,7 @@ T-1 → T-2 → T-3 → T-4 → T-5 → T-6
 
 **Tests.**
 - `sp-view.store.spec.ts` (`toSQL()`):
-  - Selected columns are exactly the 10 named in § 7.4.
+  - Selected columns are exactly the 11 named in § 7.4 (6 comment + 4 response + the answer body; corrected from "10" at execute time, T-4).
   - The SQL text contains no `users`, `nickname`, `email` or `author_id`.
   - The visible predicates are present.
   - The answer join is on the latest response id.
@@ -305,6 +305,7 @@ T-1 → T-2 → T-3 → T-4 → T-5 → T-6
   - Filtering one center.
   - Downloading the xlsx and opening it, checking that there is no assessor column.
   - The backfill log line counts.
+  - One comment with request clarification → answer → disagree: its "Clarification answer" cell is empty (pins the real JD-7 join; added from the T-4 review).
 
 | Verification field | Value |
 |---|---|
