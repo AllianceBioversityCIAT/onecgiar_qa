@@ -78,7 +78,7 @@ T-1 → T-2 → T-3 → T-4 → T-5 → T-6
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (~120 prod LOC · ~120 test LOC) |
 | Depends on | T-1 |
 | Requirements | SVF-R-5 (Scenario: Backfill; AND a second start writes nothing; BUT must NOT overwrite a load; AND must NOT block or fail startup), SVF-NFR-4 |

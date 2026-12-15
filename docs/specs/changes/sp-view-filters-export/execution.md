@@ -31,3 +31,22 @@
 | ADVISORY | RELIABILITY: design § 7.1 said a >32-character code is "counted in the load log"; the code does not log it. RISK: re-read dev's journal before the merge. READABILITY: 3 formatting-only hunks in specs; the 32 limit counts UTF-16 units (CLARISA codes are ASCII) |
 | Decisions | Execute-time spec edit: `design.md` § 7.1, the ">32 counted in the load log" clause removed (CLARISA `center_id` is varchar(15), so the case is defensive only). It does not change SVF-R-4. It is carried as a named conformance check into T-2's Reviewer brief |
 | Running totals | Tasks 1/6 · prod LOC ~90 (budget 470) · review rounds 1/7 |
+
+### T-2 — Backfill the lead center of results loaded before 0028 · PASS · 2026-12-15
+
+| Field | Value |
+|---|---|
+| Final status | PASS (attempt 2) |
+| Commits | `535905ab` (feature) · `e96387da` (attempt-2 fix) |
+| Requirements | SVF-R-5 (Backfill; second start; no overwrite; no block or fail), SVF-NFR-4 |
+| Files changed | `server/src/assessment/lead-center-backfill.ts` (new), `lead-center-backfill.spec.ts` (new), `assessment.module.ts`, `assessment.module.spec.ts`, `server/test/support/without-title-backfill.ts`, `server/test/AGENTS.md` |
+| Red run | Stub `run()` returning zero counts → 6 failed / 4 passed, e.g. `expected { scanned: +0, filled: +0, …(2) } to deeply equal { scanned: 4, filled: 1, …(2) }`. The `toSQL()` and page-throws tests passed on the stub, as expected |
+| Falsifiers | (1) `get(resultCode, row.snapshotSk)` without `snapshotKeyOf` → 3 red, `filled: +0` instead of 1. (2) update without `AND lead_center_read_at IS NULL` → 2 red, `expected 'IITA' to be 'WON'` plus the `toSQL()` assertion. (3) a thrown read marks the row read → 1 red, `expected <date> to be null`. All reverted |
+| Implementer verification | Attempt 1: lint 0 (1 pre-existing warning), build 0, unit 5516 passed / 7 known failures (ai-contract 1, no-qa-tokens 5, schema 0019 `node:sqlite` 1), e2e 1673 passed (covers the 17 `withoutTitleBackfill` callers). Attempt 2: lint 0, build 0, touched specs 14 passed, e2e 1673 passed |
+| Evidence re-run (Leader inline) | Attempt 1: VERIFIED, build exit 0, the 2 touched specs 14 passed. Attempt 2: VERIFIED, `lead-center-backfill.spec.ts` 10 passed, and the old event name is gone |
+| Reviewer attempt 1 | **FAIL**, one issue: the completion log event was `assessment_lead_center_backfill`, but design § 7.5 names it `lead_center_backfill`. Named conformance check § 7.1 (as amended at T-1): passed, because the backfill reuses `leadCenterOf` and logs no code. The "load won" case counted as `empty` was accepted (title-backfill precedent) |
+| Reviewer attempt 2 | **PASS**. The issue is resolved, the 3 advisories are applied (a single error line on update failure, JSDoc order, `test/AGENTS.md`), no regression |
+| ADVISORY | RELIABILITY: `toContain('lead_center_backfill')` would also match `_read_failed`; pin `"event":"lead_center_backfill"` exactly if the test is edited again. RESILIENCE: watch the `failed` count on qatest after deploy, because failed rows are re-read on every start |
+| Spawns | Implementer: 32 + 3 calls, 122,000 tokens · Reviewer: 16 calls, 53,152 tokens (+ re-review) |
+| Decisions | Estimate overrun: ~170 code lines (~220 with wiring and comments) against ~120. The overrun comes from the title-backfill template plus the `failed` path; there is no scope creep |
+| Running totals | Tasks 2/6 · prod LOC ~310 (budget 470) · review rounds 3/7 |
