@@ -19,7 +19,7 @@ import { ExportCommentsDrawer, ExportCommentsPreset } from '../export/export-com
 import { ProgressDrawer, StepProgress } from './progress-drawer';
 import { StepClearEvent, StepDrawer, StepRequest, StepSaveEvent } from './step-drawer';
 import { TimelineActions } from './timeline-actions';
-import { TimelineCard } from './timeline-card';
+import { NOW_TONE, TimelineCard } from './timeline-card';
 import { TimelineDrawer, TimelineRequest, TimelineSaveEvent, TimelineSaveFeedback } from './timeline-drawer';
 import { TimelineSteps } from './timeline-steps';
 
@@ -94,10 +94,15 @@ export class CycleView implements OnInit {
   });
   protected readonly closedTotal = computed(() => this.closedList().length);
   /** The main batch folds its steps only while it is Scheduled (not started); folded by default. UI state only. */
-  protected readonly mainFoldable = computed(() => this.officialVM()?.status === 'Scheduled');
+  protected readonly mainFoldable = computed(() => {
+    // The server status only changes on a reload; the steps move with the clock (officialVM reads it).
+    const ot = this.officialVM();
+    return ot?.status === 'Scheduled' && ot.steps.every((s) => s.state === 'future' && !s.waiting);
+  });
   protected readonly mainOpen = signal(false);
   protected readonly mainStepsShown = computed(() => !this.mainFoldable() || this.mainOpen());
   protected readonly mainNow = timelineNow;
+  protected readonly mainTone = NOW_TONE;
 
   // ---- Drawers ----
   protected readonly peopleOpen = signal(false);

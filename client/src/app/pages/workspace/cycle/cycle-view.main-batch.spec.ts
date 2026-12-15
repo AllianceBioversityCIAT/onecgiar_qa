@@ -68,8 +68,8 @@ describe('CycleView main batch fold', () => {
     await fixture.whenStable();
     fixture.detectChanges();
   };
-  async function mount(status: TimelineStatus): Promise<void> {
-    store.official.set({ ...OFFICIAL_TIMELINE, status });
+  async function mount(status: TimelineStatus, patch: Partial<Timeline> = {}): Promise<void> {
+    store.official.set({ ...OFFICIAL_TIMELINE, status, ...patch });
     store.timelines.set([store.official()!]);
     fixture = TestBed.createComponent(CycleView);
     await settle();
@@ -86,7 +86,8 @@ describe('CycleView main batch fold', () => {
   });
 
   it('Scheduled: the steps start folded behind a button that says so and points at them', async () => {
-    await mount('Scheduled');
+    // Nothing started: every step still ahead (the mock's dates are in the past, so the states are set).
+    await mount('Scheduled', { steps: OFFICIAL_TIMELINE.steps.map((p) => ({ ...p, done: '', active: undefined, state: 'upcoming' as const })) });
     const btn = toggle()!;
     expect(btn).toBeTruthy();
     expect(btn.getAttribute('aria-expanded')).toBe('false');
@@ -112,5 +113,36 @@ describe('CycleView main batch fold', () => {
     await mount('Live');
     expect(toggle()).toBeNull();
     expect(steps()).toBeTruthy();
+  });
+
+  // Review 15-Dec: the server status stays "Scheduled" until a reload while the steps move with the clock.
+  it('Scheduled but step 1 already open and nobody assigned: the steps show, with the warning, and nothing folds', async () => {
+    const steps = OFFICIAL_TIMELINE.steps.map((p, i) => ({ ...p, done: '', active: undefined, state: i === 0 ? ('in_progress' as const) : ('upcoming' as const), audienceKey: i === 0 ? ('assessors' as const) : p.audienceKey }));
+    await mount('Scheduled', { steps, assigned: { ASSESSOR: 0, LEAD_ASSESSOR: 0, TPB: 0, PPU: 0 } });
+    expect(toggle()).toBeNull();
+    expect(section().querySelector('qa-cycle-timeline-steps')).toBeTruthy();
+    expect(section().textContent).toContain('No assessors assigned');
+  });
+
+  it('keeps the same title button (and its focus) when the batch stops being foldable', async () => {
+    const future = OFFICIAL_TIMELINE.steps.map((p) => ({ ...p, done: '', active: undefined, state: 'upcoming' as const }));
+    await mount('Scheduled', { steps: future });
+    const btn = section().querySelector<HTMLButtonElement>('#cycle-ot-title button')!;
+    btn.focus();
+    store.official.set({ ...store.official()!, status: 'Live', steps: future.map((p, i) => (i === 0 ? { ...p, state: 'in_progress' as const } : p)) });
+    await settle();
+    const after = section().querySelector<HTMLButtonElement>('#cycle-ot-title button');
+    expect(after).toBe(btn);
+    expect(document.activeElement).toBe(btn);
+    expect(btn.hasAttribute('aria-expanded')).toBe(false);
+    expect(btn.hasAttribute('aria-controls')).toBe(false);
+  });
+
+  it('folded: the summary line uses the state tone and flags "No one assigned"', async () => {
+    const future = OFFICIAL_TIMELINE.steps.map((p) => ({ ...p, done: '', active: undefined, state: 'upcoming' as const }));
+    await mount('Scheduled', { steps: future });
+    const line = section().querySelector('[data-testid=timeline-now]')!;
+    expect(line.querySelector('.qa-tag--neutral')).toBeTruthy();
+    expect(line.textContent).not.toContain('No one assigned');
   });
 });
