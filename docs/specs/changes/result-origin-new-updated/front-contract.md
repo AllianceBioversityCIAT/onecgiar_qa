@@ -7,7 +7,7 @@ For Yeck (front, `feat/results-new-updated`). Spec `changes/result-origin-new-up
 1. Every worklist row now carries the key `isReplicated` — **always present**, also when the value is `null`. Your "server knows origin" check (`Object.hasOwn(row, 'isReplicated')`) holds from this deploy on.
 2. `origin` is accepted in the **same deploy** (ROU-R-6): no build of this branch sends the key without the filter.
 3. `isReplicated` is **not** the existing `updated` flag (see § 3).
-4. **Open before PROD:** the pill wording depends on design.md P-10 (what Reporting's `is_replicated` means for every result type). Do not ship the pill to PROD until Santi closes P-10 with the Reporting twin; dev/qatest is fine.
+4. **P-10 closed (2026-12-14):** decided by the coordination session `onecgiar-qa-a1` (stated as delegated by Santi): `is_replicated` = "copied from an earlier phase" for every result type; the "New result / Updated result" pill stands, PROD included.
 
 ## 1. Row field — `GET /timelines/:timelineId/worklist` → `data.rows[].isReplicated`
 
@@ -48,4 +48,4 @@ A row can be both, either or neither. Keep the two labels distinct.
 
 - Reporting sends `is_replicated` in `GET /api/qa/results` from its twin change (`onecgiar_pr`, `feat/qa-results-is-replicated`). Results loaded before that reaches the environment read `null`.
 - Database: migration `0024_result_origin` adds `timeline_results.is_replicated` (nullable, no default); the qatest pipeline runs it on the dev deploy.
-- Meaning of `is_replicated` for every result type: relayed from the Reporting twin, **not yet read at source** (design.md P-10, `UNVERIFIED`): `true` only when `result.is_replicated = 1`, set by the phase-copy for any type. Open until Santi closes P-10 (see "Review first" #4).
+- Meaning of `is_replicated` for every result type: relayed from the Reporting twin (`true` only when `result.is_replicated = 1`, set by the phase-copy for any type) and closed as a business decision on 2026-12-14 (design.md P-10; see "Review first" #4).
