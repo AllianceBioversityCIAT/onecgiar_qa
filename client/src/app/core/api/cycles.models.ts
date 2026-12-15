@@ -251,7 +251,11 @@ export interface ReopenSettledCounts {
 /** A result Reporting refused to lock again: it stays released (FR-5). */
 export interface ReopenNotRelocked {
   readonly resultCode: number;
-  readonly reason: string;
+  /**
+   * A reason code, never a sentence (NFR-5): Reporting's own (`not_submitted`, `other_phase`…, cut to 32 characters), or
+   * `qaed_in_reporting` when Reporting had already made the result Quality Assessed. `null` when none was stored.
+   */
+  readonly reason: string | null;
 }
 
 /**

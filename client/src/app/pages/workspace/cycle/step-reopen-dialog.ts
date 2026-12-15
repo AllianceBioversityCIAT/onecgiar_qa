@@ -16,6 +16,7 @@ import {
   REOPEN_POLL_MAX_MS,
   REOPEN_POLL_MS,
   dayAfter,
+  notRelockedReason,
   previewLines,
   relockStatus,
   reopenErrorMessage,
@@ -231,7 +232,7 @@ export class StepReopenDialog {
     const queued = this.latest()?.counts.relockQueued ?? this.outcome()?.counts.relockQueued ?? 0;
     return relockStatus(queued, this.latest(), { timedOut: this.timedOut() });
   });
-  protected readonly notRelocked = computed(() => this.latest()?.notRelocked ?? []);
+  protected readonly notRelocked = computed(() => (this.latest()?.notRelocked ?? []).map((r) => ({ resultCode: r.resultCode, reason: notRelockedReason(r.reason) })));
   protected readonly polling = computed(() => this.relock().tone === 'waiting');
 
   // ---- Lifecycle ----

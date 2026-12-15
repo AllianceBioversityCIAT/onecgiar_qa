@@ -434,6 +434,35 @@ describe('StepReopenDialog — after the save', () => {
     http.expectNone(LATEST_URL);
   });
 
+  // The server sends reason codes, or none (`ReopenSummary.notRelocked`, `reason: string | null`): the list reads in words.
+  it('reads the reason codes of the results not locked again in words, and says so when Reporting gave none', async () => {
+    const fixture = await openWith();
+    await saved(fixture, COUNTS);
+    http.expectOne(LATEST_URL).flush({
+      success: true,
+      data: latest({
+        pendingRelocks: 0,
+        settledCounts: { relocked: 76, notRelocked: 4, relockSuperseded: 0 },
+        notRelocked: [
+          { resultCode: 4410, reason: 'qaed_in_reporting' },
+          { resultCode: 4512, reason: 'other_phase' },
+          { resultCode: 4600, reason: null },
+          { resultCode: 4701, reason: 'Result is locked by another process' },
+        ],
+      }),
+      meta,
+    });
+    await tick(fixture);
+
+    const rows = [...document.querySelectorAll('[data-testid="reopen-not-relocked"] li')].map((l) => l.textContent?.replace(/\s+/g, ' ').trim());
+    expect(rows).toEqual([
+      'Result 4410: Already Quality Assessed in Reporting',
+      'Result 4512: Other phase',
+      'Result 4600: Reporting gave no reason',
+      'Result 4701: Result is locked by another process',
+    ]);
+  });
+
   it('stops polling after 15 minutes and says Reporting has not answered yet', async () => {
     const fixture = await openWith();
     await saved(fixture, COUNTS);

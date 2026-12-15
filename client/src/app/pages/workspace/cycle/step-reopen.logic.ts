@@ -97,6 +97,21 @@ export function relockStatus(
   };
 }
 
+/**
+ * FR-5 / FR-8: why a result was not locked again, in words. The server sends a reason code or none, never a sentence
+ * (`ReopenSummary.notRelocked`, NFR-5): `qaed_in_reporting` is QA's own (Reporting had already made the result Quality
+ * Assessed); any other code is Reporting's and reads as words (`not_submitted` → "Not submitted"); text that is not a
+ * code is shown as sent.
+ */
+export function notRelockedReason(reason: string | null | undefined): string {
+  const code = reason?.trim() ?? '';
+  if (!code) return 'Reporting gave no reason';
+  if (code === 'qaed_in_reporting') return 'Already Quality Assessed in Reporting';
+  if (!/^[a-z0-9]+(_[a-z0-9]+)*$/.test(code)) return code;
+  const words = code.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** After these the same request may still go through: retry with the SAME `Idempotency-Key`. */
 export function retrySameKey(e: ApiError): boolean {
   return e.status === 0 || e.status >= 500 || e.code === IDEMPOTENCY_IN_PROGRESS;
