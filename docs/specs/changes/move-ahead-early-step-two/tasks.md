@@ -207,7 +207,7 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 
 ## T-10: Walk it on qatest
 
-- **Status:** [~]
+- **Status:** [x]
 - **Size:** S · **Depends on:** T-9 (branch on `dev`, pipeline ran 0025)
 - **Requirements:** end-to-end MAS-R-1..R-6 on real data; settles P-24
 - **Design refs:** § 7, P-24

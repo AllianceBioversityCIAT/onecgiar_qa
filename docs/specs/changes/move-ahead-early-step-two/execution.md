@@ -2,7 +2,7 @@
 
 ## HANDOVER (2026-12-15)
 
-- **State:** T-1..T-9 `[x]`; T-10 (qatest walk) `[~]`, waiting for Yeck's front (he builds it after the reopen adjustments). Branch `origin/feat/move-ahead-early-step-two` pushed; merged to `dev` at `f429e7a2` (pipeline green; TEST migrate to 0025 still to confirm in the walk's step 0).
+- **State:** T-1..T-10 `[x]` (qatest walk runs 1–3 PASS, 2026-12-15; next: `/akili-validate`). Branch `origin/feat/move-ahead-early-step-two` pushed; merged to `dev` at `f429e7a2` (pipeline green; 0025 live on TEST — the walk wrote `step_two_moves` rows).
 - **Walk:** script in this log → "T-10 walk script" (11 steps with expected codes); front contract for Yeck in `front-contract.md`. Resume with `/akili-execute changes/move-ahead-early-step-two` once the screens are on qatest.
 - **Before staging (no staging merge yet):**
   1. Wait until QA-11 (`changes/result-origin-new-updated`, migration 0024) is on `staging`. Order: QA-11 → step-two → reopen.
@@ -371,4 +371,4 @@ Setup: `dev` with Yeck's front (build >= 184, `feat/cycle-move-ahead-step-two`),
 
 - **Not walked:** the mixed-cell 409 `EARLY_STEP_NOT_PROGRAMS` (step 10's refused path; the UI lists only `inStepTwo` cells) — covered by `test/ingestion-early-chain.e2e-spec.ts`. Steps 3/4 likewise e2e only.
 - **Walk outcome:** every UI-reachable step passed on qatest MySQL (runs 1–3); MAS-R-1..R-6 observed end to end (move → assessor read-only → program answers early → resubmit → early step-3 load). Known gaps unchanged: MAS-NFR-4 latency not timed; P-24 (reopen T-11) pending.
-- **T-10 gate:** coordinator (onecgiar-qa-a1) asked to close T-10; per the gated mode, `[x]` waits for Santi's own words.
+- **T-10 gate:** coordinator (onecgiar-qa-a1) asked to close T-10; **approved by Santi ("ok t-10", 2026-12-15)** → `[x]`. The moved result's withdraw refusal (409 `ASSESSMENT_STEP_CLOSED`) is not reachable in the UI (no buttons, run 1 step 7); it rests on e2e.
