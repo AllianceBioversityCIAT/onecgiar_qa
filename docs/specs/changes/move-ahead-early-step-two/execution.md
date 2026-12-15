@@ -242,3 +242,4 @@
 - **Decisions made:** Skills `nestjs`, `nestjs-testing` (`nestjs-expert` → `nestjs`).
 - **Running totals vs budget:** tasks 7/10 · LOC ≈ 8,850 (budget ~6,000, overrun approved by Santi at the T-6 tripwire) · review rounds 10/~16.
 - **Final verification:** VERIFIED; Reviewer PASS.
+- **Coordinator update (onecgiar-qa-a1, 2026-12-14):** QA-11's `0024_result_origin` is on `origin/dev` (e4b9d5b3, `when` 1797288017046). At the `dev` merge (T-10 prerequisite): re-chain `0025_snapshot.json` `prevId` to 0024's snapshot id and set the journal `when` > 1797288017046 (ours is 1797273403006 today); dev also carries `0022_reopen_step_one`, so the dev-side `schema.spec.ts` `.sql` count needs +1 (25 → 26) as a dev-only merge fix. Not done on this branch yet: staging lacks 0024, so re-chaining here would break `drizzle-kit check` on the branch.
