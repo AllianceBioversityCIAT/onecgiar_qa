@@ -156,7 +156,7 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 
 ## T-7: Chain to step 3 in the by-move window
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M · **Depends on:** T-4
 - **Requirements:** MAS-R-6 (both scenarios)
 - **Design refs:** § 7.5, DD-6, P-17, P-23
