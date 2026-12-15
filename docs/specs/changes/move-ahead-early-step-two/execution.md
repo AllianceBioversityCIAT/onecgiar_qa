@@ -300,3 +300,23 @@
 - Verification on the merged dev tree (Leader-inline): `drizzle-kit check` fine; lint 0 errors; build OK; unit `Tests 6 failed | 5907 passed | 15 skipped (5928)` (Windows baseline); e2e `62 files, 1810 passed` → VERIFIED. Merge commit `f429e7a2` (parents e4b9d5b3, d990d9a2) pushed to `origin/dev`.
 - **Findings for the coordinator:** (1) dev's `0024_snapshot.json` (QA-11) omits the reopen 0022 tables (38 tables vs 40 in 0022/0023) — a plain `db:generate` on dev would re-emit reopen DDL; the chain is consistent again from 0025. (2) On Windows, autocrlf turns rollback `.sql` files CRLF in a fresh merge checkout, so the schema spec's down-script test can fail locally (not on Linux CI); a `.gitattributes` `*.sql eol=lf` rule would fix it. (3) When QA-11 reaches staging, this branch needs the same two spec fixes (`origins: []`, `isReplicated`) and the 0025 re-chain.
 - spawns: implementer (dev merge) 40 calls, 129,836 tokens, ended complete.
+- **Dev pipeline:** `qa-dev-cicd` run 49527888959 on `f429e7a2` — success (server/client checks, images incl. migrate, Jenkins `qa-application-2026-dev-cd` triggered; the TEST migrate to 0025 is not yet confirmed from a log — check first on the walk).
+- **Walk blocked (2026-12-15):** Santi chose "the step-1 test timeline"; the walk was attempted from his logged-in qatest tab, but the API (`qatest-serv`) authenticates with a Bearer token held in the app's memory (no cookie session), so calling it from the tab would mean handling his token — not done. Yeck's screens for this feature do not exist yet. **Santi's decision:** walk it in the UI when Yeck's front lands; T-10 stays `[~]`.
+
+#### T-10 walk script (for Yeck / Santi, on the step-1 test timeline on qatest)
+
+| # | Do | Expect |
+|---|---|---|
+| 0 | Confirm TEST has migration `0025_move_ahead_early_step_two` (Jenkins log or DB `__drizzle_migrations`) | applied after `0024_result_origin` |
+| 1 | Cycle panel → readiness matrix (`GET /timelines/:id/step-two-moves/readiness`) | 200; `available: true`; counts disjoint (`assessed` / `wouldNotFinish` / `notAssessed`); at least one cell `ready` |
+| 2 | Move one fully Assessed cell (`POST …/step-two-moves`, with `Idempotency-Key`) | 200 `{ id, counts, cells }`; history (`GET …/step-two-moves`) lists who/when/cells/counts |
+| 3 | Same request again with the same key | same answer, `Idempotency-Replayed: true`; nothing moved twice |
+| 4 | Move a not-ready cell | 409 `EARLY_CELLS_NOT_READY` with `error.cells`; nothing written |
+| 5 | As that cell's program (SP): open a moved result | comments visible, writable; detail carries `movedToStepTwo { at, moveId }`; respond → 200 |
+| 6 | As an assessor of an UNMOVED cell of the same timeline: comment / validate | accepted (MAS-R-5 — if refused, STOP: regression) |
+| 7 | As the moved result's assessor: comment, validate, Finish, delete | 409 `ASSESSMENT_FINISHED`; withdraw a round-1 comment → 409 `ASSESSMENT_STEP_CLOSED` |
+| 8 | Unmoved result as SP before step 2 | not visible (404 / not listed) |
+| 9 | Step-3 drawer (`GET …/loads/early-readiness`) | moved cell carries `inStepTwo: true`; a mixed cell (moved + close-ended) has no key |
+| 10 | After the program resubmits: start the step-3 early load on the moved cell | 202, round 2 on the Lead step; a mixed cell → 409 `EARLY_STEP_NOT_PROGRAMS` |
+
+Gaps already known (record, do not block): MAS-NFR-4 latency on a ~500-result timeline (time step 1's readiness GET); readiness `available` vs a reopened moved result (P-24 fix pending on `feat/reopen-step-one`).
