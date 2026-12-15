@@ -278,3 +278,9 @@ Gate for every task: no failing test beyond this list.
 - **spawns:** implementer 46 calls, ≈ 123,000 tokens, ended complete (including the resume after the limit); reviewer 9 calls, 40,694 tokens, ended complete (PASS).
 - **Budget running totals:** tasks 7/10 (T-10 server part done) · production LOC ≈ 3,863 / ≈ 4,000 (T-10 server +85/-13) · test LOC ≈ 6,383 / ≈ 6,500 (+234) · review rounds 16 / ≈ 20. **Heads-up:** ≈ 137 production and ≈ 117 test LOC remain for T-9 (client dialog) and T-10's client part. T-9 alone is very likely over that, so decide on the budget before T-9 starts.
 - **Final verification:** VERIFIED (above).
+
+### 2026-12-15 · origin/staging merged into the branch (Santi's OK)
+
+- Merge of `origin/staging` (fbd41d10), no rebase. Four conflicts resolved: `_journal.json` (entries 21 presence, 22 reopen `when` 1797077932211, 23 move-ahead-early — identical to origin/dev so TEST re-runs nothing), `schema/index.ts` (both exports), `schema.spec.ts` (24 SQL files; both 0021 and 0022 blocks; the 0022 journal test reads idx 22 and prevId 0021, as on dev), `assessment-view.ts` (reopen `changedInReporting` tag plus F-064 `previous`). `0022_snapshot.json` taken from origin/dev (prevId = 0021's id, with `review_presence`).
+- Checks: lint 0, build 0 (after `pnpm install --frozen-lockfile` for staging's `exceljs`), unit `Tests 6 failed | 5673 passed | 15 skipped (5694)` (the 6 known Windows failures: `ai-contract.spec.ts`, `no-qa-tokens.spec.ts`), e2e `Test Files 58 passed (58)`, `Tests 1711 passed (1711)`.
+- **Caveat for the 0026 regeneration at staging time:** snapshots 0022 and 0023 are siblings (both `prevId` = 0021). Harmless for `migrate`, but the 0026 migration must be generated from staging's chain (0021 → 0023 → 0024 → 0025), not from this branch's 0022 snapshot, and its SQL must be safe to run twice (TEST already applied 0022).
