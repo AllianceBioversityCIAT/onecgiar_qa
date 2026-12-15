@@ -170,6 +170,10 @@ export const timelineResults = mysqlTable(
     // created this round-2 membership. NULL = not moved early; no default, so
     // existing rows never read as moved.
     movedEarlyAt: datetime('moved_early_at'),
+    // Added by migration 0024 (changes/result-origin-new-updated ROU-R-2):
+    // Reporting's is_replicated at load; NULL = unknown. No default, so existing
+    // rows never read as new or updated; written once at insert, never updated.
+    isReplicated: boolean('is_replicated'),
     // Added by migration 0027 (worklist-kp-type-melia KPM-NFR-3): the KP type as
     // read, its derived key, and whether it is MELIA. NULL = unknown or not a KP;
     // no default, so existing rows read null.

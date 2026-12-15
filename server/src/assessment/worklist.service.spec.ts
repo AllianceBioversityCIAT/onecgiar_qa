@@ -299,6 +299,7 @@ describe('FR-1: scope by role row', () => {
       total: 0,
       autoValidated: 0,
       byStatus: NO_STATUS,
+      roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
     });
   });
 });
@@ -539,6 +540,7 @@ describe('FR-4: filters and search', () => {
       total: 13,
       autoValidated: 3,
       byStatus: { ...NO_STATUS, pending: 10, auto_validated: 3 },
+      roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
     };
 
     const page = await service.list(assessorA(), 1);
@@ -733,6 +735,7 @@ describe('FR-6: columns', () => {
         'assessedBy',
         'canOpen',
         'comments',
+        'isReplicated',
         'kp',
         'membershipId',
         'program',
@@ -1448,6 +1451,7 @@ describe('Round 2: the Lead worklist and the current step', () => {
         pending_tpb_review: 1,
         assessed: 1,
       },
+      roundTwoLead: { validated: 0, escalated: 1, notYetAssessed: 1 },
     });
   });
 
@@ -2023,5 +2027,125 @@ describe('KP type and MELIA on the worklist', () => {
       });
       expect(world.statements).toBe(4);
     });
+  });
+});
+
+// @akili-spec changes/lead-round-two-counts (RTL-R-1, RTL-R-3, DD-3, DD-4)
+describe('counters.roundTwoLead', () => {
+  /** The store's grouped count, with the Lead buckets the SQL sums per group. */
+  function withGroups(groups: WorklistStatusCount[], roles?: 'TPB' | 'PPU') {
+    const ctx = setup();
+    const store = new InMemoryWorklistStore(ctx.world);
+    const asked: WorklistScope[] = [];
+    store.countByStatus = (scope) => {
+      asked.push(scope);
+      return Promise.resolve(groups);
+    };
+    const catalog = {
+      listSciencePrograms: () => Promise.resolve(PROGRAMS),
+      listResultTypes: () => Promise.resolve(RESULT_TYPES),
+    } as unknown as CatalogService;
+    const service = new WorklistService(
+      store,
+      new InMemoryTimelineLoads(ctx.world),
+      catalog,
+      new AuthorizationService(),
+      () => MARCH,
+    );
+    if (roles !== undefined) {
+      ctx.world.timelineUsers.push({
+        timelineId: 1,
+        userId: 12,
+        roleCode: roles,
+      });
+    }
+    return { service, asked };
+  }
+
+  const GROUPS: WorklistStatusCount[] = [
+    { status: 'pending', count: 4, leadNotYet: 3 },
+    {
+      status: 'pending_tpb_review',
+      count: 2,
+      leadEscalated: 2,
+    },
+    {
+      status: 'quality_assessed',
+      count: 3,
+      leadValidated: 2,
+      leadEscalated: 1,
+    },
+    { status: 'pending_ppu', count: 1, leadEscalated: 1 },
+    { status: 'auto_validated', count: 5 },
+  ];
+
+  it('sums each bucket over every group, an absent field reading 0', async () => {
+    const { service } = withGroups(GROUPS);
+    const page = await service.list(admin(), 1);
+    expect(page.counters.roundTwoLead).toEqual({
+      validated: 2,
+      escalated: 4,
+      notYetAssessed: 3,
+    });
+  });
+
+  it('is the block of every caller kind, TPB-only and PPU-only included', async () => {
+    const tpb = withGroups(GROUPS, 'TPB');
+    const tpbPage = await tpb.service.list(
+      userOf(12, [assignment('TPB', null)]),
+      1,
+    );
+    expect(tpbPage.counters.roundTwoLead).toEqual({
+      validated: 2,
+      escalated: 4,
+      notYetAssessed: 3,
+    });
+    const ppu = withGroups(GROUPS, 'PPU');
+    const ppuPage = await ppu.service.list(
+      userOf(12, [assignment('PPU', null)]),
+      1,
+    );
+    expect(ppuPage.counters.roundTwoLead).toEqual({
+      validated: 2,
+      escalated: 4,
+      notYetAssessed: 3,
+    });
+  });
+
+  it('answers zeros when there is no round-2 membership at all', async () => {
+    const { service } = withGroups([{ status: 'pending', count: 4 }]);
+    const page = await service.list(admin(), 1);
+    expect(page.counters.roundTwoLead).toEqual({
+      validated: 0,
+      escalated: 0,
+      notYetAssessed: 0,
+    });
+  });
+
+  it('the no-active-role answer carries zeros', async () => {
+    const { world, service } = setup();
+    world.timelineUsers.push({ timelineId: 1, userId: 11, roleCode: 'PPU' });
+    const page = await service.list(userOf(11, []), 1);
+    expect(page.noActiveRole).toBe(true);
+    expect(page.counters.roundTwoLead).toEqual({
+      validated: 0,
+      escalated: 0,
+      notYetAssessed: 0,
+    });
+  });
+
+  it('ignores the filters: the same block, from the one unfiltered read', async () => {
+    const { service, asked } = withGroups(GROUPS);
+    const page = await service.list(admin(), 1, {
+      statuses: ['pending_ppu'],
+      programIds: [1],
+      q: 'nothing',
+    });
+    expect(page.counters.roundTwoLead).toEqual({
+      validated: 2,
+      escalated: 4,
+      notYetAssessed: 3,
+    });
+    expect(asked).toHaveLength(1);
   });
 });

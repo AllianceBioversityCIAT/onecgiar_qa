@@ -159,6 +159,8 @@ export interface LotMembership {
   title?: string | null;
   /** Move-ahead-early MAE-NFR-4: set only by an early move's run, on each round-2 row it creates; absent = NULL. */
   movedEarlyAt?: Date;
+  /** Result-origin ROU-R-2: Reporting's `is_replicated` read at load (true = updated, false = new); absent or null = unknown. */
+  isReplicated?: boolean | null;
   /** KPM-R-1: the KP type, its filter key and MELIA, read at load; absent = NULL (a non-KP). */
   kpType?: string | null;
   kpTypeKey?: string | null;

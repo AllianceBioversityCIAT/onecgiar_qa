@@ -136,6 +136,8 @@ export interface WorklistQuery {
   kpTypeKeys?: readonly string[];
   /** changes/worklist-kp-type-melia (KPM-R-5): `true` lists only MELIA KP rows. */
   melia?: boolean;
+  /** changes/result-origin-new-updated (DD-3): `new` = `is_replicated` false, `updated` = true; unknown rows match neither. */
+  origins?: readonly ('new' | 'updated')[];
   q?: string;
   sort?: WorklistSortKey;
   dir?: SortDirection;
@@ -158,6 +160,8 @@ export interface WorklistRow {
   round: number;
   /** FR-6: a round-2 re-entry with changed fields; the keys never leave the store (DD-11). */
   updated: boolean;
+  /** changes/result-origin-new-updated (ROU-R-3): Reporting's `is_replicated` read at load; `null` = unknown. Always present. */
+  isReplicated: boolean | null;
   program: { id: number; code: string; name: string };
   resultType: { key: string; label: string };
   /** changes/worklist-kp-type-melia (KPM-R-3): the stored KP facts on a KP row, `null` on any other row. */
@@ -191,6 +195,22 @@ export interface WorklistCounters {
    * none). Same scope as `total`: filters and the page do not change it.
    */
   byStatus: Record<QaStatus, number>;
+  /**
+   * @akili-spec changes/lead-round-two-counts (RTL-R-1..3): the Lead's round-2
+   * work by result state. Same scope as `total` and every caller kind gets it;
+   * filters and the page do not change it.
+   */
+  roundTwoLead: WorklistRoundTwoLead;
+}
+
+/** The Lead's round-2 outcomes over the caller scope (changes/lead-round-two-counts). */
+export interface WorklistRoundTwoLead {
+  /** Round-2 memberships whose Lead row ended `quality_assessed`. */
+  validated: number;
+  /** Round-2 memberships whose Lead row ended `escalated` (whatever the TPB/PPU did after). */
+  escalated: number;
+  /** Round-2 memberships still open and pending with no finished Lead row. */
+  notYetAssessed: number;
 }
 
 /** Every QA status at 0: the empty `byStatus`. */
@@ -402,6 +422,7 @@ export class WorklistService {
           total: 0,
           autoValidated: 0,
           byStatus: emptyByStatus(),
+          roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
         },
         writable: false,
         noActiveRole: true,
@@ -446,6 +467,7 @@ export class WorklistService {
           resultTypeKeys: query.resultTypeKeys ?? [],
           kpTypeKeys: [...new Set(query.kpTypeKeys ?? [])],
           meliaOnly: query.melia === true,
+          origins: [...new Set(query.origins ?? [])],
           q: q ? q : null,
         },
         sort: { key: sort, dir, programOrder, resultTypeOrder },
@@ -521,6 +543,21 @@ export class WorklistService {
           if (group.status !== null) byStatus[group.status] += group.count;
           return byStatus;
         }, emptyByStatus()),
+        // changes/lead-round-two-counts: summed over every group, an absent field reads 0.
+        roundTwoLead: {
+          validated: groups.reduce(
+            (n, group) => n + (group.leadValidated ?? 0),
+            0,
+          ),
+          escalated: groups.reduce(
+            (n, group) => n + (group.leadEscalated ?? 0),
+            0,
+          ),
+          notYetAssessed: groups.reduce(
+            (n, group) => n + (group.leadNotYet ?? 0),
+            0,
+          ),
+        },
       },
       writable: access.reviewerRows.some((row) =>
         enabledReviewerRows().some((candidate) => {
@@ -671,6 +708,7 @@ export class WorklistService {
       title: record.title,
       round: record.round,
       updated: record.updated,
+      isReplicated: record.isReplicated ?? null,
       program: {
         id: record.programId,
         code: program?.code ?? String(record.programId),

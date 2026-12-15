@@ -51,7 +51,8 @@ function requestFrom({ kind, body }: { kind: SpResponseChoice; body: string }): 
           @for (o of options; track o.kind) {
             @let on = f.kind().value() === o.kind;
             <label
-              class="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 focus-within:shadow-(--focus-ring)"
+              data-testid="sp-response-choice"
+              class="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 focus-within:shadow-(--focus-ring) max-sm:flex-col max-sm:gap-1.5"
               [class]="on ? 'border-(--primary) bg-(--tint)' : 'border-(--border) bg-(--surface) hover:border-(--border-strong)'"
             >
               <input
@@ -69,6 +70,7 @@ function requestFrom({ kind, body }: { kind: SpResponseChoice; body: string }): 
             </label>
           }
         </div>
+        <!-- Under 640 px the radio sits above its words, which then use the whole width (UX sweep 15-Dec). -->
         <!-- Always in the DOM so the alert is announced when the message appears. -->
         <p [id]="ids.kindError" aria-live="assertive" aria-atomic="true" class="m-0 text-(length:--fs-12) text-(--danger) empty:hidden">{{ kindError() ?? '' }}</p>
       </fieldset>

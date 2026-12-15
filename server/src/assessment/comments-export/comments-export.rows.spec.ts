@@ -22,6 +22,7 @@ const row = (extra: Partial<WorklistRow> = {}): WorklistRow => ({
   title: 'Improved maize varieties',
   round: 1,
   updated: false,
+  isReplicated: null,
   program: { id: 3, code: 'SP03', name: 'Sustainable Animal Systems' },
   resultType: { key: 'KP', label: 'Knowledge product' },
   comments: 2,

@@ -648,6 +648,45 @@ describe('Step-1 loads routes (e2e)', () => {
     });
   });
 
+  // @akili-spec changes/result-origin-new-updated (ROU-R-2, ROU-NFR-1)
+  describe('ROU-R-2: a round-1 load keeps the replicated flag of each list item', () => {
+    it('stores true, false and null (field absent) as read, and the counts are the same as without the field', async () => {
+      scriptFeed(w.feed, { total: 3 });
+      const listed = w.feed.list.bind(w.feed);
+      // 1001 is updated (true), 1002 is new (false), 1003 has no `isReplicated` key at all.
+      w.feed.list = async (query) => {
+        const page = await listed(query);
+        const flag: Record<number, boolean> = { 1001: true, 1002: false };
+        return {
+          ...page,
+          items: page.items.map((item) =>
+            item.resultCode in flag
+              ? { ...item, isReplicated: flag[item.resultCode]! }
+              : item,
+          ),
+        };
+      };
+
+      const started = await w.send('post', '/timelines/11/loads');
+      await w.settled(11);
+      const detail = await w.send('get', '/timelines/11/loads/1');
+
+      expect(started.status).toBe(202);
+      expect(detail.body.data).toMatchObject({
+        status: 'completed',
+        total: 3,
+        summary: { loaded: 3, skipped: [] },
+      });
+      expect(
+        w.loadsWorld.results.map((r) => [r.resultCode, r.isReplicated]),
+      ).toEqual([
+        [1001, true],
+        [1002, false],
+        [1003, null],
+      ]);
+    });
+  });
+
   describe('FR-1: the sync window is judged on the LAST step', () => {
     it('Sync in step 4: the preview says open (round 2, position 4), the start is 202, and the load is recorded with that round and step', async () => {
       useFiveSteps(w, 11);
@@ -949,6 +988,51 @@ describe('Step-1 loads routes (e2e)', () => {
       expect(
         JSON.stringify([list.body, detail.body]).toLowerCase(),
       ).not.toContain('changedfields');
+    });
+
+    // @akili-spec changes/result-origin-new-updated (ROU-R-2)
+    it('ROU-R-2: the round-2 memberships keep the flag of their item: 1003 true, 1004 false', async () => {
+      await prepareRoundTwo();
+      const listed = w.feed.list.bind(w.feed);
+      // Both returned results are re-submitted this time; 1005 stays as it was.
+      w.feed.list = async (query) => {
+        const page = await listed(query);
+        const flag: Record<number, boolean> = { 1003: true, 1004: false };
+        return {
+          ...page,
+          items: page.items.map((item) =>
+            item.resultCode in flag
+              ? {
+                  ...item,
+                  submittedAt: '2026-11-12T09:00:00.000Z',
+                  isReplicated: flag[item.resultCode]!,
+                }
+              : item,
+          ),
+        };
+      };
+
+      const started = await w.send('post', '/timelines/11/loads');
+      await w.settled(11);
+      const detail = await w.send('get', '/timelines/11/loads/2');
+
+      expect(started.status).toBe(202);
+      expect(detail.body.data).toMatchObject({
+        status: 'completed',
+        summary: {
+          loaded: 2,
+          loadedResubmitted: 2,
+          skipped: [{ reason: 'ALREADY_IN_THIS_TIMELINE', count: 3 }],
+        },
+      });
+      expect(
+        w.loadsWorld.results
+          .filter((r) => r.entryRound === 2)
+          .map((r) => [r.resultCode, r.isReplicated]),
+      ).toEqual([
+        [1003, true],
+        [1004, false],
+      ]);
     });
   });
 

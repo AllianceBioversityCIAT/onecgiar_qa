@@ -1,8 +1,8 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "da84d30d-ecb5-418c-8154-bf614d0d9b00",
-  "prevId": "1dd7a548-79d9-43c5-b1f5-2c485a313e37",
+  "id": "f1a3c591-35c8-4c16-8641-b75fcb694e78",
+  "prevId": "f4fe4bf9-de1d-4cfd-ad9b-4f16a8985b17",
   "tables": {
     "users": {
       "name": "users",
@@ -2137,6 +2137,13 @@
         "moved_early_at": {
           "name": "moved_early_at",
           "type": "datetime",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "is_replicated": {
+          "name": "is_replicated",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

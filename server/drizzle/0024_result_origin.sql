@@ -1,0 +1,1 @@
+ALTER TABLE `timeline_results` ADD `is_replicated` boolean;

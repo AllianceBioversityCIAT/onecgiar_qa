@@ -544,6 +544,9 @@ export class LoadRunner implements LoadRunnerPort {
         // Filled below, once the comparison is done (null without a previous).
         changedFields: null,
         title: titleOf(result.values),
+        // Result-origin ROU-R-2: the flag the list item had when this load read
+        // it; an absent or unknown one stays null, never false.
+        isReplicated: item.isReplicated ?? null,
         // Move-ahead-early MAE-NFR-4: the stamp of the round-2 row an early
         // move creates (who: the load's `started_by`). Left out otherwise.
         ...(load.earlyCells ? { movedEarlyAt: now } : {}),

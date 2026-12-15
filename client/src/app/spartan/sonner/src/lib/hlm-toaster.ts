@@ -6,6 +6,7 @@ import {
   computed,
   input,
   numberAttribute,
+  ViewEncapsulation,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
@@ -33,6 +34,16 @@ import type { ClassValue } from 'clsx';
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  encapsulation: ViewEncapsulation.None,
+  // sonner pins the icon box to 16px × 16px while the icons are `text-base`
+  // (1rem): with large system text the icon spilled over the message. 1rem
+  // keeps 16px at normal text and grows with the root font size.
+  styles: `
+    [data-sonner-toaster] [data-sonner-toast] [data-icon] {
+      width: 1rem;
+      height: 1rem;
+    }
+  `,
   template: `
     <brn-sonner-toaster
       [class]="_computedClass()"

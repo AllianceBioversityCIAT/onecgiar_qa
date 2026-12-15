@@ -50,6 +50,27 @@ describe('SpResultsPage', () => {
   });
   afterEach(() => http.verify());
 
+  it('the QA status filter lists its options in the order of the ring and its legend, not the order the server sent (UX sweep 15-Dec)', async () => {
+    await open();
+    // The server sends Returned before Quality Assessed, Auto-validated before Pending.
+    await flushResults(
+      7,
+      spResults({
+        options: {
+          ...spResults().options,
+          statuses: [
+            { key: 'returned_to_program', label: 'Returned to program' },
+            { key: 'auto_validated', label: 'Auto-validated' },
+            { key: 'pending', label: 'Pending' },
+            { key: 'quality_assessed', label: 'Quality Assessed' },
+          ],
+        },
+      }),
+    );
+    const page = harness.routeDebugElement!.componentInstance as { statusOptions(): readonly { label: string }[] };
+    expect(page.statusOptions().map((o) => o.label)).toEqual(['Quality Assessed', 'Returned to program', 'Pending', 'Auto-validated']);
+  });
+
   it("while another timeline loads, the old timeline's step and filters are not shown", async () => {
     await open();
     await flushResults(7);

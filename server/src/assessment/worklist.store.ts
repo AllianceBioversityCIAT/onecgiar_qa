@@ -125,6 +125,8 @@ export interface WorklistFilters {
   kpTypeKeys: readonly string[];
   /** changes/worklist-kp-type-melia (KPM-R-5): only KP rows whose MELIA flag is true. */
   meliaOnly: boolean;
+  /** changes/result-origin-new-updated (DD-2, DD-3): `new` = `is_replicated` 0, `updated` = 1; empty = no predicate. Required so a missed caller fails the build. */
+  origins: readonly ('new' | 'updated')[];
   /** Trimmed, never empty: result code prefix or title substring. */
   q: string | null;
 }
@@ -181,6 +183,8 @@ export interface WorklistRecord {
   kpTypeKey?: string | null;
   kpIsMelia?: boolean | null;
   kpGroup?: string | null;
+  /** changes/result-origin-new-updated (DD-2): `timeline_results.is_replicated`; absent or `null` = unknown. */
+  isReplicated?: boolean | null;
   /** Non-withdrawn comments of the assessment. */
   comments: number;
   /** P2-3911: non-withdrawn comments in `accepted`, `accepted_with_comment` or `disagreed`. */
@@ -217,6 +221,15 @@ export interface WorklistStatusCount {
    */
   assessmentStatus?: ResultAssessmentStatus | null;
   count: number;
+  /**
+   * @akili-spec changes/lead-round-two-counts (DD-1, design 7): of the group's
+   * memberships, those whose Lead row ended `quality_assessed` / `escalated`,
+   * and those still waiting for the Lead (round 2, open, pending, no finished
+   * Lead row). Absent = 0.
+   */
+  leadValidated?: number;
+  leadEscalated?: number;
+  leadNotYet?: number;
 }
 
 export interface WorklistStore {
@@ -252,6 +265,20 @@ const later = alias(timelineResults, 'later');
 type MembershipTable = typeof t | typeof later;
 /** @akili-spec escalation/round-2-live-result-list (LRL-R-2): the assessments of a row's chain, inside the count sub-selects. */
 const chainAssessments = alias(resultAssessments, 'chain_a');
+
+/**
+ * changes/result-origin-new-updated (DD-3): the predicate over the SET of origins.
+ * `new` = `is_replicated` 0, `updated` = 1, both = known (0 or 1); an unknown
+ * (NULL) row matches no origin, and an empty set adds nothing.
+ */
+function originWhere(origins: readonly ('new' | 'updated')[]): SQL | undefined {
+  const wantsNew = origins.includes('new');
+  const wantsUpdated = origins.includes('updated');
+  if (wantsNew && wantsUpdated) return sql`${t.isReplicated} in (0, 1)`;
+  if (wantsNew) return sql`${t.isReplicated} = 0`;
+  if (wantsUpdated) return sql`${t.isReplicated} = 1`;
+  return undefined;
+}
 
 /** `%`, `_` and `\` are LIKE metacharacters (MySQL's default escape is `\`). */
 function escapeLike(text: string): string {
@@ -345,6 +372,37 @@ function stepEscalatedSql(
 export function leadStepSql(): SQL {
   const ls = id('lead_step');
   return sql`(SELECT ${ls}.${id('position')} FROM ${id('timeline_steps')} ${ls} WHERE ${ls}.${id('timeline_id')} = ${t.timelineId} AND ${ls}.${id('audience')} = ${sql.raw("'lead_assessors'")})`;
+}
+
+/**
+ * @akili-spec changes/lead-round-two-counts (DD-1, design 7): the status of the
+ * membership's own row at its timeline's `lead_assessors` step, whatever the
+ * current step (NULL = no row). One row at most (unique per membership and step).
+ * Literals only: nothing is bound.
+ */
+function leadRowStatusSql(): SQL {
+  const lr = id('lead_row');
+  return sql`(SELECT ${lr}.${id('status')} FROM ${id('result_assessments')} ${lr} WHERE ${lr}.${id('timeline_result_id')} = ${t.id} AND ${lr}.${id('step_position')} = ${leadStepSql()})`;
+}
+
+/**
+ * @akili-spec changes/lead-round-two-counts (DD-1, DD-5): 1 when the membership
+ * falls in the Lead `bucket`, else 0, for a `SUM` over the counters groups.
+ * Round 1 gives none; a finished Lead row keeps its bucket whatever happened
+ * later; no finished Lead row is `not_yet` only while the membership is open
+ * and pending (never worded as a `<>` on Auto-validated, P-13).
+ */
+function leadBucketSumSql(bucket: 'validated' | 'escalated' | 'not_yet'): SQL {
+  const row = leadRowStatusSql();
+  const round2 = sql`${t.entryRound} = 2`;
+  const raw = (text: string) => sql.raw(`'${text}'`);
+  const matches =
+    bucket === 'validated'
+      ? sql`${row} = ${raw('quality_assessed')}`
+      : bucket === 'escalated'
+        ? sql`${row} = ${raw('escalated')}`
+        : sql`(${row} IS NULL OR ${row} NOT IN (${raw('quality_assessed')}, ${raw('escalated')})) AND ${t.endedAt} IS NULL AND ${t.status} = ${raw('pending')}`;
+  return sql`SUM(CASE WHEN ${round2} AND ${matches} THEN 1 ELSE 0 END)`;
 }
 
 /** P2-3917: the position of the membership's timeline `tpb` step (unique per timeline), NULL when it has none. */
@@ -686,6 +744,7 @@ export class DrizzleWorklistStore implements WorklistStore {
         ? inArray(t.kpTypeKey, [...filters.kpTypeKeys])
         : undefined,
       filters.meliaOnly ? eq(t.kpIsMelia, true) : undefined,
+      originWhere(filters.origins),
       q === null
         ? undefined
         : or(
@@ -743,6 +802,8 @@ export class DrizzleWorklistStore implements WorklistStore {
         kpTypeKey: t.kpTypeKey,
         kpIsMelia: t.kpIsMelia,
         kpGroup: t.kpGroup,
+        // changes/result-origin-new-updated (DD-7): the boolean column itself, so NULL stays NULL.
+        isReplicated: t.isReplicated,
         comments: this.commentCount(),
         answeredBySp: this.answeredCount(),
         assessmentId: a.id,
@@ -805,6 +866,16 @@ export class DrizzleWorklistStore implements WorklistStore {
         ),
         assessmentStatus: a.status,
         count: sql<number>`COUNT(*)`,
+        // changes/lead-round-two-counts: the Lead's round-2 buckets, summed per group (DD-5: no group column).
+        leadValidated: sql<
+          string | number
+        >`${leadBucketSumSql('validated')}`.as('leadValidated'),
+        leadEscalated: sql<
+          string | number
+        >`${leadBucketSumSql('escalated')}`.as('leadEscalated'),
+        leadNotYet: sql<string | number>`${leadBucketSumSql('not_yet')}`.as(
+          'leadNotYet',
+        ),
       })
       .from(t)
       .leftJoin(
@@ -875,6 +946,10 @@ export class DrizzleWorklistStore implements WorklistStore {
       kpTypeKey: row.kpTypeKey,
       kpIsMelia: row.kpIsMelia === null ? null : Boolean(row.kpIsMelia),
       kpGroup: row.kpGroup,
+      isReplicated:
+        row.isReplicated === null || row.isReplicated === undefined
+          ? null
+          : Boolean(row.isReplicated),
       comments: Number(row.comments),
       answeredBySp: Number(row.answeredBySp),
       assessedBy:
@@ -900,6 +975,9 @@ export class DrizzleWorklistStore implements WorklistStore {
       status: row.status,
       assessmentStatus: row.assessmentStatus,
       count: Number(row.count),
+      leadValidated: Number(row.leadValidated),
+      leadEscalated: Number(row.leadEscalated),
+      leadNotYet: Number(row.leadNotYet),
     }));
   }
 

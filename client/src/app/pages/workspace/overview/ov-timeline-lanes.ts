@@ -58,13 +58,14 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
   host: { class: 'block @container' },
   template: `
     <section aria-labelledby="overview-lanes-title" class="flex flex-col overflow-hidden rounded-xl border border-(--border) bg-(--surface) shadow-(--shadow-card)">
-      <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-5 pt-5 pb-4">
-        <h3 id="overview-lanes-title" class="m-0 min-w-0 flex-[1_1_8rem] text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">
+      <!-- "Open Cycle" stays beside the title: wrapped onto its own row it read as a second heading (390 px, 2x text). -->
+      <div data-testid="lanes-header" class="flex items-start justify-between gap-x-3 px-5 pt-5 pb-4">
+        <h3 id="overview-lanes-title" class="m-0 min-w-0 flex-1 text-(length:--fs-16) font-bold tracking-[-0.01em] text-balance text-(--text)">
           Progress by timeline
         </h3>
         <!-- Cycle is an admin screen: the other roles see the timelines without the link. -->
         @if (cycleLink()) {
-          <a hlmBtn qaBtn tone="link" size="sm" routerLink="/cycle" class="-mr-2.5">Open Cycle</a>
+          <a hlmBtn qaBtn tone="link" size="sm" routerLink="/cycle" class="-mr-2.5 -my-1 flex-none whitespace-nowrap">Open Cycle</a>
         }
       </div>
 

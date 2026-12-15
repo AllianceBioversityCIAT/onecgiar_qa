@@ -69,6 +69,7 @@ function criteria(
       resultTypeKeys: [],
       kpTypeKeys: [],
       meliaOnly: false,
+      origins: [],
       q: null,
     },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
@@ -313,6 +314,7 @@ describe('DrizzleWorklistStore SQL', () => {
           resultTypeKeys: [],
           kpTypeKeys: [],
           meliaOnly: false,
+          origins: [],
           q: '50%_x',
         },
       }),
@@ -752,6 +754,7 @@ describe('DrizzleWorklistStore KP type and MELIA', () => {
         resultTypeKeys: [],
         kpTypeKeys,
         meliaOnly,
+        origins: [],
         q: null,
       },
     });

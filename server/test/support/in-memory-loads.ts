@@ -518,6 +518,8 @@ export class InMemoryLoadsStore implements LoadsStore {
       changedFields: values.changedFields && [...values.changedFields],
       // The column is nullable: a membership written without a title reads null.
       title: values.title ?? null,
+      // Result-origin ROU-R-2: kept as read; absent reads null (unknown), never false.
+      isReplicated: values.isReplicated ?? null,
       // Move-ahead-early: only an early move's run stamps a row; left out otherwise, as before.
       ...(values.movedEarlyAt ? { movedEarlyAt: values.movedEarlyAt } : {}),
       // KPM-R-1: the KP fields as written; a membership without them reads null.

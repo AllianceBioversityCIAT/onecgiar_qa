@@ -114,6 +114,19 @@ export class ListWorklistQuery {
   melia?: 'true';
 
   @ApiPropertyOptional({
+    type: [String],
+    enum: ['new', 'updated'],
+    description:
+      'Result origin, comma-separated: `new` = first reported this phase, `updated` = copied from an earlier phase. Rows whose origin is unknown are listed only when `origin` is absent',
+  })
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(MAX_CSV_VALUES)
+  @IsIn(['new', 'updated'], { each: true })
+  origin?: ('new' | 'updated')[];
+
+  @ApiPropertyOptional({
     type: String,
     maxLength: 200,
     description: 'Result code (exact or prefix) or title (contains)',

@@ -251,3 +251,13 @@
 - P-16 / design 13: re-read the `origin/dev` journal, re-chain `prevId` and bump 0027's `when` at the merges; 0026 (reopen) goes after 0027. Tell the coordinator when the branch is pushed.
 - P-12: qatest walk on timeline 58's KPs after the dev deploy — real Reporting sends `knowledge_product.type` / `is_melia`; the backfill fills old KPs; spot-check a scoped assessor's `kpTypes`; case-exact label grouping on real MySQL.
 - Front: hand `front-contract.md` to Yeck.
+
+## Merge of `origin/staging` (7b944a3a) before dev — 2026-12-15
+- Why: design 13 — QA-11 (migration `0024_result_origin`, worklist origin filter) and QA-03 (round-2 Lead counters) reached staging; 0027 must chain on top of 0024 before the merge to dev.
+- Conflicts: 15 files / 32 hunks, all additive on both sides; resolved keeping both (filters `kpTypeKeys` / `meliaOnly` + `origins` in one `and(...)`; row `kp` + `isReplicated`; DTO `kpType` / `melia` + `origin`; both sides' specs and e2e blocks). Fallout fix: `worklist.store-origin.spec.ts` criteria gained `kpTypeKeys` / `meliaOnly`.
+- Migration: 0027 regenerated with `pnpm db:generate` on top of 0024 — exactly the same three ADD statements (byte-identical); journal idx 27 `0027_worklist_kp`, `when` 1797346790678 → **1797360541627**; snapshot `prevId` = 0024 snapshot id (f4fe4bf9-…); second `db:generate` → "No schema changes". The old `when` was never applied on TEST: the branch was never pushed and `origin/dev`'s journal has no 0027.
+- Evidence re-run (Leader inline): build clean; lint baseline only (`schema.spec.ts:3861`); `vitest run src` 5569 passed / 7 failed — 1 pre-existing `node:sqlite` (Node v20) + 6 environment failures on Windows in `ai-contract.spec.ts` (CRLF hash) and `no-qa-tokens.spec.ts` (backslash paths), files unchanged by this merge and this spec; full e2e 57 files / 1712 passed, 0 `[KpBackfill]` lines → **VERIFIED**.
+- Reviewer verdict: **PASS** — both sides intact in all 16 files; AND composition; in-memory parity; migration chain and monotonic `when`.
+- runtime events: provider-limit death (Implementer) ×1 → rung 3; provider-limit death (Reviewer) ×1 → rung 3.
+- ADVISORY: no single test combines `kpType` / `melia` with `origin`; schema.spec expected-shape key order differs from the column order (cosmetic).
+- Next: dev is locked by the coordinator (`onecgiar-qa-a1`) until SP view's `0028_sp_lead_center` lands; then re-read `origin/dev`'s journal and bump 0027's `when` above its max before the merge to dev.
