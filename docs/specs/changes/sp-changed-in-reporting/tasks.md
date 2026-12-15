@@ -14,7 +14,7 @@ Order: T-1 → T-2 → T-3 (serial).
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (~80 prod LOC · ~160 test LOC) |
 | Requirements | CIR-R-1 (all scenarios), R-2, R-3, R-4, R-5, R-6, NFR-1, NFR-2, NFR-4 |
 | Design | § 2, § 4 DD-1..DD-6, § 6; P-1..P-9 |
