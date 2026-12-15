@@ -6,6 +6,7 @@ import { filter } from 'rxjs';
 import { HlmInput } from '@spartan/input';
 import { AccessControl } from '../../../core/access/access-control';
 import { QA_STATUSES, QaStatus, WorklistOrigin } from '../../../core/api/assessment.models';
+import { reviewerLabel } from '../../../core/api/acting-role';
 import { SortState, TableSort } from '../../../core/list/table-sort';
 import { QaButtonImports, QaDialogImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard } from '../../../ui';
 import { ResultsSkeleton } from './results-skeleton';
@@ -24,13 +25,14 @@ const TABLE_SKELETON_BELOW = 10;
 /** Milliseconds the search box waits after the last key before asking the server. */
 const SEARCH_DEBOUNCE_MS = 300;
 
-type FilterKey = 'status' | 'program' | 'type' | 'origin';
+type FilterKey = 'status' | 'program' | 'type' | 'origin' | 'assessor';
 
 const FILTER_LABELS: Readonly<Record<FilterKey, string>> = {
   status: 'Status',
   program: 'Science program',
   type: 'Result type',
   origin: 'Origin',
+  assessor: 'Assessor',
 };
 
 const ORIGINS: readonly WorklistOrigin[] = ['new', 'updated'];
@@ -69,6 +71,9 @@ export function readFilters(params: ParamMap): ResultsFilters {
       .filter((n): n is number => n !== null),
     typeKeys: listParam(params.get('type')).filter((k) => k.length <= 255),
     origins: listParam(params.get('origin')).filter(isOrigin),
+    assessorIds: listParam(params.get('assessedBy'))
+      .map(positiveInt)
+      .filter((n): n is number => n !== null),
     q: (params.get('q') ?? '').slice(0, 200),
   };
 }
@@ -98,7 +103,7 @@ const urlKey = (f: ResultsFilters, sort: ListSort | null): string => `${JSON.str
 
 /** Identity of a list for its remembered place: filters and order, without the timeline (compared apart). */
 function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): string {
-  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.origins, f.q.trim(), sortParam(sort)]);
+  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.origins, f.assessorIds, f.q.trim(), sortParam(sort)]);
 }
 
 /**
@@ -129,6 +134,7 @@ export class ResultsView {
   protected readonly programs = signal<readonly string[]>([]);
   protected readonly types = signal<readonly string[]>([]);
   protected readonly origins = signal<readonly string[]>([]);
+  protected readonly assessors = signal<readonly string[]>([]);
   protected readonly search = signal('');
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -275,6 +281,7 @@ export class ResultsView {
     clearTimeout(this.searchTimer);
     void this.store.selectTimeline(id, this.current()).then(() => {
       this.dropUnoffered();
+      this.dropUnofferedAssessors();
       this.syncUrl();
     });
   }
@@ -290,6 +297,18 @@ export class ResultsView {
     this.refetch();
   }
 
+  /**
+   * F-095: an assessor the server does not offer (a link from before, another timeline, an older server without the
+   * filter) leaves the menu, the URL and the query, once the options are known.
+   */
+  private dropUnofferedAssessors(): void {
+    if (this.store.state() !== 'ready' || !this.assessors().length) return;
+    const offered = this.assessors().filter((v) => this.assessorOptions().some((o) => o.value === v));
+    if (offered.length === this.assessors().length) return;
+    this.assessors.set(offered);
+    this.refetch();
+  }
+
   // ---------- Menus (options from the server, limited to the caller's scope) ----------
   protected readonly statusOptions = computed(() => {
     const fromServer = this.store.options().statuses;
@@ -298,6 +317,10 @@ export class ResultsView {
   });
   protected readonly programOptions = computed(() =>
     this.store.options().programs.map((p) => ({ value: String(p.id), label: `${p.code} ${p.name}` })),
+  );
+  /** F-095: the assessors the server offers; none (an older server, or nobody has assessed) = no filter. */
+  protected readonly assessorOptions = computed(() =>
+    (this.store.options().assessors ?? []).map((p) => ({ value: String(p.id), label: reviewerLabel(p) })),
   );
   protected readonly typeOptions = computed(() =>
     this.store.options().resultTypes.map((t) => ({ value: t.key, label: t.label })),
@@ -310,6 +333,11 @@ export class ResultsView {
 
   protected setPrograms(value: readonly string[]): void {
     this.programs.set(value);
+    this.refetch();
+  }
+
+  protected setAssessors(value: readonly string[]): void {
+    this.assessors.set(value);
     this.refetch();
   }
 
@@ -357,7 +385,7 @@ export class ResultsView {
   protected readonly earlyOpen = computed(() => earlyOpenText(this.store.timeline(), this.store.writable(), this.store.rows()));
   protected readonly isAdmin = computed(() => this.store.timelines().some((t) => t.roles.includes('ADMIN')));
   protected readonly hasFilters = computed(
-    () => !!(this.statuses().length || this.programs().length || this.types().length || this.activeOrigins().length || this.search().trim()),
+    () => !!(this.statuses().length || this.programs().length || this.types().length || this.activeOrigins().length || this.assessors().length || this.search().trim()),
   );
 
   // ---------- Release as is (FR-10) ----------
@@ -410,6 +438,7 @@ export class ResultsView {
       program: labelOf(this.programOptions(), this.programs()),
       type: labelOf(this.typeOptions(), this.types()),
       origin: labelOf(this.originOptions, this.activeOrigins()),
+      assessor: labelOf(this.assessorOptions(), this.assessors()),
     };
     return (Object.keys(FILTER_LABELS) as FilterKey[])
       .filter((k) => values[k].length > 0)
@@ -420,6 +449,7 @@ export class ResultsView {
     if (key === 'status') this.statuses.set([]);
     else if (key === 'program') this.programs.set([]);
     else if (key === 'origin') this.origins.set([]);
+    else if (key === 'assessor') this.assessors.set([]);
     else this.types.set([]);
     this.refetch();
   }
@@ -431,6 +461,7 @@ export class ResultsView {
     this.programs.set([]);
     this.types.set([]);
     this.origins.set([]);
+    this.assessors.set([]);
     this.search.set('');
     this.refetch();
   }
@@ -445,12 +476,13 @@ export class ResultsView {
     this.programs.set(f.programIds.map(String));
     this.types.set(f.typeKeys);
     this.origins.set(f.origins);
+    this.assessors.set(f.assessorIds.map(String));
     this.search.set(f.q);
     this.sort.set(sort);
     this.pendingScroll.set(null);
     this.memory.last = f;
     this.memory.sort = sort;
-    const load = this.store.load(f, { sort, rows: place?.rows });
+    const load = this.store.load(f, { sort, rows: place?.rows }).then(() => this.dropUnofferedAssessors());
     if (!place) return;
     void load.then(() => {
       // Only if it is still that list: a filter, search or sort changed meanwhile starts at the top.
@@ -484,6 +516,7 @@ export class ResultsView {
       program: f.programIds.length ? f.programIds.join(',') : null,
       type: f.typeKeys.length ? f.typeKeys.join(',') : null,
       origin: f.origins.length ? f.origins.join(',') : null,
+      assessedBy: f.assessorIds.length ? f.assessorIds.join(',') : null,
       q: f.q.trim() ? f.q : null,
       sort: sortParam(sort),
     };
@@ -498,6 +531,7 @@ export class ResultsView {
     if (f.programIds.length) p.set('program', f.programIds.join(','));
     if (f.typeKeys.length) p.set('type', f.typeKeys.join(','));
     if (f.origins.length) p.set('origin', f.origins.join(','));
+    if (f.assessorIds.length) p.set('assessedBy', f.assessorIds.join(','));
     if (f.q.trim()) p.set('q', f.q);
     return convertToParamMap(Object.fromEntries(p));
   }
@@ -509,6 +543,7 @@ export class ResultsView {
       programIds: this.programs().map(Number).filter((n) => Number.isInteger(n) && n > 0),
       typeKeys: this.types(),
       origins: this.origins().filter(isOrigin),
+      assessorIds: this.assessors().map(Number).filter((n) => Number.isInteger(n) && n > 0),
       q: this.search(),
     };
   }
