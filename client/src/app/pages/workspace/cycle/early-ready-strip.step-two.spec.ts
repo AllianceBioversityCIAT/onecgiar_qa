@@ -171,12 +171,15 @@ describe('EarlyReadyStrip, step 1 → 2 and the chain', () => {
         await quiet({ status: 'ready', readiness: stepTwo({ available: false, reason: 'STEP_NOT_ASSESSORS', totals: { assessed: 0, notAssessed: 0, wouldNotFinish: 0, moved: 4 } }) });
         expect(two.ensure).toHaveBeenCalledWith(58);
         expect(text()).toBe('4 moved ahead to step 2');
+        expect(el().classList.contains('hidden')).toBe(false);
         expect(el().querySelector('button')).toBeNull();
       });
 
       it('shows nothing at all when nothing moved, while it loads or when the read fails', async () => {
         await quiet({ status: 'ready', readiness: stepTwo({ available: false, reason: 'STEP_NOT_ASSESSORS' }) });
         expect(text()).toBe('');
+        // Nothing to tell: the strip takes no room in the card (no extra gap under the step's dates).
+        expect(el().classList.contains('hidden')).toBe(true);
         await quiet({ status: 'loading', readiness: null });
         expect(text()).toBe('');
         expect(el().querySelector('[data-testid="early-strip-skeleton"]')).toBeNull();

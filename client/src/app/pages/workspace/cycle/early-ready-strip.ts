@@ -21,7 +21,7 @@ import { StepTwoMove } from './step-two-move';
 @Component({
   selector: 'qa-cycle-early-strip',
   imports: [NgTemplateOutlet, QaButtonImports, QaLoadingImports],
-  host: { class: 'relative z-10 block w-full' },
+  host: { class: 'relative z-10 block w-full', '[class.hidden]': 'silent()' },
   template: `
     @if (mover(); as m) {
       @let s = state();
@@ -103,6 +103,9 @@ export class EarlyReadyStrip {
   private readonly stepTwo = inject(StepTwoMove, { optional: true });
   protected readonly fmt = formatNumber;
   protected readonly copy = computed(() => EARLY_COPY[this.kind()]);
+
+  /** Quiet with nothing moved: the strip takes no room in the card. */
+  protected readonly silent = computed(() => this.quiet() && !this.readiness()?.totals.moved);
 
   /** The service of this strip's move (`null` outside the Cycle view). */
   protected readonly mover = computed(() => (this.kind() === 'step-two' ? this.stepTwo : this.early));
