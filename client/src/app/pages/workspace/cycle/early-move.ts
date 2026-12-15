@@ -7,14 +7,12 @@ import { Toasts } from '../../../core/http/toasts';
 import { newId } from '../../../core/http/unsent-queue';
 import { CycleLoads } from './cycle-loads';
 import { CycleStore } from './cycle-store';
+import { ReadFailure, ReadState, ReadinessReads } from './early-reads';
 import { Timeline } from './cycle.mock';
 import { CATALOG_MISSING_MESSAGE, READINESS_UNAVAILABLE_MESSAGE, earlyMoveErrorMessage } from './load.copy';
 
-/** The readiness of one timeline. A re-read keeps the last answer on screen while it runs. */
-export type EarlyReadState =
-  | { readonly status: 'loading'; readonly readiness: EarlyReadiness | null }
-  | { readonly status: 'ready'; readonly readiness: EarlyReadiness }
-  | { readonly status: 'error'; readonly message: string; readonly retry: boolean };
+/** The step 2 → 3 readiness of one timeline. A re-read keeps the last answer on screen while it runs. */
+export type EarlyReadState = ReadState<EarlyReadiness>;
 
 /** After these the same request may still go through: retry with the SAME key (front contract § 2, idempotency). */
 function retrySameKey(e: ApiError): boolean {
@@ -45,9 +43,10 @@ export class EarlyMove {
   private readonly store = inject(CycleStore);
   private readonly toasts = inject(Toasts);
 
-  private readonly reads = signal<ReadonlyMap<number, EarlyReadState>>(new Map());
-  /** Latest read per timeline: an older answer that lands later is dropped. */
-  private readonly generation = new Map<number, number>();
+  private readonly reads = new ReadinessReads<EarlyReadiness>(
+    (apiId) => firstValueFrom(this.api.earlyReadiness(apiId)),
+    (e) => this.readFailure(e),
+  );
 
   /** The drawer. */
   readonly open = signal(false);
@@ -63,7 +62,7 @@ export class EarlyMove {
   /** Server ids of the timelines whose matrix shows results already moved early. */
   readonly movedTimelines = computed<ReadonlySet<number>>(() => {
     const out = new Set<number>();
-    for (const [id, s] of this.reads()) {
+    for (const [id, s] of this.reads.all()) {
       const r = s.status === 'error' ? null : s.readiness;
       if (r && r.totals.moved > 0) out.add(id);
     }
@@ -82,36 +81,26 @@ export class EarlyMove {
   }
 
   stateOf(apiId: number): EarlyReadState | null {
-    return this.reads().get(apiId) ?? null;
+    return this.reads.stateOf(apiId);
   }
 
   /** Read once per timeline (the strip calls it when its card shows). */
-  async ensure(apiId: number): Promise<void> {
-    if (!this.reads().has(apiId)) await this.read(apiId);
+  ensure(apiId: number): Promise<void> {
+    return this.reads.ensure(apiId);
   }
 
-  async read(apiId: number): Promise<void> {
-    const gen = (this.generation.get(apiId) ?? 0) + 1;
-    this.generation.set(apiId, gen);
-    const before = this.stateOf(apiId);
-    this.set(apiId, { status: 'loading', readiness: before && before.status !== 'error' ? before.readiness : null });
-    try {
-      const readiness = await firstValueFrom(this.api.earlyReadiness(apiId));
-      if (this.generation.get(apiId) === gen) this.set(apiId, { status: 'ready', readiness });
-    } catch (error) {
-      if (this.generation.get(apiId) !== gen) return;
-      const e = toApiError(error);
-      if (e.code === LOAD_ERROR.TIMELINES_NOT_FOUND) {
-        this.set(apiId, { status: 'error', message: 'This timeline no longer exists. The list was reloaded.', retry: false });
-        void this.store.load(true);
-      } else if (e.code === LOAD_ERROR.CATALOG_MISSING) {
-        this.set(apiId, { status: 'error', message: CATALOG_MISSING_MESSAGE, retry: false });
-      } else if (e.code === LOAD_ERROR.SERVICE_UNAVAILABLE) {
-        this.set(apiId, { status: 'error', message: READINESS_UNAVAILABLE_MESSAGE, retry: true });
-      } else {
-        this.set(apiId, { status: 'error', message: e.message || READINESS_UNAVAILABLE_MESSAGE, retry: true });
-      }
+  read(apiId: number): Promise<void> {
+    return this.reads.read(apiId);
+  }
+
+  private readFailure(e: ApiError): ReadFailure {
+    if (e.code === LOAD_ERROR.TIMELINES_NOT_FOUND) {
+      void this.store.load(true);
+      return { message: 'This timeline no longer exists. The list was reloaded.', retry: false };
     }
+    if (e.code === LOAD_ERROR.CATALOG_MISSING) return { message: CATALOG_MISSING_MESSAGE, retry: false };
+    if (e.code === LOAD_ERROR.SERVICE_UNAVAILABLE) return { message: READINESS_UNAVAILABLE_MESSAGE, retry: true };
+    return { message: e.message || READINESS_UNAVAILABLE_MESSAGE, retry: true };
   }
 
   /** From a step-2 strip, which knows only the server id. */
@@ -168,7 +157,4 @@ export class EarlyMove {
     }
   }
 
-  private set(apiId: number, state: EarlyReadState): void {
-    this.reads.update((m) => new Map(m).set(apiId, state));
-  }
 }
