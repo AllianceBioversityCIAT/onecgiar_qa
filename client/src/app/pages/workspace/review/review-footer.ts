@@ -10,7 +10,8 @@ export type FooterMode = 'normal' | 'warn' | 'confirm';
   templateUrl: './review-footer.html',
   host: {
     class:
-      '@container flex min-h-[72px] flex-none flex-wrap items-center gap-y-2.5 border-t border-(--border) bg-(--surface) px-6 py-3 max-sm:px-4',
+      // Padding and row gap in px: with large text they do not grow, so the bar stays as short as it can (same look at 100 %).
+      '@container flex min-h-[72px] flex-none flex-wrap items-center gap-y-[10px] border-t border-(--border) bg-(--surface) px-6 py-[12px] max-sm:px-4',
     // UX-20: Escape leaves the confirm step like "Keep working". On the document: the button that opened the step
     // ("Finish anyway") is gone by then, so the focus is usually not inside the footer.
     '(document:keydown.escape)': 'onEscape($event)',
