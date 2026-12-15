@@ -8,7 +8,7 @@
   1. Wait until QA-11 (`changes/result-origin-new-updated`, migration 0024) is on `staging`. Order: QA-11 → step-two → reopen.
   2. `git merge --no-ff origin/staging` into this branch (no rebase).
   3. Apply the QA-11 fixture fixes already done on `dev`: `worklist.store-moved-step-two.spec.ts` filters `origins: []`; `regression-without-step-two-move.e2e-spec.ts` worklist row key set gains `isReplicated`; INSERT column pins gain `is_replicated`; `timeline_results` fixtures gain `isReplicated`.
-  4. Re-chain 0025 after 0024: `0025_snapshot.json` `prevId` = staging's 0024 snapshot id, journal `when` > 0024's; rebuild the snapshot from the merged schema; `.sql` count pin; `drizzle-kit check`, `tsc` parity, full suites.
+  4. Re-chain 0025 after 0024: `0025_snapshot.json` `prevId` = staging's 0024 snapshot id; set the journal `when` to the current time at merge (drizzle applies by `when` and skips any entry lower than the last applied; 0027 KP/MELIA and maybe 0028/0029 may already be on staging or TEST, so `when` must be greater than every entry already there, not only 0024's); rebuild the snapshot from the merged schema; `.sql` count pin; `drizzle-kit check`, `tsc` parity, full suites.
   5. Staging merge only with Yeck's OK (`merge --no-ff` + push).
 - **P-24:** handled by reopen's T-11 (moved results excluded from a step-1 reopen) — must land on `feat/reopen-step-one` before either branch reaches staging.
 - **tsc over specs:** branch = staging baseline (48 errors, none from this spec) at `b16359c1`.
