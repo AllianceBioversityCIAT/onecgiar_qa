@@ -531,6 +531,42 @@ describe('ResultsView on the worklist API', () => {
     expect(options).toContainEqual({ value: 'removed_not_submitted', label: 'Removed from QA process (Not submitted)' });
   });
 
+  it('QA-03: counters.roundTwoLead shows the Lead round-2 card with its three numbers', async () => {
+    api.pageAnswer = () =>
+      of(page([row('1')], { counters: { pending: 14, finished: 2, total: 16, roundTwoLead: { validated: 1, escalated: 1, notYetAssessed: 14 } } }));
+    const harness = await open('/results');
+    const card = harness.routeNativeElement!.querySelector('[data-testid="round-two-lead"]');
+    expect(card).not.toBeNull();
+    const legend = [...card!.querySelectorAll('[data-testid="round-two-lead-legend"] li')].map((li) => [...li.querySelectorAll('span')].map((x) => x.textContent!.trim()).filter(Boolean).join(' '));
+    expect(legend).toEqual(['Validated in round 2 1 6%', 'Escalated 1 6%', 'Not yet assessed 14 88%']);
+    expect(card!.textContent).not.toContain('Filters do not change these numbers.');
+  });
+
+  it('QA-03: the round-2 numbers are the server\'s and stay the same under filters (the card says so)', async () => {
+    const roundTwoLead = { validated: 1, escalated: 1, notYetAssessed: 14 };
+    api.pageAnswer = () => of(page([row('1')], { counters: { pending: 14, finished: 2, total: 16, roundTwoLead } }));
+    const harness = await open('/results?status=pending&program=7');
+    const card = harness.routeNativeElement!.querySelector('[data-testid="round-two-lead"]')!;
+    expect(card.textContent).toContain('Filters do not change these numbers.');
+    const counts = [...card.querySelectorAll('[data-testid="round-two-lead-legend"] li')].map((li) => li.querySelector('.font-semibold')!.textContent!.trim());
+    expect(counts).toEqual(['1', '1', '14']);
+  });
+
+  it('QA-03: no roundTwoLead (older server): no card', async () => {
+    api.pageAnswer = () => of(page([row('1')], { counters: { pending: 4, finished: 6, total: 10 } }));
+    const harness = await open('/results');
+    expect(text(harness)).toContain('10 in this timeline');
+    expect(harness.routeNativeElement!.querySelector('[data-testid="round-two-lead"]')).toBeNull();
+  });
+
+  it('QA-03: roundTwoLead {0,0,0} (no round 2 yet): no card', async () => {
+    api.pageAnswer = () =>
+      of(page([row('1')], { counters: { pending: 4, finished: 6, total: 10, roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 } } }));
+    const harness = await open('/results');
+    expect(text(harness)).toContain('10 in this timeline');
+    expect(harness.routeNativeElement!.querySelector('[data-testid="round-two-lead"]')).toBeNull();
+  });
+
   it('no byStatus (older server): no round-2 counts', async () => {
     api.pageAnswer = () => of(page([row('1')], { counters: { pending: 4, finished: 6, total: 10 } }));
     const harness = await open('/results');
