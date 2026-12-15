@@ -160,7 +160,7 @@ export function readOnlyText(reason: WorklistReadOnlyReason | null): string | nu
     case null:
       return null;
     case 'admin_read_only':
-      return 'You are viewing this timeline as an admin: results open as Assessor (Lead Assessor in round 2). Switch to Read only in Act as.';
+      return 'You are viewing this timeline as an admin: results open as Assessor (Lead Assessor in round 2). To only look, open a result and pick Read only in Act as.';
     case 'step_upcoming':
       return 'Your assessment step has not opened yet: results open read only until it does.';
     case 'step_closed':
