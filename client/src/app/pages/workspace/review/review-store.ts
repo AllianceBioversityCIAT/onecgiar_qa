@@ -1103,12 +1103,17 @@ export class ReviewStore implements OnDestroy {
     const at = this.target();
     if (!at || this.readOnly() || this.switchingRole() || role === this.actingRole()) return;
     if (role !== null && !this.actingRoles().includes(role)) return;
+    const previous = this.acting.pick()?.role ?? null;
     this.acting.set(at.timelineId, at.resultCode, role);
     this.quickLoaded = null;
     this.quickComments.set([]);
     this.switchingRole.set(true);
     try {
-      await this.reload();
+      // The read for the new role failed: the page still shows the old role's view, so the role goes back with it
+      // (every later call would carry a role the screen does not show). The toast says why (reload).
+      await this.reload(undefined, () => {
+        if (this.still(at)) this.acting.set(at.timelineId, at.resultCode, previous);
+      });
     } finally {
       this.switchingRole.set(false);
     }
@@ -1237,7 +1242,7 @@ export class ReviewStore implements OnDestroy {
    * Reads the assessment again in place (no skeleton). `fresh()` false = a write of the app moved while reading:
    * the answer is not painted (it could undo the newer write on screen) and the caller asks again later.
    */
-  private async reload(fresh: () => boolean = () => true): Promise<boolean> {
+  private async reload(fresh: () => boolean = () => true, onFail?: () => void): Promise<boolean> {
     const at = this.target();
     if (!at) return true;
     try {
@@ -1255,6 +1260,12 @@ export class ReviewStore implements OnDestroy {
       // (the next write is refused again and tries this read once more).
       const e = toApiError(error);
       if (this.still(at) && (e.status === 403 || e.status === 404)) this.fail(this.seq, { code: e.code, message: e.message });
+      // The view GET is silent (its first read has the error card): any other failure is said here, once, so a
+      // refresh, a read after an outdated page or a role switch never fails without a word (401: the session handles it).
+      else if (this.still(at) && e.status !== 401) {
+        onFail?.();
+        this.toasts.error(e.message);
+      }
       return true;
     }
   }

@@ -82,14 +82,16 @@ describe('AiChip', () => {
     expect(el.textContent).not.toMatch(/incorrect/i);
   });
 
-  it('keeps the line breaks of the explanation (bullets one per line)', () => {
+  it('shows the "- " lines of the explanation as a real list, the plain lines as paragraphs (UX sweep 15-Dec)', () => {
     const { el } = renderOpen({
       ...red,
-      explanation: '- Novelty: a new process.\n- Positive change: farmers adopt it.',
+      explanation: 'Two criteria fail.\n- Novelty: a new process.\n- Positive change: farmers adopt it.',
     } as typeof red);
-    const p = el.querySelector<HTMLElement>('[data-testid="ai-explanation"]')!;
-    expect(p.classList).toContain('whitespace-pre-line');
-    expect(p.textContent?.trim()).toBe('- Novelty: a new process.\n- Positive change: farmers adopt it.');
+    const why = el.querySelector<HTMLElement>('[data-testid="ai-explanation"]')!;
+    expect(why.querySelector('p')?.textContent?.trim()).toBe('Two criteria fail.');
+    const items = [...why.querySelectorAll('ul > li')].map((li) => li.textContent?.trim());
+    expect(items).toEqual(['Novelty: a new process.', 'Positive change: farmers adopt it.']);
+    expect(why.textContent).not.toContain('- Novelty');
   });
 
   it('copies to the comment through the page, never by itself', () => {

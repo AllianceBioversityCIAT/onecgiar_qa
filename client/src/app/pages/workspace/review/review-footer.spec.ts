@@ -75,6 +75,37 @@ describe('ReviewFooter progress (F-067)', () => {
   });
 });
 
+describe('ReviewFooter Finish with pending fields (UX sweep 15-Dec)', () => {
+  const text = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const render = () => {
+    const fixture = TestBed.createComponent(ReviewFooter);
+    fixture.componentRef.setInput('mode', 'warn');
+    fixture.componentRef.setInput('warnCount', 3);
+    fixture.detectChanges();
+    return fixture;
+  };
+  const button = (el: Element, name: string) => [...el.querySelectorAll('button')].find((b) => text(b) === name)!;
+
+  it('"Review them" is the primary action and "Finish anyway" the secondary one', () => {
+    const el = render().nativeElement as HTMLElement;
+    expect(button(el, 'Review them').className).toContain('bg-(--primary)');
+    expect(button(el, 'Finish anyway').className).not.toContain('bg-(--primary)');
+  });
+
+  it('each one still does what it did', () => {
+    const fixture = render();
+    const review = vi.fn();
+    const anyway = vi.fn();
+    fixture.componentInstance.reviewThem.subscribe(review);
+    fixture.componentInstance.finishAnyway.subscribe(anyway);
+    button(fixture.nativeElement, 'Review them').click();
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(anyway).not.toHaveBeenCalled();
+    button(fixture.nativeElement, 'Finish anyway').click();
+    expect(anyway).toHaveBeenCalledTimes(1);
+  });
+});
+
 /**
  * Phone with large text (390px at 130 % / 200 %): the footer was cut on the right ("Finish assessment" and the bar ran
  * off the screen) and took ~40 % of the height. jsdom has no layout, so this guards the classes the fix relies on: every
