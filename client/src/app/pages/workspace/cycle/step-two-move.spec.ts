@@ -386,6 +386,9 @@ describe('StepTwoMove', () => {
       const lostThenRefused = async () => {
         moveAnswer = () => throwError(() => apiError(500, 'INTERNAL_ERROR'));
         await stepTwo.move(SP03);
+        // The quiet check after the lost answer (empty history here) is over before the retry.
+        await flush();
+        api.history.mockClear();
         calls = [];
         api.readiness.mockClear();
         moveAnswer = () => throwError(() => apiError(409, 'EARLY_CELLS_NOT_READY'));
@@ -444,6 +447,40 @@ describe('StepTwoMove', () => {
         expect(toasts.success).not.toHaveBeenCalled();
       });
 
+      // The answer is lost but the move went through: the re-read shows the cells moved, so they can no longer be chosen
+      // and there is no retry left to ask. The history tells it was ours, with no tap from the admin.
+      it.each([
+        ['a 5xx', () => apiError(500, 'INTERNAL_ERROR')],
+        ['a network failure or a timeout (status 0)', () => new ApiError({ status: 0, code: CLIENT_ERROR.NETWORK, message: 'offline' })],
+      ])('after %s, a move of ours in the history is shown as done without a retry', async (_label, error) => {
+        moveAnswer = () => throwError(error);
+        historyAnswer = () => of([moveItem()]);
+        expect(await stepTwo.move(SP03)).toBe(false);
+        await flush();
+        expect(api.history).toHaveBeenCalledWith(58);
+        expect(toasts.success).toHaveBeenCalledWith(expect.stringMatching(/^2 results moved to step 2/));
+        expect(stepTwo.error()).toBeNull();
+        expect(stepTwo.open()).toBe(false);
+        // Done: the next move of those cells is a new request.
+        moveAnswer = () => of(DONE);
+        stepTwo.openDrawer(T58);
+        await stepTwo.move(SP03);
+        expect(keys()[1]).not.toBe(keys()[0]);
+      });
+
+      it('after a lost answer, no move of ours in the history: the error stays and the key is kept for the retry', async () => {
+        moveAnswer = () => throwError(() => apiError(500, 'INTERNAL_ERROR'));
+        historyAnswer = () => of([moveItem({ movedBy: { id: 2, nickname: 'Bo' } })]);
+        await stepTwo.move(SP03);
+        await flush();
+        expect(toasts.success).not.toHaveBeenCalled();
+        expect(stepTwo.error()).toMatch(/./);
+        expect(stepTwo.open()).toBe(true);
+        moveAnswer = () => of(DONE);
+        await stepTwo.move(SP03);
+        expect(keys()[1]).toBe(keys()[0]);
+      });
+
       it('ours is found behind a newer move of another admin', async () => {
         await lostThenRefused();
         historyAnswer = () => of([moveItem({ id: 8, movedBy: { id: 2, nickname: 'Bo' }, counts: { returned: 9, qualityAssessed: 0 } }), moveItem()]);
@@ -481,6 +518,9 @@ describe('StepTwoMove', () => {
       it('a retry that goes through (200, or the replayed first answer) is simply done: no history read', async () => {
         moveAnswer = () => throwError(() => new ApiError({ status: 0, code: CLIENT_ERROR.NETWORK, message: 'offline' }));
         await stepTwo.move(SP03);
+        // The lost answer has its own quiet check (empty history: not done); the retry below reads no history.
+        await flush();
+        api.history.mockClear();
         moveAnswer = () => of(DONE);
         expect(await stepTwo.move(SP03)).toBe(true);
         expect(api.history).not.toHaveBeenCalled();

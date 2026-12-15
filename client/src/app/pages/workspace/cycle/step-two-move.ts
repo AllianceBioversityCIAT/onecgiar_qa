@@ -171,12 +171,27 @@ export class StepTwoMove {
       if (REREAD_AFTER.has(e.code)) void this.read(apiId);
       // A lost answer (network, timeout, 5xx) says nothing about the move: it may have gone through. The matrix tells;
       // the key stays as it is for the retry. Quiet: offline, this read fails too, and the matrix must stay on screen.
-      else if (e.status === 0 || e.status >= 500) void this.reads.read(apiId, true);
+      else if (e.status === 0 || e.status >= 500) void this.confirmLost(apiId, cells, attempt, stillHere);
       if (e.code === STEP_TWO_ERROR.TIMELINES_NOT_FOUND) void this.store.load(true);
       return false;
     } finally {
       this.moving.set(false);
     }
+  }
+
+  /**
+   * After a lost answer: read the matrix again (quiet) and ask the history whether the move went through. If it did,
+   * the chosen cells are already moved, so the admin has nothing left to retry: tell it as done, here. Only while that
+   * attempt is still the pending one and no other move runs; offline, or with no move of ours, the error stays.
+   */
+  private async confirmLost(apiId: number, cells: readonly EarlyCellRef[], attempt: Attempt, stillHere: () => boolean): Promise<void> {
+    await this.reads.read(apiId, true);
+    const ours = await this.findOurMove(apiId, cells, attempt.since);
+    if (!ours || ours === 'unknown' || this.pending !== attempt || this.moving()) return;
+    this.pending = null;
+    const here = stillHere();
+    if (here) this.error.set(null);
+    this.finished(apiId, ours.counts, here);
   }
 
   /** A move went through: say what it did (the real counts), close its drawer and read its matrix again. */
