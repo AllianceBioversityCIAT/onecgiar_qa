@@ -514,6 +514,7 @@ describe('Round 2 scope of the Lead (e2e)', () => {
           removed_not_submitted: 0,
           not_finished: 0,
         },
+        roundTwoLead: { validated: 0, escalated: 1, notYetAssessed: 0 },
       });
 
       const all = await a.send('get', '/timelines/1/worklist', {

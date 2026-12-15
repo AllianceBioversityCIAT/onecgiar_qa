@@ -52,6 +52,7 @@ const page = (
     total: 0,
     autoValidated: 0,
     byStatus: {} as WorklistPage['counters']['byStatus'],
+    roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
   },
   writable: false,
   noActiveRole: false,

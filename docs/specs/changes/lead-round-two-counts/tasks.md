@@ -14,7 +14,7 @@ T-1 (roundTwoLead counters: store + service + fake + model + tests) → T-2 (fro
 
 ## T-1: Add `counters.roundTwoLead` to the worklist
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** RTL-R-1 (Scenario: three outcomes — AND IT MUST count each membership at most once; Scenario: escalated stays escalated — BUT must NOT move to validated; Scenario: round-1 memberships / zeros), RTL-R-2 (Scenario: ended before the Lead finished; Scenario: Auto-validated; Scenario: ended after the Lead finished), RTL-R-3 (Scenario: filters and page; Scenario: other counters unchanged — BUT must NOT run more statements; Scenario: every response that carries counters), RTL-R-4 (OpenAPI part), RTL-NFR-1, RTL-NFR-2, RTL-NFR-3

@@ -203,6 +203,7 @@ describe('Worklist routes (e2e)', () => {
           removed_not_submitted: 0,
           not_finished: 0,
         },
+        roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
       });
       expect(res.body.data.writable).toBe(true);
       expect(res.body.data.noActiveRole).toBe(false);
@@ -378,6 +379,157 @@ describe('Worklist routes (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.rows).toHaveLength(1);
       expect(res.body.data.writable).toBe(false);
+    });
+  });
+
+  // @akili-spec changes/lead-round-two-counts (RTL-R-1, RTL-R-2, RTL-R-3): the Lead's round-2 work by result state.
+  describe('counters.roundTwoLead', () => {
+    const LEAD_STEP = 3;
+    const TPB_STEP = 4;
+    const PPU_STEP = 5;
+    const admin = () => bearer('sub-admin');
+    const zeros = { validated: 0, escalated: 0, notYetAssessed: 0 };
+
+    beforeEach(() => {
+      // Timeline 4: the five steps of a round-2 timeline (assessors, programs, lead, tpb, ppu).
+      a.world.timelines.push({
+        id: 4,
+        name: 'Round two',
+        kind: 'official',
+        steps: [
+          ...defaultFakeSteps(),
+          {
+            position: TPB_STEP,
+            name: 'Step 4',
+            audience: 'tpb',
+            opensAt: '2026-06-01T00:00' as never,
+            closesAt: '2026-06-30T23:59' as never,
+          },
+          {
+            position: PPU_STEP,
+            name: 'Step 5',
+            audience: 'ppu',
+            opensAt: '2026-07-01T00:00' as never,
+            closesAt: '2026-07-31T23:59' as never,
+          },
+        ],
+      });
+    });
+
+    /** A membership of timeline 4, with its Lead row when `lead` is given. */
+    function seed(
+      resultCode: number,
+      extra: Partial<FakeMembership>,
+      lead?: 'pending' | 'quality_assessed' | 'escalated',
+    ): FakeMembership {
+      const m = membership(resultCode, { timelineId: 4, round: 2, ...extra });
+      a.world.memberships.push(m);
+      if (lead !== undefined) {
+        a.world.assessments.push({
+          id: m.id,
+          membershipId: m.id,
+          stepPosition: LEAD_STEP,
+          status: lead,
+        });
+      }
+      return m;
+    }
+
+    const counters = async (query = '') => {
+      const res = await a.send('get', `/timelines/4/worklist${query}`, {
+        token: admin(),
+      });
+      expect(res.status).toBe(200);
+      return res.body.data.counters;
+    };
+
+    it('counts a validated, an escalated and two not-yet-assessed round-2 results (a pending Lead row, and none)', async () => {
+      seed(201, {}, 'quality_assessed');
+      seed(202, {}, 'escalated');
+      seed(203, {}, 'pending');
+      seed(204, {});
+      const c = await counters();
+      expect(c.roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 1,
+        notYetAssessed: 2,
+      });
+      // The other counters are what they were: the four memberships by their own status.
+      expect(c.total).toBe(4);
+    });
+
+    it('an escalated result stays escalated after the TPB and the PPU finish it, and validated does not move', async () => {
+      seed(201, {}, 'quality_assessed');
+      const escalated = seed(202, {}, 'escalated');
+      expect((await counters()).roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 1,
+        notYetAssessed: 0,
+      });
+      a.world.assessments.push(
+        {
+          id: 9001,
+          membershipId: escalated.id,
+          stepPosition: TPB_STEP,
+          status: 'escalated',
+        },
+        {
+          id: 9002,
+          membershipId: escalated.id,
+          stepPosition: PPU_STEP,
+          status: 'quality_assessed',
+        },
+      );
+      const after = await counters();
+      expect(after.roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 1,
+        notYetAssessed: 0,
+      });
+      // The current step did move: the QA status is no longer the Lead's.
+      expect(after.byStatus.quality_assessed).toBe(2);
+    });
+
+    it('a round-2 result ended released_qaed with a pending Lead row, and an Auto-validated one with no Lead row, count in none', async () => {
+      seed(201, { ended: true, endReason: 'released_qaed' }, 'pending');
+      seed(202, { status: 'auto_validated' });
+      expect((await counters()).roundTwoLead).toEqual(zeros);
+    });
+
+    it('a Lead row finished before the result ended released_qaed keeps its bucket', async () => {
+      seed(
+        201,
+        { ended: true, endReason: 'released_qaed' },
+        'quality_assessed',
+      );
+      expect((await counters()).roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 0,
+        notYetAssessed: 0,
+      });
+    });
+
+    it('round-1 results count in none, and a timeline with no round 2 answers zeros', async () => {
+      seed(201, { round: 1 });
+      seed(202, { round: 1 });
+      a.world.assessments.push({
+        id: 9100,
+        membershipId: 1,
+        stepPosition: 1,
+        status: 'pending',
+      });
+      expect((await counters()).roundTwoLead).toEqual(zeros);
+    });
+
+    it('the programId and status filters and a one-row page give the same block', async () => {
+      seed(201, { programId: 1 }, 'quality_assessed');
+      seed(202, { programId: 2 }, 'escalated');
+      seed(203, { programId: 1 }, 'pending');
+      const whole = (await counters()).roundTwoLead;
+      expect(whole).toEqual({ validated: 1, escalated: 1, notYetAssessed: 1 });
+      expect((await counters('?programId=2')).roundTwoLead).toEqual(whole);
+      expect((await counters('?status=pending')).roundTwoLead).toEqual(whole);
+      expect((await counters('?limit=1')).roundTwoLead).toEqual(whole);
     });
   });
 
