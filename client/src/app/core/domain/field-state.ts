@@ -121,8 +121,8 @@ export interface FieldState {
   readonly mark: FieldMark | null;
   /**
    * F-033: hidden when its value is empty (the caller judges the value): Reporting does not require it for this result
-   * (`required: false`; absent = always shown), it is not an Assessed core field, and it carries no comment (any,
-   * withdrawn too) nor round-1 thread.
+   * (`required: false`; absent = always shown), it is not an Assessed core field, it carries no comment (any,
+   * withdrawn too) nor round-1 thread, and Reporting did not change it (`changedInReporting`, see `staysOnPage`).
    */
   readonly hiddenWhenEmpty: boolean;
 }
@@ -140,9 +140,18 @@ export function fieldMark(f: AssessmentField): FieldMark | null {
   return hasOpenComment(f) ? 'commented' : isGreen(f) ? 'validated' : 'not_validated';
 }
 
+/**
+ * A field no hiding rule may take off the page (F-033's empty rule and the ToC Yes/No share it, so they cannot drift):
+ * an Assessed core field (Finish needs it reachable), one carrying a comment (any, withdrawn too) or a round-1 thread,
+ * and one Reporting changed (`changedInReporting`). The last one matters in round 1 (reopen-step-one FR-6): after a
+ * re-lock the tag can sit on ANY field, also an empty optional one the program has just filled in Reporting, and the
+ * tag with its current value is what the assessor has to see. Round 2 sends the tag on actionable fields only.
+ */
+const staysOnPage = (f: AssessmentField): boolean =>
+  (isAssessed(f) && f.core) || f.comments.length > 0 || !!f.thread?.length || !!f.changedInReporting;
+
 /** F-033: hidden when its value is empty (see `FieldState.hiddenWhenEmpty`); it does not depend on the reader. */
-export const isHiddenWhenEmpty = (f: AssessmentField): boolean =>
-  f.required === false && !(isAssessed(f) && f.core) && f.comments.length === 0 && !f.thread?.length;
+export const isHiddenWhenEmpty = (f: AssessmentField): boolean => f.required === false && !staysOnPage(f);
 
 /** The answer of the result's one `toc.planned_result` Yes/No: `null` when empty or not recognised (nothing is hidden). */
 export type PlannedBranch = 'yes' | 'no' | null;
@@ -169,12 +178,12 @@ export function plannedBranch(value: unknown): PlannedBranch {
 
 /**
  * The field does not apply on the answer of `toc.planned_result` (`Yes` drops the No-branch questions, `No` drops the
- * entries). Same exemptions as `isHiddenWhenEmpty`: never an Assessed core field (Finish needs it reachable: the server
- * asks the configuration's core fields whatever this answer is), and never one carrying a comment (any, withdrawn too) or
- * a round-1 thread. It does not look at the value.
+ * entries). Same exemptions as `isHiddenWhenEmpty` (`staysOnPage`): never an Assessed core field (Finish needs it
+ * reachable: the server asks the configuration's core fields whatever this answer is), never one carrying a comment (any,
+ * withdrawn too) or a round-1 thread, and never one Reporting changed. It does not look at the value.
  */
 export const isHiddenByPlannedResult = (f: AssessmentField, branch: PlannedBranch): boolean =>
-  branch !== null && HIDDEN_ON[branch].includes(f.key) && !(isAssessed(f) && f.core) && f.comments.length === 0 && !f.thread?.length;
+  branch !== null && HIDDEN_ON[branch].includes(f.key) && !staysOnPage(f);
 
 /** The state of one field for one reader. The one rule every Review surface reads (T1). */
 export function fieldState(f: AssessmentField, reader: FieldReader): FieldState {

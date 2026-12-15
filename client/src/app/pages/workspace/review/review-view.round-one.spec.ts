@@ -8,7 +8,7 @@ import { AccessControl } from '../../../core/access/access-control';
 import { AiSuggestionsApi } from '../../../core/api/ai-suggestions-api';
 import { AiSuggestionEvent, AiSuggestionView } from '../../../core/api/ai-suggestions.models';
 import { AssessmentApi } from '../../../core/api/assessment-api';
-import { AssessmentView, CommentThread, QuickComment, Signoff, ValidationSummary, ValidationsBody, WorklistTimelines } from '../../../core/api/assessment.models';
+import { AssessmentField, AssessmentView, CommentThread, QuickComment, Signoff, ValidationSummary, ValidationsBody, WorklistTimelines } from '../../../core/api/assessment.models';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
@@ -372,6 +372,66 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       byName(el, 'Finish assessment')!.click();
       await settle();
       expect(el.querySelector('qa-review-footer [role="alert"]')).toBeNull();
+    });
+  });
+
+  // @akili-spec changes/reopen-step-one (T-10, client part; FR-6): a round-1 result Reporting locked again after a reopen.
+  describe('reopen-step-one FR-6: a re-locked round-1 result shows what the program changed in Reporting', () => {
+    const AT = '2026-12-14T09:30:00.000Z';
+    const TAG = 'Changed in Reporting Tool on 14 Dec 2026';
+    /** The fixture's first section, with `changes` laid on its fields by key and `extra` fields appended. */
+    const relocked = (changes: Readonly<Record<string, Partial<AssessmentField>>>, extra: readonly AssessmentField[] = []): AssessmentView => {
+      const base = viewFixture({ round: 1 });
+      const [general, ...rest] = base.sections;
+      return { ...base, sections: [{ ...general, fields: [...general.fields.map((f) => ({ ...f, ...changes[f.key] })), ...extra] }, ...rest] };
+    };
+
+    it('the tag and "Now in Reporting" on an Assessed card and on a View only card; nothing on a field that did not change', async () => {
+      api.view.mockReturnValue(
+        of(
+          relocked({
+            'general.title': { actionable: true, changedInReporting: { detectedAt: AT, value: 'Seed systems for maize and beans' } },
+            'general.result_code': { actionable: false, changedInReporting: { detectedAt: AT, value: 9891 } },
+          }),
+        ),
+      );
+      const el = await open();
+      const title = card(el, 'Title of Result');
+      expect(text(title)).toContain(TAG);
+      expect(text(title)).toContain('Now in Reporting: Seed systems for maize and beans');
+      // The value QA assessed stays the card's value, and the field is still the assessor's to review.
+      expect(text(title)).toContain('Seed systems for maize');
+      expect(byName(title, 'Undo approval of Title of Result')).toBeDefined();
+      const code = card(el, 'Result code');
+      expect(text(code)).toContain('View only');
+      expect(text(code)).toContain(TAG);
+      expect(text(code)).toContain('Now in Reporting: 9891');
+      const description = card(el, 'Description of Result');
+      expect(text(description)).not.toContain('Changed in Reporting Tool');
+      expect(text(description)).not.toContain('Now in Reporting');
+    });
+
+    it('Reporting down: the tag shows without the "Now in Reporting" line', async () => {
+      api.view.mockReturnValue(of(relocked({ 'general.title': { actionable: true, changedInReporting: { detectedAt: AT } } })));
+      const el = await open();
+      const title = card(el, 'Title of Result');
+      expect(text(title)).toContain(TAG);
+      expect(text(title)).not.toContain('Now in Reporting');
+    });
+
+    it('an empty field Reporting does not require is on the page once the program filled it in Reporting', async () => {
+      const optional = (key: string, label: string, over: Partial<AssessmentField> = {}) =>
+        field({ key, label, mode: 'view', required: false, value: null, ...over });
+      api.view.mockReturnValue(
+        of(relocked({}, [optional('general.lead_contact', 'Lead contact'), optional('general.partners_note', 'Partners note', { changedInReporting: { detectedAt: AT, value: 'Added after the release' } })])),
+      );
+      const el = await open();
+      // F-033 still hides the empty optional field nobody changed.
+      expect(card(el, 'Lead contact')).toBeUndefined();
+      const note = card(el, 'Partners note');
+      expect(note).toBeDefined();
+      expect(text(note)).toContain(TAG);
+      expect(text(note)).toContain('Now in Reporting: Added after the release');
     });
   });
 

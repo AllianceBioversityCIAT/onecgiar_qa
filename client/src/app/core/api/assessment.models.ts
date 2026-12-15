@@ -361,14 +361,18 @@ export interface AssessmentField {
   /** The round-1 thread of a core field. Round 1: `[]`. */
   readonly thread?: readonly ThreadItem[];
   /**
-   * P2-3917: the field's Reporting value differs from the one the Lead and the TPB judged ("Changed in Reporting Tool
-   * on <detectedAt>"). Absent otherwise, and before step 5.
+   * The field's Reporting value differs from the one QA holds ("Changed in Reporting Tool on <detectedAt>").
+   * - Round 2 (P2-3917): it differs from the one the Lead and the TPB judged; on actionable fields only, from step 5.
+   * - Round 1 (reopen-step-one FR-6): only on a result Reporting locked again after a reopen of step 1, on each field
+   *   the program changed in between. It can sit on ANY field of the view (Assessed or View only, a section or `other`).
+   * Absent otherwise.
    */
   readonly changedInReporting?: {
     readonly detectedAt: string;
     /**
-     * The raw current Reporting value, present only when this request read it (the PPU, step 5). Any JSON shape: an id,
-     * a list or an object, never assumed to be text.
+     * The raw current Reporting value, present only when this request read it (the PPU at step 5; round 1 on a re-locked
+     * result). Absent when Reporting could not be read: the tag then shows alone. Any JSON shape: an id, a list or an
+     * object, never assumed to be text.
      */
     readonly value?: unknown;
     /** The labels of `value`, from the same Reporting read, in the field's own lists and shape; only with `value`. */
