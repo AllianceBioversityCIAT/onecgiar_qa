@@ -1,4 +1,5 @@
 // @akili-spec changes/move-ahead-early
+// @akili-spec changes/move-ahead-early-step-two (MAS-R-6, design 7.5)
 import type { CycleStatus } from '../database/drizzle/schema/cycles.js';
 import { compareMinutes, type RomeMinute } from '../admin-config/rome-date.js';
 import {
@@ -54,11 +55,17 @@ export interface EarlyTimeGate {
  * normal load applies, and step 2 not yet started), then the Lead's step must
  * exist. `target` is the Lead's step whenever it exists, also when the gate is
  * closed for another reason.
+ *
+ * `byMove` (move-ahead-early-step-two MAS-R-6, DD-6) is true only when the
+ * caller proved that every chosen cell is in step 2 by move. It lifts the
+ * programs-step check, and only inside the by-move window (`inByMoveWindow`);
+ * outside it the flag changes nothing, so every other state answers as before.
  */
 export function earlyTimeGate(input: {
   cycleStatus: CycleStatus;
   steps: readonly EarlyStep[];
   now: RomeMinute;
+  byMove?: boolean;
 }): EarlyTimeGate {
   const { cycleStatus, steps, now } = input;
   const lead = steps.find((step) => step.audience === 'lead_assessors');
@@ -78,11 +85,55 @@ export function earlyTimeGate(input: {
   }
 
   const inProgress = compareMinutes(inForce.closesAt, now) >= 0;
-  if (inForce.audience !== 'programs' || !inProgress) {
+  const programsInProgress = inForce.audience === 'programs' && inProgress;
+  const chained = input.byMove === true && inByMoveWindow(steps, now);
+  if (!programsInProgress && !chained) {
     return { reason: 'STEP_NOT_PROGRAMS', target };
   }
   if (!lead) return { reason: 'NO_LEAD_STEP', target };
   return { reason: null, target };
+}
+
+/**
+ * The by-move window (design 7.5, N-1): the step in force by date is the
+ * `assessors` step, in progress or closed with the `programs` step still
+ * upcoming (the step in force is the last one whose opening minute has passed,
+ * so an assessors step in force means no later step has opened). In every other
+ * state (step 2 in progress by date, step 3 or later in force) the early gate
+ * answers exactly as before.
+ */
+export function inByMoveWindow(
+  steps: readonly EarlyStep[],
+  now: RomeMinute,
+): boolean {
+  return stepInForce(steps, now).audience === 'assessors';
+}
+
+/** A round-1 membership count of one cell, as the store reads it: how many under assessment, how many of them carry the move stamp. */
+export interface RoundOneCellStamps {
+  programClarisaId: number;
+  resultTypeKey: string;
+  /** Round-1 memberships of the cell that are neither auto-validated nor not-in-QA. */
+  total: number;
+  /** Of those, the ones stamped `moved_to_step_two_at`. */
+  stamped: number;
+}
+
+/**
+ * Design 7.5: the cells in step 2 by move: at least one membership stamped and
+ * EVERY under-assessment round-1 membership of the cell stamped. A cell that
+ * mixes moved and close-ended (or still open) results is not, and waits for
+ * step 2 to start by date. `ended_at` is never read (P-23).
+ */
+export function cellsInStepTwoByMove(
+  cells: readonly RoundOneCellStamps[],
+): EarlyMovedCell[] {
+  return cells
+    .filter((cell) => cell.stamped > 0 && cell.stamped === cell.total)
+    .map(({ programClarisaId, resultTypeKey }) => ({
+      programClarisaId,
+      resultTypeKey,
+    }));
 }
 
 /** A membership as the readiness needs it: the skip rules' fields and the cell it belongs to. */
@@ -111,6 +162,8 @@ export interface EarlyMovedCell {
 export interface EarlyCellCounts {
   programId: number;
   resultTypeKey: string;
+  /** Only in the by-move window, and only when true: the cell is in step 2 by move (MAS-R-6). */
+  inStepTwo?: true;
   /** Returned candidates the feed shows submitted again after the return. */
   resubmitted: number;
   /** Candidates the step-1 close marked not finished, carried to the Lead. */

@@ -81,6 +81,17 @@ import {
   STEP_CLOSE_STORE,
   STEP_CLOSE_UNIT_OF_WORK,
 } from './step-close.store.js';
+import { StepTwoMoveController } from './step-two-move.controller.js';
+import { StepTwoMoveService } from './step-two-move.service.js';
+import {
+  DrizzleStepTwoMoveTransactions,
+  STEP_TWO_MOVE_TRANSACTIONS,
+  StepTwoMoveUnitOfWork,
+} from './step-two-move.unit-of-work.js';
+import {
+  DrizzleStepTwoMoveStore,
+  STEP_TWO_MOVE_STORE,
+} from './step-two-move.store.js';
 import { AuthThrottlerModule } from '../auth/auth-throttle.js';
 import { SpAccessController } from './sp-view/sp-access.controller.js';
 import { SpAccessService } from './sp-view/sp-access.service.js';
@@ -136,6 +147,8 @@ import {
     PresenceController,
     // F-061: the Admin's .xlsx of a timeline's comments.
     CommentsExportController,
+    // The early move of step-1 results to step 2 (changes/move-ahead-early-step-two): readiness first.
+    StepTwoMoveController,
   ],
   imports: [
     DrizzleModule,
@@ -205,6 +218,15 @@ import {
     },
     StepCloseService,
     StepCloseSweeper,
+    // The early move to step 2 (changes/move-ahead-early-step-two T-3): its readiness reads and the service.
+    { provide: STEP_TWO_MOVE_STORE, useClass: DrizzleStepTwoMoveStore },
+    // The move itself (T-4): one transaction under the timeline lock, and the service that gates, reads the keys and dispatches the release.
+    {
+      provide: STEP_TWO_MOVE_TRANSACTIONS,
+      useClass: DrizzleStepTwoMoveTransactions,
+    },
+    StepTwoMoveUnitOfWork,
+    StepTwoMoveService,
     // The title backfill (T-13, FR-24): a bootstrap hook that is not awaited.
     { provide: TITLE_BACKFILL_STORE, useClass: DrizzleTitleBackfillStore },
     TitleBackfill,
