@@ -34,12 +34,16 @@ const footerButtons = () => [...document.querySelector('[data-drawer-footer]')!.
 const loadBtn = () => footerButtons().find((b) => b.textContent?.trim() === 'Load results into this step');
 
 describe('StepDrawer UX sweep (15-Dec)', () => {
-  it('Santi 15-Dec: only a step that starts a QA round offers "Load results into this step"; the others say "No" and show no button', async () => {
+  it('Santi 15-Dec: a step that starts no QA round says "No" and shows no "Load results into this step" button', async () => {
     await mount(1);
     expect(loadBtn()).toBeUndefined();
     expect(loadValue()).toBe('No');
+  });
+
+  it('step 4 (no round either) offers no load button and says "No"', async () => {
     await mount(3);
     expect(loadBtn()).toBeUndefined();
+    expect(loadValue()).toBe('No');
   });
 
   it('a live step that starts a round keeps "Yes" and its "Starts QA round" tag', async () => {
