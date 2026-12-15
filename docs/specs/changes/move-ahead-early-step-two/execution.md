@@ -289,3 +289,8 @@
 - **Requirements covered:** MAS-R-9.
 - **Running totals vs budget:** tasks 9/10 · LOC ≈ 9,700 (overrun approved) · review rounds 13/~16.
 - **Final verification:** VERIFIED; Reviewer PASS (attempt 2).
+
+### T-10: Walk it on qatest — in progress
+
+- **Gate (Santi, 2026-12-15, own words):** "ok T-9, sube la rama y llévala a dev para T-10".
+- **P-24 (first step, Leader, read at `origin/feat/reopen-step-one` 4191d39b):** CONFIRMED — the reopen CAN reopen a stamped membership. `step-reopen-rules.ts` `reopenEligibility` allows a reopen only when step 1 is closed and every later step is still `upcoming` (exactly the by-move gap where moved results exist); `classifyCandidate` selects a membership when it has a not-finished mark, **a system end (`endedBySystem`)**, or an Admin end after the close. The move ends memberships with the system actor (DD-7, `ended_by_system`), so a moved `returned` result — and a moved `quality_assessed` one whose `qaed` release is unsent — goes `back` (reopened) while its program may already be answering early. Recommended fix on `feat/reopen-step-one` (W-2): `classifyCandidate` returns `excluded` for a membership with `moved_to_step_two_at` set (keeps the program's early work; no stamp to clear), plus a test. Owner: the reopen session (onecgiar-qa-reopen-09) via the coordinator; must land before either branch reaches staging.
