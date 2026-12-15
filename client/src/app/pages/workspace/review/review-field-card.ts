@@ -4,9 +4,11 @@ import { textLinks } from '../../../core/domain/text-links';
 import { QaTooltipImports } from '../../../ui';
 import { AiChip } from './ai/ai-chip';
 import type { AiChipVm } from './ai/ai-chip.vm';
+import { ReviewAcceptedUnchanged } from './review-accepted-unchanged';
 import { ReviewAiNote } from './review-ai-note';
 import { ReviewComplementaryTable } from './review-complementary-table';
 import { ReviewCardActions } from './review-card-actions';
+import { ReviewEvidenceLink, ReviewFieldEvidence } from './review-field-evidence';
 import { ReviewInstructionNote } from './review-instruction-note';
 import { CardAction, FieldVm } from './review-model';
 import { ReviewStateChips } from './review-state-chips';
@@ -17,7 +19,7 @@ const SETTLE_MS = 1600;
 /** One reviewable field: label, state, value (plain, Before/Now or 0–2 scale), AI note, actions. */
 @Component({
   selector: 'qa-review-field-card',
-  imports: [NgTemplateOutlet, QaTooltipImports, AiChip, ReviewAiNote, ReviewCardActions, ReviewComplementaryTable, ReviewInstructionNote, ReviewStateChips],
+  imports: [NgTemplateOutlet, QaTooltipImports, AiChip, ReviewAcceptedUnchanged, ReviewAiNote, ReviewCardActions, ReviewComplementaryTable, ReviewEvidenceLink, ReviewFieldEvidence, ReviewInstructionNote, ReviewStateChips],
   templateUrl: './review-field-card.html',
   host: {
     class:
@@ -61,6 +63,9 @@ export class ReviewFieldCard {
   protected readonly levelRows = computed(
     () => this.field().levelEntries?.map((row) => row.map((p) => ({ label: p.label, level: p.level, parts: textLinks(p.text) }))) ?? null,
   );
+
+  /** A list whose rows carry their own evidence link: each row's text as text and links, beside its evidence link. */
+  protected readonly linkRows = computed(() => this.field().linkRows?.map((r) => ({ parts: textLinks(r.text), evidence: r.evidence })) ?? null);
 
   protected readonly toneClass = computed(() => {
     const f = this.field();

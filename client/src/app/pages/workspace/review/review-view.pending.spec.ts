@@ -63,6 +63,8 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
   const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const buttons = (el: Element) => [...el.querySelectorAll('button')];
   const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
+  /** F-068: "Approve all" (was "Check all") carries the pending count in its name. */
+  const approveAll = (el: Element) => buttons(el).find((b) => /^Approve all( \(\d+\))?$/.test(text(b)));
   const footer = (el: Element) => el.querySelector('qa-review-footer')!;
   const progress = (el: Element) => el.querySelector('[data-testid="review-progress"]');
   const announcer = (el: Element) => el.querySelector('[data-testid="review-announcer"]');
@@ -179,9 +181,11 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       api.setValidations.mockReturnValueOnce(of(greens('toc.entries')));
       byName(el, 'Approve Contribution 1')!.click();
       await settle();
+      // F-068: the Approve itself already went on to the next one; "Next to validate" continues from there.
+      expect(document.activeElement?.id).toBe('review-field-geo.countries');
       await next(el);
       expect(sectionTitle(el)).toBe('Geographic location');
-      expect(document.activeElement?.id).toBe('review-field-geo.countries');
+      expect(document.activeElement?.id).toBe('review-field-geo.regions');
     });
   });
 
@@ -247,7 +251,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       const el = await open();
       const all = ['general.title', 'general.description', 'toc.entries', 'geo.countries', 'geo.regions'];
       api.setValidations.mockReturnValueOnce(of(summary({ validations: all.map((fieldKey) => ({ fieldKey, validated: true })) })));
-      byName(el, 'Check all')!.click();
+      approveAll(el)!.click();
       await settle();
       expect(text(announcer(el))).toBe('All fields validated');
       expect(text(progress(el))).toContain('All fields reviewed');
@@ -280,6 +284,201 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       await settle();
       expect(card(el, 'geo.countries')!.querySelector('[role="alert"]')).toBeNull();
       expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+    });
+  });
+
+  describe('F-068: "Approve all", the one-click validation, is easy to spot', () => {
+    it('says "Approve all" with the number of fields it turns green, in the tonal tone, and still validates every field in one request', async () => {
+      const el = await open();
+      expect(byName(el, 'Check all')).toBeUndefined();
+      // 5 Assessed, 1 green: Approve all turns 4 green, the commented one included (the footer's "3 to go" leaves it out).
+      const all = byName(el, 'Approve all (4)')!;
+      expect(all).toBeDefined();
+      // Same tone as the per-field Approve: the soft green fill, not the grey secondary.
+      expect(all.className).toContain('bg-(--tint-2)');
+      const keys = ['general.title', 'general.description', 'toc.entries', 'geo.countries', 'geo.regions'];
+      api.setValidations.mockReturnValueOnce(of(summary({ validations: keys.map((fieldKey) => ({ fieldKey, validated: true })) })));
+      all.click();
+      await settle();
+      expect(api.setValidations).toHaveBeenCalledTimes(1);
+      expect(api.setValidations.mock.calls[0][2]).toEqual({ all: true, validated: true });
+      // Everything green: the button turns back into the quiet "Uncheck all".
+      const undo = byName(el, 'Uncheck all')!;
+      expect(undo.className).not.toContain('bg-(--tint-2)');
+    });
+
+    it('the count goes down as fields turn green: one field approved, one less', async () => {
+      const el = await open();
+      byName(el, 'Geographic location, 2 pending')!.click();
+      await settle();
+      api.setValidations.mockReturnValueOnce(of(greens('geo.countries')));
+      byName(el, 'Approve Countries')!.click();
+      await settle();
+      expect(byName(el, 'Approve all (3)')).toBeDefined();
+    });
+  });
+
+  describe('F-068: a saved Approve goes on to the next pending field', () => {
+    const openGeo = async () => {
+      const el = await open();
+      byName(el, 'Geographic location, 2 pending')!.click();
+      await settle();
+      return el;
+    };
+
+    it('Approve on a field: the next pending one in the section takes the focus and lights up (one click per field)', async () => {
+      const el = await openGeo();
+      api.setValidations.mockReturnValueOnce(of(greens('geo.countries')));
+      byName(el, 'Approve Countries')!.click();
+      await settle();
+      expect(sectionTitle(el)).toBe('Geographic location');
+      expect(document.activeElement?.id).toBe('review-field-geo.regions');
+      expect(card(el, 'geo.regions')!.getAttribute('data-flash')).toBe('true');
+      // The announcement still says what the click did.
+      expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+    });
+
+    it('the next pending field in another section: that section opens', async () => {
+      const el = await open();
+      byName(el, 'Theory of Change, 1 pending')!.click();
+      await settle();
+      api.setValidations.mockReturnValueOnce(of(greens('toc.entries')));
+      byName(el, 'Approve Contribution 1')!.click();
+      await settle();
+      expect(sectionTitle(el)).toBe('Geographic location');
+      expect(document.activeElement?.id).toBe('review-field-geo.countries');
+    });
+
+    it('a write that fails stays on its field', async () => {
+      const el = await openGeo();
+      api.setValidations.mockReturnValueOnce(throwError(() => new ApiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'The service is busy. Try again.' })));
+      byName(el, 'Approve Countries')!.click();
+      await settle();
+      expect(document.activeElement?.id).not.toBe('review-field-geo.regions');
+      expect(card(el, 'geo.regions')!.hasAttribute('data-flash')).toBe(false);
+      expect(sectionTitle(el)).toBe('Geographic location');
+    });
+
+    it('the last pending field: nothing to jump to, the footer offers Finish', async () => {
+      api.view.mockReturnValue(of(allGreenBut('geo.regions')));
+      const el = await open();
+      byName(el, 'Geographic location, 1 pending')!.click();
+      await settle();
+      api.setValidations.mockReturnValueOnce(
+        of(summary({ validations: ['general.title', 'general.description', 'toc.entries', 'geo.countries', 'geo.regions'].map((fieldKey) => ({ fieldKey, validated: true })) })),
+      );
+      byName(el, 'Approve Regions')!.click();
+      await settle();
+      expect(sectionTitle(el)).toBe('Geographic location');
+      expect(el.querySelector('[data-flash="true"]')).toBeNull();
+      expect(byName(el, 'Finish assessment')).toBeDefined();
+    });
+
+    describe('the reviewer moved on while the Approve was on its way: no jump', () => {
+      /** A green write that answers when the test says so. */
+      const slowWrite = () => {
+        const write = new Subject<ValidationSummary>();
+        api.setValidations.mockReturnValueOnce(write);
+        return (answer: ValidationSummary) => {
+          write.next(answer);
+          write.complete();
+        };
+      };
+
+      it('the comments drawer opened meanwhile keeps the focus and the text; no card lights behind it', async () => {
+        const el = await openGeo();
+        const land = slowWrite();
+        byName(el, 'Approve Countries')!.click();
+        await settle();
+        byName(el, 'Add comment for Countries')!.click();
+        await settle();
+        const box = document.querySelector<HTMLTextAreaElement>('#review-comment-draft')!;
+        box.value = 'Half a comment';
+        box.dispatchEvent(new Event('input'));
+        box.focus();
+        land(greens('geo.countries'));
+        await settle();
+        // The write went through (the live region says so) …
+        expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+        // … but the reviewer is writing: the drawer stays, the focus and the text with it.
+        expect(document.activeElement?.id).toBe('review-comment-draft');
+        expect(document.querySelector<HTMLTextAreaElement>('#review-comment-draft')!.value).toBe('Half a comment');
+        expect(card(el, 'geo.regions')!.hasAttribute('data-flash')).toBe(false);
+      });
+
+      it('another section opened meanwhile: the page stays on it', async () => {
+        const el = await open();
+        byName(el, 'Theory of Change, 1 pending')!.click();
+        await settle();
+        const land = slowWrite();
+        byName(el, 'Approve Contribution 1')!.click();
+        await settle();
+        const nav = [...el.querySelectorAll<HTMLButtonElement>('nav[aria-labelledby="review-sections-label"] button')];
+        nav.find((b) => text(b).startsWith('General information'))!.click();
+        await settle();
+        land(greens('toc.entries'));
+        await settle();
+        expect(text(announcer(el))).toContain('validated · 2 to go');
+        expect(sectionTitle(el)).toBe('General information');
+        expect(el.querySelector('[data-flash="true"]')).toBeNull();
+      });
+
+      it('Finish asked meanwhile: its warning keeps the stage, no card lights', async () => {
+        const el = await openGeo();
+        const land = slowWrite();
+        byName(el, 'Approve Countries')!.click();
+        await settle();
+        byName(footer(el), 'Finish assessment')!.click();
+        await settle();
+        expect(byName(footer(el), 'Finish anyway')).toBeDefined();
+        land(greens('geo.countries'));
+        await settle();
+        expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+        expect(byName(footer(el), 'Finish anyway')).toBeDefined();
+        expect(document.activeElement?.id).not.toBe('review-field-geo.regions');
+        expect(card(el, 'geo.regions')!.hasAttribute('data-flash')).toBe(false);
+      });
+
+      it('the focus still inside an overlay that is leaving (a dialog keeps it for its exit animation): it does go on', async () => {
+        // After "Save and validate" the AI reason dialog closes (its signal is already false) but keeps the focus in its
+        // box for ~150 ms; a fast answer lands in that window. The page's overlays answer by their signals, not the focus.
+        const el = await openGeo();
+        const land = slowWrite();
+        byName(el, 'Approve Countries')!.click();
+        await settle();
+        const container = document.createElement('div');
+        container.className = 'cdk-overlay-container';
+        container.innerHTML = '<div class="cdk-overlay-pane" data-state="closed"><div role="dialog"><input id="leaving-box" /></div></div>';
+        document.body.appendChild(container);
+        try {
+          document.querySelector<HTMLInputElement>('#leaving-box')!.focus();
+          land(greens('geo.countries'));
+          await settle();
+          expect(card(el, 'geo.regions')!.getAttribute('data-flash')).toBe('true');
+        } finally {
+          container.remove();
+        }
+      });
+
+      it('still in the section with nothing open: it does go on (the guard is not a blanket stop)', async () => {
+        const el = await openGeo();
+        const land = slowWrite();
+        byName(el, 'Approve Countries')!.click();
+        await settle();
+        land(greens('geo.countries'));
+        await settle();
+        expect(document.activeElement?.id).toBe('review-field-geo.regions');
+        expect(card(el, 'geo.regions')!.getAttribute('data-flash')).toBe('true');
+      });
+    });
+
+    it('Undo does not move', async () => {
+      const el = await open();
+      api.setValidations.mockReturnValueOnce(of(summary()));
+      byName(el, 'Undo approval of Title of Result')!.click();
+      await settle();
+      expect(sectionTitle(el)).toBe('General information');
+      expect(el.querySelector('[data-flash="true"]')).toBeNull();
     });
   });
 

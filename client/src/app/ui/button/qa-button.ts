@@ -32,12 +32,13 @@ const BASE =
 
 const TONES: Record<QaButtonTone, string> = {
   primary: 'border-transparent bg-(--primary) font-semibold text-(--surface) hover:bg-(--accent) hover:text-(--surface)',
-  tonal: 'border-transparent bg-(--tint-2) font-semibold text-(--accent) hover:bg-(--tint-3) hover:text-(--accent-strong)',
+  // F-068: tonal and secondary draw a contour of 3:1 or more against the page (it was 1.16–1.26:1, "the buttons can't be seen").
+  tonal: 'border-(--accent) bg-(--tint-2) font-semibold text-(--accent) hover:bg-(--tint-3) hover:text-(--accent-strong)',
   secondary:
-    'border-(--border) bg-(--surface) font-medium text-(--text-2) hover:border-(--border-strong) hover:bg-(--surface-2) hover:text-(--text) ' +
-    'aria-pressed:border-(--tint-3) aria-pressed:bg-(--tint) aria-pressed:text-(--accent) aria-pressed:hover:bg-(--tint)',
+    'border-(--control-border) bg-(--surface) font-medium text-(--text-2) hover:border-(--control-border-hover) hover:bg-(--surface-2) hover:text-(--text) ' +
+    'aria-pressed:border-(--accent) aria-pressed:bg-(--tint) aria-pressed:text-(--accent) aria-pressed:hover:bg-(--tint)',
   danger: 'border-transparent bg-(--danger) font-semibold text-(--surface) hover:bg-(--danger-strong) hover:text-(--surface)',
-  'danger-quiet': 'border-(--border) bg-(--surface) font-medium text-(--danger) hover:border-(--danger) hover:bg-(--danger-bg) hover:text-(--danger)',
+  'danger-quiet': 'border-(--control-border) bg-(--surface) font-medium text-(--danger) hover:border-(--danger) hover:bg-(--danger-bg) hover:text-(--danger)',
   link: 'border-transparent bg-transparent font-medium text-(--accent) hover:bg-(--tint) hover:text-(--accent)',
   ai: 'border-transparent bg-transparent font-medium text-(--ai) hover:bg-(--ai-tint) hover:text-(--ai-hover)',
   'ai-tonal': 'border-transparent bg-(--ai-tint-2) font-semibold text-(--ai) hover:bg-(--ai-tint-3) hover:text-(--ai-hover)',

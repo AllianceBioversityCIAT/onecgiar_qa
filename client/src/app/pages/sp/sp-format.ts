@@ -1,7 +1,7 @@
 import type { QaBadgeStatus } from '../../ui';
 import type { QaStatus, StepState } from '../../core/api/assessment.models';
 import { formatMoment, nowInRome, splitMoment } from '../../core/domain/rome-date';
-import type { SpFieldLabels, SpResponseKind, SpStep } from '../../core/api/sp.models';
+import type { SpField, SpFieldLabels, SpResponseKind, SpStep } from '../../core/api/sp.models';
 import { evidenceEntry } from '../../core/domain/evidence-entry';
 import { evidenceTags } from '../../core/domain/tag-evidence';
 import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../core/domain/toc-statement-label';
@@ -198,4 +198,20 @@ export function sameValue(a: unknown, b: unknown): boolean {
   } catch {
     return false;
   }
+}
+
+/** Comment states where the program accepted the change and nobody closed it yet (`done` = the PPU marked it made). */
+const ACCEPTED_STATES: readonly string[] = ['accepted', 'accepted_with_comment'];
+
+/**
+ * MG, 14-Dec: "prompts them to implement the changes they accepted, as before". As in the old QA ("This field has not
+ * been updated": the value still equal to the one the comment was written on), a field asks for its update while one of
+ * its accepted comments was written on the value it still shows. A shortened copy cannot be compared: it still asks.
+ * The value is the result's load snapshot, not a live read of the Reporting Tool, so an edit made there shows only after
+ * a new load.
+ */
+export function pendingUpdate(field: Pick<SpField, 'value' | 'comments'>): boolean {
+  return field.comments.some(
+    (c) => ACCEPTED_STATES.includes(c.state) && (c.valueTruncated || sameValue(c.valueCopy.value, field.value)),
+  );
 }

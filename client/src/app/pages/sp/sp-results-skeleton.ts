@@ -1,5 +1,6 @@
 import { Component, input } from '@angular/core';
 import { QaLoadingImports, skeletonRows } from '../../ui';
+import { SpResultsSummarySkeleton } from './sp-results-summary';
 
 /** Placeholder rows of the SP results table: same card, header and row height as `SpResultsPage`. */
 @Component({
@@ -33,22 +34,21 @@ export class SpResultsRowsSkeleton {
   protected readonly rows = skeletonRows();
 }
 
-/** The SP results page while its timelines load: title, toolbar, then the rows. */
+/** The SP results page while its timelines load: timeline picker, the overview band, the filters, then the rows. */
 @Component({
   selector: 'qa-sp-results-skeleton',
-  imports: [QaLoadingImports, SpResultsRowsSkeleton],
+  imports: [QaLoadingImports, SpResultsRowsSkeleton, SpResultsSummarySkeleton],
   host: { class: 'flex flex-col gap-5' },
   template: `
-    <qa-loading label="Loading the timelines" class="flex flex-col gap-3">
-      <div class="flex flex-wrap items-center gap-3">
-        <qa-skeleton class="h-9 w-[280px] max-w-full rounded-lg" />
-        <qa-skeleton class="h-5 w-64 max-w-full" />
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <qa-skeleton class="h-9 w-28 rounded-lg" />
-        <qa-skeleton class="h-9 w-28 rounded-lg" />
-      </div>
+    <qa-loading label="Loading the timelines" class="flex flex-wrap items-center gap-3">
+      <qa-skeleton class="h-9 w-[280px] max-w-full rounded-lg" />
+      <qa-skeleton class="h-5 w-64 max-w-full" />
     </qa-loading>
+    <qa-sp-results-summary-skeleton />
+    <div class="flex flex-wrap gap-2" aria-hidden="true">
+      <qa-skeleton class="h-9 w-28 rounded-lg" />
+      <qa-skeleton class="h-9 w-28 rounded-lg" />
+    </div>
     <qa-sp-results-rows-skeleton />
   `,
 })

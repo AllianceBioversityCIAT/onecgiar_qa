@@ -127,6 +127,42 @@ describe('tagEvidence (F-028)', () => {
   });
 });
 
+describe('tag evidence of an Innovation Package (step 3 evidence lists)', () => {
+  /** A step 3 evidence of a package: Reporting names its Environment flag `environmental_biodiversity_related` (QA catalog 2026). */
+  const packageEv = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    evidence_source: 0,
+    link: LINK,
+    is_public_file: null,
+    file_name: null,
+    file_url: LINK,
+    gender_related: false,
+    climate_related: false,
+    nutrition_related: false,
+    environmental_biodiversity_related: false,
+    poverty_related: false,
+    innovation_use_related: false,
+    description: null,
+    ...over,
+  });
+
+  it('a Principal Environment tag (score 2) lists the evidence flagged `environmental_biodiversity_related`', () => {
+    const out = tagEvidence('general.environment_tag', 3, [packageEv({ environmental_biodiversity_related: true }), packageEv({ link: 'https://other', file_url: 'https://other' })]);
+    expect(out?.items.map((i) => i.label)).toEqual([LINK]);
+  });
+
+  it('the other four areas keep their `<area>_related` flag in a package too', () => {
+    for (const area of ['gender', 'climate', 'nutrition', 'poverty']) {
+      expect(tagEvidence(`general.${area}_tag`, '3', [packageEv({ [`${area}_related`]: true }), packageEv()])?.items.length).toBe(1);
+    }
+  });
+
+  it('the package flag tags nothing for another area, and its chip reads as the Environment area, once', () => {
+    expect(tagEvidence('general.gender_tag', '3', [packageEv({ environmental_biodiversity_related: true })])?.items).toEqual([]);
+    expect(evidenceTags(packageEv({ environmental_biodiversity_related: true }))).toEqual(['Environmental health and biodiversity']);
+    expect(evidenceTags({ environment_related: true, environmental_biodiversity_related: true })).toEqual(['Environmental health and biodiversity']);
+  });
+});
+
 describe('evidence tags on the Science Program view (F-028)', () => {
   const labels = { evidence_sources: { '0': 'Link' } };
   it('reads "Tagged for: …" after the evidence, so the program sees which tag it answers', () => {

@@ -49,6 +49,21 @@ describe('AssessmentApi', () => {
     expect(await answer).toEqual({ timelines: [], defaultTimelineId: null, timeZone: 'Europe/Rome' });
   });
 
+  it('move-ahead-early (§ 4): a timeline option keeps `earlyOpen`; an option without it has no key', async () => {
+    const step = { position: 3, name: 'Lead assessment', opensAt: '2026-12-20T09:00', closesAt: '2026-12-30T18:00', state: 'upcoming' as const };
+    const early = { id: 29, name: 'Main 2026', kind: 'official' as const, roles: ['LEAD_ASSESSOR'], step, earlyOpen: true as const };
+    const plain = { id: 30, name: 'Extra', kind: 'additional' as const, roles: ['LEAD_ASSESSOR'], step };
+    const answer = firstValueFrom(api.timelines());
+    http.expectOne(`${API}/worklist/timelines`).flush({
+      success: true,
+      data: { timelines: [early, plain], defaultTimelineId: 29, timeZone: 'Europe/Rome' },
+      meta: meta(),
+    });
+    const { timelines } = await answer;
+    expect(timelines[0].earlyOpen).toBe(true);
+    expect('earlyOpen' in timelines[1]).toBe(false);
+  });
+
   it('worklist sends lists as csv, leaves empty filters out and keeps the cursor next to the data', async () => {
     const page = firstValueFrom(
       api.worklist(29, { status: ['pending', 'auto_validated'], programId: [], q: '', sort: 'status', dir: 'desc', limit: 25, cursor: 'c1' }),
@@ -68,6 +83,18 @@ describe('AssessmentApi', () => {
     expect(result.counters.total).toBe(1);
     expect(result.noActiveRole).toBe(false);
     expect(result.rows.map((r) => r.resultCode)).toEqual([9890]);
+  });
+
+  it('origin (MG, 14-Dec) goes as csv, new,updated, and is left out when empty', () => {
+    void firstValueFrom(api.worklist(29, { origin: ['new', 'updated'] }));
+    const req = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
+    expect(req.request.params.get('origin')).toBe('new,updated');
+    req.flush({ success: true, data: worklistData, meta: meta(null) });
+
+    void firstValueFrom(api.worklist(29, { origin: [] }));
+    const empty = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
+    expect(empty.request.params.has('origin')).toBe(false);
+    empty.flush({ success: true, data: worklistData, meta: meta(null) });
   });
 
   it('the last worklist page has a null cursor', async () => {

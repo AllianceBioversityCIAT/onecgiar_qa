@@ -16,6 +16,7 @@
       searchPlaceholder="Search timelines"
       panelWidth="340px"
       listMaxHeight="none"
+      wrapDescriptions
       class="min-w-0"
     />
   }
@@ -51,6 +52,10 @@
           <qa-multi-select [value]="statuses()" (valueChange)="setStatuses($event)" [options]="statusOptions()" label="Status" [searchable]="false" panelWidth="340px" listMaxHeight="none" />
           <qa-multi-select [value]="programs()" (valueChange)="setPrograms($event)" [options]="programOptions()" label="Science program" searchPlaceholder="Search programs" emptyText="Nothing matches that search." panelWidth="320px" />
           <qa-multi-select [value]="types()" (valueChange)="setTypes($event)" [options]="typeOptions()" label="Result type" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
+          <!-- MG, 14-Dec: New / Updated results; only once the server sends isReplicated (an older one does not take `origin`). -->
+          @if (store.originSupported()) {
+            <qa-multi-select [value]="origins()" (valueChange)="setOrigins($event)" [options]="originOptions" label="Origin" [searchable]="false" [bulkActions]="false" panelWidth="280px" listMaxHeight="none" />
+          }
         </div>
 
         @if (applied().length) {
@@ -77,6 +82,11 @@
       @if (readOnly(); as text) {
         <p class="m-0 flex items-start gap-2 rounded-lg border border-(--border) bg-(--surface-2) px-3 py-2 text-(length:--fs-13) text-(--text-2)" role="status">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--text-muted)"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
+          <span>{{ text }}</span>
+        </p>
+      } @else if (earlyOpen(); as text) {
+        <p class="m-0 flex items-start gap-2 rounded-lg border border-(--border) bg-(--surface-2) px-3 py-2 text-(length:--fs-13) text-(--text-2)" role="status">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--accent)"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           <span>{{ text }}</span>
         </p>
       }

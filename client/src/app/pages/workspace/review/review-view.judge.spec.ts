@@ -88,6 +88,8 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
   const text = (el: Element) => el.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const buttons = (el: Element) => [...el.querySelectorAll('button')];
   const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
+  /** F-068: "Approve all" (was "Check all") carries the pending count in its name. */
+  const approveAll = (el: Element) => buttons(el).find((b) => /^Approve all( \(\d+\))?$/.test(text(b)));
   const card = (el: Element, label: string) => [...el.querySelectorAll('qa-review-field-card')].find((c) => text(c).startsWith(label))!;
   const thread = (el: Element) => card(el, 'Description of Result').querySelector('[data-testid="lead-thread"]')!;
   const footer = (el: Element) => el.querySelector('qa-review-footer')!;
@@ -123,12 +125,12 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
       const a = el.querySelector<HTMLAnchorElement>('[data-testid="review-open-in-reporting"]')!;
       expect(a.getAttribute('href')).toBe('https://reporting.example/result/9890');
       expect(a.getAttribute('rel')).toBe('noopener noreferrer');
-      expect(byName(el, 'Check all')).toBeUndefined();
+      expect(approveAll(el)).toBeUndefined();
     });
 
     it('no check, no Check all, no comment button: the escalated items with the Lead\'s reason and the two choices', async () => {
       const el = await open();
-      expect(byName(el, 'Check all')).toBeUndefined();
+      expect(approveAll(el)).toBeUndefined();
       const description = card(el, 'Description of Result');
       expect(byName(description, 'Add comment for Description of Result')).toBeUndefined();
       expect(buttons(description).some((b) => /Approve|Validate/.test(text(b)))).toBe(false);
@@ -267,14 +269,14 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
       const el = await open();
       const a = el.querySelector<HTMLAnchorElement>('[data-testid="review-open-in-reporting"]')!;
       expect(a.getAttribute('href')).toBe('https://reporting.example/result/9890');
-      expect(byName(el, 'Check all')).toBeUndefined();
+      expect(approveAll(el)).toBeUndefined();
     });
 
     it('no Finish and no AI; the case shows the Lead\'s and the TPB\'s decisions and the Reporting change', async () => {
       ai.list.mockReturnValue(of([SUGGESTION]));
       const el = await open();
       expect(byName(el, 'Finish assessment')).toBeUndefined();
-      expect(byName(el, 'Check all')).toBeUndefined();
+      expect(approveAll(el)).toBeUndefined();
       expect(ai.list).not.toHaveBeenCalled();
       expect(card(el, 'Description of Result').querySelector('qa-ai-chip')).toBeNull();
       expect(text(card(el, 'Description of Result'))).toContain('Changed in Reporting Tool on 03 Dec 2026');

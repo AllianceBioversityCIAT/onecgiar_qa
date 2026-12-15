@@ -186,6 +186,26 @@ describe('ReviewAiHook (P2-3918 plan A)', () => {
     expect(s.hook.reasonAsk(IRL)).not.toBeNull();
   });
 
+  it('recordReason: a blank reason posts nothing (the server refuses it); a typed one goes as one line', async () => {
+    const IRL = 'innovation_dev.readiness_level';
+    const irl: AiSuggestionView = { ...GENDER, fieldKey: IRL, suggestionId: 's-irl', suggestedValue: 3 };
+    const s = setup([irl]);
+    s.review.timelineId.set(27);
+    s.review.view.set(
+      viewFixture({
+        sections: [{ key: 'general_information', label: 'General information', fields: [field({ key: IRL, label: 'Readiness level', type: 'number', core: true, value: 6, reportedLevel: 6 })] }],
+      }),
+    );
+    TestBed.tick();
+    await Promise.resolve();
+    await Promise.resolve();
+    const ask = s.hook.reasonAsk(IRL)!;
+    await expect(s.hook.recordReason(ask, ' \n ')).resolves.toBe(false);
+    expect(s.events).toEqual([]);
+    await expect(s.hook.recordReason(ask, 'Second\npilot')).resolves.toBe(true);
+    expect(s.events).toEqual([{ action: 'validated_above_ai', aiLevel: 3, validatedLevel: 6, reason: 'Second pilot' }]);
+  });
+
   describe('reason ask reads the reported level, never an option id (bugfix/ai-reason-reported-level)', () => {
     const IRL = 'innovation_dev.readiness_level';
     const irlView = (aiLevel: number): AiSuggestionView => ({
@@ -250,6 +270,22 @@ describe('ReviewAiHook (P2-3918 plan A)', () => {
       await Promise.resolve();
       await Promise.resolve();
       expect(s.hook.reasonAsk(IUL)).toBeNull();
+    });
+
+    it('(f) QA-14: level 7 against an AI 3 the chip does not show (quote not verified) asks nothing', async () => {
+      const s = setup([{ ...(irlView(3) as Extract<AiSuggestionView, { status: 'available' }>), quoteVerified: false }]);
+      s.review.timelineId.set(27);
+      s.review.view.set(
+        viewFixture({
+          sections: [{ key: 'general_information', label: 'General information', fields: [field({ ...base, value: 18, labels: { readiness_levels: { '18': 'Prototype' } }, reportedLevel: 7 })] }],
+        }),
+      );
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(s.hook.chip(IRL)?.kind).toBe('unavailable');
+      expect(s.hook.reasonAsk(IRL)).toBeNull();
+      expect(s.hook.reasonAsk('*')).toBeNull();
     });
 
     it('round 2: the captured field with labels asks nothing either (P-10)', async () => {
