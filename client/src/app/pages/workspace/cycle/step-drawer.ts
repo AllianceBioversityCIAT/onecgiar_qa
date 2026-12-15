@@ -5,7 +5,7 @@ import { requiredText } from '../../../core/forms/text-validators';
 import { HlmInput } from '@spartan/input';
 import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, discardGuard } from '../../../ui';
 import { AUDIENCES, CORRECTION_AUDIENCE, CycleStep, PROGRAMS, ReopenMode, Timeline } from './cycle.mock';
-import { formatNumber, parseDate, stepState } from './cycle.logic';
+import { formatNumber, parseDate, stepRound, stepState } from './cycle.logic';
 import { boundaryPart, stepDateIssues, toApiDay } from './cycle.mapper';
 import { DEFAULT_CLOSES_TIME, DEFAULT_OPENS_TIME, parseTime, zoneAt } from '../../../core/domain/rome-date';
 import { RomeClock } from '../../../core/domain/rome-clock';
@@ -271,7 +271,9 @@ interface StepDraft {
               }
             </div>
             @if (live()) {
-              <span class="pt-px text-(length:--fs-14) text-(--text)">{{ d.batch ? 'Yes' : 'No' }}</span>
+              <!-- A sync goes into the step in force at any step (timeline-sync), so a step that starts no round
+                   says which round its loads join instead of a bare "No" beside "Load results into this step". -->
+              <span data-testid="cycle-step-load-value" class="pt-px text-right text-(length:--fs-14) text-(--text)">{{ d.batch ? 'Yes' : 'Joins QA round ' + joinsRound() }}</span>
             } @else {
               <qa-switch [checked]="d.batch" (checkedChange)="patch({ batch: $event })" aria-labelledby="cycle-step-load" />
             }
@@ -348,7 +350,7 @@ interface StepDraft {
             @if (dirty()) {
               <span id="cycle-step-load-hint" class="basis-full text-right text-(length:--fs-13) text-(--text-3)">Save or cancel your changes to load results.</span>
             }
-            <button hlmBtn qaBtn tone="secondary" type="button" (click)="loadIntoStep.emit()" [disabled]="dirty()" [attr.aria-describedby]="dirty() ? 'cycle-step-load-hint' : null" class="gap-[7px]"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4" /></svg>Load results into this step</button>
+            <button hlmBtn qaBtn tone="secondary" type="button" (click)="loadIntoStep.emit()" [disabled]="dirty()" [attr.aria-describedby]="dirty() ? 'cycle-step-load-hint' : null" class="gap-[7px] max-sm:basis-full"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4" /></svg>Load results into this step</button>
           }
           <button hlmBtn qaBtn tone="secondary" type="button" (click)="discard.requestClose()">Cancel</button>
           <button hlmBtn qaBtn tone="primary" type="button" (click)="save()" [loading]="saving()">{{ saving() ? 'Saving…' : isEdit() ? 'Save step' : 'Add step' }}</button>
@@ -664,6 +666,11 @@ export class StepDrawer {
   private readonly canRun = computed(() => !this.request().isOfficial && this.isEdit() && this.draft().batch);
   protected readonly loadedNote = computed(() => (this.canRun() ? (this.existing()?.ran ?? '') : ''));
   protected readonly canLoad = computed(() => this.canRun() && !this.existing()?.ran);
+  /** QA round a load into this step joins (the server's stored round first; labels only). */
+  protected readonly joinsRound = computed(() => {
+    const r = this.request();
+    return r.index == null ? this.round() : stepRound(r.timeline, r.index);
+  });
 
   protected patch(p: Partial<StepDraft>): void {
     this.draft.update((d) => ({ ...d, ...p }));
