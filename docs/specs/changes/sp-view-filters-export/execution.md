@@ -67,3 +67,5 @@
 | ADVISORY | The fake `resolvedCenter` has no round-2 e2e case. `sql.match(/^select/gi)` pins nothing, and `entry_round = 2` is not asserted as a param. The e2e 400 cases do not assert `VALIDATION_FAILED`. The options sort has no tie-break on equal labels. `listed()` has no declared return type (carried into T-4: declare it there). The "first non-null label" rule has no test |
 | Spawns | Implementer: 54 calls, 135,817 tokens · Reviewer: 22 calls, 75,179 tokens |
 | Running totals | Tasks 3/6 · prod LOC ~430 (budget 470) · review rounds 4/7. Projection: T-4 ~150 + T-5 ~50 gives ~630, about 34% over. Budget tripwire raised to Santi |
+
+**Budget decision, 2026-12-15:** Santi raised the production LOC budget from ~470 to ~650 at the T-3 gate. The scope is unchanged. Recorded in `design.md` § 12.
