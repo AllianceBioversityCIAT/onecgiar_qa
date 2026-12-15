@@ -37,7 +37,11 @@ import {
   statusOf,
   type QaStatus,
 } from '../qa-status.js';
-import { audienceStepState } from '../role-steps.js';
+import {
+  movedToStepTwoOf,
+  type MovedToStepTwoMark,
+} from '../moved-to-step-two.js';
+import { audienceStepState, programsAnswerableFor } from '../role-steps.js';
 import type { WorklistStep } from '../worklist.store.js';
 import type { SpProgram } from './sp-access.service.js';
 import type { SpSessionPrincipal } from './sp-access.store.js';
@@ -114,6 +118,8 @@ export interface SpResultResponse {
   writable: boolean;
   readOnlyReason: 'step_not_open' | 'step_closed' | null;
   counts: SpCounts;
+  /** changes/move-ahead-early-step-two (MAS-NFR-3): present only when the result was moved to step 2. */
+  movedToStepTwo?: MovedToStepTwoMark;
 }
 
 export interface SpResultsFilters {
@@ -258,6 +264,8 @@ export class SpViewService {
       programId: program.id,
       assessmentStepPosition: context.assessmentStepPosition,
       commentsVisible: commentsVisibleIn(context.stepState),
+      // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): the rows stamped moved read it per row.
+      movedCommentsVisible: commentsVisibleIn(context.stepState, true),
     });
     const resultTypes = await this.catalog.listResultTypes();
     const labelOf = (key: string) =>
@@ -360,7 +368,10 @@ export class SpViewService {
     context: SpTimelineContext,
   ): Promise<SpCommentView[]> {
     const assessment = membership.assessment;
-    if (assessment === null || !commentsVisibleIn(context.stepState)) {
+    if (
+      assessment === null ||
+      !commentsVisibleIn(context.stepState, membership.movedToStepTwo === true)
+    ) {
       return [];
     }
     const comments = await this.store.findVisibleComments(assessment.id);
@@ -426,6 +437,8 @@ export class SpViewService {
     const state = context.stepState;
     const answersClosed =
       owner?.hasRoundTwo === true || isRemovedInReporting(membership);
+    // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): a stamped membership also answers while step 2 is upcoming; `closed` never opens.
+    const open = programsAnswerableFor(state, membership.movedToStepTwo === true);
     return {
       header: {
         resultCode: membership.resultCode,
@@ -464,9 +477,9 @@ export class SpViewService {
       other: view.other.map(withComments),
       // @akili-spec escalation/round-2-live-result-list (LRL-R-3): once round 2 exists the program's step is over for the result.
       // LRL-R-6: a returned row the Reporting Tool removed (or did not receive) opens read only too.
-      writable: state === 'in_progress' && !answersClosed,
+      writable: open && !answersClosed,
       readOnlyReason:
-        state === 'in_progress'
+        open
           ? answersClosed
             ? 'step_closed'
             : null
@@ -474,6 +487,8 @@ export class SpViewService {
             ? 'step_closed'
             : 'step_not_open',
       counts: countsOf(comments),
+      // MAS-NFR-3 (W-4): only when stamped; absent otherwise.
+      ...movedToStepTwoOf(membership),
     };
   }
 

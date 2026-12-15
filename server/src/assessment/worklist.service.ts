@@ -23,6 +23,7 @@ import {
   audienceStepState,
   currentStepPositionsOf,
   enabledReviewerRows,
+  programsAnswerableFor,
   programsStepStarted,
   liveReviewerRow,
   roleStepState,
@@ -396,6 +397,11 @@ export class WorklistService {
       ...currentStepPositionsOf(timeline.steps),
       clarificationWindowOpen:
         audienceStepState('programs', timing) === 'in_progress',
+      // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): the rows stamped moved read it per row (SQL).
+      clarificationWindowEarly: programsAnswerableFor(
+        audienceStepState('programs', timing),
+        true,
+      ),
       // P2-3917 (DD-P5): Pending PPU reads Unresolved once step 5 is closed.
       ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
       // F-034: a returned assessment reads Assessed until the program sees its comments.

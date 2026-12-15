@@ -109,6 +109,13 @@ export interface WorklistScope {
   roundTwoStepPositions: readonly number[];
   /** FR-19: step 2 is open, so a clarification the user wrote keeps an ended membership listed. */
   clarificationWindowOpen: boolean;
+  /**
+   * @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): step 2 is
+   * `upcoming` or in progress, so the clarification window is open for the rows
+   * stamped `moved_to_step_two_at` (per row, in SQL). Absent = false = today's
+   * rule (only `clarificationWindowOpen` lifts).
+   */
+  clarificationWindowEarly?: boolean;
   /** FR-4 (amended by F-010): true when a status filter is set and does not name Auto-validated; the counters always pass false. */
   hideAutoValidated: boolean;
   /** P2-3917 (DD-P5): the timeline's `ppu` step is closed (Unresolved); judged in TS once per request. Absent = false. */
@@ -508,6 +515,8 @@ export class DrizzleWorklistStore implements WorklistStore {
         scope.programsStepStarted === undefined
           ? undefined
           : sql.raw(scope.programsStepStarted ? '1' : '0'),
+      // @akili-spec changes/move-ahead-early-step-two (P-12): the row's own stamp also reads as started.
+      programsStepMoved: sql`(${t.movedToStepTwoAt} IS NOT NULL)`,
       hasClarificationThread: exists(
         this.db
           .select({ one: sql`1` })
@@ -528,10 +537,18 @@ export class DrizzleWorklistStore implements WorklistStore {
     const covering = scope.access.reviewerRows
       .map((row) => reviewerRowCondition(row))
       .filter((condition): condition is SQL => condition !== undefined);
+    // changes/move-ahead-early-step-two (DD-5): the window is the timeline's
+    // (every row) or, while step 2 is upcoming, only the rows stamped moved.
+    const windowOpen: SQL | undefined | null = scope.clarificationWindowOpen
+      ? undefined
+      : scope.clarificationWindowEarly === true
+        ? isNotNull(t.movedToStepTwoAt)
+        : null;
     const lift =
-      scope.clarificationWindowOpen && covering.length > 0
+      windowOpen !== null && covering.length > 0
         ? and(
             or(...covering),
+            windowOpen,
             exists(
               this.db
                 .select({ one: sql`1` })

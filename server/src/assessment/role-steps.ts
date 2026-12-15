@@ -191,9 +191,43 @@ export function audienceStepState(
  * `commentsVisibleIn`, the same test), so only then is a returned assessment
  * Returned to program. No `programs` step: never.
  */
-export function programsStepStarted(timing: StepTiming): boolean {
-  const state = audienceStepState('programs', timing);
-  return state === 'in_progress' || state === 'closed';
+export function programsStepStarted(
+  timing: StepTiming,
+  moved: boolean = false,
+): boolean {
+  return programsVisibleFor(audienceStepState('programs', timing), moved);
+}
+
+/**
+ * @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5, P-22): may the
+ * program SEE the comments of a membership now? Today's rule is the `programs`
+ * step in progress or closed (the comments stay readable after step 2 ends).
+ * A membership stamped `moved_to_step_two_at` (`moved`) adds `upcoming`. With
+ * `moved` absent the answer is today's rule exactly (MAS-R-8).
+ */
+export function programsVisibleFor(
+  state: TimelineStepState | null,
+  moved: boolean = false,
+): boolean {
+  return (
+    state === 'in_progress' ||
+    state === 'closed' ||
+    (moved && state === 'upcoming')
+  );
+}
+
+/**
+ * @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): may the
+ * program (or the assessor answering its clarification) WRITE on a membership
+ * now? Today's rule is the `programs` step in progress. A stamped membership
+ * (`moved`) adds `upcoming`. `closed` never opens, stamped or not. With
+ * `moved` absent the answer is today's rule exactly (MAS-R-8).
+ */
+export function programsAnswerableFor(
+  state: TimelineStepState | null,
+  moved: boolean = false,
+): boolean {
+  return state === 'in_progress' || (moved && state === 'upcoming');
 }
 
 /**
