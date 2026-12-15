@@ -175,7 +175,10 @@ export class InMemorySpViewStore implements SpViewStore {
     return Promise.resolve(
       latest === undefined
         ? null
-        : { programId: latest.programId, hasRoundTwo: (latest.round ?? 1) >= 2 },
+        : {
+            programId: latest.programId,
+            hasRoundTwo: (latest.round ?? 1) >= 2,
+          },
     );
   }
 
@@ -248,6 +251,8 @@ export class InMemorySpViewStore implements SpViewStore {
             (r.round ?? 1) === 2 &&
             (r.changedFields?.length ?? 0) > 0,
         ),
+        // The store's CASE (DD-4): a read round-2 row decides, else round 1.
+        ...resolvedCenter(this.world, m),
         comments: criteria.commentsVisible ? visible.length : 0,
         answered: criteria.commentsVisible
           ? visible.filter((c) => ANSWERED.includes(stateOf(c))).length
@@ -480,4 +485,21 @@ export class InMemorySpResponseUnitOfWork implements SpResponseUnitOfWork {
       throw error;
     }
   }
+}
+
+function resolvedCenter(
+  world: InMemoryAssessmentWorld,
+  m: FakeMembership,
+): Pick<SpResultRecord, 'leadCenterId' | 'leadCenterLabel'> {
+  const two = world.memberships.find(
+    (r) =>
+      r.timelineId === m.timelineId &&
+      r.resultCode === m.resultCode &&
+      (r.round ?? 1) === 2,
+  );
+  const from = (two?.leadCenterReadAt ?? null) !== null ? two! : m;
+  return {
+    leadCenterId: from.leadCenterId ?? null,
+    leadCenterLabel: from.leadCenterLabel ?? null,
+  };
 }

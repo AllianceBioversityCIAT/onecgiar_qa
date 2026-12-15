@@ -16,6 +16,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/mysql-core';
 import { DRIZZLE } from '../../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../../database/drizzle/drizzle.module.js';
 import {
@@ -90,6 +91,9 @@ export interface SpResultRecord {
   hasClarificationThread: boolean;
   /** The result has a round-2 membership in this timeline with changed fields. */
   updated: boolean;
+  /** The latest membership's lead center (DD-4); null = none. */
+  leadCenterId: string | null;
+  leadCenterLabel: string | null;
   /** SP-visible comments (0 while they are not visible). */
   comments: number;
   /** SP-visible comments the program accepted, accepted with a comment or disagreed with. */
@@ -294,6 +298,12 @@ export class DrizzleSpViewStore implements SpViewStore {
 
   buildResultsQuery(criteria: SpResultsCriteria) {
     const zero = sql<number>`0`;
+    const latest = alias(t, 'latest_round');
+    // DD-4, JD-2: a round-2 row decides once its center is read; until then round 1 stands.
+    const centerOf = (column: 'lead_center_id' | 'lead_center_label') =>
+      sql<
+        string | null
+      >`CASE WHEN ${id('latest_round')}.${id('lead_center_read_at')} IS NOT NULL THEN ${id('latest_round')}.${id(column)} ELSE ${id('timeline_results')}.${id(column)} END`;
     return this.db
       .select({
         membershipId: t.id,
@@ -308,12 +318,22 @@ export class DrizzleSpViewStore implements SpViewStore {
         hasClarificationThread: sql<number>`EXISTS (SELECT 1 FROM ${id('assessment_comments')} WHERE ${id('assessment_comments')}.${id('assessment_id')} = ${id('result_assessments')}.${id('id')} AND ${programStateSql()} = 'clarification_requested')`,
         // DD-11: a boolean only; `changed_fields` itself is never selected.
         updated: sql<number>`EXISTS (SELECT 1 FROM ${id('timeline_results')} AS ${id('round_two')} WHERE ${id('round_two')}.${id('timeline_id')} = ${id('timeline_results')}.${id('timeline_id')} AND ${id('round_two')}.${id('result_code')} = ${id('timeline_results')}.${id('result_code')} AND ${id('round_two')}.${id('entry_round')} = 2 AND COALESCE(JSON_LENGTH(${id('round_two')}.${id('changed_fields')}), 0) > 0)`,
+        leadCenterId: centerOf('lead_center_id'),
+        leadCenterLabel: centerOf('lead_center_label'),
         comments: criteria.commentsVisible ? this.visibleCount(null) : zero,
         answered: criteria.commentsVisible
           ? this.visibleCount(ANSWERED_STATES)
           : zero,
       })
       .from(t)
+      .leftJoin(
+        latest,
+        and(
+          eq(latest.timelineId, t.timelineId),
+          eq(latest.resultCode, t.resultCode),
+          eq(latest.entryRound, 2),
+        ),
+      )
       .leftJoin(
         a,
         and(
@@ -352,6 +372,8 @@ export class DrizzleSpViewStore implements SpViewStore {
       assessmentStatus: row.assessmentStatus,
       hasClarificationThread: Number(row.hasClarificationThread) === 1,
       updated: Number(row.updated) === 1,
+      leadCenterId: row.leadCenterId,
+      leadCenterLabel: row.leadCenterLabel,
       comments: Number(row.comments),
       answered: Number(row.answered),
     }));

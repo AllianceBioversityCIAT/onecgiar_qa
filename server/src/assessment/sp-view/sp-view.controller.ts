@@ -115,6 +115,7 @@ export class SpViewController {
     return this.view.results(session, params.timelineId, query.programId, {
       statuses: query.status ?? [],
       resultTypeKeys: query.resultTypeKey ?? [],
+      centers: query.center ?? [],
     });
   }
 

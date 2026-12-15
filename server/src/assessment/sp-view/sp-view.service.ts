@@ -90,6 +90,7 @@ export interface SpResultsResponse {
   options: {
     statuses: Array<{ key: QaStatus; label: string }>;
     resultTypes: Array<{ key: string; label: string }>;
+    centers?: Array<{ key: string; label: string }>;
   };
   step: SpStepView | null;
 }
@@ -119,6 +120,7 @@ export interface SpResultResponse {
 export interface SpResultsFilters {
   statuses: readonly QaStatus[];
   resultTypeKeys: readonly string[];
+  centers: readonly string[];
 }
 
 /** A program the scope resolved, and the session it belongs to. */
@@ -240,13 +242,16 @@ export class SpViewService {
     };
   }
 
-  /** The program's results of a timeline, filtered server side; no paging. */
-  async results(
+  /**
+   * The program's listed results, filtered, each record paired with its row
+   * (JS-3: no index alignment), and the options of the unfiltered list.
+   */
+  async listed(
     session: SpSessionPrincipal,
     timelineId: number,
     programId: number | undefined,
     filters: SpResultsFilters,
-  ): Promise<SpResultsResponse> {
+  ) {
     const { program } = await this.resolveProgram(session, programId);
     const context = await this.timelineFor(
       program.id,
@@ -262,46 +267,86 @@ export class SpViewService {
     const resultTypes = await this.catalog.listResultTypes();
     const labelOf = (key: string) =>
       resultTypes.find((x) => x.key === key)?.name ?? key;
-    const all: SpResultRow[] = records.map((r) => ({
-      resultCode: r.resultCode,
-      title: r.title,
-      updated: r.updated,
-      resultType: { key: r.resultTypeKey, label: labelOf(r.resultTypeKey) },
-      comments: r.comments,
-      answered: r.answered,
-      // @akili-spec changes/round-one-shared-assessment (FR-9, FR-2, design 7.6, P-5): the
-      // program never reads `roundOneUnfinished` nor `signedOff`. Left out, a not-finished
-      // result reads Pending and a signed-off one never reads Assessed. Do not pass them.
-      status: statusOf({
-        membershipStatus: r.membershipStatus,
-        endReason: r.endReason,
-        // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
-        reportingState: r.reportingState,
-        assessmentStatus: r.assessmentStatus,
-        hasClarificationThread: r.hasClarificationThread,
-      }),
+    const all = records.map((r) => ({
+      record: r,
+      row: {
+        resultCode: r.resultCode,
+        title: r.title,
+        updated: r.updated,
+        resultType: { key: r.resultTypeKey, label: labelOf(r.resultTypeKey) },
+        comments: r.comments,
+        answered: r.answered,
+        // @akili-spec changes/round-one-shared-assessment (FR-9, FR-2, design 7.6, P-5): the
+        // program never reads `roundOneUnfinished` nor `signedOff`. Left out, a not-finished
+        // result reads Pending and a signed-off one never reads Assessed. Do not pass them.
+        status: statusOf({
+          membershipStatus: r.membershipStatus,
+          endReason: r.endReason,
+          // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
+          reportingState: r.reportingState,
+          assessmentStatus: r.assessmentStatus,
+          hasClarificationThread: r.hasClarificationThread,
+        }),
+      } satisfies SpResultRow,
     }));
     const statuses = QA_STATUSES.filter((s) =>
-      all.some((r) => r.status === s),
+      all.some((x) => x.row.status === s),
     ).map((key) => ({ key, label: QA_STATUS_LABELS[key] }));
-    const typeKeys = [...new Set(all.map((r) => r.resultType.key))].sort(
+    const typeKeys = [...new Set(all.map((x) => x.row.resultType.key))].sort(
       (x, y) => labelOf(x).localeCompare(labelOf(y)),
     );
-    const rows = all.filter(
-      (r) =>
+    // SVF-R-2: distinct codes, the first non-null label else the code, sorted by label.
+    const centerKeys = [
+      ...new Set(
+        all.map((x) => x.record.leadCenterId).filter((k) => k !== null),
+      ),
+    ];
+    const centers = centerKeys
+      .map((key) => ({
+        key,
+        label:
+          all.find(
+            (x) => x.record.leadCenterId === key && x.record.leadCenterLabel,
+          )?.record.leadCenterLabel ?? key,
+      }))
+      .sort((x, y) => x.label.localeCompare(y.label));
+    const items = all.filter(
+      ({ record: r, row }) =>
         (filters.statuses.length === 0 ||
-          (r.status !== null && filters.statuses.includes(r.status))) &&
+          (row.status !== null && filters.statuses.includes(row.status))) &&
         (filters.resultTypeKeys.length === 0 ||
-          filters.resultTypeKeys.includes(r.resultType.key)),
+          filters.resultTypeKeys.includes(row.resultType.key)) &&
+        // SVF-R-1: exact and case-sensitive (JS-8).
+        (filters.centers.length === 0 ||
+          (r.leadCenterId !== null &&
+            filters.centers.includes(r.leadCenterId))),
     );
     return {
-      rows,
+      program,
+      context,
+      items,
       options: {
         statuses,
         resultTypes: typeKeys.map((key) => ({ key, label: labelOf(key) })),
+        ...(centers.length > 0 ? { centers } : {}),
       },
-      step: context.step,
     };
+  }
+
+  /** The program's results of a timeline, filtered server side; no paging. */
+  async results(
+    session: SpSessionPrincipal,
+    timelineId: number,
+    programId: number | undefined,
+    filters: SpResultsFilters,
+  ): Promise<SpResultsResponse> {
+    const { items, options, context } = await this.listed(
+      session,
+      timelineId,
+      programId,
+      filters,
+    );
+    return { rows: items.map((x) => x.row), options, step: context.step };
   }
 
   /**
@@ -309,7 +354,10 @@ export class SpViewService {
    * and whether a round-2 membership exists (LRL-R-3); null when there is none.
    */
   // @akili-spec escalation/round-2-live-result-list (LRL-R-3)
-  ownerOf(timelineId: number, resultCode: number): Promise<SpOwnerRecord | null> {
+  ownerOf(
+    timelineId: number,
+    resultCode: number,
+  ): Promise<SpOwnerRecord | null> {
     return this.store.findOwner(timelineId, resultCode);
   }
 

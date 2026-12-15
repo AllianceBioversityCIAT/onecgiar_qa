@@ -92,6 +92,27 @@ describe('DrizzleSpViewStore SQL (P2-3911)', () => {
     expect(params).toEqual(expect.arrayContaining([3, 5001, 1]));
   });
 
+  // @akili-spec changes/sp-view-filters-export (SVF-R-6, DD-4, JD-2)
+  it('reads the lead center of the latest membership through one join, keyed on its read mark', () => {
+    const { sql } = store
+      .buildResultsQuery({
+        timelineId: 3,
+        programId: 7,
+        assessmentStepPosition: 1,
+        commentsVisible: true,
+      })
+      .toSQL();
+    expect(sql).toContain(
+      'left join `timeline_results` `latest_round` on (`latest_round`.`timeline_id` = `timeline_results`.`timeline_id` and `latest_round`.`result_code` = `timeline_results`.`result_code` and `latest_round`.`entry_round` = ?)',
+    );
+    for (const column of ['lead_center_id', 'lead_center_label']) {
+      expect(sql).toContain(
+        `CASE WHEN \`latest_round\`.\`lead_center_read_at\` IS NOT NULL THEN \`latest_round\`.\`${column}\` ELSE \`timeline_results\`.\`${column}\` END`,
+      );
+    }
+    expect(sql.match(/^select/gi)).toHaveLength(1);
+  });
+
   it('counts nothing before the programs step starts', () => {
     const { sql } = store
       .buildResultsQuery({
