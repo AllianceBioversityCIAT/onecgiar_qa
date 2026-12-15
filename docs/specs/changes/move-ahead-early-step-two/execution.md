@@ -352,3 +352,12 @@ Setup: `dev` with Yeck's front (build >= 184, `feat/cycle-move-ahead-step-two`),
 
 - **Step 8 finding, settled (Leader, 2026-12-15): not a gap.** Listing a program's results before step 2 is the pre-existing P2-3911 SP list (`staging`'s `sp-view.service.ts` passes `commentsVisible: commentsVisibleIn(stepState)` and lists every round-1 row, comment count `0` while the programs step is upcoming). MAS-R-5 forbids the program seeing the **comments** of unmoved results before step 2, not the rows. This spec only added `movedCommentsVisible`, which counts comments on stamped rows (`sp-view.store.ts` `countFor`); unmoved rows still count `0`, and `commentsOf` returns `[]` for them. The script's "404 / not listed" expectation was the Leader's error; row 8 corrected.
 - **Still to walk before `[x]`:** step 5 (a moved result **with** comments: the SP sees and answers them while step 2 is upcoming) and steps 9/10 (after that program resubmits). Steps 3/4 rest on e2e evidence unless Santi wants them by API.
+
+#### T-10 walk run 2 (2026-12-15, qatest, by onecgiar-qa-a1 on Santi's behalf)
+
+| # | Result | Observed |
+|---|---|---|
+| 5 | PASS | Timeline 57, 10185 (SP06 × Policy change, single-result cell): Admin as Assessor added one comment on Title of Result, Approve all → Finish ("Finished by Admin on 15 Dec"). Cycle step 1 "1 group ready · 120 not assessed"; Program-and-type panel, SP06 × Policy change ready → "1 result will move to QA round 1 · Step 2 (SP06 · 1) … The other 120 stay in step 1" → Yes, move results. SP view (prtest, SP06, step 2 still Upcoming): 10185 listed "Returned to program", 1 comment, 0/1 answered, Export enabled; detail shows the comment "Awaiting response" with only Accept / Disagree (no clarification request, LRM-R-5); Accept → Save response → "Answered · Accepted by Santiago Sanchez · 15 Dec 2026, 19:32", field chip "You accepted this comment: update it in the Reporting Tool". Unmoved SP06 rows still show 0 comments (MAS-R-5). |
+
+- **Coverage now:** MAS-R-1/R-2 (readiness + move, runs 1–2), MAS-R-3 (moved result read only for the assessor, run 1 step 7), MAS-R-4 (program answers early, run 2 step 5; QA stage "Returned to program"), MAS-R-5 (unmoved writable for assessors, comments hidden from the program, runs 1–2).
+- **Still to walk before `[x]`:** steps 9/10 (step-3 chain: SP06 resubmits 10185 in Reporting, then `inStepTwo: true` on the cell and the early step-3 load). Steps 3/4 rest on e2e evidence (`test/assessment-step-two-move.e2e-spec.ts`).
