@@ -409,6 +409,79 @@ describe('cycle.logic', () => {
     });
   });
 
+  // @akili-spec changes/move-ahead-early-step-two (front contract § 1: the readiness is read when the step-1 card opens; § 5: the chain)
+  describe('timelineVM — "Move ahead early" on the assessors step (step 1 → 2) and the chain to step 3', () => {
+    /** Today is 3 Nov. `assessing`: step 1 runs until 10 Nov. `gap`: step 1 closed on 2 Nov and step 2 opens on 11 Nov. */
+    const stepOne = (phase: 'assessing' | 'gap' | 'programs', status: Timeline['status'] = 'Live', apiId: number | null = 58): Timeline => ({
+      ...timeline(status, [
+        { ...step('Assess', '20 Oct 2026', phase === 'assessing' ? '10 Nov 2026' : '02 Nov 2026'), audienceKey: 'assessors', state: phase === 'assessing' ? 'in_progress' : 'closed' },
+        { ...step('Programs respond', phase === 'programs' ? '03 Nov 2026' : '11 Nov 2026', '15 Nov 2026'), audienceKey: 'programs', state: phase === 'programs' ? 'in_progress' : 'upcoming' },
+        { ...step('QA open for Lead Assessors', '16 Nov 2026', '18 Nov 2026'), audienceKey: 'lead_assessors' },
+      ]),
+      apiId: apiId ?? undefined,
+    });
+    const strips = (t: ReturnType<typeof timelineVM>) => {
+      const fixture = TestBed.createComponent(TimelineSteps);
+      fixture.componentRef.setInput('timeline', t);
+      fixture.detectChanges();
+      return [...(fixture.nativeElement as HTMLElement).querySelectorAll('li')];
+    };
+
+    it('the assessors step in progress of a live API timeline offers the move to step 2 (with the timeline API id)', () => {
+      const vm = timelineVM(stepOne('assessing'));
+      expect(vm.steps.map((s) => s.stepTwoApiId)).toEqual([58, null, null]);
+      expect(vm.steps[0].stepTwoQuiet).toBe(false);
+    });
+
+    it('step 1 closed and step 2 not open yet: the card still reads the matrix, only to tell what moved', () => {
+      const vm = timelineVM(stepOne('gap'));
+      expect(vm.steps.map((s) => s.stepTwoApiId)).toEqual([58, null, null]);
+      expect(vm.steps[0].stepTwoQuiet).toBe(true);
+    });
+
+    it('not once the programs step is in progress, on a closed timeline, a mock one, or one waiting for results', () => {
+      expect(timelineVM(stepOne('programs')).steps.every((s) => s.stepTwoApiId == null)).toBe(true);
+      expect(timelineVM(stepOne('assessing', 'Closed')).steps.every((s) => s.stepTwoApiId == null)).toBe(true);
+      expect(timelineVM(stepOne('assessing', 'Live', null)).steps.every((s) => s.stepTwoApiId == null)).toBe(true);
+      expect(timelineVM(stepOne('assessing', 'Waiting for results')).steps.every((s) => s.stepTwoApiId == null)).toBe(true);
+    });
+
+    it('the step-1 card shows the strip of the move to step 2 at its foot, only on that step', () => {
+      const cards = strips(timelineVM(stepOne('assessing')));
+      expect(cards.map((li) => !!li.querySelector('qa-cycle-early-strip'))).toEqual([true, false, false]);
+    });
+
+    it.each(['assessing', 'gap'] as const)('%s: once results moved to step 2, the programs step reads "Open early" and offers the chained move to step 3', (phase) => {
+      const vm = timelineVM(stepOne(phase), false, false, true);
+      expect(vm.steps.map((s) => s.earlyOpen)).toEqual([false, true, false]);
+      expect(vm.steps.map((s) => s.earlyApiId)).toEqual([null, 58, null]);
+      expect(vm.steps.map((s) => s.earlyChained)).toEqual([false, true, false]);
+      const cards = strips(vm);
+      const programs = cards[1].textContent?.replace(/\s+/g, ' ') ?? '';
+      expect(programs).toContain('Open early');
+      expect(programs).toContain('Opens for the rest in 8 days');
+      expect(cards.map((li) => li.querySelectorAll('qa-cycle-early-strip').length)).toEqual([1, 1, 0]);
+    });
+
+    it('nothing moved to step 2: the upcoming programs step stays as it was (no tag, no strip)', () => {
+      const vm = timelineVM(stepOne('assessing'));
+      expect(vm.steps.every((s) => !s.earlyOpen && s.earlyApiId == null && !s.earlyChained)).toBe(true);
+    });
+
+    it('once the programs step is in progress the move to step 3 is the usual one, not the chained one', () => {
+      const vm = timelineVM(stepOne('programs'), false, false, true);
+      expect(vm.steps.map((s) => s.earlyApiId)).toEqual([null, 58, null]);
+      expect(vm.steps.every((s) => !s.earlyChained)).toBe(true);
+      // "Open early" is for a step still upcoming.
+      expect(vm.steps.every((s) => !s.earlyOpen)).toBe(true);
+    });
+
+    it('a closed timeline shows neither, whatever moved', () => {
+      const vm = timelineVM(stepOne('assessing', 'Closed'), false, true, true);
+      expect(vm.steps.every((s) => !s.earlyOpen && s.earlyApiId == null && s.stepTwoApiId == null)).toBe(true);
+    });
+  });
+
   describe('parseDate — only real calendar days', () => {
     it('31 Feb and 31 Nov are not dates; 29 Feb only in a leap year', () => {
       expect(parseDate('31 Feb 2026')).toBeNull();

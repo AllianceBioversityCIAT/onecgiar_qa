@@ -253,15 +253,30 @@ export interface StepCardVM {
   /** "No assessors assigned" on the step in force when nobody holds its role in this timeline; '' otherwise. */
   nobody: string;
   /**
-   * API id of the timeline on the programs step in progress of a live timeline: the card reads which groups can move
-   * ahead to the Lead step early (move-ahead-early). null on every other step.
+   * API id of the timeline on its programs step, when the card reads which groups can move ahead to the Lead step
+   * early (move-ahead-early): the step in progress of a live timeline, or still upcoming but holding results moved to
+   * it early (`earlyChained`). null on every other step.
    */
   earlyApiId: number | null;
   /**
-   * The Lead step is still upcoming but already open for the results moved ahead early (an `early` load, front
-   * contract § 3): the card reads "Open early" and when it opens for the rest.
+   * The step is still upcoming but already open for the results moved ahead early: the Lead step (an `early` load,
+   * move-ahead-early front contract § 3) or the programs step (a move to step 2, move-ahead-early-step-two). The card
+   * reads "Open early" and when it opens for the rest.
    */
   earlyOpen: boolean;
+  /**
+   * The step 2 → 3 strip shows while step 1 is still in force (the programs step is upcoming and holds results moved
+   * to step 2 early): only what an early move put in step 2 can go on (move-ahead-early-step-two, front contract § 5).
+   */
+  earlyChained: boolean;
+  /**
+   * API id of the timeline on its assessors step, when the card reads which groups can move ahead to the programs
+   * step early (move-ahead-early-step-two): the step in progress, or closed with the programs step still upcoming.
+   * null on every other step.
+   */
+  stepTwoApiId: number | null;
+  /** The assessors step closed and step 2 has not opened: the card only tells what moved ahead (no move to offer). */
+  stepTwoQuiet: boolean;
 }
 
 export interface TimelineVM {
@@ -319,16 +334,25 @@ const STATUS_CLASS: Record<string, string> = {
 /**
  * Live data has no test or close endpoint yet: those actions show as "Coming soon" (F-061: export has one).
  * `loadable`: the timeline can take a sync now (`loadTargets`) and no load runs; the menu names the round in force.
+ * `earlyOpen`: the timeline holds results moved to step 3 early. `stepTwoMoved`: it holds results moved to step 2 early.
  */
-export function timelineVM(t: Timeline, loadable = false, earlyOpen = false): TimelineVM {
+export function timelineVM(t: Timeline, loadable = false, earlyOpen = false, stepTwoMoved = false): TimelineVM {
   const soon = t.apiId != null;
   const n = t.steps.length;
   const closed = t.status === 'Closed';
   const states = t.steps.map((p) => stepState(p, t));
   const held = t.status === 'Waiting for results';
   const now = held ? nowInRome() : '';
+  const live = t.apiId != null && !closed;
+  const programsUpcoming = t.steps.some((p, i) => p.audienceKey === 'programs' && states[i].kind === 'future');
   const steps: StepCardVM[] = t.steps.map((p, i) => {
     const st = states[i];
+    const programs = p.audienceKey === 'programs';
+    // Step 2 → 3 while step 1 is in force: the programs step is upcoming but already holds results moved to it early.
+    const chained = live && programs && st.kind === 'future' && stepTwoMoved;
+    // Step 1 → 2: while the assessors step runs, and (only to tell what moved) from its close until step 2 opens.
+    // A timeline waiting for results has nothing to move.
+    const stepTwo = live && !held && p.audienceKey === 'assessors' && (st.kind === 'active' || (st.kind === 'done' && programsUpcoming));
     const opens = opensMoment(p);
     const corr = p.audience === CORRECTION_AUDIENCE;
     const sync = corr && (st.kind === 'active' || (st.kind === 'done' && st.text !== 'Not opened'));
@@ -352,8 +376,11 @@ export function timelineVM(t: Timeline, loadable = false, earlyOpen = false): Ti
       hasProgress: !soon && st.kind === 'active' && st.of > 0,
       waiting: held && (i === 0 || (opens != null && opens <= now)),
       nobody: '',
-      earlyOpen: earlyOpen && !closed && st.kind === 'future' && p.audienceKey === 'lead_assessors',
-      earlyApiId: t.apiId != null && !closed && st.kind === 'active' && p.audienceKey === 'programs' ? t.apiId : null,
+      earlyOpen: !closed && st.kind === 'future' && ((earlyOpen && p.audienceKey === 'lead_assessors') || (stepTwoMoved && programs)),
+      earlyApiId: live && programs && (st.kind === 'active' || chained) ? (t.apiId ?? null) : null,
+      earlyChained: chained,
+      stepTwoApiId: stepTwo ? (t.apiId ?? null) : null,
+      stepTwoQuiet: stepTwo && st.kind === 'done',
     };
   });
   // Who should be working now: the step in progress, else (on hold) the first step whose day came.

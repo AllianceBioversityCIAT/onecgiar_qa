@@ -145,7 +145,8 @@ import { EarlyReadyStrip } from './early-ready-strip';
                 }
                 @default {
                   @if (s.earlyOpen) {
-                    <!-- Results moved ahead early already wait here for the Lead assessors (move-ahead-early). -->
+                    <!-- Results moved ahead early already wait here: for the Lead assessors (move-ahead-early) or for their
+                         program (move-ahead-early-step-two). -->
                     <span class="qa-tag qa-dot qa-tag--ok px-2 py-[2px]">Open early</span>
                   }
                   @if (s.waiting) {
@@ -157,8 +158,11 @@ import { EarlyReadyStrip } from './early-ready-strip';
                   }
                 }
               }
+              @if (s.stepTwoApiId !== null) {
+                <qa-cycle-early-strip kind="step-two" [apiId]="s.stepTwoApiId" [quiet]="s.stepTwoQuiet" />
+              }
               @if (s.earlyApiId !== null) {
-                <qa-cycle-early-strip [apiId]="s.earlyApiId" />
+                <qa-cycle-early-strip [apiId]="s.earlyApiId" [chained]="s.earlyChained" />
               }
               @if (s.nobody) {
                 <!-- Nobody holds this step's role in the timeline: say it where the admin looks, with the way out. -->
