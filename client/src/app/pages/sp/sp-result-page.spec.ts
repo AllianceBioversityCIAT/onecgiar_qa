@@ -685,6 +685,22 @@ describe('SpResultPage', () => {
         expect(text(now)).toContain('16 Dec 2026, 15:02');
       });
 
+      it('the current value never borrows the element names paired with the OLD entries (same length, other entries)', async () => {
+        await openWith(
+          { detectedAt: '2026-12-16T14:02:11.000Z', value: [{ readiness_name: 'Replaced entry' }, { readiness_name: 'Second new entry' }] },
+          {
+            value: [{ readiness_name: 'Old entry' }, { readiness_name: 'Second old entry' }],
+            entryElements: [{ resultId: 11, label: '11 - Old element A' }, { resultId: 12, label: '12 - Old element B' }],
+            comments: [answered(501, 'title', [{ readiness_name: 'Old entry' }, { readiness_name: 'Second old entry' }])],
+          },
+        );
+        const now = text(card('Title').querySelector('[data-testid=sp-now-in-reporting]'));
+        expect(now).toContain('Replaced entry');
+        expect(now).not.toContain('Old element');
+        // The field's own value keeps its names: they do belong to it.
+        expect(text(card('Title'))).toContain('Old element A');
+      });
+
       it('with the key and no value (read only, Reporting down): no reminder, an honest "Updated in Reporting" with the date', async () => {
         await openWith({ detectedAt: '2026-12-16T14:02:11.000Z' });
         expect(reminders().length).toBe(0);
