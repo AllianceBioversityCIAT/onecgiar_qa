@@ -161,6 +161,20 @@ describe('EarlyReadyStrip, step 1 → 2 and the chain', () => {
       expect(two.read).toHaveBeenCalledWith(58);
     });
 
+    it('the server does not serve this move yet (absent): the strip takes no room in the card, with no alert and no retry', async () => {
+      await render({ status: 'error', message: 'We could not check which groups are ready. Try again in a moment.', retry: false, absent: true });
+      expect(el().classList.contains('hidden')).toBe(true);
+      expect(el().querySelector('[role="alert"]')).toBeNull();
+      expect(el().querySelectorAll('button').length).toBe(0);
+      expect(text()).toBe('');
+    });
+
+    it('a read that failed for another reason still shows (it is not hidden as absent)', async () => {
+      await render({ status: 'error', message: 'We could not check which groups are ready. Try again in a moment.', retry: true });
+      expect(el().classList.contains('hidden')).toBe(false);
+      expect(el().querySelector('[role="alert"]')).not.toBeNull();
+    });
+
     describe('quiet (step 1 closed, step 2 not open yet)', () => {
       const quiet = async (state: StepTwoReadState | null) => {
         fixture.componentRef.setInput('quiet', true);

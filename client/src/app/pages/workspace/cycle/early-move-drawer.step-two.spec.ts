@@ -205,6 +205,29 @@ describe('EarlyMoveDrawer, step 1 → 2', () => {
     expect(squash(byTestId('early-total'))).toBe('3');
   });
 
+  // A phone (or large text) has no room for one column per result type: the matrix stacks by its own width, and then
+  // the column headers are out of sight, so every cell names its result type itself.
+  it('program × type can stack on a narrow drawer: each cell carries its result type, and empty cells step aside', async () => {
+    await mode(/Program and type/);
+    const table = document.querySelector('table')!;
+    expect(table.closest('[data-testid="early-matrix"]')?.classList.contains('@container')).toBe(true);
+    // No fixed width that a phone cannot give.
+    expect(table.className).not.toMatch(/(^|\s)min-w-\[560px\]/);
+    const cell = (key: string) => byTestId('early-cell-' + key)!.closest('td')!;
+    expect(squash(byTestId('early-cell-type', cell('2|policy_change')))).toBe('Policy change');
+    expect(squash(byTestId('early-cell-type', cell('3|innovation_development')))).toBe('Innovation development');
+    // Stacked, the column headers are not rendered, so the label is what a screen reader hears too: never aria-hidden.
+    expect(byTestId('early-cell-type', cell('2|policy_change'))?.hasAttribute('aria-hidden')).toBe(false);
+    // SP02 has no innovation_development results: stacked, that cell is not listed.
+    const empty = [...table.querySelectorAll('td')].filter((td) => /No results/.test(td.textContent ?? ''));
+    expect(empty.length).toBe(2);
+    for (const td of empty) expect(td.dataset['empty']).toBe('true');
+    // Still a table for assistive tech, whatever the layout.
+    expect(table.getAttribute('role')).toBe('table');
+    expect(table.querySelectorAll('[role="columnheader"]').length).toBe(3);
+    expect(table.querySelectorAll('[role="rowheader"]').length).toBe(3);
+  });
+
   it('drops the pick when a chosen cell is no longer ready after the matrix is read again (409 re-read)', async () => {
     switchIn(row(/SP03/)).click();
     await settle();

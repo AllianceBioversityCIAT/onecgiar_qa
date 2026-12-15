@@ -5,12 +5,14 @@ import { ApiError, toApiError } from '../../../core/http/api-envelope';
 export type ReadState<R> =
   | { readonly status: 'loading'; readonly readiness: R | null }
   | { readonly status: 'ready'; readonly readiness: R }
-  | { readonly status: 'error'; readonly message: string; readonly retry: boolean };
+  | { readonly status: 'error'; readonly message: string; readonly retry: boolean; readonly absent?: true };
 
 /** What a failed read says, and whether reading again can help. */
 export interface ReadFailure {
   readonly message: string;
   readonly retry: boolean;
+  /** The server does not serve this read at all (an older back): the screen shows nothing for it. */
+  readonly absent?: true;
 }
 
 /**
@@ -40,7 +42,12 @@ export class ReadinessReads<R> {
     if (!this.reads().has(apiId)) await this.read(apiId);
   }
 
-  async read(apiId: number): Promise<void> {
+  /**
+   * `quiet`: a refresh nobody asked for (after a lost answer). If it is lost too (network, timeout, 5xx), the answer
+   * that was on screen stays: the screen already tells what went wrong, and the matrix is not swapped for a read
+   * error. A real answer of the server (4xx) always shows.
+   */
+  async read(apiId: number, quiet = false): Promise<void> {
     const gen = (this.generation.get(apiId) ?? 0) + 1;
     this.generation.set(apiId, gen);
     const before = this.stateOf(apiId);
@@ -50,7 +57,10 @@ export class ReadinessReads<R> {
       if (this.generation.get(apiId) === gen) this.set(apiId, { status: 'ready', readiness });
     } catch (error) {
       if (this.generation.get(apiId) !== gen) return;
-      this.set(apiId, { status: 'error', ...this.explain(toApiError(error), apiId) });
+      const e = toApiError(error);
+      const last = before && before.status !== 'error' ? before.readiness : null;
+      if (quiet && last && (e.status === 0 || e.status >= 500)) this.set(apiId, { status: 'ready', readiness: last });
+      else this.set(apiId, { status: 'error', ...this.explain(e, apiId) });
     }
   }
 

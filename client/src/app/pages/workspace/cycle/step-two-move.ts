@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import { EarlyCellRef } from '../../../core/api/loads.models';
 import { StepTwoMovesApi } from '../../../core/api/step-two-moves-api';
 import { STEP_TWO_ERROR, StepTwoMoveCounts, StepTwoMoveItem, StepTwoReadiness } from '../../../core/api/step-two-moves.models';
+import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { newId } from '../../../core/http/unsent-queue';
@@ -57,6 +58,7 @@ export class StepTwoMove {
   private readonly api = inject(StepTwoMovesApi);
   private readonly store = inject(CycleStore);
   private readonly toasts = inject(Toasts);
+  private readonly session = inject(AuthSession);
 
   private readonly reads = new ReadinessReads<StepTwoReadiness>(
     (apiId) => firstValueFrom(this.api.readiness(apiId)),
@@ -106,6 +108,10 @@ export class StepTwoMove {
       void this.store.load(true);
       return { message: 'This timeline no longer exists. The list was reloaded.', retry: false };
     }
+    // Any other 404: this server has no such route (a front released before its back answers `NOT_FOUND`, a proxy
+    // answers with no envelope). The move does not exist here, so the card shows nothing for it: no alert, no retry.
+    // The words are only for a drawer that was already open when the route went away.
+    if (e.status === 404) return { message: STEP_TWO_READ_FAILED, retry: false, absent: true };
     return { message: STEP_TWO_READ_FAILED, retry: true };
   }
 
@@ -163,6 +169,9 @@ export class StepTwoMove {
       if (stillHere()) this.error.set(message);
       else this.toasts.error(message);
       if (REREAD_AFTER.has(e.code)) void this.read(apiId);
+      // A lost answer (network, timeout, 5xx) says nothing about the move: it may have gone through. The matrix tells;
+      // the key stays as it is for the retry. Quiet: offline, this read fails too, and the matrix must stay on screen.
+      else if (e.status === 0 || e.status >= 500) void this.reads.read(apiId, true);
       if (e.code === STEP_TWO_ERROR.TIMELINES_NOT_FOUND) void this.store.load(true);
       return false;
     } finally {
@@ -178,17 +187,20 @@ export class StepTwoMove {
   }
 
   /**
-   * The newest move of the history that lists every chosen cell and is not older than the first try. `null`: no such
-   * move (a real refusal). `'unknown'`: the history could not be read.
+   * The newest move of the history made by who is signed in that lists every chosen cell and is not older than the
+   * first try. `null`: no such move (a real refusal: another admin's move of those cells is not ours). `'unknown'`:
+   * the history could not be read, or who is signed in is not known.
    */
   private async findOurMove(apiId: number, cells: readonly EarlyCellRef[], since: number): Promise<StepTwoMoveItem | null | 'unknown'> {
+    const me = this.session.user()?.id;
+    if (me == null) return 'unknown';
     try {
       const moves = await firstValueFrom(this.api.history(apiId));
       return (
         moves.find((m) => {
           const listed = new Set(m.cells.map(cellKey));
           const at = Date.parse(m.movedAt);
-          return cells.every((c) => listed.has(cellKey(c))) && Number.isFinite(at) && at >= since - CLOCK_SLACK_MS;
+          return m.movedBy.id === me && cells.every((c) => listed.has(cellKey(c))) && Number.isFinite(at) && at >= since - CLOCK_SLACK_MS;
         }) ?? null
       );
     } catch {

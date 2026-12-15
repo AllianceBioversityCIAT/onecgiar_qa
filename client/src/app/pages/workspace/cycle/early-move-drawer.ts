@@ -78,24 +78,29 @@ export const CONFIRM_ARM_MS = 600;
             </div>
 
             @if (mode() === 'cell') {
-              <div class="flex-none overflow-x-auto rounded-[10px] border border-(--border)">
-                <table class="w-full min-w-[560px] border-collapse text-(length:--fs-13)">
+              <!-- Its own container: under 32rem (a phone, or large text) there is no room for one column per result
+                   type, so the matrix stacks: a block per program, a line per result type it has, nothing cut off.
+                   The roles keep it a table for assistive tech whatever the layout; stacked, the column headers are
+                   gone and each cell names its result type itself. -->
+              <div data-testid="early-matrix" class="@container flex-none overflow-x-auto rounded-[10px] border border-(--border)">
+                <table role="table" class="w-full border-collapse text-(length:--fs-13) @lg:min-w-[560px] @max-lg:block">
                   <caption class="sr-only">{{ copy().matrixCaption }}</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col" class="px-2.5 py-2 text-left align-bottom text-(length:--fs-12) font-medium text-(--text-4)">Program</th>
+                  <thead role="rowgroup" class="@max-lg:hidden">
+                    <tr role="row">
+                      <th role="columnheader" scope="col" class="px-2.5 py-2 text-left align-bottom text-(length:--fs-12) font-medium text-(--text-4)">Program</th>
                       @for (type of matrix().types; track type) {
-                        <th scope="col" class="px-2.5 py-2 text-center align-bottom text-(length:--fs-12) leading-[1.3] font-medium text-(--text-4)">{{ names().type(type) }}</th>
+                        <th role="columnheader" scope="col" class="px-2.5 py-2 text-center align-bottom text-(length:--fs-12) leading-[1.3] font-medium text-(--text-4)">{{ names().type(type) }}</th>
                       }
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup" class="@max-lg:block">
                     @for (p of matrix().programs; track p.id) {
-                      <tr [qaReveal]="$index" class="border-t border-(--surface-4)">
-                        <th scope="row" class="px-2.5 py-2 text-left font-semibold whitespace-nowrap text-(--text)">{{ programName(p) }}</th>
+                      <tr role="row" [qaReveal]="$index" class="border-t border-(--surface-4) @max-lg:flex @max-lg:flex-col @max-lg:gap-2 @max-lg:px-3 @max-lg:py-3 @max-lg:first:border-t-0">
+                        <th role="rowheader" scope="row" class="px-2.5 py-2 text-left font-semibold whitespace-nowrap text-(--text) @max-lg:p-0 @max-lg:whitespace-normal">{{ programName(p) }}</th>
                         @for (type of matrix().types; track type) {
                           @let c = matrix().at.get(p.id + '|' + type);
-                          <td class="px-2.5 py-2 text-center">
+                          <td role="cell" [attr.data-empty]="c ? null : 'true'" class="px-2.5 py-2 text-center @max-lg:flex @max-lg:items-center @max-lg:justify-between @max-lg:gap-3 @max-lg:p-0 @max-lg:text-left @max-lg:data-[empty=true]:hidden">
+                            <span data-testid="early-cell-type" class="hidden min-w-0 flex-1 break-words text-(--text-2) @max-lg:block">{{ names().type(type) }}</span>
                             @if (!c) {
                               <span class="text-(--text-muted)" aria-hidden="true">–</span><span class="sr-only">No results</span>
                             } @else {

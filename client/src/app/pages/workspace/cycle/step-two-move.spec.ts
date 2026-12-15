@@ -4,11 +4,12 @@ import { Observable, Subject, of, throwError } from 'rxjs';
 import { EarlyCellRef } from '../../../core/api/loads.models';
 import { StepTwoMovesApi } from '../../../core/api/step-two-moves-api';
 import { StepTwoMoveItem, StepTwoMoveResult, StepTwoReadiness } from '../../../core/api/step-two-moves.models';
+import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, CLIENT_ERROR } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { CycleStore } from './cycle-store';
 import { Timeline } from './cycle.mock';
-import { stepTwoMovedMessage, stepTwoMoveErrorMessage, stepTwoReasonText } from './early-copy';
+import { STEP_TWO_READ_FAILED, stepTwoMovedMessage, stepTwoMoveErrorMessage, stepTwoReasonText } from './early-copy';
 import { StepTwoMove } from './step-two-move';
 
 // @akili-spec changes/move-ahead-early-step-two (front contract § 1-4: read, move, errors, idempotency, same key after a crash)
@@ -48,6 +49,8 @@ describe('StepTwoMove', () => {
   let api: { readiness: ReturnType<typeof vi.fn>; move: ReturnType<typeof vi.fn>; history: ReturnType<typeof vi.fn> };
   let store: { canWrite: ReturnType<typeof signal<boolean>>; timelines: ReturnType<typeof signal<readonly Timeline[]>>; load: ReturnType<typeof vi.fn> };
   let toasts: { error: ReturnType<typeof vi.fn>; success: ReturnType<typeof vi.fn> };
+  /** Who is signed in: Ada (id 1), the `movedBy` of `moveItem()`. */
+  let session: { user: ReturnType<typeof signal<{ id: number } | null>> };
   let stepTwo: StepTwoMove;
   /** Order of the calls to the server, to prove "history first". */
   let calls: string[];
@@ -69,12 +72,14 @@ describe('StepTwoMove', () => {
     };
     store = { canWrite: signal(true), timelines: signal<readonly Timeline[]>([T58]), load: vi.fn(async () => true) };
     toasts = { error: vi.fn(), success: vi.fn() };
+    session = { user: signal<{ id: number } | null>({ id: 1 }) };
     TestBed.configureTestingModule({
       providers: [
         StepTwoMove,
         { provide: StepTwoMovesApi, useValue: api },
         { provide: CycleStore, useValue: store },
         { provide: Toasts, useValue: toasts },
+        { provide: AuthSession, useValue: session },
       ],
     });
     stepTwo = TestBed.inject(StepTwoMove);
@@ -124,6 +129,30 @@ describe('StepTwoMove', () => {
       expect(store.load).toHaveBeenCalledWith(true);
       const state = stepTwo.stateOf(58);
       expect(state?.status === 'error' && state.retry).toBe(false);
+    });
+
+    // Release order: a back without this route answers 404 with another code (`NOT_FOUND`, or no envelope at all).
+    it.each([
+      ['NOT_FOUND (the server does not know the route)', () => apiError(404, 'NOT_FOUND')],
+      ['no envelope (a proxy)', () => apiError(404, CLIENT_ERROR.UNEXPECTED_RESPONSE)],
+    ])('404 %s: the move does not exist on this server, so the read ends as absent: nothing to show, no retry, no reload', async (_label, error) => {
+      readAnswer = () => throwError(error);
+      await stepTwo.read(58);
+      const state = stepTwo.stateOf(58);
+      expect(state?.status === 'error' && state.absent).toBe(true);
+      expect(state?.status === 'error' && state.retry).toBe(false);
+      // The strip hides on `absent`; a drawer that was already open still reads words, never an empty alert.
+      expect(state?.status === 'error' && state.message).toBe(STEP_TWO_READ_FAILED);
+      expect(store.load).not.toHaveBeenCalled();
+      expect(stepTwo.movedTimelines().has(58)).toBe(false);
+    });
+
+    it('a missing timeline is not "absent": it keeps its own words', async () => {
+      readAnswer = () => throwError(() => apiError(404, 'TIMELINES_NOT_FOUND'));
+      await stepTwo.read(58);
+      const state = stepTwo.stateOf(58);
+      expect(state?.status === 'error' && state.absent).toBeFalsy();
+      expect(state?.status === 'error' && state.message).toMatch(/no longer exists/i);
     });
 
     it('any other failure offers a retry', async () => {
@@ -223,6 +252,49 @@ describe('StepTwoMove', () => {
       expect(await stepTwo.move(SP03)).toBe(true);
       expect(keys()).toHaveLength(2);
       expect(keys()[1]).toBe(keys()[0]);
+    });
+
+    // The server may take longer than the front waits, and a lost answer says nothing: the matrix is the truth.
+    it.each([
+      ['a 5xx', () => apiError(500, 'INTERNAL_ERROR')],
+      ['a network failure or a timeout (status 0)', () => new ApiError({ status: 0, code: CLIENT_ERROR.NETWORK, message: 'offline' })],
+    ])('after %s the matrix is read again (the move may have gone through), and the key stays for the retry', async (_label, error) => {
+      moveAnswer = () => throwError(error);
+      expect(await stepTwo.move(SP03)).toBe(false);
+      expect(api.readiness).toHaveBeenCalledTimes(1);
+      expect(api.readiness).toHaveBeenCalledWith(58);
+      expect(stepTwo.open()).toBe(true);
+      await flush();
+      moveAnswer = () => of(DONE);
+      expect(await stepTwo.move(SP03)).toBe(true);
+      expect(keys()[1]).toBe(keys()[0]);
+    });
+
+    it.each([
+      ['offline', () => new ApiError({ status: 0, code: CLIENT_ERROR.NETWORK, message: 'offline' }), /could not reach/i],
+      ['the server is down (503)', () => apiError(503, 'INTERNAL_ERROR'), /./],
+    ])('%s: the re-read after a lost answer is lost too, and the matrix stays on screen (never swapped for a read error)', async (_label, lost, words) => {
+      moveAnswer = () => throwError(lost);
+      readAnswer = () => throwError(lost);
+      expect(await stepTwo.move(SP03)).toBe(false);
+      await flush();
+      expect(api.readiness).toHaveBeenCalledTimes(1);
+      const state = stepTwo.stateOf(58);
+      expect(state?.status === 'ready' && state.readiness.cells.length).toBe(2);
+      expect(stepTwo.error()).toMatch(words);
+      // A read the admin asks for still tells its failure.
+      await stepTwo.read(58);
+      expect(stepTwo.stateOf(58)?.status).toBe('error');
+    });
+
+    it('the re-read after a lost answer gets a real answer from the server (the timeline is gone): that answer shows, it is not kept quiet', async () => {
+      moveAnswer = () => throwError(() => apiError(503, 'INTERNAL_ERROR'));
+      readAnswer = () => throwError(() => apiError(404, 'TIMELINES_NOT_FOUND'));
+      expect(await stepTwo.move(SP03)).toBe(false);
+      await flush();
+      const state = stepTwo.stateOf(58);
+      expect(state?.status === 'error' && state.message).toMatch(/no longer exists/i);
+      expect(store.load).toHaveBeenCalledWith(true);
     });
 
     it.each([
@@ -360,6 +432,31 @@ describe('StepTwoMove', () => {
         historyAnswer = () => of([moveItem({ movedAt: '2026-11-04T09:00:00.000Z' })]);
         expect(await stepTwo.move(SP03)).toBe(false);
         expect(stepTwo.error()).toMatch(/no longer ready/i);
+        expect(toasts.success).not.toHaveBeenCalled();
+      });
+
+      it('a move of the same cells by another admin is not ours: a real refusal, never "done" in our name', async () => {
+        await lostThenRefused();
+        historyAnswer = () => of([moveItem({ id: 8, movedBy: { id: 2, nickname: 'Bo' } })]);
+        expect(await stepTwo.move(SP03)).toBe(false);
+        expect(stepTwo.error()).toMatch(/no longer ready/i);
+        expect(stepTwo.open()).toBe(true);
+        expect(toasts.success).not.toHaveBeenCalled();
+      });
+
+      it('ours is found behind a newer move of another admin', async () => {
+        await lostThenRefused();
+        historyAnswer = () => of([moveItem({ id: 8, movedBy: { id: 2, nickname: 'Bo' }, counts: { returned: 9, qualityAssessed: 0 } }), moveItem()]);
+        expect(await stepTwo.move(SP03)).toBe(true);
+        expect(toasts.success).toHaveBeenCalledWith(expect.stringMatching(/^2 results moved to step 2/));
+      });
+
+      it('who is signed in is not known: never claims done nor refused', async () => {
+        await lostThenRefused();
+        session.user.set(null);
+        historyAnswer = () => of([moveItem()]);
+        expect(await stepTwo.move(SP03)).toBe(false);
+        expect(stepTwo.error()).toMatch(/could not confirm/i);
         expect(toasts.success).not.toHaveBeenCalled();
       });
 

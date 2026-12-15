@@ -3,10 +3,17 @@ import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiEnvelope, unwrap } from '../http/api-envelope';
-import { NO_QUEUE, SILENT_ERRORS, UNSENT_LABEL } from '../http/request-context';
+import { NO_QUEUE, SILENT_ERRORS, TIMEOUT_MS, UNSENT_LABEL } from '../http/request-context';
 import { IDEMPOTENCY_HEADER } from '../http/unsent-queue';
 import { EarlyCellRef } from './loads.models';
 import { StepTwoMoveItem, StepTwoMoveResult, StepTwoReadiness } from './step-two-moves.models';
+
+/**
+ * The move is one transaction over every result of the chosen cells, and the server keeps its `Idempotency-Key` for
+ * 120 s (front contract § 2, "Same key after a crash"). Wait a little longer than that: giving up at the default 20 s
+ * would say "could not reach the service" while the move is still running.
+ */
+const MOVE_TIMEOUT_MS = 130_000;
 
 /**
  * HTTP calls for the early move of step-1 results to step 2 (ADMIN only; move-ahead-early-step-two front contract
@@ -34,7 +41,7 @@ export class StepTwoMovesApi {
    * watching the drawer, and an irreversible move replayed later would surprise.
    */
   move(timelineId: number, name: string, cells: readonly EarlyCellRef[], key: string): Observable<StepTwoMoveResult> {
-    const context = silent().set(UNSENT_LABEL, `Move results to step 2 early in ${name}`).set(NO_QUEUE, true);
+    const context = silent().set(UNSENT_LABEL, `Move results to step 2 early in ${name}`).set(NO_QUEUE, true).set(TIMEOUT_MS, MOVE_TIMEOUT_MS);
     const earlyCells = cells.map((c) => ({ programId: c.programId, resultTypeKey: c.resultTypeKey }));
     return this.http
       .post<ApiEnvelope<StepTwoMoveResult>>(`${this.base}/timelines/${timelineId}/step-two-moves`, { earlyCells }, {

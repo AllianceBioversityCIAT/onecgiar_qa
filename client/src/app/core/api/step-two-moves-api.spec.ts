@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiError } from '../http/api-envelope';
-import { NO_QUEUE, SILENT_ERRORS } from '../http/request-context';
+import { NO_QUEUE, SILENT_ERRORS, TIMEOUT_MS } from '../http/request-context';
 import { EarlyReadinessCell } from './loads.models';
 import { StepTwoMovesApi } from './step-two-moves-api';
 
@@ -72,6 +72,21 @@ describe('StepTwoMovesApi', () => {
     expect(req.request.context.get(SILENT_ERRORS)).toBe(true);
     req.flush({ success: true, data: { id: 1, counts: { returned: 1, qualityAssessed: 1 }, cells: [{ programId: 1, resultTypeKey: 'policy_change' }] }, meta });
     expect(await answer).toEqual({ id: 1, counts: { returned: 1, qualityAssessed: 1 }, cells: [{ programId: 1, resultTypeKey: 'policy_change' }] });
+  });
+
+  it('waits for the move longer than the server keeps its key (120 s lease), not the 20 s of every other call', async () => {
+    const answer = firstValueFrom(api.move(58, 'December batch', [{ programId: 1, resultTypeKey: 'policy_change' }], 'key-9'));
+    const req = http.expectOne(`${API}/timelines/58/step-two-moves`);
+    // A front that gives up at 20 s tells "could not reach the service" while the move is still running.
+    expect(req.request.context.get(TIMEOUT_MS)).toBe(130_000);
+    req.flush({ success: true, data: { id: 1, counts: { returned: 1, qualityAssessed: 0 }, cells: [] }, meta });
+    await answer;
+    // The reads keep the default.
+    const read = firstValueFrom(api.history(58));
+    const get = http.expectOne(`${API}/timelines/58/step-two-moves`);
+    expect(get.request.context.get(TIMEOUT_MS)).toBe(20_000);
+    get.flush({ success: true, data: [], meta });
+    await read;
   });
 
   it('sends only programId and resultTypeKey of each cell (unknown keys are refused by the server)', async () => {

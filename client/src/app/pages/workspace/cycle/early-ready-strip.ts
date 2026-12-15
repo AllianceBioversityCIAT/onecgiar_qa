@@ -23,7 +23,7 @@ import { StepTwoMove } from './step-two-move';
   imports: [NgTemplateOutlet, QaButtonImports, QaLoadingImports],
   host: { class: 'relative z-10 block w-full', '[class.hidden]': 'silent()' },
   template: `
-    @if (mover(); as m) {
+    @if (shown(); as m) {
       @let s = state();
       @if (quiet()) {
         <!-- Step 1 closed and step 2 not open yet: no move to offer from here, only what went ahead. -->
@@ -104,11 +104,18 @@ export class EarlyReadyStrip {
   protected readonly fmt = formatNumber;
   protected readonly copy = computed(() => EARLY_COPY[this.kind()]);
 
-  /** Quiet with nothing moved: the strip takes no room in the card. */
-  protected readonly silent = computed(() => this.quiet() && !this.readiness()?.totals.moved);
-
   /** The service of this strip's move (`null` outside the Cycle view). */
   protected readonly mover = computed(() => (this.kind() === 'step-two' ? this.stepTwo : this.early));
+
+  /** The server does not serve this move at all (a back older than this front): nothing to tell, nothing to retry. */
+  private readonly absent = computed(() => {
+    const s = this.state();
+    return s?.status === 'error' && s.absent === true;
+  });
+  /** What the template renders from: nothing when the move does not exist on the server. */
+  protected readonly shown = computed(() => (this.absent() ? null : this.mover()));
+  /** The strip takes no room in the card: quiet with nothing moved, or a move the server does not have. */
+  protected readonly silent = computed(() => this.absent() || (this.quiet() && !this.readiness()?.totals.moved));
 
   protected readonly state = computed(() => this.mover()?.stateOf(this.apiId()) ?? null);
   protected readonly readiness = computed(() => {
