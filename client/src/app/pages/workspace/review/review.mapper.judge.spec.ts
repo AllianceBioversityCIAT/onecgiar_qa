@@ -345,3 +345,11 @@ describe('the aside text of a reviewer who writes (Santi, 15-Dec: one verb, and 
     expect(toReviewVm(tpbViewFixture(), true, ME, 'tpb').header.lockedNote).toBe('');
   });
 });
+
+describe('what "approved" counts (Santi, 15-Dec): only the green fields', () => {
+  it('Lead round 2: the handled ones that are not green are the escalated ones', () => {
+    const page = toReviewVm(roundTwoViewFixture(), true, ME, 'lead');
+    expect(page.approved + page.otherHandled).toBe(page.resolved);
+    expect(page.otherLabel).toBe('escalated');
+  });
+});

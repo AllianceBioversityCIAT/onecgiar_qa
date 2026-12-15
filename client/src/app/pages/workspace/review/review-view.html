@@ -24,7 +24,10 @@
             <qa-review-aside
               [result]="page.header"
               [sections]="sectionNav()"
-              [resolved]="resolvedCount()"
+              [approved]="tally().count"
+              [extra]="tally().extra"
+              [extraLabel]="tally().extraLabel"
+              [verb]="tally().verb"
               [total]="totalCount()"
               [aiCount]="aiCount"
               [guidance]="guidance"
@@ -258,7 +261,9 @@
                       [groups]="toc.groups"
                       [count]="toc.count"
                       [programs]="toc.programs"
-                      [reviewed]="toc.reviewed"
+                      [approved]="toc.approved"
+                      [extra]="toc.reviewed - toc.approved"
+                      [extraLabel]="page.otherLabel"
                       [removed]="toc.removed"
                       [title]="sec.name"
                       [requiredReview]="toc.assessed > 0"
@@ -326,7 +331,8 @@
               [canFinish]="page.canFinish"
               [warnCount]="openCount()"
               [warnText]="warnText()"
-              [resolvedCount]="resolvedCount()"
+              [resolvedCount]="tally().count"
+              [countWord]="tally().verb === 'approved' ? 'approved' : 'reviewed'"
               [commentedCount]="page.commented"
               [escalated]="page.escalated"
               [skipped]="skippedCount()"
@@ -354,7 +360,7 @@
 
       <!-- ===== Navigator drawer (below 768px) ===== -->
       @if (compact()) {
-        <qa-drawer [(open)]="navOpen" title="Sections" [subtitle]="totalCount() > 0 ? resolvedCount() + ' of ' + totalCount() + ' fields approved' : 'No fields to assess in this result'">
+        <qa-drawer [(open)]="navOpen" title="Sections" [subtitle]="totalCount() > 0 ? tally().text : 'No fields to assess in this result'">
           <nav aria-label="Sections" class="flex flex-col gap-1">
             @for (s of sectionNav(); track s.n; let i = $index) {
               <button

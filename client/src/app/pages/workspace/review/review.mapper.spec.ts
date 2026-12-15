@@ -32,6 +32,9 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       // general: title green, description commented → 0; ToC: toc.entries grey → 1; geo: countries + regions grey → 2.
       expect(vm.sections.map((s) => s.open)).toEqual([0, 1, 2, 0]);
       expect([vm.resolved, vm.total, vm.commented]).toEqual([2, 5, 1]);
+      // Santi, 15-Dec: "approved" counts the green ones only; the commented one is named apart.
+      expect([vm.approved, vm.otherHandled, vm.otherLabel]).toEqual([1, 1, 'with comments']);
+      expect(vm.sections[1].toc).toMatchObject({ approved: 0, reviewed: 0 });
       expect(vm.canFinish).toBe(true);
     });
   });

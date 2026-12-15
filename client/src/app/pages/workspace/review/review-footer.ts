@@ -57,7 +57,18 @@ export class ReviewFooter {
    * F-067: how far the reviewer is ("12 of 16 approved · 4 to go", a bar, "Next to approve"), from the same count as
    * `openCount`. Null = not shown (read only, the TPB, the PPU, nothing to assess): the footer reads as before.
    */
-  readonly progress = input<{ readonly resolved: number; readonly total: number } | null>(null);
+  readonly progress = input<{
+    /** Approved: the number the text shows. */
+    readonly approved: number;
+    /** Handled (approved, commented or escalated): drives the bar and "K to go", as the Finish rules do. */
+    readonly resolved: number;
+    readonly total: number;
+    /** Handled but not approved, and what to call them. */
+    readonly extra: number;
+    readonly extraLabel: string;
+  } | null>(null);
+  /** The word of the confirm count: "approved" for who approves, "reviewed" for the judges (Santi, 15-Dec). */
+  readonly countWord = input<'approved' | 'reviewed'>('approved');
 
   readonly back = output();
   readonly next = output();
@@ -72,7 +83,7 @@ export class ReviewFooter {
   readonly nextPending = output();
 
   /** What a screen reader says for the bar: "12 of 16 fields approved", not a percentage. */
-  protected readonly progressLabel = (value: number, max: number): string => `${value} of ${max} fields approved`;
+  protected readonly progressLabel = (approved: number) => (_value: number, max: number): string => `${approved} of ${max} fields approved`;
 
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);

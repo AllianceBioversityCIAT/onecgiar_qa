@@ -43,7 +43,7 @@ describe('ReviewFooter progress (F-067)', () => {
   const button = (el: Element, name: string) => [...el.querySelectorAll('button')].find((b) => text(b) === name);
 
   it('says how many are reviewed and how many to go, with a labelled bar', () => {
-    const el = render({ progress: { resolved: 12, total: 16 }, openCount: 4 }).nativeElement as HTMLElement;
+    const el = render({ progress: { approved: 12, resolved: 12, total: 16, extra: 0, extraLabel: 'with comments' }, openCount: 4 }).nativeElement as HTMLElement;
     expect(text(progress(el))).toBe('12 of 16 approved · 4 to go');
     const bar = progress(el)!.querySelector('[role="progressbar"]')!;
     expect(bar.getAttribute('aria-valuenow')).toBe('12');
@@ -52,8 +52,24 @@ describe('ReviewFooter progress (F-067)', () => {
     expect(text(el)).not.toContain('need your attention');
   });
 
+  it('counts only the approved ones, and names the others apart: 1 approved + 1 commented is never "2 approved"', () => {
+    const el = render({ progress: { approved: 1, resolved: 2, total: 19, extra: 1, extraLabel: 'with comments' } }).nativeElement as HTMLElement;
+    expect(text(progress(el))).toBe('1 of 19 approved · 1 with comments · 17 to go');
+    expect(progress(el)!.querySelector('[role="progressbar"]')!.getAttribute('aria-valuetext')).toBe('1 of 19 fields approved');
+  });
+
+  it('Lead round 2: the others are the escalated ones', () => {
+    const el = render({ progress: { approved: 3, resolved: 5, total: 19, extra: 2, extraLabel: 'escalated' } }).nativeElement as HTMLElement;
+    expect(text(progress(el))).toBe('3 of 19 approved · 2 escalated · 14 to go');
+  });
+
+  it('everything handled but not all approved: says so, with no "All fields approved"', () => {
+    const el = render({ progress: { approved: 4, resolved: 5, total: 5, extra: 1, extraLabel: 'with comments' } }).nativeElement as HTMLElement;
+    expect(text(progress(el))).toBe('4 of 5 approved · 1 with comments — ready to finish');
+  });
+
   it('"Next to approve" asks the page for the next pending field', () => {
-    const fixture = render({ progress: { resolved: 12, total: 16 } });
+    const fixture = render({ progress: { approved: 12, resolved: 12, total: 16, extra: 0, extraLabel: 'with comments' } });
     const asked = vi.fn();
     fixture.componentInstance.nextPending.subscribe(asked);
     button(fixture.nativeElement, 'Next to approve')!.click();
@@ -61,7 +77,7 @@ describe('ReviewFooter progress (F-067)', () => {
   });
 
   it('nothing to go: the final state, without the button', () => {
-    const el = render({ progress: { resolved: 16, total: 16 } }).nativeElement as HTMLElement;
+    const el = render({ progress: { approved: 16, resolved: 16, total: 16, extra: 0, extraLabel: 'with comments' } }).nativeElement as HTMLElement;
     expect(text(progress(el))).toBe('All fields approved — ready to finish');
     expect(button(el, 'Next to approve')).toBeUndefined();
     expect(button(el, 'Finish assessment')).toBeDefined();

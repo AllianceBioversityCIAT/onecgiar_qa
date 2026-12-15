@@ -203,11 +203,25 @@ export class ReviewView {
   );
   protected readonly resolvedCount = computed(() => this.vm()?.resolved ?? 0);
   protected readonly totalCount = computed(() => this.vm()?.total ?? 0);
+  /**
+   * Santi, 15-Dec: "approved" counts the approved fields only; the ones handled another way are named apart ("· 1 with
+   * comments", the Lead's round 2: "· 2 escalated"). The TPB and the PPU approve nothing: their count stays "resolved".
+   */
+  protected readonly tally = computed(() => {
+    const page = this.vm();
+    const judge = page?.mode === 'tpb' || page?.mode === 'ppu';
+    const count = judge ? (page?.resolved ?? 0) : (page?.approved ?? 0);
+    const extra = judge ? 0 : (page?.otherHandled ?? 0);
+    const extraLabel = page?.otherLabel ?? 'with comments';
+    const verb: 'approved' | 'resolved' = judge ? 'resolved' : 'approved';
+    const text = `${count} of ${page?.total ?? 0} fields ${verb}${extra > 0 ? ` · ${extra} ${extraLabel}` : ''}`;
+    return { count, extra, extraLabel, verb, text };
+  });
   protected readonly openCount = computed(() => this.totalCount() - this.resolvedCount());
   /** F-067: the footer's progress, only for the reader who validates and when there is something to review. */
   protected readonly progress = computed(() => {
     const page = this.vm();
-    return page?.canValidate && page.total > 0 ? { resolved: page.resolved, total: page.total } : null;
+    return page?.canValidate && page.total > 0 ? { approved: page.approved, resolved: page.resolved, total: page.total, extra: page.otherHandled, extraLabel: page.otherLabel } : null;
   });
 
   // ---- Footer ----
@@ -584,10 +598,12 @@ export class ReviewView {
     const view = this.store.view();
     if (!view || !this.vm()?.canValidate) return;
     const left = this.openCount();
-    const rest = left > 0 ? `${left} to go` : 'all fields approved';
+    // Nothing to go but some fields only carry a comment (or an escalation): "all fields approved" would be false.
+    const allApproved = (this.vm()?.otherHandled ?? 0) === 0;
+    const rest = left > 0 ? `${left} to go` : allApproved ? 'all fields approved' : 'ready to finish';
     if (key === ALL_FIELDS) {
       // Check all / Uncheck all.
-      this.announcement.set(did === 'approved' ? (left > 0 ? `Fields approved · ${rest}` : 'All fields approved') : `All approvals removed · ${rest}`);
+      this.announcement.set(did === 'approved' ? (left > 0 || !allApproved ? `Fields approved · ${rest}` : 'All fields approved') : `All approvals removed · ${rest}`);
       return;
     }
     const field = findField(view, key)?.field;

@@ -6,7 +6,7 @@
 </div>
 <div class="mt-1 mb-4 flex flex-wrap items-center gap-2.5 text-(length:--fs-13) font-normal text-(--text-3)">
   @if (count() > 0) {
-    <span><span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ count() }}</span> {{ count() === 1 ? 'contribution' : 'contributions' }} across <span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ programs() }}</span> {{ programs() === 1 ? 'science program' : 'science programs' }}@if (requiredReview()) { · <span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ reviewed() }}</span> approved}</span>
+    <span><span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ count() }}</span> {{ count() === 1 ? 'contribution' : 'contributions' }} across <span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ programs() }}</span> {{ programs() === 1 ? 'science program' : 'science programs' }}@if (requiredReview()) { · <span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ approved() }}</span> approved@if (extra() > 0) { · {{ extra() }} {{ extraLabel() }}}}</span>
   } @else {
     <span>This result does not contribute to the theory of change.</span>
   }
