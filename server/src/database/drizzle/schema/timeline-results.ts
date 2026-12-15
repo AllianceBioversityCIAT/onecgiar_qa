@@ -35,6 +35,21 @@ const resultTitle = customType<{ data: string }>({
   },
 });
 
+// The lead center of the result, copied from its snapshot (sp-view-filters-export
+// SVF-R-4, design 5). Same spelled-out collation as the title, so the SP list's
+// center filter compares the same way on every database default.
+export const TIMELINE_RESULT_CENTER_COLLATION = 'utf8mb4_0900_ai_ci';
+const centerCode = customType<{ data: string }>({
+  dataType() {
+    return `varchar(32) COLLATE ${TIMELINE_RESULT_CENTER_COLLATION}`;
+  },
+});
+const centerLabel = customType<{ data: string }>({
+  dataType() {
+    return `varchar(255) COLLATE ${TIMELINE_RESULT_CENTER_COLLATION}`;
+  },
+});
+
 export const timelineResultStatuses = [
   'pending',
   'auto_validated',
@@ -155,6 +170,13 @@ export const timelineResults = mysqlTable(
     // created this round-2 membership. NULL = not moved early; no default, so
     // existing rows never read as moved.
     movedEarlyAt: datetime('moved_early_at'),
+    // Added by migration 0028 (sp-view-filters-export SVF-R-4, SVF-R-5): the
+    // CLARISA code and label of `contributors.lead_center` as the load (or the
+    // startup backfill) read them. NULL code = none; `lead_center_read_at` NULL
+    // = never read, which is the backfill's queue. No default, no index.
+    leadCenterId: centerCode('lead_center_id'),
+    leadCenterLabel: centerLabel('lead_center_label'),
+    leadCenterReadAt: datetime('lead_center_read_at'),
   },
   (t) => [
     uniqueIndex('uq_timeline_results_active_key').on(t.activeKey),

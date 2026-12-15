@@ -3607,7 +3607,9 @@ describe('the sync window and the round of a start over a stub MySQL driver (FR-
     const insert = inTx.find((s) =>
       s.sql.startsWith('insert into `timeline_loads`'),
     )!;
-    expect(insert.sql).toMatch(/`round`, `step_position`, `early_cells`\) values/);
+    expect(insert.sql).toMatch(
+      /`round`, `step_position`, `early_cells`\) values/,
+    );
     expect(insert.params).toEqual(
       expect.arrayContaining([113, JSON.stringify(emptySummary(2))]),
     );
@@ -3806,7 +3808,7 @@ describe('a round-2 membership beside a returned round-1 one (FR-2, FR-5, FR-8)'
       s.sql.startsWith('insert into `timeline_results`'),
     )!;
     expect(insert.sql).toMatch(
-      /`entry_round`, `previous_membership_id`, `changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`, `moved_early_at`\) values/,
+      /`entry_round`, `previous_membership_id`, `changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`, `moved_early_at`, `lead_center_id`, `lead_center_label`, `lead_center_read_at`\) values/,
     );
     expect(insert.sql).not.toContain('kind');
     expect(insert.params.slice(-3)).toEqual([2, 7, '["title"]']);
@@ -4536,11 +4538,85 @@ describe('the title of a membership reaches the INSERT (FR-24, design 7.8)', () 
         s.sql.startsWith('insert into `timeline_results`'),
       )!;
       expect(insert.sql).toMatch(
-        /`changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`, `moved_early_at`\) values/,
+        /`changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`, `moved_early_at`, `lead_center_id`, `lead_center_label`, `lead_center_read_at`\) values/,
       );
       expect(insert.params.at(-1)).toBe(title);
     },
   );
+});
+
+// changes/sp-view-filters-export SVF-R-4, P-3: the lead center of a membership
+// flows through the `...membership` spread into the one membership INSERT.
+describe('the lead center of a membership reaches the INSERT (SVF-R-4)', () => {
+  const readAt = new Date('2026-12-15T10:00:00.000Z');
+
+  it('over the in-memory world the lot stores the code, the label and the read stamp it was given, and a membership without them reads null', async () => {
+    const seeded = seedWorld();
+    seeded.loads.push(loadRow({ id: 1, timelineId: 11 }));
+    const { world, uow } = inMemory(seeded);
+
+    await uow.recordLot(
+      lotCommand(1, [], {
+        memberships: [
+          lotMember(5120, {
+            leadCenterId: 'CENTER-02',
+            leadCenterLabel: 'IITA - International Institute',
+            leadCenterReadAt: readAt,
+          }),
+          lotMember(5121, {
+            leadCenterId: null,
+            leadCenterLabel: null,
+            leadCenterReadAt: readAt,
+          }),
+          lotMember(5122),
+        ],
+        processed: 3,
+      }),
+    );
+
+    expect(
+      world.results.map((r) => [
+        r.resultCode,
+        r.leadCenterId,
+        r.leadCenterLabel,
+        r.leadCenterReadAt,
+      ]),
+    ).toEqual([
+      [5120, 'CENTER-02', 'IITA - International Institute', readAt],
+      [5121, null, null, readAt],
+      [5122, null, null, null],
+    ]);
+  });
+
+  it('over a stub MySQL driver the three values are the last parameters of the membership INSERT, in column order', async () => {
+    const { uow, log } = stub();
+
+    await uow.recordLot(
+      lotCommand(41, [], {
+        memberships: [
+          lotMember(5120, {
+            changedFields: null,
+            leadCenterId: 'CENTER-02',
+            leadCenterLabel: 'IITA - International Institute',
+            leadCenterReadAt: readAt,
+          }),
+        ],
+        processed: 1,
+      }),
+    );
+
+    const insert = inTransaction(log).find((s) =>
+      s.sql.startsWith('insert into `timeline_results`'),
+    )!;
+    expect(insert.sql).toMatch(
+      /`lead_center_id`, `lead_center_label`, `lead_center_read_at`\) values/,
+    );
+    expect(insert.params.slice(-3)).toEqual([
+      'CENTER-02',
+      'IITA - International Institute',
+      expect.anything(),
+    ]);
+  });
 });
 
 // @akili-spec assessment/step-1-assessment

@@ -162,6 +162,13 @@
       "when": 1797251569792,
       "tag": "0023_move_ahead_early",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "5",
+      "when": 1797350142272,
+      "tag": "0028_sp_lead_center",
+      "breakpoints": true
     }
   ]
 }

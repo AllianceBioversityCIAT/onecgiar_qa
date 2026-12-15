@@ -1477,6 +1477,59 @@ describe('the zone of the process (P-8, FR-4)', () => {
   });
 });
 
+// changes/sp-view-filters-export SVF-R-4: the lead center of the snapshot is
+// copied onto the membership at load, and the membership is marked as read.
+describe('lead center at load (SVF-R-4)', () => {
+  it('a result with contributors.lead_center and its label: the membership stores both and is marked as read', async () => {
+    const ctx = build();
+    script(ctx.feed, items(1, 1), {
+      values: { 1001: { 'contributors.lead_center': 'CENTER-02' } },
+      labels: {
+        1001: { centers: { 'CENTER-02': 'IITA - International Institute' } },
+      },
+    });
+
+    const load = await runToEnd(ctx);
+
+    expect(load.status).toBe('completed');
+    const [row] = ctx.world.results;
+    expect(row!.leadCenterId).toBe('CENTER-02');
+    expect(row!.leadCenterLabel).toBe('IITA - International Institute');
+    expect(row!.leadCenterReadAt).toBeInstanceOf(Date);
+  });
+
+  it('a label longer than the column is cut to 255 characters', async () => {
+    const ctx = build();
+    script(ctx.feed, items(1, 1), {
+      values: { 1001: { 'contributors.lead_center': 'CENTER-02' } },
+      labels: { 1001: { centers: { 'CENTER-02': 'x'.repeat(300) } } },
+    });
+
+    await runToEnd(ctx);
+
+    expect(ctx.world.results[0]!.leadCenterLabel).toBe('x'.repeat(255));
+  });
+
+  it('a snapshot with no lead center, or null: no code, no label, and still marked as read', async () => {
+    const ctx = build();
+    script(ctx.feed, items(1, 2), {
+      values: {
+        1001: { title: 'no key' },
+        1002: { 'contributors.lead_center': null },
+      },
+    });
+
+    await runToEnd(ctx);
+
+    expect(ctx.world.results).toHaveLength(2);
+    for (const row of ctx.world.results) {
+      expect(row.leadCenterId).toBeNull();
+      expect(row.leadCenterLabel).toBeNull();
+      expect(row.leadCenterReadAt).toBeInstanceOf(Date);
+    }
+  });
+});
+
 describe('labels (FR-20, DD-6)', () => {
   const COLOMBIA = { countries: { '170': 'Colombia', '999': null } };
   const RENAMED = { countries: { '170': 'Republic of Colombia', '999': null } };
@@ -1763,9 +1816,7 @@ describe('a round-2 sync that carries a not-finished round-1 result (FR-11)', ()
     const load = await runToEnd(ctx);
 
     expect(roundTwo(ctx.world).map((r) => r.resultCode)).toEqual([5001]);
-    expect(
-      ctx.world.results.find((r) => r.id === 2)!.endedAt,
-    ).toBeNull();
+    expect(ctx.world.results.find((r) => r.id === 2)!.endedAt).toBeNull();
     expect(summaryOf(load).skipped).toEqual({
       ALREADY_IN_THIS_TIMELINE: 1,
     });
