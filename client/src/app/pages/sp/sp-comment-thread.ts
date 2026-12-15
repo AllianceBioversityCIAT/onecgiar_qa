@@ -27,7 +27,10 @@ import { SpResponseForm } from './sp-response-form';
   selector: 'qa-sp-comment-thread',
   imports: [QaBadge, QaButtonImports, SpFieldValue, SpResponseForm],
   host: {
-    class: 'flex flex-col gap-3 rounded-lg border border-(--border-soft) bg-(--surface-2) px-4 py-3.5',
+    // Under 640 px it is no box of its own inside the field's card (boxes in boxes ate the width with 2x text): a line
+    // above it parts it from the value, and the text uses the card's width (UX sweep 15-Dec).
+    class:
+      'flex flex-col gap-3 rounded-lg border border-(--border-soft) bg-(--surface-2) px-4 py-3.5 max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:bg-transparent max-sm:px-0 max-sm:pb-0',
   },
   template: `
     @let c = comment();

@@ -649,7 +649,7 @@ describe('ReviewStore actions (T-20)', () => {
       it('a green write refused with ASSESSMENT_FIELD_ESCALATED says so next to the field', async () => {
         api.setValidations.mockReturnValueOnce(refusal(409, 'ASSESSMENT_FIELD_ESCALATED', 'raw server text'));
         await store.setValidated('general.description', true);
-        expect(store.fieldErrors().get('general.description')).toBe('This field is escalated to TPB, so it cannot be validated.');
+        expect(store.fieldErrors().get('general.description')).toBe('This field is escalated to TPB, so it cannot be approved.');
         expect(toasts.error).not.toHaveBeenCalled();
       });
     });
@@ -898,8 +898,8 @@ describe('ReviewStore actions (T-20)', () => {
         await store.load('9890', '29');
         expect(await store.setAllValidated(true)).toBe(false);
         expect(api.setValidations).not.toHaveBeenCalled();
-        expect(toasts.info).toHaveBeenCalledWith('Every core field is already validated or escalated to TPB.');
-        expect(store.approveAllHint()).toBe('Every core field is already validated or escalated to TPB.');
+        expect(toasts.info).toHaveBeenCalledWith('Every core field is already approved or escalated to TPB.');
+        expect(store.approveAllHint()).toBe('Every core field is already approved or escalated to TPB.');
       });
 
       it('Check all refused whole with ASSESSMENT_FIELD_ESCALATED (an escalate the page did not know): read again, then sent once with fieldKeys', async () => {
@@ -942,8 +942,8 @@ describe('ReviewStore actions (T-20)', () => {
         await store.load('9890', '29');
         api.setValidations.mockReturnValueOnce(refusal(409, 'ASSESSMENT_FIELD_ESCALATED', 'raw', ['general.title']));
         expect(await store.setAllValidated(true)).toBe(false);
-        expect(toasts.error).toHaveBeenCalledWith('Escalated to TPB: Title of Result. Approve all cannot run; validate the other fields one by one.');
-        expect(store.fieldErrors().get('general.title')).toBe('This field is escalated to TPB, so it cannot be validated.');
+        expect(toasts.error).toHaveBeenCalledWith('Escalated to TPB: Title of Result. Approve all cannot run; approve the other fields one by one.');
+        expect(store.fieldErrors().get('general.title')).toBe('This field is escalated to TPB, so it cannot be approved.');
       });
 
       it('F-068: Approve all by keys still refused with no field named: the toast calls the button by its name, "Approve all"', async () => {
@@ -951,7 +951,7 @@ describe('ReviewStore actions (T-20)', () => {
         await store.load('9890', '29');
         api.setValidations.mockReturnValueOnce(refusal(409, 'ASSESSMENT_FIELD_ESCALATED', 'raw'));
         expect(await store.setAllValidated(true)).toBe(false);
-        expect(toasts.error).toHaveBeenCalledWith('A core field is escalated to TPB, so Approve all cannot run. Validate the other fields one by one.');
+        expect(toasts.error).toHaveBeenCalledWith('A core field is escalated to TPB, so Approve all cannot run. Approve the other fields one by one.');
       });
 
       it('Uncheck all is never refused by an escalate: it stays one request for every field', async () => {

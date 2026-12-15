@@ -310,6 +310,17 @@ export const ERROR_CATALOG = {
     message:
       'This timeline has no Lead assessors step, so results cannot be moved early.',
   },
+  // @akili-spec changes/move-ahead-early-step-two (MAS-R-2, design 6.2, 9)
+  EARLY_STEP_NOT_ASSESSORS: {
+    status: 409,
+    message:
+      'Results can be moved to step 2 only while step 1 is in progress, and it is not in progress now.',
+  },
+  EARLY_NO_PROGRAMS_STEP: {
+    status: 409,
+    message:
+      'This timeline has no programs step, so results cannot be moved to step 2.',
+  },
   LOADS_NOT_FOUND: { status: 404, message: 'This load does not exist.' },
   LOADS_CATALOG_MISSING: {
     status: 409,

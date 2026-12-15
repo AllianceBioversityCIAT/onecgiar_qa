@@ -63,7 +63,13 @@ function criteria(
 ): WorklistPageCriteria {
   return {
     ...scope(),
-    filters: { statuses: [], programIds: [], resultTypeKeys: [], q: null },
+    filters: {
+      statuses: [],
+      programIds: [],
+      resultTypeKeys: [],
+      origins: [],
+      q: null,
+    },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
     after: null,
     take: 26,
@@ -304,6 +310,7 @@ describe('DrizzleWorklistStore SQL', () => {
           statuses: ['pending'],
           programIds: [],
           resultTypeKeys: [],
+          origins: [],
           q: '50%_x',
         },
       }),

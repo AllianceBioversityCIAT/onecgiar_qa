@@ -43,8 +43,15 @@ export function cyclePanelView(line: string): CyclePanelView {
       </span>
     </div>
     <div class="flex flex-col gap-1.5">
-      <span class="text-(length:--fs-12) text-(--nav-fg-2)">
-        <span class="font-medium">Main batch</span>@if (view().segments.length) { · {{ view().step }} }
+      <!-- Names the main batch itself: the page next to it may be on a complementary timeline (UX sweep 15-Dec). A long
+           name wraps: cut with "…" it said nothing with 2x text. -->
+      <span class="flex min-w-0 flex-col text-(length:--fs-12) text-(--nav-fg-2)">
+        <span data-testid="cycle-panel-batch" class="break-words">
+          <span class="font-medium">Main batch</span>@if (card().batch; as batch) {: {{ batch }}}
+        </span>
+        @if (view().segments.length) {
+          <span>{{ view().step }}</span>
+        }
       </span>
       @if (view().segments.length) {
         <span class="flex gap-1" aria-hidden="true">

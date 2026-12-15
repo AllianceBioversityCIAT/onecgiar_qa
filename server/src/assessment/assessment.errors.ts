@@ -271,3 +271,19 @@ export class AssessmentCommentNotDeletableError extends ConflictException {
     super(errorBody('ASSESSMENT_COMMENT_NOT_DELETABLE'));
   }
 }
+
+// @akili-spec changes/move-ahead-early-step-two (MAS-R-2, design 6.2)
+
+/** A move to step 2 was asked while step 1 is not in progress. */
+export class EarlyStepNotAssessorsError extends ConflictException {
+  constructor() {
+    super(errorBody('EARLY_STEP_NOT_ASSESSORS'));
+  }
+}
+
+/** The timeline has no programs step for a move to step 2 to enter. */
+export class EarlyNoProgramsStepError extends ConflictException {
+  constructor() {
+    super(errorBody('EARLY_NO_PROGRAMS_STEP'));
+  }
+}

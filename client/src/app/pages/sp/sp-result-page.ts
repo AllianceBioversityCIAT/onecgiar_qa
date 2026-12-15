@@ -148,7 +148,7 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
               <section [attr.aria-labelledby]="s.anchor" class="flex flex-col gap-3">
                 <h2 [id]="s.anchor" tabindex="-1" class="m-0 text-(length:--fs-16) font-bold text-(--text) outline-none">{{ s.label }}</h2>
                 @for (f of s.fields; track f.key) {
-                  <article [qaReveal]="$index" class="flex flex-col gap-3 rounded-lg border bg-(--surface) px-4 py-3.5" [class]="f.comments.length ? 'border-(--border-accent)' : 'border-(--border)'">
+                  <article [qaReveal]="$index" class="flex flex-col gap-3 rounded-lg border bg-(--surface) px-4 py-3.5 max-sm:px-3" [class]="f.comments.length ? 'border-(--border-accent)' : 'border-(--border)'">
                     <div class="flex flex-col gap-1">
                       <div class="flex items-center gap-2">
                         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -179,7 +179,7 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
                           </a>
                         }
                       </div>
-                      <qa-sp-field-value [value]="f.value" [labels]="f.labels" [notApplicable]="f.notApplicable" />
+                      <qa-sp-field-value [value]="f.value" [labels]="f.labels" [notApplicable]="f.notApplicable" [entryElements]="f.entryElements" />
                     </div>
                     @for (c of f.comments; track c.id) {
                       <qa-sp-comment-thread

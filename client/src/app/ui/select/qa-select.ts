@@ -123,10 +123,13 @@ export class QaSelectFooter {}
         <button
           brnSelectTrigger
           [attr.aria-label]="label() + ': ' + display()"
-          class="flex min-h-9 min-w-0 max-w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border-0 bg-(--surface-4) px-3 text-left text-(length:--fs-15) font-semibold text-(--text) outline-none hover:bg-(--surface-6) focus-visible:shadow-(--focus-ring) aria-expanded:bg-(--surface-6) disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-10"
+          data-scope-trigger
+          class="flex min-h-9 min-w-0 max-w-full cursor-pointer items-center gap-x-2 rounded-lg border-0 bg-(--surface-4) px-3 py-1 text-left text-(length:--fs-15) font-semibold text-(--text) outline-none hover:bg-(--surface-6) focus-visible:shadow-(--focus-ring) aria-expanded:bg-(--surface-6) disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-10"
         >
-          <!-- Wraps instead of ending in "…": the timeline name is what the page is about (large text on a phone). -->
-          <span class="min-w-0 grow break-words">{{ display() }}</span>
+          <!-- Wraps instead of ending in "…": the timeline name is what the page is about (large text on a phone). Only the
+               name wraps, inside its own box: the tag and the chevron stay on its right (a wrapping row dropped the chevron
+               to a line of its own at 390 px with 2x text, UX sweep 15-Dec). -->
+          <span data-scope-value class="min-w-0 grow break-words">{{ display() }}</span>
           @if (selected()?.tag; as tag) {
             <span class="flex-none rounded-md bg-(--surface) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-4)">{{ tag }}</span>
           }

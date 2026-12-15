@@ -5,7 +5,7 @@ import { TimelineActions } from './timeline-actions';
 import { TimelineSteps } from './timeline-steps';
 
 /** State badge of the one-line summary: tinted by state, like every status in the app (qa-tag; Yeck 2026-11-30, F-008). */
-const NOW_TONE: Record<TimelineNow['tone'], string> = {
+export const NOW_TONE: Record<TimelineNow['tone'], string> = {
   active: 'qa-tag qa-dot qa-tag--ok',
   waiting: 'qa-tag qa-dot qa-tag--warn',
   future: 'qa-tag qa-dot qa-tag--neutral',

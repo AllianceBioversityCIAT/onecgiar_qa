@@ -5,6 +5,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   char,
   check,
   customType,
@@ -23,6 +24,7 @@ import {
 } from 'drizzle-orm/mysql-core';
 import { cycles } from './cycles.js';
 import { timelineLoads } from './timeline-loads.js';
+import { stepTwoMoves } from './step-two-moves.js';
 import { timelines } from './timelines.js';
 
 // The result title copied from its snapshot at load time (step-1-assessment
@@ -155,6 +157,17 @@ export const timelineResults = mysqlTable(
     // created this round-2 membership. NULL = not moved early; no default, so
     // existing rows never read as moved.
     movedEarlyAt: datetime('moved_early_at'),
+    // Added by migration 0024 (changes/result-origin-new-updated ROU-R-2):
+    // Reporting's is_replicated at load; NULL = unknown. No default, so existing
+    // rows never read as new or updated; written once at insert, never updated.
+    isReplicated: boolean('is_replicated'),
+    // Added by migration 0025 (move-ahead-early-step-two MAS-NFR-3): when a
+    // move ended this round-1 membership early, and which move (its row holds
+    // who). NULL = not moved; no default, so existing rows never read as moved.
+    movedToStepTwoAt: datetime('moved_to_step_two_at'),
+    stepTwoMoveId: int('step_two_move_id', { unsigned: true }).references(
+      () => stepTwoMoves.id,
+    ),
   },
   (t) => [
     uniqueIndex('uq_timeline_results_active_key').on(t.activeKey),

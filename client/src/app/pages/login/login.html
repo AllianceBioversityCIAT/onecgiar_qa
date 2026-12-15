@@ -1,5 +1,5 @@
 <main
-  class="relative isolate grid min-h-dvh place-items-center overflow-hidden bg-[var(--qa-bg)] px-4 py-10 transition-colors duration-500 sm:px-8"
+  class="relative isolate grid min-h-dvh place-items-center overflow-hidden bg-[var(--qa-bg)] px-[16px] py-10 transition-colors duration-500 sm:px-8"
   (pointermove)="trackPointer($event)"
 >
   <!-- Matte background: tonal shapes of the same hue, no glow -->
@@ -37,13 +37,13 @@
   </div>
 
   <section
-    class="grid w-full max-w-[66rem] overflow-hidden rounded-[1.75rem] shadow-[0_40px_90px_-35px_rgb(0_0_0/0.65),0_2px_8px_-2px_rgb(0_0_0/0.25)] lg:grid-cols-[1.05fr_1fr]"
+    class="grid w-full max-w-[66rem] grid-cols-1 overflow-hidden rounded-[1.75rem] shadow-[0_40px_90px_-35px_rgb(0_0_0/0.65),0_2px_8px_-2px_rgb(0_0_0/0.25)] lg:grid-cols-[1.05fr_1fr]"
   >
     <!-- Light panel: brand + product preview -->
     <div
       class="relative isolate hidden flex-col gap-10 overflow-hidden bg-[var(--qa-light)] p-10 lg:flex xl:p-12"
     >
-      <div class="flex items-center gap-2.5">
+      <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <svg
           aria-hidden="true"
           class="size-7 text-[var(--qa-mark)]"
@@ -88,9 +88,9 @@
 
     <!-- Form panel -->
     <div
-      class="on-dark flex flex-col justify-center bg-[var(--qa-surface)] px-6 py-10 sm:px-12 lg:py-14 xl:px-16"
+      class="on-dark flex min-w-0 flex-col justify-center bg-[var(--qa-surface)] px-[24px] py-10 sm:px-12 lg:py-14 xl:px-16"
     >
-      <div class="mb-10 flex items-center gap-2.5 lg:hidden">
+      <div class="mb-10 flex flex-wrap items-center gap-x-2.5 gap-y-1 wrap-anywhere lg:hidden">
         <svg
           aria-hidden="true"
           class="size-6 text-[var(--qa-mark)]"
@@ -105,7 +105,7 @@
         <span class="text-sm text-[var(--qa-muted-on-dark)]">quality assurance</span>
       </div>
 
-      <div class="w-full max-w-sm">
+      <div class="w-full max-w-sm wrap-anywhere">
         <!-- Outside the views so it is already in the page when its message arrives (announced). -->
         <div role="status" aria-live="polite" class="mb-6 empty:hidden" data-testid="notice">
           @if (notice(); as message) {
@@ -234,7 +234,7 @@
               <button
                 hlmBtn
                 type="submit"
-                class="mt-2 h-11 w-full rounded-full bg-[var(--qa-light)] text-sm font-semibold text-[var(--qa-ink)] shadow-[0_10px_24px_-12px_rgb(0_0_0/0.6)] hover:bg-white focus-visible:ring-[var(--qa-primary-soft)]"
+                class="mt-2 h-auto min-h-11 w-full py-2 whitespace-normal rounded-full bg-[var(--qa-light)] text-sm font-semibold text-[var(--qa-ink)] shadow-[0_10px_24px_-12px_rgb(0_0_0/0.6)] hover:bg-white focus-visible:ring-[var(--qa-primary-soft)]"
                 [disabled]="locked()"
                 [attr.aria-busy]="busy()"
               >
@@ -258,7 +258,7 @@
               hlmBtn
               type="button"
               data-testid="sso"
-              class="mt-7 h-11 w-full rounded-full bg-[var(--qa-light)] text-sm font-semibold text-[var(--qa-ink)] shadow-[0_10px_24px_-12px_rgb(0_0_0/0.6)] hover:bg-white focus-visible:ring-[var(--qa-primary-soft)]"
+              class="mt-7 h-auto min-h-11 w-full py-2 whitespace-normal rounded-full bg-[var(--qa-light)] text-sm font-semibold text-[var(--qa-ink)] shadow-[0_10px_24px_-12px_rgb(0_0_0/0.6)] hover:bg-white focus-visible:ring-[var(--qa-primary-soft)]"
               [disabled]="locked()"
               (click)="onSso()"
             >
@@ -348,7 +348,7 @@
                 <button
                   hlmBtn
                   type="submit"
-                  class="mt-2 h-11 w-full rounded-full border border-[var(--qa-field)] bg-transparent text-sm font-semibold text-[var(--qa-on-dark)] hover:bg-[var(--qa-field)] focus-visible:ring-[var(--qa-primary-soft)]"
+                  class="mt-2 h-auto min-h-11 w-full py-2 whitespace-normal rounded-full border border-[var(--qa-field)] bg-transparent text-sm font-semibold text-[var(--qa-on-dark)] hover:bg-[var(--qa-field)] focus-visible:ring-[var(--qa-primary-soft)]"
                   [disabled]="locked()"
                   [attr.aria-busy]="busy()"
                 >
@@ -368,7 +368,7 @@
                 type="button"
                 data-testid="password-sign-in"
                 aria-expanded="false"
-                class="mt-6 h-11 w-full rounded-full border border-[var(--qa-field)] bg-transparent text-sm font-semibold text-[var(--qa-on-dark)] hover:bg-[var(--qa-field)] focus-visible:ring-[var(--qa-primary-soft)]"
+                class="mt-6 h-auto min-h-11 w-full py-2 whitespace-normal rounded-full border border-[var(--qa-field)] bg-transparent text-sm font-semibold text-[var(--qa-on-dark)] hover:bg-[var(--qa-field)] focus-visible:ring-[var(--qa-primary-soft)]"
                 [disabled]="locked()"
                 (click)="showPasswordSignIn()"
               >

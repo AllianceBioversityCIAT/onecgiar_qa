@@ -32,9 +32,11 @@ import {
   type ScienceProgramSource,
 } from '../users/catalogs/catalogs.ports.js';
 import {
+  cellsInStepTwoByMove,
   earlyReadiness,
   earlyTimeGate,
   earlyTotals,
+  inByMoveWindow,
   type EarlyTarget,
   type EarlyUnavailableReason,
 } from './early-readiness.js';
@@ -618,17 +620,48 @@ export class LoadsService {
       });
       let reason: EarlyUnavailableReason | null = gate.reason;
       let roundOneOpen = 0;
+      // The by-move window (MAS-R-6, DD-6): only there, a cell in step 2 by move
+      // reads `inStepTwo`, and the programs-step refusal lifts when one is ready.
+      const byMoveWindow = inByMoveWindow(steps, nowMinute);
+      const chainedCells = byMoveWindow
+        ? cellsInStepTwoByMove(
+            await this.loads.findRoundOneStampsByCell(timeline.id),
+          )
+        : [];
+      const isChained = (cell: { programId: number; resultTypeKey: string }) =>
+        chainedCells.some(
+          (known) =>
+            known.programClarisaId === cell.programId &&
+            known.resultTypeKey === cell.resultTypeKey,
+        );
       // The step-1 close matters only once the time gate is open (LOAD_ROUND_ONE_OPEN).
       if (reason === null) {
         roundOneOpen = await this.loads.countOpenRoundOne(timeline.id);
         if (roundOneOpen > 0) reason = 'ROUND_ONE_OPEN';
       }
 
-      const { items, counted } = await this.countEarlyCells(
+      const { items, counted: countedAll } = await this.countEarlyCells(
         bundle,
         cycle.year,
         nowMinute,
       );
+      const counted = byMoveWindow
+        ? countedAll.map((cell) =>
+            isChained(cell) ? { ...cell, inStepTwo: true as const } : cell,
+          )
+        : countedAll;
+      if (reason === 'STEP_NOT_PROGRAMS' && byMoveWindow) {
+        // Available only when at least one cell is ready AND in step 2 by move.
+        const anyChainedReady = counted.some(
+          (cell) => cell.inStepTwo === true && cell.ready,
+        );
+        reason = earlyTimeGate({
+          cycleStatus: cycle.status,
+          steps,
+          now: nowMinute,
+          byMove: anyChainedReady,
+        }).reason;
+      }
 
       const codes = new Map(
         items.map((item) => [item.program.clarisaId, item.program.code]),
@@ -802,11 +835,43 @@ export class LoadsService {
     });
     if (gate.reason === 'CYCLE_CLOSED') throw new CycleClosedError();
     if (gate.reason === 'WINDOW_CLOSED') throw new LoadWindowClosedError();
-    if (gate.reason === 'STEP_NOT_PROGRAMS') {
+    // Move-ahead-early-step-two design 7.5: inside the by-move window, and only
+    // when EVERY chosen cell is in step 2 by move, the programs-step refusal
+    // lifts and the open round-1 count narrows to those cells.
+    let byMove = false;
+    if (
+      gate.reason === 'STEP_NOT_PROGRAMS' &&
+      inByMoveWindow(bundle.steps, nowMinute)
+    ) {
+      const chained = cellsInStepTwoByMove(
+        await this.loads.findRoundOneStampsByCell(timelineId),
+      );
+      byMove =
+        earlyCells.length > 0 &&
+        earlyCells.every((cell) =>
+          chained.some(
+            (known) =>
+              known.programClarisaId === cell.programId &&
+              known.resultTypeKey === cell.resultTypeKey,
+          ),
+        );
+    }
+    const reason = byMove
+      ? earlyTimeGate({
+          cycleStatus: cycle.status,
+          steps: bundle.steps,
+          now: nowMinute,
+          byMove: true,
+        }).reason
+      : gate.reason;
+    if (reason === 'STEP_NOT_PROGRAMS') {
       throw new EarlyStepNotProgramsError();
     }
-    if (gate.reason === 'NO_LEAD_STEP') throw new EarlyNoLeadStepError();
-    const open = await this.loads.countOpenRoundOne(timelineId);
+    if (reason === 'NO_LEAD_STEP') throw new EarlyNoLeadStepError();
+    const open = await this.loads.countOpenRoundOne(
+      timelineId,
+      byMove ? earlyCells : undefined,
+    );
     if (open > 0) throw new LoadRoundOneOpenError(open);
 
     const { counted } = await this.countEarlyCells(

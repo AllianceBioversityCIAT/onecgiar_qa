@@ -164,6 +164,12 @@ export interface EarlyReadinessCell extends EarlyCellRef, EarlyCounts {
   readonly programCode: string | null;
   /** `waiting == 0` and `resubmitted + carried > 0`. A cell with only `moved` is not ready. */
   readonly ready: boolean;
+  /**
+   * move-ahead-early-step-two (front contract § 5): the cell is in step 2 by an early move, so it may go on to step 3
+   * while step 1 is in progress or before step 2 opens (the by-move window). Only ever `true`; otherwise the key is
+   * absent (never `false`). In that window only cells that carry it can move; outside it no cell carries it.
+   */
+  readonly inStepTwo?: true;
 }
 
 /** Where moved results go: the Lead's step, QA round 2. */

@@ -1,6 +1,8 @@
 // @akili-spec changes/move-ahead-early
+import { createHash } from 'node:crypto';
 import request from 'supertest';
 import type { TimelineResult } from '../src/database/drizzle/schema/timeline-results.js';
+import { canonicalJson } from '../src/ingestion/load-rules.js';
 import type {
   FeedListItem,
   FeedListQuery,
@@ -77,6 +79,8 @@ describe('POST /timelines/:id/loads with earlyCells (e2e)', () => {
       status: 'pending',
       kpGroup: null,
       awaitsStep: null,
+      movedToStepTwoAt: null,
+      stepTwoMoveId: null,
       snapshotSk: 'SNAP#',
       snapshotHash: 'b'.repeat(64),
       catalogVersion: '1.29',
@@ -212,19 +216,26 @@ describe('POST /timelines/:id/loads with earlyCells (e2e)', () => {
 
   it.each([
     ['an empty list', { earlyCells: [] }, 'earlyCells'],
-    ['a malformed program id', { earlyCells: [{ programId: 'x', resultTypeKey: 'kp' }] }, 'earlyCells[0].programId'],
+    [
+      'a malformed program id',
+      { earlyCells: [{ programId: 'x', resultTypeKey: 'kp' }] },
+      'earlyCells[0].programId',
+    ],
     ['a duplicated cell', { earlyCells: [SP03, SP03] }, 'earlyCells'],
-  ])('Bad request: %s is 400 VALIDATION_FAILED naming the field, nothing is written', async (_name, body, field) => {
-    const res = await w.send('post', '/timelines/11/loads', {
-      key: 'early-bad',
-      body,
-    });
+  ])(
+    'Bad request: %s is 400 VALIDATION_FAILED naming the field, nothing is written',
+    async (_name, body, field) => {
+      const res = await w.send('post', '/timelines/11/loads', {
+        key: 'early-bad',
+        body,
+      });
 
-    expectError(res, 400, 'VALIDATION_FAILED');
-    expect(res.body.error.fields[0].field).toBe(field);
-    expect(w.loadsWorld.loads).toHaveLength(0);
-    expect(w.world.auditEvents).toHaveLength(0);
-  });
+      expectError(res, 400, 'VALIDATION_FAILED');
+      expect(res.body.error.fields[0].field).toBe(field);
+      expect(w.loadsWorld.loads).toHaveLength(0);
+      expect(w.world.auditEvents).toHaveLength(0);
+    },
+  );
 
   it('Bad request: more than 200 cells is 400 naming earlyCells', async () => {
     const earlyCells = Array.from({ length: 201 }, (_, n) => ({
@@ -266,7 +277,66 @@ describe('POST /timelines/:id/loads with earlyCells (e2e)', () => {
     expect(w.loadsWorld.loads).toHaveLength(0);
   });
 
-  it('body {} still starts today\'s load: round 1, the step in force, no early cells', async () => {
+  // @akili-spec changes/result-origin-new-updated (ROU-R-2)
+  it('ROU-R-2: an early move stores the flag of each item on the round-2 rows it creates: true and false', async () => {
+    scriptList([
+      { ...item(3001, 3, AFTER_RETURN), isReplicated: true },
+      { ...item(3002, 3, AFTER_RETURN), isReplicated: false },
+      item(2001, 2, AFTER_RETURN),
+      item(2002, 2, BEFORE_RETURN),
+    ]);
+    w.feed.script('intake', (q) => ({
+      phaseYear: q.phaseYear,
+      taken: q.resultIds.map((id) => ({
+        resultId: id,
+        resultCode: id - 4000,
+        changed: true,
+      })),
+      notTaken: [],
+    }));
+    w.feed.script('release', (q) => ({
+      phaseYear: q.phaseYear,
+      released: [],
+      notReleased: [],
+    }));
+    w.feed.script('details', (q) => ({
+      phase: q.phaseYear,
+      catalogVersion: '1.29',
+      notEligible: [],
+      results: q.resultIds.map((id) => ({
+        resultId: id,
+        resultCode: id - 4000,
+        resultTypeKey: 'policy_change',
+        values: { title: `Result title ${id}` },
+      })),
+    }));
+
+    // The earlier memberships carry the hash of the values the details return, so
+    // the run compares hashes and never reads an earlier snapshot (changedFields []).
+    for (const row of w.loadsWorld.results) {
+      row.snapshotHash = createHash('sha256')
+        .update(canonicalJson({ title: `Result title ${row.resultId}` }))
+        .digest('hex');
+    }
+    const res = await w.send('post', '/timelines/11/loads', {
+      key: 'early-flag',
+      body: { earlyCells: [SP03] },
+    });
+    for (const release of held.splice(0)) release();
+    await w.settled(11);
+
+    expect(res.status).toBe(202);
+    expect(
+      w.loadsWorld.results
+        .filter((r) => r.movedEarlyAt)
+        .map((r) => [r.resultCode, r.isReplicated]),
+    ).toEqual([
+      [3001, true],
+      [3002, false],
+    ]);
+  });
+
+  it("body {} still starts today's load: round 1, the step in force, no early cells", async () => {
     w.feed.list = (q) =>
       Promise.resolve({
         phase: q.phaseYear,

@@ -262,7 +262,7 @@ interface StepDraft {
           <div class="flex items-start gap-4">
             <div class="flex min-w-0 flex-1 flex-col gap-1">
               <h3 id="cycle-step-load" class="m-0 text-(length:--fs-14) font-semibold text-(--text)">Loads results</h3>
-              <p class="m-0 text-(length:--fs-12) leading-[1.5] text-pretty text-(--text-muted)">You load results into this step by hand: what was submitted since the last load, plus what the programs corrected.</p>
+              <p class="m-0 text-(length:--fs-12) leading-[1.5] text-pretty text-(--text-muted)">{{ d.batch ? 'You load results into this step by hand: what was submitted since the last load, plus what the programs corrected.' : 'Results are not loaded into this step.' }}</p>
               @if (d.batch) {
                 <span class="mt-1 inline-flex items-center gap-1 self-start rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-3)">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7" /></svg>
@@ -271,7 +271,7 @@ interface StepDraft {
               }
             </div>
             @if (live()) {
-              <span class="pt-px text-(length:--fs-14) text-(--text)">{{ d.batch ? 'Yes' : 'No' }}</span>
+              <span data-testid="cycle-step-load-value" class="pt-px text-right text-(length:--fs-14) text-(--text)">{{ d.batch ? 'Yes' : 'No' }}</span>
             } @else {
               <qa-switch [checked]="d.batch" (checkedChange)="patch({ batch: $event })" aria-labelledby="cycle-step-load" />
             }
@@ -343,12 +343,12 @@ interface StepDraft {
           }
           @if (loadedNote()) {
             <span class="flex items-center gap-1.5 text-(length:--fs-13) font-normal text-(--text-4)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M20 6L9 17l-5-5" /></svg>{{ loadedNote() }}</span>
-          } @else if (live() ? loadable() : canLoad()) {
+          } @else if (live() ? loadable() && draft().batch : canLoad()) {
             <!-- Loading closes this drawer: with unsaved edits it waits, so nothing typed is lost (N-1). -->
             @if (dirty()) {
               <span id="cycle-step-load-hint" class="basis-full text-right text-(length:--fs-13) text-(--text-3)">Save or cancel your changes to load results.</span>
             }
-            <button hlmBtn qaBtn tone="secondary" type="button" (click)="loadIntoStep.emit()" [disabled]="dirty()" [attr.aria-describedby]="dirty() ? 'cycle-step-load-hint' : null" class="gap-[7px]"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4" /></svg>Load results into this step</button>
+            <button hlmBtn qaBtn tone="secondary" type="button" (click)="loadIntoStep.emit()" [disabled]="dirty()" [attr.aria-describedby]="dirty() ? 'cycle-step-load-hint' : null" class="gap-[7px] max-sm:basis-full"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4" /></svg>Load results into this step</button>
           }
           <button hlmBtn qaBtn tone="secondary" type="button" (click)="discard.requestClose()">Cancel</button>
           <button hlmBtn qaBtn tone="primary" type="button" (click)="save()" [loading]="saving()">{{ saving() ? 'Saving…' : isEdit() ? 'Save step' : 'Add step' }}</button>
@@ -664,7 +664,6 @@ export class StepDrawer {
   private readonly canRun = computed(() => !this.request().isOfficial && this.isEdit() && this.draft().batch);
   protected readonly loadedNote = computed(() => (this.canRun() ? (this.existing()?.ran ?? '') : ''));
   protected readonly canLoad = computed(() => this.canRun() && !this.existing()?.ran);
-
   protected patch(p: Partial<StepDraft>): void {
     this.draft.update((d) => ({ ...d, ...p }));
   }

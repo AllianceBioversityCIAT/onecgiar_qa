@@ -24,6 +24,11 @@ export interface FeedListItem {
   resultTypeKey: string;
   /** ISO-8601 UTC, or `null` for a Submitted result with no submission history. */
   submittedAt: string | null;
+  /**
+   * From Reporting `is_replicated`: `true` = the result was copied from an
+   * earlier phase. Absent reads `null` (Reporting did not say).
+   */
+  isReplicated?: boolean | null;
 }
 
 export interface FeedPage {

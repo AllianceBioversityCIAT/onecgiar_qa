@@ -38,6 +38,9 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : bad());
 const bool = (v: unknown): boolean => (typeof v === 'boolean' ? v : bad());
 const intOrNull = (v: unknown): number | null => (v === null ? null : int(v));
 const strOrNull = (v: unknown): string | null => (v === null ? null : str(v));
+/** Lenient (ROU-R-1): only a JSON boolean is kept, anything else is `null`; never throws. */
+const boolOrNull = (v: unknown): boolean | null =>
+  typeof v === 'boolean' ? v : null;
 const outcome = (v: unknown): ReleaseOutcome =>
   v === 'qaed' || v === 'not_qaed' ? v : bad();
 
@@ -200,6 +203,7 @@ function parsePage(body: unknown): FeedPage {
         },
         resultTypeKey: str(o.result_type_key),
         submittedAt: strOrNull(o.submitted_at),
+        isReplicated: boolOrNull(o.is_replicated),
       };
     }),
   };

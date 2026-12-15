@@ -64,6 +64,19 @@ const SLICES: readonly { readonly key: SliceKey; readonly color: string }[] = [
   { key: 'none', color: NEUTRAL },
 ];
 
+/** The ring's and the legend's order of the statuses: the QA status filter lists its options the same way (UX sweep 15-Dec). */
+export const SP_STATUS_ORDER: readonly string[] = SLICES.map((s) => s.key).filter((k) => k !== 'none');
+
+/** `items` in the ring's order (`SP_STATUS_ORDER`); a status it does not know goes last, in the order it came. */
+export function inStatusOrder<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
+  const rank = (item: T) => {
+    const key = keyOf(item) === 'not_finished' ? 'pending' : keyOf(item);
+    const i = SP_STATUS_ORDER.indexOf(key);
+    return i === -1 ? SP_STATUS_ORDER.length : i;
+  };
+  return items.map((item, i) => ({ item, i })).sort((a, b) => rank(a.item) - rank(b.item) || a.i - b.i).map((x) => x.item);
+}
+
 /** The program reads `not_finished` as Pending (changes/round-one-shared-assessment FR-9): it joins that slice. */
 function sliceKeyOf(status: QaStatus | null): SliceKey {
   if (status === null) return 'none';

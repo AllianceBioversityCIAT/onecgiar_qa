@@ -91,7 +91,7 @@ describe('pending fields (F-067): one predicate for the footer, the sections and
     it('an auto-validated result', () => none(toReviewVm(viewFixture({ header: { ...viewFixture().header, status: 'auto_validated' } }), true, ME, 'assessor')));
   });
 
-  describe('"Next to validate" (nextPending)', () => {
+  describe('"Next to approve" (nextPending)', () => {
     const vm = toReviewVm(viewFixture(), true, ME, 'assessor');
     const key = (after: string | null, section: string | null, page = vm) => nextPending(page, after, section)?.key ?? null;
 
