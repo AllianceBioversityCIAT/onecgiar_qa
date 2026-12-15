@@ -96,7 +96,8 @@
       <span class="-mb-2 border-t border-(--border-soft) pt-4 text-(length:--fs-12) font-medium text-(--text-3)">New comment</span>
       <div class="-mb-2 flex flex-wrap items-center gap-2">
         <qa-review-quick-comments (pick)="quickPick.emit($event)" />
-        <button hlmBtn qaBtn tone="link" size="sm" type="button" class="ml-auto" [disabled]="!hasDraft() || quickSaved()" [loading]="savingQuick()" (click)="saveQuick.emit()">{{ quickSaved() ? 'Saved as quick comment' : 'Save as quick comment' }}</button>
+        <!-- Disabled = full-strength muted text, not the 50% fade (UX sweep 15-Dec: unreadable with large text); it says why it is off. -->
+        <button hlmBtn qaBtn tone="link" size="sm" type="button" class="ml-auto data-disabled:text-(--text-muted)! data-disabled:opacity-100!" [disabled]="!hasDraft() || quickSaved()" [loading]="savingQuick()" (click)="saveQuick.emit()">{{ quickSaved() ? 'Saved as quick comment' : 'Save as quick comment' }}</button>
       </div>
 
       <label for="review-comment-draft" class="sr-only">Write a comment</label>
