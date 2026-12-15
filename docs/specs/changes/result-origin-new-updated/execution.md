@@ -7,7 +7,7 @@
 | Code | Done: T-1..T-4 Reviewer PASS. Branch `feat/result-origin-new-updated` pushed (caught up with `origin/staging` `fbd41d10`) |
 | dev / qatest | Merged to dev (`e4b9d5b3`, docs follow-up `9654c2d7`); `qa-dev-cicd` green; migration **0024** ran on TEST with that deploy |
 | Reporting dependency | `is_replicated` live on **prtest** (reporting-tool-dev-cicd green 2026-12-15 02:28Z); **PROD pending** — rides the next Reporting staging→master release |
-| qatest walk | **Pending** — owner `onecgiar-qa-a1`, after timeline 58 step-3 load (2026-12-15 18:00 Bogotá). Check: rows carry `isReplicated` (old rows `null`); `origin=new` / `updated` / both answer 200 and never return `null` rows; a fresh load stores `true`/`false` (e.g. result 8674 as "Updated result"); Yeck's pill and Origin filter show. Results to be recorded below this table |
+| qatest walk | **Passed 2026-12-15** (read-only walk + fresh-load true path, see below). Check: rows carry `isReplicated` (old rows `null`); `origin=new` / `updated` / both answer 200 and never return `null` rows; a fresh load stores `true`/`false` (e.g. result 8674 as "Updated result"); Yeck's pill and Origin filter show. Results to be recorded below this table |
 | Staging | **Not merged** — staging frozen until PR #23 (staging → main) is in main. Then, with Yeck's OK: `git merge --no-ff feat/result-origin-new-updated` into staging. Re-check first that `0024` is still free on `origin/staging` |
 | Migration order on staging | QA-11 **0024** → move-ahead-early step two **0025** → reopen-step-one **0026** (coordination session, 2026-12-14). Whoever lands a higher number first renumbers |
 | Conflicts | QA-03 (`changes/lead-round-two-counts`, no migration) touches the same worklist files (`worklist.store.ts`, `worklist.service.ts`, `models/worklist.model.ts`, `test/support/in-memory-assessment.ts`, worklist/openapi e2e); both additive — the second to staging resolves a trivial conflict. dev already holds both with no text conflict (`76e0949b`) |
@@ -31,7 +31,9 @@
 | Pill in the front | ✅ "New result" pill under 10206–10209; no pill on `null` rows. "Updated result" pill not seen — no `true` row yet |
 | Counters ignore `origin` | ✅ `total` 122 in every response |
 
-**Still pending (owner `onecgiar-qa-a1`):** a fresh load that stores `true` (e.g. result 8674 as "Updated result") and shows the "Updated result" pill and `origin=updated` rows. The 4 `false` rows already show the load path writes the column on TEST.
+**Fresh-load `true` path — PASSED, 2026-12-15** (reported by `onecgiar-qa-a1`, dev build `76e0949b` / `0770aa27`): Reporting forced `is_replicated = 1` on result 8674 in prtest and the group was resubmitted; then an **early move** of cell SP03 × Capacity sharing in timeline 58 (7 results) created the round-2 memberships. Results list of timeline 58 with `origin=new,updated`: 8674 R2 "Updated result: Updated from an earlier report"; 9126, 9127, 9410, 9413, 10113, 10215 R2 "New result: First time reported". Counters line unchanged in behaviour ("15 pending · 11 finished · 27 in this timeline"). So a load stores `true` / `false` on the new membership and the front shows both pills. Not observed by this session directly (relayed result).
+
+**QA-11 qatest walk: complete.** The 4 `false` rows of timeline 57 already showed the load path writes the column on TEST.
 
 Bonus (QA-03, same responses): `counters.roundTwoLead` present (`0/0/0` on this round-1 timeline) — the new counters statement runs on TEST MySQL.
 
