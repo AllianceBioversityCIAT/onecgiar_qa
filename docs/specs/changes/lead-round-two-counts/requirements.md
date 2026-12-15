@@ -4,7 +4,7 @@
 
 | Spec path | Status | Ticket | Depth | Last updated |
 |---|---|---|---|---|
-| `docs/specs/changes/lead-round-two-counts` | Draft | QA-03 | Standard, small (one additive counter block, no migration, no new route) | 2026-12-15 |
+| `docs/specs/changes/lead-round-two-counts` | Approved (Santi, 2026-12-15) | QA-03 | Standard, small (one additive counter block, no migration, no new route) | 2026-12-15 |
 
 | Field | Value |
 |---|---|
