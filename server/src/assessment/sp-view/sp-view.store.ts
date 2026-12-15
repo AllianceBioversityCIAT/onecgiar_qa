@@ -74,6 +74,12 @@ export interface SpResultsCriteria {
   assessmentStepPosition: number | null;
   /** The programs step has started: only then a comment counts as visible. */
   commentsVisible: boolean;
+  /**
+   * @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): comments are
+   * also visible for the rows stamped `moved_to_step_two_at` (the programs step
+   * is `upcoming` or later). Read per row; absent = false = today's rule.
+   */
+  movedCommentsVisible?: boolean;
 }
 
 /** One round-1 membership of the program, as the SP list shows it. */
@@ -292,8 +298,23 @@ export class DrizzleSpViewStore implements SpViewStore {
     return sql`COALESCE((SELECT ${id('latest')}.${id('program_clarisa_id')} FROM ${id('timeline_results')} AS ${id('latest')} WHERE ${id('latest')}.${id('timeline_id')} = ${id('timeline_results')}.${id('timeline_id')} AND ${id('latest')}.${id('result_code')} = ${id('timeline_results')}.${id('result_code')} AND ${id('latest')}.${id('entry_round')} = 2 ORDER BY ${id('latest')}.${id('id')} DESC LIMIT 1), ${id('timeline_results')}.${id('program_clarisa_id')}) = ${programId}`;
   }
 
+  /**
+   * The visible count of a row: the timeline's flag lets every row count; else,
+   * while the programs step is `upcoming`, only a row stamped
+   * `moved_to_step_two_at` (changes/move-ahead-early-step-two, DD-5); else 0.
+   */
+  private countFor(
+    criteria: SpResultsCriteria,
+    states: readonly CommentState[] | null,
+  ): SQL<number> {
+    if (criteria.commentsVisible) return this.visibleCount(states);
+    if (criteria.movedCommentsVisible === true) {
+      return sql<number>`(CASE WHEN ${id('timeline_results')}.${id('moved_to_step_two_at')} IS NOT NULL THEN ${this.visibleCount(states)} ELSE 0 END)`;
+    }
+    return sql<number>`0`;
+  }
+
   buildResultsQuery(criteria: SpResultsCriteria) {
-    const zero = sql<number>`0`;
     return this.db
       .select({
         membershipId: t.id,
@@ -308,10 +329,8 @@ export class DrizzleSpViewStore implements SpViewStore {
         hasClarificationThread: sql<number>`EXISTS (SELECT 1 FROM ${id('assessment_comments')} WHERE ${id('assessment_comments')}.${id('assessment_id')} = ${id('result_assessments')}.${id('id')} AND ${programStateSql()} = 'clarification_requested')`,
         // DD-11: a boolean only; `changed_fields` itself is never selected.
         updated: sql<number>`EXISTS (SELECT 1 FROM ${id('timeline_results')} AS ${id('round_two')} WHERE ${id('round_two')}.${id('timeline_id')} = ${id('timeline_results')}.${id('timeline_id')} AND ${id('round_two')}.${id('result_code')} = ${id('timeline_results')}.${id('result_code')} AND ${id('round_two')}.${id('entry_round')} = 2 AND COALESCE(JSON_LENGTH(${id('round_two')}.${id('changed_fields')}), 0) > 0)`,
-        comments: criteria.commentsVisible ? this.visibleCount(null) : zero,
-        answered: criteria.commentsVisible
-          ? this.visibleCount(ANSWERED_STATES)
-          : zero,
+        comments: this.countFor(criteria, null),
+        answered: this.countFor(criteria, ANSWERED_STATES),
       })
       .from(t)
       .leftJoin(

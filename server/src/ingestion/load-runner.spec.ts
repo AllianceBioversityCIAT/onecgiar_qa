@@ -179,6 +179,8 @@ function memberRow(
     status: 'pending',
     kpGroup: null,
     awaitsStep: null,
+    movedToStepTwoAt: null,
+    stepTwoMoveId: null,
     snapshotSk: 'SNAP#',
     snapshotHash: 'b'.repeat(64),
     catalogVersion: '1.29',
@@ -1763,9 +1765,7 @@ describe('a round-2 sync that carries a not-finished round-1 result (FR-11)', ()
     const load = await runToEnd(ctx);
 
     expect(roundTwo(ctx.world).map((r) => r.resultCode)).toEqual([5001]);
-    expect(
-      ctx.world.results.find((r) => r.id === 2)!.endedAt,
-    ).toBeNull();
+    expect(ctx.world.results.find((r) => r.id === 2)!.endedAt).toBeNull();
     expect(summaryOf(load).skipped).toEqual({
       ALREADY_IN_THIS_TIMELINE: 1,
     });

@@ -5,6 +5,7 @@
 import type { CommentState } from '../../database/drizzle/schema/assessment-comments.js';
 import type { SpResponseKind } from '../../database/drizzle/schema/sp-comment-responses.js';
 import type { TimelineStepState } from '../../admin-config/timelines/timeline-view.js';
+import { programsVisibleFor } from '../role-steps.js';
 import type {
   ClarificationAnswerRecord,
   SpCommentRecord,
@@ -73,9 +74,15 @@ export interface SpCounts {
   answered: number;
 }
 
-/** The programs step has started: only then are comments visible to the program. */
-export const commentsVisibleIn = (state: TimelineStepState | null): boolean =>
-  state === 'in_progress' || state === 'closed';
+/**
+ * The programs step has started: only then are comments visible to the program.
+ * `moved` (a membership stamped `moved_to_step_two_at`) also opens `upcoming`
+ * (changes/move-ahead-early-step-two, DD-5); absent it is today's rule.
+ */
+export const commentsVisibleIn = (
+  state: TimelineStepState | null,
+  moved: boolean = false,
+): boolean => programsVisibleFor(state, moved);
 
 const spResponseOf = (r: SpResponseRecord): SpResponseView => ({
   id: r.id,

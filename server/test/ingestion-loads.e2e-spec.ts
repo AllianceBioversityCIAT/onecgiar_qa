@@ -286,6 +286,8 @@ describe('Step-1 loads routes (e2e)', () => {
         status: 'pending',
         kpGroup: null,
         awaitsStep: null,
+        movedToStepTwoAt: null,
+        stepTwoMoveId: null,
         snapshotSk: 'SNAP#',
         snapshotHash: 'b'.repeat(64),
         catalogVersion: '1.29',
@@ -1030,7 +1032,9 @@ describe('Step-1 loads routes (e2e)', () => {
       w.clock.advance(ROUND_2_CLOCK - NOW.getTime());
       return roundOne;
     };
-    const runTheClose = (roundOne: Map<number, { roundOneUnfinishedAt?: Date | null }>) => {
+    const runTheClose = (
+      roundOne: Map<number, { roundOneUnfinishedAt?: Date | null }>,
+    ) => {
       for (const code of [1003, 1004]) {
         roundOne.get(code)!.roundOneUnfinishedAt = MARKED_AT;
       }

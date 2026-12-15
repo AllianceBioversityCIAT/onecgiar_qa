@@ -127,6 +127,19 @@ export interface MembershipRecord {
    */
   movedEarly?: boolean;
   /**
+   * @akili-spec changes/move-ahead-early-step-two (DD-9, design 7.4):
+   * `timeline_results.moved_to_step_two_at` is set. Only the round-1 withdraw
+   * reads it; absent reads `false`.
+   */
+  movedToStepTwo?: boolean;
+  /**
+   * @akili-spec changes/move-ahead-early-step-two (MAS-NFR-3, design 6.4): the
+   * stamp's instant and the `step_two_moves` id, set only on a stamped
+   * membership. They feed the `movedToStepTwo` key of the result detail.
+   */
+  movedToStepTwoAt?: Date | null;
+  stepTwoMoveId?: number | null;
+  /**
    * @akili-spec changes/round-one-shared-assessment (FR-2, design 7.6): the
    * current assessment holds a sign-off (`assessment_reviewers.signed_at`). An
    * input of the status (the sign-off `assessed`); the SP view never reads it.
@@ -416,6 +429,8 @@ export interface LockedAssessment {
   fieldConfigVersion: number;
   /** The membership has ended, read in the same statement as the lock (design 5, 7.5). */
   membershipEnded: boolean;
+  /** The membership is stamped `moved_to_step_two_at`, read in the same statement as the lock (DD-9). */
+  membershipMovedToStepTwo: boolean;
 }
 
 /** The end of an assessment (FR-14, FR-15): the status to set and who ends it. */
@@ -784,6 +799,11 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           roundOneUnfinished: sql<number>`(${t.roundOneUnfinishedAt} IS NOT NULL)`,
           // changes/move-ahead-early (DD-6): a boolean on purpose, the date is not read here.
           movedEarly: sql<number>`(${t.movedEarlyAt} IS NOT NULL)`,
+          // changes/move-ahead-early-step-two (DD-9): a boolean on purpose, the date is not read here.
+          movedToStepTwo: sql<number>`(${t.movedToStepTwoAt} IS NOT NULL)`,
+          // MAS-NFR-3: the instant and the move id, for the `movedToStepTwo` mark of the detail.
+          movedToStepTwoAt: t.movedToStepTwoAt,
+          stepTwoMoveId: t.stepTwoMoveId,
           // FR-2: the current assessment holds a sign-off (design 7.6), in this same statement.
           signedOff: sql<number>`${signedOffSql(a.id)}`,
           snapshotSk: t.snapshotSk,
@@ -922,6 +942,14 @@ export class DrizzleAssessmentStore implements AssessmentStore {
       reportingState: row.reportingState,
       roundOneUnfinished: Number(row.roundOneUnfinished) === 1,
       movedEarly: Number(row.movedEarly) === 1,
+      movedToStepTwo: Number(row.movedToStepTwo) === 1,
+      // Only a stamped membership carries them (the key stays absent otherwise).
+      ...(row.movedToStepTwoAt != null && row.stepTwoMoveId != null
+        ? {
+            movedToStepTwoAt: row.movedToStepTwoAt,
+            stepTwoMoveId: row.stepTwoMoveId,
+          }
+        : {}),
       signedOff: Number(row.signedOff) === 1,
       snapshotSk: row.snapshotSk,
       cycleYear: row.cycleYear,
@@ -1433,6 +1461,7 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
         // A scalar subquery of the select list: it adds no statement and no lock (the `FOR UPDATE` covers the assessment row only).
         // Spelled with table-qualified identifiers: drizzle drops the qualifier of a column in a single-table select.
         membershipEnded: sql<number>`(select ${MEMBERSHIP_TABLE}.${sql.identifier('ended_at')} is not null from ${MEMBERSHIP_TABLE} where ${MEMBERSHIP_TABLE}.${sql.identifier('id')} = ${ASSESSMENT_TABLE}.${sql.identifier('timeline_result_id')})`,
+        membershipMovedToStepTwo: sql<number>`(select ${MEMBERSHIP_TABLE}.${sql.identifier('moved_to_step_two_at')} is not null from ${MEMBERSHIP_TABLE} where ${MEMBERSHIP_TABLE}.${sql.identifier('id')} = ${ASSESSMENT_TABLE}.${sql.identifier('timeline_result_id')})`,
       })
       .from(a)
       .where(
@@ -1455,7 +1484,11 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
     );
     return row === undefined
       ? undefined
-      : { ...row, membershipEnded: Number(row.membershipEnded) === 1 };
+      : {
+          ...row,
+          membershipEnded: Number(row.membershipEnded) === 1,
+          membershipMovedToStepTwo: Number(row.membershipMovedToStepTwo) === 1,
+        };
   }
 
   findValidations(assessmentId: number): Promise<ValidationRecord[]> {

@@ -43,6 +43,8 @@ const membership = (
   status: 'pending',
   kpGroup: null,
   awaitsStep: null,
+  movedToStepTwoAt: null,
+  stepTwoMoveId: null,
   snapshotSk: 'SNAP#x',
   snapshotHash: 'a'.repeat(64),
   catalogVersion: '2026.30',

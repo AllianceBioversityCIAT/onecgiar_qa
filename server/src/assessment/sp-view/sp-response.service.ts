@@ -32,7 +32,7 @@ import {
   isTransitionAllowed,
   PROGRAM_FROM_STATES,
 } from '../comment-transitions.js';
-import { audienceStepState } from '../role-steps.js';
+import { audienceStepState, programsAnswerableFor } from '../role-steps.js';
 import { resolveAccess } from '../scope.js';
 import { WORKLIST_STORE, type WorklistStore } from '../worklist.store.js';
 import type { SpSessionPrincipal } from './sp-access.store.js';
@@ -155,10 +155,7 @@ export class SpResponseService {
     );
     // The comment must be one the SP view shows: of the assessors' step of a
     // listed round-1 membership, while the programs step has started.
-    if (
-      scope.stepPosition !== context.assessmentStepPosition ||
-      !commentsVisibleIn(context.stepState)
-    ) {
+    if (scope.stepPosition !== context.assessmentStepPosition) {
       throw new SpNotFoundError();
     }
     const membership = await this.view.membershipFor(
@@ -170,13 +167,22 @@ export class SpResponseService {
     if (membership.membershipId !== scope.membershipId) {
       throw new SpNotFoundError();
     }
+    // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5, N-4): the
+    // visibility is judged per membership, so it runs once the membership is
+    // loaded (every refusal above and here is the same 404).
+    const moved = membership.movedToStepTwo === true;
+    if (!commentsVisibleIn(context.stepState, moved)) {
+      throw new SpNotFoundError();
+    }
     // @akili-spec escalation/round-2-live-result-list (LRL-R-3, judgment R-1):
     // once a round-2 membership exists the program's step is over for the
     // result, whatever the step window says.
     if (owner.hasRoundTwo) throw new SpStepClosedError();
     // @akili-spec escalation/round-2-live-result-list (LRL-R-6): a removed row is read only.
     if (isRemovedInReporting(membership)) throw new SpStepClosedError();
-    if (context.stepState !== 'in_progress') throw new SpStepClosedError();
+    if (!programsAnswerableFor(context.stepState, moved)) {
+      throw new SpStepClosedError();
+    }
     const to = STATE_OF_KIND[input.kind];
     if (
       !PROGRAM_FROM_STATES.includes(scope.state) ||
@@ -211,16 +217,16 @@ export class SpResponseService {
     await this.unitOfWork.run(async ({ assessments, sp }) => {
       const steps = await assessments.lockTimelineShared(scope.timelineId);
       if (steps === null) throw new SpNotFoundError();
-      if (
-        audienceStepState('programs', { steps, now, hasLoad }) !== 'in_progress'
-      ) {
-        throw new SpStepClosedError();
-      }
+      const state = audienceStepState('programs', { steps, now, hasLoad });
       const locked = await assessments.lockAssessment(
         scope.membershipId,
         scope.stepPosition,
       );
       if (locked === undefined) throw new Error('assessment_row_missing');
+      // The stamp is read in the lock's own statement; one predicate decides, `closed` never opens (changes/move-ahead-early-step-two, DD-5).
+      if (!programsAnswerableFor(state, locked.membershipMovedToStepTwo)) {
+        throw new SpStepClosedError();
+      }
       if (!(await sp.setCommentState(commentId, scope.state, to))) {
         throw new SpCommentNotRespondableError();
       }
@@ -333,9 +339,12 @@ export class SpResponseService {
       throw new AssessmentNotCommentAuthorError();
     }
     const hasLoad = (await this.loads.withLoad([timeline.id])).has(timeline.id);
+    // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): a stamped membership also answers while step 2 is upcoming.
     if (
-      audienceStepState('programs', { steps: timeline.steps, now, hasLoad }) !==
-      'in_progress'
+      !programsAnswerableFor(
+        audienceStepState('programs', { steps: timeline.steps, now, hasLoad }),
+        membership.movedToStepTwo === true,
+      )
     ) {
       throw new AssessmentStepClosedError();
     }
@@ -347,16 +356,16 @@ export class SpResponseService {
     await this.unitOfWork.run(async ({ assessments, sp }) => {
       const steps = await assessments.lockTimelineShared(timeline.id);
       if (steps === null) throw new AssessmentNotFoundError();
-      if (
-        audienceStepState('programs', { steps, now, hasLoad }) !== 'in_progress'
-      ) {
-        throw new AssessmentStepClosedError();
-      }
+      const state = audienceStepState('programs', { steps, now, hasLoad });
       const locked = await assessments.lockAssessment(
         context.timelineResultId,
         context.stepPosition,
       );
       if (locked === undefined) throw new Error('assessment_row_missing');
+      // The stamp is read in the lock's own statement; one predicate decides, `closed` never opens (changes/move-ahead-early-step-two, DD-5).
+      if (!programsAnswerableFor(state, locked.membershipMovedToStepTwo)) {
+        throw new AssessmentStepClosedError();
+      }
       if (
         !(await sp.setCommentState(
           commentId,
@@ -415,12 +424,14 @@ export class SpResponseService {
     );
     // The same checks as `answerClarification`, so the form shows only when the POST would pass.
     const hasLoad = (await this.loads.withLoad([timeline.id])).has(timeline.id);
-    const programsOpen =
+    const programsOpen = programsAnswerableFor(
       audienceStepState('programs', {
         steps: timeline.steps,
         now: nowInRome(this.clock()),
         hasLoad,
-      }) === 'in_progress';
+      }),
+      membership.movedToStepTwo === true,
+    );
     const canWrite = access.reviewerRows.length > 0;
     const pending = comments.filter(
       (x) => x.state === 'clarification_requested',
