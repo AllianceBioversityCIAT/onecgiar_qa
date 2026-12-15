@@ -1,6 +1,7 @@
 import type { QaBadgeStatus } from '../../ui';
 import type { QaStatus, StepState } from '../../core/api/assessment.models';
 import { formatMoment, nowInRome, splitMoment } from '../../core/domain/rome-date';
+import { entryElementNames } from '../../core/domain/complementary-innovations';
 import type { SpField, SpFieldLabels, SpResponseKind, SpStep } from '../../core/api/sp.models';
 import { evidenceEntry } from '../../core/domain/evidence-entry';
 import { evidenceTags } from '../../core/domain/tag-evidence';
@@ -112,10 +113,16 @@ export interface ValueLine {
  * A reported value as plain lines: ids get their catalog label when the field carries one, lists
  * become one line per item, an object one line per member. Never HTML.
  */
-export function valueLines(value: unknown, labels: SpFieldLabels | null | undefined): readonly ValueLine[] {
+export function valueLines(value: unknown, labels: SpFieldLabels | null | undefined, entryElements?: unknown): readonly ValueLine[] {
   if (isEmpty(value)) return [];
   if (Array.isArray(value)) {
-    return value.filter((v) => !isEmpty(v)).flatMap((item) => (isPlainObject(item) ? [{ label: null, text: objectText(item, labels) }] : [{ label: null, text: scalarText(item, labels) }]));
+    // QA-15: the element behind each entry names its line; paired by index BEFORE the empty entries drop.
+    const names = entryElementNames(value, entryElements);
+    return value.flatMap((item, i) => {
+      if (isEmpty(item)) return [];
+      const label = names?.[i] ?? null;
+      return [{ label, text: isPlainObject(item) ? objectText(item, labels) : scalarText(item, labels) }];
+    });
   }
   if (isPlainObject(value)) {
     return Object.entries(value)

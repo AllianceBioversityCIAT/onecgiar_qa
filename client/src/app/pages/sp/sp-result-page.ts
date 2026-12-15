@@ -179,7 +179,7 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
                           </a>
                         }
                       </div>
-                      <qa-sp-field-value [value]="f.value" [labels]="f.labels" [notApplicable]="f.notApplicable" />
+                      <qa-sp-field-value [value]="f.value" [labels]="f.labels" [notApplicable]="f.notApplicable" [entryElements]="f.entryElements" />
                     </div>
                     @for (c of f.comments; track c.id) {
                       <qa-sp-comment-thread

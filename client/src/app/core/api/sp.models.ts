@@ -167,6 +167,8 @@ export interface SpField {
   readonly validated: boolean;
   readonly comments: readonly SpComment[];
   readonly notApplicable: boolean;
+  /** QA-15, only on the complementary field: the element behind each entry of `value`, same index; absent when the back cannot pair them. */
+  readonly entryElements?: readonly { readonly resultId: number; readonly label: string | null }[];
 }
 
 export interface SpSection {
