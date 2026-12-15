@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, linkedSignal, signal } from '@angu
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { SpApi } from '../../core/api/sp-api';
-import { SP_EXTRA_FILTER_PARAM, SpExtraFilter, SpResults, SpResultRow, SpResultsQuery } from '../../core/api/sp.models';
+import { SP_ERROR, SP_EXTRA_FILTER_PARAM, SpExtraFilter, SpResults, SpResultRow, SpResultsQuery } from '../../core/api/sp.models';
 import { toApiError } from '../../core/http/api-envelope';
 import {
   QaBadge,
@@ -557,9 +557,13 @@ export class SpResultsPage {
         ...this.extraQuery(),
       });
       this.exportNotice.set('Comments exported.');
-    } catch {
-      // Whatever the cause (server error, network cut after the file started), the program only needs to retry.
-      this.exportAllError.set('Download failed, try again');
+    } catch (error) {
+      // H4: a back without the route answers 404 without the SP envelope (staging today); retrying never fixes that.
+      // Any other cause (server error, network cut after the file started, an SP 404 for the timeline) is worth a retry.
+      const missing = toApiError(error);
+      this.exportAllError.set(
+        missing.status === 404 && missing.code !== SP_ERROR.NOT_FOUND ? 'Export is not available yet' : 'Download failed, try again',
+      );
     } finally {
       this.exportingAll.set(false);
     }
