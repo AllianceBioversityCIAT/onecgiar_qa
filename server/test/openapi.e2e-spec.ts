@@ -191,6 +191,39 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
+  // @akili-spec changes/worklist-timeline-steps (FR-3)
+  it('describes the timeline steps: a required steps array of six-field items', () => {
+    const schemas = doc.components?.schemas as Record<string, any>;
+    const timeline = schemas.WorklistTimelineModel;
+    expect(timeline.required).toContain('steps');
+    expect(timeline.properties.steps.type).toBe('array');
+    expect(timeline.properties.steps.items.$ref).toMatch(
+      /WorklistTimelineStepModel$/,
+    );
+    const step = schemas.WorklistTimelineStepModel;
+    expect(Object.keys(step.properties).sort()).toEqual([
+      'audience',
+      'closesAt',
+      'name',
+      'opensAt',
+      'position',
+      'status',
+    ]);
+    expect(step.required.sort()).toEqual(Object.keys(step.properties).sort());
+    expect(step.properties.status.enum).toEqual([
+      'closed',
+      'in_progress',
+      'upcoming',
+    ]);
+    expect(step.properties.audience.enum).toEqual([
+      'assessors',
+      'programs',
+      'lead_assessors',
+      'tpb',
+      'ppu',
+    ]);
+  });
+
   it('declares both security schemes', () => {
     expect(doc.components?.securitySchemes).toMatchObject({
       'access-token': { type: 'http', scheme: 'bearer' },

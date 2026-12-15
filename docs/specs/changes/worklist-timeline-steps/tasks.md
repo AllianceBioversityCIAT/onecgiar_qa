@@ -14,7 +14,7 @@ T-1 (steps on the worklist timeline + OpenAPI + tests) → T-2 (front contract n
 
 ## T-1: Return every step on each worklist timeline
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** FR-1 (all three scenarios: five steps — AND IT MUST same `status` as the admin view, hold included; BUT must NOT carry person data · same for every caller — BUT must NOT depend on roles · no steps — AND IT MUST keep the key), FR-2 (existing keys unchanged; BUT must NOT add a DB statement), FR-3 (OpenAPI scenario), NFR-1, NFR-2

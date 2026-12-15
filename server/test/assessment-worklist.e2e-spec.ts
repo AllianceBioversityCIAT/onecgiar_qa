@@ -129,6 +129,32 @@ describe('Worklist routes (e2e)', () => {
                 state: 'in_progress',
               },
             ],
+            steps: [
+              {
+                position: 1,
+                name: 'Step 1',
+                audience: 'assessors',
+                opensAt: '2026-03-01T00:00',
+                closesAt: '2026-03-31T23:59',
+                status: 'in_progress',
+              },
+              {
+                position: 2,
+                name: 'Step 2',
+                audience: 'programs',
+                opensAt: '2026-04-01T00:00',
+                closesAt: '2026-04-30T23:59',
+                status: 'upcoming',
+              },
+              {
+                position: 3,
+                name: 'Step 3',
+                audience: 'lead_assessors',
+                opensAt: '2026-05-01T00:00',
+                closesAt: '2026-05-31T23:59',
+                status: 'upcoming',
+              },
+            ],
           },
         ],
         defaultTimelineId: 1,
@@ -150,6 +176,27 @@ describe('Worklist routes (e2e)', () => {
         [1, ['ADMIN']],
         [2, ['ADMIN']],
       ]);
+    });
+
+    // @akili-spec changes/worklist-timeline-steps (FR-1)
+    it('two different callers read equal steps on the same timeline', async () => {
+      a.world.memberships.push(membership(101));
+      const stepsOf = async (token?: string) => {
+        const res = await a.send(
+          'get',
+          '/worklist/timelines',
+          token === undefined ? {} : { token },
+        );
+        expect(res.status).toBe(200);
+        return res.body.data.timelines.find((t: { id: number }) => t.id === 1)
+          .steps;
+      };
+
+      const asAssessor = await stepsOf();
+      const asAdmin = await stepsOf(bearer('sub-admin'));
+
+      expect(asAssessor).toHaveLength(3);
+      expect(asAdmin).toEqual(asAssessor);
     });
 
     it('a caller with no assignment gets an empty list, not an error', async () => {

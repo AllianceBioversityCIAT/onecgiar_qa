@@ -106,7 +106,7 @@ The OpenAPI document SHALL describe `steps` (array of a step model with the six 
 |---|---|---|
 | Wrong state (role rule instead of timeline rule, hold missed) | service spec with an on-hold timeline + a mid-timeline minute, compared against `viewTimeline` | — |
 | Wrong order / missing step | service spec and e2e assert every step, in position order | The store SQL guarantees the order (`worklist.store.ts:493`). The fake also sorts, so a missing service sort cannot be caught by a test (accepted, design P-2) |
-| Key omitted or caller-dependent | e2e `Object.hasOwn` + equality across callers | — |
+| Key omitted or caller-dependent | service spec `Object.hasOwn` (T-1 f) + equality across callers (service d, e2e) | — |
 | Shape drift vs OpenAPI | openapi e2e | — |
 | Type error not seen by vitest | `npm run build` | — |
 | Exact-shape pins broken | full unit + e2e suites | — |
