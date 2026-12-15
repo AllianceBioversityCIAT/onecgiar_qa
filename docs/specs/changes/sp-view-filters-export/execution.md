@@ -87,3 +87,5 @@
 | ADVISORY | The orphaned "Who owns a result" JSDoc at `sp-view.store.ts:151-155`. `[...get, record]` copies an array per record (`sp-export.service.ts:104-110`). The `ms` in the log excludes `listed()` and the catalog read, and is logged only on a full drain |
 | Spawns | Implementer: 52 calls, 164,733 tokens · Reviewer: 25 calls, 62,653 tokens |
 | Running totals | Tasks 4/6 · prod LOC ~750 (budget 650) · review rounds 5/7. Projection with T-5 (~50): ~800, about 23% over the raised budget. Budget tripwire raised to Santi again |
+
+**Budget decision, 2026-12-15:** Santi raised the production LOC budget from ~650 to ~820 at the T-4 gate. The scope is unchanged.

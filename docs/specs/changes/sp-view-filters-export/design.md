@@ -207,6 +207,6 @@ Blast-radius triggers: `consumer` (response shape of the SP list, a stored field
 | Measure | Expected |
 |---|---|
 | Tasks | 6 |
-| Production LOC | ~650 (raised from ~470 by Santi at the T-3 gate, 2026-12-15: T-2 and T-3 measured ~220 and ~119 against 120 and 70). Original split: migration + schema + load 80 · backfill 120 · list 70 · export core 150 · route 50 |
+| Production LOC | ~820 (raised again by Santi at the T-4 gate, 2026-12-15: T-4 measured ~316 against 150, mostly comments, types and formatting). Before that ~650 (raised from ~470 by Santi at the T-3 gate, 2026-12-15: T-2 and T-3 measured ~220 and ~119 against 120 and 70). Original split: migration + schema + load 80 · backfill 120 · list 70 · export core 150 · route 50 |
 | Test LOC | ~540 (one suite per defect class, KZ-auth--user-management--core-2) |
 | Review rounds | 7 (one per task, plus one margin) |
