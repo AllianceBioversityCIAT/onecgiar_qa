@@ -6,7 +6,9 @@ import { Observable, Subject, of, throwError } from 'rxjs';
 import { AccessControl } from '../../../core/access/access-control';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { QA_STATUSES, WorklistOptions, WorklistPage, WorklistQuery, WorklistRow, WorklistTimelines } from '../../../core/api/assessment.models';
+import { HttpContext } from '@angular/common/http';
 import { ApiError } from '../../../core/http/api-envelope';
+import { SILENT_ERRORS } from '../../../core/http/request-context';
 import { Toasts } from '../../../core/http/toasts';
 import { ResultsView } from './results-view';
 
@@ -63,7 +65,7 @@ const page = (rows: readonly WorklistRow[], patch: Partial<WorklistPage> = {}): 
 class FakeApi {
   timelinesAnswer: () => Observable<WorklistTimelines> = () => of(TIMELINES);
   pageAnswer: (id: number, q: WorklistQuery) => Observable<WorklistPage> = () => of(page([row('9890'), row('9891')]));
-  readonly calls: { id: number; query: WorklistQuery }[] = [];
+  readonly calls: { id: number; query: WorklistQuery; context?: HttpContext }[] = [];
 
   timelines(): Observable<WorklistTimelines> {
     return this.timelinesAnswer();
@@ -80,8 +82,8 @@ class FakeApi {
   worklistOptions(id: number): Observable<WorklistOptions> {
     return this.optionsAnswer(id);
   }
-  worklist(id: number, query: WorklistQuery = {}): Observable<WorklistPage> {
-    this.calls.push({ id, query });
+  worklist(id: number, query: WorklistQuery = {}, context?: HttpContext): Observable<WorklistPage> {
+    this.calls.push({ id, query, context });
     return this.pageAnswer(id, query);
   }
   last(): { id: number; query: WorklistQuery } {
@@ -608,10 +610,64 @@ describe('ResultsView on the worklist API', () => {
     expect(text(harness)).toContain('No results have entered QA in this timeline yet.');
   });
 
-  it('empty: results exist but none matches the filters', async () => {
+  it('empty: results exist but none matches the search: "0 of N match" and a state card naming the term with Clear all (UX sweep 15-Dec)', async () => {
     api.pageAnswer = () => of(page([], { counters: { pending: 3, finished: 0, total: 3 } }));
     const harness = await open('/results?q=zzz');
-    expect(text(harness)).toContain('No results match your filters.');
+    const el = harness.routeNativeElement!;
+    expect(el.querySelector('[data-testid="results-match-count"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('0 of 3 match');
+    expect(text(harness)).not.toContain('3 pending');
+    const card = el.querySelector('qa-state-card[data-testid="results-no-match"]');
+    expect(card?.textContent).toContain('No results match "zzz"');
+    const clear = [...(card?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Clear all');
+    expect(clear).toBeTruthy();
+    clear!.click();
+    await settle(harness);
+    expect(api.last().query.q).toBe('');
+  });
+
+  it('a filter (no search) that matches nothing names the filters in the state card', async () => {
+    api.pageAnswer = (_id, q) => of(q.status?.length ? page([], { counters: { pending: 3, finished: 0, total: 3 } }) : page([row('9890')]));
+    const harness = await open('/results?status=pending');
+    expect(harness.routeNativeElement!.querySelector('qa-state-card[data-testid="results-no-match"]')?.textContent).toContain('No results match your filters');
+  });
+
+  it('a refresh with fewer than 10 rows on screen shows the table skeleton, not the old rows faded (UX sweep 15-Dec)', async () => {
+    const pending = new Subject<WorklistPage>();
+    const harness = await open('/results');
+    expect(codes(harness)).toEqual(['9890', '9891']);
+    api.pageAnswer = () => pending;
+    (harness.routeDebugElement!.componentInstance as { setStatuses(v: readonly string[]): void }).setStatuses(['pending']);
+    await settle(harness);
+    const el = harness.routeNativeElement!;
+    expect(el.querySelector('qa-results-skeleton')).not.toBeNull();
+    expect(codes(harness)).toEqual([]);
+    // Only the table: the real filters stay above it.
+    expect(el.querySelector('qa-results-skeleton qa-skeleton.w-56')).toBeNull();
+    pending.next(page([row('9890')]));
+    pending.complete();
+    await settle(harness);
+    expect(el.querySelector('qa-results-skeleton')).toBeNull();
+    expect(codes(harness)).toEqual(['9890']);
+  });
+
+  it('a refresh with 10 rows or more keeps the table on screen while it runs', async () => {
+    const ten = Array.from({ length: 10 }, (_, i) => row(String(9800 + i)));
+    api.pageAnswer = () => of(page(ten));
+    const harness = await open('/results');
+    api.pageAnswer = () => new Subject<WorklistPage>();
+    (harness.routeDebugElement!.componentInstance as { setStatuses(v: readonly string[]): void }).setStatuses(['pending']);
+    await settle(harness);
+    expect(harness.routeNativeElement!.querySelector('qa-results-skeleton')).toBeNull();
+    expect(codes(harness)).toHaveLength(10);
+  });
+
+  it("the Admin's line is a tip with an info icon that says where Act as is (inside a result), not a padlock", async () => {
+    api.timelinesAnswer = () => of({ ...TIMELINES, timelines: TIMELINES.timelines.map((t) => ({ ...t, roles: ['ADMIN'] as const })) });
+    api.pageAnswer = () => of(page([row('9890')], { writable: false }));
+    const harness = await open('/results');
+    const banner = harness.routeNativeElement!.querySelector('p[role="status"]');
+    expect(banner?.textContent).toContain('To only look, open a result and pick Read only in Act as.');
+    expect(banner?.querySelector('[data-testid="read-only-info"]')).not.toBeNull();
   });
 
   it('error shows the server message and "Try again" reloads', async () => {
@@ -936,7 +992,7 @@ describe('ResultsView on the worklist API', () => {
     api.pageAnswer = () => of(page([], { counters: { pending: 0, finished: 0, total: 0 } }));
     const harness = await open('/results?timeline=30&status=pending');
     expect(text(harness)).toContain('No results have entered QA in this timeline yet.');
-    expect(text(harness)).not.toContain('No results match your filters.');
+    expect(text(harness)).not.toContain('No results match');
   });
 
   it('UX-27: inner runs of spaces in the search are sent as one', async () => {
@@ -1082,9 +1138,20 @@ describe('ResultsView on the worklist API', () => {
       const harness = await open('/results');
       comp(harness).setOrigins(['updated']);
       await settle(harness);
-      expect(text(harness)).toContain('No results match your filters.');
+      expect(text(harness)).toContain('No results match your filters');
       expect(originFilter(harness)).not.toBeNull();
       expect(originChip(harness)).not.toBeNull();
+    });
+
+    it('a reload with a search that matches nothing still shows the Origin filter: one unfiltered row asks the server (UX sweep 15-Dec)', async () => {
+      api.pageAnswer = (_id, q) => of(q.q ? page([], totalOf(3)) : page([row('9890', { isReplicated: false })]));
+      const harness = await open('/results?q=zzz');
+      await settle(harness);
+      expect(originFilter(harness)).not.toBeNull();
+      const probes = api.calls.filter((c) => c.query.limit === 1 && !c.query.q);
+      expect(probes).toHaveLength(1);
+      // A background check: if it fails, no red toast over a page that loaded fine (review, 15-Dec).
+      expect(probes[0].context?.get(SILENT_ERRORS)).toBe(true);
     });
 
     it('a server that stops sending the key (rolled back) hides the filter and stops sending origin', async () => {

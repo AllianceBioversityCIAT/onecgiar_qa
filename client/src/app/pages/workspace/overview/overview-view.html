@@ -123,7 +123,8 @@
        The timeline is in the title; program and type are the toolbar under it, as in Results (Juanpa, 2026-11-25).
        It scrolls away with the page (docs/ux-ui/design.md § 6, "Filter bar"). -->
   <qa-scope-card regionLabel="Filters">
-    <div class="flex flex-wrap items-center gap-2 lg:gap-3">
+    <!-- Phones: one row that scrolls sideways; with large text each filter took a row of its own (UX sweep 15-Dec). -->
+    <div data-testid="overview-filters" class="flex flex-wrap items-center gap-2 max-sm:-mx-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-1 max-sm:py-1 lg:gap-3 [&>*]:flex-none">
       <qa-multi-select [value]="programs()" (valueChange)="setPrograms($event)" [options]="programOptions()" label="Science program" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
       <qa-multi-select [value]="types()" (valueChange)="setTypes($event)" [options]="typeOptions()" label="Result type" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
     </div>

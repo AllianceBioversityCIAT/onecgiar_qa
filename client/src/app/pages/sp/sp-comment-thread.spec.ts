@@ -27,6 +27,19 @@ describe('SpCommentThread', () => {
   });
   afterEach(() => http.verify());
 
+  it('under 640 px: no box inside the field card and each choice puts its radio above its words (UX sweep 15-Dec)', () => {
+    fixture.componentRef.setInput('comment', spComment({ state: 'open' }));
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect([...host.classList]).toEqual(expect.arrayContaining(['max-sm:px-0', 'max-sm:bg-transparent', 'max-sm:border-x-0']));
+    const choices = [...host.querySelectorAll<HTMLElement>('[data-testid="sp-response-choice"]')];
+    expect(choices.length).toBeGreaterThan(0);
+    for (const c of choices) {
+      expect(c.classList.contains('max-sm:flex-col')).toBe(true);
+      expect(c.firstElementChild?.matches('input[type=radio]')).toBe(true);
+    }
+  });
+
   it('opens the form when the assessor answers while the page stays open (same response, new state)', () => {
     fixture.componentRef.setInput(
       'comment',

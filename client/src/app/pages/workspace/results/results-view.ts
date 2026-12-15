@@ -18,6 +18,9 @@ import { ORIGIN_TEXT, STATUS_LABELS, earlyOpenText, readOnlyText, timelineOption
 /** The round-2 statuses the counter line names, in workflow order. */
 const ROUND_TWO_COUNTED: readonly QaStatus[] = ['pending_tpb_review', 'pending_ppu', 'unresolved'];
 
+/** Fewer rows than this on screen while the list refreshes: the table skeleton shows instead (client/CLAUDE.md § Loading states). */
+const TABLE_SKELETON_BELOW = 10;
+
 /** Milliseconds the search box waits after the last key before asking the server. */
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -336,6 +339,20 @@ export class ResultsView {
     return this.store.rows().map((row) => toRowVm(row, writable));
   });
   protected readonly readOnly = computed(() => readOnlyText(this.store.readOnlyReason()));
+  /** The Admin's line is a tip (where to look only), not a lock: an info icon instead of the padlock. */
+  protected readonly readOnlyIsInfo = computed(() => this.store.readOnlyReason() === 'admin_read_only');
+  /**
+   * A refresh (search, menu, order) with fewer than 10 rows on screen: the rows that will be replaced, half-faded, read
+   * as the answer (one old row at 60 %, UX sweep 15-Dec). The table's skeleton takes their place; a longer list stays,
+   * and so does a new order or a release (same rows; the sort header keeps the focus).
+   */
+  protected readonly tableSkeleton = computed(() => this.store.refreshingQuery() && this.store.rows().length < TABLE_SKELETON_BELOW);
+  /** The query matched nothing in a timeline that has results. */
+  protected readonly noMatch = computed(() => !this.store.rows().length && !this.tableSkeleton());
+  protected readonly noMatchHeading = computed(() => {
+    const q = this.search().trim();
+    return q ? `No results match "${q}"` : 'No results match your filters';
+  });
   /** move-ahead-early (§ 4): results moved to the caller's step before it opens; shown instead of the read-only banner. */
   protected readonly earlyOpen = computed(() => earlyOpenText(this.store.timeline(), this.store.writable(), this.store.rows()));
   protected readonly isAdmin = computed(() => this.store.timelines().some((t) => t.roles.includes('ADMIN')));

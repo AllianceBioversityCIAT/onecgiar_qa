@@ -194,7 +194,7 @@ describe('results.mapper', () => {
 
   it('banner copy is exact: admin (FR-4) and the other three unchanged', () => {
     expect(readOnlyText('admin_read_only')).toBe(
-      'You are viewing this timeline as an admin: results open as Assessor (Lead Assessor in round 2). Switch to Read only in Act as.',
+      'You are viewing this timeline as an admin: results open as Assessor (Lead Assessor in round 2). To only look, open a result and pick Read only in Act as.',
     );
     expect(readOnlyText('step_upcoming')).toBe('Your assessment step has not opened yet: results open read only until it does.');
     expect(readOnlyText('step_closed')).toBe('Your assessment step has closed: results open read only.');

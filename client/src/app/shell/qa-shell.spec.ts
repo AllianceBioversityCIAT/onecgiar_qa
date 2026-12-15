@@ -1,11 +1,12 @@
-import { signal } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
+import { NotificationsBell } from '../pages/workspace/notifications/notifications-bell';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { AccessControl } from '../core/access/access-control';
 import { AuthSession } from '../core/auth/auth-session';
 import { UnsavedChanges } from '../core/forms/unsaved-changes';
 import { UnsentQueue } from '../core/http/unsent-queue';
-import { QaTokensLoader } from '../ui';
+import { QaTokensLoader, QaUnsentCenter } from '../ui';
 import { ActiveCycle } from './active-cycle';
 import { QaShell } from './qa-shell';
 import { WorkspaceLayout } from './workspace-layout';
@@ -183,5 +184,76 @@ describe('QaShell — top-bar search', () => {
 
     expect(event.defaultPrevented).toBe(true); // the form never reloads the page
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('QaShell — phones and large text (UX sweep 15-Dec)', () => {
+  const render = () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: AuthSession, useValue: { user: signal({ email: 'a.b@cgiar.org' }), isSignedIn: () => true, signOut: vi.fn() } },
+        { provide: UnsentQueue, useValue: { count: () => 0, clearMine: vi.fn(), items: () => [], mine: () => [] } },
+        { provide: AccessControl, useValue: { canAny: () => true } },
+        { provide: QaTokensLoader, useValue: {} },
+      ],
+    });
+    TestBed.overrideComponent(QaShell, {
+      set: { providers: [{ provide: ActiveCycle, useValue: { card: signal(null), refresh: vi.fn() } }] },
+    });
+    // The bell and the unsent center bring their own services; this spec is about the bar and the drawer.
+    TestBed.overrideComponent(QaShell, { remove: { imports: [NotificationsBell, QaUnsentCenter] }, add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] } });
+    const fixture = TestBed.createComponent(QaShell);
+    fixture.detectChanges();
+    return fixture;
+  };
+
+  it('under 640 px a magnifier opens the top-bar search, focused; Escape closes it', async () => {
+    const fixture = render();
+    const el = fixture.nativeElement as HTMLElement;
+    const form = el.querySelector<HTMLFormElement>('form[role="search"]')!;
+    expect(form.classList.contains('hidden')).toBe(true);
+    const open = el.querySelector<HTMLButtonElement>('[data-testid="mobile-search-open"]')!;
+    expect(open.classList.contains('sm:hidden')).toBe(true);
+    open.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(form.classList.contains('hidden')).toBe(false);
+    expect(form.classList.contains('flex')).toBe(true);
+    expect(document.activeElement).toBe(form.querySelector('input'));
+    // Short words on a phone (the long ones were cut with 2x text); the full name stays for screen readers.
+    expect(form.querySelector('input')!.placeholder).toBe('Search');
+    // The box shrinks so its X fits inside the bar (with 2x text the X was pushed past the right edge).
+    expect([...form.querySelector('label')!.classList]).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']));
+    expect(form.querySelector('input')!.getAttribute('aria-label')).toBe('Search results by code or title');
+    expect(el.querySelector('[data-testid="mobile-search-open"]')).toBeNull();
+    // The open box takes the bar on phones: the bell and the user menu step aside.
+    expect(el.querySelector('header > div:last-child')!.classList.contains('max-sm:hidden')).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(form.classList.contains('hidden')).toBe(true);
+    expect(document.activeElement).toBe(el.querySelector('[data-testid="mobile-search-open"]'));
+    expect(el.querySelector('header > div:last-child')!.classList.contains('max-sm:hidden')).toBe(false);
+  });
+
+  it('on a phone (no Escape key) the open search closes from its own button', async () => {
+    const fixture = render();
+    const el = fixture.nativeElement as HTMLElement;
+    el.querySelector<HTMLButtonElement>('[data-testid="mobile-search-open"]')!.click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-testid="mobile-search-close"]')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(el.querySelector('form[role="search"]')!.classList.contains('hidden')).toBe(true);
+    // The focus goes back to the magnifier, not to the page's body (review, 15-Dec).
+    expect(document.activeElement).toBe(el.querySelector('[data-testid="mobile-search-open"]'));
+  });
+
+  it('under lg the whole drawer scrolls and the logo shrinks to fit instead of being cut', () => {
+    const el = render().nativeElement as HTMLElement;
+    expect(el.querySelector('aside')!.classList.contains('max-lg:overflow-y-auto')).toBe(true);
+    expect(el.querySelector('aside nav')!.classList.contains('max-lg:flex-none')).toBe(true);
+    expect(el.querySelector('aside img')!.classList.contains('max-lg:max-w-full')).toBe(true);
   });
 });

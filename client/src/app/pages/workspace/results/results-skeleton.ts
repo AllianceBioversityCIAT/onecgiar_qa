@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, booleanAttribute, input } from '@angular/core';
 import { QaLoadingImports, skeletonRows } from '../../../ui';
 
 /** Title widths of the placeholder rows, so the column does not read as a solid block. */
@@ -14,6 +14,7 @@ const TITLES = ['w-[70%]', 'w-[55%]', 'w-[80%]', 'w-[62%]', 'w-[48%]', 'w-[75%]'
   host: { class: 'block' },
   template: `
     <qa-loading label="Loading results" class="flex flex-col gap-5">
+      @if (!tableOnly()) {
       <div class="flex flex-col gap-3">
         <qa-skeleton class="h-5 w-56" />
         <div class="flex flex-wrap items-center gap-2 lg:gap-3">
@@ -24,6 +25,7 @@ const TITLES = ['w-[70%]', 'w-[55%]', 'w-[80%]', 'w-[62%]', 'w-[48%]', 'w-[75%]'
         </div>
       </div>
       <qa-skeleton class="h-3 w-64" />
+      }
       <div class="@container overflow-hidden rounded-xl border border-(--border) bg-(--surface)">
         <div data-skeleton-header class="hidden h-10 items-center gap-x-3 border-b border-(--border) bg-(--surface-3) px-5 @min-[640px]:grid" [class]="grid">
           <qa-skeleton class="h-2.5 w-10" />
@@ -56,6 +58,8 @@ const TITLES = ['w-[70%]', 'w-[55%]', 'w-[80%]', 'w-[62%]', 'w-[48%]', 'w-[75%]'
   `,
 })
 export class ResultsSkeleton {
+  /** Only the table card (a refresh under the real filters and counters). */
+  readonly tableOnly = input(false, { transform: booleanAttribute });
   protected readonly rows = skeletonRows();
   protected readonly titles = TITLES;
   /** Same columns as the real table (`GRID` in `results-table.ts`). */
