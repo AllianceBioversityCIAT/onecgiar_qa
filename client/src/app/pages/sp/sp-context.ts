@@ -47,6 +47,24 @@ export class SpContext {
     this.serverFilters.set(SP_EXTRA_FILTERS.filter((key) => (options[key]?.length ?? 0) > 0));
   }
 
+  /**
+   * H6: a kept pick of a filter the answer offers lets go of the values the answer does not offer (another timeline has
+   * other centers), so no phantom pick is sent and no "No results" is left behind. A filter the answer does not offer
+   * keeps its pick (it is not sent; `learnFilters` hides it).
+   */
+  pruneExtraPicks(options: SpResults['options']): void {
+    const picks = this.extraFilters();
+    let next: Partial<Record<SpExtraFilter, readonly string[]>> | null = null;
+    for (const key of SP_EXTRA_FILTERS) {
+      const offered = options[key];
+      const picked = picks[key];
+      if (!offered?.length || !picked?.length) continue;
+      const kept = picked.filter((value) => offered.some((o) => o.key === value));
+      if (kept.length !== picked.length) (next ??= { ...picks })[key] = kept;
+    }
+    if (next) this.extraFilters.set(next);
+  }
+
   /** First time `me` lands: an admin opens on the program Reporting named, if any. */
   setMe(me: SpMe): void {
     this.me.set(me);

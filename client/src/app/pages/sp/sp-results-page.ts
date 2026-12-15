@@ -494,7 +494,9 @@ export class SpResultsPage {
     // so a server that stops offering one hides it first, then the page asks again without its pick.
     effect(() => {
       const answer = this.current();
-      if (answer) this.ctx.learnFilters(answer.options);
+      if (!answer) return;
+      this.ctx.learnFilters(answer.options);
+      this.ctx.pruneExtraPicks(answer.options);
     });
   }
 
