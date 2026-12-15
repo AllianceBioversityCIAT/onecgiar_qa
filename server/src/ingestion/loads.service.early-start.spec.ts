@@ -161,6 +161,8 @@ function addRow(
     status: 'pending',
     kpGroup: null,
     awaitsStep: null,
+    movedToStepTwoAt: null,
+    stepTwoMoveId: null,
     snapshotSk: 'SNAP#',
     snapshotHash: 'b'.repeat(64),
     catalogVersion: '1.29',
@@ -585,18 +587,15 @@ describe('LoadsUnitOfWork.start with earlyCells (the gate is judged again under 
   it.each([
     ['step 3 is in force', AT_STEP_3],
     ['step 1 is in force', AT_STEP_1],
-  ])(
-    'early_step_not_programs when %s, nothing written',
-    async (_name, now) => {
-      const { world, uow } = build();
-      const before = writesOf(world);
+  ])('early_step_not_programs when %s, nothing written', async (_name, now) => {
+    const { world, uow } = build();
+    const before = writesOf(world);
 
-      const result = await uow.start(command(now));
+    const result = await uow.start(command(now));
 
-      expect(result).toEqual({ kind: 'early_step_not_programs' });
-      expect(writesOf(world)).toEqual(before);
-    },
-  );
+    expect(result).toEqual({ kind: 'early_step_not_programs' });
+    expect(writesOf(world)).toEqual(before);
+  });
 
   it('early_no_lead_step when the timeline lost its Lead step meanwhile, nothing written', async () => {
     const world = seedWorld();

@@ -79,6 +79,8 @@ describe('POST /timelines/:id/loads with earlyCells (e2e)', () => {
       status: 'pending',
       kpGroup: null,
       awaitsStep: null,
+      movedToStepTwoAt: null,
+      stepTwoMoveId: null,
       snapshotSk: 'SNAP#',
       snapshotHash: 'b'.repeat(64),
       catalogVersion: '1.29',
@@ -214,19 +216,26 @@ describe('POST /timelines/:id/loads with earlyCells (e2e)', () => {
 
   it.each([
     ['an empty list', { earlyCells: [] }, 'earlyCells'],
-    ['a malformed program id', { earlyCells: [{ programId: 'x', resultTypeKey: 'kp' }] }, 'earlyCells[0].programId'],
+    [
+      'a malformed program id',
+      { earlyCells: [{ programId: 'x', resultTypeKey: 'kp' }] },
+      'earlyCells[0].programId',
+    ],
     ['a duplicated cell', { earlyCells: [SP03, SP03] }, 'earlyCells'],
-  ])('Bad request: %s is 400 VALIDATION_FAILED naming the field, nothing is written', async (_name, body, field) => {
-    const res = await w.send('post', '/timelines/11/loads', {
-      key: 'early-bad',
-      body,
-    });
+  ])(
+    'Bad request: %s is 400 VALIDATION_FAILED naming the field, nothing is written',
+    async (_name, body, field) => {
+      const res = await w.send('post', '/timelines/11/loads', {
+        key: 'early-bad',
+        body,
+      });
 
-    expectError(res, 400, 'VALIDATION_FAILED');
-    expect(res.body.error.fields[0].field).toBe(field);
-    expect(w.loadsWorld.loads).toHaveLength(0);
-    expect(w.world.auditEvents).toHaveLength(0);
-  });
+      expectError(res, 400, 'VALIDATION_FAILED');
+      expect(res.body.error.fields[0].field).toBe(field);
+      expect(w.loadsWorld.loads).toHaveLength(0);
+      expect(w.world.auditEvents).toHaveLength(0);
+    },
+  );
 
   it('Bad request: more than 200 cells is 400 naming earlyCells', async () => {
     const earlyCells = Array.from({ length: 201 }, (_, n) => ({
@@ -327,7 +336,7 @@ describe('POST /timelines/:id/loads with earlyCells (e2e)', () => {
     ]);
   });
 
-  it('body {} still starts today\'s load: round 1, the step in force, no early cells', async () => {
+  it("body {} still starts today's load: round 1, the step in force, no early cells", async () => {
     w.feed.list = (q) =>
       Promise.resolve({
         phase: q.phaseYear,

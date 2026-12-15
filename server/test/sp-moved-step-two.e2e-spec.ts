@@ -70,8 +70,14 @@ describe('The program side of results moved to step 2 (e2e)', () => {
 
   const assessmentOf = (membershipId: number) =>
     a.world.assessments.find((x) => x.membershipId === membershipId)!;
-  const commentOfR1 = () =>
-    a.world.comments.find((c) => c.assessmentId === assessmentOf(1).id)!;
+  // The planted comment id is optional on the fake row; narrow it once here.
+  const commentOfR1 = () => {
+    const c = a.world.comments.find(
+      (x) => x.assessmentId === assessmentOf(1).id,
+    )!;
+    if (c.id === undefined) throw new Error('planted comment has no id');
+    return { ...c, id: c.id };
+  };
   const commentState = (id: number) =>
     a.world.comments.find((c) => c.id === id)!.state;
   const respond = (id: number, body: object, token = sp1) =>

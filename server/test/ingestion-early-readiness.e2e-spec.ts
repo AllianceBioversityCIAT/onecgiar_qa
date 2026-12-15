@@ -73,6 +73,8 @@ describe('GET /timelines/:id/loads/early-readiness (e2e)', () => {
       status: 'pending',
       kpGroup: null,
       awaitsStep: null,
+      movedToStepTwoAt: null,
+      stepTwoMoveId: null,
       snapshotSk: 'SNAP#',
       snapshotHash: 'b'.repeat(64),
       catalogVersion: '1.29',

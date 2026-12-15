@@ -193,6 +193,8 @@ function returnedRow(
     status: 'pending',
     kpGroup: null,
     awaitsStep: null,
+    movedToStepTwoAt: null,
+    stepTwoMoveId: null,
     snapshotSk: `SNAP#${snapshotSortSuffix({
       phaseYear: 2026,
       cycleId: 1,

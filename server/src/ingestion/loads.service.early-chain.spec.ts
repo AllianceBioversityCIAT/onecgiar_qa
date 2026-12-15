@@ -139,6 +139,8 @@ function addRow(
     status: 'pending',
     kpGroup: null,
     awaitsStep: null,
+    movedToStepTwoAt: null,
+    stepTwoMoveId: null,
     snapshotSk: 'SNAP#',
     snapshotHash: 'b'.repeat(64),
     catalogVersion: '1.29',
@@ -149,6 +151,13 @@ function addRow(
     entryRound: 1,
     previousMembershipId: null,
     changedFields: null,
+    title: null,
+    reportingState: null,
+    reportingCheckedAt: null,
+    roundOneUnfinishedAt: null,
+    roundOneUnreviewedKeys: null,
+    movedEarlyAt: null,
+    isReplicated: null,
     ...over,
   };
   world.results.push(row);
