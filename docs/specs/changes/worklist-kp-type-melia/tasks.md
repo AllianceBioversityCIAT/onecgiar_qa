@@ -17,7 +17,7 @@ T-2 ─┼─> T-4               ├─> T-7
 T-1 and T-2 are independent. T-3 and T-4 need both. T-5 needs T-2. T-6 needs T-5. T-7 is last. `server/src/database/**` is a shared boundary: only T-2 touches it.
 
 ## T-1: Add the KP reading rule
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** KPM-R-1 (A KP with both values; Readings of MELIA incl. BUT "must NOT read a non-boolean string"; Unusable type incl. AND IT MUST "not fail"; Type with no key; Long type; Not a KP)
