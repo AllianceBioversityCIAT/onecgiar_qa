@@ -202,3 +202,7 @@
 - Issues: Implementer passed the 60-call bound without a checkpoint (persona bound); no harm to the result.
 - Final verification: green (VERIFIED).
 - Running totals vs budget (7 tasks, ~1,800 LOC, 12 rounds): 6 tasks done, 1887 LOC in `server/` since `8f6d7e92` (snapshot excluded), 7 review rounds.
+
+## Gate after T-6 — Budget tripwire (2026-12-15)
+- Tripwire: 1,887 LOC in `server/` against ~1,800 after 6 of 7 tasks. Stopped for the user (never auto-approved).
+- Decision (Santi, 2026-12-15): continue to T-7 with ~2,050 LOC and 13 review rounds; recorded in `design.md` §12 and the `tasks.md` header.

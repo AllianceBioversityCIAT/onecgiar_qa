@@ -151,8 +151,8 @@ Blast-radius triggers: `consumer` (changes the worklist row and options response
 | Measure | Expected |
 |---|---|
 | Tasks | 7 (6 at design time; the worklist work split into store and service at tasks time) |
-| LOC | ~1,800 (re-set by Santi 2026-12-15 at the T-4 tripwire: 1,098 after 4 tasks, 325 production + 773 tests; was ~850 = ≈ 300 production + ≈ 550 tests) |
-| Review rounds | 12 (re-set by Santi 2026-12-15; was 8) |
+| LOC | ~2,050 (re-set again by Santi 2026-12-15 at the T-6 tripwire: 1,887 after 6 tasks) · ~1,800 (re-set by Santi 2026-12-15 at the T-4 tripwire: 1,098 after 4 tasks, 325 production + 773 tests; was ~850 = ≈ 300 production + ≈ 550 tests) |
+| Review rounds | 13 (re-set by Santi 2026-12-15 at the T-6 tripwire; was 12, first 8) |
 
 ## 13. Rollout and Rollback
 - Deploy order: migration (pipeline) then code; the backfill starts on the first boot after it.

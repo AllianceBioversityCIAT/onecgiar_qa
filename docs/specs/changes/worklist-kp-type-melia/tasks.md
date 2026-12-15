@@ -5,7 +5,7 @@
 | Spec | `changes/worklist-kp-type-melia` · `requirements.md` (KPM-R-1..7, NFR-1..4) · `design.md` (judged, `judgment.md` APPROVED) |
 | Branch / worktree | `feat/worklist-kp-type-melia` · `D:\PRMS\onecgiar_qa-kp` (base `origin/staging` `fbd41d10`) |
 | Verification base | `cd server && npm run lint && npm run build && npx vitest run <files>`; e2e `npm run test:e2e -- <file>` (in-memory, no DB) |
-| Budget (design 12) | 7 tasks (design said 6: the worklist work is split store / service, see T-5, T-6), ~1,800 LOC, 12 review rounds (re-set by Santi 2026-12-15 at the T-4 tripwire; was ~850 / 8) |
+| Budget (design 12) | 7 tasks (design said 6: the worklist work is split store / service, see T-5, T-6), ~2,050 LOC, 13 review rounds (re-set by Santi 2026-12-15 at the T-6 tripwire; before ~1,800 / 12 at T-4; first ~850 / 8) |
 
 ## Dependency graph
 
