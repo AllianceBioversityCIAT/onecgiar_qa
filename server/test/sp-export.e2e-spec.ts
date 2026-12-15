@@ -77,7 +77,7 @@ describe('SP comments xlsx (e2e)', () => {
     expect(foreign.headers['content-type']).toMatch(/application\/json/);
     expect(JSON.parse(String(foreign.body)).error.code).toBe('SP_NOT_FOUND');
     const other = await get(`${path}?programId=2`).expect(404);
-    expect(other.headers['content-type']).toMatch(/application/json/);
+    expect(other.headers['content-type']).toMatch(/application\/json/);
     expect(JSON.parse(String(other.body)).error.code).toBe('SP_NOT_FOUND');
     const admin = await a.spLogin({
       programCode: null,
