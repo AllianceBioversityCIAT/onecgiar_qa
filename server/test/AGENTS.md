@@ -36,7 +36,7 @@ pnpm exec vitest run --config ./vitest.config.e2e.ts test/auth-session.e2e-spec.
 | `assessment-clock.e2e-spec.ts` | FR-2 over HTTP with `ADMIN_CONFIG_CLOCK` overridden: step open and closed at the Rome minute |
 | `assessment-privacy.e2e-spec.ts` | NFR-5 log spy over every assessment route with planted strings; one fixed-shape `event:'assessment'` line per write |
 | `quick-comments.e2e-spec.ts` | `GET` and `POST /quick-comments`: live grant of the role, 201 then 200, audit rows |
-| `support/without-title-backfill.ts` | `withoutTitleBackfill(builder)`: replaces `TITLE_BACKFILL_STORE` with an empty store |
+| `support/without-title-backfill.ts` | `withoutTitleBackfill(builder)`: replaces `TITLE_BACKFILL_STORE` and `LEAD_CENTER_BACKFILL_STORE` with empty stores |
 | `support/assessment-app.ts` | `buildAssessmentApp()`: the real app over the in-memory assessment world (worklist, assessment, release stores, feed, snapshots, clock, catalog and config fakes) |
 | `support/in-memory-assessment.ts` | The assessment world: fake stores and unit of work, the fake's `holdLockUntil` barrier, `InMemoryReleaseStore` |
 | `support/real-load-writer.ts` | `runRealLoad`: a real `LoadRunner` over the in-memory loads world, so `snapshot_sk` is the key the loader wrote (never hand-build `SNAP#…`) |

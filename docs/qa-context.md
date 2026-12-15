@@ -59,6 +59,7 @@ When a load brings results into step 1, each KP falls into one of three groups (
 - One row per comment with the whole path, then the lead's decision and comment, the TPB's decision and the PPU's "done". Only step 1 exists today; the later columns come out empty until those steps are built. *(Juanda, 2026-11-11)*
 - Who downloads: the QA Admin, any timeline; lead assessors, TPB and assessors, only their scope. *(Juanda, 2026-11-11)*
 - Not in the December batch. *(Juanda, 2026-11-11)*
+- **SP export (QA-24):** the Science Program downloads all its comments of a timeline from the SP view (`GET /sp/timelines/:id/comments.xlsx`). It has no assessor, no email and no internal outcome (no Lead, TPB or PPU decision); each comment state is the one the program sees. *(Yeck Slack, 2026-12-14; a1, 2026-12-15)*
 
 ## What coordination asks for
 - Open and close phases without depending on the technical team.

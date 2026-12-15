@@ -120,6 +120,12 @@ export class SpResultOptionsModel {
 
   @ApiProperty({ type: [SpKeyLabelModel] })
   resultTypes!: SpKeyLabelModel[];
+
+  @ApiPropertyOptional({
+    type: [SpKeyLabelModel],
+    description: 'Lead centers of the listed results; left out when none has one',
+  })
+  centers?: SpKeyLabelModel[];
 }
 
 export class SpResultsModel {

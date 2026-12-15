@@ -560,6 +560,10 @@ export class InMemoryLoadsStore implements LoadsStore {
       title: values.title ?? null,
       // Result-origin ROU-R-2: kept as read; absent reads null (unknown), never false.
       isReplicated: values.isReplicated ?? null,
+      // SVF-R-4: nullable columns; a membership written without them reads null (never read).
+      leadCenterId: values.leadCenterId ?? null,
+      leadCenterLabel: values.leadCenterLabel ?? null,
+      leadCenterReadAt: values.leadCenterReadAt ?? null,
       // Move-ahead-early: only an early move's run stamps a row; left out otherwise, as before.
       ...(values.movedEarlyAt ? { movedEarlyAt: values.movedEarlyAt } : {}),
     };

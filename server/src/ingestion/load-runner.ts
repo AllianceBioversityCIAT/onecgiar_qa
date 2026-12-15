@@ -39,6 +39,7 @@ import {
   skipVerdict,
   SNAPSHOT_SK_PREFIX,
   snapshotKeyOf,
+  leadCenterOf,
   titleOf,
   type LoadSummary,
   type TakeVerdict,
@@ -546,6 +547,10 @@ export class LoadRunner implements LoadRunnerPort {
         // Result-origin ROU-R-2: the flag the list item had when this load read
         // it; an absent or unknown one stays null, never false.
         isReplicated: item.isReplicated ?? null,
+        // SVF-R-4: the snapshot's lead center, and the stamp that it was read
+        // (also when it holds none), which keeps the startup backfill away.
+        ...leadCenterOf(result.values, result.labels),
+        leadCenterReadAt: now,
         // Move-ahead-early MAE-NFR-4: the stamp of the round-2 row an early
         // move creates (who: the load's `started_by`). Left out otherwise.
         ...(load.earlyCells ? { movedEarlyAt: now } : {}),
