@@ -243,7 +243,7 @@ T-1 → T-2 → T-3 → T-4 → T-5 → T-6
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | S (~50 prod LOC · ~90 test LOC) |
 | Depends on | T-4 |
 | Requirements | SVF-R-7 (Scope: 404 envelope, admin 400; HTTP path), SVF-R-9 (name, MIME, no-store, envelope before the file, socket cut after), SVF-R-10 |

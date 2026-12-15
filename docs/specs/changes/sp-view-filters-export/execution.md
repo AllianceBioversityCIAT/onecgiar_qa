@@ -89,3 +89,22 @@
 | Running totals | Tasks 4/6 · prod LOC ~750 (budget 650) · review rounds 5/7. Projection with T-5 (~50): ~800, about 23% over the raised budget. Budget tripwire raised to Santi again |
 
 **Budget decision, 2026-12-15:** Santi raised the production LOC budget from ~650 to ~820 at the T-4 gate. The scope is unchanged.
+
+### T-5 — SP export route · PASS · 2026-12-15
+
+| Field | Value |
+|---|---|
+| Final status | PASS (attempt 2) |
+| Commits | `93e3c166` (feature) · `a7709b46` (attempt-2 fix) · `6251f852` (regex escape after the provider-limit cut) |
+| Requirements | SVF-R-7 (scope 404, admin 400), SVF-R-9, SVF-R-10 |
+| Files changed | `server/src/assessment/sp-view/sp-view.controller.ts`, `server/test/sp-export.e2e-spec.ts` (new), `server/test/openapi.e2e-spec.ts` |
+| Red run | Pre-route: `AssertionError: expected 404 to be 200` (`sp-export.e2e-spec.ts:46`); the cut-connection case `promise resolved "Response{ … status: 404 …}" instead of rejecting` |
+| Falsifiers | F1 (headers before `prepare()`): `expected 'application/vnd.openxmlformats-office…' to match /application\/json/`. F2 (`destroy()` removed): the cut-connection test timed out (5000 ms), not a closed 200. The Reviewer accepted this, because that mutant hangs; tracing `response.end()` by reading also fails at `rejects.toThrow()`. Both reverted |
+| Implementer verification | Attempt 1: lint 0, build 0, unit 5542 passed with the 7 known failures, e2e 1679 passed. Attempt 2: lint 0, build 0, sp-export + openapi e2e 21 passed |
+| Evidence re-run (Leader inline) | Attempt 1: build 0, sp-export + openapi e2e 21 passed. Attempt 2: the first re-run found `pnpm lint` at exit 1 (`/application/json/` unescaped at `:80`, left by the cut-off worker). After `6251f852`: lint 0, build 0, e2e green |
+| Reviewer attempt 1 | **FAIL**, one minor issue: no test for a non-admin session sending another program's `programId` (SVF-R-7 Scope). Checks 1–9 passed (`prepare` before headers, destroy on a late error, the failure log only, the DTO reused, OpenAPI with the privacy rule, the ExcelJS parse, name and no-store, admin unchanged, no creep) |
+| Reviewer attempt 2 | **PASS**. The issue is fixed (`?programId=2` → 404 JSON `SP_NOT_FOUND`); the advisories are applied (openapi comment, Logger `SpViewController`, `nickname2`, full `SP_EXPORT_HEADER`); no regression |
+| Runtime events | Implementer provider-limit death during attempt 2. The tree probe found `a7709b46` committed with a broken regex and the tree clean. Recovered at rung 3 (resume by message once the limit reset) |
+| ADVISORY | The failure log records `programId: null` for non-admin sessions (kept as is). Matching the success line would need `prepare()` to return the resolved id |
+| Spawns | Implementer: 18 + 7 calls (+ the cut run), 145,821 tokens · Reviewer: 15 calls, 50,377 tokens (+ re-review) |
+| Running totals | Tasks 5/6 · prod LOC ~815 (budget 820) · review rounds 7/7 |
