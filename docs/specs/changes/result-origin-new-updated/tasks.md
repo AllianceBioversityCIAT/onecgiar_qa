@@ -63,7 +63,7 @@ Serial: T-2 touches the shared boundary `server/src/database/**`; T-3 reads the 
 
 ## T-3: Return `isReplicated` on the worklist row and filter by `origin` (one commit)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-2
 - **Requirements:** ROU-R-3 (Scenario: three kinds of rows — AND `updated` unchanged; BUT must NOT omit the key on `null`), ROU-R-4 (Scenario: one or both values — AND repeated values collapse; Scenario: no origin filter; Scenario: bad value, empty included — AND IT MUST cap at 50 values; Scenario: counters unchanged), ROU-R-5 (OpenAPI scenario), ROU-R-6 (one commit), ROU-NFR-2

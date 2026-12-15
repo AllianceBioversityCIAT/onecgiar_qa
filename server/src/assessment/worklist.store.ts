@@ -121,6 +121,8 @@ export interface WorklistFilters {
   statuses: readonly QaStatus[];
   programIds: readonly number[];
   resultTypeKeys: readonly string[];
+  /** changes/result-origin-new-updated (DD-2, DD-3): `new` = `is_replicated` 0, `updated` = 1; empty = no predicate. Required so a missed caller fails the build. */
+  origins: readonly ('new' | 'updated')[];
   /** Trimmed, never empty: result code prefix or title substring. */
   q: string | null;
 }
@@ -172,6 +174,8 @@ export interface WorklistRecord {
   tpbEscalated: boolean;
   /** changes/move-ahead-early (DD-6): the membership's `moved_early_at` is set; absent reads `false`. */
   movedEarly?: boolean;
+  /** changes/result-origin-new-updated (DD-2): `timeline_results.is_replicated`; absent or `null` = unknown. */
+  isReplicated?: boolean | null;
   /** Non-withdrawn comments of the assessment. */
   comments: number;
   /** P2-3911: non-withdrawn comments in `accepted`, `accepted_with_comment` or `disagreed`. */
@@ -225,6 +229,20 @@ const later = alias(timelineResults, 'later');
 type MembershipTable = typeof t | typeof later;
 /** @akili-spec escalation/round-2-live-result-list (LRL-R-2): the assessments of a row's chain, inside the count sub-selects. */
 const chainAssessments = alias(resultAssessments, 'chain_a');
+
+/**
+ * changes/result-origin-new-updated (DD-3): the predicate over the SET of origins.
+ * `new` = `is_replicated` 0, `updated` = 1, both = known (0 or 1); an unknown
+ * (NULL) row matches no origin, and an empty set adds nothing.
+ */
+function originWhere(origins: readonly ('new' | 'updated')[]): SQL | undefined {
+  const wantsNew = origins.includes('new');
+  const wantsUpdated = origins.includes('updated');
+  if (wantsNew && wantsUpdated) return sql`${t.isReplicated} in (0, 1)`;
+  if (wantsNew) return sql`${t.isReplicated} = 0`;
+  if (wantsUpdated) return sql`${t.isReplicated} = 1`;
+  return undefined;
+}
 
 /** `%`, `_` and `\` are LIKE metacharacters (MySQL's default escape is `\`). */
 function escapeLike(text: string): string {
@@ -655,6 +673,7 @@ export class DrizzleWorklistStore implements WorklistStore {
       filters.resultTypeKeys.length > 0
         ? inArray(t.resultTypeKey, [...filters.resultTypeKeys])
         : undefined,
+      originWhere(filters.origins),
       q === null
         ? undefined
         : or(
@@ -707,6 +726,8 @@ export class DrizzleWorklistStore implements WorklistStore {
         tpbEscalated: sql<number>`${tpbEscalatedSql()}`,
         // changes/move-ahead-early (DD-6)
         movedEarly: sql<number>`(${t.movedEarlyAt} IS NOT NULL)`,
+        // changes/result-origin-new-updated (DD-7): the boolean column itself, so NULL stays NULL.
+        isReplicated: t.isReplicated,
         comments: this.commentCount(),
         answeredBySp: this.answeredCount(),
         assessmentId: a.id,
@@ -815,6 +836,10 @@ export class DrizzleWorklistStore implements WorklistStore {
       leadEscalated: Number(row.leadEscalated) === 1,
       tpbEscalated: Number(row.tpbEscalated) === 1,
       movedEarly: Number(row.movedEarly) === 1,
+      isReplicated:
+        row.isReplicated === null || row.isReplicated === undefined
+          ? null
+          : Boolean(row.isReplicated),
       comments: Number(row.comments),
       answeredBySp: Number(row.answeredBySp),
       assessedBy:

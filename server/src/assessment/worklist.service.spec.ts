@@ -733,6 +733,7 @@ describe('FR-6: columns', () => {
         'assessedBy',
         'canOpen',
         'comments',
+        'isReplicated',
         'membershipId',
         'program',
         'readOnlyReason',

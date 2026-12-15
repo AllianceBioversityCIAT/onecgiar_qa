@@ -52,3 +52,25 @@
 - **Decisions made:** key-only forced edits accepted under the T-1 amended reading: `loads.unit-of-work.spec.ts` INSERT column regexes gained `is_replicated`; `schema.spec.ts` count/column/last-entry updated (not weakened). Round-2 e2e makes 1004 re-submitted so two round-2 memberships exist.
 - **Issues encountered:** the T-2 *Consumers* field missed `schema.spec.ts` (pins migration count, column set and last journal tag) — cost one attempt. Seven environmental unit failures on this Windows worktree (paths, `node:sqlite`, AI manifest) exist outside the diff.
 - **Running totals vs budget:** tasks 2/4 · LOC ~35 prod + ~150 test (+ generated migration) · review rounds 2 (+1 implicit FAIL) — within budget
+
+### T-3: Return `isReplicated` on the worklist row and filter by `origin` (one commit) — PASS (2026-12-14)
+
+- **Attempts:** 2
+- **Attempt 1:** files changed: `server/src/assessment/{dto/worklist.query.ts,models/worklist.model.ts,worklist.controller.ts,worklist.service.ts,worklist.store.ts}`, `server/test/support/in-memory-assessment.ts`, new `server/src/assessment/worklist.store-origin.spec.ts`, `server/test/assessment-worklist.e2e-spec.ts`, `server/test/openapi.e2e-spec.ts`, fixture key/`origins: []` additions in `worklist.service.spec.ts`, `worklist.store.spec.ts`, `worklist.store-moved-early.spec.ts`, `comments-export/comments-export.{rows,service}.spec.ts`
+  - Red: `expected [ undefined, undefined, …(3) ] to deeply equal [ true, false, null, null, false ]`; `origin=new` → `expected 400 to be 200`; OpenAPI `expected undefined to match object { type: 'boolean', nullable: true }`; SQL spec 10/12 red. (`origin=old`/empty/51 were 400 before too — `UNKNOWN_FIELD`; falsifier 3 shows they bite once the param exists.)
+  - Falsifiers (each red, reverted): COALESCE-for-new → SQL spec red (fake cannot mirror SQL); `Number(x)===1` → `expected false to be null`; `@IsIn` removed → `expected 200 to be 400` ×3; key omitted on null → `Object.hasOwn` + exact-key red; length-based both → SQL spec red
+  - runtime events: provider-limit death ×1 → rung 1 tree probe (13 files + new spec found) → rung 3 resume-by-message (context survived)
+  - Evidence re-run (Leader inline): full `npx vitest run` 5495 passed / 7 failed (the known environmental 7); worklist + openapi e2e 67/67; build exit 0; lint 1 pre-existing warning — **VERIFIED**
+  - Reviewer: **FAIL** — (1) "combines with another filter by AND" was vacuous: `programId=2` alone already returned `[105]` (ROU-R-4 "combines … with AND", T-3 Disqualifier); (2) `originWhere` was inserted between the LIKE JSDoc and `escapeLike` (reviewer.md Stability & Integrity)
+- **Attempt 2** (effort xhigh): files changed: `server/src/assessment/worklist.store.ts` (JSDoc order), `server/test/assessment-worklist.e2e-spec.ts` (seed 106 true/programId 2 and 107 null/programId 2; block counts updated inside the new describe only)
+  - Falsifier: fake skips origin when `programIds` set → `expected [ 105, 106, 107 ] to deeply equal [ 105 ]`; reverted
+  - Evidence re-run (Leader inline): `src/assessment` 1814 passed; worklist + openapi e2e 67/67; build exit 0 — **VERIFIED**
+  - Reviewer: **PASS** — both issues fixed; no assertion outside the new describe changed (only key-only `isReplicated: null` and `'origin'` additions)
+  - runtime events: none
+- **Review intensity:** not skipped — overrides (b) response shape/query contract, (e) rework
+- spawns: implementer#1 not reported by host (11 calls after resume, ~188k tokens, ended died → resumed → complete); implementer#2 not reported by host (23 calls, ~82k tokens, ended complete); reviewer not reported by host (two verdicts, ended complete)
+- **ADVISORY (4R, not gating):** RISK — ROU-R-6 holds only as one commit (done: this commit); RISK — comments export does not take `origin` (recorded in `front-contract.md`; front's `CommentsExportQuery` has no `origin`); RELIABILITY — SQL semantics of `origin` proven only by the SQL-text spec → add new/updated/both to the qatest walk; READABILITY — `('new'|'updated')` union repeated in DTO, service and store
+- **Requirements covered:** ROU-R-3, ROU-R-4 (all scenarios and clauses), ROU-R-5 (OpenAPI), ROU-R-6 (single commit), ROU-NFR-2 for the assessment suites
+- **Decisions made:** `comments-export` spec fixtures gained `isReplicated: null` (they build a full `WorklistRow`; key-only); mapper returns `null` for null/undefined else `Boolean(x)`
+- **Issues encountered:** a provider rate limit killed the first Implementer mid-task (recovered by resume). Pre-existing prettier issue in `worklist.service.ts:82` left untouched.
+- **Running totals vs budget:** tasks 3/4 · LOC ~110 prod + ~430 test (incl. generated-free count; test LOC above the ~300 estimate, total ~540 under the ~600 tripwire) · review rounds 4 (+1 implicit FAIL) — within the 7-round tripwire
