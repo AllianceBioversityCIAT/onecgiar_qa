@@ -205,7 +205,8 @@ The Rome comparison runs in code over the candidate rows, not in SQL (P-16).
 Excluded:
 - memberships with no step-1 assessment and no not-finished mark (KPs released at load);
 - ends in or before the closing minute by a person (old first-Finish);
-- `quality_assessed` ends whose `qaed` release was `sent` (DD-11), counted `keptQaed`.
+- `quality_assessed` ends whose `qaed` release was `sent` (DD-11), counted `keptQaed`;
+- memberships moved early to step 2 (`timeline_results.moved_to_step_two_at` set): the step-two move ended them with the system actor and their program is already answering, so they are never read as a system end; not counted (P-24, Santi 2026-12-15). The candidate read selects the column and `classifyCandidate` checks it first; there is no guard for a missing column.
 
 A `qaed` release that is still unsent is cancelled like any other, and its result moves back.
 
@@ -336,7 +337,7 @@ Depth stays **Full**.
 
 ## 11. Premise Ledger
 
-Count: 27 rows — 25 verified (P-14a and P-22 on Reporting TEST, 2026-12-14; P-14b by the Reporting team, 2026-12-11; P-25…P-28 at source, 2026-12-15), 2 `UNVERIFIED` (Low: P-15, P-16 in part).
+Count: 28 rows — 26 verified (P-14a and P-22 on Reporting TEST, 2026-12-14; P-14b by the Reporting team, 2026-12-11; P-24 and P-25…P-28 at source, 2026-12-15), 2 `UNVERIFIED` (Low: P-15, P-16 in part).
 Blast-radius triggers: `live-path` (an Admin action in the Cycle drawer), `shared-state` (release rows, memberships, comment visibility, the close walk, `releaseAsIs`), `consumer` (release status enum, unique key, audit enums, error codes).
 
 | # | Claim | Class | Citation (as run) | Verified at | If false | Settled by |
@@ -365,14 +366,15 @@ Blast-radius triggers: `live-path` (an Admin action in the Cycle drawer), `share
 | P-21 | `reporting_field_changes` and `recordReportingChanges` exist (idempotent on `timeline_result_id, field_key`); the view reads the changes and builds `changedInReporting` only on the round-2 path; the field's current value comes from a view-time read, not from the table | existence | `server/drizzle/0015_reporting_field_changes.sql`; `assessment.store.ts:662`, `:1208-1213`, `:1805-1816`; `assessment.service.ts:3289-3301`, `:3590`; `assessment-view.ts:434`, `:779-783` | 2193564a | T-10's round-1 branch changes shape (Low) | — |
 | P-22 | Reporting intake on a result Reporting still holds In QA (the cancelled release never landed) answers `taken` and changes nothing | data-env | **Tried on Reporting TEST 2026-12-14 (Santi, Postman):** result code 9130 (id 11598), pending in QA timeline 55 and In QA; intake `{phase_year: 2026, result_ids: [11598]}` → `taken: [{result_id: 11598, result_code: 9130, changed: false}]`, `not_taken: []`; prtest unchanged (SUBMITTED, "Under QA review") | Reporting TEST, 2026-12-14 | A' unsafe: fall back to option B, the lost-late-ack gap recorded as an accepted risk (Medium) | G-1: the Reporting team answers, and one intake on Reporting TEST on a result already In QA |
 
+| P-24 | (2026-12-15) The step-two early move ends each candidate membership with the system actor (`endMembershipByOutcome`, `ended_by_system`) and then stamps `timeline_results.moved_to_step_two_at` (and `step_two_move_id`) on those memberships, guarded by `moved_to_step_two_at IS NULL`. So a moved-early membership looks like a system end of this timeline, but its program is already answering in step 2 | shared-state | `step-two-move.unit-of-work.ts:277-292` (the end call), `:319` (the stamp call); `step-two-move.store.ts:498-508` (`buildStampMoved`: `set({ movedToStepTwoAt, stepTwoMoveId })` at `:501`, guard `isNull(t.movedToStepTwoAt)` at `:506`); `step-close.service.ts:73-77` (`endMembershipByOutcome`, SYSTEM actor); moved-cells count `step-two-move.store.ts:297` (`buildMovedCells`) | `cbeeae67` | The reopen would move back results whose program already answers in step 2 (High) | — |
 | P-25 | (2026-12-15) A program's only write in QA is a response row: `PUT /sp/comments/:commentId/response` runs one transaction that moves the comment's state, inserts one `sp_comment_responses` row, and writes a `PROGRAM` comment event. The assessor's clarification answer (`comment_clarification_answers`) needs a pending `request_clarification` response first. So "a program has responded on the timeline" is exactly: an `sp_comment_responses` row whose comment (`comment_id` → `assessment_comments.assessment_id` → `result_assessments.timeline_result_id` → `timeline_results.timeline_id`) belongs to the timeline. Link codes and sessions are logins, not responses | existence | Route `sp-view/sp-view.controller.ts:162`; transaction `sp-view/sp-response.service.ts:211-245` (state `:224`, insert `:227`, event `:236-244`); the one insert `sp-view/sp-response.unit-of-work.ts:107-116`; the clarification answer gated on a pending request `sp-response.unit-of-work.ts:133-137`, `sp-response.service.ts:342-343`; route `sp-view/sp-assessor.controller.ts:54`; other SP writes are logins only, `sp-view/sp-access.store.ts:64,85,105`; joins `schema/sp-comment-responses.ts:36`, `schema/assessment-comments.ts:58`, `schema/result-assessments.ts:45`; `grep -rn "spCommentResponses" server/src` (non-spec, non-schema) → only reads in `assessment.store.ts:1109-1138` besides the insert | `687e8a7a` | Another program-side write would not refuse the reopen (High) | — |
 | P-26 | (2026-12-15) A program response takes the timeline `FOR SHARE` and re-checks, under it, that the programs step is `in_progress`; the clarification answer does the same. The reopen takes the timeline `FOR UPDATE`. So a response committed before the reopen's lock is seen by its `EXISTS` read (READ COMMITTED), and a response waiting on the lock sees step 2 `upcoming` after the commit and is refused `SP_STEP_CLOSED` (a clarification answer: `ASSESSMENT_STEP_CLOSED`). The program view shows comments only while the programs step has started **and** `visible_to_program_at` is set, so after a reopen with step 2 back to `upcoming` no comment of the timeline is shown | shared-state | `sp-response.service.ts:211-217` (respond), `:347-353` (clarification answer); `step-reopen.service.ts` step 1 of the transaction (`lockTimeline`); `sp-view/sp-thread.ts:76-77` (`commentsVisibleIn`); `sp-view.store.ts:282`, `:394` (`visible_to_program_at IS NOT NULL`) | `687e8a7a` | A response could land after the reopen judged "no response" (High) | — |
 | P-27 | (2026-12-15) QA sends no email when step 2 opens: the only senders are the step-1 reminder and the access-code email. The close and reminder jobs cover step 1 only | existence | `grep -rn "email.send" server/src` (non-spec) → `assessment/step-close.service.ts:252` (step-1 reminder), `notifications/access-notifier.service.ts:38` (access code); `step-close.store.ts:51`, `:241-242` (step 1, `assessors`) | `687e8a7a` | A "step 2 open" email cannot be taken back: an advisory, not a blocker (Low) | — |
 | P-28 | (2026-12-15) Yeck's client on `origin/dev` maps `REOPEN_STEP_TWO_STARTED` and sends `step2OpensAt` when the new close runs into step 2's opening, and maps `steps[1]` field issues. An early move to step 3 is a round-2 load started while step 2 is in progress | consumer | `git grep REOPEN_ origin/dev -- client` → `core/api/cycles.models.ts:186-200`, `pages/workspace/cycle/step-reopen.logic.ts:27,125,146`, `step-reopen-dialog.ts:376,431-435`; `common/error-codes.ts:298-301` (`EARLY_STEP_NOT_PROGRAMS`); `docs/specs/changes/move-ahead-early/proposal.md` § 3 | `687e8a7a`, `origin/dev` | A rename would break the client (Low, DD-15) | — |
 
-Consumers carried to tasks: P-11 → T-4; P-13 and the audit enums → T-2 and T-5; P-18 → T-8; P-10 → T-9; P-21 → T-6 and T-10; P-25, P-26 → T-12; P-28 → T-12 (client follow-up for Yeck).
+Consumers carried to tasks: P-11 → T-4; P-13 and the audit enums → T-2 and T-5; P-18 → T-8; P-10 → T-9; P-21 → T-6 and T-10; P-24 → T-11; P-25, P-26 → T-12; P-28 → T-12 (client follow-up for Yeck).
 
-P-23 and P-24 are left free for the T-11 amendment (its decision cites P-24).
+P-24 is used by the T-11 amendment (row above P-25). P-23 stays free and unused.
 
 ## 12. Requirement amendments from judgment round 1
 
@@ -398,3 +400,9 @@ Applied to `requirements.md` and marked there "amended 2026-12-11, judgment roun
 | Q-5 | Decided by Santi, supersedes MG's 2026-12-11 answer | Santi, 2026-12-15 |
 | § 6, § 7, DD-2, DD-15 | New 409 `REOPEN_PROGRAMS_RESPONDED`; `REOPEN_STEP_TWO_STARTED` kept with a narrower meaning; `step2OpensAt` required in effect when step 2 is in progress | Santi, 2026-12-15; P-25…P-28 |
 | § 10.1 | One more task (T-12) | — |
+
+**Amendment of 2026-12-15 (T-11, Santi).** Results moved early to step 2 stay out of the reopen.
+
+| Requirement | Change | Source |
+|---|---|---|
+| FR-3 | Moved-early results excluded, not counted: a membership with `moved_to_step_two_at` set is never read as a system end | Santi 2026-12-15, P-24 |

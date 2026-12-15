@@ -85,6 +85,8 @@ export interface ReopenMembershipRow {
   endReason: TimelineResultEndReason | null;
   /** `round_one_unfinished_at`. */
   roundOneUnfinishedAt: Date | null;
+  /** `moved_to_step_two_at`: moved early to step 2, so the reopen excludes it (P-24). */
+  movedToStepTwoAt: Date | null;
   /** The step-1 assessment; `null` when nobody ever opened the result. */
   assessment: {
     id: number;
@@ -418,6 +420,7 @@ export class DrizzleStepReopenStore implements StepReopenStore {
         endedAt: t.endedAt,
         endReason: t.endReason,
         unfinishedAt: t.roundOneUnfinishedAt,
+        movedToStepTwoAt: t.movedToStepTwoAt,
         assessmentId: a.id,
         assessmentStatus: a.status,
         finishedAt: a.finishedAt,
@@ -470,6 +473,7 @@ export class DrizzleStepReopenStore implements StepReopenStore {
       ended: row.endedAt !== null,
       endReason: row.endReason,
       roundOneUnfinishedAt: row.unfinishedAt,
+      movedToStepTwoAt: row.movedToStepTwoAt,
       assessment:
         row.assessmentId === null ||
         row.assessmentStatus === null ||

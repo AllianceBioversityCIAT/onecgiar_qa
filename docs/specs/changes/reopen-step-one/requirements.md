@@ -159,6 +159,13 @@ Two kinds of results SHALL NOT go back, and SHALL be counted and shown to the Ad
 - A result that ended Quality Assessed and whose `qaed` release Reporting already accepted. Reporting has already made it Quality Assessed, and it cannot be taken back (P-14b in `design.md`).
 - A result that is already active in another timeline of the cycle.
 
+A result moved early to step 2 (its membership has `moved_to_step_two_at` set) SHALL also NOT go back, and is not counted: the move ended it with the system actor and its program is already answering in step 2 (P-24 — approved by Santi, 2026-12-15).
+
+#### Scenario: Moved early to step 2
+- GIVEN result M was moved early to step 2, and the move ended its step-1 membership with the system actor
+- WHEN the Admin reopens step 1
+- THEN M stays as it is, in step 2, and is in no count of the preview or of the result summary
+
 #### Scenario: Returned result
 - GIVEN result R ended `returned` at the close, and its comments became visible to the program
 - WHEN the Admin reopens step 1

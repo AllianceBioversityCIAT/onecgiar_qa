@@ -213,6 +213,7 @@ export class InMemoryStepReopenStore implements StepReopenStore {
         ended: m.ended === true,
         endReason: m.endReason ?? null,
         roundOneUnfinishedAt: m.roundOneUnfinishedAt ?? null,
+        movedToStepTwoAt: m.movedToStepTwoAt ?? null,
         assessment:
           assessment === undefined
             ? null
