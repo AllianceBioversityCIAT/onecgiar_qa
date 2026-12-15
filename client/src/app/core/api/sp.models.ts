@@ -3,7 +3,7 @@
  * hand. If the server and this file disagree, the server wins: fix this file. No shape here carries an
  * assessor: the SP view never names who wrote a comment.
  */
-import type { QaStatus, StepState } from './assessment.models';
+import type { AssessmentField, QaStatus, StepState } from './assessment.models';
 import type { MovedToStepTwo } from './step-two-moves.models';
 
 export interface SpProgram {
@@ -170,6 +170,12 @@ export interface SpField {
   readonly notApplicable: boolean;
   /** QA-15, only on the complementary field: the element behind each entry of `value`, same index; absent when the back cannot pair them. */
   readonly entryElements?: readonly { readonly resultId: number; readonly label: string | null }[];
+  /**
+   * QA-21: the program already changed the field in Reporting after accepting a comment on it. Same shape as the review
+   * page's (`detectedAt` always; `value` + `labels` only when this request read Reporting). Absent on every other field
+   * and on an older server.
+   */
+  readonly changedInReporting?: AssessmentField['changedInReporting'];
 }
 
 export interface SpSection {
