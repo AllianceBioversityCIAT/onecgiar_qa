@@ -1,4 +1,6 @@
 import { signal } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Cycle } from '../../../core/api/cycles.models';
 import { Toasts } from '../../../core/http/toasts';
@@ -75,10 +77,12 @@ describe('CycleView main batch fold', () => {
 
   beforeEach(() => {
     store = new FakeStore();
+    // `add`, not `set`: the fakes win over the view's own providers, and any provider the view gains later
+    // (e.g. StepTwoMove on dev) still builds on the testing HTTP backend without touching a server.
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }] },
+      add: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }] },
     });
-    TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: { error: vi.fn() } }] });
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), { provide: Toasts, useValue: { error: vi.fn() } }] });
   });
 
   it('Scheduled: the steps start folded behind a button that says so and points at them', async () => {
