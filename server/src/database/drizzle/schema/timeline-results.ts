@@ -151,6 +151,10 @@ export const timelineResults = mysqlTable(
     // fields nobody reviewed, kept at the round-1 end and never recomputed.
     roundOneUnfinishedAt: datetime('round_one_unfinished_at'),
     roundOneUnreviewedKeys: json('round_one_unreviewed_keys').$type<string[]>(),
+    // Added by migration 0023 (move-ahead-early MAE-NFR-4): when an early move
+    // created this round-2 membership. NULL = not moved early; no default, so
+    // existing rows never read as moved.
+    movedEarlyAt: datetime('moved_early_at'),
   },
   (t) => [
     uniqueIndex('uq_timeline_results_active_key').on(t.activeKey),

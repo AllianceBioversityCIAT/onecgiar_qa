@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { ResultsFilters, ResultsSort } from './results-store';
+import type { ResultsFilters, ResultsSort } from './results-store';
 
 /** Where the list was left: which list (filters + order), how many rows it had loaded and how far down it was. */
 export interface ResultsListPlace {
@@ -23,6 +23,8 @@ export class ResultsFiltersMemory {
   last: ResultsFilters | null = null;
   sort: ResultsSort | null = null;
   place: ResultsListPlace | null = null;
+  /** The server's rows carry `isReplicated` (MG, 14-Dec): coming back to the list sends a kept Origin filter at once. */
+  originSupported = false;
 
   /** Whose list this is: `undefined` until someone claims it. */
   private owner: number | null | undefined;
@@ -37,6 +39,7 @@ export class ResultsFiltersMemory {
       this.last = null;
       this.sort = null;
       this.place = null;
+      this.originSupported = false;
     }
     this.owner = userId;
   }

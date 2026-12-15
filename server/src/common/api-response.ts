@@ -68,6 +68,8 @@ export interface ApiErrorBody {
   fields?: ApiFieldError[] | string[];
   /** Only for `LOAD_ROUND_ONE_OPEN`: how many round-1 results the step-1 close has not reached yet. */
   count?: number;
+  /** Only for `EARLY_CELLS_NOT_READY`: each chosen cell that cannot move, as the request named it. */
+  cells?: Array<{ programId: number; resultTypeKey: string }>;
   /** Only for 429: seconds to wait before retrying. */
   retryAfter?: number;
 }
@@ -171,6 +173,21 @@ export class ApiErrorBodyModel implements ApiErrorBody {
     example: 2,
   })
   count?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Only for EARLY_CELLS_NOT_READY: each chosen cell that cannot move (waiting result, no candidate, or outside the timeline scope)',
+    example: [{ programId: 1234, resultTypeKey: 'innovation_development' }],
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        programId: { type: 'number' },
+        resultTypeKey: { type: 'string' },
+      },
+    },
+  })
+  cells?: Array<{ programId: number; resultTypeKey: string }>;
 
   @ApiPropertyOptional({
     type: Number,

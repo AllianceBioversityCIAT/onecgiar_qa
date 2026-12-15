@@ -66,6 +66,8 @@ Comments neither withdrawn nor deleted, ordered by comment.
 
 Decidable round-1 comments are those in state `disagreed`, `open` or `clarification_requested` on an actionable field: `choices` is `['agree_program', 'escalate']`. The Lead's own round-2 comment takes `['escalate']` only. Gate every decision control on **`decidable`** alone, for `thread[]` items and for the Lead's own comments in `comments[]` (§ 3.2): `decidable` already folds in the end of the review and a read-only view, so do not combine it with `writable`. `choices` also folds in the escalate rule: while ANOTHER live comment on the same field carries an `escalate` (a round-1 item or the Lead's own comment), `agree_program` is not offered, so `choices` is `['escalate']` and `decidable` stays `true`. An item's own escalate does not count, and clearing the escalate restores both choices. Offer exactly `choices`; never add `agree_program` back (the route would answer 409 `ASSESSMENT_FIELD_ESCALATED`).
 
+> Updated by `changes/lead-review-mg-feedback`: on a core field, accepted states (`accepted`, `accepted_with_comment`) are now decidable with `choices: ['escalate']` (optional); each item also carries `decisionRequired`; the `agree_program` body is optional.
+
 ### 3.2 The Lead's own round-2 comments in `comments[]`
 
 In round 2, for the **Lead**, each item of a field's `comments[]` that the caller wrote in round 2 carries three more keys, with the meaning and the decision object of a `thread[]` item (3.1). Use them to draw the "Escalated" state after a reload.

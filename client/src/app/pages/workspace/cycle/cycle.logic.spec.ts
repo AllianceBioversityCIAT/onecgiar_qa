@@ -348,6 +348,67 @@ describe('cycle.logic', () => {
     });
   });
 
+  // @akili-spec changes/move-ahead-early (front contract § 1: the matrix is read when the step-2 card opens)
+  describe('timelineVM — "Move ahead early" on the programs step in progress', () => {
+    const withPrograms = (status: Timeline['status'], programsState: CycleStep['state'], apiId: number | null = 58): Timeline => ({
+      ...timeline(status, [
+        { ...step('Assess', '20 Oct 2026', '30 Oct 2026'), audienceKey: 'assessors', state: 'closed' },
+        { ...step('Programs respond', '01 Nov 2026', '05 Nov 2026'), audienceKey: 'programs', state: programsState },
+        { ...step('QA open for Lead Assessors', '06 Nov 2026', '08 Nov 2026'), audienceKey: 'lead_assessors' },
+      ]),
+      apiId: apiId ?? undefined,
+    });
+
+    it('only the programs step in progress of a live API timeline offers it (with the timeline API id)', () => {
+      expect(timelineVM(withPrograms('Live', 'in_progress')).steps.map((s) => s.earlyApiId)).toEqual([null, 58, null]);
+    });
+
+    it('not on a closed timeline, a mock one, or when the programs step is not the one in progress', () => {
+      expect(timelineVM(withPrograms('Closed', 'in_progress')).steps.every((s) => s.earlyApiId == null)).toBe(true);
+      expect(timelineVM(withPrograms('Live', 'in_progress', null)).steps.every((s) => s.earlyApiId == null)).toBe(true);
+      const assessing = { ...withPrograms('Live', 'upcoming'), steps: withPrograms('Live', 'upcoming').steps.map((p, i) => (i === 0 ? { ...p, end: '10 Nov 2026', state: 'in_progress' as const } : { ...p, start: '11 Nov 2026', end: '12 Nov 2026' })) };
+      expect(timelineVM(assessing).steps.every((s) => s.earlyApiId == null)).toBe(true);
+    });
+
+    it('the step card shows the ready-groups strip at its foot, only on that step', () => {
+      const fixture = TestBed.createComponent(TimelineSteps);
+      fixture.componentRef.setInput('timeline', timelineVM(withPrograms('Live', 'in_progress')));
+      fixture.detectChanges();
+      const cards = [...(fixture.nativeElement as HTMLElement).querySelectorAll('li')];
+      expect(cards.map((li) => !!li.querySelector('qa-cycle-early-strip'))).toEqual([false, true, false]);
+    });
+  });
+
+  // @akili-spec changes/move-ahead-early (front contract § 3, mockup state 4: step 3 "Open early")
+  describe('timelineVM — the Lead step opened early for moved results', () => {
+    const t58 = (status: Timeline['status'] = 'Live'): Timeline => ({
+      ...timeline(status, [
+        { ...step('Assess', '20 Oct 2026', '30 Oct 2026'), audienceKey: 'assessors', state: 'closed' },
+        { ...step('Programs respond', '01 Nov 2026', '05 Nov 2026'), audienceKey: 'programs', state: 'in_progress' },
+        { ...step('QA open for Lead Assessors', '06 Nov 2026', '08 Nov 2026'), audienceKey: 'lead_assessors' },
+        { ...step('TPB', '09 Nov 2026', '10 Nov 2026'), audienceKey: 'tpb' },
+      ]),
+      apiId: 58,
+    });
+
+    it('the Lead step still upcoming reads "Open early" when the timeline holds an early move', () => {
+      expect(timelineVM(t58(), false, true).steps.map((s) => s.earlyOpen)).toEqual([false, false, true, false]);
+      expect(timelineVM(t58(), false, false).steps.every((s) => !s.earlyOpen)).toBe(true);
+      expect(timelineVM(t58('Closed'), false, true).steps.every((s) => !s.earlyOpen)).toBe(true);
+    });
+
+    it('the card shows the tag and when it opens for the rest', () => {
+      const fixture = TestBed.createComponent(TimelineSteps);
+      fixture.componentRef.setInput('timeline', timelineVM(t58(), false, true));
+      fixture.detectChanges();
+      const cards = [...(fixture.nativeElement as HTMLElement).querySelectorAll('li')];
+      const lead = cards[2].textContent?.replace(/\s+/g, ' ') ?? '';
+      expect(lead).toContain('Open early');
+      expect(lead).toContain('Opens for the rest in 3 days');
+      expect(cards[3].textContent).not.toContain('Open early');
+    });
+  });
+
   describe('parseDate — only real calendar days', () => {
     it('31 Feb and 31 Nov are not dates; 29 Feb only in a leap year', () => {
       expect(parseDate('31 Feb 2026')).toBeNull();

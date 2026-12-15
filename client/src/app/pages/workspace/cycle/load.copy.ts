@@ -1,4 +1,4 @@
-import { LOAD_ERROR, LoadFailureReason } from '../../../core/api/loads.models';
+import { EarlyUnavailableReason, LOAD_ERROR, LoadFailureReason } from '../../../core/api/loads.models';
 import { ApiError, CLIENT_ERROR } from '../../../core/http/api-envelope';
 
 /** Why results were skipped, in plain words. Reporting's list grows: an unknown reason shows as given. */
@@ -61,5 +61,58 @@ export function startErrorMessage(error: ApiError): string {
       return 'We could not reach the QA service. Check your connection and try again.';
     default:
       return error.message;
+  }
+}
+
+// ── Early move to step 3 (move-ahead-early front contract) ────────────────────────────────────────────
+
+/** 503 on the readiness read: Reporting is unreachable; the move stays disabled until a retry works. */
+export const READINESS_UNAVAILABLE_MESSAGE = 'Readiness is unavailable: the Reporting Tool is not answering. Try again in a few minutes.';
+
+/** Why an early move cannot start now (`available: false`), in plain words. */
+export function earlyReasonText(reason: EarlyUnavailableReason | undefined, roundOneOpen?: number): string {
+  switch (reason) {
+    case 'STEP_NOT_PROGRAMS':
+      return 'Results can move early only while the programs step is in progress.';
+    case 'ROUND_ONE_OPEN':
+      return roundOneOpen
+        ? `Step 1 is still closing ${roundOneOpen} ${roundOneOpen === 1 ? 'result' : 'results'}. Moving early opens once it finishes.`
+        : 'Step 1 is still closing some results. Moving early opens once it finishes.';
+    case 'NO_LEAD_STEP':
+      return 'This timeline has no Lead assessors step, so results cannot move early.';
+    case 'WINDOW_CLOSED':
+      return WINDOW_CLOSED_MESSAGE;
+    case 'CYCLE_CLOSED':
+      return 'This cycle is closed, so no results can move.';
+    default:
+      return 'Results cannot move early right now.';
+  }
+}
+
+const GENERIC_MESSAGE = 'Something went wrong on our side. Please try again in a moment.';
+
+/**
+ * Why an early move could not start. Every early code has its own words: a replayed refusal
+ * (`Idempotency-Replayed`) may come with the code only, no message and no `cells`.
+ */
+export function earlyMoveErrorMessage(error: ApiError): string {
+  switch (error.code) {
+    case LOAD_ERROR.EARLY_CELLS_NOT_READY:
+      return 'Some chosen groups are no longer ready: a result is waiting again, or nothing is left to move. The groups were refreshed: review them and try again.';
+    case LOAD_ERROR.EARLY_STEP_NOT_PROGRAMS:
+      return 'Results can move early only while the programs step is in progress. Use a normal load in any other step.';
+    case LOAD_ERROR.EARLY_NO_LEAD_STEP:
+      return earlyReasonText('NO_LEAD_STEP');
+    case LOAD_ERROR.ROUND_ONE_OPEN:
+      return 'Step 1 is still closing some results of this timeline. Wait a minute, then try again.';
+    case LOAD_ERROR.IDEMPOTENCY_IN_PROGRESS:
+      return 'The move is still being processed. Wait a moment, then try again.';
+    case LOAD_ERROR.IDEMPOTENCY_KEY_REUSED:
+      return 'The move could not be sent as it was. Try again.';
+    case 'VALIDATION_FAILED':
+    case 'MALFORMED_JSON':
+      return GENERIC_MESSAGE;
+    default:
+      return startErrorMessage(error) || GENERIC_MESSAGE;
   }
 }

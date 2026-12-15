@@ -1343,7 +1343,8 @@ describe('review.mapper (API assessment view → Review view models)', () => {
             date: '12 Nov 2026',
             text: 'The description does not match the evidence.',
             valueThen: 'Old description',
-            response: { who: 'Pepa Program', label: 'Disagreed', date: '18 Nov 2026', text: 'The evidence was updated in this submission.' },
+            response: { who: 'Pepa Program', label: 'Disagreed', tone: 'disagreed', date: '18 Nov 2026', text: 'The evidence was updated in this submission.' },
+            unchanged: false,
             clarifications: [],
             decision: null,
             choices: [
@@ -1392,6 +1393,80 @@ describe('review.mapper (API assessment view → Review view models)', () => {
         expect(f.leadThread[0].choices).toHaveLength(2);
         expect(f.leadThread[0].pending).toBe(false);
         expect(f.threadOpen).toBe(false);
+      });
+
+      it('item 1: an accepted comment offers only "Escalate to TPB" and does not wait for a decision (decisionRequired false)', () => {
+        const accepted = threadItemOf({
+          commentId: 42,
+          state: 'accepted',
+          response: { id: 71, kind: 'accept', body: null, respondedBy: { name: 'Pepa Program' }, respondedAt: '2026-11-18T14:00:00.000Z' },
+          decidable: true,
+          choices: ['escalate'],
+          decisionRequired: false,
+        });
+        const f = description(withThread({ decisionRequired: true }, [accepted]));
+        expect(f.leadThread[1].choices).toEqual([{ kind: 'escalate', label: 'Escalate to TPB' }]);
+        expect(f.leadThread[1].pending).toBe(false);
+        expect(f.leadThread[0].pending).toBe(true);
+        // Only the accepted one left on an updated field: nothing waits and nothing to look at, so the thread stays folded.
+        // (Accepted but not changed opens it: see item 2.)
+        expect(description(withThread({ ...accepted, commentId: 41 })).threadOpen).toBe(false);
+      });
+
+      describe('item 2: did the program change the field? (lead-review-mg-feedback)', () => {
+        const answer = (kind: 'accept' | 'accept_with_comment' | 'disagree' | 'request_clarification') => ({
+          id: 71,
+          kind,
+          body: kind === 'accept' ? null : 'Text.',
+          respondedBy: { name: 'Pepa Program' },
+          respondedAt: '2026-11-18T14:00:00.000Z',
+        });
+        const notUpdated = (over: Parameters<typeof withThread>[0]) =>
+          withThread(over, [], withField('general.description', (f) => ({ ...f, updated: false })));
+
+        it('accepted (with or without a comment) and the field not updated: "not changed since round 1"', () => {
+          expect(description(notUpdated({ state: 'accepted', response: answer('accept') })).leadThread[0].unchanged).toBe(true);
+          expect(description(notUpdated({ state: 'accepted_with_comment', response: answer('accept_with_comment') })).leadThread[0].unchanged).toBe(true);
+        });
+
+        it('not flagged when the field was updated, when the program disagreed or never answered', () => {
+          expect(description(withThread({ state: 'accepted', response: answer('accept') })).leadThread[0].unchanged).toBe(false);
+          expect(description(notUpdated({ response: answer('disagree') })).leadThread[0].unchanged).toBe(false);
+          expect(description(notUpdated({ state: 'open', response: undefined })).leadThread[0].unchanged).toBe(false);
+        });
+
+        it('a clarification answer is never "not changed since round 1", even on a field not updated', () => {
+          expect(description(notUpdated({ response: answer('request_clarification') })).leadThread[0].unchanged).toBe(false);
+        });
+
+        it('the TPB and the PPU never get the flag (the Lead\'s call only), on the same accepted, not updated comment', () => {
+          const view = notUpdated({ state: 'accepted', response: answer('accept') });
+          for (const mode of ['tpb', 'ppu'] as const) {
+            const f = byLabel(toReviewVm(view, true, null, mode).sections[0].fields, 'Description of Result');
+            expect(f.leadThread[0].response?.label).toBeTruthy();
+            expect(f.leadThread[0].unchanged).toBe(false);
+          }
+        });
+
+        it('the only comment accepted and not changed: the thread opens by itself, yet nothing waits for a decision', () => {
+          const f = description(notUpdated({ state: 'accepted', response: answer('accept'), decidable: true, choices: ['escalate'], decisionRequired: false }));
+          expect(f.leadThread[0].unchanged).toBe(true);
+          expect(f.leadThread[0].pending).toBe(false);
+          expect(f.threadOpen).toBe(true);
+        });
+
+        it('the answer carries its tone: Disagreed red, Accepted green, a clarification neutral', () => {
+          const tone = (kind: Parameters<typeof answer>[0]) => description(withThread({ response: answer(kind) })).leadThread[0].response?.tone;
+          expect(tone('disagree')).toBe('disagreed');
+          expect(tone('accept')).toBe('agreed');
+          expect(tone('accept_with_comment')).toBe('agreed');
+          expect(tone('request_clarification')).toBe('neutral');
+        });
+      });
+
+      it('item 1: decisionRequired absent (server before the change) falls back to decidable, as today', () => {
+        expect(description(withThread({ decidable: true })).leadThread[0].pending).toBe(true);
+        expect(description(withThread({ decidable: false, choices: [] })).leadThread[0].pending).toBe(false);
       });
 
       it('offers exactly the server choices: only "Escalate to TPB" while another comment is escalated', () => {

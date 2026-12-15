@@ -234,6 +234,7 @@ function loadRow(
     heartbeatAt: NOW,
     finishedAt: null,
     requestId: 'req-0',
+    earlyCells: null,
     ...overrides,
   };
   // The generated column: the cycle id while running, NULL otherwise.
@@ -613,6 +614,8 @@ function loadValues(o: {
     // round, step_position: the last two columns of `timeline_loads`
     o.round ?? 1,
     o.stepPosition ?? 1,
+    // early_cells (0023): NULL for a normal load
+    null,
   ];
 }
 
@@ -1845,6 +1848,8 @@ describe('start over the in-memory world (FR-2, DD-7)', () => {
         heartbeatAt: NOW,
         finishedAt: null,
         requestId: 'req-1',
+        // Column-map pin (0023): a normal load leaves the column NULL.
+        earlyCells: null,
       },
     ]);
     // FR-2, "Start": the timeline's version goes up by one, and only that row changes.
@@ -3602,7 +3607,7 @@ describe('the sync window and the round of a start over a stub MySQL driver (FR-
     const insert = inTx.find((s) =>
       s.sql.startsWith('insert into `timeline_loads`'),
     )!;
-    expect(insert.sql).toMatch(/`round`, `step_position`\) values/);
+    expect(insert.sql).toMatch(/`round`, `step_position`, `early_cells`\) values/);
     expect(insert.params).toEqual(
       expect.arrayContaining([113, JSON.stringify(emptySummary(2))]),
     );
@@ -3801,7 +3806,7 @@ describe('a round-2 membership beside a returned round-1 one (FR-2, FR-5, FR-8)'
       s.sql.startsWith('insert into `timeline_results`'),
     )!;
     expect(insert.sql).toMatch(
-      /`entry_round`, `previous_membership_id`, `changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`\) values/,
+      /`entry_round`, `previous_membership_id`, `changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`, `moved_early_at`\) values/,
     );
     expect(insert.sql).not.toContain('kind');
     expect(insert.params.slice(-3)).toEqual([2, 7, '["title"]']);
@@ -4531,7 +4536,7 @@ describe('the title of a membership reaches the INSERT (FR-24, design 7.8)', () 
         s.sql.startsWith('insert into `timeline_results`'),
       )!;
       expect(insert.sql).toMatch(
-        /`changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`\) values/,
+        /`changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`, `moved_early_at`\) values/,
       );
       expect(insert.params.at(-1)).toBe(title);
     },

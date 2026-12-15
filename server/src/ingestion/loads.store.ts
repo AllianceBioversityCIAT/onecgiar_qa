@@ -30,6 +30,7 @@ import {
 import {
   timelineLoads,
   type TimelineLoad,
+  type TimelineLoadEarlyCell,
   type TimelineLoadFailureReason,
   type TimelineLoadScope,
 } from '../database/drizzle/schema/timeline-loads.js';
@@ -105,6 +106,12 @@ export type SyncStep = Pick<
   'id' | 'position' | 'opensAt' | 'closesAt' | 'round'
 >;
 
+/** A step as the early move's time gate reads it (move-ahead-early design 7.2 step 3). */
+export type EarlyGateStep = Pick<
+  TimelineStep,
+  'id' | 'position' | 'name' | 'audience' | 'opensAt' | 'closesAt' | 'round'
+>;
+
 /** A membership of a result code in the cycle, with what the skip rules and the summary need (design 7.1, 7.3). */
 export interface CycleMembershipRow extends CycleMembership {
   id: number;
@@ -135,6 +142,12 @@ export interface AiJobMembership {
   pinnedVersionId: number | null;
 }
 
+/** The cell (program and result type of the round-1 membership) of one membership moved early. */
+export interface MovedEarlyCell {
+  programClarisaId: number;
+  resultTypeKey: string;
+}
+
 /** A load and who started it (the list and the detail of FR-10). The status is as stored: the lease is applied by the reader. */
 export interface LoadRow {
   load: TimelineLoad;
@@ -151,6 +164,8 @@ export interface NewLoadValues {
   phaseYear: number;
   scope: TimelineLoadScope;
   summary: LoadSummary;
+  /** The cells of an early move (move-ahead-early design 5); left out for a normal load, so the column stays NULL. */
+  earlyCells?: TimelineLoadEarlyCell[];
   startedBy: number;
   /** Also written as the first heartbeat. */
   startedAt: Date;
@@ -201,6 +216,8 @@ export interface NewMembershipValues {
    * the column default, filled later by the backfill.
    */
   title?: string | null;
+  /** Move-ahead-early MAE-NFR-4: when an early move created this round-2 row; absent = NULL (a normal load). */
+  movedEarlyAt?: Date;
 }
 
 /** Which unique key refused a membership: the cycle-wide active one, or this timeline's own per round. */
@@ -245,6 +262,21 @@ export interface LoadsStore {
    * can be missing while the close is done (T-5).
    */
   countOpenRoundOne(timelineId: number): Promise<number>;
+  /**
+   * Move-ahead-early design 7.1 step 1: the result codes an early move could
+   * take from the timeline. One scoped read over the timeline's round-1 rows:
+   * ended `returned` with no round-2 row of the code here, or still open with
+   * `round_one_unfinished_at` set. It only picks codes; whether a code stays a
+   * candidate is decided after `findMemberships` (which drops a mark whose
+   * step-1 assessment ended, P-18). One statement.
+   */
+  findEarlyCandidateCodes(timelineId: number): Promise<number[]>;
+  /**
+   * Move-ahead-early design 7.1 step 4: the round-2 memberships of the timeline
+   * an early move created (`moved_early_at` set), each as the cell of its
+   * previous membership (the round-1 row, DD-2). One statement.
+   */
+  findMovedEarlyCells(timelineId: number): Promise<MovedEarlyCell[]>;
   /** The loads of a timeline, newest first, with who started each (FR-10). One statement. */
   listByTimeline(timelineId: number): Promise<LoadRow[]>;
   /**
@@ -266,6 +298,12 @@ export interface LoadsStore {
    * judgment and the load's insert (design 7.1 step 2).
    */
   findSteps(timelineId: number): Promise<SyncStep[]>;
+  /**
+   * The same steps with their name and audience, ordered by position: the early
+   * move's time gate needs the audience (move-ahead-early design 7.2 step 3).
+   * Read only by an early start, under the timeline lock.
+   */
+  findEarlySteps(timelineId: number): Promise<EarlyGateStep[]>;
   /** The scope rows of the timeline: rows exist only while the matching `all_*` flag is false (DD-6 of *timelines*). */
   findScope(
     timelineId: number,
@@ -610,6 +648,73 @@ export class DrizzleLoadsStore implements LoadsStore {
     return Number(row?.open ?? 0);
   }
 
+  buildEarlyCandidateCodes(timelineId: number) {
+    const later = alias(timelineResults, 'round_two');
+    return this.db
+      .select({ resultCode: timelineResults.resultCode })
+      .from(timelineResults)
+      .where(
+        and(
+          eq(timelineResults.timelineId, timelineId),
+          eq(timelineResults.entryRound, 1),
+          or(
+            and(
+              eq(timelineResults.endReason, 'returned'),
+              notExists(
+                this.db
+                  .select({ one: sql`1` })
+                  .from(later)
+                  .where(
+                    and(
+                      eq(later.timelineId, timelineResults.timelineId),
+                      eq(later.resultCode, timelineResults.resultCode),
+                      eq(later.entryRound, 2),
+                    ),
+                  ),
+              ),
+            ),
+            and(
+              isNull(timelineResults.endedAt),
+              isNotNull(timelineResults.roundOneUnfinishedAt),
+            ),
+          ),
+        ),
+      )
+      .groupBy(timelineResults.resultCode)
+      .orderBy(timelineResults.resultCode);
+  }
+
+  async findEarlyCandidateCodes(timelineId: number): Promise<number[]> {
+    const rows = await this.buildEarlyCandidateCodes(timelineId).execute();
+    return rows.map((row) => row.resultCode);
+  }
+
+  buildMovedEarlyCells(timelineId: number) {
+    const previous = alias(timelineResults, 'previous');
+    return this.db
+      .select({
+        // The round-1 row's cell (DD-2); the row's own only if no previous is stored.
+        programClarisaId:
+          sql<number>`coalesce(${previous.programClarisaId}, ${timelineResults.programClarisaId})`.mapWith(
+            Number,
+          ),
+        resultTypeKey: sql<string>`coalesce(${previous.resultTypeKey}, ${timelineResults.resultTypeKey})`,
+      })
+      .from(timelineResults)
+      .leftJoin(previous, eq(previous.id, timelineResults.previousMembershipId))
+      .where(
+        and(
+          eq(timelineResults.timelineId, timelineId),
+          eq(timelineResults.entryRound, 2),
+          isNotNull(timelineResults.movedEarlyAt),
+        ),
+      );
+  }
+
+  async findMovedEarlyCells(timelineId: number): Promise<MovedEarlyCell[]> {
+    return this.buildMovedEarlyCells(timelineId).execute();
+  }
+
   async listByTimeline(timelineId: number): Promise<LoadRow[]> {
     const rows = await this.db
       .select({ load: timelineLoads, nickname: users.nickname })
@@ -666,6 +771,22 @@ export class DrizzleLoadsStore implements LoadsStore {
       .limit(1)
       .for('update');
     return row;
+  }
+
+  async findEarlySteps(timelineId: number): Promise<EarlyGateStep[]> {
+    return this.db
+      .select({
+        id: timelineSteps.id,
+        position: timelineSteps.position,
+        name: timelineSteps.name,
+        audience: timelineSteps.audience,
+        opensAt: timelineSteps.opensAt,
+        closesAt: timelineSteps.closesAt,
+        round: timelineSteps.round,
+      })
+      .from(timelineSteps)
+      .where(eq(timelineSteps.timelineId, timelineId))
+      .orderBy(asc(timelineSteps.position));
   }
 
   async findSteps(timelineId: number): Promise<SyncStep[]> {
@@ -816,6 +937,8 @@ export class DrizzleLoadsStore implements LoadsStore {
         status: 'running',
         processed: 0,
         summary: summaryJson(values.summary),
+        // Only an early move writes the column; left out keeps the DEFAULT (NULL).
+        ...(values.earlyCells ? { earlyCells: values.earlyCells } : {}),
         startedBy: values.startedBy,
         startedAt: values.startedAt,
         heartbeatAt: values.startedAt,
@@ -1120,6 +1243,9 @@ export class DrizzleLoadsStore implements LoadsStore {
                     eq(timelineLoads.timelineId, timelines.id),
                     eq(timelineLoads.round, 2),
                     eq(timelineLoads.status, 'completed'),
+                    // Move-ahead-early DD-9, P-15: an early load never makes the
+                    // timeline sweepable; its first normal round-2 load does.
+                    isNull(timelineLoads.earlyCells),
                   ),
                 ),
             ),

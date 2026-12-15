@@ -212,6 +212,14 @@ export function toErrorBody(
   ) {
     error.count = (body as { count: number }).count;
   }
+  // EARLY_CELLS_NOT_READY names each chosen cell that cannot move (move-ahead-early MAE-R-2).
+  if (
+    code === 'EARLY_CELLS_NOT_READY' &&
+    typeof body === 'object' &&
+    Array.isArray((body as { cells?: unknown }).cells)
+  ) {
+    error.cells = (body as { cells: NonNullable<ApiErrorBody['cells']> }).cells;
+  }
   if (status === 429) {
     const retryAfter = retryAfterOf(response);
     if (retryAfter !== undefined) error.retryAfter = retryAfter;

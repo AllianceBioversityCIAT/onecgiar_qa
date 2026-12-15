@@ -23,6 +23,7 @@ import { ApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { clarificationThread, comment, field, viewFixture } from './review.api-fixture';
+import { ReviewStore } from './review-store';
 import { ReviewView } from './review-view';
 import { decisionResultFixture, endedRoundTwo, roundTwoViewFixture, threadItem, withField, withThread } from './review.round2-fixture';
 import { QA_GUIDANCE } from './qa-guidance';
@@ -43,6 +44,9 @@ const finishedView = (): AssessmentView =>
 
 /** A fake transport: each test says what a call answers (the writes too, refusals included). */
 class FakeApi {
+  // review-live-presence: the page beats and leaves; no one else is here in these specs.
+  beat = vi.fn(() => of({ present: [], changes: [] }));
+  leave = vi.fn(() => of(undefined));
   view = vi.fn<(timelineId: number, code: number, round?: 1 | 2) => Observable<AssessmentView>>(() => of(viewFixture()));
   timelines = vi.fn<() => Observable<WorklistTimelines>>(() =>
     of({ timelines: [], defaultTimelineId: 31, timeZone: 'Europe/Rome' }),
@@ -108,6 +112,8 @@ describe('ReviewView on the assessment API', () => {
   const text = (el: Element) => el.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const buttons = (el: Element) => [...el.querySelectorAll('button')];
   const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
+  /** F-068: "Approve all" (was "Check all") carries the pending count in its name. */
+  const approveAll = (el: Element) => buttons(el).find((b) => /^Approve all( \(\d+\))?$/.test(text(b)));
   const cards = (el: Element) => [...el.querySelectorAll('qa-review-field-card')];
   const card = (el: Element, label: string) => cards(el).find((c) => text(c).startsWith(label))!;
 
@@ -282,7 +288,7 @@ describe('ReviewView on the assessment API', () => {
         expect(a.getAttribute('rel')).toBe('noopener noreferrer');
         expect(text(a)).toBe('Open in Reporting (opens in a new tab)');
         expect(a.querySelector('.sr-only')!.textContent).toBe(' (opens in a new tab)');
-        expect(byName(el, 'Check all')).toBeDefined();
+        expect(approveAll(el)).toBeDefined();
       });
 
       it('reportingUrl null: no link, Check all unchanged', async () => {
@@ -290,7 +296,7 @@ describe('ReviewView on the assessment API', () => {
         api.view.mockReturnValue(of({ ...v, header: { ...v.header, reportingUrl: null } }));
         const el = await open();
         expect(link(el)).toBeNull();
-        expect(byName(el, 'Check all')).toBeDefined();
+        expect(approveAll(el)).toBeDefined();
       });
 
       it('field absent: no link and no error', async () => {
@@ -302,7 +308,7 @@ describe('ReviewView on the assessment API', () => {
         api.view.mockReturnValue(of(withUrl({ writable: false, readOnlyReason: 'step_closed' })));
         const el = await open();
         expect(link(el)?.getAttribute('href')).toBe(URL);
-        expect(byName(el, 'Check all')).toBeUndefined();
+        expect(approveAll(el)).toBeUndefined();
       });
     });
 
@@ -440,6 +446,10 @@ describe('ReviewView on the assessment API', () => {
         byName(el, 'Approve Description of Result')!.click();
         await settle();
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.description'] });
+        // F-068: the page went on to the next pending field (next section); back to see the card.
+        expect(text(el.querySelector('#review-section-title')!)).not.toBe('General information');
+        byName(el, '← Previous section')!.click();
+        await settle();
         expect(byName(el, 'Undo approval of Description of Result')).toBeDefined();
         expect(byName(el, 'Approve Description of Result')).toBeUndefined();
       });
@@ -493,7 +503,7 @@ describe('ReviewView on the assessment API', () => {
       it('Check all is one request for every Assessed field (round 1 never ends on it, so nothing is asked first)', async () => {
         api.view.mockImplementation(() => of(uncommented(viewFixture())));
         const el = await open();
-        byName(el, 'Check all')!.click();
+        approveAll(el)!.click();
         await settle();
         expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
         expect(api.setValidations).toHaveBeenCalledTimes(1);
@@ -615,8 +625,33 @@ describe('ReviewView on the assessment API', () => {
         anywhere('Add comment')!.click();
         await settle();
         expect(api.addComment).toHaveBeenCalledWith(29, 9890, 'general.title', 'The title is too long.');
+        // F-068: the drawer closes on a saved comment; opened again, the thread shows it and the box is empty.
+        expect(document.querySelector('#review-comment-draft')).toBeNull();
+        el.querySelector<HTMLButtonElement>('[id="review-field-general.title"] [data-comments-button]')!.click();
+        await settle();
         expect(text(document.querySelector('ol[aria-label="Comments"]')!)).toContain('The title is too long.');
         expect(draftBox().value).toBe('');
+      });
+
+      it('F-068: a saved comment closes the drawer and the card says Commented', async () => {
+        const el = await open();
+        await openThread(el, 'Add comment for Title of Result');
+        type('The title is too long.');
+        anywhere('Add comment')!.click();
+        await settle();
+        expect(document.querySelector('#review-comment-draft')).toBeNull();
+        expect(text(el.querySelector('[id="review-field-general.title"]')!)).toContain('Commented');
+      });
+
+      it('F-068: a refused comment keeps the drawer open with the text', async () => {
+        api.addComment.mockReturnValueOnce(refusal(400, 'VALIDATION_FAILED', 'This field cannot be commented.'));
+        const el = await open();
+        await openThread(el, 'Add comment for Title of Result');
+        type('Check this');
+        anywhere('Add comment')!.click();
+        await settle();
+        expect(document.querySelector('#review-comment-draft')).not.toBeNull();
+        expect(draftBox().value).toBe('Check this');
       });
 
       it('an empty comment is not sent, and the box says so', async () => {
@@ -949,6 +984,38 @@ describe('ReviewView on the assessment API', () => {
         await settle();
       };
 
+      // Santi, 14-Dec (F-068): the page goes outdated in round 1 only (the presence beat names changes there). Approve all
+      // with an IRL above the AI asks a reason first, and saving it is a write: an outdated page reads again before that.
+      it('Approve all on an outdated page reads the result again first: no reason asked or saved, no validation (Santi, 14-Dec)', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const el = await open();
+        harness.routeDebugElement!.injector.get(ReviewStore).outdated.set(true);
+        const reads = api.view.mock.calls.length;
+        el.querySelector<HTMLButtonElement>('[data-testid="review-approve-all"]')!.click();
+        await settle();
+        expect(reasonBox()).toBeNull();
+        expect(reasonEvents()).toEqual([]);
+        expect(api.setValidations).not.toHaveBeenCalled();
+        expect(api.view.mock.calls.length).toBeGreaterThan(reads);
+        expect(toasts.info).toHaveBeenCalledWith('This result changed. Look at the fields again, then try again.');
+      });
+
+      it('a second tap while the outdated page is read again does nothing: the button is busy, one toast', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        const el = await open();
+        harness.routeDebugElement!.injector.get(ReviewStore).outdated.set(true);
+        api.view.mockReturnValue(new Subject<AssessmentView>()); // the read again does not answer yet
+        const button = () => el.querySelector<HTMLButtonElement>('[data-testid="review-approve-all"]')!;
+        button().click();
+        await settle();
+        expect(button().disabled).toBe(true);
+        button().click();
+        await settle();
+        const changed = toasts.info.mock.calls.filter(([m]) => m === 'This result changed. Look at the fields again, then try again.');
+        expect(changed).toHaveLength(1);
+      });
+
       it('order: the reason, then validated_above_ai, then the validation (round 1 asks no end confirmation, FR-3)', async () => {
         api.view.mockReturnValue(of(irlView(true)));
         ai.list.mockReturnValue(of([irl(3)]));
@@ -970,7 +1037,8 @@ describe('ReviewView on the assessment API', () => {
         expect(eventAt).toBeLessThan(api.setValidations.mock.invocationCallOrder[0]);
       });
 
-      it('while the reason is posted Save and the card are busy; a failed POST keeps the reason and validates nothing', async () => {
+      // Assessor feedback 14-Dec-2026 (Edwin, decision Mariagiulia): the reason is optional and never blocks the validation.
+      it('while the reason is posted the dialog and the card are busy; a failed POST still validates and says the note was lost', async () => {
         api.view.mockReturnValue(of(irlView(false)));
         ai.list.mockReturnValue(of([irl(3)]));
         const slow = new Subject<void>();
@@ -981,20 +1049,75 @@ describe('ReviewView on the assessment API', () => {
         anywhere('Save and validate')!.click();
         harness.detectChanges();
         expect(anywhere('Save and validate')!.getAttribute('aria-busy')).toBe('true');
+        expect(anywhere('Validate without a reason')!.disabled).toBe(true);
         expect(byName(el, 'Approve Readiness level')!.getAttribute('aria-busy')).toBe('true');
 
-        slow.error(new ApiError({ status: 503, code: 'UNAVAILABLE', message: 'Down' }));
+        slow.error(new ApiError({ status: 400, code: 'VALIDATION_ERROR', message: 'reported_level_mismatch' }));
         await settle();
-        expect(api.setValidations).not.toHaveBeenCalled();
-        expect(reasonBox()!.value).toBe('Field visit report');
-        expect(document.body.textContent).toContain('The reason could not be saved, so nothing was validated.');
+        expect(reasonEvents()).toHaveLength(1);
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
+        expect(reasonBox()).toBeNull();
+        expect(document.body.textContent).not.toContain('nothing was validated');
+        expect(toasts.info).toHaveBeenCalledWith('Validated. Your note about the AI could not be saved.');
+      });
 
-        // The retry goes through: a field that does not end the assessment is validated right away.
-        ai.sendEvent.mockImplementation(() => of(undefined));
+      it('an empty reason validates without posting validated_above_ai (the server refuses an empty reason)', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const el = await open();
+        await approveIrl(el);
         anywhere('Save and validate')!.click();
         await settle();
-        expect(reasonEvents()).toHaveLength(2);
+        expect(reasonEvents()).toEqual([]);
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
+        expect(reasonBox()).toBeNull();
+        expect(toasts.info).not.toHaveBeenCalled();
+      });
+
+      it('"Validate without a reason" validates and posts nothing, even with text typed', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const el = await open();
+        await approveIrl(el);
+        writeReason('Half a thought');
+        anywhere('Validate without a reason')!.click();
+        await settle();
+        expect(reasonEvents()).toEqual([]);
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
+        expect(reasonBox()).toBeNull();
+      });
+
+      it('double tap: two clicks on Save and validate post once and validate once', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const slow = new Subject<void>();
+        ai.sendEvent.mockImplementation((_t, _c, _id, e) => (e.action === 'validated_above_ai' ? slow : of(undefined)));
+        const el = await open();
+        await approveIrl(el);
+        writeReason('Field visit report');
+        const save = anywhere('Save and validate')!;
+        save.click();
+        save.click();
+        harness.detectChanges();
+        anywhere('Save and validate')?.click();
+        slow.next();
+        slow.complete();
+        await settle();
+        expect(reasonEvents()).toHaveLength(1);
+        expect(api.setValidations).toHaveBeenCalledTimes(1);
+      });
+
+      it('double tap: two clicks on Validate without a reason validate once', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const el = await open();
+        await approveIrl(el);
+        const skip = anywhere('Validate without a reason')!;
+        skip.click();
+        skip.click();
+        await settle();
+        expect(reasonEvents()).toEqual([]);
+        expect(api.setValidations).toHaveBeenCalledTimes(1);
       });
 
       it('no reason when the reported level is less than 2 above the AI, or there is no AI level', async () => {
@@ -1005,6 +1128,60 @@ describe('ReviewView on the assessment API', () => {
         expect(reasonBox()).toBeNull();
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
         expect(reasonEvents()).toEqual([]);
+      });
+
+      it('F-068: once the reason is saved and the field validated, the next pending field takes the focus', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const write = new Subject<ValidationSummary>();
+        api.setValidations.mockReturnValueOnce(write);
+        const el = await open();
+        await approveIrl(el);
+        writeReason('A second pilot is in the annex');
+        anywhere('Save and validate')!.click();
+        await settle();
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
+        // Not before the write is saved.
+        expect(document.activeElement?.id).not.toBe('review-field-general.description');
+        write.next(summary({ validations: [{ fieldKey: 'general.title', validated: true }, { fieldKey: IRL, validated: true }] }));
+        write.complete();
+        await settle();
+        expect(document.activeElement?.id).toBe('review-field-general.description');
+        expect(el.querySelector('[data-flash="true"]')?.id).toBe('review-field-general.description');
+      });
+
+      it('F-068: the reason asked for another field while an Approve was on its way: no jump behind the dialog', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const write = new Subject<ValidationSummary>();
+        api.setValidations.mockReturnValueOnce(write);
+        const el = await open();
+        byName(el, 'Approve Description of Result')!.click();
+        await settle();
+        await approveIrl(el);
+        writeReason('Half a reason');
+        reasonBox()!.focus();
+        write.next(summary({ validations: [{ fieldKey: 'general.title', validated: true }, { fieldKey: 'general.description', validated: true }] }));
+        write.complete();
+        await settle();
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.description'] });
+        // The dialog keeps the focus and what was typed; the readiness card behind it does not take it nor light up.
+        expect(document.activeElement?.id).toBe('ai-reason');
+        expect(reasonBox()!.value).toBe('Half a reason');
+        expect(el.querySelector('[data-flash="true"]')).toBeNull();
+      });
+
+      it('F-068: Cancel on the reason stays where it was (nothing validated, no jump)', async () => {
+        api.view.mockReturnValue(of(irlView(false)));
+        ai.list.mockReturnValue(of([irl(3)]));
+        const el = await open();
+        await approveIrl(el);
+        writeReason('Half a thought');
+        anywhere('Cancel')!.click();
+        await settle();
+        expect(api.setValidations).not.toHaveBeenCalled();
+        expect(document.activeElement?.id).not.toBe('review-field-general.description');
+        expect(el.querySelector('[data-flash="true"]')).toBeNull();
       });
 
       it('Cancel validates nothing and posts nothing', async () => {
@@ -1402,6 +1579,26 @@ describe('ReviewView on the assessment API', () => {
       expect(card(el, 'Title of Result').querySelector('[data-testid="lead-thread"]')).toBeNull();
     });
 
+    it('F-068: typing a decision while an Approve was on its way: the jump does not take the focus from the box', async () => {
+      api.view.mockReturnValue(of(withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false }))));
+      const slow = new Subject<ValidationSummary>();
+      api.setValidations.mockReturnValueOnce(slow);
+      const el = await open();
+      byName(el, 'Approve Title of Result')!.click();
+      await settle();
+      inThread(el, 'Escalate to TPB')!.click();
+      harness.detectChanges();
+      write('TPB should');
+      decisionBox()!.focus();
+      slow.next(summary({ validations: [{ fieldKey: 'general.title', validated: true }] }));
+      slow.complete();
+      await settle();
+      expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
+      expect(document.activeElement?.id).toBe('lead-decision-41');
+      expect(decisionBox()!.value).toBe('TPB should');
+      expect(el.querySelector('[data-flash="true"]')).toBeNull();
+    });
+
     it('a decision needs a comment: an empty Save sends nothing and says why next to the control', async () => {
       const el = await open();
       inThread(el, 'Escalate to TPB')!.click();
@@ -1499,6 +1696,136 @@ describe('ReviewView on the assessment API', () => {
       expect(inThread(el, 'Change')).toBeUndefined();
       expect(inThread(el, 'Clear')).toBeUndefined();
       expect(text(el.querySelector('[data-testid="review-read-only"]')!)).toContain('Finished by lea');
+    });
+
+    describe('item 1: an accepted comment the Lead may escalate (lead-review-mg-feedback)', () => {
+      const accepted = threadItem({
+        commentId: 42,
+        body: 'Add the partner list.',
+        state: 'accepted',
+        response: { id: 71, kind: 'accept', body: null, respondedBy: { name: 'Pepa Program' }, respondedAt: '2026-11-18T14:00:00.000Z' },
+        decidable: true,
+        choices: ['escalate'],
+        decisionRequired: false,
+      });
+      const itemOf = (el: Element, id: number) => thread(el)!.querySelector(`[data-comment-id="${id}"]`)!;
+
+      it('offers exactly one button, "Escalate to TPB", and it is not counted in "to decide"', async () => {
+        api.view.mockReturnValue(of(withThread({ decisionRequired: true }, [accepted])));
+        const el = await open();
+        expect(buttons(itemOf(el, 42)).map(text)).toEqual(['Escalate to TPB']);
+        expect(text(thread(el)!.querySelector('summary')!)).toContain('1 to decide');
+      });
+
+      it('escalating it still needs a comment', async () => {
+        api.view.mockReturnValue(of(withThread({ ...accepted, commentId: 41 })));
+        const el = await open();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        inThread(el, 'Save decision')!.click();
+        await settle();
+        expect(api.decide).not.toHaveBeenCalled();
+        expect(text(thread(el)!.querySelector('[role="alert"]')!)).toBe('Write a comment before saving the decision.');
+      });
+
+      it('left undecided, it does not hold the field: Approve goes to the end confirmation like any free field', async () => {
+        api.view.mockReturnValue(of(withThread({ ...accepted, commentId: 41 })));
+        const el = await open();
+        expect(text(thread(el)!.querySelector('summary')!)).not.toContain('to decide');
+        byName(el, 'Approve Description of Result')!.click();
+        await settle();
+        expect(document.body.textContent).toContain('Finish as Quality Assessed?');
+      });
+    });
+
+    describe("item 2: whether the program changed the field, and its answer's colour (lead-review-mg-feedback)", () => {
+      const accept = { id: 71, kind: 'accept' as const, body: null, respondedBy: { name: 'Pepa Program' }, respondedAt: '2026-11-18T14:00:00.000Z' };
+      const answerLabel = (el: Element) => thread(el)!.querySelector('[data-testid="program-answer"]')!;
+
+      it('accepted and the field not updated: the item says "Not changed since round 1"', async () => {
+        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept }, [], withField('general.description', (f) => ({ ...f, updated: false })))));
+        const el = await open();
+        expect(text(thread(el)!)).toContain('Not changed since round 1');
+      });
+
+      it('accepted and the field updated: no such note', async () => {
+        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept })));
+        const el = await open();
+        expect(text(thread(el)!)).not.toContain('Not changed since round 1');
+      });
+
+      it('Accepted reads green', async () => {
+        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept })));
+        const el = await open();
+        expect(text(answerLabel(el))).toBe('Accepted');
+        expect(answerLabel(el).className).toContain('text-(--st-approved-fg)');
+      });
+
+      it('Disagreed reads red', async () => {
+        const el = await open();
+        expect(text(answerLabel(el))).toBe('Disagreed');
+        expect(answerLabel(el).className).toContain('text-(--danger)');
+        expect(answerLabel(el).className).not.toContain('text-(--st-editing-fg)');
+      });
+    });
+
+    describe('item 5: the comment is optional on Agree, required on Escalate (lead-review-mg-feedback)', () => {
+      it('Agree: the box says "(optional)", is not required, and an empty Save sends the agree without a body', async () => {
+        const el = await open();
+        inThread(el, 'Agree with the program')!.click();
+        harness.detectChanges();
+        expect(decisionBox()!.placeholder).toBe('Add a comment (optional)');
+        expect(decisionBox()!.getAttribute('aria-required')).toBeNull();
+        inThread(el, 'Agree and finish')!.click();
+        await settle();
+        expect(api.decide).toHaveBeenCalledWith(29, 9890, 41, 'agree_program', null);
+        expect(thread(el)!.querySelector('[role="alert"]')).toBeNull();
+      });
+
+      it('Escalate: the box says "(required)", is marked required, and an empty Save sends nothing and announces why', async () => {
+        const el = await open();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        expect(decisionBox()!.placeholder).toBe('Write a comment (required)');
+        expect(decisionBox()!.getAttribute('aria-required')).toBe('true');
+        inThread(el, 'Save decision')!.click();
+        await settle();
+        expect(api.decide).not.toHaveBeenCalled();
+        const alert = thread(el)!.querySelector('[role="alert"]')!;
+        expect(text(alert)).toBe('Write a comment before saving the decision.');
+        expect(decisionBox()!.getAttribute('aria-describedby')).toBe(alert.id);
+        expect(decisionBox()!.getAttribute('aria-invalid')).toBe('true');
+      });
+
+      it('the label (the accessible name) says whether the comment is optional or required, not only the placeholder', async () => {
+        const el = await open();
+        const label = () => document.querySelector<HTMLLabelElement>('label[for="lead-decision-41"]')!;
+        inThread(el, 'Agree with the program')!.click();
+        harness.detectChanges();
+        expect(text(label())).toBe('Why do you agree with the program? (optional)');
+        inThread(el, 'Cancel')!.click();
+        harness.detectChanges();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        expect(text(label())).toBe('Why escalate to TPB? (required)');
+      });
+
+      it('an old refusal does not stick: Escalate, empty Save (error), Cancel, then Agree opens a clean box', async () => {
+        const el = await open();
+        inThread(el, 'Escalate to TPB')!.click();
+        harness.detectChanges();
+        inThread(el, 'Save decision')!.click();
+        await settle();
+        expect(thread(el)!.querySelector('[role="alert"]')).not.toBeNull();
+        inThread(el, 'Cancel')!.click();
+        harness.detectChanges();
+        expect(thread(el)!.querySelector('[role="alert"]')).toBeNull();
+        inThread(el, 'Agree with the program')!.click();
+        harness.detectChanges();
+        expect(thread(el)!.querySelector('[role="alert"]')).toBeNull();
+        expect(decisionBox()!.getAttribute('aria-invalid')).toBe('false');
+        expect(decisionBox()!.className).not.toContain('border-(--danger)');
+      });
     });
 
     it('not decidable (an admin reading): the thread shows, no control', async () => {
@@ -1603,7 +1930,7 @@ describe('ReviewView on the assessment API', () => {
       it('Check all with an escalated core field never asks "Finish as Quality Assessed?" (it cannot end the review)', async () => {
         api.view.mockReturnValue(of(withThread({ decision: escalate }, [], withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false })))));
         const el = await open();
-        byName(el, 'Check all')!.click();
+        approveAll(el)!.click();
         await settle();
         expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
@@ -1640,6 +1967,90 @@ describe('ReviewView on the assessment API', () => {
         await settle();
         expect(text(footer(el).querySelector('[role="alert"]')!)).toBe('Validate or escalate this core field first: Description of Result.');
         expect(byName(footer(el), 'Go to Description of Result')).toBeDefined();
+      });
+    });
+
+    describe('F-068: with an escalated core field, "Approve all" counts only what it sends', () => {
+      const escalate = { decision: 'escalate' as const, body: 'TPB.', decidedAt: '2026-11-25T11:00:00.000Z' };
+      /** The description escalated; the title grey (not carried) unless `titleGreen`. */
+      const escalatedView = (titleGreen: boolean) =>
+        withThread({ decision: escalate }, [], titleGreen ? undefined : withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false })));
+
+      it('escalated + grey: the count is the grey field it sends, not every field that is not green; then nothing is promised', async () => {
+        api.view.mockReturnValue(of(escalatedView(false)));
+        api.setValidations.mockReturnValueOnce(of(summary({ validations: [{ fieldKey: 'general.title', validated: true }] })));
+        const el = await open();
+        // 2 core fields not green, but the escalated one stays out of the request.
+        const all = approveAll(el)!;
+        expect(text(all)).toBe('Approve all (1)');
+        expect(all.disabled).toBe(false);
+        all.click();
+        await settle();
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
+        // The grey one went green: only the escalated one is left, which Approve all never sends.
+        expect(text(approveAll(el)!)).toBe('Approve all');
+        expect(approveAll(el)!.disabled).toBe(true);
+      });
+
+      it('escalated only (the rest green): no number, quiet and disabled, so it never asks for a click that sends nothing', async () => {
+        api.view.mockReturnValue(of(escalatedView(true)));
+        const el = await open();
+        const all = approveAll(el)!;
+        expect(text(all)).toBe('Approve all');
+        expect(all.disabled).toBe(true);
+        expect(all.className).not.toContain('bg-(--tint-2)');
+        expect(all.getAttribute('title')).toBe('Every core field is already validated or escalated to TPB.');
+        expect(byName(el, 'Uncheck all')).toBeUndefined();
+        all.click();
+        await settle();
+        expect(api.setValidations).not.toHaveBeenCalled();
+        expect(toasts.info).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('F-068: a core field with an undecided round-1 comment stays out of "Approve all" (the server refuses it whole)', () => {
+      it('undecided + grey: the count is the grey field it sends, and the request leaves the undecided field out', async () => {
+        api.view.mockReturnValue(of(withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false }))));
+        api.setValidations.mockReturnValueOnce(of(summary({ validations: [{ fieldKey: 'general.title', validated: true }] })));
+        const el = await open();
+        const all = approveAll(el)!;
+        expect(text(all)).toBe('Approve all (1)');
+        expect(all.disabled).toBe(false);
+        all.click();
+        await settle();
+        expect(document.body.textContent).not.toContain('Finish as Quality Assessed?');
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
+      });
+
+      it('a decidable item that is not pending (already decided, escalate still offered) lets the field in: counted and sent', async () => {
+        // Still decidable (escalate stays offered) but decided: not pending, so the server does not block it.
+        api.view.mockReturnValue(
+          of(withThread({ decidable: true, choices: ['escalate'], decision: { decision: 'agree_program', body: 'Fine.', decidedAt: '2026-11-25T11:00:00.000Z' } })),
+        );
+        const el = await open();
+        const all = approveAll(el)!;
+        expect(text(all)).toBe('Approve all (1)');
+        expect(all.disabled).toBe(false);
+        all.click();
+        await settle();
+        // Every core field would be green after it, so the end is confirmed first (and only then sent).
+        expect(document.body.textContent).toContain('Finish as Quality Assessed?');
+        expect(api.setValidations).not.toHaveBeenCalled();
+        (harness.routeDebugElement!.componentInstance as { confirmEnd(): void }).confirmEnd();
+        await settle();
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, all: true });
+      });
+
+      it('only undecided fields left: no number, disabled, the reason in its title, and nothing is sent', async () => {
+        api.view.mockReturnValue(of(roundTwoViewFixture()));
+        const el = await open();
+        const all = approveAll(el)!;
+        expect(text(all)).toBe('Approve all');
+        expect(all.disabled).toBe(true);
+        expect(all.getAttribute('title')).toBe('Decide the round-1 comments first: agree with the program or escalate them.');
+        all.click();
+        await settle();
+        expect(api.setValidations).not.toHaveBeenCalled();
       });
     });
 
@@ -1896,7 +2307,7 @@ describe('ReviewView on the assessment API', () => {
       expect(text(el)).not.toMatch(/\d+ pending/);
       expect(text(el)).not.toContain('Not validated');
       const names = buttons(el).map((b) => b.getAttribute('aria-label') ?? text(b));
-      expect(names.filter((n) => /^(Approve|Undo|Add comment|Check all|Uncheck all|Finish assessment)/.test(n))).toEqual([]);
+      expect(names.filter((n) => /^(Approve|Undo|Add comment|Uncheck all|Finish assessment)/.test(n))).toEqual([]);
     });
 
     it('nothing to assess: the navigator says so instead of "0 of 0 fields resolved"', async () => {

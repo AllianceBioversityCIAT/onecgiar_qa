@@ -636,6 +636,10 @@ describe('ReviewStore actions (T-20)', () => {
       });
 
       it('Check all refused with ASSESSMENT_CORE_COMMENT_UNDECIDED marks each listed field and says it in a toast', async () => {
+        // F-068: the page shows the comment decided (it never sends a field it knows is undecided); the server holds it
+        // undecided (the decision was cleared meanwhile).
+        api.view.mockReturnValue(of(withThread({ decision: { decision: 'agree_program', body: 'Fine.', decidedAt: '2026-11-25T11:00:00.000Z' } })));
+        await store.load('9890', '29');
         api.setValidations.mockReturnValueOnce(refusal(409, 'ASSESSMENT_CORE_COMMENT_UNDECIDED', 'raw server text', ['general.description']));
         await store.setAllValidated(true);
         expect([...store.fieldErrors().keys()]).toEqual(['general.description']);
@@ -667,6 +671,13 @@ describe('ReviewStore actions (T-20)', () => {
       await Promise.resolve();
       expect(item(41).decision?.decision).toBe('agree_program');
       expect(field('general.description').validated).toBe(true);
+    });
+
+    it('item 5: Agree with the program takes an empty comment and sends no body (lead-review-mg-feedback)', async () => {
+      api.view.mockReturnValueOnce(of(agreed));
+      expect(await store.decide(41, 'agree_program', '   ')).toEqual({ ok: true });
+      expect(api.decide).toHaveBeenCalledWith(29, 9890, 41, 'agree_program', null);
+      expect(store.decisionErrors().has(41)).toBe(false);
     });
 
     it('an empty or too long text sends nothing and says why next to the control', async () => {
@@ -830,6 +841,7 @@ describe('ReviewStore actions (T-20)', () => {
 
     describe('Finish and Check all for the Lead (tramo 5, contract § 4.2, § 4.3)', () => {
       const escalate = { decision: 'escalate' as const, body: 'TPB.', decidedAt: '2026-11-25T11:00:00.000Z' };
+      const agree = { decision: 'agree_program' as const, body: 'Fine.', decidedAt: '2026-11-25T11:00:00.000Z' };
       /** Title grey (no carry), description escalated on its round-1 comment. */
       const escalatedView = () =>
         withThread({ decision: escalate }, [], withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false })));
@@ -850,17 +862,50 @@ describe('ReviewStore actions (T-20)', () => {
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
       });
 
+      it('F-068: a core field with an undecided round-1 comment stays out of Approve all: the count and the request leave it out', async () => {
+        // Title grey (no carry); the description carries a round-1 comment the Lead has not decided (the server would
+        // refuse the whole request with ASSESSMENT_CORE_COMMENT_UNDECIDED).
+        api.view.mockReturnValue(of(withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false }))));
+        await store.load('9890', '29');
+        expect(store.approveAllCount()).toBe(1);
+        expect(store.approveAllHint()).toBeNull();
+        await store.setAllValidated(true);
+        expect(api.setValidations).toHaveBeenCalledTimes(1);
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
+      });
+
+      it('F-068: only undecided round-1 comments left: nothing is sent, and the reason says to decide them first', async () => {
+        // The title is carried green; the description waits for the Lead's decision.
+        api.view.mockReturnValue(of(roundTwoViewFixture()));
+        await store.load('9890', '29');
+        expect(store.approveAllCount()).toBe(0);
+        expect(store.approveAllHint()).toBe('Decide the round-1 comments first: agree with the program or escalate them.');
+        expect(await store.setAllValidated(true)).toBe(false);
+        expect(api.setValidations).not.toHaveBeenCalled();
+        expect(toasts.info).toHaveBeenCalledWith('Decide the round-1 comments first: agree with the program or escalate them.');
+      });
+
+      it('F-068: a decided round-1 comment (agree with the program) no longer holds the field back: Approve all goes as all', async () => {
+        api.view.mockReturnValue(of(withThread({ decision: agree })));
+        await store.load('9890', '29');
+        expect(store.approveAllCount()).toBe(1);
+        await store.setAllValidated(true);
+        expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, all: true });
+      });
+
       it('Check all with nothing left to validate (the rest is green or escalated) sends nothing and says so', async () => {
         api.view.mockReturnValue(of(withThread({ decision: escalate })));
         await store.load('9890', '29');
         expect(await store.setAllValidated(true)).toBe(false);
         expect(api.setValidations).not.toHaveBeenCalled();
         expect(toasts.info).toHaveBeenCalledWith('Every core field is already validated or escalated to TPB.');
+        expect(store.approveAllHint()).toBe('Every core field is already validated or escalated to TPB.');
       });
 
       it('Check all refused whole with ASSESSMENT_FIELD_ESCALATED (an escalate the page did not know): read again, then sent once with fieldKeys', async () => {
-        // The page still shows nothing escalated; the server holds the description escalated.
-        api.view.mockReturnValue(of(withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false }))));
+        // The page still shows nothing escalated (the description's comment agreed with the program, F-068: an undecided
+        // one would already keep it out); the server holds the description escalated.
+        api.view.mockReturnValue(of(withThread({ decision: agree }, [], withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false })))));
         await store.load('9890', '29');
         api.view.mockClear();
         api.view.mockReturnValue(of(escalatedView()));
@@ -877,7 +922,8 @@ describe('ReviewStore actions (T-20)', () => {
       });
 
       it('Check all refused with error.fields (front contract § 9.3): the retry leaves out the fields the server named, even if the view read again does not show them yet', async () => {
-        const greyTitle = () => withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false }));
+        // The description's comment agreed with the program (F-068: an undecided one would already keep it out).
+        const greyTitle = () => withThread({ decision: agree }, [], withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false })));
         api.view.mockReturnValue(of(greyTitle()));
         await store.load('9890', '29');
         api.setValidations
@@ -896,8 +942,16 @@ describe('ReviewStore actions (T-20)', () => {
         await store.load('9890', '29');
         api.setValidations.mockReturnValueOnce(refusal(409, 'ASSESSMENT_FIELD_ESCALATED', 'raw', ['general.title']));
         expect(await store.setAllValidated(true)).toBe(false);
-        expect(toasts.error).toHaveBeenCalledWith('Escalated to TPB: Title of Result. Check all cannot run; validate the other fields one by one.');
+        expect(toasts.error).toHaveBeenCalledWith('Escalated to TPB: Title of Result. Approve all cannot run; validate the other fields one by one.');
         expect(store.fieldErrors().get('general.title')).toBe('This field is escalated to TPB, so it cannot be validated.');
+      });
+
+      it('F-068: Approve all by keys still refused with no field named: the toast calls the button by its name, "Approve all"', async () => {
+        api.view.mockReturnValue(of(escalatedView()));
+        await store.load('9890', '29');
+        api.setValidations.mockReturnValueOnce(refusal(409, 'ASSESSMENT_FIELD_ESCALATED', 'raw'));
+        expect(await store.setAllValidated(true)).toBe(false);
+        expect(toasts.error).toHaveBeenCalledWith('A core field is escalated to TPB, so Approve all cannot run. Validate the other fields one by one.');
       });
 
       it('Uncheck all is never refused by an escalate: it stays one request for every field', async () => {
@@ -1014,5 +1068,72 @@ describe('ReviewStore actions (T-20)', () => {
         expect(store.deleteErrors().get(41)).toBe('Could not reach the server.');
       });
     });
+  });
+});
+
+// @akili-spec changes/review-live-presence
+describe('ReviewStore on an out-of-date page (review-live-presence T-5, FR-3)', () => {
+  let api: FakeApi;
+  let toasts: { error: ReturnType<typeof vi.fn>; success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn> };
+  let store: ReviewStore;
+
+  beforeEach(async () => {
+    api = new FakeApi();
+    toasts = { error: vi.fn(), success: vi.fn(), info: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        ReviewStore,
+        { provide: AssessmentApi, useValue: api },
+        { provide: Toasts, useValue: toasts },
+        { provide: AuthSession, useValue: { user: signal({ id: ME }) } },
+      ],
+    });
+    store = TestBed.inject(ReviewStore);
+    await store.load('9890', '29');
+    api.view.mockClear();
+  });
+
+  it('Check all with the notice showing reads the result again and writes nothing', async () => {
+    store.outdated.set(true);
+    expect(await store.setAllValidated(true)).toBe(false);
+    expect(api.setValidations).not.toHaveBeenCalled();
+    expect(api.view).toHaveBeenCalledTimes(1);
+    expect(toasts.info).toHaveBeenCalledWith('This result changed. Look at the fields again, then try again.');
+  });
+
+  it('Uncheck all with the notice showing does the same', async () => {
+    store.outdated.set(true);
+    expect(await store.setAllValidated(false)).toBe(false);
+    expect(api.setValidations).not.toHaveBeenCalled();
+    expect(api.view).toHaveBeenCalledTimes(1);
+  });
+
+  it('with no notice, Check all writes on the first tap (as today)', async () => {
+    expect(store.outdated()).toBe(false);
+    await store.setAllValidated(true);
+    expect(api.setValidations).toHaveBeenCalledTimes(1);
+    expect(api.setValidations).toHaveBeenLastCalledWith(29, 9890, { validated: true, all: true });
+    expect(toasts.info).not.toHaveBeenCalled();
+  });
+
+  it('a single-field tap writes and leaves the notice showing', async () => {
+    store.outdated.set(true);
+    expect(await store.setValidated('general.description', true)).toBe(true);
+    expect(api.setValidations).toHaveBeenCalledTimes(1);
+    expect(store.outdated()).toBe(true);
+  });
+
+  it('Refresh reads the result in place, shows `refreshing` while it is on its way and ignores a second tap', async () => {
+    const slow = new Subject<AssessmentView>();
+    api.view.mockReturnValueOnce(slow);
+    const first = store.refresh();
+    expect(store.refreshing()).toBe(true);
+    await store.refresh();
+    expect(api.view).toHaveBeenCalledTimes(1);
+    slow.next(viewFixture());
+    slow.complete();
+    await first;
+    expect(store.refreshing()).toBe(false);
+    expect(store.state()).toBe('ready');
   });
 });

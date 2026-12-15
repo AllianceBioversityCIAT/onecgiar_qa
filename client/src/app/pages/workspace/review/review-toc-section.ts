@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, input, output } from '@angular/core';
 import { QaTooltipImports } from '../../../ui';
+import { ReviewAcceptedUnchanged } from './review-accepted-unchanged';
 import { ReviewAiNote } from './review-ai-note';
 import { ReviewCardActions } from './review-card-actions';
 import { ReviewInstructionNote } from './review-instruction-note';
@@ -17,7 +18,7 @@ export interface TocCardAction {
 /** "Theory of change" section: contributions grouped by science program (or the ToC mapping card). */
 @Component({
   selector: 'qa-review-toc-section',
-  imports: [NgTemplateOutlet, QaTooltipImports, ReviewAiNote, ReviewCardActions, ReviewInstructionNote, ReviewLeadThread, ReviewStateChips],
+  imports: [NgTemplateOutlet, QaTooltipImports, ReviewAcceptedUnchanged, ReviewAiNote, ReviewCardActions, ReviewInstructionNote, ReviewLeadThread, ReviewStateChips],
   templateUrl: './review-toc-section.html',
   host: { class: 'contents' },
 })

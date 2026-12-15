@@ -45,6 +45,12 @@ export const LEAD_FROM_STATES: readonly CommentState[] = [
   'clarification_requested',
 ];
 
+/** @akili-spec changes/lead-review-mg-feedback (LRM-R-1): the accepted states a Lead may escalate (escalate only, never agree). */
+export const OPTIONAL_LEAD_FROM_STATES: readonly CommentState[] = [
+  'accepted',
+  'accepted_with_comment',
+];
+
 export const COMMENT_TRANSITIONS: readonly CommentTransition[] = [
   { from: null, to: 'open', by: 'author', reachable: true },
   { from: 'open', to: 'withdrawn', by: 'author', reachable: true },
@@ -75,6 +81,13 @@ export const COMMENT_TRANSITIONS: readonly CommentTransition[] = [
   })),
   // Round 2, the `escalated` end (T-9): written when the Lead's review ends with an `escalate` decision on the comment.
   ...LEAD_FROM_STATES.map((from): CommentTransition => ({
+    from,
+    to: 'escalated',
+    by: 'lead',
+    reachable: true,
+  })),
+  // @akili-spec changes/lead-review-mg-feedback (LRM-R-3, DD-3): the Lead may also escalate an accepted comment; it never goes to `lead_sided_program`.
+  ...OPTIONAL_LEAD_FROM_STATES.map((from): CommentTransition => ({
     from,
     to: 'escalated',
     by: 'lead',

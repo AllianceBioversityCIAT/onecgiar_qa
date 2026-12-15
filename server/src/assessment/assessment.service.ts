@@ -175,6 +175,8 @@ export function membershipFacts(membership: MembershipRecord): MembershipFacts {
     endReason: membership.endReason,
     leadEscalated: membership.leadAssessment?.status === 'escalated',
     tpbEscalated: membership.tpbAssessment?.status === 'escalated',
+    // changes/move-ahead-early (DD-6): the stored `moved_early_at` stamp.
+    movedEarly: membership.movedEarly === true,
   };
 }
 
@@ -288,6 +290,12 @@ export interface AssessmentViewResponse {
   actingRoles?: RoleCode[];
   /** ADMIN only: the role this view was built for (the header honored), `null` when read-only. */
   actingRole?: RoleCode | null;
+  /**
+   * @akili-spec changes/review-live-presence (FR-2, DD-4, W-2): the clock read
+   * before the first statement of the read, floored to the second, minus 2 s
+   * (ISO). The page sends it back as `since` to the presence route.
+   */
+  readAt: string;
 }
 
 /** A comment as the delete route answers: the comment with who deleted it and when (round-2 FR-10). */
@@ -2769,6 +2777,7 @@ export class AssessmentService {
       !isWithdrawWindowOpen(
         { steps: timeline.steps, now, hasLoad },
         context.round,
+        membership.movedEarly === true,
       )
     ) {
       throw new AssessmentStepClosedError();
@@ -2783,7 +2792,11 @@ export class AssessmentService {
       if (steps === null) throw new AssessmentNotFoundError();
       if (
         !anyTime &&
-        !isWithdrawWindowOpen({ steps, now, hasLoad }, context.round)
+        !isWithdrawWindowOpen(
+          { steps, now, hasLoad },
+          context.round,
+          membership.movedEarly === true,
+        )
       ) {
         throw new AssessmentStepClosedError();
       }
@@ -3224,6 +3237,8 @@ export class AssessmentService {
     resultCode: number,
     round?: number,
   ): Promise<AssessmentViewResponse> {
+    // @akili-spec changes/review-live-presence (FR-2, DD-4, W-2): stamped BEFORE the first statement, so a write that commits during this read still counts as a change.
+    const readAt = new Date(wholeSecond(this.clock()).getTime() - 2000);
     const { timeline, access, stepPosition, membership } =
       await this.resolveMembership(user, timelineId, resultCode, round ?? null);
 
@@ -3444,6 +3459,7 @@ export class AssessmentService {
         ? undefined
         : timeline.steps.find((s) => s.position === headerPosition);
     return {
+      readAt: readAt.toISOString(),
       header: {
         resultCode: membership.resultCode,
         title: membership.title ?? titleOf(snapshot.values),
@@ -3705,6 +3721,55 @@ export class AssessmentService {
       membership.assessment?.stepPosition ??
       currentStepPosition(steps, membership.round, []);
     return { timeline, access, stepPosition, membership };
+  }
+
+  /**
+   * @akili-spec changes/review-live-presence (DD-3, DD-5, P-4, P-5, P-11): what
+   * the presence routes need, resolved exactly as `open` resolves it and with
+   * nothing written: the same scope and 404, the membership's round, whether
+   * the caller is present (`writeDecision` writable AND its own review not
+   * finished, the rule `open` applies), whether it acts as an Admin, and, in
+   * round 1 with an assessment row, the reviewers (the change source). Four
+   * statements in round 1 with an assessment row, three without.
+   */
+  async resolvePresence(
+    user: ReviewerCaller,
+    timelineId: number,
+    resultCode: number,
+    round: number | null,
+  ): Promise<{
+    membershipId: number;
+    round: number;
+    writable: boolean;
+    asAdmin: boolean;
+    reviewers: Awaited<ReturnType<AssessmentStore['findReviewers']>>;
+  }> {
+    const { timeline, access, membership } = await this.resolveMembership(
+      user,
+      timelineId,
+      resultCode,
+      round,
+    );
+    const timing: StepTiming = {
+      steps: timeline.steps,
+      now: nowInRome(this.clock()),
+      hasLoad: (await this.loads.withLoad([timeline.id])).has(timeline.id),
+    };
+    const facts = membershipFacts(membership);
+    const decision = writeDecision(access, facts, timing);
+    const role = effectiveRow(access, facts)?.role ?? null;
+    const own = this.ownAssessment(timeline, membership, role);
+    const finished = own !== null && own.status !== 'pending';
+    return {
+      membershipId: membership.membershipId,
+      round: membership.round,
+      writable: decision.writable && !finished,
+      asAdmin: actsAsAdmin(access),
+      reviewers:
+        membership.round === 1 && own !== null
+          ? await this.store.findReviewers(own.id)
+          : [],
+    };
   }
 
   /**

@@ -67,6 +67,12 @@ export interface WorklistTimelineOption {
   step: WorklistStepView | null;
   /** F-036: the step of each reviewer role of the caller, in step order (a Lead: ASSESSOR step 1 and LEAD_ASSESSOR step 3). */
   roleSteps: (WorklistStepView & { role: string })[];
+  /**
+   * changes/move-ahead-early (design 7.4, S-6, DD-8): present, as `true`, only
+   * on a timeline holding a membership moved early, so the front can explain why
+   * rows are writable while a role step reads `upcoming`. Absent otherwise.
+   */
+  earlyOpen?: true;
 }
 
 /**
@@ -296,6 +302,7 @@ export class WorklistService {
                 state: inForce.state,
               },
         roleSteps,
+        ...(timeline.movedEarly === true ? { earlyOpen: true as const } : {}),
       };
       return { option, opensAt: timeline.steps[0]?.opensAt ?? '' };
     });
@@ -479,11 +486,18 @@ export class WorklistService {
         }, emptyByStatus()),
       },
       writable: access.reviewerRows.some((row) =>
-        enabledReviewerRows().some(
-          (candidate) =>
-            candidate.role === row.role &&
-            roleStepState(candidate, timing)?.state === 'in_progress',
-        ),
+        enabledReviewerRows().some((candidate) => {
+          if (candidate.role !== row.role) return false;
+          const state = roleStepState(candidate, timing)?.state;
+          // changes/move-ahead-early (design 7.4): an `earlyOpen` role whose step
+          // is upcoming writes the moved memberships of a timeline that holds some.
+          return (
+            state === 'in_progress' ||
+            (state === 'upcoming' &&
+              candidate.earlyOpen === true &&
+              timeline.movedEarly === true)
+          );
+        }),
       ),
       noActiveRole: false,
     };
@@ -569,6 +583,7 @@ export class WorklistService {
         endReason: record.endReason,
         leadEscalated: record.leadEscalated,
         tpbEscalated: record.tpbEscalated,
+        movedEarly: record.movedEarly === true,
       },
       timing,
     );

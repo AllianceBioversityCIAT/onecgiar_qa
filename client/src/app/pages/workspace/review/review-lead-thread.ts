@@ -5,8 +5,8 @@ import { DecisionKind } from '../../../core/api/assessment.models';
 import { QaButtonImports } from '../../../ui';
 import { ReviewDeleteComment } from './review-delete-comment';
 import { ReviewQuickComments } from './review-quick-comments';
-import { ThreadItemVm } from './review-model';
-import { ReviewStore } from './review-store';
+import { ResponseTone, ThreadItemVm } from './review-model';
+import { ReviewStore, commentOptional } from './review-store';
 
 /** The editor's question, by decision (Lead step 3, TPB step 4, PPU step 5). */
 const EDITOR_TITLES: Readonly<Record<DecisionKind, string>> = {
@@ -25,7 +25,8 @@ interface Editing {
 
 /**
  * Round 2 (Lead, P2-3912): the round-1 thread of a core field inside its card, and the Lead's decision on each
- * comment ("Agree with the program" / "Escalate to TPB", a comment required; "Change" and "Clear" once decided).
+ * comment ("Agree with the program", comment optional / "Escalate to TPB", comment required; "Change" and "Clear" once
+ * decided).
  * The TPB (P2-3916) reads the escalated comments with the Lead's reason and sides with the program or the assessor
  * (reason required); the PPU (P2-3917) reads the cases with the TPB's decision and marks each Done (note optional,
  * "Undo" while the result is open). Same block, the words follow `item.mode`.
@@ -107,6 +108,7 @@ export class ReviewLeadThread {
 
   protected start(item: ThreadItemVm, kind: DecisionKind): void {
     if (this.offersQuick(item)) void this.store.loadQuickComments();
+    this.store.forgetDecisionError(item.commentId);
     this.editing.set({ commentId: item.commentId, kind });
     // Changing to the same kind keeps the text the Lead wrote; another kind starts empty.
     this.draft.set({ text: item.decision?.kind === kind ? item.decision.text : '' });
@@ -118,6 +120,8 @@ export class ReviewLeadThread {
   }
 
   protected cancel(): void {
+    const open = this.editing()?.commentId ?? this.changing();
+    if (open !== null) this.store.forgetDecisionError(open);
     this.editing.set(null);
     this.changing.set(null);
     this.draft.set({ text: '' });
@@ -144,13 +148,31 @@ export class ReviewLeadThread {
     return item.choices.length > 0 && !this.isEditing(item) && (!item.decision || this.changing() === item.commentId);
   }
 
+  /** The label is the box's accessible name, so it says whether the comment may stay empty (item 5). */
   protected editorTitle(kind: DecisionKind): string {
-    return EDITOR_TITLES[kind];
+    const title = EDITOR_TITLES[kind];
+    if (kind === 'ppu_done') return title;
+    return `${title} ${this.optional(kind) ? '(optional)' : '(required)'}`;
+  }
+
+  /** The comment may stay empty: a PPU's Done, a Lead's agree (lead-review-mg-feedback item 5). Same rule as the store. */
+  protected optional(kind: DecisionKind): boolean {
+    return commentOptional(kind);
+  }
+
+  protected placeholder(kind: DecisionKind): string {
+    if (kind === 'ppu_done') return 'Add a note for this case (optional)';
+    return this.optional(kind) ? 'Add a comment (optional)' : 'Write a comment (required)';
   }
 
   protected saveLabel(item: ThreadItemVm, kind: DecisionKind): string {
     if (kind === 'ppu_done') return 'Mark as done';
     return kind === 'agree_program' && item.agreeEnds ? 'Agree and finish' : 'Save decision';
+  }
+
+  /** The program's answer, coloured by what it said (lead-review-mg-feedback item 2). */
+  protected answerTone(tone: ResponseTone): string {
+    return tone === 'disagreed' ? 'text-(--danger)' : tone === 'agreed' ? 'text-(--st-approved-fg)' : 'text-(--st-editing-fg)';
   }
 
   /** The decided state reads red when it keeps the field grey (escalated, or the TPB sided with the assessor). */
