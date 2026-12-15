@@ -5,7 +5,7 @@ import { injectQaTokens } from '../tokens/qa-tokens';
 export type QaTooltipPosition = BrnTooltipPosition;
 
 const QA_TOOLTIP_CLASSES = [
-  'qa-tokens z-50 box-border flex w-max max-w-[min(320px,calc(100vw-32px))] flex-col gap-1.5 rounded-xl border border-(--border-raised)',
+  'qa-tokens z-50 box-border flex w-max max-w-[min(22rem,calc(100vw-2rem))] flex-col gap-1.5 rounded-xl border border-(--border-raised)',
   'bg-(--surface-raised) p-3 text-(length:--fs-13) leading-[1.55] font-normal text-pretty text-(--text-2) shadow-(--shadow-pop)',
   'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0',
   'data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
