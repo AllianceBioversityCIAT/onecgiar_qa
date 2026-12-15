@@ -104,7 +104,7 @@ export class AssessmentApi {
    * Never creates the assessment. `round` (1 or 2): an admin reads that round; a reviewer reads it when its scope holds
    * it (F-036, a Lead's round-1 row), else the latest. No `round` = the latest round in scope.
    * Silent: every caller says the failure its own way (the page's error card, the Round switch's toast, the comment
-   * finder's notice, a quiet re-read), so the interceptor's toast only repeated it (UX sweep 15-Dec: card + same toast).
+   * finder's notice, `ReviewStore.reload`'s own toast), so the interceptor's toast only repeated it (UX sweep 15-Dec: card + same toast).
    */
   view(timelineId: number, resultCode: number, round?: 1 | 2): Observable<AssessmentView> {
     const params = round ? new HttpParams().set('round', round) : undefined;

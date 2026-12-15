@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Observable, of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
+import { ApiError } from '../../../core/http/api-envelope';
 import { ActingRole, ActingRoleState } from '../../../core/api/acting-role';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { AssessmentView, CommentThread, QuickComment } from '../../../core/api/assessment.models';
@@ -30,14 +31,16 @@ describe('ReviewStore: the Admin acting as a reviewer (admin/acts-as-reviewer)',
     programResponses: vi.fn<(t: number, c: number) => Observable<readonly CommentThread[]>>(() => of([])),
   });
   let api: ReturnType<typeof makeApi>;
+  let toasts: { error: ReturnType<typeof vi.fn>; success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     api = makeApi();
+    toasts = { error: vi.fn(), success: vi.fn(), info: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         ReviewStore,
         { provide: AssessmentApi, useValue: api },
-        { provide: Toasts, useValue: { error: vi.fn(), success: vi.fn(), info: vi.fn() } },
+        { provide: Toasts, useValue: toasts },
         { provide: AuthSession, useValue: { user: signal({ id: 1 }) } },
       ],
     });
@@ -81,6 +84,22 @@ describe('ReviewStore: the Admin acting as a reviewer (admin/acts-as-reviewer)',
     await store.actAs('ASSESSOR');
     await store.loadQuickComments();
     expect(api.quickComments).toHaveBeenCalledWith('ASSESSOR');
+  });
+
+  it('a role switch whose read fails (500) goes back to the role on screen and says why', async () => {
+    await store.actAs(null);
+    api.view.mockReturnValueOnce(throwError(() => new ApiError({ status: 500, code: 'INTERNAL', message: 'Something went wrong on our side.' })));
+    await store.actAs('ASSESSOR');
+    expect(acting.pick()).toBeNull();
+    expect(store.actingRole()).toBeNull();
+    expect(toasts.error).toHaveBeenCalledWith('Something went wrong on our side.');
+  });
+
+  it('a read again that fails (500) is said in a toast: the view GET is silent, so the store says it', async () => {
+    api.view.mockReturnValueOnce(throwError(() => new ApiError({ status: 500, code: 'INTERNAL', message: 'Something went wrong on our side.' })));
+    await store.refresh();
+    expect(toasts.error).toHaveBeenCalledWith('Something went wrong on our side.');
+    expect(store.view()).not.toBeNull();
   });
 
   it('the pick never travels to another result', async () => {
