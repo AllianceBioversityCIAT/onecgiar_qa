@@ -16,7 +16,9 @@
 
 ### qatest walk results
 
-_Pending — to be filled from `onecgiar-qa-a1`'s walk._
+**Partial, 2026-12-15 (~08:50 Bogotá)** — seen during the QA-11 read-only walk (timeline 57, round 1 only, dev `76e0949b`): every worklist response carried `counters.roundTwoLead` = `{ validated: 0, escalated: 0, notYetAssessed: 0 }` with status 200, next to the unchanged `pending` / `finished` / `total` / `autoValidated` / `byStatus`. So the new counters statement **runs on TEST MySQL** (the main SQL risk: ONLY_FULL_GROUP_BY, correlated sub-select, DECIMAL sums mapped to numbers).
+
+**Still pending (owner `onecgiar-qa-a1`):** timeline 58 after its step-3 load — non-zero buckets, a Lead finish moving a result from `notYetAssessed` to `validated` / `escalated`, and escalated staying after TPB/PPU.
 
 ## Document Control
 
