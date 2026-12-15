@@ -1,5 +1,5 @@
 import { Component, input } from '@angular/core';
-import { STEP_AUDIENCES, StepState } from '../../../core/api/cycles.models';
+import { StepState } from '../../../core/api/cycles.models';
 import { splitMoment, todayInRome, zoneAt } from '../../../core/domain/rome-date';
 import { QaReveal } from '../../../ui';
 import { OvStep, OvTimeline, shortDay } from './overview-live';
@@ -62,8 +62,8 @@ export function timelineDatesVm(timelines: readonly OvTimeline[], today: string 
     kind: kindOf(t),
     onlyYourStep: !!t.onlyYourStep,
     steps: (t.allSteps ?? t.steps).map((s, i) => ({
-      // Only the role's step is known: its number is its place in the five (a Lead's step is 3), not 1.
-      n: t.onlyYourStep && s.audience ? STEP_AUDIENCES.indexOf(s.audience) + 1 : i + 1,
+      // The step's own number in its timeline (a timeline can have fewer than five steps); the list order only when the server sent none.
+      n: s.position ?? i + 1,
       name: s.name,
       ...stepDates(s, today),
       state: s.state,
@@ -135,9 +135,9 @@ export function timelineDatesVm(timelines: readonly OvTimeline[], today: string 
                   }
                   <div class="flex min-w-0 flex-1 flex-col gap-1.5">
                     <div class="text-(length:--fs-12) font-medium text-(--text-muted)">Step {{ s.n }}</div>
-                    <div class="text-(length:--fs-14) leading-[1.3] font-semibold break-words text-(--text)" [class.text-(--accent)]="s.current">{{ s.name }}</div>
+                    <div class="text-(length:--fs-14) leading-[1.3] font-semibold break-words" [class]="s.current ? 'text-(--accent)' : 'text-(--text)'">{{ s.name }}</div>
                     <!-- The dates are what the business asked to see: main text, not a caption. -->
-                    <div class="flex flex-col font-(family-name:--qa-mono) text-(length:--fs-14) font-medium break-words text-(--text) tabular-nums">
+                    <div class="flex flex-col font-(family-name:--qa-mono) text-(length:--fs-14) font-medium text-(--text) tabular-nums">
                       <span>{{ s.from }}</span>
                       <span>{{ s.to }}</span>
                     </div>

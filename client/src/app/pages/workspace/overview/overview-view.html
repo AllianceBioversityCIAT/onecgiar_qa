@@ -59,7 +59,7 @@
   <!-- Body of a reviewing role: what needs them first, then where the timelines are, then their own figures. -->
   <div class="flex flex-col items-stretch gap-6 px-4 pt-6 pb-8 sm:px-6 lg:px-8">
     @if (loading()) {
-      <qa-loading label="Loading your work" class="flex flex-col gap-6"><qa-skeleton class="block h-[220px] rounded-xl" /><qa-skeleton class="block h-[240px] rounded-xl" /></qa-loading>
+      <qa-loading label="Loading your work" class="flex flex-col gap-6"><qa-skeleton class="block h-[220px] rounded-xl" /><div class="flex flex-col gap-4 rounded-xl border border-(--border) bg-(--surface) p-5"><qa-skeleton class="block h-5 w-32 rounded-md" /><div class="grid grid-cols-2 gap-3 sm:grid-cols-5"><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg max-sm:hidden" /><qa-skeleton class="block h-28 rounded-lg max-sm:hidden" /></div></div></qa-loading>
     } @else if (!loadError() && yourWork(); as w) {
       <qa-ov-your-work [data]="w" />
     }
@@ -154,7 +154,7 @@
   @if (loading()) {
     <qa-loading label="Loading the QA data" class="flex flex-col gap-6">
       <qa-skeleton class="block h-[260px] rounded-xl" />
-      <qa-skeleton class="block h-[240px] rounded-xl" />
+      <div class="flex flex-col gap-4 rounded-xl border border-(--border) bg-(--surface) p-5"><qa-skeleton class="block h-5 w-32 rounded-md" /><div class="grid grid-cols-2 gap-3 sm:grid-cols-5"><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg max-sm:hidden" /><qa-skeleton class="block h-28 rounded-lg max-sm:hidden" /></div></div>
       <qa-skeleton class="block h-[420px] rounded-xl" />
     </qa-loading>
   } @else if (!loadError()) {

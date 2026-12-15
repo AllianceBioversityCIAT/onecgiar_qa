@@ -6,11 +6,11 @@ import { OvTimelineDates, TimelineDatesVm, timelineDatesVm } from './ov-timeline
 const TODAY = '2026-12-15';
 
 const FIVE = [
-  { order: 1, name: 'QA platform open for assessors', opensAt: '2026-11-23T14:40', closesAt: '2026-12-02T23:59', status: 'closed' as const },
-  { order: 2, name: 'Science programs correct', opensAt: '2026-12-03T00:00', closesAt: '2026-12-09T23:59', status: 'closed' as const },
-  { order: 3, name: 'Lead assessors review', opensAt: '2026-12-10T00:00', closesAt: '2026-12-20T17:30', status: 'in_progress' as const },
-  { order: 4, name: 'Third-party broker', opensAt: '2026-12-21T00:00', closesAt: '2027-01-10T23:59', status: 'upcoming' as const },
-  { order: 5, name: 'PPU closes results', opensAt: '2027-01-11T00:00', closesAt: '2027-01-11T23:59', status: 'upcoming' as const },
+  { position: 1, audience: 'assessors' as const, name: 'QA platform open for assessors', opensAt: '2026-11-23T14:40', closesAt: '2026-12-02T23:59', status: 'closed' as const },
+  { position: 2, audience: 'programs' as const, name: 'Science programs correct', opensAt: '2026-12-03T00:00', closesAt: '2026-12-09T23:59', status: 'closed' as const },
+  { position: 3, audience: 'lead_assessors' as const, name: 'Lead assessors review', opensAt: '2026-12-10T00:00', closesAt: '2026-12-20T17:30', status: 'in_progress' as const },
+  { position: 4, audience: 'tpb' as const, name: 'Third-party broker', opensAt: '2026-12-21T00:00', closesAt: '2027-01-10T23:59', status: 'upcoming' as const },
+  { position: 5, audience: 'ppu' as const, name: 'PPU closes results', opensAt: '2027-01-11T00:00', closesAt: '2027-01-11T23:59', status: 'upcoming' as const },
 ];
 
 const worklist = (over: Partial<WorklistTimeline> = {}): WorklistTimeline => ({
@@ -32,9 +32,10 @@ const admin: OvTimeline = {
   allResultTypes: true,
   resultTypeKeys: [],
   steps: FIVE.map((s) => ({
+    position: s.position,
     name: s.name,
-    audience: (['assessors', 'programs', 'lead_assessors', 'tpb', 'ppu'] as const)[s.order - 1],
-    round: s.order <= 2 ? 1 : 2,
+    audience: s.audience,
+    round: s.position <= 2 ? 1 : 2,
     opensAt: s.opensAt,
     closesAt: s.closesAt,
     state: s.status,
@@ -99,6 +100,30 @@ describe('timelineDatesVm (F-096)', () => {
   it('a timeline with no step at all is left out, not drawn empty', () => {
     const t = fromWorklistTimeline(worklist({ step: null }), 'PPU');
     expect(timelineDatesVm([t], TODAY)).toEqual([]);
+  });
+});
+
+// Review: a timeline can have fewer than five steps (each audience at most once), so the number is the step's `position`.
+describe('a timeline of four steps, no Lead assessors (F-096)', () => {
+  const FOUR = [FIVE[0], FIVE[1], { ...FIVE[3], position: 3 }, { ...FIVE[4], position: 4 }];
+  const ppuWorklist = (over: Partial<WorklistTimeline> = {}) =>
+    worklist({ roles: ['PPU'], step: { position: 4, name: 'PPU closes results', opensAt: '2027-01-11T00:00', closesAt: '2027-01-11T23:59', state: 'upcoming' }, ...over });
+
+  it('with `steps`: PPU is Step 4 of 4 and "Your step" lands on it', () => {
+    const [vm] = timelineDatesVm([fromWorklistTimeline(ppuWorklist({ steps: FOUR }), 'PPU')], TODAY);
+    expect(vm.steps.map((s) => s.n)).toEqual([1, 2, 3, 4]);
+    expect(vm.steps.map((s) => s.yours)).toEqual([false, false, false, true]);
+  });
+
+  it('without `steps`: the lone PPU step is Step 4, not 5', () => {
+    const [vm] = timelineDatesVm([fromWorklistTimeline(ppuWorklist(), 'PPU')], TODAY);
+    expect(vm.steps).toHaveLength(1);
+    expect(vm.steps[0]).toMatchObject({ n: 4, yours: true });
+  });
+
+  it('the Admin view numbers a four-step timeline 1 to 4 by `position`', () => {
+    const four: OvTimeline = { ...admin, steps: FOUR.map((s) => ({ position: s.position, name: s.name, audience: s.audience, round: 2, opensAt: s.opensAt, closesAt: s.closesAt, state: s.status })) };
+    expect(timelineDatesVm([four], TODAY)[0].steps.map((s) => s.n)).toEqual([1, 2, 3, 4]);
   });
 });
 

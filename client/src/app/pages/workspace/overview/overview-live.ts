@@ -6,7 +6,7 @@ import { reviewersLabel } from '../../../core/api/acting-role';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { KeyLabel, ProgramRef, QaStatus, WorklistRow, WorklistTimeline } from '../../../core/api/assessment.models';
 import { CyclesApi } from '../../../core/api/cycles-api';
-import { STEP_AUDIENCES, StepAudience, StepState, Timeline, TimelineStatus } from '../../../core/api/cycles.models';
+import { StepAudience, StepState, Timeline, TimelineStatus } from '../../../core/api/cycles.models';
 import { formatDay, todayInRome } from '../../../core/domain/rome-date';
 import { fmt } from './overview-calc';
 
@@ -23,6 +23,8 @@ export interface OvStep {
   readonly state: StepState;
   /** F-096: the step of the role on screen (set only when the role is known: not for the admin). */
   readonly yours?: boolean;
+  /** F-096: the step's number in its timeline (1-based; a timeline can have fewer than five steps). */
+  readonly position?: number;
 }
 
 export interface OvTimeline {
@@ -164,7 +166,7 @@ const fromTimeline = (t: Timeline): OvTimeline => ({
   programIds: t.programIds,
   allResultTypes: t.allResultTypes,
   resultTypeKeys: t.resultTypeKeys,
-  steps: t.steps.map((s) => ({ name: s.name, audience: s.audience, round: s.round, opensAt: s.opensAt, closesAt: s.closesAt, state: s.state })),
+  steps: t.steps.map((s) => ({ name: s.name, audience: s.audience, round: s.round, opensAt: s.opensAt, closesAt: s.closesAt, state: s.state, position: s.position })),
 });
 
 /**
@@ -177,11 +179,19 @@ export const fromWorklistTimeline = (t: WorklistTimeline, role: ReviewRole): OvT
   const step = t.roleSteps ? (t.roleSteps.find((s) => s.role === role) ?? null) : t.step;
   const full = t.steps?.length
     ? [...t.steps]
-        .sort((a, b) => a.order - b.order)
-        .map((s): OvStep => {
-          const own = STEP_AUDIENCES[s.order - 1] ?? null;
-          return { name: s.name, audience: own, round: own === 'assessors' || own === 'programs' ? 1 : 2, opensAt: s.opensAt, closesAt: s.closesAt, state: s.status, yours: own === audience };
-        })
+        .sort((a, b) => a.position - b.position)
+        .map(
+          (s): OvStep => ({
+            name: s.name,
+            audience: s.audience,
+            round: s.audience === 'assessors' || s.audience === 'programs' ? 1 : 2,
+            opensAt: s.opensAt,
+            closesAt: s.closesAt,
+            state: s.status,
+            yours: s.audience === audience,
+            position: s.position,
+          }),
+        )
     : null;
   return {
     id: t.id,
@@ -193,7 +203,7 @@ export const fromWorklistTimeline = (t: WorklistTimeline, role: ReviewRole): OvT
     allResultTypes: true,
     resultTypeKeys: [],
     steps: step
-      ? [{ name: step.name, audience, round: audience === 'assessors' || audience === 'programs' ? 1 : 2, opensAt: step.opensAt, closesAt: step.closesAt, state: step.state, yours: true }]
+      ? [{ name: step.name, audience, round: audience === 'assessors' || audience === 'programs' ? 1 : 2, opensAt: step.opensAt, closesAt: step.closesAt, state: step.state, yours: true, position: step.position }]
       : [],
     ...(full ? { allSteps: full } : { onlyYourStep: true }),
   };

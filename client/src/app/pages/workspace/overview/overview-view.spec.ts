@@ -153,7 +153,7 @@ describe('OverviewView (real data + Sample blocks)', () => {
 
   it('F-096: an assessor on a server that sends `steps` sees all five, their own marked', async () => {
     const t = WORKLIST_TIMELINES.timelines[0];
-    const steps = [1, 2, 3, 4, 5].map((order) => ({ order, name: `Step name ${order}`, opensAt: `2099-12-0${order}T00:00`, closesAt: `2099-12-0${order}T23:59`, status: 'upcoming' as const }));
+    const steps = [1, 2, 3, 4, 5].map((position) => ({ position, audience: (['assessors', 'programs', 'lead_assessors', 'tpb', 'ppu'] as const)[position - 1], name: `Step name ${position}`, opensAt: `2099-12-0${position}T00:00`, closesAt: `2099-12-0${position}T23:59`, status: 'upcoming' as const }));
     mine = { ...WORKLIST_TIMELINES, timelines: [{ ...t, steps }] };
     const el = await render('assessor');
     const card = el.querySelector('qa-ov-timeline-dates')!;
