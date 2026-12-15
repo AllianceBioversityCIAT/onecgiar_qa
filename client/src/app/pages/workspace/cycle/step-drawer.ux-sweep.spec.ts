@@ -3,9 +3,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { OFFICIAL_TIMELINE, TIMELINES } from './cycle.mock';
 import { StepDrawer, StepRequest } from './step-drawer';
 
-// UX sweep 15-Dec: a live step that does not start a QA round still takes a sync while it is in force
-// (contract timeline-sync: "sync at any step, into the round in force"), so its "Loads results" row must not
-// answer a bare "No" next to "Load results into this step".
+// Santi, 15-Dec: "Load results into this step" is only offered on the steps that load results (the ones that start a
+// QA round); on the others it is not shown.
 const SUB = TIMELINES.find((t) => t.id !== OFFICIAL_TIMELINE.id)!; // steps 1 and 3 start rounds 1 and 2
 
 @Component({
@@ -35,16 +34,12 @@ const footerButtons = () => [...document.querySelector('[data-drawer-footer]')!.
 const loadBtn = () => footerButtons().find((b) => b.textContent?.trim() === 'Load results into this step');
 
 describe('StepDrawer UX sweep (15-Dec)', () => {
-  it('a live step that starts no round says which round a load joins, never a bare "No" beside the load action', async () => {
+  it('Santi 15-Dec: only a step that starts a QA round offers "Load results into this step"; the others say "No" and show no button', async () => {
     await mount(1);
-    expect(loadBtn()).toBeTruthy(); // the sync rule is unchanged: the step in force still takes a load
-    expect(loadValue()).toBe('Joins QA round 1');
-    expect(loadSection().textContent).not.toMatch(/\bNo\s*$/);
-  });
-
-  it('counts the round from the steps that start one (step 4 joins round 2)', async () => {
+    expect(loadBtn()).toBeUndefined();
+    expect(loadValue()).toBe('No');
     await mount(3);
-    expect(loadValue()).toBe('Joins QA round 2');
+    expect(loadBtn()).toBeUndefined();
   });
 
   it('a live step that starts a round keeps "Yes" and its "Starts QA round" tag', async () => {
@@ -53,8 +48,14 @@ describe('StepDrawer UX sweep (15-Dec)', () => {
     expect(loadSection().textContent).toContain('Starts QA round 1');
   });
 
+  it('a live step that starts a round and has not loaded yet offers the load action', async () => {
+    await mount(2);
+    expect(loadValue()).toBe('Yes');
+    expect(loadBtn()).toBeTruthy();
+  });
+
   it('footer on a phone: the load action takes its own row, Cancel and the primary Save stay together and last', async () => {
-    await mount(1);
+    await mount(2);
     const labels = footerButtons().map((b) => b.textContent?.trim());
     expect(labels).toEqual(['Load results into this step', 'Cancel', 'Save step']);
     expect(loadBtn()!.classList).toContain('max-sm:basis-full');
