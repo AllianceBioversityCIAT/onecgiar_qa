@@ -132,6 +132,16 @@ describe('OverviewView (real data + Sample blocks)', () => {
     expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/3\s*results in QA/);
   });
 
+  it('phones with large text: "Open Cycle" stays beside its title and the filters share one row that scrolls (UX sweep 15-Dec)', async () => {
+    const el = await render();
+    const header = el.querySelector<HTMLElement>('[data-testid="lanes-header"]')!;
+    expect(header.classList.contains('flex-wrap')).toBe(false);
+    const link = [...header.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'Open Cycle')!;
+    expect(link.classList.contains('flex-none')).toBe(true);
+    const filters = el.querySelector<HTMLElement>('[data-testid="overview-filters"]')!;
+    expect([...filters.classList]).toEqual(expect.arrayContaining(['max-sm:flex-nowrap', 'max-sm:overflow-x-auto']));
+  });
+
   it('an Admin sees the Not finished in round 1 count in the round-1 block (FR-9)', async () => {
     rows = [row(1, 'pending'), row(2, 'not_finished'), row(3, 'not_finished')];
     const el = await render();
