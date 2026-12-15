@@ -1,4 +1,4 @@
-import { Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, DOCUMENT, ElementRef, Injector, OnInit, afterNextRender, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { HlmField, HlmFieldDescription } from '@spartan/field';
 import { HlmInput } from '@spartan/input';
 import { Toasts } from '../../../core/http/toasts';
@@ -97,12 +97,17 @@ export class CycleView implements OnInit {
   protected readonly mainFoldable = computed(() => {
     // The server status only changes on a reload; the steps move with the clock (officialVM reads it).
     const ot = this.officialVM();
-    return ot?.status === 'Scheduled' && ot.steps.every((s) => s.state === 'future' && !s.waiting);
+    return ot?.status === 'Scheduled' && ot.steps.length > 0 && ot.steps.every((s) => s.state === 'future' && !s.waiting);
   });
   protected readonly mainOpen = signal(false);
   protected readonly mainStepsShown = computed(() => !this.mainFoldable() || this.mainOpen());
   protected readonly mainNow = timelineNow;
   protected readonly mainTone = NOW_TONE;
+  private readonly document = inject(DOCUMENT);
+  private readonly mainTitle = viewChild<ElementRef<HTMLElement>>('mainTitle');
+  private readonly mainToggle = viewChild<ElementRef<HTMLButtonElement>>('mainToggle');
+  /** The fold button had focus when the batch stopped folding (a step opened): the title takes it, so it is never lost. */
+  private focusMainTitle = false;
 
   // ---- Drawers ----
   protected readonly peopleOpen = signal(false);
@@ -138,6 +143,18 @@ export class CycleView implements OnInit {
   constructor() {
     // Read after the first render, in the browser only: the server render and hydration both start closed.
     afterNextRender(() => this.openBatches.set(readOpenBatches()));
+    // Runs before the template drops the button: note whether it holds the focus…
+    effect(() => {
+      if (this.mainFoldable()) return;
+      const btn = untracked(() => this.mainToggle()?.nativeElement);
+      if (btn && btn === this.document.activeElement) this.focusMainTitle = true;
+    });
+    // …and once it is gone, hand the focus to the title.
+    afterRenderEffect(() => {
+      if (this.mainToggle() || !this.focusMainTitle) return;
+      this.focusMainTitle = false;
+      this.mainTitle()?.nativeElement.focus();
+    });
   }
 
   protected setBatchOpen(id: string, open: boolean): void {

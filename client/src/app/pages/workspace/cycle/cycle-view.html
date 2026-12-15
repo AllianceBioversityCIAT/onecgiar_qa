@@ -149,15 +149,17 @@
   <section qaReveal="0" class="rounded-xl border border-(--border) bg-(--surface) shadow-(--shadow-card)" aria-labelledby="cycle-ot-title">
     <div class="flex min-h-16 flex-wrap items-center gap-3 border-b border-(--surface-4) px-5 py-4">
       <div class="flex min-w-0 flex-[1_1_14rem] flex-col gap-[3px]">
-        <!-- Nothing started yet (Scheduled and every step still ahead): the steps fold behind the title, folded by default;
-             once a step opens they always show. One stable button, so focus survives the switch. UI state only. -->
-        <h2 id="cycle-ot-title" class="m-0 min-w-0 text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">
-          <button type="button" (click)="mainFoldable() && mainOpen.set(!mainOpen())" [attr.aria-expanded]="mainFoldable() ? mainStepsShown() : null" [attr.aria-controls]="mainFoldable() ? 'cycle-ot-steps' : null" [attr.tabindex]="mainFoldable() ? null : -1" class="-mx-1.5 -mt-1 flex [&[aria-expanded]]:cursor-pointer [&[aria-expanded]]:hover:bg-(--surface-2) items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 py-1 text-left font-[inherit] text-inherit outline-none focus-visible:shadow-(--focus-ring)">
-            @if (mainFoldable()) {
+        <!-- Nothing started yet (Scheduled, with steps, every one still ahead): the steps fold behind the title, folded by
+             default; once a step opens they always show and the title is plain text (focus moves to the h2). UI state only. -->
+        <h2 #mainTitle id="cycle-ot-title" tabindex="-1" class="m-0 min-w-0 text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text) outline-none">
+          @if (mainFoldable()) {
+            <button #mainToggle type="button" (click)="mainOpen.set(!mainOpen())" [attr.aria-expanded]="mainStepsShown()" aria-controls="cycle-ot-steps" class="-mx-1.5 -mt-1 flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 py-1 text-left font-[inherit] text-inherit outline-none hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring)">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none transition-transform duration-200 motion-reduce:transition-none" [class.-rotate-90]="!mainStepsShown()"><path d="m6 9 6 6 6-6" /></svg>
-            }
-            <span class="min-w-0 wrap-anywhere hyphens-auto">{{ ot.name }}</span>
-          </button>
+              <span class="min-w-0 wrap-anywhere hyphens-auto">{{ ot.name }}</span>
+            </button>
+          } @else {
+            <span class="break-words hyphens-auto">{{ ot.name }}</span>
+          }
         </h2>
         <div class="text-(length:--fs-13) leading-[1.5] font-normal text-(--text-3)">Main batch · <span class="font-(family-name:--qa-mono) font-medium text-(--text-2) tabular-nums"><span class="inline-block max-w-full">{{ ot.rangeParts[0] }}</span>&ngsp;<span class="inline-block max-w-full">{{ ot.rangeParts[1] }}</span></span> · <span class="inline-block max-w-full"><span class="font-(family-name:--qa-mono) font-medium text-(--text-2) tabular-nums">{{ ot.stepCount }}</span> steps</span> · all programs</div>
       </div>
@@ -178,12 +180,6 @@
         <p data-testid="timeline-now" class="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 px-5 py-3 text-(length:--fs-13) leading-[1.5] text-(--text-2)">
           <span class="rounded-md px-2 py-[2px] text-(length:--fs-12) font-medium" [class]="mainTone[now.tone]">{{ now.state }}</span>
           <span class="min-w-0 font-medium">{{ now.step }}</span>
-          @if (ot.needsPeople) {
-            <span class="qa-tag qa-dot qa-tag--warn px-2 py-[2px]">No one assigned</span>
-          }
-          @if (now.when) {
-            <span class="font-(family-name:--qa-mono) text-(length:--fs-12) text-(--text-3) tabular-nums">{{ now.when }}</span>
-          }
         </p>
       }
     </div>

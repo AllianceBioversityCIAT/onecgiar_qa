@@ -124,25 +124,37 @@ describe('CycleView main batch fold', () => {
     expect(section().textContent).toContain('No assessors assigned');
   });
 
-  it('keeps the same title button (and its focus) when the batch stops being foldable', async () => {
+  it('when the batch stops being foldable, focus moves from the fold button to the title, never lost', async () => {
     const future = OFFICIAL_TIMELINE.steps.map((p) => ({ ...p, done: '', active: undefined, state: 'upcoming' as const }));
     await mount('Scheduled', { steps: future });
-    const btn = section().querySelector<HTMLButtonElement>('#cycle-ot-title button')!;
-    btn.focus();
+    section().querySelector<HTMLButtonElement>('#cycle-ot-title button')!.focus();
     store.official.set({ ...store.official()!, status: 'Live', steps: future.map((p, i) => (i === 0 ? { ...p, state: 'in_progress' as const } : p)) });
     await settle();
-    const after = section().querySelector<HTMLButtonElement>('#cycle-ot-title button');
-    expect(after).toBe(btn);
-    expect(document.activeElement).toBe(btn);
-    expect(btn.hasAttribute('aria-expanded')).toBe(false);
-    expect(btn.hasAttribute('aria-controls')).toBe(false);
+    const h2 = section().querySelector<HTMLElement>('#cycle-ot-title')!;
+    expect(h2.querySelector('button')).toBeNull();
+    expect(document.activeElement).toBe(h2);
   });
 
-  it('folded: the summary line uses the state tone and flags "No one assigned"', async () => {
+  for (const status of ['Live', 'Closed'] as const) {
+    it(`${status}: the title is plain text, no button that does nothing`, async () => {
+      await mount(status);
+      const h2 = section().querySelector<HTMLElement>('#cycle-ot-title')!;
+      expect(h2.querySelector('button')).toBeNull();
+      expect(h2.textContent?.trim()).toBe(OFFICIAL_TIMELINE.name);
+    });
+  }
+
+  it('Scheduled with no steps yet: nothing to fold, no button', async () => {
+    await mount('Scheduled', { steps: [] });
+    expect(section().querySelector('#cycle-ot-title button')).toBeNull();
+    expect(section().querySelector('[data-testid=timeline-now]')).toBeNull();
+  });
+
+  it('folded: the summary line takes the tone of its state', async () => {
     const future = OFFICIAL_TIMELINE.steps.map((p) => ({ ...p, done: '', active: undefined, state: 'upcoming' as const }));
     await mount('Scheduled', { steps: future });
     const line = section().querySelector('[data-testid=timeline-now]')!;
     expect(line.querySelector('.qa-tag--neutral')).toBeTruthy();
-    expect(line.textContent).not.toContain('No one assigned');
+    expect(line.textContent).toContain('Step 1 of 5');
   });
 });
