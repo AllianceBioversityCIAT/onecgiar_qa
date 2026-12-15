@@ -134,7 +134,7 @@ describe('StepReopenDialog — before the save', () => {
     await openWith(preview({ eligible: false, reason: 'REOPEN_STEP_TWO_STARTED' }));
 
     expect(button('Reopen step 1')).toBeUndefined();
-    expect(el('[data-testid="reopen-not-eligible"]')?.textContent).toContain('Step 2 has already opened');
+    expect(el('[data-testid="reopen-not-eligible"]')?.textContent).toContain('Step 2 has closed, or a later step has started');
     expect(text()).not.toContain('results go back to step 1');
   });
 
@@ -294,14 +294,14 @@ describe('StepReopenDialog — saving', () => {
     button('Reopen step 1')!.click();
     await settle(fixture);
     expectReopen().flush(
-      { success: false, error: { status: 409, code: 'REOPEN_STEP_TWO_STARTED', message: 'Step 2 started.' }, meta },
+      { success: false, error: { status: 409, code: 'REOPEN_STEP_TWO_STARTED', message: 'Step 2 closed.' }, meta },
       { status: 409, statusText: 'Conflict' },
     );
     await settle(fixture);
 
     expect(fixture.componentInstance.open()).toBe(true);
-    expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining('Step 2 opened before you confirmed'));
-    expect(el('[data-testid="reopen-save-error"]')?.textContent).toContain('Step 2 opened before you confirmed');
+    expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining('Step 2 closed, or a later step started, before you confirmed'));
+    expect(el('[data-testid="reopen-save-error"]')?.textContent).toContain('Step 2 closed, or a later step started, before you confirmed');
     expect(fixture.componentInstance.changed).toBe(1);
     http.expectOne(PREVIEW_URL);
   });
@@ -516,5 +516,64 @@ describe('StepReopenDialog — summary of the latest reopen (FR-8, until the nex
     expect(el('#reopen-closes-day')).toBeNull();
     expect(button('Reopen step 1')).toBeUndefined();
     expect(el('[data-testid="reopen-relock-status"]')?.textContent).toContain('80 locked again');
+  });
+});
+
+// @akili-spec changes/reopen-step-one (T-12: reopen while step 2 is in progress, refused once a program responded)
+describe('StepReopenDialog — step 2 already open (T-12)', () => {
+  /** Step 2 opened on 13 Dec (Rome "now" is 14 Dec 15:00) and no program has answered yet. */
+  const STEP_TWO_OPEN: Timeline = {
+    ...TIMELINE,
+    steps: [
+      TIMELINE.steps[0],
+      { ...TIMELINE.steps[1], start: '13 Dec 2026', startTime: '00:00', state: 'in_progress' },
+      TIMELINE.steps[2],
+    ],
+  };
+
+  async function openStepTwoOpen(p: ReopenPreview = preview()): Promise<ComponentFixture<Host>> {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.timeline.set(STEP_TWO_OPEN);
+    await settle(fixture);
+    http.expectOne(PREVIEW_URL).flush({ success: true, data: p, meta });
+    await settle(fixture);
+    return fixture;
+  }
+
+  it('says step 2 goes back to Upcoming and always sends its new opening', async () => {
+    const fixture = await openStepTwoOpen();
+    expect(el('[data-testid="reopen-step2-back"]')?.textContent).toContain('Step 2 is open now');
+    expect(el('[data-testid="reopen-step2-back"]')?.textContent).toContain('Upcoming');
+
+    await closeOn(fixture, '16 Dec 2026');
+    button('Reopen step 1')!.click();
+    await settle(fixture);
+    expect(expectReopen().request.body).toEqual({ version: 6, closesAt: '2026-12-16T23:59', step2OpensAt: '2026-12-17T00:00' });
+  });
+
+  it('no Upcoming notice while step 2 has not opened', async () => {
+    await openWith();
+    expect(el('[data-testid="reopen-step2-back"]')).toBeNull();
+  });
+
+  it('a program already responded: no button, and the reason in words', async () => {
+    await openStepTwoOpen(preview({ eligible: false, reason: 'REOPEN_PROGRAMS_RESPONDED' }));
+    expect(button('Reopen step 1')).toBeUndefined();
+    expect(el('[data-testid="reopen-not-eligible"]')?.textContent).toContain('A science program has already responded on this timeline');
+  });
+
+  it('a program answered before the confirm: says so in place and re-reads the preview (409)', async () => {
+    const fixture = await openStepTwoOpen();
+    await closeOn(fixture, '16 Dec 2026');
+    button('Reopen step 1')!.click();
+    await settle(fixture);
+    expectReopen().flush(
+      { success: false, error: { status: 409, code: 'REOPEN_PROGRAMS_RESPONDED', message: 'A program responded.' }, meta },
+      { status: 409, statusText: 'Conflict' },
+    );
+    await settle(fixture);
+
+    expect(el('[data-testid="reopen-save-error"]')?.textContent).toContain('A science program responded before you confirmed');
+    http.expectOne(PREVIEW_URL);
   });
 });

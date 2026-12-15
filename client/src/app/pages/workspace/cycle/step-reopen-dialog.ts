@@ -115,6 +115,8 @@ export class StepReopenDialog {
     const s = this.stepOne();
     return s?.end ? `${s.end}, ${s.endTime || DEFAULT_CLOSES_TIME}` : '';
   });
+  /** Step 2 already open (T-12): the reopen sends it back to Upcoming, so its new opening is always sent. */
+  protected readonly step2Running = computed(() => this.stepTwo()?.state === 'in_progress');
   protected readonly step2OpensText = computed(() => {
     const s = this.stepTwo();
     return s ? `${s.start}, ${s.startTime || DEFAULT_OPENS_TIME}` : '';

@@ -144,7 +144,7 @@ interface StepDraft {
                     }
                     @case ('eligible') {
                       <div data-testid="cycle-step-reopen" class="flex flex-wrap items-center gap-x-3 gap-y-2">
-                        <p class="m-0 min-w-0 flex-[1_1_260px] text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)">Step 2 hasn't opened yet, so step 1 can still be reopened: the results its close ended go back to step 1 until the new closing.</p>
+                        <p class="m-0 min-w-0 flex-[1_1_260px] text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)">{{ reopenEligibleText() }}</p>
                         <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="openReopen('reopen')" [disabled]="dirty()" [attr.aria-describedby]="dirty() ? 'cycle-step-reopen-hint' : null" class="gap-[7px]"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-none text-(--text-3)" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>Reopen step 1</button>
                         @if (dirty()) {
                           <span id="cycle-step-reopen-hint" class="basis-full text-right text-(length:--fs-12) text-(--text-3)">Save or cancel your changes to reopen step 1.</span>
@@ -678,6 +678,12 @@ export class StepDrawer {
     if (!p || res.isLoading()) return 'loading';
     return p.eligible ? 'eligible' : 'refused';
   });
+  /** Step 2 open (T-12): it can still be reopened while no program has responded, and step 2 goes back to Upcoming. */
+  protected readonly reopenEligibleText = computed(() =>
+    this.request().timeline.steps[1]?.state === 'in_progress'
+      ? 'Step 2 is open, but no science program has responded yet, so step 1 can still be reopened: the results its close ended go back to step 1 until the new closing, and step 2 goes back to Upcoming until its new opening.'
+      : "Step 2 hasn't opened yet, so step 1 can still be reopened: the results its close ended go back to step 1 until the new closing.",
+  );
   protected readonly reopenReason = computed(() => {
     const res = this.reopenPreview;
     return reopenReasonText(res.hasValue() ? res.value()?.reason : undefined);

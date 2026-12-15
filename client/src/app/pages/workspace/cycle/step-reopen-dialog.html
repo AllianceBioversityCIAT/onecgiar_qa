@@ -67,6 +67,9 @@
 
           @if (stepTwo()) {
             <div class="flex min-w-0 flex-col gap-1.5">
+              @if (step2Running()) {
+                <p data-testid="reopen-step2-back" class="m-0 rounded-lg border border-(--border-soft) bg-(--surface-3) px-3 py-2.5 text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)"><span class="font-semibold text-(--text)">Step 2 is open now.</span> Reopening step 1 sends step 2 back to Upcoming until the new opening below; no science program has responded yet.</p>
+              }
               <span id="reopen-step2-label" class="text-(length:--fs-13) font-medium text-(--text-2)">Step 2 opens</span>
               @if (step2Needed()) {
                 <span class="flex min-w-0 flex-wrap gap-1.5">

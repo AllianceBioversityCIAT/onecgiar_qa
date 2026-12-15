@@ -3,7 +3,7 @@ import { StepDeadline } from './step-deadline';
 import { StepDeadlineConfirm } from './step-deadline-confirm';
 
 // F-060 + reopen step 1: the closing confirmation says what can still be undone. Only step 1 can be reopened, by an
-// Admin, until step 2 opens or round 2 starts (REOPEN_STEP_TWO_STARTED / REOPEN_ROUND_TWO_STARTED); other steps can't.
+// Admin, until a science program responds in step 2, step 2 closes or round 2 starts (REOPEN_STEP_TWO_STARTED / REOPEN_ROUND_TWO_STARTED); other steps can't.
 function deadline(step: number, level: StepDeadline['level'] = 'soon'): StepDeadline {
   return {
     step,
@@ -29,10 +29,10 @@ async function consequence(deadlines: readonly StepDeadline[]): Promise<string> 
   return text;
 }
 
-const STEP_ONE = 'An Admin can reopen step 1 until step 2 opens or round 2 starts.';
+const STEP_ONE = 'An Admin can reopen step 1 until a science program responds in step 2, step 2 closes or round 2 starts.';
 
 describe('StepDeadlineConfirm · what closing undoes', () => {
-  it('step 1 closing: says an Admin can reopen it until step 2 opens or round 2 starts', async () => {
+  it('step 1 closing: says an Admin can reopen it until a science program responds in step 2, step 2 closes or round 2 starts', async () => {
     const text = await consequence([deadline(1)]);
     expect(text).toContain(STEP_ONE);
     expect(text).not.toContain("The platform can't reopen it afterwards.");
