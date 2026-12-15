@@ -31,6 +31,8 @@ export class SpFieldValue {
   readonly value = input<unknown>(null);
   readonly labels = input<SpFieldLabels | null>(null);
   readonly notApplicable = input(false);
+  /** QA-15: the element behind each entry of a list value (same index); absent on every other field. */
+  readonly entryElements = input<unknown>(null);
 
-  protected readonly lines = computed(() => valueLines(this.value(), this.labels()));
+  protected readonly lines = computed(() => valueLines(this.value(), this.labels(), this.entryElements()));
 }

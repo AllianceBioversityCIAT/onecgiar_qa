@@ -958,7 +958,7 @@ export function toFieldVm(
     useNumbersEvidence: useNumbersEvidenceOf(f, ev.lists),
     linkRows: linkRowsOf(f),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
-    complementary: f.key === COMPLEMENTARY_KEY && !f.notApplicable ? complementaryEntries(f.value, f.labels) : null,
+    complementary: f.key === COMPLEMENTARY_KEY && !f.notApplicable ? complementaryEntries(f.value, f.labels, f.entryElements) : null,
     carried: isCarried(f),
     updated: f.updated === true,
     leadThread,
