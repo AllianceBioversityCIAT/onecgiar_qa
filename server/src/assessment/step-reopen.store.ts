@@ -30,6 +30,7 @@ import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import { assessmentAuditEvents } from '../database/drizzle/schema/assessment-audit-events.js';
 import { assessmentComments } from '../database/drizzle/schema/assessment-comments.js';
+import { spCommentResponses } from '../database/drizzle/schema/sp-comment-responses.js';
 import { assessmentRelocks } from '../database/drizzle/schema/assessment-relocks.js';
 import { assessmentReleases } from '../database/drizzle/schema/assessment-releases.js';
 import type { CycleStatus } from '../database/drizzle/schema/cycles.js';
@@ -118,6 +119,12 @@ export interface StepReopenReads {
    * round-2 carry ended `not_finished`.
    */
   hasRoundTwo(timelineId: number): Promise<boolean>;
+  /**
+   * Whether a science program has responded on the timeline (P-25): EXISTS an
+   * `sp_comment_responses` row whose comment's assessment belongs to a
+   * membership of the timeline, in any step or round, a deleted comment included.
+   */
+  hasProgramResponses(timelineId: number): Promise<boolean>;
   /** The round-1 memberships that may be close ends, in id order. */
   findCandidates(timelineId: number): Promise<ReopenMembershipRow[]>;
   /**
@@ -374,6 +381,25 @@ export class DrizzleStepReopenStore implements StepReopenStore {
   async hasRoundTwo(timelineId: number): Promise<boolean> {
     if ((await this.buildRoundTwoLoad(timelineId)).length > 0) return true;
     return (await this.buildRoundTwoMembership(timelineId)).length > 0;
+  }
+
+  /** A response row whose comment hangs, through its assessment, from a membership of the timeline (P-25). */
+  buildProgramResponses(timelineId: number) {
+    return this.db
+      .select({ one: sql<number>`1` })
+      .from(spCommentResponses)
+      .innerJoin(
+        assessmentComments,
+        eq(spCommentResponses.commentId, assessmentComments.id),
+      )
+      .innerJoin(a, eq(assessmentComments.assessmentId, a.id))
+      .innerJoin(t, eq(a.timelineResultId, t.id))
+      .where(eq(t.timelineId, timelineId))
+      .limit(1);
+  }
+
+  async hasProgramResponses(timelineId: number): Promise<boolean> {
+    return (await this.buildProgramResponses(timelineId)).length > 0;
   }
 
   /**

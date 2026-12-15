@@ -77,41 +77,134 @@ function steps(): StoredTimelineStep[] {
 describe('reopenEligibility (FR-1)', () => {
   const NOW_AFTER_CLOSE = minute('2026-11-07T09:00');
 
-  it('is eligible: step 1 closed, step 2 upcoming, no round 2', () => {
+  it('is eligible: step 1 closed, step 2 upcoming, no program response, no round 2', () => {
     expect(
-      reopenEligibility(steps(), NOW_AFTER_CLOSE, true, false),
+      reopenEligibility(steps(), NOW_AFTER_CLOSE, true, false, false),
     ).toStrictEqual({ eligible: true });
+  });
+
+  it('is eligible with step 2 in progress and no program response (T-12, option A)', () => {
+    // Real dates through viewTimeline: step 2 opened at 00:00 on 7 Nov, now is 09:00.
+    const rows = steps();
+    rows[1] = { ...rows[1]!, opensAt: minute('2026-11-07T00:00') };
+    expect(
+      reopenEligibility(rows, NOW_AFTER_CLOSE, true, false, false),
+    ).toStrictEqual({ eligible: true });
+  });
+
+  it('refuses a step 2 in progress once a program responded (REOPEN_PROGRAMS_RESPONDED)', () => {
+    const rows = steps();
+    rows[1] = { ...rows[1]!, opensAt: minute('2026-11-07T00:00') };
+    expect(
+      reopenEligibility(rows, NOW_AFTER_CLOSE, true, false, true),
+    ).toStrictEqual({ eligible: false, code: 'REOPEN_PROGRAMS_RESPONDED' });
+  });
+
+  it('refuses a step 2 still upcoming once a program responded: judged whatever step 2 reads', () => {
+    expect(
+      reopenEligibility(steps(), NOW_AFTER_CLOSE, true, false, true),
+    ).toStrictEqual({ eligible: false, code: 'REOPEN_PROGRAMS_RESPONDED' });
+  });
+
+  it('refuses a closed step 2 as REOPEN_STEP_TWO_STARTED, before the program-response check', () => {
+    const rows = steps();
+    rows[1] = {
+      ...rows[1]!,
+      opensAt: minute('2026-11-03T00:00'),
+      closesAt: minute('2026-11-06T23:59'),
+    };
+    expect(
+      reopenEligibility(rows, NOW_AFTER_CLOSE, true, false, true),
+    ).toStrictEqual({ eligible: false, code: 'REOPEN_STEP_TWO_STARTED' });
+  });
+
+  it('refuses a step 2 in progress when step 3 has also started (any step past step 2 not upcoming)', () => {
+    const rows = steps();
+    rows[1] = { ...rows[1]!, opensAt: minute('2026-11-07T00:00') };
+    rows[2] = { ...rows[2]!, opensAt: minute('2026-11-07T05:00') };
+    expect(
+      reopenEligibility(rows, NOW_AFTER_CLOSE, true, false, false),
+    ).toStrictEqual({ eligible: false, code: 'REOPEN_STEP_TWO_STARTED' });
   });
 
   it('refuses when a step past step 2 has started although step 2 is upcoming', () => {
     const odd = steps();
     odd[2] = { ...odd[2]!, opensAt: minute('2026-11-05T00:00') };
-    expect(reopenEligibility(odd, NOW_AFTER_CLOSE, true, false)).toStrictEqual({
+    expect(
+      reopenEligibility(odd, NOW_AFTER_CLOSE, true, false, false),
+    ).toStrictEqual({
       eligible: false,
       code: 'REOPEN_STEP_TWO_STARTED',
     });
   });
 
+  it('names the program response before round 2 when both hold', () => {
+    expect(
+      reopenEligibility(steps(), NOW_AFTER_CLOSE, true, true, true),
+    ).toStrictEqual({ eligible: false, code: 'REOPEN_PROGRAMS_RESPONDED' });
+  });
+
+  it('keeps REOPEN_ROUND_TWO_STARTED for round 2 with no program response', () => {
+    expect(
+      reopenEligibility(steps(), NOW_AFTER_CLOSE, true, true, false),
+    ).toStrictEqual({ eligible: false, code: 'REOPEN_ROUND_TWO_STARTED' });
+  });
+
   it('refuses a step 1 in its closing minute (a step is open through :59)', () => {
     expect(
-      reopenEligibility(steps(), minute('2026-11-06T23:59'), true, false),
+      reopenEligibility(
+        steps(),
+        minute('2026-11-06T23:59'),
+        true,
+        false,
+        false,
+      ),
     ).toStrictEqual({ eligible: false, code: 'REOPEN_NOT_CLOSED' });
   });
 
   it('refuses a step 1 on hold (opened, no load): it reads upcoming', () => {
     expect(
-      reopenEligibility(steps(), NOW_AFTER_CLOSE, false, false),
+      reopenEligibility(steps(), NOW_AFTER_CLOSE, false, false, false),
     ).toStrictEqual({ eligible: false, code: 'REOPEN_NOT_CLOSED' });
   });
 
-  it('refuses step 2 in its opening minute', () => {
+  it('step 2 in its opening minute is in progress: eligible with no program response (T-12; it refused before)', () => {
     expect(
-      reopenEligibility(steps(), minute('2026-11-09T00:00'), true, false),
+      reopenEligibility(
+        steps(),
+        minute('2026-11-09T00:00'),
+        true,
+        false,
+        false,
+      ),
+    ).toStrictEqual({ eligible: true });
+  });
+
+  it('step 2 stays open through :59 of its closing minute, and refuses from the next minute (REOPEN_STEP_TWO_STARTED)', () => {
+    expect(
+      reopenEligibility(
+        steps(),
+        minute('2026-11-13T23:59'),
+        true,
+        false,
+        false,
+      ),
+    ).toStrictEqual({ eligible: true });
+    expect(
+      reopenEligibility(
+        steps(),
+        minute('2026-11-14T00:00'),
+        true,
+        false,
+        false,
+      ),
     ).toStrictEqual({ eligible: false, code: 'REOPEN_STEP_TWO_STARTED' });
   });
 
-  // Every step-1 state x step-2 state x round-2 state. Order of refusal:
-  // step 1 not closed, then step 2 started, then round 2 started.
+  // Every step-1 state x step-2 state x program-response x round-2 state. Order
+  // of refusal: step 1 not closed, then step 2 closed (a later step started),
+  // then a program responded, then round 2 started. Step 2 in progress with no
+  // program response is eligible (T-12, option A).
   const step1Nows = {
     closed: minute('2026-11-07T09:00'),
     in_progress: minute('2026-11-04T10:00'),
@@ -125,34 +218,39 @@ describe('reopenEligibility (FR-1)', () => {
   const matrix: {
     s1: keyof typeof step1Nows;
     s2: keyof typeof step2Shapes;
+    pr: boolean;
     r2: boolean;
     want: string;
   }[] = [];
   for (const s1 of ['closed', 'in_progress', 'upcoming'] as const) {
     for (const s2 of ['upcoming', 'in_progress', 'closed'] as const) {
-      for (const r2 of [false, true]) {
-        const want =
-          s1 !== 'closed'
-            ? 'REOPEN_NOT_CLOSED'
-            : s2 !== 'upcoming'
-              ? 'REOPEN_STEP_TWO_STARTED'
-              : r2
-                ? 'REOPEN_ROUND_TWO_STARTED'
-                : 'ELIGIBLE';
-        matrix.push({ s1, s2, r2, want });
+      for (const pr of [false, true]) {
+        for (const r2 of [false, true]) {
+          const want =
+            s1 !== 'closed'
+              ? 'REOPEN_NOT_CLOSED'
+              : s2 === 'closed'
+                ? 'REOPEN_STEP_TWO_STARTED'
+                : pr
+                  ? 'REOPEN_PROGRAMS_RESPONDED'
+                  : r2
+                    ? 'REOPEN_ROUND_TWO_STARTED'
+                    : 'ELIGIBLE';
+          matrix.push({ s1, s2, pr, r2, want });
+        }
       }
     }
   }
   it.each(matrix)(
-    'step 1 $s1 / step 2 $s2 / round 2 started=$r2 -> $want',
-    ({ s1, s2, r2, want }) => {
+    'step 1 $s1 / step 2 $s2 / program responded=$pr / round 2 started=$r2 -> $want',
+    ({ s1, s2, pr, r2, want }) => {
       const rows = steps();
       rows[1] = {
         ...rows[1]!,
         opensAt: minute(step2Shapes[s2].opensAt),
         closesAt: minute(step2Shapes[s2].closesAt),
       };
-      const got = reopenEligibility(rows, step1Nows[s1], true, r2);
+      const got = reopenEligibility(rows, step1Nows[s1], true, r2, pr);
       expect(got).toStrictEqual(
         want === 'ELIGIBLE'
           ? { eligible: true }

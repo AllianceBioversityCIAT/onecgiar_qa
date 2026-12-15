@@ -20,17 +20,22 @@ import type { FieldIssue } from '../users/users.errors.js';
 // are not here.
 
 export type ReopenRefusal =
-  'REOPEN_NOT_CLOSED' | 'REOPEN_STEP_TWO_STARTED' | 'REOPEN_ROUND_TWO_STARTED';
+  | 'REOPEN_NOT_CLOSED'
+  | 'REOPEN_STEP_TWO_STARTED'
+  | 'REOPEN_PROGRAMS_RESPONDED'
+  | 'REOPEN_ROUND_TWO_STARTED';
 
 export type ReopenEligibility =
   { eligible: true } | { eligible: false; code: ReopenRefusal };
 
 /**
- * Whether step 1 of a timeline can be reopened (FR-1, DD-2). The first refusal
- * in this order wins: step 1 is not `closed`; any later step is not `upcoming`
- * (a step 2 that opened, or a later one that did, or a closed one); round 2
- * started (`roundTwo`: a round-2 load, a membership entered in round 2, or a
- * round-1 membership the round-2 carry ended `not_finished`, P-20).
+ * Whether step 1 of a timeline can be reopened (FR-1, DD-2, DD-15). The first
+ * refusal in this order wins: step 1 is not `closed`; step 2 has `closed`, or
+ * any step after step 2 is not `upcoming` (step 2 `upcoming` or `in_progress`
+ * passes, T-12); a science program has responded on the timeline
+ * (`programsResponded`, P-25), whatever step 2 reads; round 2 started
+ * (`roundTwo`: a round-2 load, a membership entered in round 2, or a round-1
+ * membership the round-2 carry ended `not_finished`, P-20).
  *
  * States come from `viewTimeline`, so the hold (opened, no load: every step
  * reads `upcoming`) and the closing minute (open through :59, so `closed` only
@@ -41,6 +46,7 @@ export function reopenEligibility(
   now: RomeMinute,
   hasLoad: boolean,
   roundTwo: boolean,
+  programsResponded: boolean,
 ): ReopenEligibility {
   const { stepStates } = viewTimeline({
     steps,
@@ -52,12 +58,19 @@ export function reopenEligibility(
   if (stepStates[first] !== 'closed') {
     return { eligible: false, code: 'REOPEN_NOT_CLOSED' };
   }
-  const laterStarted = steps.some(
-    (step) =>
-      step.position !== first && stepStates[step.position] !== 'upcoming',
+  const second = Math.min(
+    ...steps.filter((step) => step.position !== first).map((s) => s.position),
   );
-  if (laterStarted) {
+  const stepTwoClosedOrLaterStarted = steps.some((step) => {
+    if (step.position === first) return false;
+    const state = stepStates[step.position];
+    return step.position === second ? state === 'closed' : state !== 'upcoming';
+  });
+  if (stepTwoClosedOrLaterStarted) {
     return { eligible: false, code: 'REOPEN_STEP_TWO_STARTED' };
+  }
+  if (programsResponded) {
+    return { eligible: false, code: 'REOPEN_PROGRAMS_RESPONDED' };
   }
   if (roundTwo) return { eligible: false, code: 'REOPEN_ROUND_TWO_STARTED' };
   return { eligible: true };

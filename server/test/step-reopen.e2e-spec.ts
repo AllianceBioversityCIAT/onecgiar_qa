@@ -372,11 +372,11 @@ describe('Step-1 reopen routes (e2e)', () => {
       expect(state.reopens).toEqual([]);
     });
 
-    it('REOPEN_STEP_TWO_STARTED: step 2 already open is 409, and the generic edit of the closed step stays LOCKED', async () => {
+    it('REOPEN_STEP_TWO_STARTED: step 2 has closed is 409, and the generic edit of the closed step stays LOCKED', async () => {
       seedTheClose();
-      w.adminClock.advance(2 * 24 * 3600 * 1000); // 10 Nov: step 2 is open
+      w.adminClock.advance(6 * 24 * 3600 * 1000); // 14 Nov: step 2 closed on the 13th
 
-      const res = await reopen({ version: 1, closesAt: '2026-11-12T23:59' });
+      const res = await reopen({ version: 1, closesAt: '2026-11-16T23:59' });
       const edit = await w.send('patch', `/timelines/${timelineId}`, {
         body: { version: 1, steps: [{ position: 1, closesOn: '2026-11-12' }] },
       });
@@ -392,6 +392,82 @@ describe('Step-1 reopen routes (e2e)', () => {
           }),
         ]),
       );
+    });
+
+    it('T-12: step 2 in progress with no program response is allowed: 200, and step 2 moves after the new close', async () => {
+      seedTheClose();
+      w.adminClock.advance(2 * 24 * 3600 * 1000); // 10 Nov: step 2 is open
+      expect((await preview()).body.data).toMatchObject({ eligible: true });
+
+      const res = await reopen({
+        version: 1,
+        closesAt: '2026-11-11T23:59',
+        step2OpensAt: '2026-11-12T00:00',
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({ reopenId: 1, counts: COUNTS });
+      expect(state.reopens).toHaveLength(1);
+      expect(qa.timelines[0]!.steps[1]!.opensAt).toBe('2026-11-12T00:00');
+    });
+
+    it('T-12: step 2 in progress without step2OpensAt is 400 VALIDATION_FAILED on steps[1].opensAt, and nothing is written', async () => {
+      seedTheClose();
+      w.adminClock.advance(2 * 24 * 3600 * 1000);
+
+      const res = await reopen({ version: 1, closesAt: '2026-11-11T23:59' });
+
+      expectError(res, 400, 'VALIDATION_FAILED');
+      expect(res.body.error.fields).toEqual([
+        expect.objectContaining({
+          field: 'steps[1].opensAt',
+          code: 'OVERLAPS_PREVIOUS_STEP',
+        }),
+      ]);
+      expect(state.reopens).toEqual([]);
+    });
+
+    it('T-12 REOPEN_PROGRAMS_RESPONDED: a program response is 409 on the reopen and the reason of the preview, and nothing is written', async () => {
+      seedTheClose();
+      w.adminClock.advance(2 * 24 * 3600 * 1000); // step 2 is open
+      qa.comments.push({
+        assessmentId: 1001,
+        authorId: 5,
+        state: 'open',
+        id: 7001,
+        fieldKey: 'f.a',
+        body: 'A comment',
+        visibleToProgramAt: new Date('2026-11-09T00:00:06Z'),
+      });
+      qa.spResponses.push({
+        id: 3000,
+        commentId: 7001,
+        kind: 'accept',
+        body: null,
+        responderName: 'A Program',
+        responderEmail: 'program@example.org',
+        programId: 3,
+        createdAt: new Date('2026-11-09T08:00:00Z'),
+      });
+
+      const previewed = await preview();
+      const res = await reopen({
+        version: 1,
+        closesAt: '2026-11-11T23:59',
+        step2OpensAt: '2026-11-12T00:00',
+      });
+
+      expect(previewed.status).toBe(200);
+      expect(previewed.body.data).toMatchObject({
+        eligible: false,
+        reason: 'REOPEN_PROGRAMS_RESPONDED',
+        counts: { back: 0 },
+      });
+      expectError(res, 409, 'REOPEN_PROGRAMS_RESPONDED');
+      expect(res.body.error.message).toBe(
+        'A science program has already responded on this timeline, so step 1 cannot be reopened.',
+      );
+      expect(state.reopens).toEqual([]);
     });
 
     it('REOPEN_ROUND_TWO_STARTED: a round-2 load is 409 and nothing is written', async () => {

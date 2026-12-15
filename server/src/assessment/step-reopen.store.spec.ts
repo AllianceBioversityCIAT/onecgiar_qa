@@ -162,6 +162,41 @@ describe('round two (P-20)', () => {
   });
 });
 
+describe('a program has responded (P-25, T-12)', () => {
+  const { sql: text, params } = store.buildProgramResponses(4).toSQL();
+
+  it('reads sp_comment_responses and joins response -> comment -> step assessment -> membership', () => {
+    expect(text).toContain('from `sp_comment_responses`');
+    expect(text).toContain(
+      'join `assessment_comments` on `sp_comment_responses`.`comment_id` = `assessment_comments`.`id`',
+    );
+    expect(text).toContain(
+      'join `result_assessments` on `assessment_comments`.`assessment_id` = `result_assessments`.`id`',
+    );
+    expect(text).toContain(
+      'join `timeline_results` on `result_assessments`.`timeline_result_id` = `timeline_results`.`id`',
+    );
+  });
+
+  it('filters by the timeline of the membership, and stops at the first row', () => {
+    expect(text).toContain('where `timeline_results`.`timeline_id` = ?');
+    expect(text).toMatch(/limit \?$/);
+    expect(params).toEqual([4, 1]);
+  });
+
+  it('does not narrow by step, round or deleted comment: any response of the timeline counts', () => {
+    for (const narrowing of [
+      'step_position',
+      'entry_round',
+      'deleted_at',
+      'withdrawn_at',
+      '`round`',
+    ]) {
+      expect(text).not.toContain(narrowing);
+    }
+  });
+});
+
 describe('a collision never fails the reopen (DD-12)', () => {
   /** A write db whose UPDATE rejects with the given error. */
   const failing = (error: unknown) =>

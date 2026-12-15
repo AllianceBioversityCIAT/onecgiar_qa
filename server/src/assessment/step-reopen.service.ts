@@ -44,7 +44,8 @@ const wholeSecond = (at: Date): Date =>
 
 /**
  * The reopen is refused for a business reason (FR-1): step 1 is not closed,
- * step 2 has started, or round 2 has started. The HTTP mapping is the
+ * step 2 has closed (or a later step started), a science program has
+ * responded, or round 2 has started. The HTTP mapping is the
  * controller's (T-8); the service only names the code.
  */
 export class ReopenRefusedError extends Error {
@@ -491,7 +492,15 @@ export class StepReopenService {
     if (steps.length === 0) return 'REOPEN_NOT_CLOSED';
     const hasLoad = await reads.hasLoad(timelineId);
     const roundTwo = await reads.hasRoundTwo(timelineId);
-    const eligibility = reopenEligibility(steps, now, hasLoad, roundTwo);
+    // P-25, P-26: under the reopen's timeline lock a response either committed before it (seen here) or is refused after it.
+    const programsResponded = await reads.hasProgramResponses(timelineId);
+    const eligibility = reopenEligibility(
+      steps,
+      now,
+      hasLoad,
+      roundTwo,
+      programsResponded,
+    );
     return eligibility.eligible ? null : eligibility.code;
   }
 }
