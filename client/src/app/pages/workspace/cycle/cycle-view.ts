@@ -9,7 +9,7 @@ import { CycleLoads } from './cycle-loads';
 import { EarlyMove } from './early-move';
 import { EarlyMoveDrawer } from './early-move-drawer';
 import { Timeline } from './cycle.mock';
-import { MenuAction, formatNumber, isStepInForce, loadTargets, stepRow, stepState, timelineStart, timelineVM } from './cycle.logic';
+import { MenuAction, formatNumber, isStepInForce, loadTargets, stepRow, stepState, timelineNow, timelineStart, timelineVM } from './cycle.logic';
 import { RomeClock } from '../../../core/domain/rome-clock';
 import { nowInRome } from '../../../core/domain/rome-date';
 import { LoadDrawer, LoadDrawerNames, RunRequest } from './load-drawer';
@@ -93,6 +93,11 @@ export class CycleView implements OnInit {
     return this.loadable().has(r.timeline.id) && isStepInForce(r.timeline, r.index, this.clock.minute());
   });
   protected readonly closedTotal = computed(() => this.closedList().length);
+  /** The main batch folds its steps only while it is Scheduled (not started); folded by default. UI state only. */
+  protected readonly mainFoldable = computed(() => this.officialVM()?.status === 'Scheduled');
+  protected readonly mainOpen = signal(false);
+  protected readonly mainStepsShown = computed(() => !this.mainFoldable() || this.mainOpen());
+  protected readonly mainNow = timelineNow;
 
   // ---- Drawers ----
   protected readonly peopleOpen = signal(false);
