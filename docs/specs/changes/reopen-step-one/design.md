@@ -4,7 +4,7 @@
 
 | Spec path | Requirements | Status | Last updated |
 |---|---|---|---|
-| docs/specs/changes/reopen-step-one | `requirements.md` (Phase 1 approved by Santi, 2026-12-11; amended by judgment round 1, see § 12) | Approved — Santi, 2026-12-11 (JUDGMENT: APPROVED ✅, `judgment.md`) | 2026-12-11 |
+| docs/specs/changes/reopen-step-one | `requirements.md` (Phase 1 approved by Santi, 2026-12-11; amended by judgment round 1, and by Santi's option A of 2026-12-15, see § 12) | Approved — Santi, 2026-12-11 (JUDGMENT: APPROVED ✅, `judgment.md`); eligibility amended by Santi, 2026-12-15 | 2026-12-15 |
 
 | Field | Value |
 |---|---|
@@ -75,7 +75,7 @@ server/
     timeline-reopens.ts         (new)
     timeline-audit-events.ts    (+ action reopen_step_one)
     assessment-audit-events.ts  (+ action reopen)
-  src/common/error-codes.ts     (+ REOPEN_NOT_CLOSED, REOPEN_STEP_TWO_STARTED, REOPEN_ROUND_TWO_STARTED)
+  src/common/error-codes.ts     (+ REOPEN_NOT_CLOSED, REOPEN_STEP_TWO_STARTED, REOPEN_PROGRAMS_RESPONDED, REOPEN_ROUND_TWO_STARTED)
   src/admin-config/timelines/timeline-rules.ts  (export the merged-state check; no rule changes)
   src/assessment/
     step-reopen.controller.ts   (new)  step-reopen.service.ts (new)  step-reopen.store.ts (new)
@@ -89,7 +89,7 @@ server/
     assessment.service.ts       (releaseAsIs: re-check the not-finished mark under the lock;
                                  view: changed fields of a re-locked round-1 result)
     assessment-view.ts          (round-1 path carries `changedInReporting` for a re-locked result)
-    assessment.errors.ts        (+ the three reopen errors)
+    assessment.errors.ts        (+ the four reopen errors)
     dto/reopen-step-one.dto.ts  (new)
 client/src/app/
   core/api/cycles-api.ts        (+ preview, reopen, latest)
@@ -161,10 +161,12 @@ The controller is class-level `@RequirePermission(Permission.ADMIN_ACCESS)`, lik
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
 | GET | `/api/v1/timelines/:id/steps/1/reopen-preview` | — | `{ eligible, reason?, counts: { back, notFinished, cancelled, relockQueued, keptQaed, activeElsewhere }, timelineVersion }` | 401 `AUTH_TOKEN_INVALID` / `AUTH_USER_NOT_ADMITTED`, 403 `AUTH_PERMISSION_DENIED`, 404 `TIMELINES_NOT_FOUND`, 503 |
-| POST (`@Idempotent()`) | `/api/v1/timelines/:id/steps/1/reopen` | `{ version, closesAt, step2OpensAt? }` (Rome local strings, same shape as the timeline edit) | `{ reopenId, counts, timeline }` | 400 `VALIDATION_FAILED` (field issues `BEFORE_TODAY`, `OVERLAPS_PREVIOUS_STEP`, `CLOSES_BEFORE_OPENS`), `MALFORMED_JSON`; 401; 403; 404 `TIMELINES_NOT_FOUND`; 409 `REOPEN_NOT_CLOSED`, `REOPEN_STEP_TWO_STARTED`, `REOPEN_ROUND_TWO_STARTED`, `TIMELINES_VERSION_STALE`, `CYCLES_CLOSED`; 503 |
+| POST (`@Idempotent()`) | `/api/v1/timelines/:id/steps/1/reopen` | `{ version, closesAt, step2OpensAt? }` (Rome local strings, same shape as the timeline edit) | `{ reopenId, counts, timeline }` | 400 `VALIDATION_FAILED` (field issues `BEFORE_TODAY`, `OVERLAPS_PREVIOUS_STEP`, `CLOSES_BEFORE_OPENS`), `MALFORMED_JSON`; 401; 403; 404 `TIMELINES_NOT_FOUND`; 409 `REOPEN_NOT_CLOSED`, `REOPEN_STEP_TWO_STARTED`, `REOPEN_PROGRAMS_RESPONDED`, `REOPEN_ROUND_TWO_STARTED`, `TIMELINES_VERSION_STALE`, `CYCLES_CLOSED`; 503 |
 | GET | `/api/v1/timelines/:id/reopens/latest` | — | `{ reopenId, createdAt, counts, settledCounts \| null, pendingRelocks, notRelocked: [{ resultCode, reason }] }`, or `null` when the timeline was never reopened or its step 1 closed again after the latest reopen | 401, 403, 404, 503 |
 
 - `reopen-preview` reads without locks. `reopen` recomputes everything under the lock and answers with the real counts (FR-2, *Numbers changed*).
+- **Refusal codes (amended 2026-12-15, Santi option A, DD-2, DD-15).** The preview's `reason` and the POST's 409 carry the same code, judged by the same rule, in this order: `REOPEN_NOT_CLOSED` (step 1 is not closed); `REOPEN_STEP_TWO_STARTED` (step 2 has closed, or a later step is not upcoming — the name is kept, only its meaning narrows); `REOPEN_PROGRAMS_RESPONDED` (new: a science program has responded on the timeline, P-25); `REOPEN_ROUND_TWO_STARTED`. A step 2 in progress with no program response is eligible.
+- **`step2OpensAt` when step 2 is in progress (amended 2026-12-15).** Required in effect: step 2's stored opening is at or before now, and the new close is at or after now, so a request without `step2OpensAt` always fails the existing overlap rule — 400 `VALIDATION_FAILED`, field `steps[1].opensAt`, code `OVERLAPS_PREVIOUS_STEP`. No new code: the client already maps that field (P-28). The new opening must be after the new close, so step 2 reads `upcoming` after the save. The reopen does not run the generic edit's `LOCKED` rule on step 2's opening (DD-1), so an in-progress step 2 can move.
 - "Until the next close" (FR-8): `latest` answers `null` once a `close` marker for step 1 exists with `done_at` after the reopen's `created_at`. The close records its marker only while step 1 is closed and stops its walk when it finds step 1 open (§ 7), so a walk that raced the reopen leaves no marker.
 - The new 409 codes are registered in `common/error-codes.ts`, like `ASSESSMENT_NOT_UNFINISHED` (P-18).
 - The POST calls `idempotency.markExecuted` inside its transaction, and the module provides the replay reader, like the timeline edit (P-19).
@@ -172,16 +174,18 @@ The controller is class-level `@RequirePermission(Permission.ADMIN_ACCESS)`, lik
 ## 7. Backend Module Design
 
 **`step-reopen-rules.ts` (pure).**
-- `reopenEligibility(steps, now, hasLoad, roundTwo)` answers eligible, or:
+- `reopenEligibility(steps, now, hasLoad, roundTwo, programsResponded)` answers eligible, or, first match wins (amended 2026-12-15, Santi option A):
   - `REOPEN_NOT_CLOSED` when step 1 is not `closed`;
-  - `REOPEN_STEP_TWO_STARTED` when step 2 is not `upcoming`;
-  - `REOPEN_ROUND_TWO_STARTED` when the timeline has a round-2 load or any membership with `entry_round > 1`, or any round-1 membership ended `not_finished` by the round-2 carry (P-20).
+  - `REOPEN_STEP_TWO_STARTED` when step 2 is `closed`, or any step after step 2 is not `upcoming` (step 2 `upcoming` or `in_progress` passes);
+  - `REOPEN_PROGRAMS_RESPONDED` when `programsResponded`: the timeline has at least one program response (P-25). Judged whatever step 2's state, so the DD-10 premise holds in every case;
+  - `REOPEN_ROUND_TWO_STARTED` when the timeline has a round-2 load or any membership with `entry_round > 1`, or any round-1 membership ended `not_finished` by the round-2 carry (P-20). An early move to step 3 is a round-2 load, so it lands here (P-28).
+- `programsResponded` is one store read: `EXISTS` an `sp_comment_responses` row whose comment's assessment belongs to a membership of the timeline (any step, any round, a deleted comment included). The preview and the reopen call the same `refusal()` path; the reopen calls it after the timeline `FOR UPDATE` (step 2 below).
 - The new dates are checked by the merged-state check of `timeline-rules.ts`, exported for this use with no rule change (order, overlap, closes-before-opens, DST: P-2). `BEFORE_TODAY` is checked on the new close.
 - `endedAfterClose(finishedAt, oldClosesAt)`: `compareMinutes(nowInRome(finishedAt), oldClosesAt) > 0`. Step 1 stays open through the `:59` of its closing minute, so only an end in a **later** minute counts (C-6, P-16).
 
 **`StepReopenService.reopen`.** One READ COMMITTED transaction with the same lock order as the close and the ack (P-4):
 1. cycle `FOR SHARE`, timeline `FOR UPDATE`, version check;
-2. eligibility under the lock;
+2. eligibility under the lock, program responses included (P-26: a response commits under the timeline `FOR SHARE`, so it is either visible to this read or refused `SP_STEP_CLOSED` after the commit, because step 2 is upcoming by then);
 3. update step 1 `closes_at` (and step 2 `opens_at`), bump the timeline version;
 4. select the memberships to move back (below), in id order;
 5. insert the `timeline_reopens` row with zero counts (the `reopen_id` foreign keys of § 5 need it before any release or re-lock row is written); lock their step-1 assessments `FOR UPDATE`, sorted;
@@ -254,7 +258,7 @@ A `qaed` release that is still unsent is cancelled like any other, and its resul
 
 When Reporting is down, the tag shows without the value. Round-1 rows are keyed by the round-1 membership id, so they never show in round 2.
 
-**Errors.** `REOPEN_NOT_CLOSED`, `REOPEN_STEP_TWO_STARTED`, `REOPEN_ROUND_TWO_STARTED`: 409, in `assessment.errors.ts` and `common/error-codes.ts`. Reporting errors never reach the Admin request: they live in the outbox.
+**Errors.** `REOPEN_NOT_CLOSED`, `REOPEN_STEP_TWO_STARTED`, `REOPEN_PROGRAMS_RESPONDED`, `REOPEN_ROUND_TWO_STARTED`: 409, in `assessment.errors.ts` and `common/error-codes.ts`. `REOPEN_STEP_TWO_STARTED` now means "step 2 has closed, or a later step started" and its message says so (DD-15). Reporting errors never reach the Admin request: they live in the outbox.
 
 **Observability (NFR-5).**
 - One log line per reopen: `step_reopen`, timeline id, counts, duration.
@@ -277,6 +281,7 @@ When Reporting is down, the tag shows without the value. Round-1 rows are keyed 
   3. **Confirm:** primary button "Reopen step 1", secondary "Cancel". Busy state while saving.
   4. **Summary:** after the save, the real counts. Then `reopens/latest` (`pendingRelocks`, `relocked`, the "not locked again" list), polled every 30 s while `pendingRelocks > 0`, up to 15 min (NFR-2).
 - **States:** loading preview, not eligible (with reason, no action), error (toast + stay open), success.
+- **Amended 2026-12-15 (Santi option A, client is Yeck's):** the action also shows on a closed step 1 whose step 2 is in progress, when the preview says `eligible`. The reason texts gain `REOPEN_PROGRAMS_RESPONDED` ("A science program has already responded on this timeline, so step 1 can no longer be reopened."), and `REOPEN_STEP_TWO_STARTED` now reads as "step 2 has closed". With step 2 in progress the step-2 opening is always asked for (it must move after the new close), and the dialog says step 2 goes back to upcoming until then.
 - 360 px: the dialog stacks its fields. Tokens: existing `--warning` for the notice; no new token.
 - **Review page:** the "Changed in Reporting Tool on <date>" tag already exists for round 2 (`changedInReporting`, P-21). Showing it in round 1 needs the server branch of § 7 and a client change in `pages/workspace/review/**`, Yeck's area. It is its own task (T-10, server + client), coordinated with Yeck.
 - **Ownership:** `step-drawer.ts` is next to Yeck's `cycle.logic.ts` and `timeline-actions.ts` (work split, 2026-12-10). The dialog is a new file. The drawer change is one added action. Coordinate with Yeck before merge.
@@ -292,7 +297,7 @@ When Reporting is down, the tag shows without the value. Round-1 rows are keyed 
 | ID | Decision | Alternatives rejected | Consequence | Requirements |
 |---|---|---|---|---|
 | DD-1 | A dedicated reopen endpoint in the assessment module. The generic `PATCH /timelines/:id` keeps `LOCKED` for closed steps; `timeline-rules.ts` only exports its merged-state check | Relax `checkLocks` in the generic edit: that path runs its rules outside the transaction (P-3), would mix undo side effects into every timeline edit, and touches Yeck's area | Explicit action with its own confirmation, audit and preview | FR-1, FR-2, NFR-7 |
-| DD-2 | Eligibility: step 1 `closed`, step 2 `upcoming`, and no round-2 load or carry, judged under the timeline lock | Allow while step 2 is in progress with no program answer (Q-5 says no) | A timeline whose step 2 opens right at the step-1 close cannot be reopened (risk R-1) | FR-1 |
+| DD-2 | Eligibility (amended 2026-12-15, Santi option A): step 1 `closed`; step 2 `upcoming` or `in_progress`; no program response on the timeline; no round-2 load or carry — all judged under the timeline lock. A step 2 in progress moves back to `upcoming` with a new opening after the new close | Step 2 `upcoming` only (Q-5's 2026-12-11 answer): QA timelines run back to back, so step 2 opens the minute after step 1 closes and the reopen was practically never usable (found in the G-2 walk) | The reopen works on back-to-back timelines. Once any program has responded, it is refused (`REOPEN_PROGRAMS_RESPONDED`): moving the result back would undo an answer the program already gave | FR-1 |
 | DD-3 | Select system ends, not-finished marks, and Admin ends in a later Rome minute than the close | Select only `ended_by_system` (excludes Admin ends, against Q-3's assumption); a SQL time comparison (zone unknown, P-16) | Switching to system-only is one predicate if MG answers otherwise | FR-3 |
 | DD-4 | One transaction for all QA writes, timeline `FOR UPDATE` first | One transaction per result (like the close) | All or nothing (FR-9). The ack waits for it; the close walk waits and then stops (C-4). 2,000 results × a few writes, in batches, to be measured on qatest against the 5 s of NFR-2 | FR-9, NFR-1 |
 | DD-5 | Re-lock through a new outbox sent by the existing sweeper, up to 10 rounds per sweep | Call intake inside the request; one round per sweep (40 min for 2,000) | Reporting downtime never fails the reopen; retries and pacing reuse the release pattern | FR-5, NFR-2, NFR-3 |
@@ -305,6 +310,7 @@ When Reporting is down, the tag shows without the value. Round-1 rows are keyed 
 | DD-12 | Un-end with a guarded UPDATE; a collision is counted, never an error | Pre-read and then update | A concurrent load in another timeline cannot make the reopen fail | FR-3, FR-9 |
 | DD-13 | The close walk re-checks under its share lock that step 1 is still closed, stops with no marker when it is not, and records its marker only while step 1 is closed | Rely on the timeline `FOR UPDATE` alone | It only delayed the walk; now the walk stops and leaves no stale marker (C-4) | FR-7, FR-8, FR-9 |
 | DD-14 | A pending re-lock holds back any later release of the same result; a re-lock whose membership ended again becomes `superseded` | No ordering | Reporting always sees intake before the next release (S-1) | FR-5, FR-7 |
+| DD-15 | (2026-12-15) Keep the code `REOPEN_STEP_TWO_STARTED` for "step 2 has closed, or a later step started", with a corrected message, and add `REOPEN_PROGRAMS_RESPONDED` for a program response | Rename the code (e.g. `REOPEN_STEP_TWO_CLOSED`): Yeck's client on `origin/dev` already maps `REOPEN_STEP_TWO_STARTED` (P-28), and a rename breaks it for no behavior gain | The name is narrower in meaning than it reads; the message and this row say what it means. The client needs one new code, not a rename | FR-1 |
 
 **Reversion challenge (Step 2.3).**
 - **DD-7** removes the one-release-per-assessment unique key.
@@ -312,8 +318,8 @@ When Reporting is down, the tag shows without the value. Round-1 rows are keyed 
   - *Answer:* `live_key` keeps one live row per assessment, the plain index keeps the FK, and the double-release test of `round-one-shared-assessment` (its NFR-2) still applies to live rows.
   - *Kept*, with a test that a second insert for the same assessment fails while the first is live.
 - **DD-10** turns visibility back off.
-  - *Can a program already have answered?* Program answers need step 2 in progress (P-12), and DD-2 requires it `upcoming`.
-  - *Safe.*
+  - *Can a program already have answered?* Program answers need step 2 in progress (P-12). Since 2026-12-15, DD-2 lets step 2 be in progress, but refuses the reopen when any program response exists on the timeline, judged under the timeline `FOR UPDATE` (P-25). A response that races the reopen takes the timeline `FOR SHARE` first and re-checks the programs step: after the reopen commits, step 2 is `upcoming` and the response is refused `SP_STEP_CLOSED` (P-26).
+  - *Safe.* What cannot be undone is a read: a program may have seen the comments while step 2 was open (FR-1 note).
 - **`releaseAsIs` re-check** removes an assumption ("never cleared").
   - *What does it break?* Nothing that ships today. A release-as-is that raced a reopen is refused with the existing 409 instead of ending a result that went back.
 
@@ -321,7 +327,7 @@ When Reporting is down, the tag shows without the value. Round-1 rows are keyed 
 
 | Measure | Estimate | How |
 |---|---|---|
-| Tasks | 10 | T-1 settle P-14a / P-14b with Reporting · T-2 migration + schema · T-3 rules (pure) · T-4 reopen service + store · T-5 release changes (cancel, late ack by outcome, claim ordering) · T-6 re-lock outbox + field changes · T-7 close walk stop, guarded marker, `releaseAsIs` re-check · T-8 controller, errors, idempotency, e2e · T-9 Cycle dialog · T-10 round-1 "Changed in Reporting" tag, server view branch + client (with Yeck) |
+| Tasks | 12 (T-11 added 2026-12-15 for P-24; T-12 added 2026-12-15 for Santi's option A: reopen while step 2 is in progress; both inside the LOC and review budget below) | T-1 settle P-14a / P-14b with Reporting · T-2 migration + schema · T-3 rules (pure) · T-4 reopen service + store · T-5 release changes (cancel, late ack by outcome, claim ordering) · T-6 re-lock outbox + field changes · T-7 close walk stop, guarded marker, `releaseAsIs` re-check · T-8 controller, errors, idempotency, e2e · T-9 Cycle dialog · T-10 round-1 "Changed in Reporting" tag, server view branch + client (with Yeck) |
 | Production LOC | ~4,600 (raised 2026-12-14 night by Santi from ~4,000 after T-10's server part, for T-9 and T-10's client part; raised 2026-12-14 by Santi from ~3,000 before T-6, to cover T-6, T-9 and T-10; raised 2026-12-11 from ~1,230 after T-4: the reopen store writes its own queries because `assessment.store.ts` is owned by Yeck) | — |
 | Test LOC | ~7,300 (raised 2026-12-14 night by Santi from ~6,500 after T-10's server part, for T-9 and T-10's client part; raised 2026-12-14 by Santi from ~5,000 before T-6; raised 2026-12-11 from ~1,800) | One suite per defect-class gate: lock and eligibility matrix, selection by end kind and Rome minute, release race fakes, re-lock outbox fakes, close-walk race and marker, second close, program view, round-1 changed-field view, e2e per route, client dialog states (KZ-auth--user-management--core-2) |
 | Review rounds | 20 (raised 2026-12-14 by Santi from 16 before T-6) | One per task (10), plus one more for each of T-2, T-4, T-5, T-6, T-7 and T-10 (concurrency, migration, or two areas) |
@@ -330,7 +336,7 @@ Depth stays **Full**.
 
 ## 11. Premise Ledger
 
-Count: 23 rows — 21 verified (P-14a and P-22 on Reporting TEST, 2026-12-14; P-14b by the Reporting team, 2026-12-11), 2 `UNVERIFIED` (Low: P-15, P-16 in part).
+Count: 27 rows — 25 verified (P-14a and P-22 on Reporting TEST, 2026-12-14; P-14b by the Reporting team, 2026-12-11; P-25…P-28 at source, 2026-12-15), 2 `UNVERIFIED` (Low: P-15, P-16 in part).
 Blast-radius triggers: `live-path` (an Admin action in the Cycle drawer), `shared-state` (release rows, memberships, comment visibility, the close walk, `releaseAsIs`), `consumer` (release status enum, unique key, audit enums, error codes).
 
 | # | Claim | Class | Citation (as run) | Verified at | If false | Settled by |
@@ -359,7 +365,14 @@ Blast-radius triggers: `live-path` (an Admin action in the Cycle drawer), `share
 | P-21 | `reporting_field_changes` and `recordReportingChanges` exist (idempotent on `timeline_result_id, field_key`); the view reads the changes and builds `changedInReporting` only on the round-2 path; the field's current value comes from a view-time read, not from the table | existence | `server/drizzle/0015_reporting_field_changes.sql`; `assessment.store.ts:662`, `:1208-1213`, `:1805-1816`; `assessment.service.ts:3289-3301`, `:3590`; `assessment-view.ts:434`, `:779-783` | 2193564a | T-10's round-1 branch changes shape (Low) | — |
 | P-22 | Reporting intake on a result Reporting still holds In QA (the cancelled release never landed) answers `taken` and changes nothing | data-env | **Tried on Reporting TEST 2026-12-14 (Santi, Postman):** result code 9130 (id 11598), pending in QA timeline 55 and In QA; intake `{phase_year: 2026, result_ids: [11598]}` → `taken: [{result_id: 11598, result_code: 9130, changed: false}]`, `not_taken: []`; prtest unchanged (SUBMITTED, "Under QA review") | Reporting TEST, 2026-12-14 | A' unsafe: fall back to option B, the lost-late-ack gap recorded as an accepted risk (Medium) | G-1: the Reporting team answers, and one intake on Reporting TEST on a result already In QA |
 
-Consumers carried to tasks: P-11 → T-4; P-13 and the audit enums → T-2 and T-5; P-18 → T-8; P-10 → T-9; P-21 → T-6 and T-10.
+| P-25 | (2026-12-15) A program's only write in QA is a response row: `PUT /sp/comments/:commentId/response` runs one transaction that moves the comment's state, inserts one `sp_comment_responses` row, and writes a `PROGRAM` comment event. The assessor's clarification answer (`comment_clarification_answers`) needs a pending `request_clarification` response first. So "a program has responded on the timeline" is exactly: an `sp_comment_responses` row whose comment (`comment_id` → `assessment_comments.assessment_id` → `result_assessments.timeline_result_id` → `timeline_results.timeline_id`) belongs to the timeline. Link codes and sessions are logins, not responses | existence | Route `sp-view/sp-view.controller.ts:162`; transaction `sp-view/sp-response.service.ts:211-245` (state `:224`, insert `:227`, event `:236-244`); the one insert `sp-view/sp-response.unit-of-work.ts:107-116`; the clarification answer gated on a pending request `sp-response.unit-of-work.ts:133-137`, `sp-response.service.ts:342-343`; route `sp-view/sp-assessor.controller.ts:54`; other SP writes are logins only, `sp-view/sp-access.store.ts:64,85,105`; joins `schema/sp-comment-responses.ts:36`, `schema/assessment-comments.ts:58`, `schema/result-assessments.ts:45`; `grep -rn "spCommentResponses" server/src` (non-spec, non-schema) → only reads in `assessment.store.ts:1109-1138` besides the insert | `687e8a7a` | Another program-side write would not refuse the reopen (High) | — |
+| P-26 | (2026-12-15) A program response takes the timeline `FOR SHARE` and re-checks, under it, that the programs step is `in_progress`; the clarification answer does the same. The reopen takes the timeline `FOR UPDATE`. So a response committed before the reopen's lock is seen by its `EXISTS` read (READ COMMITTED), and a response waiting on the lock sees step 2 `upcoming` after the commit and is refused `SP_STEP_CLOSED` (a clarification answer: `ASSESSMENT_STEP_CLOSED`). The program view shows comments only while the programs step has started **and** `visible_to_program_at` is set, so after a reopen with step 2 back to `upcoming` no comment of the timeline is shown | shared-state | `sp-response.service.ts:211-217` (respond), `:347-353` (clarification answer); `step-reopen.service.ts` step 1 of the transaction (`lockTimeline`); `sp-view/sp-thread.ts:76-77` (`commentsVisibleIn`); `sp-view.store.ts:282`, `:394` (`visible_to_program_at IS NOT NULL`) | `687e8a7a` | A response could land after the reopen judged "no response" (High) | — |
+| P-27 | (2026-12-15) QA sends no email when step 2 opens: the only senders are the step-1 reminder and the access-code email. The close and reminder jobs cover step 1 only | existence | `grep -rn "email.send" server/src` (non-spec) → `assessment/step-close.service.ts:252` (step-1 reminder), `notifications/access-notifier.service.ts:38` (access code); `step-close.store.ts:51`, `:241-242` (step 1, `assessors`) | `687e8a7a` | A "step 2 open" email cannot be taken back: an advisory, not a blocker (Low) | — |
+| P-28 | (2026-12-15) Yeck's client on `origin/dev` maps `REOPEN_STEP_TWO_STARTED` and sends `step2OpensAt` when the new close runs into step 2's opening, and maps `steps[1]` field issues. An early move to step 3 is a round-2 load started while step 2 is in progress | consumer | `git grep REOPEN_ origin/dev -- client` → `core/api/cycles.models.ts:186-200`, `pages/workspace/cycle/step-reopen.logic.ts:27,125,146`, `step-reopen-dialog.ts:376,431-435`; `common/error-codes.ts:298-301` (`EARLY_STEP_NOT_PROGRAMS`); `docs/specs/changes/move-ahead-early/proposal.md` § 3 | `687e8a7a`, `origin/dev` | A rename would break the client (Low, DD-15) | — |
+
+Consumers carried to tasks: P-11 → T-4; P-13 and the audit enums → T-2 and T-5; P-18 → T-8; P-10 → T-9; P-21 → T-6 and T-10; P-25, P-26 → T-12; P-28 → T-12 (client follow-up for Yeck).
+
+P-23 and P-24 are left free for the T-11 amendment (its decision cites P-24).
 
 ## 12. Requirement amendments from judgment round 1
 
@@ -376,3 +389,12 @@ Applied to `requirements.md` and marked there "amended 2026-12-11, judgment roun
 | FR-9, FR-3 | The all-or-nothing clause applies to results that go back; an "active elsewhere" scenario is added | A2-8 (round 2) |
 | NFR-6 | The migration swaps one unique key; the rollback is safe only before the first reopen | A2-2 (round 2) |
 | § 4 | Q-6 (reminder) added | A2-5, B2-7 (round 2) |
+
+**Amendment of 2026-12-15 (Santi, product owner — option A, typed by him).** Found in the G-2 walk: QA timelines run back to back, so step 2 opens the minute after step 1 closes and the "step 2 upcoming" rule made the reopen practically unusable. Decision: a reopen of a closed step 1 is allowed while step 2 is in progress, as long as no science program has responded on that timeline; any program activity refuses it with a clear code. It supersedes Q-5's answer of 2026-12-11 (MG to be informed by Santi).
+
+| Requirement | Change | Source |
+|---|---|---|
+| FR-1, § 2, § 4 | Step 2 in progress with no program response is eligible; step 2 goes back to `upcoming`; new scenarios *Step 2 open, no program response* and *Step 2 open, a program already responded*; the old *Step 2 already open* becomes *Step 2 closed or round 2 started* | Santi, 2026-12-15 |
+| Q-5 | Decided by Santi, supersedes MG's 2026-12-11 answer | Santi, 2026-12-15 |
+| § 6, § 7, DD-2, DD-15 | New 409 `REOPEN_PROGRAMS_RESPONDED`; `REOPEN_STEP_TWO_STARTED` kept with a narrower meaning; `step2OpensAt` required in effect when step 2 is in progress | Santi, 2026-12-15; P-25…P-28 |
+| § 10.1 | One more task (T-12) | — |

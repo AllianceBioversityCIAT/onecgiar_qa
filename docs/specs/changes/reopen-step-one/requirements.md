@@ -4,7 +4,7 @@
 
 | Spec path | Status | PRD stories | Last updated |
 |---|---|---|---|
-| docs/specs/changes/reopen-step-one | Approved — Santi, 2026-12-11 (Phase 1 and the judgment amendments) | US-5, US-8 | 2026-12-11 |
+| docs/specs/changes/reopen-step-one | Approved — Santi, 2026-12-11 (Phase 1 and the judgment amendments); FR-1 amended by Santi, 2026-12-15 (option A: reopen while step 2 is in progress, no program response) | US-5, US-8 | 2026-12-15 |
 
 | Field | Value |
 |---|---|
@@ -15,13 +15,13 @@
 | Approval Mode | gated (inherited from `proposal.md`) |
 | Source | `proposal.md` (approved by Santi, 2026-12-11); Mariagiulia's answers on F-060 (Teams, 2026-12-11) |
 | Extends | `changes/round-one-shared-assessment` (FR-6, FR-7, FR-8); `admin-config/timeline-step-times` (a separate reopen action next to the `LOCKED` rule, which does not change) |
-| Open questions | Q-1, Q-2 (Reporting team); Q-3, Q-4, Q-5 (Mariagiulia); Q-6 (Santi) — see § 4 *Assumptions* |
+| Open questions | Q-1, Q-2 (Reporting team); Q-3, Q-4 (Mariagiulia); Q-6 (Santi) — see § 4 *Assumptions*. Q-5 is decided (Santi, 2026-12-15) |
 
 ## 2. Executive Summary
 
 Step 1 sometimes closes by mistake, for example with a close date that was wrong and gets noticed a minute later. Today that cannot be undone: a closed step is locked, and the close has already sent the results to Reporting.
 
-With this change, an Admin can move the close date of a closed step 1 into the future, as long as step 2 has not opened. QA then puts the timeline back as it was before the close:
+With this change, an Admin can move the close date of a closed step 1 into the future, as long as no science program has responded on that timeline. Step 2 may already be open: it goes back to upcoming, with a new opening after the new close. QA then puts the timeline back as it was before the close:
 
 - every result the close ended is open again in step 1;
 - releases not sent yet are cancelled;
@@ -44,7 +44,7 @@ With this change, an Admin can move the close date of a closed step 1 into the f
 ## 4. System Context & Scope
 
 **In scope**
-- Unlock the close date of a closed step 1 while step 2 has not opened (Admin).
+- Unlock the close date of a closed step 1 while step 2 is upcoming, or in progress with no program response on the timeline (Admin; Santi, 2026-12-15).
 - A preview of what the reopen will do, before it is saved.
 - Undo of the close ends of that timeline's step 1, cancellation of unsent releases, re-lock of sent ones.
 - The fields the program changed on each re-locked result, marked on the review page.
@@ -52,7 +52,7 @@ With this change, an Admin can move the close date of a closed step 1 into the f
 - Audit and logs.
 
 **Out of scope**
-- Reopening after step 2 opened, or reopening any other step (MG, 2026-12-11: Admin handles leftovers in step 2).
+- Reopening once a science program has responded on the timeline, or once step 2 has closed; reopening any other step. An Admin handles leftovers in step 2 (MG, 2026-12-11).
 - Round 2 and later ends (Lead, TPB, PPU).
 - Undo of a single result.
 - KPs released right after a load (`not_in_qa`, `auto_validated`): they were never assessed in step 1.
@@ -80,7 +80,7 @@ With this change, an Admin can move the close date of a closed step 1 into the f
 | Q-2 | Can intake lock a result the program has unsubmitted to edit? | Reporting team | No: it comes back `not_taken` | Nothing changes: FR-5 already reports refusals |
 | Q-3 | Do results an Admin ended by hand after the close also go back? | Mariagiulia | Yes: "all results back" (MG, 2026-12-11) | FR-3 is limited to system ends |
 | Q-4 | Do the assessors' sign-offs survive a reopen? | Mariagiulia | Yes: they stay as history, and "changed later by" shows new writes | FR-3 also clears sign-offs |
-| Q-5 | If step 2 opens right at the step-1 close, is a reopen needed while step 2 is open? | Mariagiulia | No (MG, 2026-12-11: only before step 2) | A new requirement for step 2, out of this spec |
+| Q-5 | If step 2 opens right at the step-1 close, is a reopen needed while step 2 is open? | Santi (product owner) | **Decided, Santi, 2026-12-15 (option A):** yes. QA timelines run back to back (step 2 opens the minute after step 1 closes), so "only before step 2" made the reopen unusable. A reopen is allowed while step 2 is in progress, as long as no science program has responded on that timeline; any program response refuses it. This supersedes MG's answer of 2026-12-11 ("only before step 2"); Santi informs MG | — (decided) |
 | Q-6 | After a reopen, should assessors get the step-1 reminder email again before the new close? | Santi | No: the reminder is not sent twice | The reopen also clears the reminder record, and the reminder goes out again |
 
 ## 5. Stakeholders / Personas
@@ -96,7 +96,11 @@ With this change, an Admin can move the close date of a closed step 1 into the f
 
 ### FR-1: Admin reopens a closed step 1
 
-An ADMIN SHALL be able to reopen a **closed** step 1 by moving its closing date to a moment after now, when step 2 of the same timeline has not opened yet and round 2 has not started for the timeline. In the same action the Admin MAY move step 2's opening date, which keeps the order of the steps. The reopen is its own action; the ordinary timeline edit keeps refusing changes to a closed step (`LOCKED`) as today. *(Amended 2026-12-11, judgment round 1 — approved by Santi, 2026-12-11.)*
+An ADMIN SHALL be able to reopen a **closed** step 1 by moving its closing date to a moment after now, when step 2 of the same timeline is upcoming or in progress, no science program has responded on that timeline, and round 2 has not started for the timeline. In the same action the Admin MAY move step 2's opening date, which keeps the order of the steps; when step 2 is in progress the Admin MUST move it to after the new close, and step 2 goes back to upcoming. The reopen is its own action; the ordinary timeline edit keeps refusing changes to a closed step (`LOCKED`) as today. *(Amended 2026-12-11, judgment round 1 — approved by Santi, 2026-12-11. Amended 2026-12-15, Santi, option A: step 2 in progress with no program response is allowed; supersedes Q-5's answer of 2026-12-11.)*
+
+A **program response** is any answer a science program saved in QA on a comment of a result of that timeline: accept, accept with comment, disagree, or a clarification request (design § 11 P-25). Opening the program view, reading comments or asking for an access code is not a response.
+
+What a reopen with step 2 in progress cannot undo, and does not try to: a program may already have read the step-1 comments in the program view, and may have received an access-code email (P-27). QA sends no email when step 2 opens, so there is no "step 2 is open" email to take back (P-27).
 
 #### Scenario: Mistaken close, step 2 not open
 - GIVEN step 1 of timeline T closed at 10:00, and step 2 opens tomorrow
@@ -105,12 +109,25 @@ An ADMIN SHALL be able to reopen a **closed** step 1 by moving its closing date 
 - BUT it must NOT accept a new close that is before now, to the minute (`BEFORE_TODAY`)
 - AND IT MUST still refuse a change to step 1's opening date (`LOCKED`)
 
-#### Scenario: Step 2 already open
-- GIVEN step 2 of T is in progress
+#### Scenario: Step 2 open, no program response
+- GIVEN step 1 of T closed at 23:59 yesterday, step 2 opened at 00:00 today, and no science program has responded on T
+- WHEN an Admin moves step 1's close to next Friday 23:59 and step 2's opening to the Monday after
+- THEN the save is accepted: step 1 of T reads `in_progress`, and step 2 reads `upcoming` with its new opening
+- AND the program no longer sees the comments of the results that went back (FR-3)
+- BUT it must NOT accept the reopen without a new step-2 opening after the new close (`OVERLAPS_PREVIOUS_STEP` on `steps[1].opensAt`)
+
+#### Scenario: Step 2 open, a program already responded
+- GIVEN step 2 of T is in progress, and a science program has responded on one comment of T
 - WHEN an Admin tries to reopen step 1
-- THEN the reopen is refused, saying step 2 has started
-- AND IT MUST refuse it for every step past step 1 that has closed or is in progress
-- AND IT MUST refuse it when round 2 has started for T (a round-2 load, or results carried to round 2)
+- THEN the reopen is refused, saying a program has already responded (`REOPEN_PROGRAMS_RESPONDED`), and nothing is written
+- AND IT MUST refuse it the same way when the response is saved after the preview and before the Admin confirms
+
+#### Scenario: Step 2 closed or round 2 started
+- GIVEN step 2 of T has closed
+- WHEN an Admin tries to reopen step 1
+- THEN the reopen is refused, saying step 2 has closed (`REOPEN_STEP_TWO_STARTED`)
+- AND IT MUST refuse it for every step past step 2 that has closed or is in progress
+- AND IT MUST refuse it when round 2 has started for T (a round-2 load, an early move to step 3, or results carried to round 2)
 - AND the ordinary timeline edit still refuses a change to the dates of a closed step (`LOCKED`)
 
 #### Scenario: Not an Admin
@@ -283,7 +300,8 @@ The QA part of a reopen (FR-3, FR-4, FR-7, and the queue of re-locks for FR-5) S
 
 | Defect class this spec can produce | Gate (command or check) | Substitute / accepted risk |
 |---|---|---|
-| A step that must stay locked becomes editable, or a valid reopen is refused | Unit tests over the reopen eligibility, every step-1 state × step-2 state × round-2 state, plus the unchanged timeline-edit lock suite (`cd server && pnpm test`) | — |
+| A step that must stay locked becomes editable, or a valid reopen is refused | Unit tests over the reopen eligibility, every step-1 state × step-2 state × program response × round-2 state, plus the unchanged timeline-edit lock suite (`cd server && pnpm test`) | — |
+| A reopen saved after a program response (race between the preview and the save) | Unit test of the reopen with a response that appears after the preview, judged under the timeline lock | MySQL ordering of the response's timeline `FOR SHARE` against the reopen's `FOR UPDATE`: qatest walk at G-2 |
 | A result left ended, or a non-step-1 result (KP, old end) moved back | Unit tests of the reopen selection over each end kind | — |
 | A cancelled release still sent, or a sent one not locked again (race) | Unit tests with a fake store, plus the MySQL integration suite (skip-gated) | No local database in this org: the MySQL run happens on qatest after the deploy, with a human walk at the HITL pause |
 | Duplicate intake, or endless retry on `not_taken` | Unit tests with a fake feed (taken, not taken, 5xx, timeout) | — |
@@ -299,7 +317,7 @@ The QA part of a reopen (FR-3, FR-4, FR-7, and the queue of re-locks for FR-5) S
 
 | ID | Title | Scenarios | Owning task(s) |
 |---|---|---|---|
-| FR-1 | Admin reopens a closed step 1 | Mistaken close · Step 2 already open · Not an Admin | tasks.md |
+| FR-1 | Admin reopens a closed step 1 | Mistaken close · Step 2 open, no program response · Step 2 open, a program already responded · Step 2 closed or round 2 started · Not an Admin | tasks.md |
 | FR-2 | The Admin sees what the reopen will do | Preview · Numbers changed | tasks.md |
 | FR-3 | Results the close ended go back to step 1 | Returned · Not finished · Admin ended after close · Quality Assessed already in Reporting · Active in another timeline · Not step-1 ends | tasks.md |
 | FR-4 | Unsent releases are cancelled | Close a minute ago · Release in flight | tasks.md |
