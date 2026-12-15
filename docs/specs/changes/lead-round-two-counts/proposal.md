@@ -101,7 +101,7 @@ All three are 0 on a timeline (or scope) with no round-2 memberships. Yeck draws
 |---|---|---|
 | R1 | Same files as QA-11 (`worklist.store.ts`, `worklist.model.ts`, in-memory fake) | Both additive; whoever merges second resolves a small conflict. QA-11 is held until PR #23 |
 | R2 | Scope of the counts: caller vs whole timeline | Caller scope, like every other counter (an Admin sees the whole timeline; a Lead sees their own results) |
-| Q1 | A round-2 membership that **ended without a Lead finish** (removed from Reporting, `removed` / `removed_not_submitted`): which bucket? | **Decided** (coordination session `onecgiar-qa-a1`, Santi-delegated, 2026-12-15): no bucket; it stays visible in `byStatus`. The contract documents that `validated + escalated + notYetAssessed` may be less than the round-2 total for that reason |
+| Q1 | A round-2 membership that **ended without a Lead finish** (removed from Reporting, `removed` / `removed_not_submitted`): which bucket? | **Decided** (coordination session `onecgiar-qa-a1`, Santi-delegated, 2026-12-15): no bucket; it stays visible in `byStatus`. The contract documents that `validated + escalated + notYetAssessed` may be less than the round-2 total for that reason | — *Note after Judgment Day: `removed` / `removed_not_submitted` are round-1 states; the round-2 case is an ended (`released_qaed`) or Auto-validated membership, see requirements RTL-R-2.*
 | Q2 | Should a TPB-only or PPU-only caller get the block? | **Decided** (same, 2026-12-15): yes, over their own scope, informational |
 | Q3 | Pie labels and colours | Yeck |
 
