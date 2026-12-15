@@ -1,5 +1,36 @@
 # Count the Lead's round-2 work by result state — Execution Log
 
+## HANDOVER (2026-12-15)
+
+| Item | State |
+|---|---|
+| Code | Done: T-1, T-2 Reviewer PASS. Branch `feat/lead-round-two-counts` pushed (base `origin/staging` `fbd41d10`) |
+| dev / qatest | Merged to dev (`76e0949b`); `qa-dev-cicd` green on that commit. **No migration** |
+| qatest walk | **Passed 2026-12-15** except "escalated stays after TPB/PPU" (no TPB on timeline 58; see below). Check: `counters.roundTwoLead` present on any timeline (proves the MySQL statement runs — ONLY_FULL_GROUP_BY, DECIMAL sums); on timeline 58 a Lead finish moves a result from `notYetAssessed` to `validated` / `escalated`; an escalated one stays `escalated` after TPB/PPU act; filters do not change it. Results to be recorded below this table |
+| Staging | **Not merged** — staging frozen until PR #23 (staging → main) is in main. Then, with Yeck's OK, **after QA-11**: `git merge --no-ff feat/lead-round-two-counts` into staging |
+| Migration order on staging | This spec adds none. Order for the others: QA-11 **0024** → move-ahead-early step two **0025** → reopen-step-one **0026** |
+| Conflicts | Same worklist files as QA-11 (`worklist.store.ts`, `worklist.service.ts`, `models/worklist.model.ts`, `test/support/in-memory-assessment.ts`, worklist/openapi e2e); both additive — resolve the trivial conflict when the second lands. dev already holds both with no text conflict |
+| PROD | Its own release PR after staging (no external dependency) |
+| Close-out | After staging: `/akili-archive changes/lead-round-two-counts` |
+| Contacts | Coordination: `onecgiar-qa-a1` (Slack with Yeck). Front: Yeck (counts + pie, `front-contract.md`) |
+
+### qatest walk results
+
+**Partial, 2026-12-15 (~08:50 Bogotá)** — seen during the QA-11 read-only walk (timeline 57, round 1 only, dev `76e0949b`): every worklist response carried `counters.roundTwoLead` = `{ validated: 0, escalated: 0, notYetAssessed: 0 }` with status 200, next to the unchanged `pending` / `finished` / `total` / `autoValidated` / `byStatus`. So the new counters statement **runs on TEST MySQL** (the main SQL risk: ONLY_FULL_GROUP_BY, correlated sub-select, DECIMAL sums mapped to numbers).
+
+**Timeline 58 walk — PASSED, 2026-12-15** (reported by `onecgiar-qa-a1`: admin acting as Lead, read from the app's own worklist responses; relayed, not observed by this session):
+
+| Moment | `roundTwoLead` | `byStatus` (relevant) |
+|---|---|---|
+| Before | `{ validated: 0, escalated: 1 (10214), notYetAssessed: 15 }` | pending 15 · quality_assessed 5 · pending_tpb_review 1 |
+| Action | 9410 (round 2, SP03 × Capacity sharing, not finished in R1 → scope all, 22 fields): "Approve all (22)" → "Validate and finish" → "Quality Assessed on 15 Dec" | — |
+| After | `{ validated: 1, escalated: 1, notYetAssessed: 14 }` | pending 14 · quality_assessed 6 |
+| With `origin=new` | Identical counters (filters do not change them) | — |
+
+Non-zero buckets, a Lead finish moving one result from `notYetAssessed` to `validated`, an existing escalated one counted, and filters ignored: all confirmed on TEST MySQL.
+
+**Not walkable on TEST yet:** "escalated stays after TPB/PPU act" (timeline 58 has no TPB assigned). Covered by the e2e on the fake (T-1) and the SQL spec pinning the `lead_assessors` read; re-check on the first timeline with a TPB.
+
 ## Document Control
 
 | Field | Value |
