@@ -108,6 +108,7 @@ import {
   type ReleaseDispatcher,
 } from './release.service.js';
 import { buildValueCopy } from './comment-value-copy.js';
+import { RELOCK_STORE, type RelockStore } from './relock.store.js';
 import { changedFields } from '../ingestion/load-rules.js';
 import {
   RESULTS_FEED,
@@ -554,6 +555,10 @@ export class AssessmentService {
     @Optional()
     @Inject(spAccessConfig.KEY)
     private readonly spAccess?: ConfigType<typeof spAccessConfig>,
+    /** reopen-step-one FR-6: whether a round-1 result was re-locked; absent in unit specs that build the service by hand. */
+    @Optional()
+    @Inject(RELOCK_STORE)
+    private readonly relocks?: RelockStore,
   ) {}
 
   /**
@@ -968,8 +973,8 @@ export class AssessmentService {
    * ended and its assessment `pending` or absent, else 409
    * `ASSESSMENT_NOT_UNFINISHED`: after the step-3 carry the membership is ended,
    * so a second release is refused. The ended flag and the status are judged
-   * AGAIN under the assessment lock; `round_one_unfinished_at` is only ever
-   * set, never cleared, so the read before is enough for it.
+   * AGAIN under the assessment lock; so is `round_one_unfinished_at`, because a
+   * reopen (changes/reopen-step-one) clears it.
    *
    * A result nobody opened has no assessment row: it is created here at the
    * assessors step, pinned at the timeline's CURRENT field-configuration
@@ -1063,6 +1068,18 @@ export class AssessmentService {
       if (locked === undefined) throw new Error('assessment_row_missing');
       // Judged again UNDER the lock: the step-3 carry or another end may have committed since the read.
       if (locked.membershipEnded || locked.status !== 'pending') {
+        throw new AssessmentNotUnfinishedError();
+      }
+      // @akili-spec changes/reopen-step-one
+      // The not-finished mark is read again: a reopen clears it, and it takes the timeline FOR UPDATE, so it cannot commit while this transaction holds the share lock.
+      const marked = await this.store.findMembership({
+        timelineId: timeline.id,
+        resultCode,
+        access,
+        round: 1,
+        ...steps,
+      });
+      if (marked === null || !marked.roundOneUnfinished) {
         throw new AssessmentNotUnfinishedError();
       }
       if (locked.fieldConfigVersion !== version) {
@@ -3358,10 +3375,18 @@ export class AssessmentService {
             roundOneThread,
           )
         : { values: new Map<string, unknown>() };
+    // reopen-step-one FR-6: a re-locked round-1 result reads the changes the re-lock outbox recorded (read only).
+    const relockedRoundOne =
+      membership.round === 1 &&
+      (await this.relocks?.hasTakenRelock(membership.membershipId)) === true;
     const reportingChanges =
-      membership.round !== 1 && membership.tpbAssessment !== null
+      relockedRoundOne ||
+      (membership.round !== 1 && membership.tpbAssessment !== null)
         ? await this.store.findReportingChanges(membership.membershipId)
         : [];
+    const roundOneNow = relockedRoundOne
+      ? await this.readChangedValues(membership, reportingChanges)
+      : undefined;
     const [programs, resultTypes] = await Promise.all([
       this.catalog.listSciencePrograms(),
       this.catalog.listResultTypes(),
@@ -3407,8 +3432,8 @@ export class AssessmentService {
               ]),
             ),
             reportingNow: reportingNowOf(
-              reportingRead.values,
-              reportingRead.labels,
+              roundOneNow?.values ?? reportingRead.values,
+              roundOneNow?.labels ?? reportingRead.labels,
               (key) =>
                 catalog.fields.find((field) => field.key === key)
                   ?.controlLists ?? [],
@@ -3685,6 +3710,44 @@ export class AssessmentService {
     } catch (error) {
       this.logger.warn(
         `reporting_change_check_failed membership=${membership.membershipId} ${error instanceof Error ? error.name : 'error'}`,
+      );
+      return none;
+    }
+  }
+
+  /**
+   * reopen-step-one FR-6: Reporting's current values of the fields the re-lock
+   * recorded, ONE `details` call, nothing stored. A failure is logged with ids
+   * only: the tag shows without a value and the view never fails (NFR-4).
+   */
+  private async readChangedValues(
+    membership: MembershipRecord,
+    changes: readonly { fieldKey: string }[],
+  ): Promise<{ values: ReadonlyMap<string, unknown>; labels?: FeedLabels }> {
+    const none = { values: new Map<string, unknown>() };
+    if (changes.length === 0 || this.feed === undefined) return none;
+    const fieldKeys = changes.map((row) => row.fieldKey);
+    try {
+      const details = await this.feed.details({
+        phaseYear: membership.phaseYear,
+        resultIds: [membership.resultId],
+        fieldKeys,
+      });
+      const current = details.results.find(
+        (r) => r.resultId === membership.resultId,
+      );
+      if (current === undefined) return none;
+      return {
+        values: new Map(
+          fieldKeys
+            .filter((key) => key in current.values)
+            .map((key) => [key, current.values[key]]),
+        ),
+        ...(current.labels === undefined ? {} : { labels: current.labels }),
+      };
+    } catch (error) {
+      this.logger.warn(
+        `round_one_relock_values_failed membership=${membership.membershipId} ${error instanceof Error ? error.name : 'error'}`,
       );
       return none;
     }

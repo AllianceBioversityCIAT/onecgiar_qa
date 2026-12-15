@@ -5,7 +5,7 @@
 | Spec path | docs/specs/changes/reopen-step-one |
 | Status | Approved — Santi, 2026-12-11 (Phase 3 "1") · PR strategy: 3 PRs (T-2..T-4 · T-5..T-8 · T-9..T-10) |
 | Requirements / Design | `requirements.md` (FR-1..FR-9, NFR-1..NFR-7, approved with the judgment amendments) · `design.md` (JUDGMENT: APPROVED ✅, `judgment.md`) |
-| Budget (design § 10.1) | 10 code tasks + 2 human gates · ≈ 3,000 production LOC + ≈ 5,000 test LOC · ≈ 16 review rounds (LOC raised by Santi on 2026-12-11 after the T-4 tripwire; was 1,230 / 1,800). This is the tripwire for `/akili-execute` |
+| Budget (design § 10.1) | 10 code tasks + 2 human gates · ≈ 4,600 production LOC + ≈ 7,300 test LOC · ≈ 20 review rounds (LOC raised again by Santi on 2026-12-14 night after T-10's server part, was 4,000 / 6,500, to cover T-9 and T-10's client part; raised by Santi on 2026-12-14 before T-6, was 3,000 / 5,000 / 16; LOC first raised on 2026-12-11 after the T-4 tripwire, was 1,230 / 1,800). This is the tripwire for `/akili-execute` |
 | Branch | `feat/reopen-step-one`, from `origin/staging`. Not `fix/open-in-reporting-ipsr`: that branch carries other work |
 | Migration number | The next free number when T-2 starts. `0020` is used by `fix/open-in-reporting-ipsr`; if that branch is not on `staging` yet, coordinate the number with it |
 | Verification | server `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` · HTTP `cd server && pnpm test:e2e --reporter=dot` · client `cd client && npx ng build && npx ng test --watch=false` (`AGENTS.md` § Verification commands) |
@@ -17,29 +17,32 @@
 
 ```
 G-1 (human: Reporting, MG, Cris) ─────────────┐
-T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8 → T-10 │
-                                   T-8 → T-9   │
+T-2 → T-3 → T-4 → T-5 → T-7 → T-8 → T-10      │
+                         T-5 → T-6            │
+                                T-8 → T-9     │
                           T-6 waits for G-1 ◄──┘
-T-8, T-9, T-10 → G-2 (human: qatest deploy + walk)
+T-6, T-8, T-9, T-10 → G-2 (human: qatest deploy + walk)
 ```
+
+**Order amendment (Santi, 2026-12-14):** T-7 and T-8 run now, before T-6 and before G-1 (G-1 still waits for the Reporting TEST checks P-14a and P-22). T-7 depends on T-5 (was T-6); T-8 depends on T-7. **Rule: the branch is not merged to `dev` until T-6 is done.** Without T-6, a reopen would work in qatest but nothing would lock the moved-back results again in Reporting.
 
 T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/database`, a shared boundary, so they run serially. T-9 (client) may run beside T-10 once T-8 has fixed the contract.
 
 ---
 
 ## G-1: Settle the open premises with Reporting, Mariagiulia and Cris (human gate)
-- **Status:** [ ]
+- **Status:** [~] — P-14a and P-22 settled on Reporting TEST (Santi, 2026-12-14; `design.md` § 11); P-14b settled (Reporting team, 2026-12-11). **Santi, 2026-12-14: T-6 proceeds now.** Q-2, N-2 (Reporting), P-15 (Mariagiulia) and P-16 (Cris) are still owed: all Low, not blocking T-6, due before G-2.
 - **Size:** S
-- **Depends on:** none (start now; T-6 waits for it)
+- **Depends on:** none (start now; T-6 waits for P-14a and P-22 only)
 - **Requirements:** FR-5 (Re-lock), FR-3 (Quality Assessed already in Reporting), FR-4 (Release in flight, `qaed`), FR-3 (Admin ended after close); Q-1, Q-2, Q-3, Q-4
 - **Design refs:** design.md § 11 P-14a, P-14b, P-15, P-16; `judgment.md` N-2
 - **Scope:** no code. Santi asks and records the answers in `design.md` § 11 (each row becomes verified, or goes to the Pivot Protocol):
   - **Reporting team:**
-    - P-14a: does intake take back a result whose `not_qaed` release was accepted? Try one on Reporting TEST. **Answered yes (Reporting team via Santi, 2026-12-11); TEST call still owed.**
+    - P-14a: does intake take back a result whose `not_qaed` release was accepted? Try one on Reporting TEST. **Verified on Reporting TEST (Santi, 2026-12-14): result 12688 → `taken`, `changed: true`.**
     - P-14b: is a `qaed` release final? **Answered yes (Reporting team via Santi, 2026-12-11).**
     - Q-2: what does intake answer for an unsubmitted result?
     - N-2: what happens to a second release for a result already Quality Assessed?
-    - P-22 (added 2026-12-11, option A'): does intake on a result Reporting still holds In QA answer `taken` and change nothing? Try one on Reporting TEST.
+    - P-22 (added 2026-12-11, option A'): does intake on a result Reporting still holds In QA answer `taken` and change nothing? Try one on Reporting TEST. **Verified on Reporting TEST (Santi, 2026-12-14): result 11598 → `taken`, `changed: false`, prtest unchanged.**
   - **Mariagiulia:** P-15 (Admin ends go back; sign-offs stay).
   - **Cris:** P-16 (`TZ` of every QA server process).
 - **Tests:** none.
@@ -183,7 +186,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-6: Add the re-lock outbox and the field-change check
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-5, G-1 (P-14a and P-22 settled)
 - **Requirements:**
@@ -217,9 +220,9 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-data, error-handling-patterns, nestjs-testing
 
 ## T-7: Stop the close walk on a reopened step, guard its marker, re-check *Release as is*
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
-- **Depends on:** T-6
+- **Depends on:** T-5 (was T-6; order amendment, Santi 2026-12-14)
 - **Requirements:**
   - FR-9: *Close and reopen at the same time* (BUT nothing left ended or released without a re-lock; AND the walk stops and records no close).
   - FR-7: *Second close* (AND not before the new close); *Reopened twice*.
@@ -232,7 +235,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
     - `closeTimeline` breaks the walk with no marker;
     - `CloseResult` gains `step_open`, which is not counted.
   - `step-close.store.ts`: `recordClose` inserts only while step 1 is closed.
-  - `assessment.service.ts`: `releaseAsIsAt` re-reads the not-finished mark under the lock; fix its "never cleared" comment. Tell Yeck first (work split: this file).
+  - `assessment.service.ts`: `releaseAsIsAt` re-reads the not-finished mark under the lock; fix its "never cleared" comment. Santi authorized this file on 2026-12-14; Yeck has unmerged work in it on other branches, so the change stays inside `releaseAsIsAt` and its comment.
   - `test/support/in-memory-step-close.ts` follows.
   - Backend route: lead existing design · tests `nestjs-testing`.
 - **Tests:**
@@ -250,7 +253,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-testing
 
 ## T-8: Expose the reopen API (preview, reopen, latest) with errors and idempotency
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-7
 - **Requirements:**
@@ -276,7 +279,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
   - `latest` → `null` after a new close marker;
   - a log spy finds no email or name in the `step_reopen` line.
 - **Verification:** the server and HTTP commands.
-- **Falsifier:** remove the class-level permission → the role matrix goes red.
+- **Falsifier:** remove the class-level permission → the role matrix goes red. *Amended 2026-12-14 (execute time):* the global guard denies by default, so removal turns only the Admin rows red; the falsifier that exercises the matrix is swapping `ADMIN_ACCESS` for a permission a non-Admin role holds (e.g. `ASSESSOR_ACCESS`) → the non-Admin rows go red.
 - **Red run:** predicted — greenfield artifact (observed in T-8).
 - **Disqualifier:** an e2e that overrides the global guard for every test.
 - **Consumers:** `common/error-codes.ts` readers (error-code spec, if it pins the list); the OpenAPI snapshot, if one exists.
@@ -320,7 +323,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** impeccable-bridge, angular-developer, tailwind-design-system
 
 ## T-10: Show "Changed in Reporting Tool" on a re-locked round-1 result
-- **Status:** [ ]
+- **Status:** [~] server part done (2026-12-14, see execution.md); client part (Yeck) pending
 - **Size:** S
 - **Depends on:** T-8
 - **Requirements:** FR-6: *Program edited before the re-lock* (the tag and its current value; AND the value copy of comments kept).
@@ -343,6 +346,21 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Review:** checklist — a read path; round 2 pinned unchanged.
 - **Done when:** both commands are green, and the red is quoted.
 - **Skills:** nestjs-testing, angular-developer
+
+## T-11: Exclude results moved early to step 2 from the reopen (P-24)
+- **Status:** [ ]
+- **Size:** S
+- **Depends on:** `move-ahead-early-step-two` (migration 0025, column `timeline_results.moved_to_step_two_at`) on `staging`; done in the same step that merges `staging` into this branch and renumbers this spec's migration 0022 → **0026**.
+- **Decision:** Santi, 2026-12-15: "apruebo P-24: excluir del reopen los resultados movidos temprano al step 2" (raised by the coordination session; staging order QA-11 0024 → step-two 0025 → reopen 0026; no runtime guard for a missing column).
+- **Why:** step-two ends a moved membership with the system actor and stamps `moved_to_step_two_at`. Without this task, `classifyCandidate` would take that system-ended membership and move the result back to step 1 while its program is already answering in step 2 (`returned`, or `quality_assessed` with an unsent `qaed`).
+- **Scope:**
+  - `step-reopen-rules.ts` `classifyCandidate`: return `excluded` when `movedToStepTwoAt` is set.
+  - The reopen candidate read in `step-reopen.store.ts` selects `moved_to_step_two_at`; the in-memory fake follows.
+  - `requirements.md` FR-3 and `design.md` (selection rule) amended with the exclusion.
+- **Tests:** `step-reopen-rules.spec.ts`: a system-ended membership with `movedToStepTwoAt` set → `excluded` (both `returned` and `quality_assessed` with an unsent `qaed`); the same membership without it → unchanged classification. Preview counts it in no bucket that moves back.
+- **Falsifier:** drop the check → the moved-early cases classify as moving back and go red.
+- **Must land before this branch reaches `staging`.**
+- **Skills:** nestjs-testing
 
 ## G-2: Deploy to qatest and walk the reopen (human gate)
 - **Status:** [ ]

@@ -62,6 +62,8 @@ import {
   defaultReleasePause,
 } from './release.service.js';
 import { DrizzleReleaseStore, RELEASE_STORE } from './release.store.js';
+import { DrizzleRelockStore, RELOCK_STORE } from './relock.store.js';
+import { RelockService } from './relock.service.js';
 import { ReleasesController } from './releases.controller.js';
 import { QuickCommentsService } from './quick-comments.service.js';
 import { WorklistController } from './worklist.controller.js';
@@ -208,6 +210,9 @@ import {
     { provide: RELEASE_PAUSE, useValue: defaultReleasePause },
     ReleaseService,
     { provide: RELEASE_DISPATCHER, useExisting: ReleaseService },
+    // The re-lock outbox of a step-1 reopen (changes/reopen-step-one T-6): the claim on the pool and the service, sent by the sweeper below through the release service's send gate.
+    { provide: RELOCK_STORE, useClass: DrizzleRelockStore },
+    RelockService,
     // The periodic sweep of the outbox (P2-3910 bug): the safety net when a post-end dispatch failed; `RELEASE_SWEEP_INTERVAL_MS=0` turns it off.
     ReleaseSweeper,
     // The step-1 close (changes/round-one-shared-assessment T-5, DD-4, DD-5): its pool reads and run-once marker, one transaction per membership, the service and the timer; `STEP_CLOSE_SWEEP_INTERVAL_MS=0` turns the timer off.

@@ -95,6 +95,25 @@ export class AssessmentNotUnfinishedError extends ConflictException {
   }
 }
 
+/** The step-1 reopen was refused for a business reason (changes/reopen-step-one FR-1); each code names which one. */
+export class ReopenNotClosedError extends ConflictException {
+  constructor() {
+    super(errorBody('REOPEN_NOT_CLOSED'));
+  }
+}
+
+export class ReopenStepTwoStartedError extends ConflictException {
+  constructor() {
+    super(errorBody('REOPEN_STEP_TWO_STARTED'));
+  }
+}
+
+export class ReopenRoundTwoStartedError extends ConflictException {
+  constructor() {
+    super(errorBody('REOPEN_ROUND_TWO_STARTED'));
+  }
+}
+
 /** An Admin-only action asked by someone who is not an ADMIN (FR-9, NFR-7): checked in the service, whatever the route guard did. */
 export class AssessmentAdminOnlyError extends ForbiddenException {
   constructor() {

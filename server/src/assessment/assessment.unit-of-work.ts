@@ -20,6 +20,10 @@ import {
   DrizzleReleaseWriteStore,
   type ReleaseWriteStore,
 } from './release.store.js';
+import {
+  DrizzleRelockWriteStore,
+  type RelockWriteStore,
+} from './relock.store.js';
 
 export const ASSESSMENT_UNIT_OF_WORK = Symbol('ASSESSMENT_UNIT_OF_WORK');
 
@@ -34,6 +38,8 @@ export interface AssessmentRepositories {
   idempotency: Pick<IdempotencyStore, 'markExecuted'>;
   /** The release ack (T-12, design 7.6): the release row and the assessment lock, bound to THIS transaction. */
   releases: ReleaseWriteStore;
+  /** The re-lock answers and the reopen's settled counts (changes/reopen-step-one T-6), bound to THIS transaction. */
+  relocks: RelockWriteStore;
   /**
    * The membership ends of the release ack (FR-18, P-1): `endAsReleasedQaed`
    * and `endAsReturned`, bound to THIS transaction so the end commits with the
@@ -90,6 +96,7 @@ export class DrizzleAssessmentUnitOfWork implements AssessmentUnitOfWork {
               assessments: new DrizzleAssessmentWriteStore(tx),
               idempotency: new DrizzleIdempotencyStore(tx, this.clock),
               releases: new DrizzleReleaseWriteStore(tx),
+              relocks: new DrizzleRelockWriteStore(tx),
               loads: new DrizzleLoadsStore(tx),
             }),
           { isolationLevel: 'read committed' },

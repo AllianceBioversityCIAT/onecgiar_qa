@@ -16,7 +16,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
-import type { RomeMinute } from '../admin-config/rome-date.js';
+import { nowInRome, type RomeMinute } from '../admin-config/rome-date.js';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import { assessmentReviewers } from '../database/drizzle/schema/assessment-reviewers.js';
@@ -332,18 +332,40 @@ export class DrizzleStepCloseStore implements StepCloseStore {
   }
 
   buildRecordClose(marker: CloseMarker) {
+    // @akili-spec changes/reopen-step-one
+    // One statement: the row is selected only while step 1 is still closed at the marker's Rome minute, the due list's condition (DD-13). A reopen that committed first selects nothing.
     return (
       this.db
         .insert(timelineStepJobs)
         // On the UNIQUE (timeline, step, job): a second run finds the row and writes nothing.
         .ignore()
-        .values({
-          timelineId: marker.timelineId,
-          stepPosition: marker.stepPosition,
-          job: 'close',
-          doneAt: marker.at,
-          counts: marker.counts,
-        })
+        .select((qb) =>
+          qb
+            .select({
+              // NULL takes the next AUTO_INCREMENT value.
+              id: sql<number>`null`.as('id'),
+              timelineId: sql<number>`${marker.timelineId}`.as('timeline_id'),
+              stepPosition: sql<number>`${marker.stepPosition}`.as(
+                'step_position',
+              ),
+              job: sql<string>`${'close'}`.as('job'),
+              doneAt: sql<Date>`${sql.param(marker.at, timelineStepJobs.doneAt)}`.as(
+                'done_at',
+              ),
+              counts: sql<
+                Record<string, number>
+              >`cast(${JSON.stringify(marker.counts)} as json)`.as('counts'),
+            })
+            .from(timelineSteps)
+            .where(
+              and(
+                eq(timelineSteps.timelineId, marker.timelineId),
+                eq(timelineSteps.position, marker.stepPosition),
+                eq(timelineSteps.audience, 'assessors'),
+                lt(timelineSteps.closesAt, nowInRome(marker.at)),
+              ),
+            ),
+        )
     );
   }
 

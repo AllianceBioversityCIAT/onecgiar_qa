@@ -1550,6 +1550,29 @@ describe('T-7: the Admin finish after the close and "Release as is"', () => {
       expect(world.releases).toHaveLength(1);
     });
 
+    // @akili-spec changes/reopen-step-one
+    it('a reopen that clears the not-finished mark between the read and the lock is 409 ASSESSMENT_NOT_UNFINISHED: nothing ended, no release', async () => {
+      const { world, service, add, seed } = setup(CLOSED);
+      const membership = add(5001, unfinished());
+      seed(membership, { green: [CORE[0]] });
+      const before = untouched(world);
+      // The read saw the mark; the reopen commits before the assessment lock is taken and clears it.
+      world.beforeLockAssessment = () => {
+        world.beforeLockAssessment = null;
+        membership.roundOneUnfinishedAt = null;
+      };
+
+      const refused = await refusal(service.releaseAsIs(admin(), 1, 5001, RID));
+
+      expect(refused).toEqual({
+        status: 409,
+        body: expect.objectContaining({ code: 'ASSESSMENT_NOT_UNFINISHED' }),
+      });
+      expect(untouched(world)).toEqual(before);
+      expect(world.assessments[0]!.status).toBe('pending');
+      expect(world.releases).toEqual([]);
+    });
+
     it('a result outside the timeline is the same 404 as anywhere', async () => {
       const { service, add } = setup(CLOSED);
       add(5001, unfinished());

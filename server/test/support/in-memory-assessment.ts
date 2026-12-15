@@ -76,6 +76,7 @@ import type {
   AssessmentUnitOfWork,
 } from '../../src/assessment/assessment.unit-of-work.js';
 import type { ReleaseDispatcher } from '../../src/assessment/release.service.js';
+import { InMemoryRelockWriteStore } from './in-memory-relock.js';
 import {
   END_AUDIT_ACTIONS,
   IN_FLIGHT_TOLERANCE_MS,
@@ -266,9 +267,19 @@ export interface FakeRelock {
   answeredAt: Date | null;
 }
 
-/** One `timeline_reopens` row, reduced to what the late ack rewrites (N-1). */
+/** The outbox columns of a re-lock row that `FakeRelock` does not carry (T-6), kept beside it so a spec that compares a queued row whole is unchanged. */
+export interface FakeRelockMeta {
+  id: number;
+  attempts: number;
+  leaseUntil: Date | null;
+  changesCheckedAt: Date | null;
+}
+
+/** One `timeline_reopens` row, reduced to what the late ack and the re-lock service rewrite (N-1). */
 export interface FakeReopen {
   id: number;
+  /** The reopen's timeline (default 1); the re-lock settle takes its lock. */
+  timelineId?: number;
   settledAt: Date | null;
   settledCounts: Record<string, number> | null;
 }
@@ -480,6 +491,8 @@ export class InMemoryAssessmentWorld {
   nextReleaseId = 500;
   /** The re-lock rows (reopen-step-one) and the reopens they belong to. */
   relocks: FakeRelock[] = [];
+  relockMeta = new Map<FakeRelock, FakeRelockMeta>();
+  nextRelockId = 800;
   reopens: FakeReopen[] = [];
   /** Release ids (outbox ids) another dispatcher holds `FOR UPDATE`: `SKIP LOCKED` leaves them out of a claim. */
   lockedReleaseIds = new Set<number>();
@@ -563,6 +576,21 @@ export class InMemoryAssessmentWorld {
         sentAt: null,
       };
       this.releaseMeta.set(release.assessmentId, meta);
+    }
+    return meta;
+  }
+
+  /** The outbox columns of a re-lock row, created on first use. */
+  relockMetaOf(relock: FakeRelock): FakeRelockMeta {
+    let meta = this.relockMeta.get(relock);
+    if (meta === undefined) {
+      meta = {
+        id: this.nextRelockId++,
+        attempts: 0,
+        leaseUntil: null,
+        changesCheckedAt: null,
+      };
+      this.relockMeta.set(relock, meta);
     }
     return meta;
   }
@@ -2282,6 +2310,24 @@ export class InMemoryReleaseWriteStore implements ReleaseWriteStore {
 
   queueRelock(relock: LateRelock): Promise<void> {
     this.world.writeLog.push('queueRelock');
+    // The unique key (reopen, membership): a re-lock the reopen queued earlier stays; a `qaed` ack turns a still-`pending` one into `not_taken`.
+    const queued = this.world.relocks.find(
+      (r) =>
+        r.reopenId === relock.reopenId &&
+        r.timelineResultId === relock.timelineResultId,
+    );
+    if (queued !== undefined) {
+      if (relock.status === 'not_taken' && queued.status === 'pending') {
+        const before = { ...queued };
+        Object.assign(queued, {
+          status: 'not_taken',
+          reason: relock.reason,
+          answeredAt: relock.at,
+        });
+        this.undo.push(() => Object.assign(queued, before));
+      }
+      return Promise.resolve();
+    }
     const row: FakeRelock = {
       reopenId: relock.reopenId,
       timelineResultId: relock.timelineResultId,
@@ -2374,6 +2420,7 @@ export class InMemoryAssessmentUnitOfWork implements AssessmentUnitOfWork {
       return await work({
         assessments: new InMemoryAssessmentWriteStore(this.world, undo),
         releases: new InMemoryReleaseWriteStore(this.world, undo),
+        relocks: new InMemoryRelockWriteStore(this.world, undo),
         loads: new InMemoryMembershipEnds(this.world, undo),
         idempotency: {
           markExecuted: async (reservation: Reservation, targetId: number) => {

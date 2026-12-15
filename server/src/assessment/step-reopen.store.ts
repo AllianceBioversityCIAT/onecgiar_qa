@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
   asc,
+  desc,
   eq,
   gt,
   inArray,
@@ -39,7 +40,10 @@ import { timelineAuditEvents } from '../database/drizzle/schema/timeline-audit-e
 import type { TimelineAuditChanges } from '../database/drizzle/schema/timeline-audit-events.js';
 import { timelineLoads } from '../database/drizzle/schema/timeline-loads.js';
 import { timelineReopens } from '../database/drizzle/schema/timeline-reopens.js';
-import type { ReopenCounts } from '../database/drizzle/schema/timeline-reopens.js';
+import type {
+  ReopenCounts,
+  ReopenSettledCounts,
+} from '../database/drizzle/schema/timeline-reopens.js';
 import { timelineResults } from '../database/drizzle/schema/timeline-results.js';
 import type { TimelineResultEndReason } from '../database/drizzle/schema/timeline-results.js';
 import { timelineStepJobs } from '../database/drizzle/schema/timeline-step-jobs.js';
@@ -89,10 +93,15 @@ export interface ReopenMembershipRow {
     finishedAsAdmin: boolean;
   } | null;
   /** The LIVE release of the assessment (not `cancelled`, not superseded); `null` when none. */
-  release: {
-    status: 'pending' | 'sent' | 'refused';
-    outcome: 'qaed' | 'not_qaed';
-  } | null;
+  release: ReopenRelease | null;
+}
+
+/** What the reopen decides a release by (FR-4, design 7). */
+export interface ReopenRelease {
+  status: 'pending' | 'sent' | 'refused';
+  outcome: 'qaed' | 'not_qaed';
+  /** Claims so far: a `pending` release with some may have reached Reporting (design 7, option A'). */
+  attempts: number;
 }
 
 /** The reads of a reopen: the preview runs them on the pool, the reopen on its transaction. */
@@ -122,8 +131,33 @@ export interface StepReopenReads {
   ): Promise<Set<number>>;
 }
 
-/** The pool-bound reads of the reopen preview. */
-export type StepReopenStore = StepReopenReads;
+/** A reopen as recorded: what the replay of a keyed request answers from. */
+export interface RecordedReopen {
+  id: number;
+  timelineId: number;
+  counts: ReopenCounts;
+}
+
+/** The latest reopen of a timeline with the facts of its summary (FR-8, design 6). */
+export interface LatestReopen {
+  id: number;
+  createdAt: Date;
+  counts: ReopenCounts;
+  settledCounts: ReopenSettledCounts | null;
+  /** A step-1 `close` marker was written after the reopen: the summary stops (FR-8). */
+  closedSince: boolean;
+  pendingRelocks: number;
+  /** Ids and reason codes only (NFR-5). */
+  notRelocked: Array<{ resultCode: number; reason: string | null }>;
+}
+
+/** The pool-bound reads of the reopen preview and of the summary. */
+export interface StepReopenStore extends StepReopenReads {
+  /** One reopen by id; `undefined` when there is none. */
+  findReopen(reopenId: number): Promise<RecordedReopen | undefined>;
+  /** The latest reopen of the timeline; `undefined` when it was never reopened. */
+  findLatestReopen(timelineId: number): Promise<LatestReopen | undefined>;
+}
 
 /** What the reopen records of itself (`timeline_reopens`). */
 export interface NewReopen {
@@ -174,6 +208,10 @@ export interface StepReopenWriteStore extends StepReopenReads {
   lockTimeline(timelineId: number): Promise<ReopenTimelineHead | undefined>;
   /** The step-1 assessment rows `FOR UPDATE`, in id order (the one order every transaction takes them). */
   lockAssessments(assessmentIds: readonly number[]): Promise<void>;
+  /** The LIVE releases of those assessments `FOR UPDATE`, by assessment id: a release claim takes neither the timeline nor the assessment lock, so the reopen decides from this read, not the candidate one (design 7, option A'). */
+  lockReleases(
+    assessmentIds: readonly number[],
+  ): Promise<Map<number, ReopenRelease>>;
   /**
    * The new dates: the conditional timeline update that raises the version
    * (`false` when the version moved), step 1's close and, when given, step 2's
@@ -361,6 +399,7 @@ export class DrizzleStepReopenStore implements StepReopenStore {
         finishedAsAdmin: a.finishedAsAdmin,
         releaseStatus: r.status,
         releaseOutcome: r.outcome,
+        releaseAttempts: r.attempts,
       })
       .from(t)
       .leftJoin(
@@ -423,7 +462,11 @@ export class DrizzleStepReopenStore implements StepReopenStore {
         row.releaseOutcome === null ||
         row.releaseStatus === 'cancelled'
           ? null
-          : { status: row.releaseStatus, outcome: row.releaseOutcome },
+          : {
+              status: row.releaseStatus,
+              outcome: row.releaseOutcome,
+              attempts: row.releaseAttempts ?? 0,
+            },
     }));
   }
 
@@ -462,6 +505,66 @@ export class DrizzleStepReopenStore implements StepReopenStore {
       }
     }
     return found;
+  }
+
+  async findReopen(reopenId: number): Promise<RecordedReopen | undefined> {
+    const [row] = await this.db
+      .select({
+        id: timelineReopens.id,
+        timelineId: timelineReopens.timelineId,
+        counts: timelineReopens.counts,
+      })
+      .from(timelineReopens)
+      .where(eq(timelineReopens.id, reopenId))
+      .limit(1);
+    return row;
+  }
+
+  async findLatestReopen(
+    timelineId: number,
+  ): Promise<LatestReopen | undefined> {
+    const [reopen] = await this.db
+      .select()
+      .from(timelineReopens)
+      .where(eq(timelineReopens.timelineId, timelineId))
+      .orderBy(desc(timelineReopens.id))
+      .limit(1);
+    if (reopen === undefined) return undefined;
+    // The close records its marker only while step 1 is closed (design 6): a marker after the reopen means step 1 closed again.
+    const [marker] = await this.db
+      .select({ doneAt: timelineStepJobs.doneAt })
+      .from(timelineStepJobs)
+      .where(
+        and(
+          eq(timelineStepJobs.timelineId, timelineId),
+          eq(timelineStepJobs.stepPosition, REOPEN_STEP_POSITION),
+          eq(timelineStepJobs.job, 'close'),
+        ),
+      )
+      .limit(1);
+    const relocks = await this.db
+      .select({
+        status: assessmentRelocks.status,
+        reason: assessmentRelocks.reason,
+        resultCode: t.resultCode,
+      })
+      .from(assessmentRelocks)
+      .innerJoin(t, eq(t.id, assessmentRelocks.timelineResultId))
+      .where(eq(assessmentRelocks.reopenId, reopen.id))
+      .orderBy(asc(assessmentRelocks.id));
+    return {
+      id: reopen.id,
+      createdAt: reopen.createdAt,
+      counts: reopen.counts,
+      settledCounts: reopen.settledCounts ?? null,
+      closedSince:
+        marker !== undefined &&
+        marker.doneAt.getTime() > reopen.createdAt.getTime(),
+      pendingRelocks: relocks.filter((row) => row.status === 'pending').length,
+      notRelocked: relocks
+        .filter((row) => row.status === 'not_taken')
+        .map((row) => ({ resultCode: row.resultCode, reason: row.reason })),
+    };
   }
 }
 
@@ -519,6 +622,40 @@ export class DrizzleStepReopenWriteStore
   async lockAssessments(assessmentIds: readonly number[]): Promise<void> {
     if (assessmentIds.length === 0) return;
     await this.buildAssessmentLock(assessmentIds);
+  }
+
+  buildReleaseLock(assessmentIds: readonly number[]) {
+    return this.db
+      .select({
+        assessmentId: r.assessmentId,
+        status: r.status,
+        outcome: r.outcome,
+        attempts: r.attempts,
+      })
+      .from(r)
+      .where(
+        and(
+          inArray(r.assessmentId, [...assessmentIds]),
+          isNull(r.supersededAt),
+          ne(r.status, 'cancelled'),
+        ),
+      )
+      .orderBy(asc(r.id))
+      .for('update');
+  }
+
+  async lockReleases(
+    assessmentIds: readonly number[],
+  ): Promise<Map<number, ReopenRelease>> {
+    if (assessmentIds.length === 0) return new Map();
+    const rows = await this.buildReleaseLock(assessmentIds);
+    // The statement leaves out `cancelled` rows, so each status fits `ReopenRelease`.
+    return new Map(
+      rows.map(({ assessmentId, ...row }) => [
+        assessmentId,
+        row as ReopenRelease,
+      ]),
+    );
   }
 
   async updateDates(change: {

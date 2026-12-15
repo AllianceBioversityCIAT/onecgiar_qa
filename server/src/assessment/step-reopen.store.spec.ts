@@ -103,6 +103,17 @@ describe('the writes of a batch', () => {
     expect(text).toMatch(/for update$/);
   });
 
+  it('locks the LIVE releases of the assessments, FOR UPDATE in id order, and reads the attempts the re-lock decision needs (option A-prime)', () => {
+    const { sql: text, params } = store.buildReleaseLock([9, 3]).toSQL();
+    expect(text).toContain('`assessment_releases`.`assessment_id` in (?, ?)');
+    expect(text).toContain('`assessment_releases`.`superseded_at` is null');
+    expect(text).toContain('`assessment_releases`.`status` <> ?');
+    expect(text).toContain('`attempts`');
+    expect(text).toContain('order by `assessment_releases`.`id` asc');
+    expect(text).toMatch(/for update$/);
+    expect(params).toEqual([9, 3, 'cancelled']);
+  });
+
   it('locks the cycle FOR SHARE and the timeline FOR UPDATE', () => {
     expect(store.buildCycleLock(1).toSQL().sql).toMatch(/for share$/);
     expect(store.buildTimelineLock(1).toSQL().sql).toMatch(/for update$/);

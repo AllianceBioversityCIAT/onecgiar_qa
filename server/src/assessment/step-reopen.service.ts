@@ -15,7 +15,10 @@ import type { AdminConfigContext } from '../admin-config/admin-config.context.js
 import { nowInRome, type RomeMinute } from '../admin-config/rome-date.js';
 import type { StoredTimelineStep } from '../admin-config/timelines/timeline-rules.js';
 import type { TimelineAuditChanges } from '../database/drizzle/schema/timeline-audit-events.js';
-import type { ReopenCounts } from '../database/drizzle/schema/timeline-reopens.js';
+import type {
+  ReopenCounts,
+  ReopenSettledCounts,
+} from '../database/drizzle/schema/timeline-reopens.js';
 import {
   checkReopenDates,
   classifyCandidate,
@@ -27,7 +30,9 @@ import {
   REOPEN_BATCH_SIZE,
   STEP_REOPEN_STORE,
   STEP_REOPEN_UNIT_OF_WORK,
+  type RecordedReopen,
   type ReopenMembershipRow,
+  type ReopenRelease,
   type StepReopenReads,
   type StepReopenStore,
   type StepReopenUnitOfWork,
@@ -69,6 +74,16 @@ export interface ReopenPreview {
   reason?: ReopenRefusal;
   counts: ReopenCounts;
   timelineVersion: number;
+}
+
+/** The summary of the latest reopen (design 6, FR-8): ids, counts and reason codes only (NFR-5). */
+export interface ReopenSummary {
+  reopenId: number;
+  createdAt: string;
+  counts: ReopenCounts;
+  settledCounts: ReopenSettledCounts | null;
+  pendingRelocks: number;
+  notRelocked: Array<{ resultCode: number; reason: string | null }>;
 }
 
 const ZERO_COUNTS: ReopenCounts = {
@@ -135,7 +150,7 @@ function countsOf(
       (row) =>
         row.release?.status === 'pending' || row.release?.status === 'refused',
     ).length,
-    relockQueued: moved.filter(isSentNotQaed).length,
+    relockQueued: moved.filter(queuesRelock).length,
     keptQaed,
     activeElsewhere,
   };
@@ -143,6 +158,19 @@ function countsOf(
 
 function isSentNotQaed(row: ReopenMembershipRow): boolean {
   return row.release?.status === 'sent' && row.release.outcome === 'not_qaed';
+}
+
+/**
+ * A re-lock is queued for every release Reporting may hold released (design 7,
+ * option A', 2026-12-11): a `sent` `not_qaed` one, and a `pending` one that was
+ * already attempted, because its late ack can be lost and a cancelled row is
+ * never due again. A `refused` release never reached Reporting: none.
+ */
+function queuesRelock(row: ReopenMembershipRow): boolean {
+  return (
+    isSentNotQaed(row) ||
+    (row.release?.status === 'pending' && row.release.attempts > 0)
+  );
 }
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
@@ -158,9 +186,9 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
  * FR-7, FR-8, FR-9). `reopen` is ONE READ COMMITTED transaction with the lock
  * order of the close and of the release ack (P-4): the cycle `FOR SHARE`, the
  * timeline `FOR UPDATE`, the version check, eligibility under the lock, the new
- * dates, the selection, the step-1 assessments `FOR UPDATE` in id order, the
- * writes of design 5 in batches of 200, the records, and the close marker's
- * deletion. Everything is judged again under the lock, so the numbers are those
+ * dates, the selection, the step-1 assessments and their live releases
+ * `FOR UPDATE` in id order, the writes of design 5 in batches of 200, the
+ * records, and the close marker's deletion. Everything is judged again under the lock, so the numbers are those
  * of save time (FR-2). A failure anywhere rolls the whole transaction back
  * (FR-9). Calls to Reporting are not made here: the re-locks are queued.
  */
@@ -209,6 +237,33 @@ export class StepReopenService {
       counts: countsOf(moved, selected.keptQaed, stays.length),
       timelineVersion: head.version,
     };
+  }
+
+  /**
+   * The summary of the latest reopen (FR-8): `null` when the timeline was
+   * never reopened, or when step 1 closed again after it ("until the next
+   * close"). A read: nothing is locked or written.
+   */
+  async latest(timelineId: number): Promise<ReopenSummary | null> {
+    const head = await this.store.findTimelineHead(timelineId);
+    if (head === undefined) throw new TimelineNotFoundError(timelineId);
+    const latest = await this.store.findLatestReopen(timelineId);
+    if (latest === undefined || latest.closedSince) return null;
+    return {
+      reopenId: latest.id,
+      createdAt: latest.createdAt.toISOString(),
+      counts: latest.counts,
+      settledCounts: latest.settledCounts,
+      pendingRelocks: latest.pendingRelocks,
+      notRelocked: latest.notRelocked,
+    };
+  }
+
+  /** A reopen as recorded, for the replay of a keyed request whose answer was not stored (P-19). */
+  async recorded(reopenId: number): Promise<RecordedReopen> {
+    const row = await this.store.findReopen(reopenId);
+    if (row === undefined) throw new Error(`Reopen ${reopenId} has no row`);
+    return row;
   }
 
   async reopen(
@@ -290,20 +345,33 @@ export class StepReopenService {
           at: savedAt,
         });
 
-        // 5. The step-1 assessments FOR UPDATE, sorted, before any write to them.
+        // 5. The step-1 assessments FOR UPDATE, sorted, before any write to them; then their live releases FOR UPDATE.
         const assessmentIds = selected.back
           .flatMap((row) =>
             row.assessment === null ? [] : [row.assessment.id],
           )
           .sort((x, y) => x - y);
+        const lockedReleases = new Map<number, ReopenRelease>();
         for (const batch of chunks(assessmentIds, REOPEN_BATCH_SIZE)) {
           await tx.lockAssessments(batch);
+          for (const [id, release] of await tx.lockReleases(batch)) {
+            lockedReleases.set(id, release);
+          }
         }
+        // A claim takes neither lock, so the release read at step 4 can be stale (attempts, status): step 6 decides from the locked row (design 7, option A').
+        const back = selected.back.map((row) =>
+          row.assessment === null
+            ? row
+            : {
+                ...row,
+                release: lockedReleases.get(row.assessment.id) ?? null,
+              },
+        );
 
         // 6. The writes of design 5, in batches of 200 memberships.
         const moved: ReopenMembershipRow[] = [];
         let activeElsewhere = 0;
-        for (const batch of chunks(selected.back, REOPEN_BATCH_SIZE)) {
+        for (const batch of chunks(back, REOPEN_BATCH_SIZE)) {
           const going: ReopenMembershipRow[] = [];
           for (const row of batch) {
             if (!row.ended) {
@@ -345,10 +413,12 @@ export class StepReopenService {
             reopenId,
           );
           const relock = going.filter(
-            (row) => row.assessment !== null && isSentNotQaed(row),
+            (row) => row.assessment !== null && queuesRelock(row),
           );
           await tx.supersedeReleases(
-            relock.map((row) => row.assessment!.id),
+            going
+              .filter((row) => row.assessment !== null && isSentNotQaed(row))
+              .map((row) => row.assessment!.id),
             reopenId,
             savedAt,
           );

@@ -124,8 +124,28 @@ export const defaultReleasePause: ReleasePause = (
   });
 };
 
+/**
+ * A Reporting call with the runner's retry (also the re-lock outbox's): 5xx,
+ * timeout and network, 3 attempts, 1 s then 4 s. Anything else is thrown at once.
+ */
+export async function callWithRetry<T>(
+  pause: ReleasePause,
+  call: () => Promise<T>,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call();
+    } catch (error) {
+      const retryable =
+        error instanceof FeedError && error.kind === 'unavailable';
+      if (!retryable || attempt >= MAX_ATTEMPTS) throw error;
+      await pause(BACKOFF_MS[attempt - 1]!);
+    }
+  }
+}
+
 /** `datetime` keeps whole seconds. */
-const wholeSecond = (at: Date): Date =>
+export const wholeSecond = (at: Date): Date =>
   new Date(Math.floor(at.getTime() / 1000) * 1000);
 
 /** What Reporting decided for one row. */
@@ -430,15 +450,29 @@ export class ReleaseService implements ReleaseDispatcher {
         outcome: row.outcome,
       })),
     };
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await this.feed.release(query);
-      } catch (error) {
-        const retryable =
-          error instanceof FeedError && error.kind === 'unavailable';
-        if (!retryable || attempt >= MAX_ATTEMPTS) throw error;
-        await this.pause(BACKOFF_MS[attempt - 1]!);
-      }
+    return callWithRetry(this.pause, () => this.feed.release(query));
+  }
+
+  /**
+   * @akili-spec changes/reopen-step-one (NFR-3)
+   * One round of ANOTHER outbox (the re-locks) through this service's send
+   * gate and gap: the round starts at least `batchPauseMs` after the previous
+   * send of this process ended, and no other round runs meanwhile. `round`
+   * calls `sendEnded()` after each Reporting call, so the next gap counts from
+   * there. `undefined`: the service was stopped, the round did not start.
+   */
+  async withSendGate<T>(
+    round: (sendEnded: () => void) => Promise<T>,
+  ): Promise<{ value: T } | undefined> {
+    if (!(await this.enterGate())) return undefined;
+    try {
+      if (!(await this.waitGap())) return undefined;
+      const value = await round(() => {
+        this.lastSendEndedAt = this.clock().getTime();
+      });
+      return { value };
+    } finally {
+      this.leaveGate();
     }
   }
 
