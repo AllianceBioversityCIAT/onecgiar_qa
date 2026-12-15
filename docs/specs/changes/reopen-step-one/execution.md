@@ -1,6 +1,6 @@
 # Reopen step 1 after the close (F-060) — Execution Log
 
-## HANDOVER — 2026-12-15 (Santi on vacation until ~2027-01-01)
+## HANDOVER — 2026-12-15 (current state and open items)
 
 **State.** Branch `feat/reopen-step-one` (pushed, e750cee9 + this note). Server tasks T-2…T-8, T-10 (server part) and T-12 are done; T-6 re-lock outbox done. Yeck's front (T-9 drawer button, T-10 label) is on `feat/cycle-reopen-step-one`. Both are merged to `dev` (d73feeb0) and deployed to qatest. **Not on `staging`.** Do not merge to `staging` before the items marked 🛑 below.
 
