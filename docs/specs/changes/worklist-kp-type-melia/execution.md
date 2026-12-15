@@ -221,3 +221,33 @@
 - ADVISORY (attempt 1): mark the options example "(trimmed to the new part)"; "no ASCII letters or digits" is more precise; the helper name `withoutTitleBackfill` now covers both backfills (rename later).
 - spawns: implementer 17 calls, 116919 tokens, ended complete; reviewer not reported by host, ended complete.
 - Next: attempt 2, effort medium → high, same Implementer context resumed with the FAIL report verbatim.
+
+**Attempt 2 — Reviewer PASS** (effort high)
+- Files changed: `docs/specs/changes/worklist-kp-type-melia/front-contract.md` only (example `"resultType": { "key": "knowledge_product", … }`; line "`kp` is non-null exactly when `resultType.key === 'knowledge_product'`"; advisories applied: "no ASCII letters or digits", options example "(trimmed to the new part)"; every fixed constant re-scanned against the code).
+- Evidence re-run (Leader inline): `grep -c '"KP"'` → 0, `grep -c knowledge_product` → 3; `/api/v1` prefix confirmed (`server/AGENTS.md`, `configure-app.spec.ts`); attempt-1 e2e / build / lint still apply (no code changed) → **VERIFIED**.
+- Reviewer verdict: **PASS** — the issue is fixed, no new false claim, every attempt-1 check still holds.
+- spawns: implementer 4 calls, 122378 tokens (cumulative), ended complete; reviewer not reported by host, ended complete.
+
+**ADVISORY (not gating)**
+- RELIABILITY: `withoutTitleBackfill` now covers both backfills; a later rename (e.g. `withoutBootstrapBackfills`) would make it self-describing.
+
+- Requirements covered: KPM-R-7 (front contract note), design 7.5 (AGENTS counts), Santi's amendment (e2e backfill override).
+- Decisions: none beyond the amendment.
+- Issues: the T-7 commit `ffaf1377` went in with `[x]` before this attempt-2 record (a shell quoting error dropped the append); the record is restored in the next commit. The Reviewer PASS happened before `ffaf1377`.
+- Final verification: green (VERIFIED).
+- Running totals vs budget (7 tasks, ~2,050 LOC, 13 rounds): 7 tasks done, 2,026 LOC (server 1,911 + docs), 9 review rounds.
+
+## Summary
+
+| Field | Value |
+|---|---|
+| Result | 7 / 7 tasks PASS |
+| Review rounds | 9 (two FAILs: T-4 failure log without counts; T-7 example with `"KP"`) |
+| LOC | 2,026 (server 1,911, generated snapshot excluded) · budget re-set twice by Santi (~850 → ~1,800 → ~2,050); the overrun is tests |
+| Final gates | `src/assessment` 1837 passed; `src/ingestion` green; full e2e 57 files / 1686 passed, 0 `[KpBackfill]` lines; build clean; lint baseline only (pre-existing `schema.spec.ts:3824`); pre-existing `node:sqlite` test fails on Node v20 (environment) |
+| Runtime events | 2 provider-limit deaths (T-1 Reviewer, T-2 Implementer), both recovered at rung 3 (resume) |
+
+**Owed before / at the merge (not tasks of this spec)**
+- P-16 / design 13: re-read the `origin/dev` journal, re-chain `prevId` and bump 0027's `when` at the merges; 0026 (reopen) goes after 0027. Tell the coordinator when the branch is pushed.
+- P-12: qatest walk on timeline 58's KPs after the dev deploy — real Reporting sends `knowledge_product.type` / `is_melia`; the backfill fills old KPs; spot-check a scoped assessor's `kpTypes`; case-exact label grouping on real MySQL.
+- Front: hand `front-contract.md` to Yeck.
