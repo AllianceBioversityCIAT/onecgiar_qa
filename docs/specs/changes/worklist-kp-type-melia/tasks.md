@@ -68,7 +68,7 @@ T-1 and T-2 are independent. T-3 and T-4 need both. T-5 needs T-2. T-6 needs T-5
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-4: Backfill old KP memberships
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1, T-2
 - **Requirements:** KPM-R-2 (Old KP membership; Idempotent and safe incl. BUT "must NOT touch a non-KP…"; Nothing to read; Shutdown and errors), KPM-NFR-4

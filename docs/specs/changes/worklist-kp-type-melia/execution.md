@@ -107,3 +107,36 @@
 - Issues: none.
 - Final verification: green (VERIFIED).
 - Running totals vs budget (7 tasks, ~850 LOC, 8 rounds): 3 tasks done, ~690 LOC, 3 review rounds.
+
+### T-4: Backfill old KP memberships — PASS (attempt 2)
+
+**Attempt 1 — Reviewer FAIL**
+- Files changed: `server/src/assessment/kp-backfill.ts` (new), `server/src/assessment/kp-backfill.spec.ts` (new, 16 tests), `server/src/assessment/assessment.module.ts`, `server/src/assessment/assessment.module.spec.ts`.
+- Implementer verification: 19/19 pass; build clean; lint baseline only. Red (file moved away): both specs `Cannot find module './kp-backfill.js'`. Falsifier A (drop KP predicate from UPDATE): runner non-KP test + SQL update test FAIL. Falsifier B (drop `kp_type IS NULL`): two SQL tests FAIL. Falsifier C (log `error.message`): log test FAIL. All reverted.
+- Evidence re-run (Leader inline): 787 passed (ingestion + backfill + module); build clean; lint baseline; full e2e 57 / 1674 passed, with 406 `[KpBackfill] assessment_kp_backfill failed` ERROR lines (no DB in e2e) → VERIFIED.
+- Reviewer verdict: **FAIL** (verbatim issue):
+  1. **Discovered Issue:** When a page or snapshot read fails, the log is `{ event, outcome: 'failed', error: <class name> }`. It has no `scanned`/`filled`/`missing`. Those counts live in a local `result` inside `run()`, and they are lost when it throws (`kp-backfill.ts`, `runLogged` catch block). Rows already written before the failure are never reported. No test asserts counts on the failure line. The success-log test covers the happy path only.
+     **Violated Rule:** `requirements.md` KPM-R-2, Scenario "Shutdown and errors": "WHEN a page or a snapshot read fails → the run ends, logged with counts and the error's class name only". Design §7.3 says only "on error only the class name". That is narrower than the requirement, and the requirement wins. The title-backfill exemplar has the same gap, so mirroring it does not cover this.
+     **Remediation Suggestion:** Keep the in-progress counts where the catch can see them (instance field reset at the start of `run()`, or catch inside `run()` and rethrow a wrapper carrying the counts). Then log `{ event: 'assessment_kp_backfill', outcome: 'failed', scanned, filled, missing, error: <class name> }`. Extend the failure-log test: fail on a later page or on a snapshot `get` after some rows are filled (e.g. throw on resultCode 1055), assert `"scanned":55` and `"filled":54`. Keep the asserts that `secret-host`, `ECONNREFUSED` and `Journal Article` are absent. Falsifier: drop the counts from the error log → that test red.
+- ADVISORY (attempt 1): e2e log noise breaks the hazard documented in `server/test/AGENTS.md:62` (builders wrap the backfill so it never reaches a DB) — follow-up outside T-4 scope, raised to the user; no runner fixture with only `kp_type` set; one failing snapshot `get` stalls the run every boot (as specified); `readable` narrowing readability.
+- spawns: implementer 28 calls, 142325 tokens, ended complete; reviewer 10 calls, 56447 tokens, ended complete.
+- Next: attempt 2, effort bumped medium → high, same Implementer context resumed with the FAIL report verbatim (override e: rework → Reviewer owed).
+
+**Attempt 2 — Reviewer PASS** (effort high)
+- Files changed: `server/src/assessment/kp-backfill.ts` (private `progress` field set to `run()`'s `result` as its first statement; failure log `{ event: 'assessment_kp_backfill', outcome: 'failed', scanned, filled, missing, error: <class name> }`), `server/src/assessment/kp-backfill.spec.ts` (test: snapshot read of resultCode 1055 throws → `"scanned":55`, `"filled":54`, `"missing":0`, `ProbeFailure`, `updatesApplied` 54; `secret-host`, `ECONNREFUSED`, `Journal Article` absent). Module files unchanged since attempt 1.
+- Falsifier D (drop `...this.progress` from the catch): FAIL `expected '[{"event":"assessment_kp_backfill","o…' to contain '"scanned":55'`. Reverted. Falsifiers A, B, C re-run: still red, reverted.
+- Implementer verification: 20/20; build clean; lint baseline only.
+- Evidence re-run (Leader inline): `vitest run kp-backfill.spec.ts assessment.module.spec.ts` 20/20; build clean; lint baseline only → **VERIFIED**.
+- Reviewer verdict: **PASS** — counts reset per run, no type or message reaches either log line, success path, query, guard, bootstrap and shutdown unchanged.
+- spawns: implementer 3 calls, 149168 tokens (cumulative), ended complete; reviewer not reported by host, ended complete.
+
+**ADVISORY (not gating)**
+- RISK/RELIABILITY: e2e suites boot `KpBackfill` with no database (406 ERROR lines, all green), against the hazard in `server/test/AGENTS.md:62`. Outside T-4's scope; raised to the user at this gate.
+- RELIABILITY: no runner fixture with only `kp_type` set (falsifier B is caught by the SQL tests only).
+- READABILITY: a one-line comment at `this.progress = result` would make the shared object visible.
+
+- Requirements covered: KPM-R-2 all scenarios; KPM-NFR-4.
+- Decisions: requirement over design 7.3 on the failure log (counts included), per the Reviewer; design 7.3's "on error only the class name" reads as "no message", not "no counts" — no spec edit needed.
+- Issues: the title-backfill exemplar has the same missing-counts gap (not touched).
+- Final verification: green (VERIFIED).
+- Running totals vs budget (7 tasks, ~850 LOC ≈ 300 prod + 550 tests, 8 rounds): 4 tasks done, 1,098 LOC added in `server/` since `8f6d7e92` (325 production, 773 tests; generated snapshot excluded), 5 review rounds. **Budget tripwire: LOC 1,098 > ~850 with 3 tasks left (T-5, T-6 are M). Production is on plan (325 vs ≈ 300); the overrun is tests (773 vs ≈ 550). Stopped for the user.**
