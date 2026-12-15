@@ -17,7 +17,23 @@
 
 ### qatest walk results
 
-_Pending — to be filled from `onecgiar-qa-a1`'s walk._
+**Read-only walk, 2026-12-15 (~08:50 Bogotá)** — Leader in Santi's Chrome, signed in as the QA Admin on `https://qatest.ciat.cgiar.org/results`, timeline **57** ("AI flow validation 2026-12-10", 122 results), dev deploy `76e0949b`. No load triggered, nothing written. Responses read by hooking the page's own worklist requests (GET only); filters set through the front's Origin menu.
+
+| Check (front-contract §1–2) | Result |
+|---|---|
+| Origin filter shown in the front (shown only when rows carry `isReplicated`) | ✅ "Origin" menu present with "New result" / "Updated result" |
+| Every row carries the `isReplicated` key | ✅ all rows of every response (`Object.hasOwn`) |
+| No `origin` | ✅ 200; first page 25 rows, all `null` (loaded before 0024 / before prtest had the field); `counters.total` 122 |
+| `origin=new` | ✅ 200; 4 rows (10206–10209), all `false`; URL `?origin=new`; `counters.total` unchanged (122) |
+| `origin=new,updated` (both) | ✅ 200; the same 4 rows — no `true` row exists yet, and the 118 `null` rows are excluded |
+| `origin=updated` | ✅ 200; 0 rows ("No results match your filters") |
+| `null` rows never match a filter | ✅ (both, new, updated above) |
+| Pill in the front | ✅ "New result" pill under 10206–10209; no pill on `null` rows. "Updated result" pill not seen — no `true` row yet |
+| Counters ignore `origin` | ✅ `total` 122 in every response |
+
+**Still pending (owner `onecgiar-qa-a1`):** a fresh load that stores `true` (e.g. result 8674 as "Updated result") and shows the "Updated result" pill and `origin=updated` rows. The 4 `false` rows already show the load path writes the column on TEST.
+
+Bonus (QA-03, same responses): `counters.roundTwoLead` present (`0/0/0` on this round-1 timeline) — the new counters statement runs on TEST MySQL.
 
 ## Document Control
 
