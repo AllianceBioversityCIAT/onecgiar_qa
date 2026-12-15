@@ -55,7 +55,7 @@ describe('ActiveCycle (sidebar card)', () => {
     api.timelines.mockReturnValue(of([official([step(1, 'closed', '2026-11-04T21:03', '2026-11-05T09:00', true), step(2, 'closed', '2026-11-05T09:01', '2026-11-05T13:00')], 'finished')]));
     await card.refresh(true);
     expect(api.timelines).toHaveBeenCalledWith(34);
-    expect(card.card()).toEqual({ name: '2026 cycle', status: 'Active', line: 'All 2 steps completed' });
+    expect(card.card()).toEqual({ name: '2026 cycle', status: 'Active', line: 'All 2 steps completed', batch: 'Main' });
   });
 
   it('no active cycle, or an error: no card (better nothing than a wrong date)', async () => {
