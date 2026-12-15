@@ -168,9 +168,12 @@ The system SHALL let the program see and answer the comments of a result moved t
 - THEN the comment is visible and the response is accepted
 
 #### Scenario: Clarification
-- GIVEN SP02 asks for clarification on a moved result while step 2 is upcoming
+- GIVEN a clarification request from SP02, stored before LRM-R-5, on a moved result while step 2 is upcoming
 - WHEN the assessor answers
 - THEN the answer is accepted
+- AND a NEW `request_clarification` from the program is refused, as LRM-R-5 (`changes/lead-review-mg-feedback`) already rules for every result
+
+(Amended 2026-12-14 after merging staging: LRM-R-5 removed `request_clarification` from what a program may send. Stored requests still exist in TEST/PROD and must stay answerable. Decided by the coordination session on Santi's behalf.)
 
 #### Scenario: Step 2 closed
 - GIVEN step 2 has closed by date
