@@ -48,7 +48,7 @@ describe('timelineDatesVm (F-096)', () => {
     expect(vm.steps.map((s) => s.n)).toEqual([1, 2, 3, 4, 5]);
     expect(vm.steps.map((s) => s.stateLabel)).toEqual(['Completed', 'Completed', 'In progress', 'Upcoming', 'Upcoming']);
     expect(vm.steps.map((s) => s.current)).toEqual([false, false, true, false, false]);
-    expect(vm.steps[0].from).toBe('23 Nov, 14:40 –');
+    expect(vm.steps[0].from).toBe('23 Nov, 14:40\u00A0–');
     expect(vm.steps[0].to).toBe('02 Dec, 23:59 CET');
     expect(vm.steps.some((s) => s.yours)).toBe(false);
     expect(vm.onlyYourStep).toBe(false);
@@ -58,13 +58,13 @@ describe('timelineDatesVm (F-096)', () => {
     const [vm] = timelineDatesVm([admin], TODAY);
     expect(vm.steps[3].to).toBe('10 Jan 2027, 23:59 CET');
     const summer: OvTimeline = { ...admin, steps: [{ ...admin.steps[0], opensAt: '2027-03-20T09:00', closesAt: '2027-04-02T17:00' }] };
-    expect(timelineDatesVm([summer], '2027-03-01')[0].steps[0].from).toBe('20 Mar, 09:00 CET –');
+    expect(timelineDatesVm([summer], '2027-03-01')[0].steps[0].from).toBe('20 Mar, 09:00 CET\u00A0–');
     expect(timelineDatesVm([summer], '2027-03-01')[0].steps[0].to).toBe('02 Apr, 17:00 CEST');
   });
 
   it('a step that opens and closes the same day reads one time range', () => {
     const [vm] = timelineDatesVm([admin], TODAY);
-    expect(vm.steps[4].from).toBe('11 Jan 2027, 00:00 –');
+    expect(vm.steps[4].from).toBe('11 Jan 2027, 00:00\u00A0–');
     expect(vm.steps[4].to).toBe('23:59 CET');
   });
 

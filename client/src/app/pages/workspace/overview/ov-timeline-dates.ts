@@ -43,7 +43,8 @@ const clock = (moment: string) => {
 function stepDates(s: OvStep, today: string): { from: string; to: string } {
   const [a, b] = [clock(s.opensAt), clock(s.closesAt)];
   if (!a || !b) return { from: s.opensAt, to: s.closesAt };
-  const from = `${shortDay(s.opensAt, today)}, ${a.time}${a.zone === b.zone ? '' : ` ${a.zone}`} –`;
+  // The dash stays glued to the time before it (no-break space): under large text a line may wrap, never leaving the dash alone.
+  const from = `${shortDay(s.opensAt, today)}, ${a.time}${a.zone === b.zone ? '' : ` ${a.zone}`}\u00A0–`;
   const to = a.day === b.day ? `${b.time} ${b.zone}` : `${shortDay(s.closesAt, today)}, ${b.time} ${b.zone}`;
   return { from, to };
 }
