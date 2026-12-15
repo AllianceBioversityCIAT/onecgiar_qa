@@ -26,8 +26,8 @@
     }
   </nav>
   <div class="my-2 h-px w-6 flex-none bg-(--surface-4)" aria-hidden="true"></div>
-  <div title="Fields resolved" class="flex flex-col items-center">
-    <span class="sr-only">{{ resolved() }} of {{ total() }} fields resolved</span>
+  <div title="Fields approved" class="flex flex-col items-center">
+    <span class="sr-only">{{ resolved() }} of {{ total() }} fields approved</span>
     <span class="font-(family-name:--qa-mono) text-(length:--fs-12) font-bold text-(--text) tabular-nums" aria-hidden="true">{{ resolved() }}</span>
     <span class="mx-auto my-0.5 h-px w-3.5 bg-(--border)" aria-hidden="true"></span>
     <span class="font-(family-name:--qa-mono) text-(length:--fs-10) font-medium text-(--text-muted) tabular-nums" aria-hidden="true">{{ total() }}</span>
@@ -94,7 +94,7 @@
         } @else if (s.open > 0) {
           <span class="ml-auto flex flex-none items-center gap-1.5"><span class="size-[7px] rounded-full bg-(--st-editing-fg)" aria-hidden="true"></span><span class="font-(family-name:--qa-mono) text-(length:--fs-12) font-semibold text-(--text-3) tabular-nums"><span class="sr-only">, </span>{{ s.open }}<span class="sr-only"> pending</span></span></span>
         } @else {
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--st-approved-fg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-auto flex-none" role="img" aria-label="Resolved"><path d="M20 6L9 17l-5-5" /></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--st-approved-fg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-auto flex-none" role="img" aria-label="Approved"><path d="M20 6L9 17l-5-5" /></svg>
         }
       </button>
     }
@@ -102,7 +102,7 @@
 
   <div class="flex gap-3" [class]="narrow() ? 'mt-3 flex-row flex-wrap items-center gap-x-4 gap-y-2' : 'mt-4 flex-col border-t border-(--border-soft) pt-4'">
     @if (total() > 0) {
-      <div class="text-(length:--fs-13) font-normal text-(--text-3)" [attr.aria-live]="attention() ? null : 'polite'"><span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ resolved() }}</span> of <span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ total() }}</span> fields resolved</div>
+      <div class="text-(length:--fs-13) font-normal text-(--text-3)" [attr.aria-live]="attention() ? null : 'polite'"><span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ resolved() }}</span> of <span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ total() }}</span> fields approved</div>
     } @else {
       <div class="text-(length:--fs-13) font-normal text-(--text-3)">No fields to assess in this result</div>
     }
@@ -135,7 +135,7 @@
     @if (r.locked) {
       <div class="flex items-start gap-1.5 text-(length:--fs-12) leading-[1.45] font-normal text-(--text-4)" [class.basis-full]="narrow()">
         <span class="mt-0.5 inline-flex"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg></span>
-        <span>Your comments are not visible to the program yet.</span>
+        <span>{{ r.lockedNote }}</span>
       </div>
     }
   </div>

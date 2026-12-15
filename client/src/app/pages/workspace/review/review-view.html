@@ -354,7 +354,7 @@
 
       <!-- ===== Navigator drawer (below 768px) ===== -->
       @if (compact()) {
-        <qa-drawer [(open)]="navOpen" title="Sections" [subtitle]="totalCount() > 0 ? resolvedCount() + ' of ' + totalCount() + ' fields resolved' : 'No fields to assess in this result'">
+        <qa-drawer [(open)]="navOpen" title="Sections" [subtitle]="totalCount() > 0 ? resolvedCount() + ' of ' + totalCount() + ' fields approved' : 'No fields to assess in this result'">
           <nav aria-label="Sections" class="flex flex-col gap-1">
             @for (s of sectionNav(); track s.n; let i = $index) {
               <button
@@ -399,10 +399,10 @@
 
 <!-- ===== A green write that ends the assessment (FR-14): confirmed first, it cannot be undone ===== -->
 <qa-dialog [(open)]="confirmEndOpen" title="Finish as Quality Assessed?" width="440px">
-  <p class="m-0 text-(length:--fs-14) leading-[1.55] text-pretty text-(--text-2)">Every core field will be validated, so this assessment finishes as Quality Assessed and becomes read only. This cannot be undone.</p>
+  <p class="m-0 text-(length:--fs-14) leading-[1.55] text-pretty text-(--text-2)">Every core field will be approved, so this assessment finishes as Quality Assessed and becomes read only. This cannot be undone.</p>
   <div qaDialogFooter class="contents">
     <button hlmBtn qaBtn tone="secondary" type="button" (click)="confirmEndOpen.set(false)">Cancel</button>
-    <button hlmBtn qaBtn tone="primary" type="button" (click)="confirmEnd()">Validate and finish</button>
+    <button hlmBtn qaBtn tone="primary" type="button" (click)="confirmEnd()">Approve and finish</button>
   </div>
 </qa-dialog>
 

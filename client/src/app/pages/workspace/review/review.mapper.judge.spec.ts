@@ -317,3 +317,31 @@ describe('FR-7: the PPU sees the current Reporting value under the changed tag',
     expect(description(withPpuField((f) => ({ ...f, changedInReporting: undefined }))).nowInReporting).toBe('');
   });
 });
+
+describe('the aside text of a reviewer who writes (Santi, 15-Dec: one verb, and the Lead\'s round 2 has its own)', () => {
+  const ROUND_ONE = 'Review each field against the assessor guidance. Approve it, or leave a comment explaining what needs to change.';
+
+  it('round 1 (assessor): approve it or comment; the comments are not visible to the program yet', () => {
+    const { header } = toReviewVm(viewFixture(), true, ME, 'assessor');
+    expect(header.instructions).toBe(ROUND_ONE);
+    expect(header.locked).toBe(true);
+    expect(header.lockedNote).toBe('Your comments are not visible to the program yet.');
+  });
+
+  it('round 2 (Lead): agree or escalate, and the decisions go to the Third-Party Broker, not to the program', () => {
+    const { header } = toReviewVm(roundTwoViewFixture(), true, ME, 'lead');
+    expect(header.instructions).toBe('Review what the program answered: agree with it, or escalate it with a comment.');
+    expect(header.locked).toBe(true);
+    expect(header.lockedNote).toBe('Your comments and decisions go to the Third-Party Broker, not to the program.');
+  });
+
+  it('a Lead reading round 1 keeps the round 1 text', () => {
+    const { header } = toReviewVm(viewFixture(), true, ME, 'lead');
+    expect(header.instructions).toBe(ROUND_ONE);
+    expect(header.lockedNote).toBe('Your comments are not visible to the program yet.');
+  });
+
+  it('nothing to say where nothing is locked: the TPB has no note', () => {
+    expect(toReviewVm(tpbViewFixture(), true, ME, 'tpb').header.lockedNote).toBe('');
+  });
+});

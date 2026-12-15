@@ -1,4 +1,4 @@
-// F-067: a field that still needs the reviewer stands out on its card, and turning Validated shows for a moment.
+// F-067: a field that still needs the reviewer stands out on its card, and turning Approved shows for a moment.
 import { TestBed } from '@angular/core/testing';
 import { ReviewFieldCard } from './review-field-card';
 import { field, viewFixture } from './review.api-fixture';
@@ -28,12 +28,12 @@ describe('ReviewFieldCard pending (F-067)', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  it('pending: an amber rail on the card and an amber "Not validated" mark with an icon', () => {
+  it('pending: an amber rail on the card and an amber "Not approved" mark with an icon', () => {
     const el = render(vmOf(false)).nativeElement as HTMLElement;
     expect(el.getAttribute('data-pending')).toBe('true');
     expect(rail(el, '--st-editing-fg')).toBe(true);
     const mark = el.querySelector('[data-attention="true"]')!;
-    expect(text(mark)).toBe('Not validated');
+    expect(text(mark)).toBe('Not approved');
     expect(mark.classList.contains('qa-tag--warn')).toBe(true);
     expect(mark.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   });
@@ -43,7 +43,7 @@ describe('ReviewFieldCard pending (F-067)', () => {
     expect(el.hasAttribute('data-pending')).toBe(false);
     expect(rail(el, '--st-editing-fg')).toBe(false);
     expect(el.querySelector('[data-attention="true"]')).toBeNull();
-    expect(text(el)).toContain('Validated');
+    expect(text(el)).toContain('Approved');
   });
 
   it('read only: the same grey mark as before, no rail', () => {
@@ -51,7 +51,7 @@ describe('ReviewFieldCard pending (F-067)', () => {
     expect(el.hasAttribute('data-pending')).toBe(false);
     expect(el.querySelector('[data-attention="true"]')).toBeNull();
     const mark = el.querySelector('qa-review-state-chips > span')!;
-    expect(text(mark)).toBe('Not validated');
+    expect(text(mark)).toBe('Not approved');
     expect(mark.classList.contains('qa-tag--neutral')).toBe(true);
   });
 

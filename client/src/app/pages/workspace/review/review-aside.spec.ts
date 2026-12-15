@@ -19,6 +19,7 @@ const RESULT = {
   showAssessedBy: false,
   instructions: '',
   locked: false,
+  lockedNote: '',
   reportingUrl: null,
   details: [],
 } satisfies ResultHeaderVm;
@@ -56,5 +57,29 @@ describe('ReviewAside — narrow layout uses the shared select for the sections'
     const select = fixture.debugElement.query(By.directive(QaSelect)).componentInstance as QaSelect;
     select.value.set('2');
     expect(went).toEqual([2]);
+  });
+});
+
+describe('ReviewAside: what the progress and the lock note say', () => {
+  const mount = (result: ResultHeaderVm, resolved = 1, total = 19) => {
+    const fixture = TestBed.createComponent(ReviewAside);
+    fixture.componentRef.setInput('result', result);
+    fixture.componentRef.setInput('sections', SECTIONS);
+    fixture.componentRef.setInput('resolved', resolved);
+    fixture.componentRef.setInput('total', total);
+    fixture.detectChanges();
+    return (fixture.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ');
+  };
+
+  it('counts approved fields with the one verb of the page, never "resolved"', () => {
+    const text = mount(RESULT);
+    expect(text).toContain('1 of 19 fields approved');
+    expect(text).not.toContain('resolved');
+  });
+
+  it('shows the note of the lock the mapper sends', () => {
+    expect(mount({ ...RESULT, locked: true, lockedNote: 'Your comments and decisions go to the Third-Party Broker, not to the program.' })).toContain(
+      'Your comments and decisions go to the Third-Party Broker, not to the program.',
+    );
   });
 });

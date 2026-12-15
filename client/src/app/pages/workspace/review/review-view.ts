@@ -531,10 +531,10 @@ export class ReviewView {
     const section = this.idx();
     const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(true) : this.store.setValidated(key, true));
     if (saved && route === this.routeKey()) {
-      this.announce(key, 'validated');
+      this.announce(key, 'approved');
       if (key !== ALL_FIELDS && this.stillWhereApproved(section)) this.goOnFrom(key);
     }
-    if (saved && noteLost) this.toasts.info('Validated. Your note about the AI could not be saved.');
+    if (saved && noteLost) this.toasts.info('Approved. Your note about the AI could not be saved.');
     return saved;
   }
 
@@ -573,21 +573,21 @@ export class ReviewView {
   private async writeGrey(key: string): Promise<void> {
     const route = this.routeKey();
     const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(false) : this.store.setValidated(key, false));
-    if (saved && route === this.routeKey()) this.announce(key, 'no longer validated');
+    if (saved && route === this.routeKey()) this.announce(key, 'no longer approved');
   }
 
   /**
    * F-067: says what a saved validation did and how many fields are left, with the footer's own count. Only for the
    * reader who validates; a write that did not go through says nothing here (its card shows why).
    */
-  private announce(key: string, did: 'validated' | 'no longer validated'): void {
+  private announce(key: string, did: 'approved' | 'no longer approved'): void {
     const view = this.store.view();
     if (!view || !this.vm()?.canValidate) return;
     const left = this.openCount();
-    const rest = left > 0 ? `${left} to go` : 'all fields reviewed';
+    const rest = left > 0 ? `${left} to go` : 'all fields approved';
     if (key === ALL_FIELDS) {
       // Check all / Uncheck all.
-      this.announcement.set(did === 'validated' ? (left > 0 ? `Fields validated · ${rest}` : 'All fields validated') : `All validations removed · ${rest}`);
+      this.announcement.set(did === 'approved' ? (left > 0 ? `Fields approved · ${rest}` : 'All fields approved') : `All approvals removed · ${rest}`);
       return;
     }
     const field = findField(view, key)?.field;

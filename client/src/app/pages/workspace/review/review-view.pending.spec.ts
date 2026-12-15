@@ -73,7 +73,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
   /** The cards that carry the amber mark (a field card or a ToC card), by id. */
   const pendingIds = (el: Element) => [...el.querySelectorAll('[data-attention="true"]')].map((m) => m.closest('[id^="review-field-"]')?.id);
   const next = async (el: Element) => {
-    byName(el, 'Next to validate')!.click();
+    byName(el, 'Next to approve')!.click();
     await settle();
   };
   /** The section buttons of the navigator, with the pending number each one shows. */
@@ -98,28 +98,28 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
   });
 
   describe('the progress, always in sight', () => {
-    it('the footer says "2 of 5 reviewed · 3 to go" with a bar, and the sections add up to the same 3', async () => {
+    it('the footer says "2 of 5 approved · 3 to go" with a bar, and the sections add up to the same 3', async () => {
       const el = await open();
-      expect(text(progress(el))).toContain('2 of 5 reviewed');
+      expect(text(progress(el))).toContain('2 of 5 approved');
       expect(text(progress(el))).toContain('3 to go');
       const bar = progress(el)!.querySelector('[role="progressbar"]')!;
       expect(bar.getAttribute('aria-valuenow')).toBe('2');
       expect(bar.getAttribute('aria-valuemax')).toBe('5');
-      expect(bar.getAttribute('aria-label')).toBe('Fields reviewed');
+      expect(bar.getAttribute('aria-label')).toBe('Fields approved');
       expect(navCounts(el)).toEqual([0, 1, 2, 0]);
       expect(navCounts(el).reduce((a, b) => a + b, 0)).toBe(3);
       // The old line is replaced, not repeated.
       expect(text(footer(el))).not.toContain('need your attention');
     });
 
-    it('nothing left: a clear final state, and no "Next to validate"', async () => {
+    it('nothing left: a clear final state, and no "Next to approve"', async () => {
       api.view.mockReturnValue(of(allGreenBut()));
       const el = await open();
-      expect(text(progress(el))).toContain('All fields reviewed');
+      expect(text(progress(el))).toContain('All fields approved');
       expect(text(progress(el))).toContain('ready to finish');
       expect(text(progress(el))).not.toContain('to go');
       expect(progress(el)!.querySelector('[role="progressbar"]')!.getAttribute('aria-valuenow')).toBe('5');
-      expect(byName(el, 'Next to validate')).toBeUndefined();
+      expect(byName(el, 'Next to approve')).toBeUndefined();
       expect(byName(el, 'Finish assessment')).toBeDefined();
     });
   });
@@ -134,7 +134,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       expect(pendingIds(el)).toEqual(['review-field-geo.countries', 'review-field-geo.regions']);
       const mark = card(el, 'geo.countries')!.querySelector('[data-attention="true"]')!;
       // Never colour alone (FR-9): the amber mark keeps its name and carries an icon.
-      expect(text(mark)).toBe('Not validated');
+      expect(text(mark)).toBe('Not approved');
       expect(mark.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
       // The view-only field of the section is nobody's work.
       expect(card(el, 'geo.scope')!.hasAttribute('data-pending')).toBe(false);
@@ -145,11 +145,11 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       byName(el, 'Theory of Change, 1 pending')!.click();
       await settle();
       expect(pendingIds(el)).toEqual(['review-field-toc.entries']);
-      expect(text(card(el, 'toc.entries')!.querySelector('[data-attention="true"]'))).toBe('Not validated');
+      expect(text(card(el, 'toc.entries')!.querySelector('[data-attention="true"]'))).toBe('Not approved');
     });
   });
 
-  describe('"Next to validate"', () => {
+  describe('"Next to approve"', () => {
     it('walks the pending fields in page order: opens the section, focuses and lights the card, then goes around', async () => {
       const el = await open();
       expect(sectionTitle(el)).toBe('General information');
@@ -181,7 +181,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       api.setValidations.mockReturnValueOnce(of(greens('toc.entries')));
       byName(el, 'Approve Contribution 1')!.click();
       await settle();
-      // F-068: the Approve itself already went on to the next one; "Next to validate" continues from there.
+      // F-068: the Approve itself already went on to the next one; "Next to approve" continues from there.
       expect(document.activeElement?.id).toBe('review-field-geo.countries');
       await next(el);
       expect(sectionTitle(el)).toBe('Geographic location');
@@ -197,7 +197,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       return el;
     };
 
-    it('while it saves, Approve spins and is off; then the card turns Validated, the count goes down and it is announced', async () => {
+    it('while it saves, Approve spins and is off; then the card turns Approved, the count goes down and it is announced', async () => {
       const el = await openGeo();
       expect(announcer(el)!.getAttribute('aria-live')).toBe('polite');
       expect(text(announcer(el))).toBe('');
@@ -216,11 +216,11 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       slow.complete();
       await settle();
       expect(card(el, 'geo.countries')!.hasAttribute('data-pending')).toBe(false);
-      expect(text(card(el, 'geo.countries'))).toContain('Validated');
-      expect(text(card(el, 'geo.countries'))).not.toContain('Not validated');
-      expect(text(progress(el))).toContain('3 of 5 reviewed');
+      expect(text(card(el, 'geo.countries'))).toContain('Approved');
+      expect(text(card(el, 'geo.countries'))).not.toContain('Not approved');
+      expect(text(progress(el))).toContain('3 of 5 approved');
       expect(text(progress(el))).toContain('2 to go');
-      expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+      expect(text(announcer(el))).toBe('Countries approved · 2 to go');
     });
 
     it('the last pending field: the announcement and the footer say everything is reviewed', async () => {
@@ -233,9 +233,9 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       );
       byName(el, 'Approve Regions')!.click();
       await settle();
-      expect(text(announcer(el))).toBe('Regions validated · all fields reviewed');
-      expect(text(progress(el))).toContain('All fields reviewed');
-      expect(byName(el, 'Next to validate')).toBeUndefined();
+      expect(text(announcer(el))).toBe('Regions approved · all fields approved');
+      expect(text(progress(el))).toContain('All fields approved');
+      expect(byName(el, 'Next to approve')).toBeUndefined();
     });
 
     it('Undo is announced too, and the count goes back up', async () => {
@@ -243,8 +243,8 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       api.setValidations.mockReturnValueOnce(of(summary()));
       byName(el, 'Undo approval of Title of Result')!.click();
       await settle();
-      expect(text(announcer(el))).toBe('Title of Result no longer validated · 4 to go');
-      expect(text(progress(el))).toContain('1 of 5 reviewed');
+      expect(text(announcer(el))).toBe('Title of Result no longer approved · 4 to go');
+      expect(text(progress(el))).toContain('1 of 5 approved');
     });
 
     it('Check all and Uncheck all are announced with the count they leave', async () => {
@@ -253,13 +253,13 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       api.setValidations.mockReturnValueOnce(of(summary({ validations: all.map((fieldKey) => ({ fieldKey, validated: true })) })));
       approveAll(el)!.click();
       await settle();
-      expect(text(announcer(el))).toBe('All fields validated');
-      expect(text(progress(el))).toContain('All fields reviewed');
+      expect(text(announcer(el))).toBe('All fields approved');
+      expect(text(progress(el))).toContain('All fields approved');
       // Description keeps its comment, so it stays reviewed (F-009).
       api.setValidations.mockReturnValueOnce(of(summary()));
       byName(el, 'Uncheck all')!.click();
       await settle();
-      expect(text(announcer(el))).toBe('All validations removed · 4 to go');
+      expect(text(announcer(el))).toBe('All approvals removed · 4 to go');
     });
 
     it('the navigator does not read its own count out as well: the page announces each validation', async () => {
@@ -275,7 +275,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       const alert = card(el, 'geo.countries')!.querySelector('[role="alert"]');
       expect(text(alert)).toBe('Not saved. The service is busy. Try again.');
       expect(card(el, 'geo.countries')!.getAttribute('data-pending')).toBe('true');
-      expect(text(progress(el))).toContain('2 of 5 reviewed');
+      expect(text(progress(el))).toContain('2 of 5 approved');
       expect(text(progress(el))).toContain('3 to go');
       expect(text(announcer(el))).toBe('');
       // The next try starts clean: the message leaves once it is saved.
@@ -283,7 +283,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       byName(el, 'Approve Countries')!.click();
       await settle();
       expect(card(el, 'geo.countries')!.querySelector('[role="alert"]')).toBeNull();
-      expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+      expect(text(announcer(el))).toBe('Countries approved · 2 to go');
     });
   });
 
@@ -335,7 +335,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       expect(document.activeElement?.id).toBe('review-field-geo.regions');
       expect(card(el, 'geo.regions')!.getAttribute('data-flash')).toBe('true');
       // The announcement still says what the click did.
-      expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+      expect(text(announcer(el))).toBe('Countries approved · 2 to go');
     });
 
     it('the next pending field in another section: that section opens', async () => {
@@ -399,7 +399,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
         land(greens('geo.countries'));
         await settle();
         // The write went through (the live region says so) …
-        expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+        expect(text(announcer(el))).toBe('Countries approved · 2 to go');
         // … but the reviewer is writing: the drawer stays, the focus and the text with it.
         expect(document.activeElement?.id).toBe('review-comment-draft');
         expect(document.querySelector<HTMLTextAreaElement>('#review-comment-draft')!.value).toBe('Half a comment');
@@ -418,7 +418,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
         await settle();
         land(greens('toc.entries'));
         await settle();
-        expect(text(announcer(el))).toContain('validated · 2 to go');
+        expect(text(announcer(el))).toContain('approved · 2 to go');
         expect(sectionTitle(el)).toBe('General information');
         expect(el.querySelector('[data-flash="true"]')).toBeNull();
       });
@@ -433,7 +433,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
         expect(byName(footer(el), 'Finish anyway')).toBeDefined();
         land(greens('geo.countries'));
         await settle();
-        expect(text(announcer(el))).toBe('Countries validated · 2 to go');
+        expect(text(announcer(el))).toBe('Countries approved · 2 to go');
         expect(byName(footer(el), 'Finish anyway')).toBeDefined();
         expect(document.activeElement?.id).not.toBe('review-field-geo.regions');
         expect(card(el, 'geo.regions')!.hasAttribute('data-flash')).toBe(false);
@@ -483,7 +483,7 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
   });
 
   describe('read only: nothing is painted', () => {
-    it('no mark on any card, no progress, no "Next to validate"', async () => {
+    it('no mark on any card, no progress, no "Next to approve"', async () => {
       api.view.mockReturnValue(of(viewFixture({ writable: false, readOnlyReason: 'step_closed' })));
       const el = await open();
       for (const name of ['Theory of Change, 1 pending', 'Geographic location, 2 pending']) {
@@ -493,9 +493,9 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
         expect(el.querySelector('[data-attention="true"]')).toBeNull();
       }
       // The grey mark is still there, as before.
-      expect(text(card(el, 'geo.countries'))).toContain('Not validated');
+      expect(text(card(el, 'geo.countries'))).toContain('Not approved');
       expect(progress(el)).toBeNull();
-      expect(byName(el, 'Next to validate')).toBeUndefined();
+      expect(byName(el, 'Next to approve')).toBeUndefined();
       expect(el.querySelector('[data-testid="review-section-pending"]')).toBeNull();
       // The navigator still reads its count out, as before.
       expect(el.querySelector('qa-review-aside [aria-live="polite"]')).not.toBeNull();

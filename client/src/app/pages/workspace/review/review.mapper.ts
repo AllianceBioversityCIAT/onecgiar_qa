@@ -244,8 +244,13 @@ export interface ReviewVm {
   readonly signoffsInBanner: boolean;
 }
 
+/** Santi, 15-Dec: the Lead's round 2 reads what the program answered, so it gets its own text (round 1 keeps the assessor's). */
+const LEAD_ROUND_TWO_INSTRUCTIONS =
+  'Review what the program answered: agree with it, or escalate it with a comment.';
+const LOCKED_NOTE = 'Your comments are not visible to the program yet.';
+const LEAD_ROUND_TWO_LOCKED_NOTE = 'Your comments and decisions go to the Third-Party Broker, not to the program.';
 const ASSESSOR_INSTRUCTIONS =
-  'Review each field against the assessor guidance. Mark it as validated, or leave a comment explaining what needs to change.';
+  'Review each field against the assessor guidance. Approve it, or leave a comment explaining what needs to change.';
 const READ_ONLY_INSTRUCTIONS =
   'This assessment is read only for you. You can read every field and its comments.';
 /** P2-3916: the TPB decides the escalated comments only. */
@@ -542,7 +547,7 @@ function chips(f: AssessmentField): StateChip[] {
     mark === 'commented'
       ? []
       : [
-          mark === 'validated' ? { kind: 'ok', label: 'Validated', count: 0 } : { kind: 'not', label: 'Not validated', count: 0 },
+          mark === 'validated' ? { kind: 'ok', label: 'Approved', count: 0 } : { kind: 'not', label: 'Not approved', count: 0 },
           ...(isCarried(f) ? [{ kind: 'agreed' as const, label: CARRIED_LABEL, count: 0 }] : []),
         ];
   states.push(...updated);
@@ -1271,6 +1276,8 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
   const assessor = reviewersLabel(a?.assessedBy);
   const programName = `${h.program.code} ${h.program.name}`.trim();
   const step = h.step ? `Step ${h.step.position} · ${h.step.name}` : null;
+  const locked = canAct && !ended && !isJudge(mode);
+  const leadRoundTwo = mode === 'lead' && viewRound(view) === 2;
   return {
     code: String(h.resultCode),
     title: h.title ?? 'Untitled result',
@@ -1292,12 +1299,15 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
         : canAct && mode === 'ppu'
           ? PPU_INSTRUCTIONS
       : canAct
-        ? ASSESSOR_INSTRUCTIONS
+        ? leadRoundTwo
+          ? LEAD_ROUND_TWO_INSTRUCTIONS
+          : ASSESSOR_INSTRUCTIONS
         : view.writable
           ? READING_INSTRUCTIONS
           : READ_ONLY_INSTRUCTIONS,
     // Comments become visible to the program only when the assessment ends (FR-14, FR-15).
-    locked: canAct && !ended && !isJudge(mode),
+    locked,
+    lockedNote: locked ? (leadRoundTwo ? LEAD_ROUND_TWO_LOCKED_NOTE : LOCKED_NOTE) : '',
     reportingUrl: h.reportingUrl ?? null,
     details: [
       { label: 'Science program', value: programName },
@@ -1539,7 +1549,7 @@ export function fieldsUndecidedMessage(names: readonly string[]): string {
 }
 
 export function coreUndecidedMessage(names: readonly string[]): string {
-  return names.length ? `Validate or escalate ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
+  return names.length ? `Approve or escalate ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
 }
 
 /** FR-10: the Admin's Finish after the close, refused while Assessed fields are still grey and uncommented. */
@@ -1550,7 +1560,7 @@ export function fieldsUnreviewedMessage(names: readonly string[]): string {
 }
 
 export function coreUncommentedMessage(names: readonly string[]): string {
-  return names.length ? `Validate or comment ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
+  return names.length ? `Approve or comment ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
 }
 
 /** A round of the result as the finder names it: 1, or 2 for the later one. */

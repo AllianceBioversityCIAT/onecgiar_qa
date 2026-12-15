@@ -136,7 +136,7 @@
               ></textarea>
               <span [id]="'lead-decision-count-' + id" class="self-end font-(family-name:--qa-mono) text-(length:--fs-11) text-(--text-4) tabular-nums">{{ length() }} / 2,000</span>
               @if (e.kind === 'agree_program' && item.agreeEnds) {
-                <span class="text-(length:--fs-12) leading-[1.45] text-(--text-3)">Every core field will be validated, so the review finishes as Quality Assessed and becomes read only. This cannot be undone.</span>
+                <span class="text-(length:--fs-12) leading-[1.45] text-(--text-3)">Every core field will be approved, so the review finishes as Quality Assessed and becomes read only. This cannot be undone.</span>
               }
               <div class="flex flex-wrap items-center gap-2">
                 <button hlmBtn qaBtn tone="primary" size="sm" type="submit" [loading]="busy(id, 'decide')">{{ saveLabel(item, e.kind) }}</button>
