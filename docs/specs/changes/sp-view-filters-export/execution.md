@@ -108,3 +108,16 @@
 | ADVISORY | The failure log records `programId: null` for non-admin sessions (kept as is). Matching the success line would need `prepare()` to return the resolved id |
 | Spawns | Implementer: 18 + 7 calls (+ the cut run), 145,821 tokens · Reviewer: 15 calls, 50,377 tokens (+ re-review) |
 | Running totals | Tasks 5/6 · prod LOC ~815 (budget 820) · review rounds 7/7 |
+
+### T-6 — Contract, QA context, push and hand-off · IN PROGRESS · 2026-12-15
+
+| Field | Value |
+|---|---|
+| Status | `[~]`: everything is done except the qatest walk, which waits for a1's dev merge and deploy |
+| Commit | `c0dc3315` (front contract + `docs/qa-context.md` line) |
+| Journal re-check | `git show origin/dev:server/drizzle/meta/_journal.json` after `git fetch` (2026-12-15): the max is still `0025_move_ahead_early_step_two` (1797332916103), and dev has no 0026/0027. 0028 (1797350142272) is the latest, so no bump was needed |
+| Push | `feat/sp-view-filters-export` pushed to origin at `c0dc3315`. No merge |
+| Hand-off | SendMessage to `onecgiar-qa-a1`: the branch, what it adds, the migration `when` and the ordering rule, the gate, and a request to merge to dev |
+| Contract check | The error codes in `front-contract.md` were verified at source: admin without `programId` → `SpProgramRequiredError` = 400 `VALIDATION_FAILED` (`sp-view.errors.ts:77-81`) |
+| Review | `checklist`, docs only. The Reviewer runs after the walk is recorded (review rounds are already 7/7, so this one is logged as an overrun) |
+| Pending | The qatest walk: real `options.centers`, one center filter, the xlsx opened with no assessor column, the backfill log counts, and the clarification → answer → disagree export with an empty answer cell |
