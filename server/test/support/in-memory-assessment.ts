@@ -2402,7 +2402,10 @@ export class InMemoryMembershipEnds {
 
   endAsReleasedQaed(id: number, at: Date): Promise<EndAsReleasedQaedOutcome> {
     this.world.writeLog.push('endAsReleasedQaed');
-    return Promise.resolve(this.end(id, at, 'released_qaed', false));
+    // roundOneOnly = false: `end` never answers `not_round_1` here, as the Drizzle store.
+    return Promise.resolve(
+      this.end(id, at, 'released_qaed', false) as EndAsReleasedQaedOutcome,
+    );
   }
 
   endAsReturned(id: number, at: Date): Promise<EndAsReturnedOutcome> {

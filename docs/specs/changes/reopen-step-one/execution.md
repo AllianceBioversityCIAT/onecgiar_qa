@@ -1,5 +1,23 @@
 # Reopen step 1 after the close (F-060) — Execution Log
 
+## HANDOVER — 2026-12-15 (current state and open items)
+
+**State.** Branch `feat/reopen-step-one` (pushed, e750cee9 + this note). Server tasks T-2…T-8, T-10 (server part) and T-12 are done; T-6 re-lock outbox done. Yeck's front (T-9 drawer button, T-10 label) is on `feat/cycle-reopen-step-one`. Both are merged to `dev` (d73feeb0) and deployed to qatest. **Not on `staging`.** Do not merge to `staging` before the items marked 🛑 below.
+
+**Rule in force (T-12, Santi 2026-12-15, supersedes MG's Q-5 answer):** an Admin can reopen a closed step 1 while step 2 is upcoming **or in progress**, as long as no science program has responded on the timeline. Refusals, first match wins: `REOPEN_NOT_CLOSED` · `REOPEN_STEP_TWO_STARTED` (step 2 closed or a later step started) · `REOPEN_PROGRAMS_RESPONDED` (409, new) · `REOPEN_ROUND_TWO_STARTED`. With step 2 in progress, `step2OpensAt` must come after the new close; step 2 goes back to upcoming.
+
+**Walked on qatest (2026-12-15, see the G-2 entry at the end):** refused case (*Full Test with Cami*); reopen with step 2 in progress on timeline 55 (*Round-1 second assessment test*): 2 results back, step 2 back to upcoming; the automatic re-close at 14:00 ended them once. Reporting TEST: P-14a and P-22 verified with Postman (results 10220/id 12688 and 9130/id 11598; 10220 released back afterwards).
+
+**Left to do**
+1. **Yeck, today (2026-12-15):** the 4 front adjustments for T-12 on `feat/cycle-reopen-step-one` — `REOPEN_PROGRAMS_RESPONDED` in the refusal map and type; its texts (preview and save); `REOPEN_STEP_TWO_STARTED` texts reworded to "step 2 has closed"; the drawer copy "Step 2 hasn't opened yet…" and a notice that step 2 goes back to upcoming. Then merge to `dev` with any pending back fixes (the test-only tsc fix e750cee9 is not on `dev` yet).
+2. **G-2, re-lock walk (still owed):** a timeline with returned results already released to Reporting, no program response and no step-two moves. None exists on qatest today; *AI flow validation 2026-12-10* qualifies after its step 1 closes (16 Dec 23:59) if no program responds and nothing is moved early. Check in prtest that each moved-back result shows "Under QA review" again; check `GET /timelines/:id/reopens/latest` settles (`settledCounts`); reviewer checks: one close row per close, no `marker_failed` log line.
+3. **G-1, still owed (all Low, before staging):** Q-2 and N-2 (Reporting team), P-15 (Mariagiulia: Admin ends after the close also go back; sign-offs stay), P-16 (Cris: `TZ` of every QA server process). Santi also owes MG the note that T-12 supersedes her Q-5 answer.
+4. 🛑 **T-11 (P-24, approved by Santi 2026-12-15):** exclude results moved early to step 2 (`timeline_results.moved_to_step_two_at`) from the reopen. Done in the same step that merges `staging` into this branch, once step-two's migration 0025 is on `staging`. Until then, do not reopen a timeline with step-two moves on qatest.
+5. 🛑 **Migration renumber 0022 → 0026** at staging time, generated from staging's chain (0021 → 0023 → 0024 → 0025), SQL safe to run twice (TEST already applied 0022). Snapshots 0022 and 0023 are siblings (both prevId 0021) on this branch — do not regenerate from them.
+6. 🛑 **Staging order (coordination session, agreed):** QA-11 (0024) → move-ahead-early-step-two (0025) → reopen-step-one (0026 + T-11). Staging merge needs Yeck's OK; no PR (direct `merge --no-ff`).
+
+**Budget (design § 10.1):** ≈3,941 / 4,600 production LOC, ≈6,855 / 7,300 test LOC, 17 / 20 review rounds (before Yeck's T-12 front and T-11).
+
 ## 1. Document Control
 
 | Field | Value |
@@ -313,3 +331,10 @@ Gate for every task: no failing test beyond this list.
 - **spawns:** implementer 71 calls, 190,005 tokens, ended complete; reviewer 17 calls, 64,521 tokens, ended complete (PASS).
 - **Budget running totals:** tasks 8/12 done (T-10 client part, T-9, T-11 open) · production LOC ≈ 3,941 / ≈ 4,600 (T-12 +78/-14) · test LOC ≈ 6,855 / ≈ 7,300 (+472/-30) · review rounds 17 / ≈ 20 → within budget; ≈ 659 production, ≈ 445 test and 3 rounds left.
 - **Final verification:** VERIFIED (above).
+
+### 2026-12-15 · G-2 walk on qatest — first part (Santi's go; dev d73feeb0, pipeline 49538374829)
+
+- **Refused case:** timeline *Full Test with Cami* (step 1 closed, step 2 in progress, programs responded and 9 results moved early to step 3) → the drawer shows "Can't be reopened" (generic text: the client has no copy for `REOPEN_PROGRAMS_RESPONDED` yet; with the early moves `REOPEN_ROUND_TWO_STARTED` also applies). No write.
+- **Allowed case (T-12):** timeline 55 *Round-1 second assessment test* (step 1 closed 14 Dec 23:59, step 2 in progress since 15 Dec 00:00, no program response). Preview: 2 back, 0 re-locks, 0 cancelled. Reopen at 15 Dec 13:34 CET with step 1 closing 15 Dec 14:00 and step 2 moved to 16 Dec 00:00 → "Step 1 is open again until 15 Dec 2026, 14:00 (Rome)", 2 back, 0 sent to re-lock, 0 cancelled, "No release had reached Reporting yet". Step 2 shown upcoming ("Opens in 1 day"). Results 9130 and 9604 back to Pending; 9637 and 9787 kept Quality Assessed.
+- **Second close:** the sweep closed step 1 at 14:00 → 9130 and 9604 "Not finished in round 1"; the timeline shows "Step 2 of 5 · Opens in 1 day". 
+- **Still owed for G-2:** the re-lock path on a timeline with returned results already released, no program response and no step-two moves (none exists on qatest today); the MySQL checks listed by the T-6/T-7 reviewers (one close row per close, no `marker_failed`); Yeck's client copy for `REOPEN_PROGRAMS_RESPONDED`.
