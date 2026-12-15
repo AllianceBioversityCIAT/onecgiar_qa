@@ -6,7 +6,7 @@ import { reviewersLabel } from '../../../core/api/acting-role';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { KeyLabel, ProgramRef, QaStatus, WorklistRow, WorklistTimeline } from '../../../core/api/assessment.models';
 import { CyclesApi } from '../../../core/api/cycles-api';
-import { StepAudience, StepState, Timeline, TimelineStatus } from '../../../core/api/cycles.models';
+import { STEP_AUDIENCES, StepAudience, StepState, Timeline, TimelineStatus } from '../../../core/api/cycles.models';
 import { formatDay, todayInRome } from '../../../core/domain/rome-date';
 import { fmt } from './overview-calc';
 
@@ -21,6 +21,8 @@ export interface OvStep {
   readonly opensAt: string;
   readonly closesAt: string;
   readonly state: StepState;
+  /** F-096: the step of the role on screen (set only when the role is known: not for the admin). */
+  readonly yours?: boolean;
 }
 
 export interface OvTimeline {
@@ -33,6 +35,10 @@ export interface OvTimeline {
   readonly allResultTypes: boolean;
   readonly resultTypeKeys: readonly string[];
   readonly steps: readonly OvStep[];
+  /** F-096: every step of the timeline for the read-only dates card, when a non-admin role got them from the server. `steps` stays as it was. */
+  readonly allSteps?: readonly OvStep[];
+  /** F-096: a non-admin role whose server did not send `steps`: the dates card knows only their step. */
+  readonly onlyYourStep?: boolean;
 }
 
 export interface OvRow {
@@ -166,9 +172,17 @@ const fromTimeline = (t: Timeline): OvTimeline => ({
  * roles here (Assessor step 1, Lead step 3), so each role reads its own step from `roleSteps`; `step` (the one in force)
  * only on an older server without it.
  */
-const fromWorklistTimeline = (t: WorklistTimeline, role: ReviewRole): OvTimeline => {
+export const fromWorklistTimeline = (t: WorklistTimeline, role: ReviewRole): OvTimeline => {
   const audience = ROLE_AUDIENCE[role];
   const step = t.roleSteps ? (t.roleSteps.find((s) => s.role === role) ?? null) : t.step;
+  const full = t.steps?.length
+    ? [...t.steps]
+        .sort((a, b) => a.order - b.order)
+        .map((s): OvStep => {
+          const own = STEP_AUDIENCES[s.order - 1] ?? null;
+          return { name: s.name, audience: own, round: own === 'assessors' || own === 'programs' ? 1 : 2, opensAt: s.opensAt, closesAt: s.closesAt, state: s.status, yours: own === audience };
+        })
+    : null;
   return {
     id: t.id,
     name: t.name,
@@ -179,8 +193,9 @@ const fromWorklistTimeline = (t: WorklistTimeline, role: ReviewRole): OvTimeline
     allResultTypes: true,
     resultTypeKeys: [],
     steps: step
-      ? [{ name: step.name, audience, round: audience === 'assessors' || audience === 'programs' ? 1 : 2, opensAt: step.opensAt, closesAt: step.closesAt, state: step.state }]
+      ? [{ name: step.name, audience, round: audience === 'assessors' || audience === 'programs' ? 1 : 2, opensAt: step.opensAt, closesAt: step.closesAt, state: step.state, yours: true }]
       : [],
+    ...(full ? { allSteps: full } : { onlyYourStep: true }),
   };
 };
 

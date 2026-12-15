@@ -59,7 +59,7 @@
   <!-- Body of a reviewing role: what needs them first, then where the timelines are, then their own figures. -->
   <div class="flex flex-col items-stretch gap-6 px-4 pt-6 pb-8 sm:px-6 lg:px-8">
     @if (loading()) {
-      <qa-loading label="Loading your work" class="block"><qa-skeleton class="block h-[220px] rounded-xl" /></qa-loading>
+      <qa-loading label="Loading your work" class="flex flex-col gap-6"><qa-skeleton class="block h-[220px] rounded-xl" /><qa-skeleton class="block h-[240px] rounded-xl" /></qa-loading>
     } @else if (!loadError() && yourWork(); as w) {
       <qa-ov-your-work [data]="w" />
     }
@@ -115,6 +115,10 @@
     @if (!loading() && lanes().length) {
       <qa-ov-timeline-lanes [lanes]="lanes()" [cycleLink]="false" (viewStages)="openStages($event)" />
     }
+    <!-- F-096: every step with its dates, read-only. -->
+    @if (!loading() && !loadError()) {
+      <qa-ov-timeline-dates [data]="timelineDates()" />
+    }
   </div>
 } @else {
 <!-- Body -->
@@ -150,10 +154,14 @@
   @if (loading()) {
     <qa-loading label="Loading the QA data" class="flex flex-col gap-6">
       <qa-skeleton class="block h-[260px] rounded-xl" />
+      <qa-skeleton class="block h-[240px] rounded-xl" />
       <qa-skeleton class="block h-[420px] rounded-xl" />
     </qa-loading>
   } @else if (!loadError()) {
     <qa-ov-timeline-lanes [lanes]="lanes()" (viewStages)="openStages($event)" />
+
+    <!-- F-096: every step with its dates, read-only (the editable timeline is in Cycle). -->
+    <qa-ov-timeline-dates [data]="timelineDates()" />
 
     <!-- How is the cycle going? -->
     <qa-ov-cycle-hero [data]="hero()" />
