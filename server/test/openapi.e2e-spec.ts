@@ -171,6 +171,26 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
+  // @akili-spec changes/lead-round-two-counts (RTL-R-4)
+  it('describes counters.roundTwoLead: three required numbers and the RTL-R-2 note', () => {
+    const schemas = doc.components?.schemas as Record<string, any>;
+    const counters = schemas.WorklistCountersModel;
+    expect(counters.required).toContain('roundTwoLead');
+    const block = schemas.WorklistRoundTwoLeadModel;
+    expect(counters.properties.roundTwoLead.description).toMatch(
+      /released_qaed/,
+    );
+    expect(block.required.sort()).toEqual([
+      'escalated',
+      'notYetAssessed',
+      'validated',
+    ]);
+    for (const key of ['validated', 'escalated', 'notYetAssessed']) {
+      expect(block.properties[key], key).toMatchObject({ type: 'number' });
+      expect(block.properties[key].description, key).toBeTruthy();
+    }
+  });
+
   it('declares both security schemes', () => {
     expect(doc.components?.securitySchemes).toMatchObject({
       'access-token': { type: 'http', scheme: 'bearer' },

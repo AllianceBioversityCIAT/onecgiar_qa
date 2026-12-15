@@ -197,6 +197,32 @@ export class WorklistRowModel {
   readOnlyReason!: string | null;
 }
 
+export class WorklistRoundTwoLeadModel {
+  @ApiProperty({
+    type: Number,
+    example: 4,
+    description:
+      'Round-2 memberships whose Lead row ended `quality_assessed`. Stays counted when the membership later ends',
+  })
+  validated!: number;
+
+  @ApiProperty({
+    type: Number,
+    example: 2,
+    description:
+      'Round-2 memberships whose Lead row ended `escalated`. A result stays escalated after the TPB and the PPU act on it; it never moves to `validated`',
+  })
+  escalated!: number;
+
+  @ApiProperty({
+    type: Number,
+    example: 5,
+    description:
+      'Round-2 memberships not ended and not Auto-validated with no finished Lead row (no row, or still `pending`)',
+  })
+  notYetAssessed!: number;
+}
+
 export class WorklistCountersModel {
   @ApiProperty({ type: Number, example: 12, description: 'Status `pending`' })
   pending!: number;
@@ -245,6 +271,13 @@ export class WorklistCountersModel {
     },
   })
   byStatus!: Record<QaStatus, number>;
+
+  @ApiProperty({
+    type: WorklistRoundTwoLeadModel,
+    description:
+      'The Lead round-2 work by result state. Same scope as `total`: filters and the page do not change it. The three numbers may add up to less than the round-2 memberships: one ended (`released_qaed`) or Auto-validated without a Lead finish counts in none. For a TPB-only or PPU-only caller, `validated` and `notYetAssessed` are always 0 (that scope holds only Lead-escalated memberships)',
+  })
+  roundTwoLead!: WorklistRoundTwoLeadModel;
 }
 
 export class WorklistPageModel {
