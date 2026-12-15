@@ -1,6 +1,6 @@
 # Show whether each result is new or an update — Execution Log
 
-## HANDOVER (2026-12-15 — Santi on vacation until ~2027-01-01)
+## HANDOVER (2026-12-15)
 
 | Item | State |
 |---|---|
