@@ -2,7 +2,7 @@
   "version": "5",
   "dialect": "mysql",
   "id": "1572acb4-e50c-4c96-9c44-b6898302ff52",
-  "prevId": "04fd9fde-78db-4ad3-9e4e-d79a998cecf0",
+  "prevId": "f1a3c591-35c8-4c16-8641-b75fcb694e78",
   "tables": {
     "users": {
       "name": "users",
@@ -2179,6 +2179,27 @@
         "lead_center_read_at": {
           "name": "lead_center_read_at",
           "type": "datetime",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kp_type": {
+          "name": "kp_type",
+          "type": "varchar(255) COLLATE utf8mb4_bin",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kp_type_key": {
+          "name": "kp_type_key",
+          "type": "varchar(64) COLLATE utf8mb4_bin",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kp_is_melia": {
+          "name": "kp_is_melia",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

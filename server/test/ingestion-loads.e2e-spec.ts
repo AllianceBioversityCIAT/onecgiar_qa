@@ -417,6 +417,33 @@ describe('Step-1 loads routes (e2e)', () => {
       expect(w.snapshots.size).toBe(5);
     });
 
+    it('KPM-R-1: a load stores the KP type, its key and MELIA on each KP membership and null on the others', async () => {
+      scriptFeed(w.feed, { total: 5, kps: 2 });
+
+      const res = await w.send('post', '/timelines/11/loads');
+      expect(res.status).toBe(202);
+      const [done] = await w.settled(11);
+
+      expect(done).toMatchObject({ status: 'completed' });
+      const byCode = (code: number) =>
+        w.loadsWorld.results.find((r) => r.resultCode === code)!;
+      // The fake feed's KPs are books that are not MELIA; the rest are policy changes.
+      for (const code of [1001, 1002]) {
+        expect([
+          byCode(code).kpType,
+          byCode(code).kpTypeKey,
+          byCode(code).kpIsMelia,
+        ]).toEqual(['Book', 'book', false]);
+      }
+      for (const code of [1003, 1004, 1005]) {
+        expect([
+          byCode(code).kpType,
+          byCode(code).kpTypeKey,
+          byCode(code).kpIsMelia,
+        ]).toEqual([null, null, null]);
+      }
+    });
+
     it('a repeat with the same Idempotency-Key returns the same load id and only one load exists (safe retry)', async () => {
       scriptFeed(w.feed, { total: 3 });
       holdRunner();

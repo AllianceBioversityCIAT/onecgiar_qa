@@ -185,6 +185,7 @@ describe('SP and QA-stage responses without a move keep their exact key sets (e2
           'canOpen',
           'comments',
           'isReplicated',
+          'kp',
           'membershipId',
           'program',
           'readOnlyReason',

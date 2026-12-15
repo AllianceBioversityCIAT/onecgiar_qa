@@ -30,6 +30,7 @@ import { earlyCandidateRoundOne } from './early-readiness.js';
 import { listEveryPage } from './feed-paging.js';
 import {
   KP_RULES,
+  kpFieldsOf,
   type KpRules,
   type ResultClassification,
 } from './kp-classifier.js';
@@ -554,6 +555,8 @@ export class LoadRunner implements LoadRunnerPort {
         // Move-ahead-early MAE-NFR-4: the stamp of the round-2 row an early
         // move creates (who: the load's `started_by`). Left out otherwise.
         ...(load.earlyCells ? { movedEarlyAt: now } : {}),
+        // KP type, its filter key and MELIA, fixed at load (KPM-R-1); all null for a non-KP.
+        ...kpFieldsOf(result.resultTypeKey, result.values),
       };
       return { snapshot, membership, previous: take.previous };
     });

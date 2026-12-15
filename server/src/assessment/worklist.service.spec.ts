@@ -736,6 +736,7 @@ describe('FR-6: columns', () => {
         'canOpen',
         'comments',
         'isReplicated',
+        'kp',
         'membershipId',
         'program',
         'readOnlyReason',
@@ -1230,6 +1231,7 @@ describe('options (FR-4: filter options inside the scope)', () => {
       programs: [],
       resultTypes: [],
       statuses: [],
+      kpTypes: [],
     });
   });
 
@@ -1246,6 +1248,7 @@ describe('options (FR-4: filter options inside the scope)', () => {
       programs: [],
       resultTypes: [],
       statuses: [],
+      kpTypes: [],
     });
   });
 
@@ -1758,6 +1761,271 @@ describe('round 1 shared assessment: "Assessed by", sign-offs and the new status
       }
       const page = await service.list(admin(), 1);
       expect(page.counters.byStatus.not_finished).toBe(3);
+    });
+  });
+});
+
+// changes/worklist-kp-type-melia (KPM-R-3..R-6, KPM-NFR-1, KPM-NFR-2)
+describe('KP type and MELIA on the worklist', () => {
+  const kpUser = () => userOf(10, [assignment('ASSESSOR', '*')]);
+  const kp = (
+    resultCode: number,
+    extra: Partial<FakeMembership> = {},
+  ): FakeMembership =>
+    membership({
+      resultCode,
+      resultTypeKey: 'knowledge_product',
+      kpType: 'Journal Article',
+      kpTypeKey: 'journal_article',
+      kpIsMelia: false,
+      kpGroup: 'review',
+      ...extra,
+    });
+
+  function kpWorld(memberships: FakeMembership[]) {
+    const ctx = setup();
+    ctx.world.timelineUsers.push({
+      timelineId: 1,
+      userId: 10,
+      roleCode: 'ASSESSOR',
+    });
+    ctx.world.memberships.push(...memberships);
+    return ctx;
+  }
+
+  describe('KPM-R-3: the kp object on a row', () => {
+    it('a KP row carries its stored facts; unknown KP and non-KP rows read as specified; every other field is as before', async () => {
+      const { service } = kpWorld([
+        kp(1, { kpIsMelia: true }),
+        kp(2, {
+          kpType: null,
+          kpTypeKey: null,
+          kpIsMelia: null,
+          kpGroup: null,
+        }),
+        membership({ resultCode: 3 }),
+      ]);
+      const page = await service.list(kpUser(), 1);
+      const byCode = (code: number) =>
+        page.rows.find((row) => row.resultCode === code)!;
+      expect(byCode(1).kp).toEqual({
+        type: 'Journal Article',
+        typeKey: 'journal_article',
+        isMelia: true,
+        group: 'review',
+      });
+      expect(byCode(2).kp).toEqual({
+        type: null,
+        typeKey: null,
+        isMelia: null,
+        group: null,
+      });
+      expect(byCode(3).kp).toBeNull();
+      expect(Object.keys(byCode(3))).toContain('kp');
+      expect(byCode(3)).toMatchObject({
+        resultCode: 3,
+        resultType: { key: 'policy_change', label: 'Policy change' },
+        status: 'pending',
+        canOpen: true,
+      });
+    });
+  });
+
+  describe('KPM-R-4 and KPM-R-5: filters', () => {
+    const mixed = () =>
+      kpWorld([
+        kp(1, { kpIsMelia: true }),
+        kp(2, {
+          kpType: 'Working Paper',
+          kpTypeKey: 'working_paper',
+          kpIsMelia: false,
+        }),
+        kp(3, {
+          kpType: 'Working Paper',
+          kpTypeKey: 'working_paper',
+          kpIsMelia: true,
+          programId: 2,
+        }),
+        kp(4, {
+          kpType: null,
+          kpTypeKey: null,
+          kpIsMelia: null,
+          kpGroup: null,
+        }),
+        membership({ resultCode: 5 }),
+      ]);
+
+    it('kpType keeps only KP rows of those keys: one key, two keys, repeated keys; non-KP and unknown are never listed', async () => {
+      const { service } = mixed();
+      expect(
+        codes(
+          await service.list(kpUser(), 1, { kpTypeKeys: ['journal_article'] }),
+        ),
+      ).toEqual([1]);
+      expect(
+        codes(
+          await service.list(kpUser(), 1, {
+            kpTypeKeys: ['journal_article', 'working_paper', 'journal_article'],
+          }),
+        ),
+      ).toEqual([1, 2, 3]);
+      expect(
+        codes(await service.list(kpUser(), 1, { kpTypeKeys: ['nothing'] })),
+      ).toEqual([]);
+    });
+
+    it('melia lists only KP rows whose flag is true; false, null and non-KP are out', async () => {
+      const { service } = mixed();
+      expect(codes(await service.list(kpUser(), 1, { melia: true }))).toEqual([
+        1, 3,
+      ]);
+      expect(codes(await service.list(kpUser(), 1, { melia: false }))).toEqual([
+        1, 2, 3, 4, 5,
+      ]);
+    });
+
+    it('combines with each other and with programId (AND)', async () => {
+      const { service } = mixed();
+      expect(
+        codes(
+          await service.list(kpUser(), 1, {
+            kpTypeKeys: ['working_paper'],
+            melia: true,
+          }),
+        ),
+      ).toEqual([3]);
+      expect(
+        codes(
+          await service.list(kpUser(), 1, {
+            kpTypeKeys: ['working_paper'],
+            programIds: [2],
+          }),
+        ),
+      ).toEqual([3]);
+    });
+
+    it('pages with a cursor under the filter, every row once', async () => {
+      const { service } = kpWorld(
+        Array.from({ length: 7 }, (_, i) => kp(i + 1)),
+      );
+      const seen: number[] = [];
+      let cursor: string | undefined;
+      for (let guard = 0; guard < 10; guard += 1) {
+        const page = await service.list(kpUser(), 1, {
+          kpTypeKeys: ['journal_article'],
+          limit: 3,
+          cursor,
+        });
+        seen.push(...codes(page));
+        if (page.nextCursor === null) break;
+        cursor = page.nextCursor;
+      }
+      expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    });
+
+    it('the counters are the same with and without the filters (KPM-R-5)', async () => {
+      const { service } = mixed();
+      const plain = await service.list(kpUser(), 1);
+      const filtered = await service.list(kpUser(), 1, {
+        kpTypeKeys: ['journal_article'],
+        melia: true,
+      });
+      expect(filtered.counters).toEqual(plain.counters);
+      expect(filtered.counters.total).toBe(5);
+    });
+  });
+
+  describe('KPM-R-6: options kpTypes', () => {
+    const spelled = (
+      from: number,
+      count: number,
+      type: string,
+      key = 'journal_article',
+    ) =>
+      Array.from({ length: count }, (_, i) =>
+        kp(from + i, { kpType: type, kpTypeKey: key }),
+      );
+
+    it('the label is the most frequent stored spelling and the list is sorted by label', async () => {
+      const { service } = kpWorld([
+        ...spelled(1, 3, 'Journal Article'),
+        ...spelled(10, 1, 'Journal article'),
+        ...spelled(20, 2, 'Working Paper', 'working_paper'),
+        ...spelled(30, 1, 'Book', 'book'),
+      ]);
+      const options = await service.options(kpUser(), 1);
+      expect(options.kpTypes).toEqual([
+        { key: 'book', label: 'Book' },
+        { key: 'journal_article', label: 'Journal Article' },
+        { key: 'working_paper', label: 'Working Paper' },
+      ]);
+    });
+
+    it('a tie goes to the first spelling by character code, not by locale', async () => {
+      const { service } = kpWorld([
+        ...spelled(1, 2, 'Journal article'),
+        ...spelled(10, 2, 'Journal Article'),
+      ]);
+      const options = await service.options(kpUser(), 1);
+      expect(options.kpTypes).toEqual([
+        { key: 'journal_article', label: 'Journal Article' },
+      ]);
+    });
+
+    it('leaves out a KP the caller does not list, and a KP without a type', async () => {
+      const { service } = kpWorld([
+        ...spelled(1, 1, 'Journal Article'),
+        kp(5, { kpType: 'Book', kpTypeKey: 'book', programId: 2 }),
+        kp(6, { kpType: null, kpTypeKey: null }),
+        membership({ resultCode: 7 }),
+      ]);
+      const scoped = userOf(
+        10,
+        [assignment('ASSESSOR', 'knowledge_product')],
+        [1],
+      );
+      expect((await service.options(scoped, 1)).kpTypes).toEqual([
+        { key: 'journal_article', label: 'Journal Article' },
+      ]);
+    });
+
+    it('no enabled role: kpTypes is empty', async () => {
+      const { world, service } = kpWorld([kp(1)]);
+      world.timelineUsers.length = 0;
+      world.timelineUsers.push({
+        timelineId: 1,
+        userId: 10,
+        roleCode: 'PPU',
+      });
+      expect((await service.options(userOf(10, []), 1)).kpTypes).toEqual([]);
+    });
+
+    it('programs, resultTypes and statuses are what they were', async () => {
+      const { service } = kpWorld([kp(1)]);
+      const options = await service.options(kpUser(), 1);
+      expect(options.programs.map((p) => p.id)).toEqual([1, 2, 3, 4, 5]);
+      expect(options.resultTypes.map((t) => t.key)).toEqual([
+        'policy_change',
+        'innovation_use',
+      ]);
+      expect(options.statuses).toHaveLength(12);
+    });
+
+    it('options is two statements: the timelines and the KP types (KPM-NFR-2)', async () => {
+      const { world, service } = kpWorld([...spelled(1, 3, 'Journal Article')]);
+      world.resetStatements();
+      await service.options(kpUser(), 1);
+      expect(world.statements).toBe(2);
+    });
+
+    it('the page keeps its four statements with both filters on (KPM-NFR-1)', async () => {
+      const { world, service } = kpWorld([kp(1, { kpIsMelia: true })]);
+      world.resetStatements();
+      await service.list(kpUser(), 1, {
+        kpTypeKeys: ['journal_article'],
+        melia: true,
+      });
+      expect(world.statements).toBe(4);
     });
   });
 });

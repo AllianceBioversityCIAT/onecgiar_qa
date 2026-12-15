@@ -36,7 +36,7 @@ pnpm exec vitest run --config ./vitest.config.e2e.ts test/auth-session.e2e-spec.
 | `assessment-clock.e2e-spec.ts` | FR-2 over HTTP with `ADMIN_CONFIG_CLOCK` overridden: step open and closed at the Rome minute |
 | `assessment-privacy.e2e-spec.ts` | NFR-5 log spy over every assessment route with planted strings; one fixed-shape `event:'assessment'` line per write |
 | `quick-comments.e2e-spec.ts` | `GET` and `POST /quick-comments`: live grant of the role, 201 then 200, audit rows |
-| `support/without-title-backfill.ts` | `withoutTitleBackfill(builder)`: replaces `TITLE_BACKFILL_STORE` and `LEAD_CENTER_BACKFILL_STORE` with empty stores |
+| `support/without-title-backfill.ts` | `withoutTitleBackfill(builder)`: replaces `TITLE_BACKFILL_STORE`, `LEAD_CENTER_BACKFILL_STORE` and `KP_BACKFILL_STORE` with empty stores |
 | `support/assessment-app.ts` | `buildAssessmentApp()`: the real app over the in-memory assessment world (worklist, assessment, release stores, feed, snapshots, clock, catalog and config fakes) |
 | `support/in-memory-assessment.ts` | The assessment world: fake stores and unit of work, the fake's `holdLockUntil` barrier, `InMemoryReleaseStore` |
 | `support/real-load-writer.ts` | `runRealLoad`: a real `LoadRunner` over the in-memory loads world, so `snapshot_sk` is the key the loader wrote (never hand-build `SNAP#…`) |
@@ -59,7 +59,7 @@ Override providers with `Test.createTestingModule({ imports: [AppModule] })`:
 - `USERS_STORE`, `ROLE_ASSIGNMENTS_STORE`, `USER_PROGRAMS_STORE` → in-memory stores (for the users admin routes also `USERS_ADMIN_UNIT_OF_WORK`, `USERS_QUERY_STORE`, `CognitoAdminClient` → fakes; see `support/users-admin-app.ts`); `ADMISSION_UNIT_OF_WORK` → a unit of work over them;
 - `JWKS_CACHE` → `localJwksCache(signer)`; `CURRENT_USER_CLOCK` → a fixed or controllable clock.
 
-- **Every builder that loads `AppModule` (or `AssessmentModule`) and calls `init()` wraps its `Test.createTestingModule(…)` in `withoutTitleBackfill` (`support/without-title-backfill.ts`)**: the title backfill starts on `init()` and would reach for a database these apps do not have.
+- **Every builder that loads `AppModule` (or `AssessmentModule`) and calls `init()` wraps its `Test.createTestingModule(…)` in `withoutTitleBackfill` (`support/without-title-backfill.ts`)**: the title backfill and the KP backfill start on `init()` and would reach for a database these apps do not have.
 
 Then `const app = moduleRef.createNestApplication(); configureApp(app); await app.init();`.
 

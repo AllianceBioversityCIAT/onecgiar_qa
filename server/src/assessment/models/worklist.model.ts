@@ -109,6 +109,53 @@ export class WorklistResultTypeModel {
   label!: string;
 }
 
+export class WorklistKpModel {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'Journal Article',
+    description: 'The KP type as stored; null when unknown',
+  })
+  type!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'journal_article',
+    description:
+      'The KP type key (the `kpType` filter value); null when unknown',
+  })
+  typeKey!: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description: 'The MELIA flag; null when unknown',
+  })
+  isMelia!: boolean | null;
+
+  @ApiProperty({
+    type: String,
+    enum: ['not_in_qa', 'auto_checked', 'review'],
+    nullable: true,
+    example: 'review',
+  })
+  group!: string | null;
+}
+
+export class WorklistKpTypeOptionModel {
+  @ApiProperty({ type: String, example: 'journal_article' })
+  key!: string;
+
+  @ApiProperty({
+    type: String,
+    example: 'Journal Article',
+    description:
+      'The most frequent stored spelling of the type among the listed memberships',
+  })
+  label!: string;
+}
+
 export class WorklistAssessedByModel {
   @ApiProperty({ type: Number, example: 7 })
   id!: number;
@@ -164,6 +211,14 @@ export class WorklistRowModel {
 
   @ApiProperty({ type: WorklistResultTypeModel })
   resultType!: WorklistResultTypeModel;
+
+  @ApiProperty({
+    type: WorklistKpModel,
+    nullable: true,
+    description:
+      'The knowledge product facts of a KP row (each value null when unknown); null on any other row. Always present',
+  })
+  kp!: WorklistKpModel | null;
 
   @ApiProperty({ type: Number, example: 2, description: 'Open comments' })
   comments!: number;
@@ -319,4 +374,11 @@ export class WorklistOptionsModel {
 
   @ApiProperty({ type: [WorklistStatusOptionModel] })
   statuses!: WorklistStatusOptionModel[];
+
+  @ApiProperty({
+    type: [WorklistKpTypeOptionModel],
+    description:
+      'The KP types of the memberships the caller lists in the timeline, sorted by label; empty when there are none',
+  })
+  kpTypes!: WorklistKpTypeOptionModel[];
 }

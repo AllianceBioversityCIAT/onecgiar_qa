@@ -51,6 +51,19 @@ const centerLabel = customType<{ data: string }>({
     return `varchar(255) COLLATE ${TIMELINE_RESULT_CENTER_COLLATION}`;
   },
 });
+// The KP type text and its key (worklist-kp-type-melia design 5, DD-9). Binary
+// collation, spelled out like `title` spells out its own, so the `kpTypes`
+// GROUP BY keeps "Journal Article" and "Journal article" apart whatever the
+// database default is.
+export const TIMELINE_RESULT_KP_COLLATION = 'utf8mb4_bin';
+const kpText = (length: number) =>
+  customType<{ data: string }>({
+    dataType() {
+      return `varchar(${length}) COLLATE ${TIMELINE_RESULT_KP_COLLATION}`;
+    },
+  });
+const kpType = kpText(255);
+const kpTypeKey = kpText(64);
 
 export const timelineResultStatuses = [
   'pending',
@@ -190,6 +203,12 @@ export const timelineResults = mysqlTable(
     leadCenterId: centerCode('lead_center_id'),
     leadCenterLabel: centerLabel('lead_center_label'),
     leadCenterReadAt: datetime('lead_center_read_at'),
+    // Added by migration 0027 (worklist-kp-type-melia KPM-NFR-3): the KP type as
+    // read, its derived key, and whether it is MELIA. NULL = unknown or not a KP;
+    // no default, so existing rows read null.
+    kpType: kpType('kp_type'),
+    kpTypeKey: kpTypeKey('kp_type_key'),
+    kpIsMelia: boolean('kp_is_melia'),
   },
   (t) => [
     uniqueIndex('uq_timeline_results_active_key').on(t.activeKey),

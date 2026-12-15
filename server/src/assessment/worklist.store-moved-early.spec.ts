@@ -26,6 +26,8 @@ const pageCriteria = () =>
       statuses: [],
       programIds: [],
       resultTypeKeys: [],
+      kpTypeKeys: [],
+      meliaOnly: false,
       origins: [],
       q: null,
     },

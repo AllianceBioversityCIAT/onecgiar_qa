@@ -29,6 +29,7 @@ import {
   roleStepState,
   type StepTiming,
 } from './role-steps.js';
+import { KP_TYPE_KEY } from '../ingestion/kp-classifier.js';
 import { reviewerAuthor, type ReviewerAuthor } from './assessment-view.js';
 import { resolveAccess, writeDecision, type WorklistAccess } from './scope.js';
 import {
@@ -38,11 +39,42 @@ import {
 import {
   WORKLIST_STORE,
   type SortDirection,
+  type WorklistKpTypeCount,
   type WorklistRecord,
+  type WorklistScope,
   type WorklistSortKey,
   type WorklistStatusCount,
   type WorklistStore,
+  type WorklistTimeline,
 } from './worklist.store.js';
+
+/**
+ * changes/worklist-kp-type-melia (KPM-R-6, design 7.5): one option per key. The
+ * label is the most frequent stored spelling (case-exact); a tie goes to the
+ * first by code unit (`a < b`, never `localeCompare`). Sorted by label, then key.
+ */
+function kpTypeOptions(
+  groups: readonly WorklistKpTypeCount[],
+): Array<{ key: string; label: string }> {
+  const best = new Map<string, WorklistKpTypeCount>();
+  for (const group of groups) {
+    const current = best.get(group.typeKey);
+    if (
+      current === undefined ||
+      group.count > current.count ||
+      (group.count === current.count && group.type < current.type)
+    ) {
+      best.set(group.typeKey, group);
+    }
+  }
+  return [...best.values()]
+    .map((group) => ({ key: group.typeKey, label: group.type }))
+    .sort(
+      (a, b) =>
+        a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }) ||
+        a.key.localeCompare(b.key),
+    );
+}
 
 export const DEFAULT_WORKLIST_LIMIT = 25;
 export const MAX_WORKLIST_LIMIT = 100;
@@ -101,6 +133,10 @@ export interface WorklistQuery {
   statuses?: readonly QaStatus[];
   programIds?: readonly number[];
   resultTypeKeys?: readonly string[];
+  /** changes/worklist-kp-type-melia (KPM-R-4): KP type keys; empty or absent = no filter. */
+  kpTypeKeys?: readonly string[];
+  /** changes/worklist-kp-type-melia (KPM-R-5): `true` lists only MELIA KP rows. */
+  melia?: boolean;
   /** changes/result-origin-new-updated (DD-3): `new` = `is_replicated` false, `updated` = true; unknown rows match neither. */
   origins?: readonly ('new' | 'updated')[];
   q?: string;
@@ -108,6 +144,13 @@ export interface WorklistQuery {
   dir?: SortDirection;
   limit?: number;
   cursor?: string;
+}
+
+export interface WorklistKp {
+  type: string | null;
+  typeKey: string | null;
+  isMelia: boolean | null;
+  group: string | null;
 }
 
 export interface WorklistRow {
@@ -122,6 +165,8 @@ export interface WorklistRow {
   isReplicated: boolean | null;
   program: { id: number; code: string; name: string };
   resultType: { key: string; label: string };
+  /** changes/worklist-kp-type-melia (KPM-R-3): the stored KP facts on a KP row, `null` on any other row. */
+  kp: WorklistKp | null;
   comments: number;
   /** P2-3911: non-withdrawn comments the Science Program accepted, accepted with a comment, or disagreed with. */
   answeredBySp: number;
@@ -190,6 +235,8 @@ export interface WorklistOptions {
   programs: Array<{ id: number; code: string; name: string }>;
   resultTypes: Array<{ key: string; label: string }>;
   statuses: Array<{ key: QaStatus; label: string }>;
+  /** changes/worklist-kp-type-melia (KPM-R-6): the KP types of the caller's scope, sorted by label. */
+  kpTypes: Array<{ key: string; label: string }>;
 }
 
 const FINISHED_STATUSES: readonly QaStatus[] = [
@@ -384,11 +431,14 @@ export class WorklistService {
     }
 
     const hasLoad = (await this.loads.withLoad([timeline.id])).has(timeline.id);
-    const timing: StepTiming = {
-      steps: timeline.steps,
-      now: nowInRome(this.clock()),
+    const statuses = query.statuses ?? [];
+    const { scope, timing } = this.scopeFor(
+      user,
+      timeline,
+      access,
+      statuses,
       hasLoad,
-    };
+    );
     const [programs, resultTypes] = await Promise.all([
       this.catalog.listSciencePrograms(),
       this.catalog.listResultTypes(),
@@ -408,28 +458,6 @@ export class WorklistService {
       )
       .map((type) => type.key);
 
-    const statuses = query.statuses ?? [];
-    const scope = {
-      timelineId: timeline.id,
-      userId: user.id,
-      access,
-      ...currentStepPositionsOf(timeline.steps),
-      clarificationWindowOpen:
-        audienceStepState('programs', timing) === 'in_progress',
-      // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): the rows stamped moved read it per row (SQL).
-      clarificationWindowEarly: programsAnswerableFor(
-        audienceStepState('programs', timing),
-        true,
-      ),
-      // P2-3917 (DD-P5): Pending PPU reads Unresolved once step 5 is closed.
-      ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
-      // F-034: a returned assessment reads Assessed until the program sees its comments.
-      programsStepStarted: programsStepStarted(timing),
-      // FR-4 as amended by F-010: listed with no status filter; a status filter
-      // that does not name it leaves it out like any other status.
-      hideAutoValidated:
-        statuses.length > 0 && !statuses.includes('auto_validated'),
-    };
     const q = query.q?.trim();
     const [records, groups] = await Promise.all([
       this.store.findPage({
@@ -438,6 +466,8 @@ export class WorklistService {
           statuses,
           programIds: query.programIds ?? [],
           resultTypeKeys: query.resultTypeKeys ?? [],
+          kpTypeKeys: [...new Set(query.kpTypeKeys ?? [])],
+          meliaOnly: query.melia === true,
           origins: [...new Set(query.origins ?? [])],
           q: q ? q : null,
         },
@@ -558,15 +588,20 @@ export class WorklistService {
     user: AuthenticatedUser,
     timelineId: number,
   ): Promise<WorklistOptions> {
-    const { admin, access } = await this.offered(user, timelineId);
+    const { timeline, admin, access } = await this.offered(user, timelineId);
     const [programs, resultTypes] = await Promise.all([
       this.catalog.listSciencePrograms(),
       this.catalog.listResultTypes(),
     ]);
     const rows = access.reviewerRows;
     if (!admin && rows.length === 0) {
-      return { programs: [], resultTypes: [], statuses: [] };
+      return { programs: [], resultTypes: [], statuses: [], kpTypes: [] };
     }
+    // Design 7.5, P-14: a timeline with a `timeline_results` row has a load, and
+    // with none the statement returns nothing whatever the windows say, so
+    // `withLoad` is not asked: options adds one statement, not two.
+    const { scope } = this.scopeFor(user, timeline, access, [], true);
+    const kpTypes = kpTypeOptions(await this.store.kpTypes(scope));
     const programAllowed = (id: number) =>
       admin ||
       rows.some((row) =>
@@ -590,7 +625,48 @@ export class WorklistService {
         key,
         label: QA_STATUS_LABELS[key],
       })),
+      kpTypes,
     };
+  }
+
+  /**
+   * The store scope of a caller on a timeline and the step timing it was built
+   * from: the page and the options read the same memberships (design 7.5).
+   */
+  private scopeFor(
+    user: AuthenticatedUser,
+    timeline: WorklistTimeline,
+    access: WorklistAccess,
+    statuses: readonly QaStatus[],
+    hasLoad: boolean,
+  ): { scope: WorklistScope; timing: StepTiming } {
+    const timing: StepTiming = {
+      steps: timeline.steps,
+      now: nowInRome(this.clock()),
+      hasLoad,
+    };
+    const scope: WorklistScope = {
+      timelineId: timeline.id,
+      userId: user.id,
+      access,
+      ...currentStepPositionsOf(timeline.steps),
+      clarificationWindowOpen:
+        audienceStepState('programs', timing) === 'in_progress',
+      // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): the rows stamped moved read it per row (SQL).
+      clarificationWindowEarly: programsAnswerableFor(
+        audienceStepState('programs', timing),
+        true,
+      ),
+      // P2-3917 (DD-P5): Pending PPU reads Unresolved once step 5 is closed.
+      ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
+      // F-034: a returned assessment reads Assessed until the program sees its comments.
+      programsStepStarted: programsStepStarted(timing),
+      // FR-4 as amended by F-010: listed with no status filter; a status filter
+      // that does not name it leaves it out like any other status.
+      hideAutoValidated:
+        statuses.length > 0 && !statuses.includes('auto_validated'),
+    };
+    return { scope, timing };
   }
 
   /** FR-3: the timeline when it is offered to the caller (ADMIN: any of the active cycle; otherwise one they are assigned to), else the 404. */
@@ -648,6 +724,15 @@ export class WorklistService {
         key: record.resultTypeKey,
         label: types.get(record.resultTypeKey)?.name ?? record.resultTypeKey,
       },
+      kp:
+        record.resultTypeKey === KP_TYPE_KEY
+          ? {
+              type: record.kpType ?? null,
+              typeKey: record.kpTypeKey ?? null,
+              isMelia: record.kpIsMelia ?? null,
+              group: record.kpGroup ?? null,
+            }
+          : null,
       comments: record.comments,
       answeredBySp: record.answeredBySp,
       assessedBy: record.assessedBy.map((r) =>

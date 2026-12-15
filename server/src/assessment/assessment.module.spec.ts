@@ -25,6 +25,11 @@ import {
   DrizzleTimelineLoads,
   TIMELINE_LOADS,
 } from '../admin-config/timelines/timeline-loads.js';
+import {
+  DrizzleKpBackfillStore,
+  KP_BACKFILL_STORE,
+  KpBackfill,
+} from './kp-backfill.js';
 import { WorklistService } from './worklist.service.js';
 import { DrizzleWorklistStore, WORKLIST_STORE } from './worklist.store.js';
 import { AssessmentModule } from './assessment.module.js';
@@ -77,6 +82,10 @@ describe('AssessmentModule wiring (DD-1, P-24)', () => {
     expect(own.get(WorklistService, { strict: true })).toBeInstanceOf(
       WorklistService,
     );
+    expect(own.get(KP_BACKFILL_STORE, { strict: true })).toBeInstanceOf(
+      DrizzleKpBackfillStore,
+    );
+    expect(own.get(KpBackfill, { strict: true })).toBeInstanceOf(KpBackfill);
     expect(
       (own.get(ADMIN_CONFIG_CLOCK, { strict: true }) as () => Date)(),
     ).toBeInstanceOf(Date);

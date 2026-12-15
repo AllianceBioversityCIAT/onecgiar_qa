@@ -67,7 +67,7 @@ export class WorklistController {
   @ApiOperation({
     summary: 'One page of the worklist of a timeline',
     description:
-      'Filters combine with AND; list filters take comma-separated values (`origin`: `new` or `updated`, by the origin Reporting reported at load). Auto-validated results are listed when `status` is absent and left out by a `status` that does not name them; the counters ignore the filters and count Auto-validated apart (`autoValidated`). Sorted by `sort` and `dir`, then by result code; page with `meta.page.nextCursor`, which is valid only with the same `sort` and `dir`. A timeline that is not offered to the caller, or does not exist, is the same 404.',
+      'Filters combine with AND; list filters take comma-separated values (`origin`: `new` or `updated`, by the origin Reporting reported at load). `kpType` (KP type keys) and `melia=true` (MELIA knowledge products only) list KP rows only. Auto-validated results are listed when `status` is absent and left out by a `status` that does not name them; the counters ignore the filters and count Auto-validated apart (`autoValidated`). Sorted by `sort` and `dir`, then by result code; page with `meta.page.nextCursor`, which is valid only with the same `sort` and `dir`. A timeline that is not offered to the caller, or does not exist, is the same 404.',
   })
   @ApiOkEnvelope(WorklistPageModel, { paged: true })
   @ApiErrorResponses({ ...TIMELINE_ERRORS, 400: ['VALIDATION_FAILED'] })
@@ -85,6 +85,8 @@ export class WorklistController {
         programIds: query.programId,
         resultTypeKeys: query.resultTypeKey,
         origins: query.origin,
+        kpTypeKeys: query.kpType,
+        melia: query.melia === 'true',
         q: query.q,
         sort: query.sort,
         dir: query.dir,
@@ -98,7 +100,7 @@ export class WorklistController {
   @ApiOperation({
     summary: 'The filter options of a worklist',
     description:
-      'The programs and result types inside the caller scope, and every QA status. A timeline that is not offered to the caller is a 404.',
+      'The programs and result types inside the caller scope, the KP types of the memberships the caller lists, and every QA status. A timeline that is not offered to the caller is a 404.',
   })
   @ApiOkEnvelope(WorklistOptionsModel)
   @ApiErrorResponses(TIMELINE_ERRORS)
