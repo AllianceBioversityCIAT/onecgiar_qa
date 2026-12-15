@@ -61,7 +61,7 @@ T-1 → T-2
 
 ## T-2: `front-contract.md` for Yeck
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1
 - **Requirements:** FR-1, FR-2 (communicated)

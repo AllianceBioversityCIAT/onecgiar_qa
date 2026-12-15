@@ -40,3 +40,15 @@
 - **Decisions:** none beyond the spec. Full-suite pre-existing failures left untouched (out of scope).
 - **Running totals vs budget (design § 11):** tasks 1/2 · LOC 437 changed (424+ / 13−; production ~105, tests ~315, model 16) vs ~260 budget for the whole spec · review rounds 2/2. **Budget tripwire: exceeded on LOC** — cause: test coverage larger than estimated (35 pure cases + 7 view cases + SP case); production code within estimate. Escalated to Santi before T-2.
 - **Final verification:** 130 unit + 41 e2e passed, `nest build` OK.
+- **Budget tripwire decision:** Santi, 2026-12-15 — "Continua": accept the LOC overrun (tests) and proceed to T-2.
+
+### T-2: `front-contract.md` for Yeck — PASS
+
+- **Date:** 2026-12-15
+- **Attempts:** 1 (Leader inline — documentation only)
+- **Requirements covered:** FR-1, FR-2 (communicated)
+- **Files changed:** `docs/specs/changes/review-evidence-per-entry/front-contract.md` (new).
+- **Evidence:** the JSON example was dumped from `buildAssessmentView` over the real TEST catalog fixture by a throwaway vitest file (`zz-contract-dump.spec.ts`, deleted after the run; tree clean): bundle `101`, `"102"`, `103` with labels for 101/102 → `entryElements` `[{resultId:101,label:"P-101 - Seed kit"},{resultId:102,label:"P-102 - Credit"},{resultId:103,label:null}]`; bundle of length 2 vs 3 → key absent (`Object.hasOwn` false). Keys and types match `AssessmentFieldModel.entryElements` → **VERIFIED**.
+- **Endpoints checked:** `assessment.controller.ts:86`, `sp-view.controller.ts:134`, prefix `api/v1` (`common/configure-app.ts:15`).
+- **REVIEW_SKIPPED:** task marked `skip-eligible`; claim proved above (example from code output, not design text).
+- **Running totals vs budget:** tasks 2/2 · LOC ~507 vs ~260 (overrun accepted by Santi) · review rounds 2/2.
