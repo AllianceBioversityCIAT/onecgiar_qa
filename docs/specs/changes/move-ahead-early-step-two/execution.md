@@ -2,15 +2,12 @@
 
 ## HANDOVER (2026-12-15)
 
-- **State:** T-1..T-10 `[x]` (qatest walk runs 1–3 PASS, 2026-12-15; next: `/akili-validate`). Branch `origin/feat/move-ahead-early-step-two` pushed; merged to `dev` at `f429e7a2` (pipeline green; 0025 live on TEST — the walk wrote `step_two_moves` rows).
+- **State:** T-1..T-10 `[x]` (qatest walk runs 1–3 PASS, 2026-12-15; validated 2026-12-15, `validation-report.md` PASS with 4 WARN). Branch `origin/feat/move-ahead-early-step-two` pushed; merged to `dev` at `f429e7a2` (pipeline green; 0025 live on TEST — the walk wrote `step_two_moves` rows).
 - **Walk:** script in this log → "T-10 walk script" (11 steps with expected codes); front contract for Yeck in `front-contract.md`. Resume with `/akili-execute changes/move-ahead-early-step-two` once the screens are on qatest.
-- **Before staging (no staging merge yet):**
-  1. Wait until QA-11 (`changes/result-origin-new-updated`, migration 0024) is on `staging`. Order: QA-11 → step-two → reopen.
-  2. `git merge --no-ff origin/staging` into this branch (no rebase).
-  3. Apply the QA-11 fixture fixes already done on `dev`: `worklist.store-moved-step-two.spec.ts` filters `origins: []`; `regression-without-step-two-move.e2e-spec.ts` worklist row key set gains `isReplicated`; INSERT column pins gain `is_replicated`; `timeline_results` fixtures gain `isReplicated`.
-  4. Re-chain 0025 after 0024: `0025_snapshot.json` `prevId` = staging's 0024 snapshot id; set the journal `when` to the current time at merge (drizzle applies by `when` and skips any entry lower than the last applied; 0027 KP/MELIA and maybe 0028/0029 may already be on staging or TEST, so `when` must be greater than every entry already there, not only 0024's); rebuild the snapshot from the merged schema; `.sql` count pin; `drizzle-kit check`, `tsc` parity, full suites.
-  5. Staging merge only with Yeck's OK (`merge --no-ff` + push).
-- **P-24:** handled by reopen's T-11 (moved results excluded from a step-1 reopen) — must land on `feat/reopen-step-one` before either branch reaches staging.
+- **Staging merge prepared (2026-12-15, Santi "si"):** merge commit `9cef5f6f` brings `origin/staging` `7b944a3a` (QA-11 with 0024) into the branch. Steps 1–4 done: 0025 `prevId` = 0024 `f4fe4bf9`; journal `when` 1797363127395 (merge time, greater than every staging entry; staging ends at 0024 `1797288017046`); snapshot rebuilt from 0024 + this spec (`drizzle-kit generate`: no schema changes); `.sql` count pin 25; QA-11 fixture fixes applied (`origins: []`, `isReplicated` key, INSERT pins, fixtures).
+  - Gates: `drizzle-kit check` clean; build PASS; lint PASS (known warning only); tsc = staging baseline file by file (49 errors on `7b944a3a`, none from this spec); unit 6 failed = Windows baseline after the pin fixes; e2e green (the 3 worklist key-set failures fixed by the `isReplicated` key; suite re-run 27/27; `loads.unit-of-work.spec.ts` 198/198).
+  - **Next:** step 5 — staging merge with Yeck's OK, by the coordinator (onecgiar-qa-a1). If any other migration lands on staging before this merge, merge staging again, re-chain 0025 after it and bump `when` to that moment.
+- **P-24:** handled by reopen's T-11 at reopen's own staging step; does not block this merge (coordinator, 2026-12-15).
 - **tsc over specs:** branch = staging baseline (48 errors, none from this spec) at `b16359c1`.
 
 ## Document Control
