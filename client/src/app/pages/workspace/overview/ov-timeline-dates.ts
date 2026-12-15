@@ -1,5 +1,5 @@
 import { Component, input } from '@angular/core';
-import { StepState } from '../../../core/api/cycles.models';
+import { STEP_AUDIENCES, StepState } from '../../../core/api/cycles.models';
 import { splitMoment, todayInRome, zoneAt } from '../../../core/domain/rome-date';
 import { QaReveal } from '../../../ui';
 import { OvStep, OvTimeline, shortDay } from './overview-live';
@@ -55,13 +55,15 @@ const kindOf = (t: OvTimeline) => (t.kind === 'official' ? 'Main batch' : 'Compl
  * reviewing role gets them from the server's `steps` (`allSteps`), else only their own step (`steps`).
  */
 export function timelineDatesVm(timelines: readonly OvTimeline[], today: string = todayInRome()): TimelineDatesVm[] {
-  return timelines.map((t) => ({
+  // A timeline with no step to show (a role with none in force, no `steps` from the server) has nothing to draw.
+  return timelines.filter((t) => (t.allSteps ?? t.steps).length > 0).map((t) => ({
     id: t.id,
     name: t.name,
     kind: kindOf(t),
-    onlyYourStep: !!t.onlyYourStep && t.steps.length > 0,
+    onlyYourStep: !!t.onlyYourStep,
     steps: (t.allSteps ?? t.steps).map((s, i) => ({
-      n: i + 1,
+      // Only the role's step is known: its number is its place in the five (a Lead's step is 3), not 1.
+      n: t.onlyYourStep && s.audience ? STEP_AUDIENCES.indexOf(s.audience) + 1 : i + 1,
       name: s.name,
       ...stepDates(s, today),
       state: s.state,

@@ -87,6 +87,7 @@ describe('timelineDatesVm (F-096)', () => {
     const [vm] = timelineDatesVm([t], TODAY);
     expect(vm.steps).toHaveLength(1);
     expect(vm.steps[0]).toMatchObject({ name: 'Lead assessors review', stateLabel: 'In progress', current: true, yours: true });
+    expect(vm.steps[0].n).toBe(3);
     expect(vm.onlyYourStep).toBe(true);
   });
 
@@ -95,9 +96,9 @@ describe('timelineDatesVm (F-096)', () => {
     expect(t.steps).toHaveLength(1);
   });
 
-  it('a timeline with no step at all gives an empty list, not a crash', () => {
+  it('a timeline with no step at all is left out, not drawn empty', () => {
     const t = fromWorklistTimeline(worklist({ step: null }), 'PPU');
-    expect(timelineDatesVm([t], TODAY)[0].steps).toEqual([]);
+    expect(timelineDatesVm([t], TODAY)).toEqual([]);
   });
 });
 
