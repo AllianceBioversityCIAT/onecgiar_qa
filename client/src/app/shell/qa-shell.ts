@@ -1,5 +1,5 @@
 import { Location, NgOptimizedImage, NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -122,6 +122,11 @@ export class QaShell {
   /** Mobile/tablet: sidebar opens as a drawer over the content. */
   protected readonly mobileNavOpen = signal(false);
   protected readonly userMenuOpen = signal(false);
+  /** Phones (< 640 px): the top-bar search opens from a magnifier, in place of the spacer. */
+  protected readonly mobileSearchOpen = signal(false);
+  private readonly searchBox = viewChild<ElementRef<HTMLInputElement>>('searchBox');
+  private readonly searchOpenButton = viewChild<ElementRef<HTMLButtonElement>>('searchOpen');
+  private readonly injector = inject(Injector);
 
   protected readonly email = computed(() => this.session.user()?.email ?? '');
   protected readonly initials = computed(() => {
@@ -168,6 +173,7 @@ export class QaShell {
     event.preventDefault();
     const q = box.value.trim().slice(0, 200);
     if (!q) return;
+    this.mobileSearchOpen.set(false);
     const segments = this.router.parseUrl(this.router.url).root.children['primary']?.segments ?? [];
     const onResults = segments.length === 1 && segments[0].path === 'results';
     if (onResults) {
@@ -179,8 +185,21 @@ export class QaShell {
     void this.router.navigate(['/results'], { queryParams: { timeline, q } });
   }
 
+  protected openMobileSearch(): void {
+    this.mobileSearchOpen.set(true);
+    afterNextRender(() => this.searchBox()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** Closes the phone search and gives the focus back to its magnifier (not to the page's body). */
+  protected closeMobileSearch(): void {
+    if (!this.mobileSearchOpen()) return;
+    this.mobileSearchOpen.set(false);
+    afterNextRender(() => this.searchOpenButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
   protected closeOverlays(): void {
     this.mobileNavOpen.set(false);
+    this.closeMobileSearch();
     this.userMenuOpen.set(false);
   }
 
