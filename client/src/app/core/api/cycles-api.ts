@@ -3,11 +3,16 @@ import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiEnvelope, unwrap } from '../http/api-envelope';
-import { NO_QUEUE, SILENT_ERRORS, UNSENT_LABEL } from '../http/request-context';
+import { NO_QUEUE, SILENT_ERRORS, UNSENT_LABEL, silentErrors } from '../http/request-context';
+import { IDEMPOTENCY_HEADER } from '../http/unsent-queue';
 import {
   AssignableRole,
   Cycle,
   DefaultStep,
+  ReopenLatest,
+  ReopenOutcome,
+  ReopenPreview,
+  ReopenStepOneBody,
   Timeline,
   TimelineCreate,
   TimelineDetail,
@@ -114,6 +119,42 @@ export class CyclesApi {
         context: this.silent(`Remove ${who} from the timeline`),
       })
       .pipe(unwrap<void>());
+  }
+
+  /**
+   * What reopening step 1 would do now (reopen-step-one design § 6): read without locks, nothing written. Every
+   * business state answers 200 (`eligible: false` + `reason`); silent, the step editor and the dialog show their own state.
+   */
+  // @akili-spec changes/reopen-step-one
+  reopenPreview(timelineId: number): Observable<ReopenPreview> {
+    return this.http
+      .get<ApiEnvelope<ReopenPreview>>(`${this.base}/timelines/${timelineId}/steps/1/reopen-preview`, { context: silentErrors() })
+      .pipe(unwrap<ReopenPreview>());
+  }
+
+  /**
+   * Reopens a closed step 1 (§ 6): 200 is the counts at save time and the whole timeline. The caller owns the
+   * `Idempotency-Key` (the interceptor keeps a key it is given): the same one to retry the same body after a 5xx, a
+   * network failure or `IDEMPOTENCY_IN_PROGRESS`; a new one after a 4xx. Out of the Unsent list: a reopen replayed
+   * later, with nobody watching, would move results back unseen; the dialog shows the failure and the admin retries.
+   */
+  // @akili-spec changes/reopen-step-one
+  reopenStepOne(timelineId: number, name: string, body: ReopenStepOneBody, key: string): Observable<ReopenOutcome> {
+    const context = this.silent(`Reopen step 1 of ${name}`).set(NO_QUEUE, true);
+    return this.http
+      .post<ApiEnvelope<ReopenOutcome>>(`${this.base}/timelines/${timelineId}/steps/1/reopen`, body, {
+        context,
+        headers: { [IDEMPOTENCY_HEADER]: key },
+      })
+      .pipe(unwrap<ReopenOutcome>());
+  }
+
+  /** The latest reopen of step 1 until the next close, else `null` (§ 6). Silent: a failed poll says it in place. */
+  // @akili-spec changes/reopen-step-one
+  latestReopen(timelineId: number): Observable<ReopenLatest | null> {
+    return this.http
+      .get<ApiEnvelope<ReopenLatest | null>>(`${this.base}/timelines/${timelineId}/reopens/latest`, { context: silentErrors() })
+      .pipe(unwrap<ReopenLatest | null>());
   }
 
   private silent(label: string): HttpContext {

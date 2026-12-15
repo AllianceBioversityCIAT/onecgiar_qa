@@ -1,0 +1,239 @@
+<qa-dialog [(open)]="open" [title]="title()" [subtitle]="timeline().name" [role]="'alertdialog'" [autoFocus]="'[data-qa-autofocus]'" width="600px">
+  @if (phase() === 'form') {
+    @if (notEligible()) {
+      <!-- FR-1: no action, the reason in words. -->
+      <div data-testid="reopen-not-eligible" role="status" class="flex items-start gap-2.5 rounded-lg border border-(--border) bg-(--surface-3) px-3.5 py-3 text-(length:--fs-14) leading-[1.55] text-pretty">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--text-3)"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <p class="m-0 font-semibold text-(--text)">Step 1 can't be reopened</p>
+          <p class="m-0 text-(--text-2)">{{ reasonText() }}</p>
+        </div>
+      </div>
+    } @else {
+      <p class="m-0 text-(length:--fs-14) leading-[1.55] text-pretty text-(--text-2)">
+        Step 1 closed on <span class="font-semibold whitespace-nowrap text-(--text) tabular-nums">{{ closedText() }}</span> (Rome). Reopening moves its closing to a later moment and sends the results that close ended back to step 1. Nothing changes until you confirm.
+      </p>
+
+      <fieldset class="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+        <legend class="float-left mb-0.5 w-full p-0 text-(length:--fs-14) font-semibold text-(--text)">New dates</legend>
+        <p class="m-0 text-(length:--fs-12) leading-[1.5] text-(--text-muted)">Rome time ({{ zoneText() }}), 24-hour clock</p>
+        <div class="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <span id="reopen-closes-label" class="text-(length:--fs-13) font-medium text-(--text-2)">Step 1 closes</span>
+            <span class="flex min-w-0 flex-wrap gap-1.5">
+              <span class="relative flex min-w-[min(100%,calc(11ch+3.25rem+2px))] flex-1 font-(family-name:--qa-mono) text-(length:--fs-13)">
+                <input
+                  hlmInput
+                  id="reopen-closes-day"
+                  data-qa-autofocus
+                  type="text"
+                  [value]="closesDay()"
+                  (input)="closesDay.set(value($event))"
+                  (blur)="touch('closes')"
+                  aria-labelledby="reopen-closes-label"
+                  placeholder="Select date"
+                  [attr.aria-invalid]="closesBad().day ? true : null"
+                  [attr.aria-describedby]="closesError() ? 'reopen-closes-err' : null"
+                  [attr.data-error]="closesBad().day"
+                  class="h-9 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-10 pl-3 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
+                />
+                <qa-date-picker [value]="closesDay()" (valueChange)="closesDay.set($event); touch('closes')" label="Pick step 1's new closing date" class="absolute top-1/2 right-1 -translate-y-1/2" />
+              </span>
+              <qa-time-picker [value]="closesTime()" (valueChange)="closesTime.set($event); touch('closes')" label="Step 1 closing time, 24-hour, Rome">
+                <input
+                  hlmInput
+                  qaTimeMask
+                  id="reopen-closes-time"
+                  type="text"
+                  inputmode="numeric"
+                  [value]="closesTime()"
+                  (input)="closesTime.set(value($event))"
+                  (blur)="tidy('closes')"
+                  aria-label="Step 1 closing time, 24-hour, Rome"
+                  placeholder="23:59"
+                  [attr.aria-invalid]="closesBad().time ? true : null"
+                  [attr.aria-describedby]="closesError() ? 'reopen-closes-err' : null"
+                  [attr.data-error]="closesBad().time"
+                  class="h-9 w-[calc(5ch+2.25rem+13px)] min-w-[calc(5ch+2.25rem+13px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
+                />
+              </qa-time-picker>
+            </span>
+            <span aria-live="polite" class="contents">
+              @if (closesError()) {
+                <span id="reopen-closes-err" class="text-(length:--fs-13) leading-[1.5] text-pretty text-(--danger)">{{ closesError() }}</span>
+              }
+            </span>
+          </div>
+
+          @if (stepTwo()) {
+            <div class="flex min-w-0 flex-col gap-1.5">
+              <span id="reopen-step2-label" class="text-(length:--fs-13) font-medium text-(--text-2)">Step 2 opens</span>
+              @if (step2Needed()) {
+                <span class="flex min-w-0 flex-wrap gap-1.5">
+                  <span class="relative flex min-w-[min(100%,calc(11ch+3.25rem+2px))] flex-1 font-(family-name:--qa-mono) text-(length:--fs-13)">
+                    <input
+                      hlmInput
+                      id="reopen-step2-day"
+                      type="text"
+                      [value]="step2().day"
+                      (input)="setStep2({ day: value($event) })"
+                      (blur)="touch('step2')"
+                      aria-labelledby="reopen-step2-label"
+                      placeholder="Select date"
+                      [attr.aria-invalid]="step2Bad().day ? true : null"
+                      [attr.aria-describedby]="step2Error() ? 'reopen-step2-err' : 'reopen-step2-help'"
+                      [attr.data-error]="step2Bad().day"
+                      class="h-9 w-full min-w-0 rounded-lg border-(--border) bg-(--field-bg) py-0 pr-10 pl-3 font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
+                    />
+                    <qa-date-picker [value]="step2().day" [openAt]="closesDay()" (valueChange)="setStep2({ day: $event }); touch('step2')" label="Pick step 2's new opening date" class="absolute top-1/2 right-1 -translate-y-1/2" />
+                  </span>
+                  <qa-time-picker [value]="step2().time" (valueChange)="setStep2({ time: $event }); touch('step2')" label="Step 2 opening time, 24-hour, Rome">
+                    <input
+                      hlmInput
+                      qaTimeMask
+                      id="reopen-step2-time"
+                      type="text"
+                      inputmode="numeric"
+                      [value]="step2().time"
+                      (input)="setStep2({ time: value($event) })"
+                      (blur)="tidy('step2')"
+                      aria-label="Step 2 opening time, 24-hour, Rome"
+                      placeholder="00:00"
+                      [attr.aria-invalid]="step2Bad().time ? true : null"
+                      [attr.aria-describedby]="step2Error() ? 'reopen-step2-err' : 'reopen-step2-help'"
+                      [attr.data-error]="step2Bad().time"
+                      class="h-9 w-[calc(5ch+2.25rem+13px)] min-w-[calc(5ch+2.25rem+13px)] rounded-lg border-(--border) bg-(--field-bg) py-0 pr-9 pl-[10px] font-(family-name:--qa-mono) text-(length:--fs-13) text-(--text) tabular-nums shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) dark:bg-(--field-bg)"
+                    />
+                  </qa-time-picker>
+                </span>
+                <span aria-live="polite" class="contents">
+                  @if (step2Error()) {
+                    <span id="reopen-step2-err" class="text-(length:--fs-13) leading-[1.5] text-pretty text-(--danger)">{{ step2Error() }}</span>
+                  } @else {
+                    <span id="reopen-step2-help" class="text-(length:--fs-12) leading-[1.5] text-pretty text-(--text-muted)">
+                      {{ step2Suggested() ? "Moved to the day after step 1's new closing, so it still opens after step 1. You can change it." : 'It must open after step 1 closes.' }}
+                    </span>
+                  }
+                </span>
+              } @else {
+                <span aria-labelledby="reopen-step2-label" class="flex min-h-9 items-center text-(length:--fs-14) text-(--text) tabular-nums">Step 2 still opens on {{ step2OpensText() }}</span>
+                <span class="text-(length:--fs-12) leading-[1.5] text-pretty text-(--text-muted)">It moves only if step 1's new closing runs into it.</span>
+              }
+            </div>
+          }
+        </div>
+      </fieldset>
+
+      <section aria-labelledby="reopen-preview-title" class="flex flex-col gap-3 border-t border-(--border-soft) pt-4">
+        <h3 id="reopen-preview-title" class="m-0 text-(length:--fs-14) font-semibold text-(--text)">What the reopen does</h3>
+        @switch (previewState().status) {
+          @case ('loading') {
+            <qa-cycle-step-reopen-skeleton />
+          }
+          @case ('error') {
+            <div data-testid="reopen-preview-error" role="alert" class="flex flex-col items-start gap-2 rounded-lg border border-(--danger)/30 bg-(--danger-bg) px-3 py-2.5 text-(length:--fs-13) leading-[1.5] text-pretty">
+              <p class="m-0 text-(--danger-strong)">We couldn't check what reopening step 1 would do. {{ previewError() }}</p>
+              <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="readPreview()">Try again</button>
+            </div>
+          }
+          @default {
+            <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+              @for (line of lines(); track line.key) {
+                <li data-testid="reopen-preview-line" [qaReveal]="$index" class="flex items-baseline gap-2.5 text-(length:--fs-14) leading-[1.5] text-(--text-2)">
+                  <span class="min-w-[3.5ch] flex-none text-right font-semibold text-(--text) tabular-nums">{{ line.count }}</span> {{ line.rest }}
+                </li>
+              }
+            </ul>
+            <div role="note" class="flex items-start gap-2 rounded-lg border border-(--warning)/35 bg-(--st-editing-bg) px-3 py-2.5 text-(length:--fs-13) leading-[1.5] text-pretty text-(--st-editing-fg)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01" /></svg>
+              <p class="m-0"><span class="font-semibold">Results Reporting refuses to lock again stay released.</span> You'll see them listed after the reopen.</p>
+            </div>
+          }
+        }
+      </section>
+
+      @if (saveError(); as err) {
+        <div data-testid="reopen-save-error" role="alert" class="flex items-start gap-2 rounded-lg border border-(--danger)/30 bg-(--danger-bg) px-3 py-2.5 text-(length:--fs-13) leading-[1.5] text-pretty">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--danger-strong)"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+          <div class="flex min-w-0 flex-col items-start gap-2">
+            <p class="m-0 text-(--danger-strong)">{{ err.message }}</p>
+            @if (err.stale) {
+              <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="reload()">Reload</button>
+            }
+          </div>
+        </div>
+      }
+    }
+  } @else {
+    <!-- Summary (FR-8): the counts the save answered, then the re-locks as Reporting answers them. -->
+    @if (outcome() || latest()) {
+      <div class="flex items-start gap-2.5 rounded-lg border border-(--success)/30 bg-(--tint) px-3.5 py-3 text-(length:--fs-14) leading-[1.55] text-pretty">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--success)"><path d="M20 6 9 17l-5-5" /></svg>
+        <p class="m-0 text-(--text)">
+          @if (outcome()) {
+            <span class="font-semibold">Step 1 is open again</span>{{ openUntil() ? ' until ' + openUntil() + ' (Rome).' : '.' }}
+          } @else {
+            <span class="font-semibold">Step 1 was reopened</span>{{ reopenedAt() ? ' on ' + reopenedAt() + '.' : '.' }}
+          }
+        </p>
+      </div>
+      <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+        @for (line of summary(); track line.key) {
+          <li data-testid="reopen-summary-line" [qaReveal]="$index" class="flex items-baseline gap-2.5 text-(length:--fs-14) leading-[1.5] text-(--text-2)">
+            <span class="min-w-[3.5ch] flex-none text-right font-semibold text-(--text) tabular-nums">{{ line.count }}</span> {{ line.rest }}
+          </li>
+        }
+      </ul>
+
+      <section aria-labelledby="reopen-relock-title" class="flex flex-col gap-2.5 border-t border-(--border-soft) pt-4">
+        <h3 id="reopen-relock-title" class="m-0 text-(length:--fs-14) font-semibold text-(--text)">Locking again in Reporting</h3>
+        <p
+          data-testid="reopen-relock-status"
+          role="status"
+          class="m-0 flex items-start gap-2 text-(length:--fs-13) leading-[1.5] text-pretty"
+          [class]="relock().tone === 'warning' ? 'text-(--st-editing-fg)' : relock().tone === 'done' ? 'text-(--success)' : 'text-(--text-2)'"
+        >
+          @if (polling()) {
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" class="mt-[3px] flex-none animate-spin motion-reduce:animate-none"><path d="M21 12a9 9 0 1 1-6.2-8.6" /></svg>
+          }
+          <span>{{ relock().text }}</span>
+        </p>
+        @if (latestFailed() && !timedOut()) {
+          <p class="m-0 text-(length:--fs-12) leading-[1.5] text-(--text-3)">We couldn't check Reporting's answers just now. Trying again in 30 seconds.</p>
+        }
+        @if (notRelocked().length) {
+          <div data-testid="reopen-not-relocked" class="flex flex-col gap-1.5">
+            <p class="m-0 text-(length:--fs-13) font-semibold text-(--text)">Not locked again: these stay released in Reporting</p>
+            <ul class="m-0 flex max-h-48 list-none flex-col overflow-y-auto rounded-lg border border-(--border) p-0">
+              @for (r of notRelocked(); track r.resultCode) {
+                <li [qaReveal]="$index" class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-(--surface-4) px-3 py-2 text-(length:--fs-13) last:border-b-0">
+                  <span class="flex-none font-(family-name:--qa-mono) font-semibold text-(--text) tabular-nums">Result {{ r.resultCode }}</span><span class="sr-only">: </span>
+                  <span class="min-w-0 text-(--text-3)">{{ r.reason }}</span>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+      </section>
+    } @else if (latestRead()) {
+      <p class="m-0 text-(length:--fs-14) leading-[1.55] text-pretty text-(--text-2)">There is no reopen to show: step 1 closed again since the last one.</p>
+    } @else if (latestFailed()) {
+      <div role="alert" class="flex flex-col items-start gap-2 rounded-lg border border-(--danger)/30 bg-(--danger-bg) px-3 py-2.5 text-(length:--fs-13) leading-[1.5] text-(--danger-strong)">
+        <p class="m-0">We couldn't read the last reopen. Trying again in 30 seconds.</p>
+      </div>
+    } @else {
+      <qa-cycle-step-reopen-skeleton label="Reading the last reopen" />
+    }
+  }
+
+  <div qaDialogFooter class="contents">
+    @if (phase() === 'summary') {
+      <button hlmBtn qaBtn tone="primary" type="button" data-qa-autofocus data-reopen-done (click)="open.set(false)">Done</button>
+    } @else if (notEligible()) {
+      <button hlmBtn qaBtn tone="secondary" type="button" data-qa-autofocus (click)="open.set(false)">Close</button>
+    } @else {
+      <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="saving()" (click)="open.set(false)">Cancel</button>
+      <button hlmBtn qaBtn tone="primary" type="button" [loading]="saving()" [disabled]="!canConfirm()" (click)="confirm()">{{ saving() ? 'Reopening…' : 'Reopen step 1' }}</button>
+    }
+  </div>
+</qa-dialog>
