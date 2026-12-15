@@ -252,8 +252,8 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
       api.setValidations.mockReturnValueOnce(of(summary({ validations: all.map((fieldKey) => ({ fieldKey, validated: true })) })));
       approveAll(el)!.click();
       await settle();
-      expect(text(announcer(el))).toBe('Fields approved · ready to finish');
-      expect(text(progress(el))).toContain('4 of 5 approved · 1 with comments');
+      expect(text(announcer(el))).toBe('All fields approved');
+      expect(text(progress(el))).toContain('All fields approved');
       // Description keeps its comment, so it stays reviewed (F-009).
       api.setValidations.mockReturnValueOnce(of(summary()));
       byName(el, 'Uncheck all')!.click();

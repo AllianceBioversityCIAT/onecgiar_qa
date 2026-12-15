@@ -262,7 +262,7 @@
                       [count]="toc.count"
                       [programs]="toc.programs"
                       [approved]="toc.approved"
-                      [extra]="toc.reviewed - toc.approved"
+                      [extra]="page.otherLabel === 'escalated' ? toc.escalated : toc.reviewed - toc.approved"
                       [extraLabel]="page.otherLabel"
                       [removed]="toc.removed"
                       [title]="sec.name"
@@ -309,6 +309,10 @@
               @if (narrow() || compact()) {
                 <div class="mt-4 flex flex-col gap-3">
                   <div class="rounded-lg border border-(--border) bg-(--surface) px-[14px] py-3 text-(length:--fs-13) leading-[1.55] font-normal text-pretty text-(--text-2)">{{ h.instructions }}</div>
+                  @if (compact() && h.locked) {
+                    <!-- No side panel on a phone: the note that says who sees the reviewer's comments goes here (Santi, 15-Dec). -->
+                    <p data-testid="review-instructions-note" class="m-0 text-(length:--fs-12) leading-[1.45] font-normal text-(--text-4)">{{ h.lockedNote }}</p>
+                  }
                   <a hlmBtn qaBtn tone="secondary" size="sm" class="self-start" [href]="guidance.url" target="_blank" rel="noopener">
                     <span>{{ guidance.label }}</span>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-4)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3" /></svg>

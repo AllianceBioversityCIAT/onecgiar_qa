@@ -1,8 +1,8 @@
 // @akili-spec escalation/round-2
 import { roundTwoViewFixture, threadItem, withField, withThread } from './review.round2-fixture';
 import { closedPpuView, ppuItem, ppuViewFixture, tpbItem, tpbLeadOwnItem, tpbViewFixture } from './review.round2-judge-fixture';
-import { escalatedUndecidedMessage, reviewerModeOf, toReviewVm } from './review.mapper';
-import { viewFixture } from './review.api-fixture';
+import { escalatedUndecidedMessage, reviewerModeOf, toReviewVm, toTocVm } from './review.mapper';
+import { comment, field, viewFixture } from './review.api-fixture';
 import type { AssessmentField, AssessmentView } from '../../../core/api/assessment.models';
 
 const ME = 1053;
@@ -346,10 +346,33 @@ describe('the aside text of a reviewer who writes (Santi, 15-Dec: one verb, and 
   });
 });
 
-describe('what "approved" counts (Santi, 15-Dec): only the green fields', () => {
-  it('Lead round 2: the handled ones that are not green are the escalated ones', () => {
-    const page = toReviewVm(roundTwoViewFixture(), true, ME, 'lead');
-    expect(page.approved + page.otherHandled).toBe(page.resolved);
+describe('what "approved" counts (Santi, 15-Dec): only the green fields; the Lead\'s others are the escalated ones', () => {
+  const escalate = { decision: 'escalate' as const, body: 'Goes to TPB.', decidedAt: '2026-11-26T10:00:00.000Z' };
+  const lead = (view: AssessmentView) => toReviewVm(view, true, ME, 'lead');
+
+  it('a grey field escalated to the TPB: "1 escalated" is exactly what the Finish confirmation counts', () => {
+    const page = lead(withThread({ decision: escalate }));
     expect(page.otherLabel).toBe('escalated');
+    expect(page.approved).toBe(1);
+    expect(page.otherHandled).toBe(1);
+    expect(page.escalated).toBe(1);
+    expect(page.otherHandled).toBe(page.escalated);
+  });
+
+  it('a green field with the Lead\'s own comment that is not escalated adds nothing: no "1 escalated" beside "0 escalated to the TPB"', () => {
+    const view = withField('general.title', (f) => ({
+      ...f,
+      comments: [comment({ id: 8300, fieldKey: 'general.title', author: { id: 14, nickname: 'lea' }, stepPosition: 3, round: 2, decision: null, decidable: true, choices: ['escalate'] })],
+    }));
+    const page = lead(view);
+    expect(page.approved).toBe(1);
+    expect(page.otherHandled).toBe(0);
+    expect(page.escalated).toBe(0);
+  });
+
+  it('the ToC counts its escalated fields too (a round-2 escalated field is grey, never "reviewed")', () => {
+    const toc = field({ key: 'toc.entries', label: 'ToC contributions', core: true, value: [], validated: false, effectiveValidated: false, actionable: true, thread: [threadItem({ decision: escalate })] });
+    expect(toTocVm([toc], true).escalated).toBe(1);
+    expect(toTocVm([{ ...toc, thread: [] }], true).escalated).toBe(0);
   });
 });

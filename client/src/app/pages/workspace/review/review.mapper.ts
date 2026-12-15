@@ -164,6 +164,8 @@ export interface TocVm {
   readonly reviewed: number;
   /** Of those, the ones that are green ("N approved"; the rest of `reviewed` carry a comment or an escalation). */
   readonly approved: number;
+  /** Assessed ToC fields with a live `escalate` (the Lead's round 2: they stay grey, so they are not in `reviewed`). */
+  readonly escalated: number;
   /** ToC fields the configuration marks as Assessed (0 = the whole section is shown for context only). */
   readonly assessed: number;
   /**
@@ -202,9 +204,9 @@ export interface ReviewVm {
   readonly total: number;
   /** Assessed fields with at least one open comment. */
   readonly commented: number;
-  /** Counted fields that are green: the number every "N approved" text shows (Santi, 15-Dec). `resolved` still drives K to go and Finish. */
+  /** Counted fields that are green (`isGreen`): the number every "N approved" text shows (Santi, 15-Dec). `resolved` still drives K to go and Finish. */
   readonly approved: number;
-  /** Counted fields handled in another way than green (`resolved - approved`): a comment, or the Lead's escalation. */
+  /** Handled in another way than green: a comment (round 1), or the Lead's escalation (round 2; equals `escalated`). */
   readonly otherHandled: number;
   /** What `otherHandled` is called: "with comments", or "escalated" for the Lead's round 2. */
   readonly otherLabel: 'with comments' | 'escalated';
@@ -1234,6 +1236,7 @@ export function toTocVm(
     programs: Math.max(programGroups.length, count > 0 ? 1 : 0),
     reviewed: fields.filter((f) => isAssessed(f) && reviewed(f)).length,
     approved: fields.filter((f) => isAssessed(f) && approved(f)).length,
+    escalated: fields.filter((f) => isAssessed(f) && isEscalated(f)).length,
     assessed: fields.filter(isAssessed).length,
     removed,
   };
@@ -1423,7 +1426,7 @@ export function toReviewVm(
       isToc,
       fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f), evidence, values)),
       // F-009: in round 1 the ToC "N reviewed" counts a commented field too, like `open` and the footer.
-      toc: isToc ? toTocVm(fields, cardAct, lead, (f) => stateOf(f).tocReviewed, (f) => stateOf(f).mark === 'validated') : null,
+      toc: isToc ? toTocVm(fields, cardAct, lead, (f) => stateOf(f).tocReviewed, (f) => stateOf(f).green) : null,
       open: fields.filter((f) => isAssessed(f) && !resolved(f)).length,
     };
   });
@@ -1457,8 +1460,10 @@ export function toReviewVm(
     banner: auto ? AUTO_VALIDATED_BANNER : readOnlyBanner(view.readOnlyReason, view, mode),
     resolved: counted.filter(resolved).length,
     total: counted.length,
-    approved: counted.filter((f) => stateOf(f).mark === 'validated').length,
-    otherHandled: counted.filter(resolved).length - counted.filter((f) => stateOf(f).mark === 'validated').length,
+    approved: counted.filter((f) => stateOf(f).green).length,
+    // Round 1: handled without being green (a comment). Lead round 2: the escalated ones, the same count the Finish
+    // confirmation says; never a subtraction, so a green field with the Lead's own comment is not "escalated".
+    otherHandled: roundTwo && mode === 'lead' ? assessed.filter((f) => f.core && isEscalated(f)).length : counted.filter((f) => resolved(f) && !stateOf(f).green).length,
     otherLabel: roundTwo && mode === 'lead' ? 'escalated' : 'with comments',
     commented: judge ? counted.length : assessed.filter((f) => stateOf(f).openComments > 0).length,
     validated: assessed.filter(isGreen).length,
