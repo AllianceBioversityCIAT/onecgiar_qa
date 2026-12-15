@@ -1165,6 +1165,72 @@ describe('FR-19: clarification predicate', () => {
   });
 });
 
+// @akili-spec changes/worklist-assessor-filter (WAF-R-1, WAF-R-2)
+describe('assessor filter and assessors option (changes/worklist-assessor-filter)', () => {
+  const assigned = (world: ReturnType<typeof setup>['world']) =>
+    world.timelineUsers.push({ timelineId: 1, userId: 10, roleCode: 'ASSESSOR' });
+
+  it('passes the ids deduplicated into the page filters', async () => {
+    const { world, service } = setup();
+    assigned(world);
+    const seen: number[][] = [];
+    const store = (service as unknown as { store: InMemoryWorklistStore }).store;
+    const findPage = store.findPage.bind(store);
+    store.findPage = (criteria) => {
+      seen.push([...criteria.filters.assessorIds]);
+      return findPage(criteria);
+    };
+    await service.list(assessorA(), 1, { assessorIds: [7, 9, 7] });
+    await service.list(assessorA(), 1);
+    expect(seen).toEqual([[7, 9], []]);
+  });
+
+  it('options return the assessors sorted by nickname (case-insensitive, none last), then id', async () => {
+    const { world, service } = setup();
+    assigned(world);
+    world.users.push(
+      { id: 21, nickname: 'zoe' },
+      { id: 22, nickname: 'Amy' },
+      { id: 23, nickname: null },
+      { id: 20, nickname: null },
+      { id: 24, nickname: 'amy' },
+    );
+    const m = membership({ resultCode: 1 });
+    world.memberships.push(m);
+    world.assessments.push({
+      id: 900,
+      membershipId: m.id,
+      stepPosition: 1,
+      status: 'pending',
+    });
+    world.reviewers.push(
+      reviewerRow(900, 21, '2026-03-10T10:01:00Z'),
+      reviewerRow(900, 22, '2026-03-10T10:02:00Z'),
+      reviewerRow(900, 23, '2026-03-10T10:03:00Z'),
+      reviewerRow(900, 20, '2026-03-10T10:04:00Z'),
+      reviewerRow(900, 24, '2026-03-10T10:05:00Z'),
+    );
+    const options = await service.options(assessorA(), 1);
+    expect(options.assessors).toEqual([
+      { id: 22, nickname: 'Amy' },
+      { id: 24, nickname: 'amy' },
+      { id: 21, nickname: 'zoe' },
+      { id: 20, nickname: null },
+      { id: 23, nickname: null },
+    ]);
+  });
+
+  it('a caller with no enabled role gets no assessors and no statement is read', async () => {
+    const { world, service } = setup();
+    world.timelineUsers.push({ timelineId: 1, userId: 10, roleCode: 'PPU' });
+    const before = world.statements;
+    const options = await service.options(userOf(10, []), 1);
+    expect(options.assessors).toEqual([]);
+    // The timeline lookup only: findAssessors is not called.
+    expect(world.statements - before).toBe(1);
+  });
+});
+
 describe('options (FR-4: filter options inside the scope)', () => {
   const excluding = (
     user: AuthenticatedUser,
@@ -1230,6 +1296,7 @@ describe('options (FR-4: filter options inside the scope)', () => {
       programs: [],
       resultTypes: [],
       statuses: [],
+      assessors: [],
     });
   });
 
@@ -1246,6 +1313,7 @@ describe('options (FR-4: filter options inside the scope)', () => {
       programs: [],
       resultTypes: [],
       statuses: [],
+      assessors: [],
     });
   });
 

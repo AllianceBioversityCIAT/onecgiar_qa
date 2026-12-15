@@ -38,6 +38,7 @@ import {
 import {
   WORKLIST_STORE,
   type SortDirection,
+  type WorklistScope,
   type WorklistRecord,
   type WorklistSortKey,
   type WorklistStatusCount,
@@ -100,6 +101,8 @@ export interface WorklistTimelines {
 export interface WorklistQuery {
   statuses?: readonly QaStatus[];
   programIds?: readonly number[];
+  /** @akili-spec changes/worklist-assessor-filter (WAF-R-1): user ids; a row matches when its "Assessed by" holds one of them. */
+  assessorIds?: readonly number[];
   resultTypeKeys?: readonly string[];
   /** changes/result-origin-new-updated (DD-3): `new` = `is_replicated` false, `updated` = true; unknown rows match neither. */
   origins?: readonly ('new' | 'updated')[];
@@ -190,6 +193,8 @@ export interface WorklistOptions {
   programs: Array<{ id: number; code: string; name: string }>;
   resultTypes: Array<{ key: string; label: string }>;
   statuses: Array<{ key: QaStatus; label: string }>;
+  /** @akili-spec changes/worklist-assessor-filter (WAF-R-2): the users in "Assessed by" of a row in scope; nickname only, never an email. */
+  assessors: Array<{ id: number; nickname: string | null }>;
 }
 
 const FINISHED_STATUSES: readonly QaStatus[] = [
@@ -383,12 +388,7 @@ export class WorklistService {
       };
     }
 
-    const hasLoad = (await this.loads.withLoad([timeline.id])).has(timeline.id);
-    const timing: StepTiming = {
-      steps: timeline.steps,
-      now: nowInRome(this.clock()),
-      hasLoad,
-    };
+    const timing = await this.timingOf(timeline);
     const [programs, resultTypes] = await Promise.all([
       this.catalog.listSciencePrograms(),
       this.catalog.listResultTypes(),
@@ -409,27 +409,15 @@ export class WorklistService {
       .map((type) => type.key);
 
     const statuses = query.statuses ?? [];
-    const scope = {
-      timelineId: timeline.id,
-      userId: user.id,
+    // FR-4 as amended by F-010: listed with no status filter; a status filter
+    // that does not name it leaves it out like any other status.
+    const scope = this.scopeOf(
+      timeline,
+      user,
       access,
-      ...currentStepPositionsOf(timeline.steps),
-      clarificationWindowOpen:
-        audienceStepState('programs', timing) === 'in_progress',
-      // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): the rows stamped moved read it per row (SQL).
-      clarificationWindowEarly: programsAnswerableFor(
-        audienceStepState('programs', timing),
-        true,
-      ),
-      // P2-3917 (DD-P5): Pending PPU reads Unresolved once step 5 is closed.
-      ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
-      // F-034: a returned assessment reads Assessed until the program sees its comments.
-      programsStepStarted: programsStepStarted(timing),
-      // FR-4 as amended by F-010: listed with no status filter; a status filter
-      // that does not name it leaves it out like any other status.
-      hideAutoValidated:
-        statuses.length > 0 && !statuses.includes('auto_validated'),
-    };
+      timing,
+      statuses.length > 0 && !statuses.includes('auto_validated'),
+    );
     const q = query.q?.trim();
     const [records, groups] = await Promise.all([
       this.store.findPage({
@@ -439,6 +427,8 @@ export class WorklistService {
           programIds: query.programIds ?? [],
           resultTypeKeys: query.resultTypeKeys ?? [],
           origins: [...new Set(query.origins ?? [])],
+          // @akili-spec changes/worklist-assessor-filter (WAF-R-1)
+          assessorIds: [...new Set(query.assessorIds ?? [])],
           q: q ? q : null,
         },
         sort: { key: sort, dir, programOrder, resultTypeOrder },
@@ -550,23 +540,47 @@ export class WorklistService {
 
   /**
    * The filter options of the worklist (FR-4): the programs and result types
-   * inside the caller's scope, and every status. Scope only, no row is read:
-   * the catalog lookups, no per-row work. An assigned caller with no enabled
-   * role gets empty lists, like the page.
+   * inside the caller's scope, and every status. No per-row work: the catalog
+   * lookups, the load check of the scope's timing and the two assessor reads
+   * (changes/worklist-assessor-filter, WAF-R-2). An assigned caller with no
+   * enabled role gets empty lists, like the page.
    */
   async options(
     user: AuthenticatedUser,
     timelineId: number,
   ): Promise<WorklistOptions> {
-    const { admin, access } = await this.offered(user, timelineId);
+    const { timeline, admin, access } = await this.offered(user, timelineId);
     const [programs, resultTypes] = await Promise.all([
       this.catalog.listSciencePrograms(),
       this.catalog.listResultTypes(),
     ]);
     const rows = access.reviewerRows;
     if (!admin && rows.length === 0) {
-      return { programs: [], resultTypes: [], statuses: [] };
+      return { programs: [], resultTypes: [], statuses: [], assessors: [] };
     }
+    // @akili-spec changes/worklist-assessor-filter (WAF-R-2, DD-2): the users of the rows in scope, filters ignored, Auto-validated included.
+    const found = await this.store.findAssessors(
+      this.scopeOf(
+        timeline,
+        user,
+        access,
+        await this.timingOf(timeline),
+        false,
+      ),
+    );
+    const byName = (name: string | null) => name?.toLowerCase() ?? null;
+    const assessors = found
+      .map(({ id, nickname }) => ({ id, nickname }))
+      .sort((x, y) => {
+        const nx = byName(x.nickname);
+        const ny = byName(y.nickname);
+        if (nx !== ny) {
+          if (nx === null) return 1;
+          if (ny === null) return -1;
+          return nx < ny ? -1 : 1;
+        }
+        return x.id - y.id;
+      });
     const programAllowed = (id: number) =>
       admin ||
       rows.some((row) =>
@@ -590,6 +604,43 @@ export class WorklistService {
         key,
         label: QA_STATUS_LABELS[key],
       })),
+      assessors,
+    };
+  }
+
+  private async timingOf(timeline: {
+    id: number;
+    steps: StepTiming['steps'];
+  }): Promise<StepTiming> {
+    const hasLoad = (await this.loads.withLoad([timeline.id])).has(timeline.id);
+    return { steps: timeline.steps, now: nowInRome(this.clock()), hasLoad };
+  }
+
+  /** What every worklist statement is scoped by; shared by the page and the options (`findAssessors`). */
+  private scopeOf(
+    timeline: { id: number; steps: StepTiming['steps'] },
+    user: AuthenticatedUser,
+    access: WorklistAccess,
+    timing: StepTiming,
+    hideAutoValidated: boolean,
+  ): WorklistScope {
+    return {
+      timelineId: timeline.id,
+      userId: user.id,
+      access,
+      ...currentStepPositionsOf(timeline.steps),
+      clarificationWindowOpen:
+        audienceStepState('programs', timing) === 'in_progress',
+      // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): the rows stamped moved read it per row (SQL).
+      clarificationWindowEarly: programsAnswerableFor(
+        audienceStepState('programs', timing),
+        true,
+      ),
+      // P2-3917 (DD-P5): Pending PPU reads Unresolved once step 5 is closed.
+      ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
+      // F-034: a returned assessment reads Assessed until the program sees its comments.
+      programsStepStarted: programsStepStarted(timing),
+      hideAutoValidated,
     };
   }
 

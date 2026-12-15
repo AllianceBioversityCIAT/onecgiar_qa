@@ -9,7 +9,7 @@ T-1 → T-2
 
 ## T-1: Server — `assessedBy` filter and `assessors` option
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Requirements:** WAF-R-1, WAF-R-2, WAF-NFR-1..2
 - **Design refs:** API, Backend, DD-1..DD-3, P-1..P-6
 - **Scope:** files in design "Backend". Not touched: `client/`, migrations, counters, any write route.
@@ -24,7 +24,7 @@ T-1 → T-2
 
 ## T-2: `front-contract.md` for Yeck
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Requirements:** WAF-R-1..3 (communicated)
 - **Scope:** `docs/specs/changes/worklist-assessor-filter/front-contract.md`: params, options shape (example from a T-1 test output), label rule, program filter note.
 - **Review:** skip-eligible (doc; example from test output).

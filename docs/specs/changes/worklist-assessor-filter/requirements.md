@@ -54,7 +54,7 @@ No change: already offered to assessors within their scope. Recorded so the fron
 | ID | Requirement |
 |---|---|
 | WAF-NFR-1 | Additive: an older front ignores `assessors` and never sends `assessedBy`. No migration. |
-| WAF-NFR-2 | One extra statement per `/options` call; the page stays one statement (the filter is an `EXISTS` / `IN` predicate). |
+| WAF-NFR-2 | Three extra statements per `/options` call (the load check that builds the scope's timing, and the two assessor reads), none per row; the page stays one statement (the filter is an `EXISTS` / `IN` predicate). Amended at T-1 review. |
 
 ## Defect classes → gate
 

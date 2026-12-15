@@ -59,6 +59,7 @@ const page = (over: Partial<WorklistScope> = {}): WorklistPageCriteria => ({
     programIds: [],
     resultTypeKeys: [],
     origins: [],
+    assessorIds: [],
     q: null,
   },
   sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
