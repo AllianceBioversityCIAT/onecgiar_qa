@@ -1450,6 +1450,39 @@ describe('ResultsView on the worklist API', () => {
       expect(assessorChip(harness)).toBeNull();
     });
 
+    it('H1: a URL with assessedBy against a server that offers no assessors: no assessedBy sent, the screen is ready', async () => {
+      const harness = await open('/results?assessedBy=12');
+      expect(api.calls.some((c) => 'assessedBy' in c.query)).toBe(false);
+      expect(text(harness)).not.toContain('The results could not load.');
+      expect(codes(harness)).toEqual(['9890', '9891']);
+    });
+
+    it('H1: only the ids the server offers are sent', async () => {
+      withAssessors();
+      await open('/results?assessedBy=1060,99');
+      expect(api.calls[0].query.assessedBy).toEqual([1060]);
+      expect(api.calls.some((c) => (c.query.assessedBy ?? []).includes(99))).toBe(false);
+    });
+
+    it('H1: a 400 that names assessedBy: "Try again" asks without it, the screen recovers and the filter hides', async () => {
+      withAssessors();
+      let refuse = false;
+      api.pageAnswer = (_id, q) =>
+        q.assessedBy && refuse
+          ? throwError(() => new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'property assessedBy should not exist' }))
+          : of(page([row('9890'), row('9891')]));
+      const harness = await open('/results');
+      refuse = true;
+      comp(harness).setAssessors(['1060']);
+      await settle(harness);
+      expect(text(harness)).toContain('The results could not load.');
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Try again'))!.click();
+      await settle(harness);
+      expect('assessedBy' in api.last().query).toBe(false);
+      expect(codes(harness)).toEqual(['9890', '9891']);
+      expect(assessorFilter(harness)).toBeNull();
+    });
+
     it('the counters are the server\'s, whatever the filter (they do not follow the rows shown)', async () => {
       withAssessors();
       api.pageAnswer = (_id, q) =>
