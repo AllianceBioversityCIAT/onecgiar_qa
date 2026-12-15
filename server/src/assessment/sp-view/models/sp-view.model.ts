@@ -1,6 +1,7 @@
 // P2-3911: OpenAPI models of the /sp read routes. No model has an assessor
 // field: the SP view never names who wrote a comment.
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { AssessmentReportingChangeModel } from '../../models/assessment.model.js';
 import { SP_QA_STATUSES } from '../../qa-status.js';
 import { SpProgramModel } from './sp-access.model.js';
 
@@ -245,6 +246,13 @@ export class SpFieldModel {
 
   @ApiProperty({ type: Boolean })
   notApplicable!: boolean;
+
+  @ApiPropertyOptional({
+    type: AssessmentReportingChangeModel,
+    description:
+      'Present only on an accepted field whose Reporting value changed after the Lead and the TPB judged it. Show "Changed in Reporting Tool on <detectedAt>"; the value appears only while the programs step is open',
+  })
+  changedInReporting?: AssessmentReportingChangeModel;
 }
 
 export class SpSectionModel {

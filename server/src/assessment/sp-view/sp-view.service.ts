@@ -326,7 +326,10 @@ export class SpViewService {
    * and whether a round-2 membership exists (LRL-R-3); null when there is none.
    */
   // @akili-spec escalation/round-2-live-result-list (LRL-R-3)
-  ownerOf(timelineId: number, resultCode: number): Promise<SpOwnerRecord | null> {
+  ownerOf(
+    timelineId: number,
+    resultCode: number,
+  ): Promise<SpOwnerRecord | null> {
     return this.store.findOwner(timelineId, resultCode);
   }
 
@@ -444,7 +447,8 @@ export class SpViewService {
       ...new Set(
         comments
           .filter(
-            (c) => c.state === 'accepted' || c.state === 'accepted_with_comment',
+            (c) =>
+              c.state === 'accepted' || c.state === 'accepted_with_comment',
           )
           .map((c) => c.fieldKey),
       ),
@@ -462,7 +466,9 @@ export class SpViewService {
         ...field,
         comments:
           field.mode === 'assessed' ? (byField.get(field.key) ?? []) : [],
-        ...(detectedAt === undefined || !accepted.includes(field.key)
+        ...(detectedAt === undefined ||
+        field.mode !== 'assessed' ||
+        !accepted.includes(field.key)
           ? {}
           : {
               changedInReporting: {

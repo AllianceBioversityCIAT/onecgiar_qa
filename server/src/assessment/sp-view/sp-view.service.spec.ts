@@ -245,6 +245,7 @@ describe('SpViewService.result: accepted fields changed in Reporting', () => {
       throws?: boolean;
       noFeed?: boolean;
       stored?: Stored[];
+      viewOnly?: string[];
     } = {},
   ) {
     const stored: Stored[] = o.stored ?? [];
@@ -316,7 +317,7 @@ describe('SpViewService.result: accepted fields changed in Reporting', () => {
         config: applicableFields(catalog, TYPE).map((f) => ({
           resultTypeKey: TYPE,
           fieldKey: f.key,
-          visibility: 'assessed',
+          visibility: o.viewOnly?.includes(f.key) ? 'view_only' : 'assessed',
           isCore: false,
           isAiInput: false,
         })),
@@ -453,10 +454,19 @@ describe('SpViewService.result: accepted fields changed in Reporting', () => {
       now: { ...SNAPSHOT, [L]: 'CENTER-05' },
       labels: { centers: { 'CENTER-05': 'CIAT' }, other: { x: 'y' } },
     });
-    expect(r.field(L)?.changedInReporting).toMatchObject({
-      value: 'CENTER-05',
-      labels: { centers: { 'CENTER-05': 'CIAT' } },
+    expect(r.field(L)?.changedInReporting?.labels).toEqual({
+      centers: { 'CENTER-05': 'CIAT' },
     });
+  });
+
+  it('marks only assessed fields, like the comments', async () => {
+    const r = await run({
+      states: { [A]: 'accepted' },
+      viewOnly: [A],
+      stored: storedA(),
+    });
+    expect(r.field(A)?.mode).toBe('view');
+    expect(r.field(A)?.changedInReporting).toBeUndefined();
   });
 
   it('reads the round-1 membership only', async () => {
