@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiError } from '../http/api-envelope';
-import { NO_QUEUE, SILENT_ERRORS, TIMEOUT_MS, UNSENT_LABEL } from '../http/request-context';
+import { NO_QUEUE, SILENT_ERRORS, TIMEOUT_MS, UNSENT_LABEL, silentErrors } from '../http/request-context';
 import { AssessmentApi } from './assessment-api';
 import { ASSESSMENT_ERROR } from './assessment.models';
 import { decisionResultFixture, roundTwoViewFixture } from '../../pages/workspace/review/review.round2-fixture';
@@ -49,6 +49,21 @@ describe('AssessmentApi', () => {
     expect(await answer).toEqual({ timelines: [], defaultTimelineId: null, timeZone: 'Europe/Rome' });
   });
 
+  it('move-ahead-early (§ 4): a timeline option keeps `earlyOpen`; an option without it has no key', async () => {
+    const step = { position: 3, name: 'Lead assessment', opensAt: '2026-12-20T09:00', closesAt: '2026-12-30T18:00', state: 'upcoming' as const };
+    const early = { id: 29, name: 'Main 2026', kind: 'official' as const, roles: ['LEAD_ASSESSOR'], step, earlyOpen: true as const };
+    const plain = { id: 30, name: 'Extra', kind: 'additional' as const, roles: ['LEAD_ASSESSOR'], step };
+    const answer = firstValueFrom(api.timelines());
+    http.expectOne(`${API}/worklist/timelines`).flush({
+      success: true,
+      data: { timelines: [early, plain], defaultTimelineId: 29, timeZone: 'Europe/Rome' },
+      meta: meta(),
+    });
+    const { timelines } = await answer;
+    expect(timelines[0].earlyOpen).toBe(true);
+    expect('earlyOpen' in timelines[1]).toBe(false);
+  });
+
   it('worklist sends lists as csv, leaves empty filters out and keeps the cursor next to the data', async () => {
     const page = firstValueFrom(
       api.worklist(29, { status: ['pending', 'auto_validated'], programId: [], q: '', sort: 'status', dir: 'desc', limit: 25, cursor: 'c1' }),
@@ -70,6 +85,30 @@ describe('AssessmentApi', () => {
     expect(result.rows.map((r) => r.resultCode)).toEqual([9890]);
   });
 
+  it('origin (MG, 14-Dec) goes as csv, new,updated, and is left out when empty', () => {
+    void firstValueFrom(api.worklist(29, { origin: ['new', 'updated'] }));
+    const req = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
+    expect(req.request.params.get('origin')).toBe('new,updated');
+    req.flush({ success: true, data: worklistData, meta: meta(null) });
+
+    void firstValueFrom(api.worklist(29, { origin: [] }));
+    const empty = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
+    expect(empty.request.params.has('origin')).toBe(false);
+    empty.flush({ success: true, data: worklistData, meta: meta(null) });
+  });
+
+  it('a worklist read can be made silent (no error toast) with a context; by default it is not', () => {
+    void firstValueFrom(api.worklist(29, { limit: 1 }, silentErrors()));
+    const quiet = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
+    expect(quiet.request.context.get(SILENT_ERRORS)).toBe(true);
+    quiet.flush({ success: true, data: worklistData, meta: meta(null) });
+
+    void firstValueFrom(api.worklist(29));
+    const loud = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
+    expect(loud.request.context.get(SILENT_ERRORS)).toBe(false);
+    loud.flush({ success: true, data: worklistData, meta: meta(null) });
+  });
+
   it('the last worklist page has a null cursor', async () => {
     const page = firstValueFrom(api.worklist(29));
     http.expectOne((r) => r.url === `${API}/timelines/29/worklist`).flush({ success: true, data: worklistData, meta: meta(null) });
@@ -85,6 +124,13 @@ describe('AssessmentApi', () => {
         { status: 404, statusText: 'Not Found' },
       );
     await expect(page).rejects.toMatchObject({ status: 404, code: 'TIMELINES_NOT_FOUND' });
+  });
+
+  it('view is silent: the review page shows its own error card, so no interceptor toast repeats it (UX sweep 15-Dec)', () => {
+    api.view(29, 8793).subscribe({ error: () => undefined });
+    const req = http.expectOne((r) => r.url === `${API}/timelines/29/results/8793/assessment`);
+    expect(req.request.context.get(SILENT_ERRORS)).toBe(true);
+    req.flush({ success: true, data: {}, meta: meta() });
   });
 
   it('view reads one result of one timeline and sends round only when asked', () => {

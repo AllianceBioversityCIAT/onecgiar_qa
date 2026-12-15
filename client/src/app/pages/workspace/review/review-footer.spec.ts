@@ -74,3 +74,72 @@ describe('ReviewFooter progress (F-067)', () => {
     expect(text(el)).toContain('2 fields need your attention');
   });
 });
+
+describe('ReviewFooter Finish with pending fields (UX sweep 15-Dec)', () => {
+  const text = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const render = () => {
+    const fixture = TestBed.createComponent(ReviewFooter);
+    fixture.componentRef.setInput('mode', 'warn');
+    fixture.componentRef.setInput('warnCount', 3);
+    fixture.detectChanges();
+    return fixture;
+  };
+  const button = (el: Element, name: string) => [...el.querySelectorAll('button')].find((b) => text(b) === name)!;
+
+  it('"Review them" is the primary action and "Finish anyway" the secondary one', () => {
+    const el = render().nativeElement as HTMLElement;
+    expect(button(el, 'Review them').className).toContain('bg-(--primary)');
+    expect(button(el, 'Finish anyway').className).not.toContain('bg-(--primary)');
+  });
+
+  it('each one still does what it did', () => {
+    const fixture = render();
+    const review = vi.fn();
+    const anyway = vi.fn();
+    fixture.componentInstance.reviewThem.subscribe(review);
+    fixture.componentInstance.finishAnyway.subscribe(anyway);
+    button(fixture.nativeElement, 'Review them').click();
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(anyway).not.toHaveBeenCalled();
+    button(fixture.nativeElement, 'Finish anyway').click();
+    expect(anyway).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * Phone with large text (390px at 130 % / 200 %): the footer was cut on the right ("Finish assessment" and the bar ran
+ * off the screen) and took ~40 % of the height. jsdom has no layout, so this guards the classes the fix relies on: every
+ * group of the footer may wrap, nothing in it keeps a fixed minimum width, and under 20rem (large text on a phone, the
+ * rem of a container query grows with the text) the bar goes compact.
+ */
+describe('ReviewFooter on a phone with large text', () => {
+  const render = (inputs: Record<string, unknown>) => {
+    const fixture = TestBed.createComponent(ReviewFooter);
+    for (const [k, v] of Object.entries(inputs)) fixture.componentRef.setInput(k, v);
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  };
+  const modes: Record<string, Record<string, unknown>> = {
+    normal: { progress: { resolved: 0, total: 20 }, openCount: 20 },
+    warn: { mode: 'warn', warnCount: 2, warnText: 'fields still need your review.' },
+    confirm: { mode: 'confirm', resolvedCount: 9, finishTo: 'Assessed' },
+  };
+
+  for (const [name, inputs] of Object.entries(modes)) {
+    it(`${name}: every group holding buttons can wrap, and no element keeps a fixed minimum width`, () => {
+      const el = render(inputs);
+      const groups = [...el.querySelectorAll('div, span')].filter((g) => [...g.children].some((c) => c.tagName === 'BUTTON'));
+      expect(groups.length).toBeGreaterThan(0);
+      for (const g of groups) expect(g.className, g.outerHTML.slice(0, 120)).toMatch(/(^|\s)flex-wrap(\s|$)/);
+      const fixedMin = [...el.querySelectorAll('*')].filter((e) => /(^|\s)min-w-\[\d/.test(e.getAttribute('class') ?? ''));
+      expect(fixedMin.map((e) => e.outerHTML.slice(0, 120))).toEqual([]);
+    });
+  }
+
+  it('compact under 20rem: the section buttons keep their names but show only the arrow, the bar is left to the text', () => {
+    const el = render(modes['normal']);
+    const prev = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Previous section'))!;
+    expect(prev.querySelector('.\\@max-\\[20rem\\]\\:sr-only')?.textContent?.trim()).toBe('Previous section');
+    expect(el.querySelector('qa-progress')!.getAttribute('class')).toContain('@max-[20rem]:hidden');
+  });
+});

@@ -124,6 +124,7 @@ describe('the chain to step 3 over HTTP (MAS-R-6, e2e)', () => {
       roundOneUnfinishedAt: null,
       roundOneUnreviewedKeys: null,
       movedEarlyAt: null,
+      isReplicated: null,
       ...over,
     });
   };

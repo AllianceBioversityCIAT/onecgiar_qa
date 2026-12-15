@@ -161,6 +161,8 @@ export interface FakeMembership {
   roundOneUnfinishedAt?: Date | null;
   /** `timeline_results.moved_early_at` (changes/move-ahead-early, DD-6): set = moved early; absent = NULL. */
   movedEarlyAt?: Date | null;
+  /** `timeline_results.is_replicated` (changes/result-origin-new-updated): true = updated, false = new; null or absent = unknown. */
+  isReplicated?: boolean | null;
   /** `timeline_results.moved_to_step_two_at` (changes/move-ahead-early-step-two): set = ended by an early move to step 2; absent = NULL. */
   movedToStepTwoAt?: Date | null;
   /** `timeline_results.step_two_move_id`: the move that ended it; absent = NULL. */
@@ -618,6 +620,18 @@ export class InMemoryWorklistStore implements WorklistStore {
         ) {
           return false;
         }
+        // changes/result-origin-new-updated (DD-3): same semantics as the SQL; an unknown row matches no origin.
+        if (filters.origins.length > 0) {
+          const wanted = (origin: 'new' | 'updated') =>
+            filters.origins.includes(origin);
+          const keep =
+            r.isReplicated === true
+              ? wanted('updated')
+              : r.isReplicated === false
+                ? wanted('new')
+                : false;
+          if (!keep) return false;
+        }
         if (q !== null) {
           const byCode = String(r.resultCode).startsWith(q);
           const byTitle = (r.title ?? '').toLowerCase().includes(q);
@@ -659,18 +673,51 @@ export class InMemoryWorklistStore implements WorklistStore {
     const groups = new Map<string, WorklistStatusCount>();
     for (const r of this.listed(scope)) {
       const key = `${r.status}|${r.assessmentStatus}`;
-      const held = groups.get(key);
+      let held = groups.get(key);
       if (held === undefined) {
-        groups.set(key, {
+        held = {
           status: r.status,
           assessmentStatus: r.assessmentStatus,
-          count: 1,
-        });
-      } else {
-        held.count += 1;
+          count: 0,
+          leadValidated: 0,
+          leadEscalated: 0,
+          leadNotYet: 0,
+        };
+        groups.set(key, held);
       }
+      held.count += 1;
+      // changes/lead-round-two-counts (DD-1): the bucket from the Lead row, never the current step.
+      const bucket = this.leadBucket(r);
+      if (bucket === 'validated') held.leadValidated! += 1;
+      else if (bucket === 'escalated') held.leadEscalated! += 1;
+      else if (bucket === 'not_yet') held.leadNotYet! += 1;
     }
     return Promise.resolve([...groups.values()]);
+  }
+
+  /**
+   * changes/lead-round-two-counts (DD-1), the TS twin of `leadBucketSumSql`:
+   * round 2 only; the membership's own row at the `lead_assessors` step wins
+   * (`quality_assessed` validated, `escalated` escalated); otherwise not yet
+   * only while the membership is open and pending.
+   */
+  private leadBucket(record: {
+    membershipId: number;
+    round: number;
+    ended: boolean;
+    membershipStatus: TimelineResultStatus;
+  }): 'validated' | 'escalated' | 'not_yet' | null {
+    if (record.round !== 2) return null;
+    const membership = this.world.memberships.find(
+      (m) => m.id === record.membershipId,
+    );
+    if (membership === undefined) return null;
+    const lead = this.world.leadAssessment(membership)?.status;
+    if (lead === 'quality_assessed') return 'validated';
+    if (lead === 'escalated') return 'escalated';
+    return !record.ended && record.membershipStatus === 'pending'
+      ? 'not_yet'
+      : null;
   }
 
   /** Memberships the scope lists (T-3 predicate), joined and with the auto-validated hiding. */
@@ -771,6 +818,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         leadEscalated: facts.leadEscalated === true,
         tpbEscalated: facts.tpbEscalated === true,
         movedEarly: facts.movedEarly === true,
+        isReplicated: m.isReplicated ?? null,
         comments:
           assessment === undefined
             ? 0

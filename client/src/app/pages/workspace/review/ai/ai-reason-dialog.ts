@@ -8,18 +8,18 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { HlmInput } from '@spartan/input';
 import { QaButtonImports, QaDialogImports } from '../../../../ui';
-import { AI_REASON_MAX, reasonError } from './ai-reason';
+import { AI_REASON_MAX, normalizeReason } from './ai-reason';
 
 /**
- * Asks for the one-line reason before validating IRL / IUL 2+ levels above the AI (FR-10). Save emits the
- * trimmed reason and the dialog stays open: the page posts it (`busy` meanwhile), closes the dialog once the
- * server stored it, or passes `error` and the reason stays for a retry. Cancel, Esc or the X saves nothing.
+ * Asks for an optional reason before validating IRL / IUL 2+ levels above the AI (FR-10). The reason never blocks
+ * the validation (assessor feedback 14-Dec-2026): "Save and validate" emits the normalized reason (empty when the
+ * box is empty), "Validate without a reason" emits an empty one. The page posts a non-empty reason (`busy`
+ * meanwhile), validates either way and closes the dialog. Cancel, Esc or the X saves and validates nothing.
  */
 @Component({
   selector: 'qa-ai-reason-dialog',
-  imports: [QaDialogImports, QaButtonImports, HlmInput],
+  imports: [QaDialogImports, QaButtonImports],
   template: `
     <qa-dialog
       [(open)]="open"
@@ -28,40 +28,22 @@ import { AI_REASON_MAX, reasonError } from './ai-reason';
       width="480px"
     >
       <label for="ai-reason" class="text-(length:--fs-13) font-medium text-(--text-2)"
-        >Reason (one line)</label
+        >Why do you disagree with the AI? (optional)</label
       >
-      <input
-        hlmInput
+      <textarea
         id="ai-reason"
-        type="text"
+        rows="3"
         [maxLength]="max"
         [value]="reason()"
         (input)="reason.set($any($event.target).value)"
-        (keydown.enter)="$event.preventDefault(); save()"
         [readOnly]="busy()"
-        [attr.aria-invalid]="touched() && error() ? true : null"
-        [attr.aria-describedby]="
-          failure() || (touched() && error()) ? 'ai-reason-err' : 'ai-reason-count'
-        "
-        class="h-9 w-full rounded-lg border-(--border) bg-(--field-bg) px-3 py-0 text-(length:--fs-14) text-(--text) shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 md:text-(length:--fs-14) dark:bg-(--field-bg)"
+        aria-describedby="ai-reason-count"
+        class="box-border w-full resize-none rounded-lg border border-(--border) bg-(--field-bg) px-3 py-2 text-(length:--fs-14) leading-[1.5] text-(--text) outline-none placeholder:text-(--text-muted) focus:border-(--primary)"
         placeholder="e.g. The annex reports a second pilot in Uganda"
-      />
-      <div class="flex items-center justify-between gap-3">
-        @if (failure()) {
-          <p
-            id="ai-reason-err"
-            role="alert"
-            class="m-0 text-(length:--fs-12) text-(--danger-strong)"
-          >
-            {{ failure() }}
-          </p>
-        } @else if (touched() && error(); as e) {
-          <p id="ai-reason-err" class="m-0 text-(length:--fs-12) text-(--danger-strong)">{{ e }}</p>
-        } @else {
-          <span></span>
-        }
-        <span id="ai-reason-count" class="text-(length:--fs-12) text-(--text-3)"
-          >{{ reason().trim().length }}/{{ max }}</span
+      ></textarea>
+      <div class="flex justify-end">
+        <span id="ai-reason-count" class="text-(length:--fs-12) text-(--text-3) tabular-nums"
+          >{{ length() }}/{{ max }}</span
         >
       </div>
       <div qaDialogFooter class="contents">
@@ -71,10 +53,21 @@ import { AI_REASON_MAX, reasonError } from './ai-reason';
         <button
           hlmBtn
           qaBtn
+          tone="secondary"
+          type="button"
+          [loading]="busy() && pressed() === 'skip'"
+          [disabled]="busy()"
+          (click)="skip()"
+        >
+          Validate without a reason
+        </button>
+        <button
+          hlmBtn
+          qaBtn
           tone="primary"
           type="button"
-          [loading]="busy()"
-          [disabled]="error() !== null || busy()"
+          [loading]="busy() && pressed() === 'save'"
+          [disabled]="busy()"
           (click)="save()"
         >
           Save and validate
@@ -87,20 +80,19 @@ export class AiReasonDialog {
   readonly open = model(false);
   readonly aiLevel = input.required<number>();
   readonly reportedLevel = input.required<number>();
-  /** The page is posting the reason: Save spins, nothing else can be pressed. */
+  /** The page is posting the reason or validating: nothing can be pressed, the pressed button spins. */
   readonly busy = input(false);
-  /** Why the last Save did not go through (the reason stays in the box). */
-  readonly failure = input('');
+  /** The normalized reason; empty = validate without one (nothing is posted). */
   readonly confirmed = output<string>();
   readonly cancelled = output();
 
   protected readonly max = AI_REASON_MAX;
   protected readonly reason = signal('');
-  protected readonly error = computed(() => reasonError(this.reason()));
-  protected readonly touched = computed(() => this.reason() !== '');
+  protected readonly pressed = signal<'save' | 'skip' | null>(null);
+  protected readonly length = computed(() => normalizeReason(this.reason()).length);
   protected readonly subtitle = computed(
     () =>
-      `The reported level ${this.reportedLevel()} is 2 or more above the level the AI found in the evidence (${this.aiLevel()}).`,
+      `The reported level ${this.reportedLevel()} is 2 or more above the level the AI found in the evidence (${this.aiLevel()}). A note helps us improve the AI.`,
   );
 
   constructor() {
@@ -111,8 +103,15 @@ export class AiReasonDialog {
   }
 
   protected save(): void {
-    if (this.error() !== null || this.busy()) return;
-    this.confirmed.emit(this.reason().trim());
+    if (this.busy()) return;
+    this.pressed.set('save');
+    this.confirmed.emit(normalizeReason(this.reason()));
+  }
+
+  protected skip(): void {
+    if (this.busy()) return;
+    this.pressed.set('skip');
+    this.confirmed.emit('');
   }
 
   protected cancel(): void {

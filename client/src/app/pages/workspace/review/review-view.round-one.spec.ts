@@ -80,6 +80,8 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
   const text = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const buttons = (el: Element) => [...el.querySelectorAll('button')];
   const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
+  /** F-068: "Approve all" (was "Check all") carries the pending count in its name. */
+  const approveAll = (el: Element) => buttons(el).find((b) => /^Approve all( \(\d+\))?$/.test(text(b)));
   const card = (el: Element, label: string) => [...el.querySelectorAll('qa-review-field-card')].find((c) => text(c).startsWith(label))!;
   /** A button of the confirmation dialog: it renders outside the route element, the page's own button of the same name does not. */
   const inDialog = (el: Element, name: string) =>
@@ -123,13 +125,17 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
     };
     const footer = (el: Element) => el.querySelector('qa-review-footer')!;
 
-    it('the confirm says other assessors can still add until step 1 closes, with the day, and never "cannot be undone"', async () => {
+    it('the confirm says the reviewer can keep editing until step 1 closes, with the day, and never "cannot be undone"', async () => {
+      // Santi, 14-Dec-2026: a round-1 Finish while step 1 is open is only a sign-off; assessors read "cannot be undone"
+      // or "finished" as final and asked to undo it.
       stepOne('in_progress');
       api.view.mockReturnValue(of(coreGreen()));
       const el = await open();
       await toConfirm(el);
       const confirm = text(el.querySelector('[role="alertdialog"]'));
-      expect(confirm).toContain('Finish your assessment? Other assessors can still add to this result until step 1 closes on 20 Dec 2026.');
+      expect(confirm).toContain(
+        'Finish your review? You and the other assessors can keep editing this result until step 1 closes on 20 Dec 2026. Finishing tells the team your review is done.',
+      );
       expect(confirm).not.toContain('cannot be undone');
       expect(confirm).not.toContain('The result becomes');
     });
@@ -138,7 +144,20 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       api.view.mockReturnValue(of(coreGreen()));
       const el = await open();
       await toConfirm(el);
-      expect(text(el.querySelector('[role="alertdialog"]'))).toContain('Finish your assessment? Other assessors can still add to this result until step 1 closes. ');
+      expect(text(el.querySelector('[role="alertdialog"]'))).toContain(
+        'Finish your review? You and the other assessors can keep editing this result until step 1 closes. Finishing tells the team your review is done.',
+      );
+    });
+
+    it('after the step-1 close the confirm keeps "cannot be undone": the Admin\'s finish really ends the result', async () => {
+      asAdmin();
+      stepOne('closed');
+      api.view.mockReturnValue(of({ ...coreGreen(), actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' }));
+      const el = await open();
+      await toConfirm(el);
+      const confirm = text(el.querySelector('[role="alertdialog"]'));
+      expect(confirm).toContain('This cannot be undone.');
+      expect(confirm).not.toContain('keep editing');
     });
 
     it('the "Finish anyway" warning says those fields leave the result Not finished in round 1 unless someone reviews or comments on them', async () => {
@@ -160,7 +179,7 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       byName(el, 'Finish assessment')!.click();
       await settle();
       expect(api.finish).toHaveBeenCalledTimes(1);
-      expect(toasts.success).toHaveBeenCalledWith('Your assessment is finished.');
+      expect(toasts.success).toHaveBeenCalledWith('Your review is marked as done. You can keep editing this result until step 1 closes.');
       const notice = el.querySelector('[data-testid="review-signoffs"]')!;
       expect(notice.getAttribute('role')).toBe('status');
       expect(text(notice)).toContain('Finished by mchen on 09 Dec 2026 · changed later by bob; eve');
@@ -349,7 +368,7 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       const view = withThread({ decision: escalate }, [], withField('general.title', (f) => ({ ...f, effectiveValidated: false, carried: false }), allScope()));
       api.view.mockReturnValue(of(view));
       const el = await open();
-      byName(el, 'Check all')!.click();
+      approveAll(el)!.click();
       await settle();
       expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title', 'geo.regions'] });
     });

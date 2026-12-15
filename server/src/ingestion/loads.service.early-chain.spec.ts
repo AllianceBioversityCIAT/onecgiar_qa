@@ -157,6 +157,7 @@ function addRow(
     roundOneUnfinishedAt: null,
     roundOneUnreviewedKeys: null,
     movedEarlyAt: null,
+    isReplicated: null,
     ...over,
   };
   world.results.push(row);

@@ -1,4 +1,4 @@
-import { complementaryEntries } from './complementary-innovations';
+import { complementaryEntries, complementaryEvidenceEntries } from './complementary-innovations';
 
 const LABELS = {
   readiness_levels: { '17': 'Semi-Controlled Testing', '18': 'Prototype', '20': 'Uncontrolled Testing' },
@@ -121,9 +121,37 @@ describe('complementaryEntries (F-066)', () => {
     expect(e.readiness.evidences[0].href).toBeNull();
   });
 
+  // QA-15 (evidence of the complementary innovations / enablers, 14-dic-2026), same class as the evidence blocks
+  // (`evidenceLinkOf`): Reporting only warns on a bad link and saves it anyway, so a value can hold two addresses or an
+  // address inside text. Only a value that is ONE http(s) address is one href; the rest keeps its whole text, which the
+  // table cuts into one anchor per address.
+  it('a value that is not one address (two of them, one inside text) is no href and keeps its whole text', () => {
+    const two = 'https://a.org/1 https://b.org/2';
+    const inText = 'Report: https://a.org/1, page 4';
+    const [e] = complementaryEntries([entry({ readiness_evidences: [evidence({ link: two, file_url: two }), evidence({ link: inText, file_url: inText })] })], LABELS)!;
+    expect(e.readiness.evidences.map(({ label, url, href }) => ({ label, url, href }))).toEqual([
+      { label: two, url: two, href: null },
+      { label: inText, url: inText, href: null },
+    ]);
+  });
+
   it('an entry with only one side still reads, the other side empty', () => {
     const [e] = complementaryEntries([entry({ use_level: null, use_level_number: null, use_evidences: [] })], LABELS)!;
     expect(e.use).toEqual({ level: null, name: null, current: null, evidences: [] });
     expect(e.readiness.level).toBe(6);
+  });
+});
+
+describe('complementaryEvidenceEntries: the evidence of every enabler, both levels', () => {
+  it('lists the readiness and the use evidences of each entry, raw (their Impact Area flags stay)', () => {
+    const tagged = evidence({ gender_related: true });
+    const use = evidence({ link: 'https://hdl.handle.net/10568/181712' });
+    expect(complementaryEvidenceEntries([entry({ readiness_evidences: [tagged], use_evidences: [use] }), entry({ readiness_evidences: [], use_evidences: [tagged] })])).toEqual([tagged, use, tagged]);
+  });
+
+  it('is empty for an older entry without the lists, a list that is not one, and a value that is not a list', () => {
+    expect(complementaryEvidenceEntries([{ current_readiness_level: 16 }, 'x', null, entry({ readiness_evidences: null, use_evidences: 'https://a.org' })])).toEqual([]);
+    expect(complementaryEvidenceEntries('plain text')).toEqual([]);
+    expect(complementaryEvidenceEntries(null)).toEqual([]);
   });
 });

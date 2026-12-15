@@ -1,7 +1,7 @@
 // View models and pure helpers for the Review page. One page for every reviewing role; only the buttons change.
 import type { DecisionKind } from '../../../core/api/assessment.models';
 import type { ComplementaryEntry } from '../../../core/domain/complementary-innovations';
-import type { TagEvidence } from '../../../core/domain/tag-evidence';
+import type { EvidenceLink, TagEvidence, TagEvidenceItem } from '../../../core/domain/tag-evidence';
 import {
   AiMatch,
   FieldDef,
@@ -84,6 +84,12 @@ export interface CardStatusVm {
    * card draws its rail and its mark in amber. Absent / false on a read-only page and for the TPB and the PPU.
    */
   readonly pending?: boolean;
+  /**
+   * QA-02 (c) (MG, 14-dic-2026): the Lead in round 2, on a core field: the program accepted a round-1 comment, yet the
+   * field did not change since round 1, so the card head shows a warning icon. Absent / false anywhere else (the TPB,
+   * the PPU, an assessor, round 1, a field that is not core, or an older server that does not send `updated`).
+   */
+  readonly acceptedUnchanged?: boolean;
 }
 
 export interface ScaleCell {
@@ -107,6 +113,16 @@ export interface EntryPartVm {
   readonly label: string;
   readonly level: number | null;
   readonly text: string;
+}
+
+/**
+ * A row of a list whose entries carry their own evidence link (the current use of the core innovation of an Innovation
+ * Package: actors, organizations, measures): the row as text, without the link, and the link beside it.
+ */
+export interface EvidenceLinkRowVm {
+  readonly text: string;
+  /** The row's `evidence_link`; null when Reporting holds none for the row (nothing is drawn). */
+  readonly evidence: EvidenceLink | null;
 }
 
 export interface FieldVm extends CardStatusVm {
@@ -133,6 +149,21 @@ export interface FieldVm extends CardStatusVm {
   readonly iaGroupStart: boolean;
   /** F-028: under an Impact Area tag set to Principal, the evidence Reporting tagged for it (empty items = none, warn). Null = nothing to show. */
   readonly tagEvidence: TagEvidence | null;
+  /**
+   * A readiness or use level (Innovation Development, Innovation Use, the core innovation of an Innovation Package):
+   * the evidence Reporting keeps for that level, listed under it like a tag's. Empty = the Evidence section was read
+   * and none is flagged for the level (one quiet line). Absent / null = nothing to show (another field, a source that
+   * cannot be read, a level 0 or a package list with none).
+   */
+  readonly levelEvidence?: readonly TagEvidenceItem[] | null;
+  /**
+   * The evidence of an Innovation Use result's user numbers (current use: actors, organizations, measures): its
+   * `evidence.items` flagged for use, as for the use level. Same reading as `levelEvidence`: empty = none flagged (one
+   * quiet line), absent / null = nothing to show (another field, no numbers, the Evidence section cannot be read).
+   */
+  readonly useNumbersEvidence?: readonly TagEvidenceItem[] | null;
+  /** A list whose rows carry their own evidence link (Innovation Package current use), row by row. Absent / null = the flat text. */
+  readonly linkRows?: readonly EvidenceLinkRowVm[] | null;
   /** F-028: an evidence field as one row per evidence (text + the names it is tagged for). Null on any other field. */
   readonly evidenceRows: readonly EvidenceRowVm[] | null;
   /** F-066: the complementary innovations as one entry per innovation (readiness and use side by side). Null on any other field, or when the value has no entries (the flat text stays). */

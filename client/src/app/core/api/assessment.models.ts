@@ -96,6 +96,11 @@ export interface WorklistTimeline {
   readonly step: WorklistStep | null;
   /** F-036: the step of each reviewer role of the caller (a Lead: `ASSESSOR` step 1, `LEAD_ASSESSOR` step 3). Absent on an older server. */
   readonly roleSteps?: readonly (WorklistStep & { readonly role: string })[];
+  /**
+   * move-ahead-early (front contract § 4): `true` when the timeline holds results moved early to step 3; absent
+   * otherwise. Per timeline, not per caller role: it explains "open early" while the caller's step reads `upcoming`.
+   */
+  readonly earlyOpen?: boolean;
 }
 
 export interface WorklistTimelines {
@@ -107,10 +112,15 @@ export interface WorklistTimelines {
 export type WorklistSort =
   'code' | 'title' | 'program' | 'resultType' | 'comments' | 'answered' | 'assessedBy' | 'status';
 
+/** The worklist `origin` filter: first reported (`isReplicated` false) or updated from an earlier report (true). */
+export type WorklistOrigin = 'new' | 'updated';
+
 export interface WorklistQuery {
   readonly status?: readonly QaStatus[];
   readonly programId?: readonly number[];
   readonly resultTypeKey?: readonly string[];
+  /** MG, 14-Dec: new and/or updated results (`isReplicated`). Send only to a server whose rows carry `isReplicated`. */
+  readonly origin?: readonly WorklistOrigin[];
   /** Result code (exact or prefix) or title (contains), at most 200 characters. */
   readonly q?: string;
   readonly sort?: WorklistSort;
@@ -119,6 +129,15 @@ export interface WorklistQuery {
   readonly limit?: number;
   /** The previous `nextCursor`; valid only with the same `sort` and `dir`. */
   readonly cursor?: string;
+}
+
+/** What a worklist row says about a Knowledge Product. Each value can be unknown (`null`). */
+export interface WorklistKp {
+  /** As Reporting names it: "Journal Article", "Working Paper"… */
+  readonly type: string | null;
+  readonly isMelia: boolean | null;
+  /** Sent by the server, not shown yet. */
+  readonly group: string | null;
 }
 
 export interface WorklistRow {
@@ -132,8 +151,19 @@ export interface WorklistRow {
   readonly round?: 1 | 2;
   /** A round-2 re-entry whose fields changed since the previous round. */
   readonly updated: boolean;
+  /**
+   * MG, 14-Dec (contract with Santi): Reporting's `is_replicated`, true = updated from an earlier report, false = reported
+   * for the first time. Not `updated` above (round 2). `null` when unknown; absent on an older server, which also does
+   * not take the `origin` filter.
+   */
+  readonly isReplicated?: boolean | null;
   readonly program: ProgramRef;
   readonly resultType: KeyLabel;
+  /**
+   * Knowledge Products only (Sara, 14-Dec; worklist contract with Santi): the KP type and whether it is MELIA.
+   * `null` on any other result; absent on an older server.
+   */
+  readonly kp?: WorklistKp | null;
   /** Every comment on the result, in any state. */
   readonly comments: number;
   /**
@@ -148,6 +178,7 @@ export interface WorklistRow {
   readonly assessedBy: readonly Person[];
   readonly status: QaStatus;
   readonly canOpen: true;
+  /** move-ahead-early (§ 4): `null` on a moved row while the step is `upcoming`, `'step_upcoming'` on an unmoved one. */
   readonly readOnlyReason: WorklistReadOnlyReason | null;
 }
 
@@ -168,12 +199,29 @@ export interface WorklistCounters {
    * do not change it (front contract § 9.2). Absent on an older server.
    */
   readonly byStatus?: Readonly<Record<QaStatus, number>>;
+  /**
+   * QA-03 (changes/lead-round-two-counts, front-contract § 1): the Lead's round-2 work by result state, same scope as
+   * `total` (filters and the page do not change it). `{0,0,0}` with no round 2; the three may add up to less than the
+   * round-2 results (ended or Auto-validated without a Lead finish count in none). Absent on an older server.
+   */
+  readonly roundTwoLead?: WorklistRoundTwoLead;
+}
+
+/** QA-03: Lead round-2 buckets. An escalated result stays escalated after the TPB / PPU act. */
+export interface WorklistRoundTwoLead {
+  readonly validated: number;
+  readonly escalated: number;
+  readonly notYetAssessed: number;
 }
 
 export interface Worklist {
   readonly rows: readonly WorklistRow[];
   /** Ignore the filters and the page. */
   readonly counters: WorklistCounters;
+  /**
+   * A UI hint, never authorization. move-ahead-early (§ 4): also `true` for a Lead or TPB while their step is
+   * `upcoming` and the timeline has a moved result; each row's `readOnlyReason` then tells which rows can be worked.
+   */
   readonly writable: boolean;
   /** Assigned to the timeline, but no enabled role of theirs has a worklist. Beyond § 6. */
   readonly noActiveRole: boolean;

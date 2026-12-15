@@ -133,6 +133,16 @@ export function isLevelField(fieldKey: string): boolean {
   return AI_LEVEL_FIELDS.includes(fieldKey);
 }
 
+/**
+ * The evidence quote a scored chip shows: verified and not blank, else null. An IRL / IUL without one is drawn
+ * "Suggestion not available", so its level is never shown (MG's pilot decision); the reason ask reads the same rule
+ * (`needsReason`, QA-14): a level the assessor never saw is never the one the reported level is "above".
+ */
+export function shownQuoteOf(view: Pick<AvailableSuggestionView, 'evidenceQuote' | 'quoteVerified'>): string | null {
+  const rawQuote = view.evidenceQuote ?? '';
+  return view.quoteVerified && rawQuote.trim() !== '' ? rawQuote : null;
+}
+
 export function toAiChipVm(view: AiSuggestionView, reported: AiReported = null): AiChipVm {
   switch (view.status) {
     case 'pending':
@@ -154,9 +164,8 @@ function availableVm(view: AvailableSuggestionView, reported: AiReported): AiChi
     return indicativeVm(view, reported);
   }
   const level = isLevelField(view.fieldKey);
-  const rawQuote = view.evidenceQuote ?? '';
   // F-028 (QA lead, 2-dic-2026): every scored field shows its verified evidence quote, the Impact Area tags too.
-  const quote = view.quoteVerified && rawQuote.trim() !== '' ? rawQuote : null;
+  const quote = shownQuoteOf(view);
   // IRL / IUL are shown only as "Evidence explicitly supports level X" with its quote (MG's pilot decision).
   // The worker stores a level without a verified quote as unavailable; a stray one is treated the same here.
   if (level && quote === null) {
@@ -342,4 +351,36 @@ export function reportedUseRows(
 function reviewerMark(view: AvailableSuggestionView): string | null {
   if (view.copiedByReviewer !== true) return null;
   return view.editedByReviewer === true ? 'Copied and edited' : 'Copied by the reviewer';
+}
+
+/** One block of the AI explanation: a paragraph, or a run of "- " / "• " / "* " lines as one list. */
+export type AiExplanationBlock = { readonly kind: 'p'; readonly text: string } | { readonly kind: 'ul'; readonly items: readonly string[] };
+
+const BULLET = /^\s*[-•*]\s+/;
+
+/**
+ * The worker writes its bullets as "- " lines. Shown as text they read as dashes and, with large text, as a ragged
+ * column; as a real list they wrap under their own marker (UX sweep 15-Dec). Blank lines only separate blocks.
+ */
+export function explanationBlocks(text: string): readonly AiExplanationBlock[] {
+  const blocks: AiExplanationBlock[] = [];
+  let items: string[] | null = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      items = null;
+      continue;
+    }
+    if (BULLET.test(line)) {
+      if (!items) {
+        items = [];
+        blocks.push({ kind: 'ul', items });
+      }
+      items.push(line.replace(BULLET, ''));
+    } else {
+      items = null;
+      blocks.push({ kind: 'p', text: line });
+    }
+  }
+  return blocks;
 }

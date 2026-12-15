@@ -12,6 +12,8 @@ export interface ActiveCycleCard {
   readonly status: string;
   /** "Step 2 of 5 · closes 20 Nov, 23:59 CET", "Waiting for results", "All 5 steps completed", "No main batch yet". */
   readonly line: string;
+  /** The main batch's own name ("Main Batch - 2026"): the card says which timeline it is about, since the page may show another. */
+  readonly batch: string | null;
 }
 
 const STATUS: Record<Cycle['status'], string> = { draft: 'Draft', active: 'Active', closed: 'Closed' };
@@ -54,7 +56,7 @@ export class ActiveCycle {
       if (seq !== this.seq) return;
       const official = timelines.find((t) => t.kind === 'official');
       const line = official ? cardLine(timelineNow(timelineVM(toViewTimeline(official, { programs: [], types: [] })))) : 'No main batch yet';
-      this.card.set({ name: active.name, status: STATUS[active.status] ?? active.status, line });
+      this.card.set({ name: active.name, status: STATUS[active.status] ?? active.status, line, batch: official?.name ?? null });
     } catch {
       // Keep whatever the card showed; the Cycle page reports real problems.
       this.loadedAt = 0;

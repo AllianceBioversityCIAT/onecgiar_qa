@@ -54,7 +54,13 @@ const scope = (over: Partial<WorklistScope> = {}): WorklistScope => ({
 });
 const page = (over: Partial<WorklistScope> = {}): WorklistPageCriteria => ({
   ...scope(over),
-  filters: { statuses: [], programIds: [], resultTypeKeys: [], q: null },
+  filters: {
+    statuses: [],
+    programIds: [],
+    resultTypeKeys: [],
+    origins: [],
+    q: null,
+  },
   sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
   after: null,
   take: 26,

@@ -11,7 +11,7 @@ import {
   signal,
 } from '@angular/core';
 import { QaBadge, QaBadgeStatus, QaButtonImports } from '../../../../ui';
-import { AiChipVm, formatNumber, scoredSignal } from './ai-chip.vm';
+import { AiChipVm, explanationBlocks, formatNumber, scoredSignal } from './ai-chip.vm';
 import { AiSuggestionsStore } from './ai-suggestions-store';
 
 const DOT: Readonly<Record<'green' | 'amber' | 'red', string>> = { green: 'var(--success)', amber: 'var(--warning)', red: 'var(--danger)' };
@@ -34,7 +34,8 @@ const SIGNAL_BADGE: Readonly<Record<'green' | 'amber' | 'red', QaBadgeStatus>> =
     class:
       // Neutral like the rest of the page; the AI is named by a small marked icon, not by a purple box (Juanpa, 2026-11-25,
       // after Notion AI / Copilot / Linear: an AI hint must read as secondary to the human review).
-      'flex flex-col gap-4 rounded-lg border border-(--border) bg-(--surface-2) px-5 py-4',
+      // Phone: less inner padding, the card already sits inside the field card (UX sweep 15-Dec, large text).
+      'flex flex-col gap-4 rounded-lg border border-(--border) bg-(--surface-2) px-5 py-4 max-sm:px-3 max-sm:py-3',
     role: 'group',
     '[attr.aria-label]': '"AI suggestion: " + vm().label',
   },
@@ -63,7 +64,8 @@ const SIGNAL_BADGE: Readonly<Record<'green' | 'amber' | 'red', QaBadgeStatus>> =
           }
         }
         @default {
-          <qa-badge size="sm" status="neutral" data-testid="ai-signal">{{ vm().label }}</qa-badge>
+          <!-- A long status ("No accessible document to be validated with AI") wraps inside the card on a phone at large text. -->
+          <qa-badge size="sm" status="neutral" [wrap]="true" data-testid="ai-signal">{{ vm().label }}</qa-badge>
         }
       }
       @if (mark(); as m) {
@@ -72,32 +74,6 @@ const SIGNAL_BADGE: Readonly<Record<'green' | 'amber' | 'red', QaBadgeStatus>> =
       <span class="min-w-0 flex-[1_1_0px]"></span>
       @if (vm().kind === 'available') {
         <span class="text-(length:--fs-12) text-(--text-muted)" data-testid="ai-meta">{{ meta() ?? 'Only a suggestion' }}</span>
-      }
-      @if (collapsible()) {
-        <button
-          type="button"
-          [attr.aria-label]="expanded() ? 'Hide AI explanation' : 'Show AI explanation'"
-          [title]="expanded() ? 'Hide AI explanation' : 'Show AI explanation'"
-          [attr.aria-expanded]="expanded()"
-          class="flex size-5 flex-none items-center justify-center rounded-md p-0 text-(--text-muted) hover:text-(--text-3) focus-visible:shadow-(--focus-ring) focus-visible:outline-none"
-          (click)="expanded.set(!expanded())"
-        >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            class="transition-transform duration-150"
-            [class.rotate-180]="expanded()"
-            aria-hidden="true"
-          >
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </button>
       }
     </div>
 
@@ -187,31 +163,65 @@ const SIGNAL_BADGE: Readonly<Record<'green' | 'amber' | 'red', QaBadgeStatus>> =
             }
           }
         }
-        @if (!collapsible() || expanded()) {
-          <!-- pre-line: the worker writes its bullets on separate lines. The reasoning shows in full: the "Show more" cut was
-               taken out for now (Juanpa, 2026-11-26). -->
-          <p
-            [id]="whyId"
-            class="m-0 text-(length:--fs-13) leading-[1.55] font-normal whitespace-pre-line text-pretty text-(--text-2)"
-            data-testid="ai-explanation"
-          >
-            {{ explanation() }}
-          </p>
+        @if (collapsible()) {
+          <!-- F-068: collapsed by default in every case (the open AI took half of a section's height): the verdict and the
+               answer above stay; the reasoning, the quote and the source open on demand. -->
+          <div>
+            <button
+              hlmBtn
+              qaBtn
+              tone="ai"
+              size="sm"
+              type="button"
+              class="-ml-3"
+              [attr.aria-expanded]="expanded()"
+              [attr.aria-controls]="expanded() ? moreId : null"
+              data-testid="ai-toggle"
+              (click)="expanded.set(!expanded())"
+            >
+              {{ expanded() ? 'Hide AI explanation' : 'Show AI explanation' }}
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-none transition-transform duration-150" [class.rotate-180]="expanded()" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+            </button>
+          </div>
         }
-        @if (quote(); as q) {
-          <blockquote class="m-0 border-l-2 border-(--border-strong) pl-3 text-(length:--fs-13) leading-[1.55] text-(--text-2) italic">
-            “{{ q }}”
-          </blockquote>
-        }
-        @if (source(); as src) {
-          <p class="m-0 text-(length:--fs-12) text-(--text-3)">
-            From the evidence ·
-            @if (isLink(src)) {
-              <a [href]="src" target="_blank" rel="noopener" class="break-all text-(--text-3) underline underline-offset-2 hover:text-(--text)">{{ src }}<span class="sr-only"> (opens in a new tab)</span></a>
-            } @else {
-              <span class="break-all">{{ src }}</span>
+        @if (expanded()) {
+          <div [id]="moreId" class="flex flex-col gap-3" data-testid="ai-more">
+            @if (explanation()) {
+              <!-- The worker writes its bullets as "- " lines: a real list, each line wrapping under its own marker. -->
+              <div
+                [id]="whyId"
+                class="flex flex-col gap-2 text-(length:--fs-13) leading-[1.55] font-normal text-pretty text-(--text-2)"
+                data-testid="ai-explanation"
+              >
+                @for (block of explanationBlocks(); track $index) {
+                  @if (block.kind === 'ul') {
+                    <ul class="m-0 flex list-disc flex-col gap-1 pl-4 marker:text-(--text-4)">
+                      @for (item of block.items; track $index) {
+                        <li class="wrap-anywhere">{{ item }}</li>
+                      }
+                    </ul>
+                  } @else {
+                    <p class="m-0 wrap-anywhere">{{ block.text }}</p>
+                  }
+                }
+              </div>
             }
-          </p>
+            @if (quote(); as q) {
+              <blockquote class="m-0 border-l-2 border-(--border-strong) pl-3 text-(length:--fs-13) leading-[1.55] text-(--text-2) italic">
+                “{{ q }}”
+              </blockquote>
+            }
+            @if (source(); as src) {
+              <p class="m-0 text-(length:--fs-12) text-(--text-3)">
+                From the evidence ·
+                @if (isLink(src)) {
+                  <a [href]="src" target="_blank" rel="noopener" class="break-all text-(--text-3) underline underline-offset-2 hover:text-(--text)">{{ src }}<span class="sr-only"> (opens in a new tab)</span></a>
+                } @else {
+                  <span class="break-all">{{ src }}</span>
+                }
+              </p>
+            }
+          </div>
         }
         @if (!readOnly()) {
           <!-- The action says what it does next to it: it starts the reviewer's comment, it changes nothing by itself. -->
@@ -272,6 +282,7 @@ export class AiChip {
   private static seq = 0;
   private readonly uid = ++AiChip.seq;
   protected readonly whyId = `ai-why-${this.uid}`;
+  protected readonly moreId = `ai-more-${this.uid}`;
   protected readonly useId = `ai-use-${this.uid}`;
 
   private readonly available = computed(() => {
@@ -294,15 +305,19 @@ export class AiChip {
   protected readonly headline = computed(() => this.available()?.headline ?? null);
   protected readonly quote = computed(() => this.available()?.quote ?? null);
   protected readonly explanation = computed(() => this.available()?.explanation ?? '');
+  protected readonly explanationBlocks = computed(() => explanationBlocks(this.explanation()));
   protected readonly source = computed(() => this.available()?.source ?? null);
   protected isLink(value: string): boolean {
     return /^https?:\/\//i.test(value);
   }
   protected readonly mark = computed(() => this.available()?.reviewerMark ?? null);
-  /** A green Impact Area hides its explanation behind a toggle; amber, red and the levels show it. */
+  /**
+   * F-068: every suggestion with something to explain starts collapsed (it was only a green Impact Area; the open
+   * reasoning took 51 % of "General information" at 1440 px and 60 % on a phone).
+   */
   protected readonly collapsible = computed(() => {
     const vm = this.available();
-    return vm !== null && vm.signal === 'green' && vm.headline === null;
+    return vm !== null && !!(vm.explanation || vm.quote || vm.source);
   });
   protected readonly reason = computed(() => {
     const vm = this.vm();

@@ -5,15 +5,28 @@ import { requiredText } from '../../../core/forms/text-validators';
 import { HlmInput } from '@spartan/input';
 import { QaButtonImports, QaDatePicker, QaDialogImports, QaDrawerImports, QaSegmented, QaSelect, QaSwitch, QaTimeMask, QaTimePicker, QaTooltipImports, discardGuard } from '../../../ui';
 import { AUDIENCES, CORRECTION_AUDIENCE, CycleStep, PROGRAMS, ReopenMode, Timeline } from './cycle.mock';
-import { formatNumber, parseDate, stepState } from './cycle.logic';
+import { formatNumber, parseDate, stepRound, stepState } from './cycle.logic';
 import { boundaryPart, stepDateIssues, toApiDay } from './cycle.mapper';
 import { DEFAULT_CLOSES_TIME, DEFAULT_OPENS_TIME, parseTime, zoneAt } from '../../../core/domain/rome-date';
 import { RomeClock } from '../../../core/domain/rome-clock';
 import { VIEWER_TIME_ZONE, deadlinesToConfirm, romeMinuteInstant, stepDeadline } from './step-deadline';
 import { StepDeadlineNotice } from './step-deadline-notice';
 import { StepDeadlineConfirm } from './step-deadline-confirm';
-import type { TimelineSaveFeedback } from './timeline-drawer';
-import { StepCollision, clearRangeLabel, clearNextLabel, clearableAfter, closingCollision, collisionMessage, latestCloseMessage } from './step-collision';
+import type { StepShift, TimelineSaveFeedback } from './timeline-drawer';
+import {
+  StepCollision,
+  canShift,
+  clearRangeLabel,
+  clearNextLabel,
+  clearableAfter,
+  closingCollision,
+  closingShift,
+  collisionMessage,
+  latestCloseMessage,
+  shiftLabel,
+  shiftPrompt,
+  shiftReachesPast,
+} from './step-collision';
 
 /** Which step the drawer edits (index) or which timeline gets a new step (index null). */
 export interface StepRequest {
@@ -42,6 +55,8 @@ export interface StepClearEvent {
   step: number;
   row: Pick<StepDraft, 'name'> & { start: string; end: string; startTime: string; endTime: string };
   clear: readonly number[];
+  /** "Move … too": the later steps move with this step's closing instead of being emptied. */
+  shift?: StepShift;
 }
 
 interface AccessRow {
@@ -205,8 +220,15 @@ interface StepDraft {
                     <p class="m-0 font-semibold text-(--danger-strong)">{{ collisionText(c) }}</p>
                     <p class="m-0 text-(--text-2) tabular-nums">{{ latestText(c) }}</p>
                     @if (clearRange().length) {
-                      <p class="m-0 text-(--text-2)">Or clear the later dates: the timeline editor opens with them empty so you can enter them again. Nothing is saved until you save there.</p>
+                      @if (shift()) {
+                        <p class="m-0 text-(--text-2)">Or move the later steps with this closing, or clear their dates: the timeline editor opens with them moved or empty. Nothing is saved until you save there.</p>
+                      } @else {
+                        <p class="m-0 text-(--text-2)">Or clear the later dates: the timeline editor opens with them empty so you can enter them again. Nothing is saved until you save there.</p>
+                      }
                       <div class="mt-1 flex flex-wrap gap-2">
+                        @if (shift(); as sh) {
+                          <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-step-shift" (click)="shiftLaterDates(sh)">{{ shiftText(sh) }}</button>
+                        }
                         <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="clearLaterDates(clearRange().slice(0, 1))">{{ clearNext() }}</button>
                         @if (clearRange().length > 1) {
                           <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="clearLaterDates(clearRange())">{{ clearAll() }}</button>
@@ -219,6 +241,12 @@ interface StepDraft {
                 </div>
               } @else if (opensError()) {
                 <span id="cycle-step-opens-err" class="text-(length:--fs-13) text-(--danger)">{{ opensError() }}</span>
+              } @else if (shift(); as sh) {
+                <!-- A closing moved (MG via Ángel, 11-Dec): the later steps can move the same, keeping their lengths. -->
+                <div data-testid="cycle-step-shift-offer" class="flex flex-col gap-2 rounded-lg border border-(--border-soft) bg-(--surface-3) px-3 py-2.5 text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)">
+                  <p class="m-0">{{ shiftPromptText(sh) }} The timeline editor opens with them moved. Nothing is saved until you save there.</p>
+                  <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-step-shift" class="self-start" (click)="shiftLaterDates(sh)">{{ shiftText(sh) }}</button>
+                </div>
               }
             </div>
             @if (deadline(); as dl) {
@@ -243,7 +271,9 @@ interface StepDraft {
               }
             </div>
             @if (live()) {
-              <span class="pt-px text-(length:--fs-14) text-(--text)">{{ d.batch ? 'Yes' : 'No' }}</span>
+              <!-- A sync goes into the step in force at any step (timeline-sync), so a step that starts no round
+                   says which round its loads join instead of a bare "No" beside "Load results into this step". -->
+              <span data-testid="cycle-step-load-value" class="pt-px text-right text-(length:--fs-14) text-(--text)">{{ d.batch ? 'Yes' : 'Joins QA round ' + joinsRound() }}</span>
             } @else {
               <qa-switch [checked]="d.batch" (checkedChange)="patch({ batch: $event })" aria-labelledby="cycle-step-load" />
             }
@@ -320,7 +350,7 @@ interface StepDraft {
             @if (dirty()) {
               <span id="cycle-step-load-hint" class="basis-full text-right text-(length:--fs-13) text-(--text-3)">Save or cancel your changes to load results.</span>
             }
-            <button hlmBtn qaBtn tone="secondary" type="button" (click)="loadIntoStep.emit()" [disabled]="dirty()" [attr.aria-describedby]="dirty() ? 'cycle-step-load-hint' : null" class="gap-[7px]"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4" /></svg>Load results into this step</button>
+            <button hlmBtn qaBtn tone="secondary" type="button" (click)="loadIntoStep.emit()" [disabled]="dirty()" [attr.aria-describedby]="dirty() ? 'cycle-step-load-hint' : null" class="gap-[7px] max-sm:basis-full"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4" /></svg>Load results into this step</button>
           }
           <button hlmBtn qaBtn tone="secondary" type="button" (click)="discard.requestClose()">Cancel</button>
           <button hlmBtn qaBtn tone="primary" type="button" (click)="save()" [loading]="saving()">{{ saving() ? 'Saving…' : isEdit() ? 'Save step' : 'Add step' }}</button>
@@ -527,6 +557,26 @@ export class StepDrawer {
     if (r.index == null) return [];
     return clearableAfter(r.index, r.timeline.steps.map((p) => stepState(p, r.timeline).kind === 'future'));
   });
+  /**
+   * This step's closing moved from the saved one: the later steps that have not opened can move by the same amount
+   * (MG via Ángel, 11-Dec). Done in the timeline editor, since this drawer saves only its own step.
+   */
+  protected readonly shift = computed((): StepShift | null => {
+    const r = this.request();
+    const rows = this.liveRows();
+    if (!rows || r.index == null) return null;
+    const p = r.timeline.steps[r.index];
+    if (stepDateIssues(rows)[r.index]?.end) return null;
+    const minutes = closingShift({ end: p.end, endTime: p.endTime || DEFAULT_CLOSES_TIME }, rows[r.index]);
+    if (!minutes) return null;
+    const range = this.clearRange().filter((k) => canShift(rows[k]));
+    if (!range.length || shiftReachesPast(rows, range, minutes, this.clock.minute())) return null;
+    return { rows: range, minutes };
+  });
+  protected readonly shiftText = (s: StepShift) => shiftLabel(s.rows, s.minutes);
+  protected shiftPromptText(s: StepShift): string {
+    return shiftPrompt(this.request().index ?? 0, s.rows, s.minutes);
+  }
   protected readonly clearNext = computed(() => clearNextLabel(this.clearRange()[0] ?? 0));
   protected readonly clearAll = computed(() => clearRangeLabel(this.clearRange()));
   protected readonly collisionText = collisionMessage;
@@ -616,6 +666,11 @@ export class StepDrawer {
   private readonly canRun = computed(() => !this.request().isOfficial && this.isEdit() && this.draft().batch);
   protected readonly loadedNote = computed(() => (this.canRun() ? (this.existing()?.ran ?? '') : ''));
   protected readonly canLoad = computed(() => this.canRun() && !this.existing()?.ran);
+  /** QA round a load into this step joins (the server's stored round first; labels only). */
+  protected readonly joinsRound = computed(() => {
+    const r = this.request();
+    return r.index == null ? this.round() : stepRound(r.timeline, r.index);
+  });
 
   protected patch(p: Partial<StepDraft>): void {
     this.draft.update((d) => ({ ...d, ...p }));
@@ -703,6 +758,22 @@ export class StepDrawer {
       step: r.index,
       row: { name: d.name, start: d.opens, end: d.closes, startTime: d.opensTime, endTime: d.closesTime },
       clear: [...clear],
+    });
+    this.open.set(false);
+  }
+
+  /** Hands this step's edits and the later steps to move to the timeline editor (the view opens it). Saves nothing. */
+  protected shiftLaterDates(shift: StepShift): void {
+    const r = this.request();
+    const d = this.draft();
+    if (r.index == null || !shift.rows.length) return;
+    this.clearLater.emit({
+      timelineId: r.timeline.id,
+      isOfficial: r.isOfficial,
+      step: r.index,
+      row: { name: d.name, start: d.opens, end: d.closes, startTime: d.opensTime, endTime: d.closesTime },
+      clear: [],
+      shift,
     });
     this.open.set(false);
   }

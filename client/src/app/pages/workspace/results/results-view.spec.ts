@@ -6,7 +6,9 @@ import { Observable, Subject, of, throwError } from 'rxjs';
 import { AccessControl } from '../../../core/access/access-control';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { QA_STATUSES, WorklistOptions, WorklistPage, WorklistQuery, WorklistRow, WorklistTimelines } from '../../../core/api/assessment.models';
+import { HttpContext } from '@angular/common/http';
 import { ApiError } from '../../../core/http/api-envelope';
+import { SILENT_ERRORS } from '../../../core/http/request-context';
 import { Toasts } from '../../../core/http/toasts';
 import { ResultsView } from './results-view';
 
@@ -63,7 +65,7 @@ const page = (rows: readonly WorklistRow[], patch: Partial<WorklistPage> = {}): 
 class FakeApi {
   timelinesAnswer: () => Observable<WorklistTimelines> = () => of(TIMELINES);
   pageAnswer: (id: number, q: WorklistQuery) => Observable<WorklistPage> = () => of(page([row('9890'), row('9891')]));
-  readonly calls: { id: number; query: WorklistQuery }[] = [];
+  readonly calls: { id: number; query: WorklistQuery; context?: HttpContext }[] = [];
 
   timelines(): Observable<WorklistTimelines> {
     return this.timelinesAnswer();
@@ -80,8 +82,8 @@ class FakeApi {
   worklistOptions(id: number): Observable<WorklistOptions> {
     return this.optionsAnswer(id);
   }
-  worklist(id: number, query: WorklistQuery = {}): Observable<WorklistPage> {
-    this.calls.push({ id, query });
+  worklist(id: number, query: WorklistQuery = {}, context?: HttpContext): Observable<WorklistPage> {
+    this.calls.push({ id, query, context });
     return this.pageAnswer(id, query);
   }
   last(): { id: number; query: WorklistQuery } {
@@ -150,11 +152,154 @@ describe('ResultsView on the worklist API', () => {
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/results/9890?timeline=29&round=1', '/results/9890?timeline=29&round=2']);
   });
 
+  it('each row shows the round it is in as an "R1" / "R2" pill named in full; a row with no round shows none', async () => {
+    api.pageAnswer = () => of(page([row('9890', { membershipId: 501, round: 1 }), row('9891', { membershipId: 502, round: 2 }), row('9892')]));
+    const harness = await open('/results');
+    const trs = [...(harness.routeNativeElement?.querySelectorAll('tbody tr') ?? [])];
+    const pills = trs.map((tr) => tr.querySelector('[data-round]'));
+    expect(pills.map((p) => p?.querySelector('[aria-hidden="true"]')?.textContent?.trim() ?? null)).toEqual(['R1', 'R2', null]);
+    expect(pills.map((p) => p?.querySelector('.sr-only')?.textContent?.trim() ?? null)).toEqual(['Round 1', 'Round 2', null]);
+    expect(trs.map((tr) => tr.querySelector('[data-round-inline] [aria-hidden="true"]')?.textContent?.trim() ?? null)).toEqual(['R1', 'R2', null]);
+    const headers = [...(harness.routeNativeElement?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent?.trim());
+    expect(headers.indexOf('Round')).toBe(headers.indexOf('Status') - 1);
+    // Own column only from 1000px: between 896 and 1000 the title keeps its width and the pill rides in the QA stage cell.
+    const roundTh = [...(harness.routeNativeElement?.querySelectorAll('thead th') ?? [])].find((th) => th.textContent?.trim() === 'Round');
+    expect(roundTh?.className).toContain('@min-[1000px]:block');
+    expect(roundTh?.className).not.toContain('@min-[896px]:block');
+    expect(trs[0].querySelector('[data-round-inline]')?.parentElement?.className).toContain('@min-[1000px]:hidden');
+  });
+
+  describe('move-ahead-early (§ 4)', () => {
+    const step = { position: 3, name: 'Lead assessment', opensAt: '2026-12-20T09:00', closesAt: '2026-12-30T18:00', state: 'upcoming' as const };
+    const leadTimelines = (): WorklistTimelines => ({
+      ...TIMELINES,
+      timelines: [
+        { id: 29, name: 'Main 2026', kind: 'official', roles: ['LEAD_ASSESSOR'], step, roleSteps: [{ role: 'LEAD_ASSESSOR', ...step }], earlyOpen: true },
+      ],
+    });
+    const rowTexts = (harness: RouterTestingHarness) =>
+      [...(harness.routeNativeElement?.querySelectorAll('tbody tr') ?? [])].map((r) => r.textContent?.replace(/\s+/g, ' ') ?? '');
+
+    it('a writable page on an early-open timeline explains the early open, a moved row is workable and an unmoved one is marked read only', async () => {
+      api.timelinesAnswer = () => of(leadTimelines());
+      // The locked row first, the moved one second: a row index passed as `writable` (`.map(toRowVm)`) would swap the marks.
+      api.pageAnswer = () =>
+        of(page([row('9891', { round: 2, readOnlyReason: 'step_upcoming' }), row('9890', { round: 2, readOnlyReason: null })], { writable: true }));
+      const harness = await open('/results');
+      const all = text(harness);
+      expect(all).toContain('Results moved ahead early can be assessed now; those marked read only open when your step does.');
+      expect(all).not.toContain('has not opened yet');
+      const rows = rowTexts(harness);
+      expect(rows[0]).toContain('Read only until your step opens');
+      expect(rows[1]).not.toContain('Read only until your step opens');
+      // Both rows still open their review: the review page gates the controls from its own GET.
+      const links = [...(harness.routeNativeElement?.querySelectorAll<HTMLAnchorElement>('tbody a') ?? [])];
+      expect(links.map((a) => a.getAttribute('href'))).toEqual(['/results/9891?timeline=29&round=2', '/results/9890?timeline=29&round=2']);
+      // The picker tag next to the chosen timeline.
+      expect(all).toContain('Open early');
+    });
+
+    it('`writable` is per timeline: a Lead with no moved result in their list is not told any can be assessed', async () => {
+      api.timelinesAnswer = () => of(leadTimelines());
+      api.pageAnswer = () =>
+        of(page([row('9891', { round: 2, readOnlyReason: 'step_upcoming' }), row('9892', { round: 2, readOnlyReason: 'step_upcoming' })], { writable: true }));
+      const harness = await open('/results');
+      const all = text(harness);
+      expect(all).toContain('Some results were moved ahead early, but none listed here can be assessed yet; those marked read only open when your step does.');
+      expect(all).not.toContain('can be assessed now');
+      expect(rowTexts(harness).every((r) => r.includes('Read only until your step opens'))).toBe(true);
+    });
+
+    it('the picker shows the whole "Open early · step opens …" line: the description wraps instead of ending in "…"', async () => {
+      Element.prototype.scrollIntoView ??= () => undefined;
+      api.timelinesAnswer = () => of(leadTimelines());
+      const harness = await open('/results');
+      const trigger = [...(harness.routeNativeElement?.querySelectorAll<HTMLButtonElement>('qa-select button') ?? [])].find((b) =>
+        b.getAttribute('aria-label')?.startsWith('Timeline'),
+      )!;
+      trigger.click();
+      await settle(harness);
+      const description = [...document.querySelectorAll<HTMLElement>('[role="option"] span')].find((s) =>
+        s.textContent?.trim().startsWith('Open early · step opens'),
+      )!;
+      expect(description.textContent?.trim()).toBe('Open early · step opens 20 Dec 2026, 09:00 CET (Rome)');
+      expect(description.classList.contains('truncate')).toBe(false);
+      document.querySelectorAll('.cdk-overlay-container').forEach((n) => (n.innerHTML = ''));
+    });
+
+    it('a PPU on an early-open timeline (step 5 upcoming) reads "Upcoming", never "Open early", and keeps the step banner', async () => {
+      const ppuStep = { ...step, position: 5, name: 'PPU review' };
+      api.timelinesAnswer = () =>
+        of({ ...TIMELINES, timelines: [{ id: 29, name: 'Main 2026', kind: 'official', roles: ['PPU'], step: ppuStep, roleSteps: [{ role: 'PPU', ...ppuStep }], earlyOpen: true }] });
+      api.pageAnswer = () => of(page([row('9890', { round: 2, readOnlyReason: 'step_upcoming' })], { writable: false }));
+      const harness = await open('/results');
+      const all = text(harness);
+      expect(all).not.toContain('Open early');
+      expect(all).toContain('Upcoming');
+      expect(all).toContain('Your assessment step has not opened yet');
+      expect(all).not.toContain('moved ahead early');
+    });
+  });
+
   it('a row with no round (an older server) keeps the link without one: the review opens the latest round', async () => {
     api.pageAnswer = () => of(page([row('9890')]));
     const harness = await open('/results');
     const links = [...(harness.routeNativeElement?.querySelectorAll<HTMLAnchorElement>('tbody a') ?? [])];
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/results/9890?timeline=29']);
+  });
+
+  describe('Knowledge Products: type and MELIA in the meta line (Sara, 14-Dec)', () => {
+    const KP = { key: 'knowledge_product', label: 'Knowledge product' };
+
+    it('a KP row shows its type and, only when isMelia is true, a MELIA pill; a non-KP row and an older server show neither', async () => {
+      api.pageAnswer = () =>
+        of(
+          page([
+            row('9890', { resultType: KP, kp: { type: 'Journal Article', isMelia: true, group: 'Peer-reviewed' } }),
+            row('9891', { resultType: KP, kp: { type: 'Working Paper', isMelia: false, group: null } }),
+            row('9892', { resultType: KP, kp: { type: null, isMelia: true, group: null } }),
+            row('9893', { resultType: KP, kp: { type: 'Book', isMelia: null, group: null } }),
+            row('9894', { kp: null }),
+            row('9895'), // an older server: no kp field at all
+          ]),
+        );
+      const harness = await open('/results');
+      const trs = [...harness.routeNativeElement!.querySelectorAll('tbody tr')];
+      expect(trs.map((tr) => tr.querySelector('[data-kp-type]')?.textContent?.trim() ?? null)).toEqual([
+        'Journal Article',
+        'Working Paper',
+        null,
+        'Book',
+        null,
+        null,
+      ]);
+      expect(trs.map((tr) => tr.querySelector('[data-melia]')?.textContent?.trim() ?? null)).toEqual(['MELIA', null, 'MELIA', null, null, null]);
+      // `group` is sent but not shown for now.
+      expect(text(harness)).not.toContain('Peer-reviewed');
+    });
+
+    it('they go next to the result type: under the meta line below 896px, under "Knowledge product" in the Result type column from 896px; the pill is never cut', async () => {
+      api.pageAnswer = () =>
+        of(page([row('9890', { resultType: KP, assessedBy: [{ id: 3, nickname: 'mchen' }], kp: { type: 'Journal Article', isMelia: true, group: null } })]));
+      const harness = await open('/results');
+      const tr = harness.routeNativeElement!.querySelector('tbody tr')!;
+      const lines = [...tr.querySelectorAll<HTMLElement>('[data-kp-line]')];
+      expect(lines).toHaveLength(2);
+      const [underMeta, inTypeColumn] = lines;
+      // Title cell: the line right under "SP02 · mchen · Knowledge product", hidden from 896px.
+      expect(underMeta.previousElementSibling?.textContent?.replace(/\s+/g, ' ').trim()).toBe('SP02 · mchen · Knowledge product');
+      expect(underMeta.className).toContain('@min-[896px]:hidden');
+      // Result type column (shown only from 896px): under the type label.
+      expect(inTypeColumn.previousElementSibling?.textContent?.trim()).toBe('Knowledge product');
+      expect(inTypeColumn.closest('td')?.className).toContain('@min-[896px]:block');
+      expect(inTypeColumn.closest('td')?.className).toContain('hidden');
+      for (const line of lines) {
+        expect(line.querySelector('[data-kp-type]')?.textContent?.trim()).toBe('Journal Article');
+        const pill = line.querySelector<HTMLElement>('[data-melia]')!;
+        expect(pill.closest('.truncate')).toBeNull();
+        expect(pill.className).toContain('flex-none');
+      }
+    });
   });
 
   it('loading shows the skeleton with the shape of the table', async () => {
@@ -269,7 +414,8 @@ describe('ResultsView on the worklist API', () => {
       pending.next(page([row('9890')]));
       pending.complete();
       await settle(harness);
-      expect(skeletonColumns).toBe(headers(harness).length);
+      // Every column header (sortable buttons and plain ones like Round), less the Actions one.
+      expect(skeletonColumns).toBe(harness.routeNativeElement!.querySelectorAll('thead th').length - 1);
     });
   });
 
@@ -387,6 +533,42 @@ describe('ResultsView on the worklist API', () => {
     expect(options).toContainEqual({ value: 'removed_not_submitted', label: 'Removed from QA process (Not submitted)' });
   });
 
+  it('QA-03: counters.roundTwoLead shows the Lead round-2 card with its three numbers', async () => {
+    api.pageAnswer = () =>
+      of(page([row('1')], { counters: { pending: 14, finished: 2, total: 16, roundTwoLead: { validated: 1, escalated: 1, notYetAssessed: 14 } } }));
+    const harness = await open('/results');
+    const card = harness.routeNativeElement!.querySelector('[data-testid="round-two-lead"]');
+    expect(card).not.toBeNull();
+    const legend = [...card!.querySelectorAll('[data-testid="round-two-lead-legend"] li')].map((li) => [...li.querySelectorAll('span')].map((x) => x.textContent!.trim()).filter(Boolean).join(' '));
+    expect(legend).toEqual(['Validated in round 2 1 6%', 'Escalated 1 6%', 'Not yet assessed 14 88%']);
+    expect(card!.textContent).not.toContain('Filters do not change these numbers.');
+  });
+
+  it('QA-03: the round-2 numbers are the server\'s and stay the same under filters (the card says so)', async () => {
+    const roundTwoLead = { validated: 1, escalated: 1, notYetAssessed: 14 };
+    api.pageAnswer = () => of(page([row('1')], { counters: { pending: 14, finished: 2, total: 16, roundTwoLead } }));
+    const harness = await open('/results?status=pending&program=7');
+    const card = harness.routeNativeElement!.querySelector('[data-testid="round-two-lead"]')!;
+    expect(card.textContent).toContain('Filters do not change these numbers.');
+    const counts = [...card.querySelectorAll('[data-testid="round-two-lead-legend"] li')].map((li) => li.querySelector('.font-semibold')!.textContent!.trim());
+    expect(counts).toEqual(['1', '1', '14']);
+  });
+
+  it('QA-03: no roundTwoLead (older server): no card', async () => {
+    api.pageAnswer = () => of(page([row('1')], { counters: { pending: 4, finished: 6, total: 10 } }));
+    const harness = await open('/results');
+    expect(text(harness)).toContain('10 in this timeline');
+    expect(harness.routeNativeElement!.querySelector('[data-testid="round-two-lead"]')).toBeNull();
+  });
+
+  it('QA-03: roundTwoLead {0,0,0} (no round 2 yet): no card', async () => {
+    api.pageAnswer = () =>
+      of(page([row('1')], { counters: { pending: 4, finished: 6, total: 10, roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 } } }));
+    const harness = await open('/results');
+    expect(text(harness)).toContain('10 in this timeline');
+    expect(harness.routeNativeElement!.querySelector('[data-testid="round-two-lead"]')).toBeNull();
+  });
+
   it('no byStatus (older server): no round-2 counts', async () => {
     api.pageAnswer = () => of(page([row('1')], { counters: { pending: 4, finished: 6, total: 10 } }));
     const harness = await open('/results');
@@ -428,10 +610,64 @@ describe('ResultsView on the worklist API', () => {
     expect(text(harness)).toContain('No results have entered QA in this timeline yet.');
   });
 
-  it('empty: results exist but none matches the filters', async () => {
+  it('empty: results exist but none matches the search: "0 of N match" and a state card naming the term with Clear all (UX sweep 15-Dec)', async () => {
     api.pageAnswer = () => of(page([], { counters: { pending: 3, finished: 0, total: 3 } }));
     const harness = await open('/results?q=zzz');
-    expect(text(harness)).toContain('No results match your filters.');
+    const el = harness.routeNativeElement!;
+    expect(el.querySelector('[data-testid="results-match-count"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('0 of 3 match');
+    expect(text(harness)).not.toContain('3 pending');
+    const card = el.querySelector('qa-state-card[data-testid="results-no-match"]');
+    expect(card?.textContent).toContain('No results match "zzz"');
+    const clear = [...(card?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Clear all');
+    expect(clear).toBeTruthy();
+    clear!.click();
+    await settle(harness);
+    expect(api.last().query.q).toBe('');
+  });
+
+  it('a filter (no search) that matches nothing names the filters in the state card', async () => {
+    api.pageAnswer = (_id, q) => of(q.status?.length ? page([], { counters: { pending: 3, finished: 0, total: 3 } }) : page([row('9890')]));
+    const harness = await open('/results?status=pending');
+    expect(harness.routeNativeElement!.querySelector('qa-state-card[data-testid="results-no-match"]')?.textContent).toContain('No results match your filters');
+  });
+
+  it('a refresh with fewer than 10 rows on screen shows the table skeleton, not the old rows faded (UX sweep 15-Dec)', async () => {
+    const pending = new Subject<WorklistPage>();
+    const harness = await open('/results');
+    expect(codes(harness)).toEqual(['9890', '9891']);
+    api.pageAnswer = () => pending;
+    (harness.routeDebugElement!.componentInstance as { setStatuses(v: readonly string[]): void }).setStatuses(['pending']);
+    await settle(harness);
+    const el = harness.routeNativeElement!;
+    expect(el.querySelector('qa-results-skeleton')).not.toBeNull();
+    expect(codes(harness)).toEqual([]);
+    // Only the table: the real filters stay above it.
+    expect(el.querySelector('qa-results-skeleton qa-skeleton.w-56')).toBeNull();
+    pending.next(page([row('9890')]));
+    pending.complete();
+    await settle(harness);
+    expect(el.querySelector('qa-results-skeleton')).toBeNull();
+    expect(codes(harness)).toEqual(['9890']);
+  });
+
+  it('a refresh with 10 rows or more keeps the table on screen while it runs', async () => {
+    const ten = Array.from({ length: 10 }, (_, i) => row(String(9800 + i)));
+    api.pageAnswer = () => of(page(ten));
+    const harness = await open('/results');
+    api.pageAnswer = () => new Subject<WorklistPage>();
+    (harness.routeDebugElement!.componentInstance as { setStatuses(v: readonly string[]): void }).setStatuses(['pending']);
+    await settle(harness);
+    expect(harness.routeNativeElement!.querySelector('qa-results-skeleton')).toBeNull();
+    expect(codes(harness)).toHaveLength(10);
+  });
+
+  it("the Admin's line is a tip with an info icon that says where Act as is (inside a result), not a padlock", async () => {
+    api.timelinesAnswer = () => of({ ...TIMELINES, timelines: TIMELINES.timelines.map((t) => ({ ...t, roles: ['ADMIN'] as const })) });
+    api.pageAnswer = () => of(page([row('9890')], { writable: false }));
+    const harness = await open('/results');
+    const banner = harness.routeNativeElement!.querySelector('p[role="status"]');
+    expect(banner?.textContent).toContain('To only look, open a result and pick Read only in Act as.');
+    expect(banner?.querySelector('[data-testid="read-only-info"]')).not.toBeNull();
   });
 
   it('error shows the server message and "Try again" reloads', async () => {
@@ -756,12 +992,182 @@ describe('ResultsView on the worklist API', () => {
     api.pageAnswer = () => of(page([], { counters: { pending: 0, finished: 0, total: 0 } }));
     const harness = await open('/results?timeline=30&status=pending');
     expect(text(harness)).toContain('No results have entered QA in this timeline yet.');
-    expect(text(harness)).not.toContain('No results match your filters.');
+    expect(text(harness)).not.toContain('No results match');
   });
 
   it('UX-27: inner runs of spaces in the search are sent as one', async () => {
     await open('/results?q=' + encodeURIComponent('  testin   ceters '));
     expect(api.last().query.q).toBe('testin ceters');
+  });
+
+  describe('New / Updated result (MG, 14-Dec): a pill per row and an Origin filter, only once the server sends isReplicated', () => {
+    interface Comp { setOrigins(v: readonly string[]): void; setStatuses(v: readonly string[]): void }
+    const comp = (harness: RouterTestingHarness) => harness.routeDebugElement!.componentInstance as Comp;
+    const originFilter = (harness: RouterTestingHarness) =>
+      // Its name grows with the selection ("Origin, 1 selected").
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('qa-multi-select button[aria-label="Origin"], qa-multi-select button[aria-label^="Origin, "]');
+    const originChip = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('button[aria-label="Remove Origin filter"]');
+    const sentOrigin = () => api.calls.filter((c) => 'origin' in c.query);
+    /** The pill's visible words (its screen-reader hint left out). */
+    const label = (pill: Element | null) =>
+      pill ? [...pill.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim() : null;
+    const totalOf = (n: number) => ({ counters: { pending: n, finished: 0, total: n } });
+
+    it('each row reads "Updated result" (true) or "New result" (false), with a screen-reader hint; nothing when null or absent', async () => {
+      api.pageAnswer = () =>
+        of(page([row('9890', { isReplicated: true }), row('9891', { isReplicated: false }), row('9892', { isReplicated: null }), row('9893')]));
+      const harness = await open('/results');
+      const pills = [...harness.routeNativeElement!.querySelectorAll('tbody tr')].map((tr) => tr.querySelector<HTMLElement>('[data-origin]'));
+      expect(pills.map(label)).toEqual(['Updated result', 'New result', null, null]);
+      // Under the row link (no z-index, no tooltip): a click on the pill opens the result like the rest of the row.
+      expect(pills.slice(0, 2).map((p) => [p!.getAttribute('title'), /\bz-|relative/.test(p!.className)])).toEqual([[null, false], [null, false]]);
+      expect(pills.map((p) => p?.querySelector('.sr-only')?.textContent?.trim() ?? null)).toEqual([
+        ': Updated from an earlier report',
+        ': First time reported',
+        null,
+        null,
+      ]);
+    });
+
+    it('the pill sits by the code, apart from the round-2 "Updated" of the QA stage cell, and does not look like a status', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: true, updated: true, round: 2 })]));
+      const harness = await open('/results');
+      const tr = harness.routeNativeElement!.querySelector('tbody tr')!;
+      const pill = tr.querySelector<HTMLElement>('[data-origin]')!;
+      expect(pill.closest('td')?.querySelector('a')?.textContent?.trim()).toBe('9890');
+      const stage = [...tr.querySelectorAll('td')].find((td) => td.textContent?.includes('Pending'))!;
+      expect(stage.textContent).toContain('Updated');
+      expect(stage.contains(pill)).toBe(false);
+      expect(stage.textContent).not.toContain('Updated result');
+      expect(pill.className).not.toContain('qa-tag');
+      expect(pill.className).not.toContain('qa-dot');
+    });
+
+    it('an older server (no isReplicated key): no Origin filter, chip or origin param, even with ?origin= in the URL', async () => {
+      const harness = await open('/results?origin=updated');
+      expect(originFilter(harness)).toBeNull();
+      expect(originChip(harness)).toBeNull();
+      comp(harness).setStatuses(['pending']);
+      await settle(harness);
+      expect(api.calls.length).toBeGreaterThan(1);
+      expect(sentOrigin()).toHaveLength(0);
+    });
+
+    it('rows that carry the key, even all null, show the filter; New and Updated are offered with their hints', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: null })]));
+      const harness = await open('/results');
+      const button = originFilter(harness)!;
+      expect(button).not.toBeNull();
+      expect(sentOrigin()).toHaveLength(0); // nothing asked for yet
+      button.click();
+      await settle(harness);
+      const panel = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Origin"]')!;
+      const options = [...panel.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+      expect(options.map((o) => o.querySelector('[data-option-note]')?.previousElementSibling?.textContent?.trim())).toEqual(['New result', 'Updated result']);
+      expect(options.map((o) => o.querySelector('[data-option-note]')?.textContent?.trim())).toEqual(['First time reported', 'Updated from an earlier report']);
+      document.querySelectorAll('.cdk-overlay-container').forEach((c) => (c.innerHTML = ''));
+    });
+
+    it('picking New and Updated sends origin and writes it to the URL with a chip; removing the chip drops both', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: false })]));
+      const harness = await open('/results');
+      comp(harness).setOrigins(['new', 'updated']);
+      await settle(harness);
+      expect(api.last().query.origin).toEqual(['new', 'updated']);
+      expect(router.url).toContain('origin=new,updated');
+      originChip(harness)!.click();
+      await settle(harness);
+      expect('origin' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('origin=');
+    });
+
+    it('an Origin filter in the URL waits for the server to show it knows it, then asks again with it before showing rows', async () => {
+      api.pageAnswer = (_id, q) =>
+        of(q.origin ? page([row('9891', { isReplicated: true })]) : page([row('9890', { isReplicated: false }), row('9891', { isReplicated: true })]));
+      const harness = await open('/results?origin=updated');
+      expect(api.calls.map((c) => c.query.origin ?? null)).toEqual([null, ['updated']]);
+      expect(codes(harness)).toEqual(['9891']);
+      expect(originChip(harness)).not.toBeNull();
+    });
+
+    it('opened bare again (the review "Back to results"), the list keeps its Origin filter', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: true })]));
+      const harness = await open('/results?origin=updated');
+      await router.navigateByUrl('/results/9890?timeline=29');
+      await settle(harness);
+      api.calls.length = 0;
+      await router.navigateByUrl('/results');
+      await settle(harness);
+      expect(api.last().query.origin).toEqual(['updated']);
+      expect(router.url).toContain('origin=updated');
+    });
+
+    it('coming back to the list with an Origin filter asks once, with it: the server was already known', async () => {
+      api.pageAnswer = () => of(page([row('9890', { isReplicated: true })]));
+      const harness = await open('/results?origin=updated');
+      await router.navigateByUrl('/results/9890?timeline=29');
+      await settle(harness);
+      api.calls.length = 0;
+      await router.navigateByUrl('/results');
+      await settle(harness);
+      expect(api.calls.map((c) => c.query.origin ?? null)).toEqual([['updated']]);
+    });
+
+    it('a server that refuses origin (400, rolled back): "Try again" asks without it and the filter hides', async () => {
+      let rolledBack = false;
+      api.pageAnswer = (_id, q) =>
+        q.origin && rolledBack
+          ? throwError(() => new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'property origin should not exist' }))
+          : of(page([row('9890', rolledBack ? {} : { isReplicated: false })]));
+      const harness = await open('/results?origin=new');
+      expect(api.last().query.origin).toEqual(['new']);
+      rolledBack = true;
+      comp(harness).setStatuses(['pending']);
+      await settle(harness);
+      expect(text(harness)).toContain('The results could not load.');
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Try again'))!.click();
+      await settle(harness);
+      expect('origin' in api.last().query).toBe(false);
+      expect(codes(harness)).toEqual(['9890']);
+      expect(originFilter(harness)).toBeNull();
+    });
+
+    it('a filter that matches nothing keeps the Origin filter and its chip (an empty page says nothing about the server)', async () => {
+      api.pageAnswer = (_id, q) => of(q.origin ? page([], totalOf(1)) : page([row('9890', { isReplicated: false })]));
+      const harness = await open('/results');
+      comp(harness).setOrigins(['updated']);
+      await settle(harness);
+      expect(text(harness)).toContain('No results match your filters');
+      expect(originFilter(harness)).not.toBeNull();
+      expect(originChip(harness)).not.toBeNull();
+    });
+
+    it('a reload with a search that matches nothing still shows the Origin filter: one unfiltered row asks the server (UX sweep 15-Dec)', async () => {
+      api.pageAnswer = (_id, q) => of(q.q ? page([], totalOf(3)) : page([row('9890', { isReplicated: false })]));
+      const harness = await open('/results?q=zzz');
+      await settle(harness);
+      expect(originFilter(harness)).not.toBeNull();
+      const probes = api.calls.filter((c) => c.query.limit === 1 && !c.query.q);
+      expect(probes).toHaveLength(1);
+      // A background check: if it fails, no red toast over a page that loaded fine (review, 15-Dec).
+      expect(probes[0].context?.get(SILENT_ERRORS)).toBe(true);
+    });
+
+    it('a server that stops sending the key (rolled back) hides the filter and stops sending origin', async () => {
+      let live = true;
+      api.pageAnswer = () => of(page([row('9890', live ? { isReplicated: false } : {})]));
+      const harness = await open('/results?origin=new');
+      expect(api.last().query.origin).toEqual(['new']);
+      live = false;
+      comp(harness).setStatuses(['pending']);
+      await settle(harness);
+      comp(harness).setStatuses([]);
+      await settle(harness);
+      expect('origin' in api.last().query).toBe(false);
+      expect(originFilter(harness)).toBeNull();
+      expect(originChip(harness)).toBeNull();
+    });
   });
 
   it('UX-16: a long Status option can be read whole (wider panel, tooltip on the cut label)', async () => {

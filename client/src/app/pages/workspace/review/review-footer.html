@@ -5,8 +5,8 @@
         <span class="text-(length:--fs-13) font-medium text-(--warning)"><span class="font-(family-name:--qa-mono) tabular-nums">{{ skipped() }}</span> {{ skipped() === 1 ? 'field was not reviewed.' : 'fields were not reviewed.' }}</span>
       }
       @if (signoff()) {
-        <!-- FR-2: a sign-off, not an end: the result stays open for every assessor until step 1 closes. -->
-        <span id="review-finish-text" class="text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)">Finish your assessment? Other assessors can still add to this result until step 1 closes{{ closesOn() ? ' on ' + closesOn() : '' }}. <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ resolvedCount() }}</span> {{ resolvedCount() === 1 ? 'field' : 'fields' }} reviewed, <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ commentedCount() }}</span> with comments.</span>
+        <!-- FR-2: a sign-off, not an end: the result stays editable for every assessor, the signer included, until step 1 closes (Santi, 14-Dec-2026). -->
+        <span id="review-finish-text" class="text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)">Finish your review? You and the other assessors can keep editing this result until step 1 closes{{ closesOn() ? ' on ' + closesOn() : '' }}. Finishing tells the team your review is done. <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ resolvedCount() }}</span> {{ resolvedCount() === 1 ? 'field' : 'fields' }} reviewed, <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ commentedCount() }}</span> with comments.</span>
       } @else {
       <span id="review-finish-text" class="text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)">Finish this assessment? <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ resolvedCount() }}</span> {{ resolvedCount() === 1 ? 'field' : 'fields' }} reviewed@if (escalated() === null) {, <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ commentedCount() }}</span> with comments} @else if (escalated()! > 0) {, <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ escalated() }}</span> escalated to the TPB}.@if (!finishBlocked()) { The result becomes <span class="font-semibold text-(--text)">{{ finishTo() }}</span>. This cannot be undone.}</span>
       }
@@ -16,53 +16,58 @@
           <!-- TODO(design): Juanpa — links to the fields that block Finish (provisional: link buttons in one row). -->
           <span class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
             @for (f of blockedFields(); track f.key) {
-              <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" [attr.aria-label]="'Go to ' + f.label" (click)="goField.emit(f.key)">{{ f.label }}</button>
+              <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" class="@max-[20rem]:!min-h-6 @max-[20rem]:text-left" [attr.aria-label]="'Go to ' + f.label" (click)="goField.emit(f.key)">{{ f.label }}</button>
             }
           </span>
         }
       }
     </div>
-    <div class="flex flex-none items-center gap-2.5">
-      <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none" [disabled]="finishing()" (click)="cancelConfirm()">Keep working</button>
-      <button hlmBtn qaBtn tone="primary" type="button" class="flex-none" [loading]="finishing()" [disabled]="!!finishBlocked()" (click)="confirmFinish.emit()">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" /></svg>
+    <!-- Large text on a phone (under 20rem): the two buttons share the row and wrap their labels instead of running off it. -->
+    <div class="flex max-w-full flex-[0_1_auto] flex-wrap items-center gap-2.5 @max-[20rem]:flex-auto">
+      <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none @max-[20rem]:flex-1" [disabled]="finishing()" (click)="cancelConfirm()">Keep working</button>
+      <button hlmBtn qaBtn tone="primary" type="button" class="flex-none @max-[20rem]:flex-1" [loading]="finishing()" [disabled]="!!finishBlocked()" (click)="confirmFinish.emit()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="flex-none @max-[20rem]:hidden" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" /></svg>
         Finish assessment
       </button>
     </div>
   }
   @case ('warn') {
     <span role="status" class="flex-[1_1_280px] text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)"><span class="font-(family-name:--qa-mono) font-semibold tabular-nums">{{ warnCount() }}</span> {{ warnText() }}</span>
-    <div class="flex flex-none items-center gap-2.5">
-      <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none" (click)="reviewThem.emit()">Review them</button>
-      <button hlmBtn qaBtn tone="primary" type="button" class="flex-none" (click)="finishAnyway.emit()">Finish anyway</button>
+    <div class="flex max-w-full flex-[0_1_auto] flex-wrap items-center gap-2.5 @max-[20rem]:flex-auto">
+      <!-- UX sweep 15-Dec: the safe way (go back to the pending fields) is the primary one; finishing anyway stays a step aside. -->
+      <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none @max-[20rem]:flex-1" (click)="finishAnyway.emit()">Finish anyway</button>
+      <button hlmBtn qaBtn tone="primary" type="button" class="flex-none @max-[20rem]:flex-1" (click)="reviewThem.emit()">Review them</button>
     </div>
   }
   @default {
     @let first = sectionNum() === 1;
     @let last = sectionNum() === sectionTotal();
-    <!-- Two groups: when they do not fit on one row the Finish group wraps to its own row (right aligned); under 28rem Finish fills that row -->
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-    <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="first" class="flex-none" (click)="back.emit()">← Previous section</button>
-    <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="last" class="flex-none" (click)="next.emit()">Next →</button>
-    <span class="mx-[2px] h-5 w-px bg-(--border) @max-[17.5rem]:hidden" aria-hidden="true"></span>
-    <span class="text-(length:--fs-13) font-normal whitespace-nowrap @max-[17.5rem]:basis-full text-(--text-muted)" aria-live="polite">Section {{ sectionNum() }} of {{ sectionTotal() }}</span>
+    <!-- Two groups: when they do not fit on one row the Finish group wraps to its own row (right aligned); under 28rem Finish fills that row.
+         Under 20rem (large text on a phone: the rem of a container query grows with the text) the bar goes compact so it
+         stays on screen and leaves room for the page: arrow-only section buttons (same names), "1 of 6", text without
+         the bar, and the two actions sharing one row. -->
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 @max-[20rem]:gap-x-2">
+    <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="first" class="flex-none @max-[20rem]:!min-h-8" (click)="back.emit()"><span>← <span class="@max-[20rem]:sr-only">Previous section</span></span></button>
+    <button hlmBtn qaBtn tone="secondary" type="button" [disabled]="last" class="flex-none @max-[20rem]:!min-h-8" (click)="next.emit()"><span><span class="@max-[20rem]:sr-only">Next</span> →</span></button>
+    <span class="mx-[2px] h-5 w-px bg-(--border) @max-[20rem]:hidden" aria-hidden="true"></span>
+    <span class="text-(length:--fs-13) font-normal whitespace-nowrap text-(--text-muted)" aria-live="polite"><span class="@max-[20rem]:sr-only">Section </span>{{ sectionNum() }} of {{ sectionTotal() }}</span>
     </div>
     @if (progress() || openCount() > 0 || canFinish()) {
-    <div class="ml-auto flex items-center pl-3 @max-md:basis-full @max-md:pl-0" [class]="progress() ? 'flex-wrap justify-end gap-x-3 gap-y-2 @max-md:gap-x-2' : ''">
+    <div class="ml-auto flex flex-wrap items-center pl-3 @max-md:basis-full @max-md:pl-0" [class]="progress() ? 'justify-end gap-x-3 gap-y-2 @max-md:gap-x-2 @max-[20rem]:gap-y-1.5' : ''">
     @if (progress(); as p) {
       <!-- F-067: the reviewer's progress, always in sight: how many are reviewed, how many to go, a bar, and the way to the
            next pending field. Under 28rem it takes its own row above the two buttons, and Finish fills what is left of theirs. -->
       @let left = p.total - p.resolved;
-      <div data-testid="review-progress" class="flex min-w-[12rem] flex-col gap-1.5 @max-md:basis-full @max-md:flex-row @max-md:items-center @max-md:gap-3">
+      <div data-testid="review-progress" class="flex flex-col gap-1.5 @md:min-w-[12rem] @max-md:basis-full @max-md:flex-row @max-md:items-center @max-md:gap-3">
         @if (left > 0) {
-          <span class="text-(length:--fs-13) leading-[1.3] whitespace-nowrap text-(--text-3)"><span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ p.resolved }}</span> of <span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ p.total }}</span> reviewed · <span class="font-semibold text-(--st-editing-fg)"><span class="font-(family-name:--qa-mono) tabular-nums">{{ left }}</span> to go</span></span>
+          <span class="text-(length:--fs-13) leading-[1.3] whitespace-nowrap text-(--text-3) @max-[20rem]:whitespace-normal"><span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ p.resolved }}</span> of <span class="font-(family-name:--qa-mono) font-semibold text-(--text-2) tabular-nums">{{ p.total }}</span> reviewed · <span class="font-semibold text-(--st-editing-fg)"><span class="font-(family-name:--qa-mono) tabular-nums">{{ left }}</span> to go</span></span>
         } @else {
           <span class="flex items-center gap-1.5 text-(length:--fs-13) leading-[1.3] text-(--text-3)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--st-approved-fg)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" /></svg><span><span class="font-semibold text-(--st-approved-fg)">All fields reviewed</span> — ready to finish</span></span>
         }
-        <qa-progress class="@max-md:min-w-0 @max-md:flex-1" [value]="p.resolved" [max]="p.total" [getValueLabel]="progressLabel" aria-label="Fields reviewed" />
+        <qa-progress class="@max-md:min-w-0 @max-md:flex-1 @max-[20rem]:hidden" [value]="p.resolved" [max]="p.total" [getValueLabel]="progressLabel" aria-label="Fields reviewed" />
       </div>
       @if (left > 0) {
-        <button hlmBtn qaBtn tone="tonal" type="button" class="flex-none @max-md:px-3" (click)="nextPending.emit()">
+        <button hlmBtn qaBtn tone="tonal" type="button" class="flex-none @max-md:px-3 @max-[20rem]:flex-1" (click)="nextPending.emit()">
           Next to validate
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="flex-none @max-[21rem]:hidden" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
         </button>
@@ -72,7 +77,7 @@
     }
     @if (canFinish()) {
       <button #finishButton hlmBtn qaBtn tone="primary" type="button" class="flex-none @max-md:flex-1" (click)="finish.emit()">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" /></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="flex-none @max-[20rem]:hidden" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" /></svg>
         Finish assessment
       </button>
     }

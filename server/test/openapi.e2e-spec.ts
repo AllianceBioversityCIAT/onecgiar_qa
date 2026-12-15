@@ -171,6 +171,26 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
+  // @akili-spec changes/lead-round-two-counts (RTL-R-4)
+  it('describes counters.roundTwoLead: three required numbers and the RTL-R-2 note', () => {
+    const schemas = doc.components?.schemas as Record<string, any>;
+    const counters = schemas.WorklistCountersModel;
+    expect(counters.required).toContain('roundTwoLead');
+    const block = schemas.WorklistRoundTwoLeadModel;
+    expect(counters.properties.roundTwoLead.description).toMatch(
+      /released_qaed/,
+    );
+    expect(block.required.sort()).toEqual([
+      'escalated',
+      'notYetAssessed',
+      'validated',
+    ]);
+    for (const key of ['validated', 'escalated', 'notYetAssessed']) {
+      expect(block.properties[key], key).toMatchObject({ type: 'number' });
+      expect(block.properties[key].description, key).toBeTruthy();
+    }
+  });
+
   it('declares both security schemes', () => {
     expect(doc.components?.securitySchemes).toMatchObject({
       'access-token': { type: 'http', scheme: 'bearer' },
@@ -190,6 +210,24 @@ describe('OpenAPI document (e2e)', () => {
     ]);
     expect(schemesOf('POST /api/v1/sp-access/session')).toEqual([]);
     expect(documentedRoutes(doc).filter(isSpRoute).length).toBeGreaterThan(0);
+  });
+
+  it('describes the result origin on the worklist row and query (changes/result-origin-new-updated, ROU-R-5)', () => {
+    const schemas = doc.components?.schemas as Record<string, any>;
+    const flag = schemas.WorklistRowModel.properties.isReplicated;
+    expect(flag).toMatchObject({ type: 'boolean', nullable: true });
+    expect(flag.description).toContain('Not the `updated` flag');
+    expect(schemas.WorklistRowModel.required).toContain('isReplicated');
+    const list = (doc.paths['/api/v1/timelines/{timelineId}/worklist'] as any)
+      .get;
+    const origin = list.parameters.find(
+      (p: { in: string; name: string }) =>
+        p.in === 'query' && p.name === 'origin',
+    );
+    expect(origin).toBeDefined();
+    expect(origin.required).toBeFalsy();
+    expect(origin.schema.type).toBe('array');
+    expect(origin.schema.items.enum).toEqual(['new', 'updated']);
   });
 
   it('describes the request bodies with their validation bounds', () => {

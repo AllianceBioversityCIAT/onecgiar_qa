@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, computed, ElementRef, afterNextRender, inject, input, output, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { QaStatus } from '../../../core/api/assessment.models';
@@ -18,19 +19,29 @@ export interface ResultRowVm {
   /** Second line under the title: "SP02 · mchen" (the nickname once someone assessed it). */
   readonly meta: string;
   readonly type: string;
+  /** Knowledge Products: the KP type ("Journal Article"), on the meta line; null otherwise or when unknown. */
+  readonly kpType: string | null;
+  /** A MELIA Knowledge Product: a "MELIA" pill on the meta line. */
+  readonly melia: boolean;
   /** Every comment on the result (any state). */
   readonly comments: number;
   /** Comments the Science Program answered (accepted, accepted with a comment, disagreed). */
   readonly answeredBySp: number;
   /** A round-2 re-entry whose fields changed since the previous round. */
   readonly updated: boolean;
+  /** MG, 14-Dec: "New result" / "Updated result" (Reporting's is_replicated) and its tooltip; null when unknown. */
+  readonly origin: { readonly label: string; readonly hint: string } | null;
   readonly status: QaStatus;
   readonly statusLabel: string;
   readonly statusClass: string;
+  /** move-ahead-early (§ 4): an unmoved row on a page the caller can write early; `null` = workable or page read only. */
+  readonly lockedNote: string | null;
 }
 
 interface Column {
-  readonly key: SortKey;
+  readonly key: SortKey | 'round';
+  /** False when the server cannot sort by it (`round` is not a worklist `sort` key): a plain header, no button. */
+  readonly sortable: boolean;
   readonly label: string;
   /** Tooltip when the label is abbreviated. */
   readonly description?: string;
@@ -39,22 +50,34 @@ interface Column {
   readonly right: boolean;
   /** Secondary columns are merged into other cells below the wide layout. */
   readonly secondary: boolean;
+  /** Own column only from 1000px (Round): below it the value rides in another cell, so the title keeps its width. */
+  readonly wide?: boolean;
 }
 
 const COLUMNS: readonly Column[] = [
-  { key: 'code', label: 'Code', right: false, secondary: false },
-  { key: 'title', label: 'Title', right: false, secondary: false },
-  { key: 'resultType', label: 'Result type', right: false, secondary: true },
-  { key: 'comments', label: 'Comments', right: true, secondary: false },
+  { key: 'code', label: 'Code', sortable: true, right: false, secondary: false },
+  { key: 'title', label: 'Title', sortable: true, right: false, secondary: false },
+  { key: 'resultType', label: 'Result type', sortable: true, right: false, secondary: true },
+  { key: 'comments', label: 'Comments', sortable: true, right: true, secondary: false },
   {
     key: 'answered',
+    sortable: true,
     label: 'Answered by SP',
     description: 'Comments answered by the Science Program',
     ariaLabel: 'Answered by SP: comments answered by the Science Program',
     right: true,
     secondary: true,
   },
-  { key: 'status', label: 'Status', right: true, secondary: false },
+  {
+    key: 'round',
+    sortable: false,
+    label: 'Round',
+    description: 'The round the result is in',
+    right: true,
+    secondary: true,
+    wide: true,
+  },
+  { key: 'status', label: 'Status', sortable: true, right: true, secondary: false },
 ];
 
 /** Options of the card-mode "Sort by" picker: value = "key:dir", same state as the header sort. */
@@ -77,17 +100,19 @@ const SORT_OPTIONS: readonly QaSelectOption[] = [
 /*
  * Layout by the table's own width (container queries on the host):
  * - < 640px   stacked card rows: code · QA stage · ⋯ / title + meta / comments · answered by SP. No header row. Under
- *   17.5rem (large text on a phone) the QA stage drops to its own last line.
+ *   17.5rem (large text on a phone) the QA stage drops to its own last line. The code column keeps 3rem, room for a
+ *   6-digit code (a fixed minimum: an intrinsic one would let the spanning title widen it); a long QA stage cell (the
+ *   read-only mark) wraps instead of running over the code.
  * - 640–896   5 columns: Code | Title (meta · result type) | Comments (· answered by SP below) | QA stage | ⋯
- * - 896–1000  all 7 columns, compact widths.
- * - ≥ 1000px  all 7 columns with the mockup widths.
- * The QA stage cell names the round above the pill ("Round 1" / Pending); Quality assessed has no round.
+ * - 896–1000  7 columns, compact widths (no Round column: the title needs the room).
+ * - ≥ 1000px  all 8 columns with the mockup widths.
+ * Round: own column from 1000px ("R2" pill, "Round 2" for screen readers); below it the pill sits in the QA stage cell.
  */
 const GRID =
-  'grid-cols-[minmax(0,1fr)_auto_40px] gap-x-3 gap-y-1.5 ' +
+  'grid-cols-[minmax(3rem,1fr)_auto_40px] gap-x-3 gap-y-1.5 ' +
   '@min-[640px]:grid-cols-[96px_minmax(0,1fr)_72px_150px_32px] @min-[640px]:gap-y-1 ' +
   '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_150px_84px_104px_160px_32px] @min-[896px]:gap-y-0 ' +
-  '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_160px_32px]';
+  '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_56px_160px_32px]';
 
 const CELL = {
   code: 'col-start-1 row-start-1 @min-[640px]:row-span-2 @min-[896px]:row-span-1',
@@ -95,14 +120,15 @@ const CELL = {
   type: 'hidden @min-[896px]:col-start-3 @min-[896px]:row-start-1 @min-[896px]:block',
   comments: 'col-span-3 col-start-1 row-start-3 flex-wrap justify-start @max-[17.5rem]:whitespace-normal @min-[640px]:col-span-1 @min-[640px]:col-start-3 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:flex-col @min-[640px]:items-end @min-[640px]:justify-center @min-[640px]:gap-0.5 @min-[896px]:col-start-4 @min-[896px]:row-span-1 @min-[896px]:flex-row @min-[896px]:items-center @min-[896px]:justify-end',
   answered: 'hidden justify-end @min-[896px]:col-start-5 @min-[896px]:row-start-1 @min-[896px]:flex',
-  stage: 'col-start-2 row-start-1 justify-self-end @max-[17.5rem]:col-span-3 @max-[17.5rem]:col-start-1 @max-[17.5rem]:row-start-4 @max-[17.5rem]:items-start @max-[17.5rem]:justify-self-start @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-6 @min-[896px]:row-span-1',
-  menu: 'col-start-3 row-start-1 justify-self-end @min-[640px]:col-start-5 @min-[640px]:row-span-2 @min-[896px]:col-start-7 @min-[896px]:row-span-1',
+  round: 'hidden justify-end @min-[1000px]:col-start-6 @min-[1000px]:row-start-1 @min-[1000px]:flex',
+  stage: 'col-start-2 row-start-1 justify-self-end @max-[17.5rem]:col-span-3 @max-[17.5rem]:col-start-1 @max-[17.5rem]:row-start-4 @max-[17.5rem]:items-start @max-[17.5rem]:justify-self-start @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-6 @min-[896px]:row-span-1 @min-[1000px]:col-start-7',
+  menu: 'col-start-3 row-start-1 justify-self-end @min-[640px]:col-start-5 @min-[640px]:row-span-2 @min-[896px]:col-start-7 @min-[896px]:row-span-1 @min-[1000px]:col-start-8',
 } as const;
 
 /** Results table: sticky sortable headers, rows that open the review page, and a ⋯ menu on the rows that have an action. */
 @Component({
   selector: 'qa-results-table',
-  imports: [RouterLink, QaLoadingImports, QaMenuImports, QaSelectImports],
+  imports: [NgTemplateOutlet, RouterLink, QaLoadingImports, QaMenuImports, QaSelectImports],
   // No own overflow: the sticky header row sticks to the scrolling <main> of the shell.
   host: { class: '@container relative block rounded-xl border border-(--border) bg-(--surface)' },
   template: `
@@ -130,14 +156,21 @@ const CELL = {
             <th
               scope="col"
               class="min-w-0 p-0 font-normal"
-              [class]="col.secondary ? 'hidden @min-[896px]:block' : ''"
+              [class]="col.wide ? 'hidden @min-[1000px]:block' : col.secondary ? 'hidden @min-[896px]:block' : ''"
               [attr.aria-sort]="active ? (sortDir() === 'asc' ? 'ascending' : 'descending') : null"
             >
+              @if (!col.sortable) {
+                <span
+                  [attr.title]="col.description ?? null"
+                  class="flex h-10 w-full min-w-0 items-center p-0 text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-muted)"
+                  [class]="col.right ? 'justify-end' : 'justify-start'"
+                >{{ col.label }}</span>
+              } @else {
               <button
                 type="button"
                 [attr.aria-label]="col.ariaLabel ?? null"
                 [attr.title]="col.description ?? null"
-                (click)="sort.emit(col.key)"
+                (click)="sort.emit($any(col.key))"
                 class="flex h-10 w-full min-w-0 items-center gap-1 p-0 text-(length:--fs-12) font-medium whitespace-nowrap hover:text-(--text-2) outline-none focus-visible:shadow-(--focus-ring)"
                 [class]="(col.right ? 'justify-end' : 'justify-start') + (active ? ' text-(--text-2)' : ' text-(--text-muted)')"
               >
@@ -149,6 +182,7 @@ const CELL = {
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7" /></svg>
                 }
               </button>
+              }
             </th>
           }
           <th scope="col" class="p-0"><span class="sr-only">Actions</span></th>
@@ -161,19 +195,45 @@ const CELL = {
             class="relative grid items-center border-b border-(--surface-4) bg-(--surface) px-4 py-3 hover:bg-(--surface-2) @min-[640px]:min-h-[72px] @min-[640px]:px-5 @min-[640px]:py-2"
             [class]="grid + (last && !footer() ? ' rounded-b-[11px]' : '')"
           >
-            <td class="flex items-center self-stretch" [class]="cell.code">
+            <!-- With the New / Updated result pill (MG, 14-Dec): beside the code on cards, under it from 640px (level with the
+                 meta line). Outlined and neutral, a property like Core: never the filled status pill nor the round-2 "Updated". -->
+            <td class="flex flex-wrap items-center gap-x-2 gap-y-1 self-stretch @min-[640px]:flex-col @min-[640px]:flex-nowrap @min-[640px]:items-start @min-[640px]:justify-center" [class]="cell.code">
               <a
                 [routerLink]="['/results', r.code]"
                 [queryParams]="reviewParams().get(r.id)"
                 class="font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) font-semibold whitespace-nowrap text-(--accent) outline-none after:absolute after:inset-0 focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-(--primary)"
                 [class]="last && !footer() ? 'after:rounded-b-[11px]' : ''"
               >{{ r.code }}</a>
+              @if (r.origin; as origin) {
+                <!-- Under the row link like the rest of the row, so a click on it opens the result too (the words say it all; the
+                     hint is for screen readers). One line on cards; from 640px it wraps (large text) rather than overflow the 96px column. -->
+                <span data-origin class="inline-flex items-center rounded-md border border-(--border-strong) px-1.5 text-(length:--fs-11) leading-4 font-medium whitespace-nowrap text-(--text-3) @min-[640px]:max-w-full @min-[640px]:whitespace-normal">{{ origin.label }}<span class="sr-only">: {{ origin.hint }}</span></span>
+              }
             </td>
             <td class="flex min-w-0 flex-col justify-center gap-0.5 self-stretch" [class]="cell.title">
               <span [title]="r.title" class="min-w-0 truncate text-(length:--fs-14) text-(--text) @max-[640px]:line-clamp-2 @max-[640px]:whitespace-normal">{{ r.title }}</span>
               <span [title]="r.meta + ' · ' + r.type" class="min-w-0 truncate text-(length:--fs-12) text-(--text-4) @max-[640px]:whitespace-normal">{{ r.meta }}<span class="@min-[896px]:hidden"> · {{ r.type }}</span></span>
+              <!-- A Knowledge Product's type and MELIA pill (Sara, 14-Dec) go next to the result type, wherever it shows: here
+                   under the meta line below 896px, under "Knowledge product" in the Result type column from 896px (the title
+                   column is too narrow there to hold them on the meta line). The type truncates; the pill never shrinks. -->
+              @if (r.kpType || r.melia) {
+                <span data-kp-line class="flex min-w-0 items-center gap-1.5 text-(length:--fs-12) text-(--text-4) @min-[896px]:hidden"><ng-container [ngTemplateOutlet]="kpInfo" /></span>
+              }
+              <ng-template #kpInfo>
+                @if (r.kpType) {
+                  <span data-kp-type [title]="r.kpType" class="min-w-0 truncate">{{ r.kpType }}</span>
+                }
+                @if (r.melia) {
+                  <span data-melia class="inline-flex flex-none items-center rounded-md border border-(--border-strong) px-1.5 text-(length:--fs-11) leading-4 font-semibold text-(--text-3)">MELIA</span>
+                }
+              </ng-template>
             </td>
-            <td class="min-w-0 truncate text-(length:--fs-13) text-(--text-3)" [class]="cell.type">{{ r.type }}</td>
+            <td class="min-w-0 text-(length:--fs-13) text-(--text-3)" [class]="cell.type">
+              <span class="block truncate">{{ r.type }}</span>
+              @if (r.kpType || r.melia) {
+                <span data-kp-line class="mt-0.5 flex min-w-0 items-center gap-1.5 text-(length:--fs-12) text-(--text-4)"><ng-container [ngTemplateOutlet]="kpInfo" /></span>
+              }
+            </td>
             <td class="flex items-center gap-[5px] font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) whitespace-nowrap" [class]="cell.comments">
               @if (r.comments) {
                 <span><span class="font-semibold text-(--text)">{{ r.comments }}</span><span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:sr-only"> {{ r.comments === 1 ? 'comment' : 'comments' }}</span></span>
@@ -192,11 +252,28 @@ const CELL = {
                 <span class="text-(--text-muted)" aria-hidden="true">–</span><span class="sr-only">None answered by SP</span>
               }
             </td>
+            <td class="items-center" [class]="cell.round">
+              @if (r.round) {
+                <span data-round class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round"><span aria-hidden="true">R{{ r.round }}</span><span class="sr-only">Round {{ r.round }}</span></span>
+              } @else {
+                <span class="text-(--text-muted)" aria-hidden="true">–</span>
+              }
+            </td>
             <td class="flex flex-col items-end gap-0.5" [class]="cell.stage">
+              <!-- Below 1000px the Round column is merged here, beside "Updated". -->
+              @if (r.round) {
+                <span class="@min-[1000px]:hidden"><span data-round-inline class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round"><span aria-hidden="true">R{{ r.round }}</span><span class="sr-only">Round {{ r.round }}</span></span></span>
+              }
               @if (r.updated) {
                 <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Updated</span>
               }
               <span class="inline-flex items-center rounded-md px-[10px] py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap @max-[17.5rem]:whitespace-normal" [class]="r.statusClass">{{ r.statusLabel }}</span>
+              @if (r.lockedNote) {
+                <!-- Wraps inside its cell (balanced lines) rather than running over the code or the "by SP" column. -->
+                <span class="text-right text-balance text-(length:--fs-11) font-medium text-(--text-4) @max-[17.5rem]:text-left">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mr-1 inline-block align-[-1px]"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>{{ r.lockedNote }}
+                </span>
+              }
             </td>
             <!-- The row menu: only a row with an action has one (FR-10: the Admin's "Release as is" on a Not finished row). -->
             @if (canRelease() && r.status === 'not_finished' && r.round !== 2) {

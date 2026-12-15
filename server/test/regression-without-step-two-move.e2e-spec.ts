@@ -184,6 +184,7 @@ describe('SP and QA-stage responses without a move keep their exact key sets (e2
           'assessedBy',
           'canOpen',
           'comments',
+          'isReplicated',
           'membershipId',
           'program',
           'readOnlyReason',
@@ -287,6 +288,7 @@ describe('step 3 readiness and start without a moved cell answer as before (e2e)
       roundOneUnfinishedAt: null,
       roundOneUnreviewedKeys: null,
       movedEarlyAt: null,
+      isReplicated: null,
     };
     w.loadsWorld.results.push(row);
     const items: FeedListItem[] = [

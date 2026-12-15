@@ -1,4 +1,5 @@
 import {
+  WorklistOrigin,
   WorklistReadOnlyReason,
   WorklistRow,
   WorklistStep,
@@ -12,8 +13,25 @@ import type { ResultRowVm } from './results-table';
 
 export { STATUS_CLASSES, STATUS_LABELS };
 
-/** API row → table row. Program code always; "· nickname" once someone assessed it ("Assessor #<id>" without one, F-055). */
-export function toRowVm(row: WorklistRow): ResultRowVm {
+/**
+ * MG, 14-Dec: a result reported for the first time vs one updated from an earlier report (Reporting's `is_replicated`;
+ * the old QA's «New Result» / «Updated Result»). Full words on purpose: never the round-2 "Updated" (F-064, fields that
+ * changed between rounds). Pill, tooltip and the Origin filter read the same text.
+ */
+export const ORIGIN_TEXT: Readonly<Record<WorklistOrigin, { readonly label: string; readonly hint: string }>> = {
+  new: { label: 'New result', hint: 'First time reported' },
+  updated: { label: 'Updated result', hint: 'Updated from an earlier report' },
+};
+
+/** Mark of an unmoved row on a page the caller can write early (move-ahead-early § 4). */
+const LOCKED_NOTE = 'Read only until your step opens';
+
+/**
+ * API row → table row. Program code always; "· nickname" once someone assessed it ("Assessor #<id>" without one, F-055).
+ * `pageWritable`: on a writable page a row still waiting for the caller's step (`step_upcoming`, move-ahead-early § 4) is
+ * marked read only; on a read-only page the banner says it once, so no row is marked.
+ */
+export function toRowVm(row: WorklistRow, pageWritable = false): ResultRowVm {
   const assessor = row.assessedBy.length ? ` · ${reviewersLabel(row.assessedBy)}` : '';
   return {
     id: row.membershipId,
@@ -22,12 +40,19 @@ export function toRowVm(row: WorklistRow): ResultRowVm {
     title: row.title ?? String(row.resultCode),
     meta: `${row.program.code}${assessor}`,
     type: row.resultType.label,
+    // Sara, 14-Dec: Knowledge Products say which kind they are and whether they are MELIA (`group` is not shown yet).
+    // Only text counts: an unexpected shape from a new server shows no type rather than breaking the list.
+    kpType: (typeof row.kp?.type === 'string' && row.kp.type.trim()) || null,
+    melia: row.kp?.isMelia === true,
     comments: row.comments,
     answeredBySp: row.answeredBySp,
     updated: row.updated,
+    // Only a real boolean says it; unknown (null) or an older server (no field) shows nothing.
+    origin: row.isReplicated === true ? ORIGIN_TEXT.updated : row.isReplicated === false ? ORIGIN_TEXT.new : null,
     status: row.status,
     statusLabel: STATUS_LABELS[row.status] ?? row.status,
     statusClass: STATUS_CLASSES[row.status] ?? STATUS_CLASSES.pending,
+    lockedNote: pageWritable && row.readOnlyReason === 'step_upcoming' ? LOCKED_NOTE : null,
   };
 }
 
@@ -36,6 +61,25 @@ const STEP_STATE: Readonly<Record<WorklistStep['state'], string>> = {
   in_progress: 'Open',
   closed: 'Closed',
 };
+
+/** Tag of a timeline whose results were moved to the caller's step before it opens (move-ahead-early § 4). */
+const OPEN_EARLY = 'Open early';
+
+/** Reviewer roles whose step opens early on a moved result (server `role-steps.ts`: `earlyOpen: true`). */
+const EARLY_ROLES: ReadonlySet<string> = new Set(['LEAD_ASSESSOR', 'TPB']);
+
+/**
+ * The caller's step has not opened, the timeline holds results moved early (`earlyOpen`, per timeline, sent to every
+ * role) and that step is the one of a role that opens early. A PPU, an Admin with no reviewer role or an Assessor on a
+ * paused timeline also read `upcoming` on an early-open timeline, but cannot write early. An older server without
+ * `roleSteps` falls back to the caller's roles.
+ */
+function opensEarly(t: WorklistTimeline): boolean {
+  const step = t.step;
+  if (t.earlyOpen !== true || step?.state !== 'upcoming') return false;
+  if (!t.roleSteps) return t.roles.some((r) => EARLY_ROLES.has(r));
+  return t.roleSteps.some((s) => EARLY_ROLES.has(s.role) && s.state === 'upcoming' && s.position === step.position);
+}
 
 /** `05 Nov 2026, 23:59 CET (Rome)` for a step moment; null when it is not a real `YYYY-MM-DDTHH:mm`. */
 function stepMoment(text: string): string | null {
@@ -47,8 +91,9 @@ function stepMoment(text: string): string | null {
  * Second line of a timeline option: where the caller's step stands and when, on the Rome clock (as wherever a
  * step moment shows). Without a readable moment it is the state alone; no date is invented.
  */
-function stepNote(step: WorklistStep): string {
+function stepNote(step: WorklistStep, early: boolean): string {
   const at = stepMoment(step.state === 'upcoming' ? step.opensAt : step.closesAt);
+  if (early) return at ? `${OPEN_EARLY} · step opens ${at}` : OPEN_EARLY;
   if (!at) return STEP_STATE[step.state];
   if (step.state === 'upcoming') return `Opens ${at}`;
   return step.state === 'closed' ? `Closed ${at}` : `Open · closes ${at}`;
@@ -66,8 +111,8 @@ export function timelineOptions(timelines: readonly WorklistTimeline[]): readonl
       value: String(t.id),
       label: t.name,
       group: t.kind === 'official' ? 'Main batch' : 'Complementary batches',
-      description: t.step ? stepNote(t.step) : undefined,
-      tag: t.step ? STEP_STATE[t.step.state] : undefined,
+      description: t.step ? stepNote(t.step, opensEarly(t)) : undefined,
+      tag: t.step ? (opensEarly(t) ? OPEN_EARLY : STEP_STATE[t.step.state]) : undefined,
     }));
 }
 
@@ -87,13 +132,35 @@ export function readOnlyReasonOf(
   return null;
 }
 
+/** Early note when a listed row can be worked now (`readOnlyReason: null`). */
+const EARLY_SOME = 'Results moved ahead early can be assessed now; those marked read only open when your step does.';
+/** Early note when no listed row can be worked: `writable` is per timeline, not per caller scope. */
+const EARLY_NONE =
+  'Some results were moved ahead early, but none listed here can be assessed yet; those marked read only open when your step does.';
+
+/**
+ * move-ahead-early (§ 4): the note of a page the caller may write before their step opens (results moved early).
+ * Only when the server says the page is writable; otherwise the step-upcoming banner stays. `writable` comes from the
+ * timeline (`movedEarly`), not from the caller's scope, so the note only claims a result can be assessed when a listed
+ * row can (`readOnlyReason: null`). It promises a later opening only to the rows marked read only (`step_upcoming`),
+ * never to a round-1 row whose step closed (F-036). `null` = no note.
+ */
+export function earlyOpenText(
+  timeline: WorklistTimeline | null,
+  writable: boolean,
+  rows: readonly Pick<WorklistRow, 'readOnlyReason'>[],
+): string | null {
+  if (!writable || !timeline || !opensEarly(timeline)) return null;
+  return rows.some((r) => r.readOnlyReason === null) ? EARLY_SOME : EARLY_NONE;
+}
+
 /** Read-only banner text per reason. */
 export function readOnlyText(reason: WorklistReadOnlyReason | null): string | null {
   switch (reason) {
     case null:
       return null;
     case 'admin_read_only':
-      return 'You are viewing this timeline as an admin: results open as Assessor (Lead Assessor in round 2). Switch to Read only in Act as.';
+      return 'You are viewing this timeline as an admin: results open as Assessor (Lead Assessor in round 2). To only look, open a result and pick Read only in Act as.';
     case 'step_upcoming':
       return 'Your assessment step has not opened yet: results open read only until it does.';
     case 'step_closed':

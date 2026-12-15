@@ -1,8 +1,10 @@
-import { HttpTestingController } from '@angular/common/http/testing';
+import { HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { SP_API, meData, setupSpTesting, spOk, startSpSession, until } from '../../core/sp/sp-testing';
-import { SpResultRow } from '../../core/api/sp.models';
+import { SP01, SP02, SP_API, meData, setupSpTesting, spErr, spOk, startSpSession, until } from '../../core/sp/sp-testing';
+import { SpResultRow, SpResults } from '../../core/api/sp.models';
+import { QaMultiSelect } from '../../ui';
 import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
 import { spResults, spTimelines } from './sp-fixtures';
@@ -47,6 +49,27 @@ describe('SpResultsPage', () => {
     TestBed.inject(SpContext).setMe(meData());
   });
   afterEach(() => http.verify());
+
+  it('the QA status filter lists its options in the order of the ring and its legend, not the order the server sent (UX sweep 15-Dec)', async () => {
+    await open();
+    // The server sends Returned before Quality Assessed, Auto-validated before Pending.
+    await flushResults(
+      7,
+      spResults({
+        options: {
+          ...spResults().options,
+          statuses: [
+            { key: 'returned_to_program', label: 'Returned to program' },
+            { key: 'auto_validated', label: 'Auto-validated' },
+            { key: 'pending', label: 'Pending' },
+            { key: 'quality_assessed', label: 'Quality Assessed' },
+          ],
+        },
+      }),
+    );
+    const page = harness.routeDebugElement!.componentInstance as { statusOptions(): readonly { label: string }[] };
+    expect(page.statusOptions().map((o) => o.label)).toEqual(['Quality Assessed', 'Returned to program', 'Pending', 'Auto-validated']);
+  });
 
   it("while another timeline loads, the old timeline's step and filters are not shown", async () => {
     await open();
@@ -157,12 +180,372 @@ describe('SpResultsPage', () => {
       await settle();
     });
 
+    // Seen on the 14-Dec shots (qatest titles like "…allowed 9999…9999"): a word longer than the cell ran over the
+    // Type, comments and status columns. The title may break inside a word.
+    it('a title with a word longer than its cell breaks inside the word instead of running over the next columns', () => {
+      const title = table().querySelector('tbody tr td:nth-child(2) span span')!;
+      expect(title.textContent?.trim()).toBe('Improved maize varieties');
+      expect(title.className).toContain('wrap-anywhere');
+    });
+
     it('below xl the headers may take two lines; every other column stays', () => {
       for (const label of ['Code', 'Title', 'Assessor comments', 'Answered by SP', 'QA status', 'Actions']) {
         expect(header(label).className).toContain('xl:whitespace-nowrap');
         expect(header(label).className).not.toContain('md:whitespace-nowrap');
         expect(header(label).className).not.toContain('max-xl:hidden');
       }
+    });
+  });
+
+  // QA-23 (Ángel's list, approved 14-Dec): the program sees at a glance how many results have comments, how many
+  // comments there are, and its results by QA status, like the old platform's dashboard.
+  describe('QA-23 overview band', () => {
+    const band = (): HTMLElement | null => el().querySelector('[data-testid=sp-summary]');
+    /** The words a reader sees, one space between elements (textContent glues `<dt>` and `<dd>` together). */
+    const text = (node: Element | null): string => {
+      if (!node) return '';
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      const words: string[] = [];
+      for (let t = walker.nextNode(); t; t = walker.nextNode()) words.push(t.textContent ?? '');
+      return words.map((w) => w.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ');
+    };
+    const legend = (): string[] => [...(band()?.querySelectorAll('[data-testid=sp-summary-legend] li') ?? [])].map((li) => text(li));
+    const resultsCalls = (): TestRequest[] => http.match((r) => r.url === `${SP_API}/sp/timelines/7/results`);
+
+    it('says how many results have comments, how many comments there are and the results by QA status, in text', async () => {
+      await open();
+      await flushResults(7);
+      expect(text(band()!.querySelector('[data-testid=sp-summary-with-comments]'))).toBe('Results with comments 1 of 2 results');
+      expect(text(band()!.querySelector('[data-testid=sp-summary-comments]'))).toBe('Comments 3 1 answered');
+      expect(legend()).toEqual(['Quality Assessed 1 50%', 'Returned to program 1 50%']);
+      // The ring is drawing only: the legend list is what a screen reader reads.
+      expect(band()!.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+      expect(band()!.querySelector('[data-testid=sp-summary-legend]')?.getAttribute('aria-label')).toBe('Results by QA status');
+    });
+
+    it('while the results load, a skeleton with the shape of the band', async () => {
+      await open();
+      expect(el().querySelector('qa-sp-results-summary-skeleton qa-loading')).not.toBeNull();
+      // A ring with its hole, and the legend's lines as the real one draws them (swatch, name, count, share).
+      expect(el().querySelector('[data-testid=sp-summary-skeleton-ring]')?.className).toContain('mask-image');
+      const lines = [...el().querySelectorAll('[data-testid=sp-summary-skeleton-legend] > li')];
+      expect(lines.length).toBe(4);
+      for (const line of lines) expect(line.querySelectorAll('qa-skeleton').length).toBe(4);
+      expect(band()).toBeNull();
+      await flushResults(7);
+      expect(el().querySelector('qa-sp-results-summary-skeleton')).toBeNull();
+      expect(band()).not.toBeNull();
+    });
+
+    it('a filter does not change the band, and needs no extra request when the whole list is already known', async () => {
+      await open();
+      await flushResults(7);
+      TestBed.inject(SpContext).statuses.set(['quality_assessed']);
+      await settle();
+      const [filtered, ...others] = resultsCalls();
+      expect(others.length).toBe(0);
+      expect(filtered.request.params.get('status')).toBe('quality_assessed');
+      filtered.flush(spOk(spResults({ rows: [spResults().rows[1]] })));
+      await settle();
+      expect(el().querySelectorAll('tbody tr').length).toBe(1);
+      expect(text(band()!.querySelector('[data-testid=sp-summary-with-comments]'))).toBe('Results with comments 1 of 2 results');
+      expect(legend()).toEqual(['Quality Assessed 1 50%', 'Returned to program 1 50%']);
+      expect(text(band())).toContain('Filters do not change these numbers.');
+    });
+
+    it('back from a result with a filter kept: the band reads every result of the timeline in its own request', async () => {
+      TestBed.inject(SpContext).statuses.set(['quality_assessed']);
+      await open();
+      await settle();
+      const calls = resultsCalls();
+      expect(calls.length).toBe(2);
+      const all = calls.find((c) => !c.request.params.has('status'))!;
+      const filtered = calls.find((c) => c.request.params.get('status') === 'quality_assessed')!;
+      filtered.flush(spOk(spResults({ rows: [spResults().rows[1]] })));
+      all.flush(spOk(spResults()));
+      await settle();
+      expect(el().querySelectorAll('tbody tr').length).toBe(1);
+      expect(text(band()!.querySelector('[data-testid=sp-summary-with-comments]'))).toBe('Results with comments 1 of 2 results');
+    });
+
+    it('when that request fails, the band says so and Try again asks again; the list stays', async () => {
+      TestBed.inject(SpContext).statuses.set(['quality_assessed']);
+      await open();
+      await settle();
+      resultsCalls().forEach((c) => (c.request.params.has('status') ? c.flush(spOk(spResults({ rows: [spResults().rows[1]] }))) : c.flush(spErr(503, 'SERVICE_UNAVAILABLE', 'The service is not available.'), { status: 503, statusText: 'Unavailable' })));
+      await settle();
+      expect(el().querySelectorAll('tbody tr').length).toBe(1);
+      const failed = el().querySelector('[data-testid=sp-summary-error]')!;
+      expect(text(failed)).toContain('We could not load the overview.');
+      failed.querySelector<HTMLButtonElement>('button')!.click();
+      await settle();
+      const retry = resultsCalls();
+      expect(retry.length).toBe(1);
+      expect(retry[0].request.params.has('status')).toBe(false);
+      retry[0].flush(spOk(spResults()));
+      await settle();
+      expect(band()).not.toBeNull();
+    });
+
+    // The official timeline is the same id for every program: the band must not show the previous program's numbers.
+    it("an admin's other program shows the skeleton while its results load, never the previous program's numbers", async () => {
+      const ctx = TestBed.inject(SpContext);
+      ctx.setMe(meData({ isReportingAdmin: true, program: SP01, programs: [SP01, SP02] }));
+      await open();
+      await flushResults(7);
+      expect(text(band()!.querySelector('[data-testid=sp-summary-with-comments]'))).toBe('Results with comments 1 of 2 results');
+
+      ctx.chooseProgram(SP02.id);
+      await settle();
+      (await until(() => http.expectOne((r) => r.url === `${SP_API}/sp/timelines`))).flush(spOk(spTimelines()));
+      await settle();
+      expect(band()).toBeNull();
+      expect(el().querySelector('qa-sp-results-summary-skeleton')).not.toBeNull();
+
+      await flushResults(7, spResults({ rows: [spResults().rows[1]] }));
+      expect(text(band()!.querySelector('[data-testid=sp-summary-with-comments]'))).toBe('Results with comments 0 of 1 result');
+    });
+
+    // MG's mail (14-Dec): "so submitters can follow their progress and filter results that need their action".
+    describe('a status of the overview filters the table', () => {
+      const pick = (label: string): HTMLButtonElement | undefined =>
+        [...(band()?.querySelectorAll<HTMLButtonElement>('[data-testid=sp-summary-legend] button') ?? [])].find((b) => text(b).startsWith(label));
+      const clearFilters = (): HTMLButtonElement | undefined =>
+        [...el().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear filters');
+
+      it('a status of the legend filters the table with the status param, shows it pressed, and a second click lets it go; the band keeps counting the timeline', async () => {
+        await open();
+        await flushResults(7);
+        expect(pick('Returned to program')?.type).toBe('button');
+        expect(pick('Returned to program')!.getAttribute('aria-pressed')).toBe('false');
+        expect(text(band())).toContain('Choose a status to filter the table.');
+
+        pick('Returned to program')!.click();
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual(['returned_to_program']);
+        const [filtered, ...others] = resultsCalls();
+        expect(others.length).toBe(0);
+        expect(filtered.request.params.get('status')).toBe('returned_to_program');
+        filtered.flush(spOk(spResults({ rows: [spResults().rows[0]] })));
+        await settle();
+        expect(el().querySelectorAll('tbody tr').length).toBe(1);
+        expect(pick('Returned to program')!.getAttribute('aria-pressed')).toBe('true');
+        expect(pick('Quality Assessed')!.getAttribute('aria-pressed')).toBe('false');
+        expect(band()!.querySelectorAll('[data-testid=sp-summary-mark]').length).toBe(1);
+        expect(legend()).toEqual(['Quality Assessed 1 50%', 'Returned to program 1 50%']);
+        expect(text(band()!.querySelector('[data-testid=sp-summary-with-comments]'))).toBe('Results with comments 1 of 2 results');
+
+        pick('Returned to program')!.click();
+        await settle();
+        const all = resultsCalls();
+        expect(all.length).toBe(1);
+        expect(all[0].request.params.has('status')).toBe(false);
+        all[0].flush(spOk(spResults()));
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual([]);
+        expect(pick('Returned to program')!.getAttribute('aria-pressed')).toBe('false');
+        expect(band()!.querySelectorAll('[data-testid=sp-summary-mark]').length).toBe(0);
+        expect(el().querySelectorAll('tbody tr').length).toBe(2);
+      });
+
+      it('another status replaces the one picked, and the same status picked in the QA status filter reads pressed', async () => {
+        await open();
+        await flushResults(7);
+        pick('Returned to program')!.click();
+        await settle();
+        resultsCalls().forEach((c) => c.flush(spOk(spResults({ rows: [spResults().rows[0]] }))));
+        await settle();
+        pick('Quality Assessed')!.click();
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual(['quality_assessed']);
+        resultsCalls().forEach((c) => c.flush(spOk(spResults({ rows: [spResults().rows[1]] }))));
+        await settle();
+        expect(pick('Quality Assessed')!.getAttribute('aria-pressed')).toBe('true');
+        expect(pick('Returned to program')!.getAttribute('aria-pressed')).toBe('false');
+
+        TestBed.inject(SpContext).statuses.set(['quality_assessed', 'returned_to_program']);
+        await settle();
+        resultsCalls().forEach((c) => c.flush(spOk(spResults())));
+        await settle();
+        expect(pick('Quality Assessed')!.getAttribute('aria-pressed')).toBe('true');
+        expect(pick('Returned to program')!.getAttribute('aria-pressed')).toBe('true');
+        pick('Returned to program')!.click();
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual(['quality_assessed']);
+        resultsCalls().forEach((c) => c.flush(spOk(spResults({ rows: [spResults().rows[1]] }))));
+        await settle();
+      });
+
+      it('Clear filters lets the picked status go', async () => {
+        await open();
+        await flushResults(7);
+        pick('Quality Assessed')!.click();
+        await settle();
+        resultsCalls().forEach((c) => c.flush(spOk(spResults({ rows: [spResults().rows[1]] }))));
+        await settle();
+        clearFilters()!.click();
+        await settle();
+        resultsCalls().forEach((c) => c.flush(spOk(spResults())));
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual([]);
+        expect(pick('Quality Assessed')!.getAttribute('aria-pressed')).toBe('false');
+      });
+
+      it('a click on a part of the ring does what its legend line does', async () => {
+        await open();
+        await flushResults(7);
+        band()!.querySelector<SVGCircleElement>('circle[data-slice=quality_assessed]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await settle();
+        expect(TestBed.inject(SpContext).statuses()).toEqual(['quality_assessed']);
+        resultsCalls().forEach((c) => c.flush(spOk(spResults({ rows: [spResults().rows[1]] }))));
+        await settle();
+        expect(pick('Quality Assessed')!.getAttribute('aria-pressed')).toBe('true');
+      });
+
+      it('a status the QA status filter does not offer (Not started) is a plain line, not a button', async () => {
+        await open();
+        await flushResults(7, spResults({ rows: [...spResults().rows, { ...spResults().rows[1], resultCode: 125, status: null }] }));
+        expect(legend()).toContain('Not started 1 33%');
+        expect(pick('Not started')).toBeUndefined();
+        expect(band()!.querySelector('circle[data-slice=none]')).toBeNull();
+      });
+    });
+
+    it('no band for a timeline without results', async () => {
+      await open();
+      await flushResults(7, spResults({ rows: [] }));
+      expect(band()).toBeNull();
+      expect(el().querySelector('qa-sp-results-summary-skeleton')).toBeNull();
+    });
+  });
+
+  // QA-24 (Ángel's list, approved 14-Dec): center, submitted by, edited by and "my results". The SP list carries none of
+  // them today; each filter shows only once the server's `options` carries its key, and only then is its param sent
+  // (the server refuses an unknown query param with 400).
+  describe('QA-24 filters that wait for the server', () => {
+    const extraOptions = {
+      mine: [
+        { key: 'created', label: 'Created by me' },
+        { key: 'submitted', label: 'Submitted by me' },
+      ],
+      centers: [
+        { key: 'CIAT', label: 'CIAT' },
+        { key: 'IITA', label: 'IITA' },
+      ],
+      submitters: [{ key: 'u-1', label: 'Ana Ruiz' }],
+      editors: [{ key: 'u-2', label: 'Luis Mora' }],
+    };
+    const withExtras = (over: Partial<SpResults> = {}): SpResults => ({ ...spResults(over), options: { ...spResults().options, ...extraOptions } });
+    const pickers = () => harness.routeDebugElement!.queryAll(By.directive(QaMultiSelect)).map((d) => d.componentInstance as QaMultiSelect);
+    const picker = (label: string) => pickers().find((p) => p.label() === label)!;
+    const call = async (): Promise<TestRequest> => until(() => http.expectOne((r) => r.url === `${SP_API}/sp/timelines/7/results`));
+
+    it("today's server: only QA status and Result type, and a kept pick of a new filter is never sent", async () => {
+      TestBed.inject(SpContext).extraFilters.set({ centers: ['CIAT'] });
+      await open();
+      const first = await call();
+      expect(first.request.params.keys().sort()).toEqual([]);
+      first.flush(spOk(spResults()));
+      await settle();
+      expect(pickers().map((p) => p.label())).toEqual(['QA status', 'Result type']);
+      expect(el().textContent).not.toContain('Clear filters');
+    });
+
+    it('once the server sends the options: My results, Center, Submitted by and Edited by show, and a pick goes as its param', async () => {
+      await open();
+      await flushResults(7, withExtras());
+      expect(pickers().map((p) => p.label())).toEqual(['QA status', 'Result type', 'My results', 'Center', 'Submitted by', 'Edited by']);
+      expect(picker('Center').options().map((o) => o.label)).toEqual(['CIAT', 'IITA']);
+
+      picker('Center').value.set(['CIAT', 'IITA']);
+      await settle();
+      const byCenter = await call();
+      expect(byCenter.request.params.get('center')).toBe('CIAT,IITA');
+      byCenter.flush(spOk(withExtras({ rows: [spResults().rows[0]] })));
+      await settle();
+
+      picker('My results').value.set(['submitted']);
+      picker('Submitted by').value.set(['u-1']);
+      picker('Edited by').value.set(['u-2']);
+      await settle();
+      const all = await call();
+      expect(all.request.params.get('mine')).toBe('submitted');
+      expect(all.request.params.get('submittedBy')).toBe('u-1');
+      expect(all.request.params.get('editedBy')).toBe('u-2');
+      expect(all.request.params.get('center')).toBe('CIAT,IITA');
+      all.flush(spOk(withExtras({ rows: [] })));
+      await settle();
+      expect(el().textContent).toContain('No results match your filters.');
+    });
+
+    it('back from a result: a kept pick goes with the first request, since the server already offered that filter', async () => {
+      // What the context holds after the list was seen: the pick and the filters the server offers.
+      const ctx = TestBed.inject(SpContext);
+      ctx.learnFilters(withExtras().options);
+      ctx.extraFilters.set({ centers: ['IITA'] });
+      await open();
+      await settle();
+      const calls = http.match((r) => r.url === `${SP_API}/sp/timelines/7/results`);
+      expect(calls.length).toBe(2);
+      expect(calls.find((c) => c.request.params.get('center') === 'IITA')).toBeDefined();
+      // The other one is the overview's: every result, no filter.
+      expect(calls.find((c) => c.request.params.keys().length === 0)).toBeDefined();
+      calls.forEach((c) => c.flush(spOk(withExtras())));
+      await settle();
+      expect(picker('Center').value()).toEqual(['IITA']);
+    });
+
+    it('Clear filters clears the new filters too', async () => {
+      await open();
+      await flushResults(7, withExtras());
+      picker('Center').value.set(['CIAT']);
+      await settle();
+      (await call()).flush(spOk(withExtras()));
+      await settle();
+      [...el().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear filters')!.click();
+      await settle();
+      const cleared = await call();
+      expect(cleared.request.params.has('center')).toBe(false);
+      cleared.flush(spOk(withExtras()));
+      await settle();
+      expect(TestBed.inject(SpContext).extraFilters()).toEqual({});
+    });
+
+    it('a server that stops offering a filter: it hides and its pick is no longer sent', async () => {
+      await open();
+      await flushResults(7, withExtras());
+      picker('Center').value.set(['CIAT']);
+      await settle();
+      (await call()).flush(spOk(spResults()));
+      await settle();
+      expect(pickers().map((p) => p.label())).toEqual(['QA status', 'Result type']);
+      const again = await call();
+      expect(again.request.params.has('center')).toBe(false);
+      again.flush(spOk(spResults()));
+      await settle();
+    });
+
+    it('a timeline whose list offers a filter with nothing to pick: the filter hides and a kept pick is not sent', async () => {
+      const ctx = TestBed.inject(SpContext);
+      ctx.learnFilters(withExtras().options);
+      ctx.extraFilters.set({ centers: ['CIAT'] });
+      await open();
+      await settle();
+      http.match((r) => r.url === `${SP_API}/sp/timelines/7/results`).forEach((c) => c.flush(spOk({ ...spResults(), options: { ...spResults().options, centers: [] } })));
+      await settle();
+      expect(pickers().map((p) => p.label())).toEqual(['QA status', 'Result type']);
+      const again = await call();
+      expect(again.request.params.has('center')).toBe(false);
+      again.flush(spOk({ ...spResults(), options: { ...spResults().options, centers: [] } }));
+      await settle();
+      expect(el().textContent).not.toContain('No results match your filters.');
+    });
+
+    it('another program starts the new filters over', () => {
+      const ctx = TestBed.inject(SpContext);
+      ctx.extraFilters.set({ centers: ['CIAT'], mine: ['created'] });
+      ctx.chooseProgram(102);
+      expect(ctx.extraFilters()).toEqual({});
     });
   });
 });

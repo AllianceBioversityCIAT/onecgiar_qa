@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty-four SQL files', () => {
-    expect(files).toHaveLength(24);
+  it('are exactly twenty-five SQL files', () => {
+    expect(files).toHaveLength(25);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -469,6 +469,42 @@ describe('committed migrations', () => {
     }
   });
 
+  // changes/result-origin-new-updated ROU-NFR-3: 0024 adds one nullable boolean
+  // to timeline_results; the down script drops it. Reads the generated SQL files.
+  it('0024 adds is_replicated as a nullable boolean with no default, and its down script drops it', () => {
+    const upRaw = readFileSync(
+      `${migrationsDir}0024_result_origin.sql`,
+      'utf8',
+    );
+    const statements = upRaw
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    expect(statements).toEqual([
+      'ALTER TABLE `timeline_results` ADD `is_replicated` boolean;',
+    ]);
+    // No NOT NULL and no DEFAULT: existing rows must read NULL (unknown), never
+    // new or updated.
+    expect(statements[0]).not.toMatch(/NOT NULL/i);
+    expect(statements[0]).not.toMatch(/DEFAULT/i);
+    const down = readFileSync(
+      `${migrationsDir}rollback/0024_result_origin.down.sql`,
+      'utf8',
+    );
+    expect(down).toContain(
+      'ALTER TABLE `timeline_results` DROP COLUMN `is_replicated`;',
+    );
+  });
+
+  it('declares is_replicated nullable with no default on the schema', () => {
+    const c = getTableConfig(schema.timelineResults).columns.find(
+      (col) => col.name === 'is_replicated',
+    );
+    expect(c).toBeDefined();
+    expect(c!.notNull).toBe(false);
+    expect(c!.hasDefault).toBe(false);
+  });
+
   // changes/move-ahead-early-step-two MAS-NFR-3 (design 5, P-15): 0025 adds the
   // step_two_moves table and two nullable marks on timeline_results. Reads the
   // generated SQL files, not only the Drizzle objects.
@@ -569,7 +605,7 @@ describe('committed migrations', () => {
       const tags = journal.entries.map((e) => e.tag);
       expect(tags.filter((t) => t.startsWith('0025'))).toHaveLength(1);
       expect(tags[tags.indexOf('0025_move_ahead_early_step_two') - 1]).toBe(
-        '0023_move_ahead_early',
+        '0024_result_origin',
       );
     });
   });
@@ -2235,6 +2271,7 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       round_one_unfinished_at: 'datetime',
       round_one_unreviewed_keys: 'json',
       moved_early_at: 'datetime',
+      is_replicated: 'boolean',
       moved_to_step_two_at: 'datetime',
       step_two_move_id: 'int unsigned',
     });

@@ -66,6 +66,18 @@ describe('SpApi', () => {
     req.flush(spOk({ rows: [], options: { statuses: [], resultTypes: [] }, step: null }));
   });
 
+  // QA-24 (back ask to Santi): center, submitted by, edited by and "my results" go like status, as csv, empty ones left out.
+  it('results sends the QA-24 filters as csv, leaving empty ones out', async () => {
+    void firstValueFrom(api.results(7, { programId: null, center: ['CIAT', 'IITA'], submittedBy: [], editedBy: ['u-9'], mine: ['created'] }));
+    const req = http.expectOne((r) => r.url === `${SP_API}/sp/timelines/7/results`);
+    expect(req.request.params.get('center')).toBe('CIAT,IITA');
+    expect(req.request.params.has('submittedBy')).toBe(false);
+    expect(req.request.params.get('editedBy')).toBe('u-9');
+    expect(req.request.params.get('mine')).toBe('created');
+    expect(req.request.params.has('programId')).toBe(false);
+    req.flush(spOk({ rows: [], options: { statuses: [], resultTypes: [] }, step: null }));
+  });
+
   it('a non-admin call carries no programId', () => {
     void firstValueFrom(api.result(7, 123, null));
     const req = http.expectOne((r) => r.url === `${SP_API}/sp/timelines/7/results/123`);

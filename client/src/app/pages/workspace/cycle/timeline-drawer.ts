@@ -15,7 +15,24 @@ import { DEFAULT_CLOSES_TIME, DEFAULT_OPENS_TIME, parseTime, zoneAt } from '../.
 import { StepDeadline, VIEWER_TIME_ZONE, deadlinesToConfirm, romeMinuteInstant, stepDeadline } from './step-deadline';
 import { StepDeadlineNotice } from './step-deadline-notice';
 import { StepDeadlineConfirm } from './step-deadline-confirm';
-import { StepCollision, clearRangeLabel, clearNextLabel, clearableAfter, clearedDates, clearedNote, closingCollision, collisionMessage, latestCloseMessage } from './step-collision';
+import {
+  StepCollision,
+  canShift,
+  clearRangeLabel,
+  clearNextLabel,
+  clearableAfter,
+  clearedDates,
+  clearedNote,
+  closingCollision,
+  closingShift,
+  collisionMessage,
+  latestCloseMessage,
+  shiftLabel,
+  shiftPrompt,
+  shiftReachesPast,
+  shiftedDates,
+  shiftedNote,
+} from './step-collision';
 
 /** Edit an existing timeline (official or not) or create a new sub-timeline (timeline null). */
 export interface TimelineRequest {
@@ -29,6 +46,14 @@ export interface TimelineHandoff {
   step: number;
   row: Pick<StepDraftRow, 'name' | 'start' | 'end' | 'startTime' | 'endTime'>;
   clear: readonly number[];
+  /** From "Move … too": later steps (0-based) moved by the same minutes as this step's closing (MG via Ángel, 11-Dec). */
+  shift?: StepShift;
+}
+
+/** Later steps moved together with a step's closing: opening and closing by the same minutes, so each keeps its length. */
+export interface StepShift {
+  rows: readonly number[];
+  minutes: number;
 }
 
 export interface TimelineSaveEvent {
@@ -304,6 +329,9 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
                             <p class="m-0 font-normal text-(--text-2) tabular-nums">{{ latestText(c) }}</p>
                             @if (range.length) {
                               <div class="mt-1 flex flex-wrap gap-2">
+                                @if (shiftAt(i); as sh) {
+                                  <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-tl-shift" (click)="shiftRows(i)">{{ shiftText(sh) }}</button>
+                                }
                                 <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="clearRows(range.slice(0, 1))">{{ clearNextText(range) }}</button>
                                 @if (range.length > 1) {
                                   <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="clearRows(range)">{{ clearAllText(range) }}</button>
@@ -321,6 +349,25 @@ function serverRowMessage(f: ApiFieldError, i: number): string {
                         <qa-cycle-step-deadline-notice [deadline]="dl" compact [noticeId]="deadlineId(i)" />
                       </div>
                     }
+                  }
+                  @if (!collisionAt(i)) {
+                    @if (shiftAt(i); as sh) {
+                      <!-- A closing moved (MG via Ángel, 11-Dec): offer to move the later steps the same, keeping their lengths. -->
+                      <div class="pr-[14px] pb-3 pl-[50px] @min-[56rem]:pt-1">
+                        <div data-testid="cycle-tl-shift-offer" class="flex flex-col gap-2 rounded-lg border border-(--border-soft) bg-(--surface-3) px-3 py-2 text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2) @min-[42rem]:flex-row @min-[42rem]:items-center @min-[42rem]:justify-between">
+                          <p class="m-0 min-w-0">{{ shiftPromptText(i, sh) }}</p>
+                          <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="cycle-tl-shift" class="flex-none self-start @min-[42rem]:self-auto" (click)="shiftRows(i)">{{ shiftText(sh) }}</button>
+                        </div>
+                      </div>
+                    }
+                  }
+                  @if (shiftedNoteAt(i); as note) {
+                    <div class="pr-[14px] pb-3 pl-[50px] @min-[56rem]:pt-1">
+                      <p role="status" data-testid="cycle-tl-shifted" class="m-0 flex items-center gap-2 text-(length:--fs-13) leading-[1.5] text-pretty text-(--text-2)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none text-(--text-3)"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                        {{ note }}
+                      </p>
+                    </div>
                   }
                   @if (clearedNoteAt(i); as note) {
                     <div class="pr-[14px] pb-3 pl-[50px] @min-[56rem]:pt-1">
@@ -599,7 +646,8 @@ export class TimelineDrawer {
     });
     // A hand-off from the step editor: the admin lands on the first emptied opening.
     effect(() => {
-      const first = this.request().handoff?.clear[0];
+      const h = this.request().handoff;
+      const first = h?.clear[0] ?? h?.shift?.rows[0];
       if (this.open() && first != null) untracked(() => this.focusOpening(first));
     });
   }
@@ -674,6 +722,55 @@ export class TimelineDrawer {
     this.autoOpenings.update((m) => new Map([...m].filter(([k]) => !range.includes(k))));
     this.cleared.set(range);
     this.focusOpening(range[0]);
+  }
+
+  /**
+   * "Move … too" (MG via Ángel, 11-Dec): when a step's closing changes, the later steps that have not opened can move by
+   * the same amount, opening and closing together, so each keeps its length. Measured from the closing the later rows
+   * were last lined up with (the saved one, or the one of the last move). Nothing is saved until Save.
+   */
+  private readonly shiftBase = linkedSignal<TimelineRequest, readonly Pick<StepDraftRow, 'end' | 'endTime'>[]>({
+    source: this.request,
+    computation: () => untracked(() => this.draft().steps.map((r) => ({ end: r.end, endTime: r.endTime }))),
+  });
+  protected readonly shifts = computed((): readonly (StepShift | null)[] => {
+    const rows = this.draft().steps;
+    const base = this.shiftBase();
+    return rows.map((row, i) => {
+      if (i < this.closedCount() || !base[i] || this.dateIssues()[i]?.end) return null;
+      const minutes = closingShift(base[i], row);
+      if (!minutes) return null;
+      const range = this.clearRangeAt(i).filter((k) => canShift(rows[k]));
+      if (!range.length || shiftReachesPast(rows, range, minutes, this.clock.minute())) return null;
+      return { rows: range, minutes };
+    });
+  });
+  protected shiftAt(i: number): StepShift | null {
+    return this.shifts()[i] ?? null;
+  }
+  protected readonly shiftText = (s: StepShift) => shiftLabel(s.rows, s.minutes);
+  protected shiftPromptText(i: number, s: StepShift): string {
+    return shiftPrompt(i, s.rows, s.minutes);
+  }
+  /** The last move, for its "… moved +2 days" line under the step that was changed (until another edit or move). */
+  private readonly shifted = linkedSignal<TimelineRequest, { step: number; shift: StepShift } | null>({
+    source: this.request,
+    computation: (r) => (r.handoff?.shift ? { step: r.handoff.step, shift: r.handoff.shift } : null),
+  });
+  protected shiftedNoteAt(i: number): string {
+    const last = this.shifted();
+    return last && last.step === i && !this.shiftAt(i) ? shiftedNote(last.shift.rows, last.shift.minutes) : '';
+  }
+
+  /** Moves the later rows with step `i`'s closing; they and step `i` count as lined up again (the button goes away). */
+  protected shiftRows(i: number): void {
+    const s = this.shiftAt(i);
+    if (!s) return;
+    this.draft.update((d) => ({ ...d, steps: d.steps.map((r, k) => (s.rows.includes(k) ? shiftedDates(r, s.minutes) : r)) }));
+    const rows = this.draft().steps;
+    this.shiftBase.update((b) => b.map((x, k) => (k === i || s.rows.includes(k) ? { end: rows[k].end, endTime: rows[k].endTime } : x)));
+    this.autoOpenings.update((m) => new Map([...m].filter(([k]) => !s.rows.includes(k))));
+    this.shifted.set({ step: i, shift: s });
   }
 
   /** After the render (and the drawer's own first focus), the opening day of row `k`. */
@@ -846,12 +943,18 @@ export class TimelineDrawer {
   protected removeRow(i: number): void {
     this.confirmRow.set(null);
     this.draft.update((d) => ({ ...d, steps: firstLoads(d.steps.filter((_, k) => k !== i)) }));
+    // The later rows move up one place: their "lined up with" closings move with them (only new or mock timelines
+    // can remove rows; a new live one starts without dates, so nothing is offered there anyway).
+    this.shiftBase.update((b) => b.filter((_, k) => k !== i));
   }
 
   protected resetRows(): void {
     this.confirmRow.set(null);
     const official = this.official();
-    if (official) this.draft.update((d) => ({ ...d, steps: officialRelative(d.steps[0]?.start ?? '', official) }));
+    if (!official) return;
+    this.draft.update((d) => ({ ...d, steps: officialRelative(d.steps[0]?.start ?? '', official) }));
+    // Fresh rows from the main batch are lined up already: nothing to offer to move.
+    this.shiftBase.set(this.draft().steps.map((r) => ({ end: r.end, endTime: r.endTime })));
   }
 
   protected save(): void {
@@ -907,8 +1010,17 @@ export class TimelineDrawer {
 /** The step editor's hand-off on top of the saved timeline: its step's edits in place, the later rows emptied. */
 function withHandoff(draft: TimelineDraft, handoff: TimelineHandoff | undefined): TimelineDraft {
   if (!handoff) return draft;
+  const shift = handoff.shift;
   return {
     ...draft,
-    steps: draft.steps.map((s, k) => (k === handoff.step ? { ...s, ...handoff.row } : handoff.clear.includes(k) ? clearedDates(s) : s)),
+    steps: draft.steps.map((s, k) =>
+      k === handoff.step
+        ? { ...s, ...handoff.row }
+        : handoff.clear.includes(k)
+          ? clearedDates(s)
+          : shift?.rows.includes(k)
+            ? shiftedDates(s, shift.minutes)
+            : s,
+    ),
   };
 }

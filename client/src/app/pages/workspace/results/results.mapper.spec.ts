@@ -1,5 +1,5 @@
 import { QA_STATUSES, WorklistRow, WorklistTimeline } from '../../../core/api/assessment.models';
-import { STATUS_CLASSES, STATUS_LABELS, readOnlyReasonOf, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
+import { STATUS_CLASSES, STATUS_LABELS, earlyOpenText, readOnlyReasonOf, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
 
 const row = (patch: Partial<WorklistRow> = {}): WorklistRow => ({
   membershipId: 1,
@@ -85,10 +85,59 @@ describe('results.mapper', () => {
     expect(toRowVm(row({ comments: 3, answeredBySp: 2 })).answeredBySp).toBe(2);
   });
 
+  describe('Knowledge Products: type and MELIA (Sara, 14-Dec)', () => {
+    const kp = (value: WorklistRow['kp']) =>
+      toRowVm(row({ resultType: { key: 'knowledge_product', label: 'Knowledge product' }, kp: value }));
+
+    it('an older server (no kp field) and a result that is not a KP (kp null) show neither', () => {
+      expect(toRowVm(row())).toMatchObject({ kpType: null, melia: false });
+      expect(toRowVm(row({ kp: null }))).toMatchObject({ kpType: null, melia: false });
+    });
+
+    it('a KP carries its type; MELIA only when isMelia is true (false and null are not MELIA)', () => {
+      expect(kp({ type: 'Journal Article', isMelia: true, group: 'Peer-reviewed' })).toMatchObject({ kpType: 'Journal Article', melia: true });
+      expect(kp({ type: 'Working Paper', isMelia: false, group: null })).toMatchObject({ kpType: 'Working Paper', melia: false });
+      expect(kp({ type: 'Book', isMelia: null, group: null })).toMatchObject({ kpType: 'Book', melia: false });
+    });
+
+    it('a KP whose type is unknown (null or blank) shows no type, and MELIA still shows', () => {
+      expect(kp({ type: null, isMelia: true, group: null })).toMatchObject({ kpType: null, melia: true });
+      expect(kp({ type: '   ', isMelia: false, group: null })).toMatchObject({ kpType: null, melia: false });
+      expect(kp({ type: '  Report ', isMelia: false, group: null })).toMatchObject({ kpType: 'Report' });
+    });
+
+    it('the contract is not deployed yet: a type that is not text shows none instead of breaking the list', () => {
+      const odd = { type: { id: 2, name: 'Journal Article' }, isMelia: 'yes', group: null } as unknown as WorklistRow['kp'];
+      expect(kp(odd)).toMatchObject({ kpType: null, melia: false });
+    });
+
+    it('group is not shown (not on the row view)', () => {
+      expect(Object.values(kp({ type: 'Brief', isMelia: false, group: 'Grey literature' }))).not.toContain('Grey literature');
+    });
+  });
+
   it('the code is text for the table and the link, the row id is the membership (one result can be listed twice)', () => {
     const vm = toRowVm(row({ membershipId: 41 }));
     expect(vm.code).toBe('9890');
     expect(vm.id).toBe(41);
+  });
+
+  describe('New / Updated result (MG, 14-Dec: Reporting is_replicated, as the old QA showed it)', () => {
+    it('true reads "Updated result" and false "New result", each with its hint', () => {
+      expect(toRowVm(row({ isReplicated: true }))).toMatchObject({ origin: { label: 'Updated result', hint: 'Updated from an earlier report' } });
+      expect(toRowVm(row({ isReplicated: false }))).toMatchObject({ origin: { label: 'New result', hint: 'First time reported' } });
+    });
+
+    it('unknown (null), an older server (no field) or anything that is not a boolean shows nothing', () => {
+      expect(toRowVm(row({ isReplicated: null }))).toMatchObject({ origin: null });
+      expect(toRowVm(row())).toMatchObject({ origin: null });
+      expect(toRowVm(row({ isReplicated: 'true' as unknown as boolean }))).toMatchObject({ origin: null });
+    });
+
+    it('is never the round-2 "Updated" flag (fields changed between rounds): each keeps its own value', () => {
+      expect(toRowVm(row({ updated: true }))).toMatchObject({ updated: true, origin: null });
+      expect(toRowVm(row({ updated: false, isReplicated: true }))).toMatchObject({ updated: false, origin: { label: 'Updated result' } });
+    });
   });
 
   it('timeline picker: official first, step state as the tag, no "All timelines"', () => {
@@ -145,10 +194,137 @@ describe('results.mapper', () => {
 
   it('banner copy is exact: admin (FR-4) and the other three unchanged', () => {
     expect(readOnlyText('admin_read_only')).toBe(
-      'You are viewing this timeline as an admin: results open as Assessor (Lead Assessor in round 2). Switch to Read only in Act as.',
+      'You are viewing this timeline as an admin: results open as Assessor (Lead Assessor in round 2). To only look, open a result and pick Read only in Act as.',
     );
     expect(readOnlyText('step_upcoming')).toBe('Your assessment step has not opened yet: results open read only until it does.');
     expect(readOnlyText('step_closed')).toBe('Your assessment step has closed: results open read only.');
     expect(readOnlyText('no_step')).toBe('This timeline has no step for your role: results open read only.');
+  });
+
+  describe('move-ahead-early (front contract § 4): results moved to the Lead / TPB step before it opens', () => {
+    const upcoming = { ...timeline().step!, position: 3, name: 'Lead assessment', state: 'upcoming' as const, opensAt: '2026-12-20T09:00' };
+    const early = (patch: Partial<WorklistTimeline> = {}) => timeline({ roles: ['LEAD_ASSESSOR'], step: upcoming, earlyOpen: true, ...patch });
+
+    const moved = row({ membershipId: 2, round: 2, readOnlyReason: null });
+    const waiting = row({ membershipId: 3, round: 2, readOnlyReason: 'step_upcoming' });
+    const roundOneClosed = row({ membershipId: 4, round: 1, readOnlyReason: 'step_closed' });
+    const SOME = 'Results moved ahead early can be assessed now; those marked read only open when your step does.';
+    const NONE = 'Some results were moved ahead early, but none listed here can be assessed yet; those marked read only open when your step does.';
+
+    it('a writable page on an early-open timeline has no read-only banner, it explains the early open instead', () => {
+      expect(readOnlyReasonOf(early(), true)).toBeNull();
+      expect(readOnlyText(readOnlyReasonOf(early(), true))).toBeNull();
+      expect(earlyOpenText(early(), true, [waiting, moved])).toBe(SOME);
+    });
+
+    it('`writable` is per timeline, not per scope: with no workable row listed, the note claims none can be assessed', () => {
+      // Every listed row still waits for the step: nothing here can be assessed.
+      expect(earlyOpenText(early(), true, [waiting, waiting])).toBe(NONE);
+      // Nothing listed (empty scope, or the filters hide everything): no claim that any can be assessed.
+      expect(earlyOpenText(early(), true, [])).toBe(NONE);
+      // F-036: a Lead's round-1 rows (step_closed) are not workable either, and carry no read-only mark.
+      expect(earlyOpenText(early(), true, [roundOneClosed, waiting])).toBe(NONE);
+      expect(earlyOpenText(early(), true, [roundOneClosed, moved, waiting])).toBe(SOME);
+    });
+
+    it('the note never promises that a closed step opens later: only rows marked read only (step_upcoming) do', () => {
+      for (const note of [SOME, NONE]) {
+        expect(note).not.toMatch(/the rest open|yours open/);
+        expect(note).toContain('those marked read only open when your step does');
+      }
+      // The mark goes on step_upcoming rows only, never on a round-1 row whose step closed.
+      expect(toRowVm(roundOneClosed, true).lockedNote).toBeNull();
+      expect(toRowVm(waiting, true).lockedNote).toBe('Read only until your step opens');
+    });
+
+    it('no early note without earlyOpen, without an upcoming step, or when the server says the page is not writable', () => {
+      expect(earlyOpenText(timeline({ step: upcoming }), true, [moved])).toBeNull();
+      expect(earlyOpenText(early({ step: { ...upcoming, state: 'in_progress' } }), true, [moved])).toBeNull();
+      expect(earlyOpenText(early({ step: null }), true, [moved])).toBeNull();
+      expect(earlyOpenText(null, true, [moved])).toBeNull();
+      // Not writable (a role the server does not open early): the step-upcoming banner stays, no early note.
+      expect(earlyOpenText(early(), false, [moved])).toBeNull();
+      expect(readOnlyReasonOf(early(), false)).toBe('step_upcoming');
+    });
+
+    describe('only a role with early opening (LEAD_ASSESSOR, TPB: server role-steps.ts) reads "Open early"', () => {
+      const at = (position: number, state: 'upcoming' | 'in_progress' | 'closed' = 'upcoming') => ({
+        ...upcoming,
+        position,
+        name: `Step ${position}`,
+        state,
+      });
+      const tagOf = (t: WorklistTimeline) => timelineOptions([t])[0].tag;
+
+      it('PPU only: step 5 upcoming on an early-open timeline is "Upcoming", with when it opens, and no early note', () => {
+        const ppu = early({ roles: ['PPU'], step: at(5), roleSteps: [{ role: 'PPU', ...at(5) }] });
+        expect(tagOf(ppu)).toBe('Upcoming');
+        expect(timelineOptions([ppu])[0].description).toBe('Opens 20 Dec 2026, 09:00 CET (Rome)');
+        expect(earlyOpenText(ppu, true, [moved])).toBeNull();
+      });
+
+      it('Admin only (no reviewer role): the live step 3 upcoming is "Upcoming", the page stays read only', () => {
+        const admin = early({ roles: ['ADMIN'], step: at(3), roleSteps: [] });
+        expect(tagOf(admin)).toBe('Upcoming');
+        expect(earlyOpenText(admin, true, [moved])).toBeNull();
+      });
+
+      it('Assessor only on a paused timeline (every step upcoming): "Upcoming"', () => {
+        const assessor = early({ roles: ['ASSESSOR'], step: at(1), roleSteps: [{ role: 'ASSESSOR', ...at(1) }] });
+        expect(tagOf(assessor)).toBe('Upcoming');
+        expect(earlyOpenText(assessor, true, [moved])).toBeNull();
+      });
+
+      it('Lead (step 1 closed as Assessor, step 3 upcoming as Lead): "Open early"', () => {
+        const lead = early({
+          roles: ['ASSESSOR', 'LEAD_ASSESSOR'],
+          step: at(3),
+          roleSteps: [{ role: 'ASSESSOR', ...at(1, 'closed') }, { role: 'LEAD_ASSESSOR', ...at(3) }],
+        });
+        expect(tagOf(lead)).toBe('Open early');
+        expect(earlyOpenText(lead, true, [moved])).toBe(SOME);
+      });
+
+      it('TPB (step 4 upcoming): "Open early"', () => {
+        const tpb = early({ roles: ['TPB'], step: at(4), roleSteps: [{ role: 'TPB', ...at(4) }] });
+        expect(tagOf(tpb)).toBe('Open early');
+        expect(earlyOpenText(tpb, true, [moved])).toBe(SOME);
+      });
+
+      it('the step in force must be the early role\'s own step: a Lead whose upcoming step in force is another role\'s is "Upcoming"', () => {
+        const lead = early({
+          roles: ['ASSESSOR', 'LEAD_ASSESSOR'],
+          step: at(1),
+          roleSteps: [{ role: 'ASSESSOR', ...at(1) }, { role: 'LEAD_ASSESSOR', ...at(3) }],
+        });
+        expect(tagOf(lead)).toBe('Upcoming');
+      });
+
+      it('an older server with no roleSteps falls back to the roles: Lead / TPB "Open early", PPU / Admin / Assessor "Upcoming"', () => {
+        expect(tagOf(early({ roles: ['LEAD_ASSESSOR'], step: at(3) }))).toBe('Open early');
+        expect(tagOf(early({ roles: ['TPB'], step: at(4) }))).toBe('Open early');
+        expect(tagOf(early({ roles: ['PPU'], step: at(5) }))).toBe('Upcoming');
+        expect(tagOf(early({ roles: ['ADMIN'], step: at(3) }))).toBe('Upcoming');
+        expect(tagOf(early({ roles: ['ASSESSOR'], step: at(1) }))).toBe('Upcoming');
+      });
+    });
+
+    it('picker: an early-open timeline with the step upcoming reads "Open early", with when the step opens', () => {
+      const [option] = timelineOptions([early()]);
+      expect(option.tag).toBe('Open early');
+      expect(option.description).toBe('Open early · step opens 20 Dec 2026, 09:00 CET (Rome)');
+      // earlyOpen once the step is open is just "Open".
+      expect(timelineOptions([early({ step: { ...upcoming, state: 'in_progress', closesAt: '2026-12-30T18:00' } })])[0].tag).toBe('Open');
+      // Without a readable moment: the words alone.
+      expect(timelineOptions([early({ step: { ...upcoming, opensAt: '' } })])[0].description).toBe('Open early');
+    });
+
+    it('row: on a writable page, an unmoved row (step_upcoming) is marked read only; a moved row (null) is not', () => {
+      expect(toRowVm(row({ readOnlyReason: 'step_upcoming' }), true).lockedNote).toBe('Read only until your step opens');
+      expect(toRowVm(row({ readOnlyReason: null }), true).lockedNote).toBeNull();
+      // A read-only page already says it in its banner: no mark on every row.
+      expect(toRowVm(row({ readOnlyReason: 'step_upcoming' }), false).lockedNote).toBeNull();
+      expect(toRowVm(row({ readOnlyReason: 'step_upcoming' })).lockedNote).toBeNull();
+    });
   });
 });

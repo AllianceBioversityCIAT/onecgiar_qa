@@ -219,6 +219,8 @@ export interface NewMembershipValues {
   title?: string | null;
   /** Move-ahead-early MAE-NFR-4: when an early move created this round-2 row; absent = NULL (a normal load). */
   movedEarlyAt?: Date;
+  /** Result-origin ROU-R-2: Reporting's `is_replicated` read at load; absent or null = unknown (NULL). */
+  isReplicated?: boolean | null;
 }
 
 /** Which unique key refused a membership: the cycle-wide active one, or this timeline's own per round. */

@@ -6,14 +6,17 @@ import {
   QaStatus,
   WorklistCounters,
   WorklistOptions,
+  WorklistOrigin,
   WorklistQuery,
   WorklistRow,
   WorklistSort,
   WorklistTimeline,
 } from '../../../core/api/assessment.models';
 import { toApiError } from '../../../core/http/api-envelope';
+import { silentErrors } from '../../../core/http/request-context';
 import { Toasts } from '../../../core/http/toasts';
 import { NOT_UNFINISHED_ANYMORE, RELEASED_AS_IS } from '../review/review-store';
+import { ResultsFiltersMemory } from './results-filters-memory';
 import { readOnlyReasonOf } from './results.mapper';
 
 export type ResultsState = 'loading' | 'ready' | 'error';
@@ -25,10 +28,12 @@ export interface ResultsFilters {
   readonly statuses: readonly QaStatus[];
   readonly programIds: readonly number[];
   readonly typeKeys: readonly string[];
+  /** MG, 14-Dec: New / Updated results. Kept from the URL always; sent only once the server shows it knows it. */
+  readonly origins: readonly WorklistOrigin[];
   readonly q: string;
 }
 
-export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], q: '' };
+export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], origins: [], q: '' };
 
 /** Rows per request ("Load more" asks for the next ones). */
 export const PAGE_LIMIT = 25;
@@ -62,6 +67,7 @@ const NO_COUNTERS: WorklistCounters = { pending: 0, finished: 0, total: 0 };
 export class ResultsStore {
   private readonly api = inject(AssessmentApi);
   private readonly toasts = inject(Toasts);
+  private readonly memory = inject(ResultsFiltersMemory);
 
   readonly state = signal<ResultsState>('loading');
   readonly error = signal('');
@@ -80,12 +86,22 @@ export class ResultsStore {
   readonly releasingId = signal<number | null>(null);
   /** A refresh after the first load: the table stays, only the request is running. */
   readonly refreshing = signal(false);
+  /** The running refresh asks for other rows (a filter or the search changed), not the same ones in another order. */
+  readonly refreshingQuery = signal(false);
+  /**
+   * The server knows New / Updated (MG, 14-Dec): its rows carry `isReplicated`, even as null. Only then is `origin` sent
+   * (an older server may refuse a parameter it does not know) and the Origin filter shown. An empty page says nothing.
+   * Starts from what the last visit learned, so coming back to the list asks once; any error forgets it (see `fail`).
+   */
+  readonly originSupported = signal(this.memory.originSupported);
 
   private filters: ResultsFilters = NO_FILTERS;
   private sort: ResultsSort | null = null;
   private generation = 0;
   /** A full load (timelines, options, first page) is running: a query change restarts it instead of refreshing the timeline still on screen. */
   private fullLoad = false;
+  /** The background check of `probeOrigin` ran already on this page visit. */
+  private originProbed = false;
 
   readonly timeline = computed(() => this.timelines().find((t) => t.id === this.timelineId()) ?? null);
   readonly readOnlyReason = computed(() => readOnlyReasonOf(this.timeline(), this.writable()));
@@ -102,6 +118,7 @@ export class ResultsStore {
     this.fullLoad = true;
     // A refresh this load overtakes never clears its own flag (its answer is dropped).
     this.refreshing.set(false);
+    this.refreshingQuery.set(false);
     this.state.set('loading');
     try {
       const answer = await firstValueFrom(this.api.timelines());
@@ -144,7 +161,7 @@ export class ResultsStore {
   async setFilters(filters: Omit<ResultsFilters, 'timelineId'>): Promise<void> {
     // The timeline asked for last (a switch still loading included), not the one still on screen.
     this.filters = { ...filters, timelineId: this.filters.timelineId ?? this.timelineId() };
-    await this.refresh();
+    await this.refresh(false, true);
   }
 
   /** Sorted on the server; `null` = the default order (by code). */
@@ -198,12 +215,13 @@ export class ResultsStore {
     }
   }
 
-  private async refresh(keepRows = false): Promise<void> {
+  private async refresh(keepRows = false, newQuery = false): Promise<void> {
     // No page to refresh yet (a full load is running or it failed): run the full load with the new query.
     if (this.fullLoad || this.state() === 'error') return this.load();
     if (this.timelineId() === null) return;
     const gen = ++this.generation;
     this.refreshing.set(true);
+    this.refreshingQuery.set(newQuery);
     // Keeping the rows = read back as many as were on screen (a list loaded past one request included).
     const wanted = keepRows ? Math.max(PAGE_LIMIT, this.rows().length) : PAGE_LIMIT;
     try {
@@ -216,7 +234,10 @@ export class ResultsStore {
       if (gen !== this.generation) return;
       this.fail(error);
     } finally {
-      if (gen === this.generation) this.refreshing.set(false);
+      if (gen === this.generation) {
+        this.refreshing.set(false);
+        this.refreshingQuery.set(false);
+      }
     }
   }
 
@@ -232,8 +253,13 @@ export class ResultsStore {
   private async fetchFirst(gen: number, limit = PAGE_LIMIT): Promise<void> {
     const id = this.timelineId();
     if (id === null) return;
-    const page = await firstValueFrom(this.api.worklist(id, { ...this.query(), limit }));
+    const query: WorklistQuery = { ...this.query(), limit };
+    const page = await firstValueFrom(this.api.worklist(id, query));
     if (gen !== this.generation) return;
+    if (page.rows.length) this.knowOrigin(page.rows.some((r) => Object.hasOwn(r, 'isReplicated')));
+    else if (!this.originSupported() && page.counters.total > 0) this.probeOrigin(gen, id);
+    // An Origin filter (a shared link, Back) waited for the server to show it knows it: ask again, now with it.
+    if (this.originSupported() && this.filters.origins.length && !query.origin) return this.fetchFirst(gen, limit);
     this.rows.set(page.rows);
     this.counters.set(page.counters);
     this.writable.set(page.writable);
@@ -249,6 +275,7 @@ export class ResultsStore {
       status: f.statuses,
       programId: f.programIds,
       resultTypeKey: f.typeKeys,
+      ...(this.originSupported() && f.origins.length ? { origin: f.origins } : {}),
       // Inner runs of spaces (a pasted title) become one, like the text the server matches against (UX-27).
       q: f.q.trim().replace(/\s+/g, ' ').slice(0, 200),
       ...(this.sort ? { sort: this.sort.key, dir: this.sort.dir } : {}),
@@ -266,7 +293,30 @@ export class ResultsStore {
     this.moreError.set('');
   }
 
+  /**
+   * A first page that matched nothing (a shared link or a reload with `?q=`) says nothing about the server, so the
+   * Origin filter stayed hidden although the timeline has results (UX sweep 15-Dec). One unfiltered row, once per page
+   * visit and in the background, tells whether the server knows New / Updated.
+   */
+  private probeOrigin(gen: number, id: number): void {
+    if (this.originProbed) return;
+    this.originProbed = true;
+    firstValueFrom(this.api.worklist(id, { limit: 1 }, silentErrors())).then(
+      (page) => {
+        if (gen === this.generation && page.rows.length) this.knowOrigin(page.rows.some((r) => Object.hasOwn(r, 'isReplicated')));
+      },
+      () => undefined, // silent: the Origin filter just stays hidden; the list itself already answered
+    );
+  }
+
+  private knowOrigin(supported: boolean): void {
+    this.originSupported.set(supported);
+    this.memory.originSupported = supported;
+  }
+
   private fail(error: unknown): void {
+    // A server rolled back refuses `origin` (400): "Try again" asks without it; a server that knows it says so again.
+    this.knowOrigin(false);
     this.error.set(toApiError(error).message);
     this.loadingMore.set(false);
     this.state.set('error');

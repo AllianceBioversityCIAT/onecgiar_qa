@@ -16,6 +16,7 @@
       searchPlaceholder="Search timelines"
       panelWidth="340px"
       listMaxHeight="none"
+      wrapDescriptions
       class="min-w-0"
     />
   }
@@ -51,6 +52,10 @@
           <qa-multi-select [value]="statuses()" (valueChange)="setStatuses($event)" [options]="statusOptions()" label="Status" [searchable]="false" panelWidth="340px" listMaxHeight="none" />
           <qa-multi-select [value]="programs()" (valueChange)="setPrograms($event)" [options]="programOptions()" label="Science program" searchPlaceholder="Search programs" emptyText="Nothing matches that search." panelWidth="320px" />
           <qa-multi-select [value]="types()" (valueChange)="setTypes($event)" [options]="typeOptions()" label="Result type" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
+          <!-- MG, 14-Dec: New / Updated results; only once the server sends isReplicated (an older one does not take `origin`). -->
+          @if (store.originSupported()) {
+            <qa-multi-select [value]="origins()" (valueChange)="setOrigins($event)" [options]="originOptions" label="Origin" [searchable]="false" [bulkActions]="false" panelWidth="280px" listMaxHeight="none" />
+          }
         </div>
 
         @if (applied().length) {
@@ -76,7 +81,17 @@
     } @else {
       @if (readOnly(); as text) {
         <p class="m-0 flex items-start gap-2 rounded-lg border border-(--border) bg-(--surface-2) px-3 py-2 text-(length:--fs-13) text-(--text-2)" role="status">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--text-muted)"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
+          @if (readOnlyIsInfo()) {
+            <!-- An Admin is not locked out: the line tells where to switch to looking only (Act as, inside a result). -->
+            <svg data-testid="read-only-info" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--text-muted)"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+          } @else {
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--text-muted)"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
+          }
+          <span>{{ text }}</span>
+        </p>
+      } @else if (earlyOpen(); as text) {
+        <p class="m-0 flex items-start gap-2 rounded-lg border border-(--border) bg-(--surface-2) px-3 py-2 text-(length:--fs-13) text-(--text-2)" role="status">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none text-(--accent)"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           <span>{{ text }}</span>
         </p>
       }
@@ -93,12 +108,25 @@
       } @else {
         <!-- Counters ignore the filters: they describe the whole timeline in the caller's scope. -->
         <p class="m-0 text-(length:--fs-13) text-(--text-3) tabular-nums" aria-live="polite">
+          @if (noMatch()) {
+          <!-- A search or filter that matches nothing: the timeline's counters would read as if the rows were there. -->
+          <span data-testid="results-match-count"><span class="font-semibold text-(--text-2)">0</span> of <span class="font-semibold text-(--text-2)">{{ store.counters().total }}</span> match</span>
+          } @else {
           <span class="font-semibold text-(--text-2)">{{ store.counters().pending }}</span> pending ·
           <span class="font-semibold text-(--text-2)">{{ store.counters().finished }}</span> finished ·
           <span class="font-semibold text-(--text-2)">{{ store.counters().total }}</span> in this timeline@if (store.counters().autoValidated; as auto) {, <span class="whitespace-nowrap">incl. <span class="font-semibold text-(--text-2)">{{ auto }}</span> auto-validated</span>}@for (c of roundTwoCounts(); track c.key) { · <span class="whitespace-nowrap"><span class="font-semibold text-(--text-2)">{{ c.count }}</span> {{ c.label }}</span>}
+          }
         </p>
 
-        @if (rows().length) {
+        <!-- QA-03: the Lead's round-2 review, from counters.roundTwoLead (unfiltered); no card before round 2 or on an older server. -->
+        @if (roundTwoLead(); as lead) {
+          <qa-round-two-lead-summary [summary]="lead" [filtered]="hasFilters()" />
+        }
+
+        @if (tableSkeleton()) {
+          <!-- A refresh with fewer than 10 rows on screen: the old rows half-faded read as the answer (UX sweep 15-Dec). -->
+          <qa-results-skeleton tableOnly />
+        } @else if (rows().length) {
           <!-- Results table: each row opens its review page (/results/:code). -->
           <qa-results-table
             [rows]="rows()"
@@ -124,10 +152,9 @@
             </div>
           </qa-results-table>
         } @else {
-          <div class="flex flex-col items-start gap-2">
-            <p class="m-0 text-(length:--fs-14) text-(--text-3)">No results match your filters.</p>
-            <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" (click)="clearAll()">Clear all</button>
-          </div>
+          <qa-state-card data-testid="results-no-match" [heading]="noMatchHeading()" message="Try another code or title, or clear the search and filters.">
+            <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="clearAll()">Clear all</button>
+          </qa-state-card>
         }
       }
     }

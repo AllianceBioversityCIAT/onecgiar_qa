@@ -203,6 +203,7 @@ describe('Worklist routes (e2e)', () => {
           removed_not_submitted: 0,
           not_finished: 0,
         },
+        roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
       });
       expect(res.body.data.writable).toBe(true);
       expect(res.body.data.noActiveRole).toBe(false);
@@ -215,6 +216,7 @@ describe('Worklist routes (e2e)', () => {
         title: 'Result 101',
         round: 1,
         updated: false,
+        isReplicated: null,
         program: { id: 1, code: 'SP01', name: 'Breeding' },
         resultType: { key: 'KP', label: 'Knowledge product' },
         comments: 0,
@@ -341,6 +343,109 @@ describe('Worklist routes (e2e)', () => {
       expect(search.status).toBe(200);
     });
 
+    describe('result origin (changes/result-origin-new-updated, ROU-R-3, ROU-R-4)', () => {
+      const codesOf = (res: request.Response) =>
+        res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
+
+      beforeEach(() => {
+        a.world.memberships.push(
+          membership(101, { isReplicated: true }),
+          membership(102, { isReplicated: false, programId: 1 }),
+          membership(103, { isReplicated: null }),
+          membership(104),
+          membership(105, { isReplicated: false, programId: 2 }),
+          // programId 2 rows that `origin=new` must remove: the AND test below needs them.
+          membership(106, { isReplicated: true, programId: 2 }),
+          membership(107, { isReplicated: null, programId: 2 }),
+        );
+      });
+
+      it('rows read true, false, null and null, and the key is present on every row', async () => {
+        const res = await a.send('get', '/timelines/1/worklist');
+        expect(res.status).toBe(200);
+        const rows = res.body.data.rows as Array<Record<string, unknown>>;
+        expect(rows.map((r) => r.isReplicated)).toEqual([
+          true,
+          false,
+          null,
+          null,
+          false,
+          true,
+          null,
+        ]);
+        expect(rows.every((r) => Object.hasOwn(r, 'isReplicated'))).toBe(true);
+        // The `updated` flag is not the origin.
+        expect(rows.every((r) => r.updated === false)).toBe(true);
+      });
+
+      it('no origin: the same rows as before, the null ones included', async () => {
+        const res = await a.send('get', '/timelines/1/worklist');
+        expect(codesOf(res)).toEqual([101, 102, 103, 104, 105, 106, 107]);
+      });
+
+      it.each([
+        ['origin=new', [102, 105]],
+        ['origin=updated', [101, 106]],
+        ['origin=new,updated', [101, 102, 105, 106]],
+        ['origin=new,updated,new', [101, 102, 105, 106]],
+        ['origin=new,new', [102, 105]],
+        ['origin=updated&origin=new', [101, 102, 105, 106]],
+      ])('%s lists %j', async (query, expected) => {
+        const res = await a.send('get', `/timelines/1/worklist?${query}`);
+        expect(res.status).toBe(200);
+        expect(codesOf(res)).toEqual(expected);
+      });
+
+      it('combines with another filter by AND', async () => {
+        // programId=2 alone returns 105, 106 and 107; origin=new alone returns 102 and 105.
+        const res = await a.send(
+          'get',
+          '/timelines/1/worklist?origin=new&programId=2',
+        );
+        expect(res.status).toBe(200);
+        expect(codesOf(res)).toEqual([105]);
+      });
+
+      it('the counters ignore origin', async () => {
+        const plain = await a.send('get', '/timelines/1/worklist');
+        const filtered = await a.send(
+          'get',
+          '/timelines/1/worklist?origin=updated',
+        );
+        expect(filtered.body.data.counters).toEqual(plain.body.data.counters);
+        expect(filtered.body.data.counters.total).toBe(7);
+      });
+
+      it('pages through the false rows only with meta.page.nextCursor', async () => {
+        const first = await a.send(
+          'get',
+          '/timelines/1/worklist?limit=1&origin=new',
+        );
+        expect(codesOf(first)).toEqual([102]);
+        const cursor = first.body.meta.page.nextCursor as string;
+        expect(typeof cursor).toBe('string');
+        const second = await a.send(
+          'get',
+          `/timelines/1/worklist?limit=1&origin=new&cursor=${encodeURIComponent(cursor)}`,
+        );
+        expect(codesOf(second)).toEqual([105]);
+        expect(second.body.meta.page.nextCursor).toBeNull();
+      });
+
+      it.each([
+        ['origin=old'],
+        ['origin='],
+        ['origin=new,old'],
+        [`origin=${Array.from({ length: 51 }, () => 'new').join(',')}`],
+      ])('%s: 400 VALIDATION_FAILED on origin', async (query) => {
+        const res = await a.send('get', `/timelines/1/worklist?${query}`);
+        expectError(res, 400, 'VALIDATION_FAILED');
+        expect(res.body.error.fields).toEqual([
+          expect.objectContaining({ field: 'origin' }),
+        ]);
+      });
+    });
+
     it('an unassigned timeline is a 404 TIMELINES_NOT_FOUND, byte-equal to a missing one', async () => {
       a.world.memberships.push(membership(301, { timelineId: 2 }));
       const unassigned = await a.send('get', '/timelines/2/worklist');
@@ -378,6 +483,157 @@ describe('Worklist routes (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.rows).toHaveLength(1);
       expect(res.body.data.writable).toBe(false);
+    });
+  });
+
+  // @akili-spec changes/lead-round-two-counts (RTL-R-1, RTL-R-2, RTL-R-3): the Lead's round-2 work by result state.
+  describe('counters.roundTwoLead', () => {
+    const LEAD_STEP = 3;
+    const TPB_STEP = 4;
+    const PPU_STEP = 5;
+    const admin = () => bearer('sub-admin');
+    const zeros = { validated: 0, escalated: 0, notYetAssessed: 0 };
+
+    beforeEach(() => {
+      // Timeline 4: the five steps of a round-2 timeline (assessors, programs, lead, tpb, ppu).
+      a.world.timelines.push({
+        id: 4,
+        name: 'Round two',
+        kind: 'official',
+        steps: [
+          ...defaultFakeSteps(),
+          {
+            position: TPB_STEP,
+            name: 'Step 4',
+            audience: 'tpb',
+            opensAt: '2026-06-01T00:00' as never,
+            closesAt: '2026-06-30T23:59' as never,
+          },
+          {
+            position: PPU_STEP,
+            name: 'Step 5',
+            audience: 'ppu',
+            opensAt: '2026-07-01T00:00' as never,
+            closesAt: '2026-07-31T23:59' as never,
+          },
+        ],
+      });
+    });
+
+    /** A membership of timeline 4, with its Lead row when `lead` is given. */
+    function seed(
+      resultCode: number,
+      extra: Partial<FakeMembership>,
+      lead?: 'pending' | 'quality_assessed' | 'escalated',
+    ): FakeMembership {
+      const m = membership(resultCode, { timelineId: 4, round: 2, ...extra });
+      a.world.memberships.push(m);
+      if (lead !== undefined) {
+        a.world.assessments.push({
+          id: m.id,
+          membershipId: m.id,
+          stepPosition: LEAD_STEP,
+          status: lead,
+        });
+      }
+      return m;
+    }
+
+    const counters = async (query = '') => {
+      const res = await a.send('get', `/timelines/4/worklist${query}`, {
+        token: admin(),
+      });
+      expect(res.status).toBe(200);
+      return res.body.data.counters;
+    };
+
+    it('counts a validated, an escalated and two not-yet-assessed round-2 results (a pending Lead row, and none)', async () => {
+      seed(201, {}, 'quality_assessed');
+      seed(202, {}, 'escalated');
+      seed(203, {}, 'pending');
+      seed(204, {});
+      const c = await counters();
+      expect(c.roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 1,
+        notYetAssessed: 2,
+      });
+      // The other counters are what they were: the four memberships by their own status.
+      expect(c.total).toBe(4);
+    });
+
+    it('an escalated result stays escalated after the TPB and the PPU finish it, and validated does not move', async () => {
+      seed(201, {}, 'quality_assessed');
+      const escalated = seed(202, {}, 'escalated');
+      expect((await counters()).roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 1,
+        notYetAssessed: 0,
+      });
+      a.world.assessments.push(
+        {
+          id: 9001,
+          membershipId: escalated.id,
+          stepPosition: TPB_STEP,
+          status: 'escalated',
+        },
+        {
+          id: 9002,
+          membershipId: escalated.id,
+          stepPosition: PPU_STEP,
+          status: 'quality_assessed',
+        },
+      );
+      const after = await counters();
+      expect(after.roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 1,
+        notYetAssessed: 0,
+      });
+      // The current step did move: the QA status is no longer the Lead's.
+      expect(after.byStatus.quality_assessed).toBe(2);
+    });
+
+    it('a round-2 result ended released_qaed with a pending Lead row, and an Auto-validated one with no Lead row, count in none', async () => {
+      seed(201, { ended: true, endReason: 'released_qaed' }, 'pending');
+      seed(202, { status: 'auto_validated' });
+      expect((await counters()).roundTwoLead).toEqual(zeros);
+    });
+
+    it('a Lead row finished before the result ended released_qaed keeps its bucket', async () => {
+      seed(
+        201,
+        { ended: true, endReason: 'released_qaed' },
+        'quality_assessed',
+      );
+      expect((await counters()).roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 0,
+        notYetAssessed: 0,
+      });
+    });
+
+    it('round-1 results count in none, and a timeline with no round 2 answers zeros', async () => {
+      seed(201, { round: 1 });
+      seed(202, { round: 1 });
+      a.world.assessments.push({
+        id: 9100,
+        membershipId: 1,
+        stepPosition: 1,
+        status: 'pending',
+      });
+      expect((await counters()).roundTwoLead).toEqual(zeros);
+    });
+
+    it('the programId and status filters and a one-row page give the same block', async () => {
+      seed(201, { programId: 1 }, 'quality_assessed');
+      seed(202, { programId: 2 }, 'escalated');
+      seed(203, { programId: 1 }, 'pending');
+      const whole = (await counters()).roundTwoLead;
+      expect(whole).toEqual({ validated: 1, escalated: 1, notYetAssessed: 1 });
+      expect((await counters('?programId=2')).roundTwoLead).toEqual(whole);
+      expect((await counters('?status=pending')).roundTwoLead).toEqual(whole);
+      expect((await counters('?limit=1')).roundTwoLead).toEqual(whole);
     });
   });
 
@@ -454,6 +710,7 @@ describe('Worklist routes (e2e)', () => {
         'cursor',
         'dir',
         'limit',
+        'origin',
         'programId',
         'q',
         'resultTypeKey',

@@ -54,10 +54,17 @@ const TONES: Record<QaBadgeStatus, string> = {
 export class QaBadge {
   readonly status = input<QaBadgeStatus>('neutral');
   readonly size = input<QaBadgeSize>('md');
+  /**
+   * A long label that may not fit its row (large text on a phone): wraps onto lines and shrinks with its row instead of
+   * running off the card. Off by default: a short status stays on one line, as before.
+   */
+  readonly wrap = input(false);
 
   protected readonly classes = computed(
     () =>
-      `inline-flex flex-none items-center gap-[5px] rounded-md font-medium whitespace-nowrap text-(length:--fs-12) ${
+      `inline-flex items-center gap-[5px] rounded-md font-medium text-(length:--fs-12) ${
+        this.wrap() ? 'min-w-0 whitespace-normal wrap-anywhere' : 'flex-none whitespace-nowrap'
+      } ${
         this.size() === 'sm' ? 'px-2 py-0.5' : 'px-[10px] py-[3px]'
       } ${TONES[this.status()]}`,
   );
