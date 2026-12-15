@@ -45,7 +45,7 @@ flowchart LR
 
 | Path | Change |
 |---|---|
-| `server/drizzle/0024_move_ahead_early_step_two.sql` + `meta/` + `rollback/` | New table `step_two_moves`; two nullable columns on `timeline_results` |
+| `server/drizzle/0025_move_ahead_early_step_two.sql` + `meta/` + `rollback/` | New table `step_two_moves`; two nullable columns on `timeline_results` |
 | `server/src/database/drizzle/schema/step-two-moves.ts` (new), `timeline-results.ts`, `index.ts` | Schema |
 | `server/src/assessment/step-two-readiness.ts` (new, pure) | Candidate classification per cell, ready flags, time gate reasons |
 | `server/src/assessment/step-two-move.service.ts`, `.store.ts`, `.controller.ts` (new), `dto/`, `models/` | Readiness, move, history; routes |
@@ -66,7 +66,7 @@ flowchart LR
 | `timeline_results` | `moved_to_step_two_at` | datetime NULL | When a move ended this round-1 membership. NULL = not moved |
 | `timeline_results` | `step_two_move_id` | int NULL FK → `step_two_moves.id` | Which move (who: `moved_by`) |
 
-- Migration **0024** (staging ends at 0023, dev at 0023 with 0022 reopen, P-15). Additive; rollback drops the FK, the columns, then the table (MySQL refuses to drop a column that still has an FK).
+- Migration **0025** (renumbered 2026-12-14: QA-11 holds 0024; staging ends at 0023, dev at 0023 with 0022 reopen, P-15). Additive; rollback drops the FK, the columns, then the table (MySQL refuses to drop a column that still has an FK).
 - No index on the stamp: it is read with rows already selected by key; the listing expression reads it per row.
 
 ## 6. API Design
@@ -217,7 +217,7 @@ Blast-radius triggers: `live-path` (admin move, SP respond, close), `shared-stat
 | P-12 | `programsStepStarted` is one boolean per timeline into `statusOf` and a literal in `statusSqlCase` | shared-state | `qa-status.ts:97, 194-207`; SQL literal `qa-status.ts:346-350`; `worklist.store.ts:489-492`; `worklist.service.ts:398` | 7632e68e | QA stage reads *Assessed* (Low) | — |
 | P-13 | Comments reach the program per comment only after `visible_to_program_at`, set by `markCommentsVisible` in the end | shared-state | `sp-view.store.ts:282`; `assessment.store.ts:1747` | 7632e68e | Early leak of comments (High) | — |
 | P-14 | An ended assessment refuses assessor writes (comment, validate, delete, Finish) with `AssessmentFinishedError`; a round-1 **withdraw** after the end stays allowed on purpose while step 1 or 2 is in progress (OQ-8) | live-path | `step-close.service.ts:460-463`; `assessment.service.ts:2693-2694, 2815` ("No `status` check for round 1 on purpose (OQ-8)"); `role-steps.ts:202-203, 214-221` | 7632e68e | Writes would need a gate (High); the withdraw needs DD-9 (applied) | — |
-| P-15 | Staging ends at `0023_move_ahead_early`; dev also has `0022_reopen_step_one`; next is 0024 | data-env | `ls server/drizzle`; `git ls-tree --name-only origin/dev server/drizzle/` | 7632e68e / dev de68653c | Journal collision (High) | — |
+| P-15 | Staging ends at `0023_move_ahead_early`; dev also has `0022_reopen_step_one`; next is 0024 (QA-11); this spec renumbered to 0025 on 2026-12-14 | data-env | `ls server/drizzle`; `git ls-tree --name-only origin/dev server/drizzle/` | 7632e68e / dev de68653c | Journal collision (High) | — |
 | P-16 | A required-idempotency POST uses `@Idempotent({ required: true })` | location | `loads.controller.ts:207-210`; `idempotent.decorator.ts:27-30` | 7632e68e | Route pattern (Low) | — |
 | P-17 | The step-3 gate: `earlyTimeGate` refuses unless `programs` is in force and in progress; the open round-1 count is timeline-wide; call sites at readiness, start and under the lock | live-path | `ingestion/early-readiness.ts:58-86`; `loads.store.ts:624-641`; `loads.service.ts:614-625, 798-809`; `loads.unit-of-work.ts:380-411` | 7632e68e | Chain missed a site (High) | — |
 | P-18 | `timeline_loads` is a poor home for a move (running lock per cycle, NOT NULL step/scope, listed as a load) | other | `schema/timeline-loads.ts:22, 84-121` | 7632e68e | DD-4 alternative (Low) | — |

@@ -1,6 +1,6 @@
--- Manual down script for 0024_move_ahead_early_step_two (changes/move-ahead-early-step-two, MAS-NFR-3).
+-- Manual down script for 0025_move_ahead_early_step_two (changes/move-ahead-early-step-two, MAS-NFR-3).
 -- Applied by a human, never by drizzle-kit or by an agent. Run it only on a
--- database where 0024 was applied, take a backup first, and run it WITHOUT
+-- database where 0025 was applied, take a backup first, and run it WITHOUT
 -- `--force` so the first failing statement stops the script.
 --
 -- LOSSY: it drops the two marks on `timeline_results` (`moved_to_step_two_at`,
@@ -13,8 +13,8 @@
 -- Order matters: the foreign key goes first, then the columns, then the table
 -- they pointed at.
 --
--- AFTER a rollback, delete the `0024` row from drizzle's `__drizzle_migrations`
--- table, or drizzle will not re-apply `0024`.
+-- AFTER a rollback, delete the `0025` row from drizzle's `__drizzle_migrations`
+-- table, or drizzle will not re-apply `0025`.
 ALTER TABLE `timeline_results` DROP FOREIGN KEY `timeline_results_step_two_move_id_step_two_moves_id_fk`;
 ALTER TABLE `timeline_results` DROP COLUMN `step_two_move_id`;
 ALTER TABLE `timeline_results` DROP COLUMN `moved_to_step_two_at`;

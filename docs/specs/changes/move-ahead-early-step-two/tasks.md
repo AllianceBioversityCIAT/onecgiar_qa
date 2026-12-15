@@ -58,9 +58,9 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 - **Size:** S · **Depends on:** none
 - **Requirements:** MAS-NFR-3; prerequisite of MAS-R-2, R-4, R-6, R-7
 - **Design refs:** § 5, P-15
-- **Scope:** `server/drizzle/0024_move_ahead_early_step_two.sql` + `meta/` snapshot + journal + `rollback/0024_*.down.sql`; new `schema/step-two-moves.ts`; `schema/timeline-results.ts` (`movedToStepTwoAt` datetime NULL, `stepTwoMoveId` int NULL FK); `schema/index.ts`. Backend route: nestjs-data (migration).
+- **Scope:** `server/drizzle/0025_move_ahead_early_step_two.sql (renumbered from 0024 on 2026-12-14)` + `meta/` snapshot + journal + `rollback/0025_*.down.sql`; new `schema/step-two-moves.ts`; `schema/timeline-results.ts` (`movedToStepTwoAt` datetime NULL, `stepTwoMoveId` int NULL FK); `schema/index.ts`. Backend route: nestjs-data (migration).
 - **Tests:** `schema.spec.ts`: new table columns and FKs; both new columns nullable, no default; SQL reads the generated file; rollback drops the FK, the columns, then the table.
-- **Verification:** server command; `grep -c 0024 server/drizzle/meta/_journal.json` = 1; journal tag before it is `0023_move_ahead_early` on staging.
+- **Verification:** server command; `grep -c 0025 server/drizzle/meta/_journal.json` = 1; journal tag before it is `0023_move_ahead_early` on staging.
 - **Falsifier:** declare `moved_to_step_two_at NOT NULL DEFAULT now` → the nullable/no-default test reading the SQL file goes red.
 - **Red run:** predicted — greenfield artifact (observed in T-1)
 - **Disqualifier:** a test that reads only the Drizzle object, never the SQL file.
@@ -208,7 +208,7 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 ## T-10: Walk it on qatest
 
 - **Status:** [ ]
-- **Size:** S · **Depends on:** T-9 (branch on `dev`, pipeline ran 0024)
+- **Size:** S · **Depends on:** T-9 (branch on `dev`, pipeline ran 0025)
 - **Requirements:** end-to-end MAS-R-1..R-6 on real data; settles P-24
 - **Design refs:** § 7, P-24
 - **Scope:** before merging to `dev`/`staging`: read F-060's reopen on `origin/feat/reopen-step-one` and settle P-24 (a stamped membership must not be reopenable, or the stamp is cleared there). Walk on a qatest timeline in step 1: matrix; move one fully Assessed cell; its program answers early; an assessor still writes on an unmoved result of the same timeline; the moved result refuses the assessor's withdraw; the chained step-3 move once the program resubmits.

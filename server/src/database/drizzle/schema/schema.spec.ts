@@ -469,12 +469,12 @@ describe('committed migrations', () => {
     }
   });
 
-  // changes/move-ahead-early-step-two MAS-NFR-3 (design 5, P-15): 0024 adds the
+  // changes/move-ahead-early-step-two MAS-NFR-3 (design 5, P-15): 0025 adds the
   // step_two_moves table and two nullable marks on timeline_results. Reads the
   // generated SQL files, not only the Drizzle objects.
-  describe('0024 move_ahead_early_step_two', () => {
+  describe('0025 move_ahead_early_step_two', () => {
     const upRaw = readFileSync(
-      `${migrationsDir}0024_move_ahead_early_step_two.sql`,
+      `${migrationsDir}0025_move_ahead_early_step_two.sql`,
       'utf8',
     );
     const up = upRaw
@@ -482,7 +482,7 @@ describe('committed migrations', () => {
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
     const down = readFileSync(
-      `${migrationsDir}rollback/0024_move_ahead_early_step_two.down.sql`,
+      `${migrationsDir}rollback/0025_move_ahead_early_step_two.down.sql`,
       'utf8',
     );
 
@@ -559,7 +559,7 @@ describe('committed migrations', () => {
       ]);
     });
 
-    it('keeps every identifier within MySQL 64 characters and ends the journal on 0024', () => {
+    it('keeps every identifier within MySQL 64 characters and ends the journal on 0025', () => {
       for (const id of upRaw.match(/`[^`]+`/g) ?? []) {
         expect(id.length - 2).toBeLessThanOrEqual(64);
       }
@@ -567,8 +567,8 @@ describe('committed migrations', () => {
         readFileSync(`${migrationsDir}meta/_journal.json`, 'utf8'),
       ) as { entries: { tag: string }[] };
       const tags = journal.entries.map((e) => e.tag);
-      expect(tags.filter((t) => t.startsWith('0024'))).toHaveLength(1);
-      expect(tags[tags.indexOf('0024_move_ahead_early_step_two') - 1]).toBe(
+      expect(tags.filter((t) => t.startsWith('0025'))).toHaveLength(1);
+      expect(tags[tags.indexOf('0025_move_ahead_early_step_two') - 1]).toBe(
         '0023_move_ahead_early',
       );
     });
@@ -3528,10 +3528,10 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
   });
 
-  it('puts the last journal entry (0024) at the greatest when, strictly above the superseded 0019', () => {
+  it('puts the last journal entry (0025) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0024_move_ahead_early_step_two');
-    expect(last.idx).toBe(24);
+    expect(last.tag).toBe('0025_move_ahead_early_step_two');
+    expect(last.idx).toBe(25);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);

@@ -212,3 +212,12 @@
 - Verification after the merge (Leader-inline): lint 1 baseline warning, build OK, unit `Tests 6 failed | 5669 passed | 9 skipped (5684)` (Windows baseline), e2e `Tests 1760 passed (1760)` → VERIFIED.
 - **Spec tension (to the coordinator/Santi):** MAS-R-4 *Clarification* ("GIVEN SP02 asks for clarification on a moved result while step 2 is upcoming") can no longer happen for new requests after LRM-R-5; only clarification rows stored before LRM-R-5 remain answerable. T-6 still proves the assessor-answer side on a stamped membership. Proposed amendment: reword the scenario to "a clarification request stored before LRM-R-5 on a moved result" or drop it.
 - spawns: implementer 18 calls, 92,561 tokens, ended complete.
+
+## Migration renumber 0024 → 0025 (2026-12-14)
+
+- Approved by Santi ("…renumera a 0025…"); numbering assigned by the coordinator: QA-11 = 0024, this spec = 0025, reopen = 0026.
+- Changes (implementer): `git mv` of the .sql, `meta/0025_snapshot.json` (id/prevId untouched — prevId chains to 0023 `1dd7a548-…`), rollback; rollback header comments; `_journal.json` last entry idx 25 / tag `0025_move_ahead_early_step_two`, `when` unchanged; `schema.spec.ts` shape pins (describe title, file names, journal tag/idx; `.sql` count stays 24); `schema/timeline-results.ts` comment; `design.md` § 4 file table, § 5 "Migration **0025** (renumbered …)", P-15 text. Leader: `tasks.md` T-1 scope/verification and T-10 dependency lines → 0025 (Correction Closure sweep: no `0024_move_ahead_early_step_two` left outside this log).
+- Verification: `pnpm drizzle-kit check` → "Everything's fine"; Leader re-run: lint 1 baseline warning, build OK, unit `Tests 6 failed | 5669 passed | 9 skipped (5684)`, journal `grep -c 0025` = 1 → VERIFIED. Falsifier: journal tag back to `0024_…` → 9 `schema.spec.ts` tests red (e.g. "ends the journal on 0025 … expected [] to have a length of 1"); reverted.
+- runtime events: provider rate limit (5-hour) mid-run ×1 → tree probed (renames + 5 files applied) → rung 3 resume-by-message recovered.
+- spawns: implementer 3 calls (after resume), 77,000 tokens, ended complete.
+- **Open before `dev` (binding, coordinator):** re-chain `0025_snapshot.json` `prevId` to QA-11's 0024 snapshot id and bump the journal `when` above QA-11's 0024 (or regenerate then); do not deploy to `dev` ahead of QA-11's 0024 without telling onecgiar-qa-a1.

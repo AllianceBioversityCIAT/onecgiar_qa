@@ -156,7 +156,7 @@ export const timelineResults = mysqlTable(
     // created this round-2 membership. NULL = not moved early; no default, so
     // existing rows never read as moved.
     movedEarlyAt: datetime('moved_early_at'),
-    // Added by migration 0024 (move-ahead-early-step-two MAS-NFR-3): when a
+    // Added by migration 0025 (move-ahead-early-step-two MAS-NFR-3): when a
     // move ended this round-1 membership early, and which move (its row holds
     // who). NULL = not moved; no default, so existing rows never read as moved.
     movedToStepTwoAt: datetime('moved_to_step_two_at'),
