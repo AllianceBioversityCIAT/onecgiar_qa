@@ -17,6 +17,7 @@ import {
   stepInForce,
   syncWindow,
   timelineHasLoad,
+  leadCenterOf,
   titleOf,
   type CycleMembership,
   type LoadSummary,
@@ -622,7 +623,9 @@ describe('skipVerdict: the carry of a not-finished round-1 result (FR-11)', () =
   });
 
   it('is not a round-1 rule: a round-1 sync of a marked membership is still ALREADY_IN_THIS_TIMELINE', () => {
-    expect(verdict(1, [marked])).toEqual({ reason: 'ALREADY_IN_THIS_TIMELINE' });
+    expect(verdict(1, [marked])).toEqual({
+      reason: 'ALREADY_IN_THIS_TIMELINE',
+    });
   });
 
   it('rule 1 still comes first: another timeline holding the code wins over the carry', () => {
@@ -1091,5 +1094,116 @@ describe('titleOf (FR-24, design 7.8)', () => {
   it('is null when general.title is absent', () => {
     expect(titleOf({})).toBeNull();
     expect(titleOf({ 'general.description': 'x' })).toBeNull();
+  });
+});
+
+// changes/sp-view-filters-export SVF-R-4, design 7.1. Expected values are the
+// spec's literals ('CENTER-02' with its label), not computed by the rule.
+describe('leadCenterOf (SVF-R-4, design 7.1)', () => {
+  const emoji = '\u{1F600}';
+  const labels = { centers: { 'CENTER-02': 'IITA - International Institute' } };
+  const none = { leadCenterId: null, leadCenterLabel: null };
+
+  it('takes the code of contributors.lead_center and its label from labels.centers', () => {
+    expect(
+      leadCenterOf({ 'contributors.lead_center': 'CENTER-02' }, labels),
+    ).toEqual({
+      leadCenterId: 'CENTER-02',
+      leadCenterLabel: 'IITA - International Institute',
+    });
+  });
+
+  it('trims the code before it looks the label up', () => {
+    expect(
+      leadCenterOf({ 'contributors.lead_center': ' CENTER-02 ' }, labels),
+    ).toEqual({
+      leadCenterId: 'CENTER-02',
+      leadCenterLabel: 'IITA - International Institute',
+    });
+  });
+
+  it('reads a finite number as its text', () => {
+    expect(leadCenterOf({ 'contributors.lead_center': 5 }, undefined)).toEqual({
+      leadCenterId: '5',
+      leadCenterLabel: null,
+    });
+    expect(
+      leadCenterOf(
+        { 'contributors.lead_center': 5 },
+        { centers: { '5': 'Five' } },
+      ),
+    ).toEqual({ leadCenterId: '5', leadCenterLabel: 'Five' });
+  });
+
+  it.each([
+    ['null', null],
+    ['an empty string', ''],
+    ['blank text', '   '],
+    ['an object', {}],
+    ['an array', ['CENTER-02']],
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['a boolean', true],
+    ['undefined', undefined],
+  ])('%s is no lead center: both null', (_name, value) => {
+    expect(leadCenterOf({ 'contributors.lead_center': value }, labels)).toEqual(
+      none,
+    );
+  });
+
+  it('a snapshot without the key has no lead center', () => {
+    expect(leadCenterOf({}, labels)).toEqual(none);
+  });
+
+  it('a code longer than 32 characters is none, and its label is not kept', () => {
+    const code = 'C'.repeat(33);
+    expect(
+      leadCenterOf(
+        { 'contributors.lead_center': code },
+        { centers: { [code]: 'x' } },
+      ),
+    ).toEqual(none);
+    const ok = 'C'.repeat(32);
+    expect(
+      leadCenterOf({ 'contributors.lead_center': ok }, undefined).leadCenterId,
+    ).toBe(ok);
+  });
+
+  it('keeps the code with a null label when the label is null, not a string, or missing', () => {
+    const v = { 'contributors.lead_center': 'CENTER-02' };
+    const code = { leadCenterId: 'CENTER-02', leadCenterLabel: null };
+    expect(leadCenterOf(v, { centers: { 'CENTER-02': null } })).toEqual(code);
+    expect(leadCenterOf(v, undefined)).toEqual(code);
+    expect(leadCenterOf(v, null)).toEqual(code);
+    expect(leadCenterOf(v, {})).toEqual(code);
+    expect(leadCenterOf(v, { centers: {} })).toEqual(code);
+    expect(
+      leadCenterOf(v, { centers: { 'CENTER-02': 7 as unknown as string } }),
+    ).toEqual(code);
+  });
+
+  it('keeps a label of exactly 255 characters and cuts a longer one at 255', () => {
+    const v = { 'contributors.lead_center': 'CENTER-02' };
+    expect(
+      leadCenterOf(v, { centers: { 'CENTER-02': 'a'.repeat(255) } })
+        .leadCenterLabel,
+    ).toBe('a'.repeat(255));
+    expect(
+      leadCenterOf(v, { centers: { 'CENTER-02': 'a'.repeat(300) } })
+        .leadCenterLabel,
+    ).toBe('a'.repeat(255));
+  });
+
+  it('never splits an emoji at the cut: 300 characters with an emoji straddling 255', () => {
+    const v = { 'contributors.lead_center': 'CENTER-02' };
+    // 254 letters, then an emoji (2 UTF-16 units, 1 code point), then 45 more.
+    const label = `${'a'.repeat(254)}${emoji}${'b'.repeat(45)}`;
+    const cut = leadCenterOf(v, {
+      centers: { 'CENTER-02': label },
+    }).leadCenterLabel;
+    expect(cut).toBe(`${'a'.repeat(254)}${emoji}`);
+    expect(Array.from(cut!)).toHaveLength(255);
+    // No lone surrogate remains.
+    expect(cut).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 });

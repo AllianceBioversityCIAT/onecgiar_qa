@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty-five SQL files', () => {
-    expect(files).toHaveLength(25);
+  it('are exactly twenty-six SQL files', () => {
+    expect(files).toHaveLength(26);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -608,6 +608,68 @@ describe('committed migrations', () => {
         '0024_result_origin',
       );
     });
+  });
+
+  // changes/sp-view-filters-export SVF-R-4, design 5: 0028 adds three nullable
+  // columns; the down script drops them. Reads the SQL files, not only the schema.
+  it('0028 adds the three lead center columns as nullable with no default, and its down script drops them', () => {
+    const upRaw = readFileSync(
+      `${migrationsDir}0028_sp_lead_center.sql`,
+      'utf8',
+    );
+    const statements = upRaw
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    expect(statements).toEqual([
+      'ALTER TABLE `timeline_results` ADD `lead_center_id` varchar(32) COLLATE utf8mb4_0900_ai_ci;',
+      'ALTER TABLE `timeline_results` ADD `lead_center_label` varchar(255) COLLATE utf8mb4_0900_ai_ci;',
+      'ALTER TABLE `timeline_results` ADD `lead_center_read_at` datetime;',
+    ]);
+    for (const s of statements) {
+      expect(s).not.toMatch(/NOT NULL/i);
+      expect(s).not.toMatch(/DEFAULT/i);
+    }
+    const down = readFileSync(
+      `${migrationsDir}rollback/0028_sp_lead_center.down.sql`,
+      'utf8',
+    );
+    for (const column of [
+      'lead_center_id',
+      'lead_center_label',
+      'lead_center_read_at',
+    ]) {
+      expect(down).toContain(
+        `ALTER TABLE \`timeline_results\` DROP COLUMN \`${column}\`;`,
+      );
+    }
+  });
+
+  it('declares the lead center columns nullable with no default on the schema', () => {
+    const columns = getTableConfig(schema.timelineResults).columns.filter((c) =>
+      c.name.startsWith('lead_center_'),
+    );
+    expect(columns.map((c) => c.name).sort()).toEqual([
+      'lead_center_id',
+      'lead_center_label',
+      'lead_center_read_at',
+    ]);
+    for (const c of columns) {
+      expect(c.notNull).toBe(false);
+      expect(c.hasDefault).toBe(false);
+    }
+  });
+
+  it('0028 is journal idx 28 and is later than every entry before it', () => {
+    const journal = JSON.parse(
+      readFileSync(`${migrationsDir}meta/_journal.json`, 'utf8'),
+    ) as { entries: Array<{ idx: number; when: number; tag: string }> };
+    const last = journal.entries.find((e) => e.idx === 28)!;
+    expect(last.tag).toBe('0028_sp_lead_center');
+    expect(last.idx).toBe(28);
+    for (const e of journal.entries.filter((x) => x.idx < 28)) {
+      expect(last.when).toBeGreaterThan(e.when);
+    }
   });
 
   // P2-3917 AC6 (DD-P6): 0015 adds one table, keyed once per (membership, field).
@@ -2274,6 +2336,9 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       is_replicated: 'boolean',
       moved_to_step_two_at: 'datetime',
       step_two_move_id: 'int unsigned',
+      lead_center_id: 'varchar(32) COLLATE utf8mb4_0900_ai_ci',
+      lead_center_label: 'varchar(255) COLLATE utf8mb4_0900_ai_ci',
+      lead_center_read_at: 'datetime',
     });
   });
 
@@ -3565,10 +3630,10 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
   });
 
-  it('puts the last journal entry (0025) at the greatest when, strictly above the superseded 0019', () => {
+  it('puts the last journal entry (0028) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0025_move_ahead_early_step_two');
-    expect(last.idx).toBe(25);
+    expect(last.tag).toBe('0028_sp_lead_center');
+    expect(last.idx).toBe(28);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);

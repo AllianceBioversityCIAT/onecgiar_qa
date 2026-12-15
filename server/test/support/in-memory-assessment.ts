@@ -177,6 +177,10 @@ export interface FakeMembership {
   /** The phase's result id (default: the result code) and year (default: the cycle's year, 2026). */
   resultId?: number;
   phaseYear?: number;
+  /** `timeline_results.lead_center_id`, `lead_center_label`, `lead_center_read_at` (sp-view-filters-export); absent = NULL. */
+  leadCenterId?: string | null;
+  leadCenterLabel?: string | null;
+  leadCenterReadAt?: Date | null;
 }
 
 export interface FakeAssessment {

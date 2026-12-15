@@ -196,7 +196,9 @@ function stepFilter(
 }
 
 /** Field key -> label, section label and catalog order; empty without a catalog (the sheet then shows the keys). */
-function fieldLabels(catalog: FieldCatalog | null): ExportContext['fields'] {
+export function fieldLabels(
+  catalog: FieldCatalog | null,
+): ExportContext['fields'] {
   if (catalog === null) return new Map();
   const sections = new Map(catalog.sections.map((s) => [s.key, s]));
   const sectionOrder = (key: string) =>
