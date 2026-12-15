@@ -159,6 +159,10 @@ export interface LotMembership {
   title?: string | null;
   /** Move-ahead-early MAE-NFR-4: set only by an early move's run, on each round-2 row it creates; absent = NULL. */
   movedEarlyAt?: Date;
+  /** KPM-R-1: the KP type, its filter key and MELIA, read at load; absent = NULL (a non-KP). */
+  kpType?: string | null;
+  kpTypeKey?: string | null;
+  kpIsMelia?: boolean | null;
 }
 
 export interface RecordLotCommand {

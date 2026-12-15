@@ -51,7 +51,7 @@ T-1 and T-2 are independent. T-3 and T-4 need both. T-5 needs T-2. T-6 needs T-5
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-3: Write the KP fields at load
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1, T-2
 - **Requirements:** KPM-R-1 (every load kind; Not a KP; Fixed at load), KPM-NFR-1

@@ -218,6 +218,10 @@ export interface NewMembershipValues {
   title?: string | null;
   /** Move-ahead-early MAE-NFR-4: when an early move created this round-2 row; absent = NULL (a normal load). */
   movedEarlyAt?: Date;
+  /** KPM-R-1: the KP type, its filter key and MELIA, read at load; absent = NULL (a non-KP). */
+  kpType?: string | null;
+  kpTypeKey?: string | null;
+  kpIsMelia?: boolean | null;
 }
 
 /** Which unique key refused a membership: the cycle-wide active one, or this timeline's own per round. */

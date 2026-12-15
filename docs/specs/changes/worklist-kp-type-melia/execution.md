@@ -77,3 +77,33 @@
 - Issues: pre-existing `node:sqlite` test failure on Node v20 (environment).
 - Final verification: green except the pre-existing environment failure (VERIFIED).
 - Running totals vs budget (7 tasks, ~850 LOC, 8 rounds): 2 tasks done, ~370 LOC (excl. generated snapshot), 2 review rounds.
+
+### T-3: Write the KP fields at load — PASS
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-15 |
+| Attempts | 1 |
+| Parallel with | T-4 (independent files) |
+| Skills | nestjs-data, nestjs-testing · effort medium |
+
+**Attempt 1**
+- Files changed: `server/src/ingestion/load-runner.ts` (spreads `...kpFieldsOf(result.resultTypeKey, result.values)` into the membership literal after `movedEarlyAt`), `server/src/ingestion/loads.unit-of-work.ts` (`LotMembership` optional `kpType`/`kpTypeKey`/`kpIsMelia`), `server/src/ingestion/loads.store.ts` (`NewMembershipValues` same), `server/test/support/in-memory-loads.ts` (keeps the three, `?? null`), `server/src/ingestion/load-runner.spec.ts` (KP, non-KP with KP keys, round-2 re-submission), `server/src/ingestion/load-runner.early.spec.ts` (early move: KP 5001 and non-KP 5002), `server/src/ingestion/loads.unit-of-work.spec.ts` (two column-list regexes T-2 had turned red, extended; stub-MySQL test: the three values are the last INSERT params), `server/test/ingestion-loads.e2e-spec.ts` (real load over HTTP: KPs `['Book','book',false]`, others null).
+- Red run: none before the code (the spread was written first); Falsifier 1 stands in.
+- Falsifier 1 (remove the spread): 3 FAIL — runner KP, round-2 KP, early KP: `expected [ null, null, null ] to deeply equal [ 'Journal Article', …(2) ]` (null, not undefined: the in-memory store maps absent → null). Reverted.
+- Falsifier 2 (hard-code the KP type key): non-KP test FAIL `expected [ 'Journal Article', …(2) ] to deeply equal [ null, null, null ]`. Reverted.
+- Implementer verification: `vitest run src/ingestion` 768 passed / 6 skipped / 0 failed; build clean; lint baseline only; full e2e 57 files / 1674 passed. Consumers `ingestion-early-start.e2e-spec.ts` pins no payload — unchanged, green.
+- Evidence re-run (Leader inline, after T-3 and T-4 reported): `vitest run src/ingestion src/assessment/kp-backfill.spec.ts src/assessment/assessment.module.spec.ts` 787 passed / 6 skipped; build clean; lint baseline only; `pnpm test:e2e` exit 0, 57 files / 1674 passed → **VERIFIED**.
+- Reviewer verdict: **PASS** — one literal covers round 1, round 2 and early; non-KP null; snapshot, hash and classify untouched; assertions read what `insertMembership` received (in-memory store and stub-MySQL params); e2e seeds no membership.
+- spawns: implementer 43 calls, 147540 tokens, ended complete; reviewer not reported by host, ended complete.
+
+**ADVISORY (not gating)**
+- RELIABILITY: the early-move test uses `!` on `moved.find(...)`; a `toBeDefined()` guard would give a clearer failure.
+- RISK: P-12 (real Reporting sends `knowledge_product.type` / `is_melia`) is still UNVERIFIED; settled on the qatest walk (timeline 58 KPs) after the dev deploy.
+- Note: `tsc --noEmit -p tsconfig.json` shows many pre-existing spec-fixture type errors (older columns such as `roundOneUnfinishedAt`); vitest and `nest build` do not type-check specs. Not caused by this spec.
+
+- Requirements covered: KPM-R-1 every load kind, Not a KP, Fixed at load; KPM-NFR-1.
+- Decisions: none.
+- Issues: none.
+- Final verification: green (VERIFIED).
+- Running totals vs budget (7 tasks, ~850 LOC, 8 rounds): 3 tasks done, ~690 LOC, 3 review rounds.
