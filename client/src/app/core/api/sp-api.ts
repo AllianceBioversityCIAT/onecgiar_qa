@@ -20,6 +20,9 @@ import {
 /** The list filters of `results`, in the order they go on the URL. */
 const LIST_PARAMS = ['status', 'resultTypeKey', 'mine', 'center', 'submittedBy', 'editedBy'] as const satisfies readonly (keyof SpResultsQuery)[];
 
+/** The filters of the program comments export: the list's, minus the QA-24 ones the server still refuses with 400 (`mine`, `submittedBy`, `editedBy`). */
+const EXPORT_PARAMS = ['status', 'resultTypeKey', 'center'] as const satisfies readonly (keyof SpResultsQuery)[];
+
 /** Same as the request-safety interceptor's default: no eternal spinner. */
 const SP_TIMEOUT_MS = 30_000;
 
@@ -99,6 +102,23 @@ export class SpApi {
           observe: 'response',
           responseType: 'blob',
         })
+        .pipe(catchError((error: unknown) => from(blobError(error)).pipe(switchMap((e) => throwError(() => e))))),
+    );
+  }
+
+  /**
+   * QA-24: every comment the program sees on the timeline, as .xlsx, for the results the list shows with the same
+   * filters. No envelope on success (the body is the file, its name in `Content-Disposition`); errors keep it.
+   */
+  programCommentsXlsx(timelineId: number, query: SpResultsQuery = {}): Observable<HttpResponse<Blob>> {
+    let params = programParams(query.programId ?? null);
+    for (const key of EXPORT_PARAMS) {
+      const values = query[key];
+      if (values?.length) params = params.set(key, values.join(','));
+    }
+    return this.call((headers) =>
+      this.http
+        .get(`${this.base}/sp/timelines/${timelineId}/comments.xlsx`, { headers, params, observe: 'response', responseType: 'blob' })
         .pipe(catchError((error: unknown) => from(blobError(error)).pipe(switchMap((e) => throwError(() => e))))),
     );
   }

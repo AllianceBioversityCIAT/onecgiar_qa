@@ -3,10 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { SP01, SP02, SP_API, meData, setupSpTesting, spErr, spOk, startSpSession, until } from '../../core/sp/sp-testing';
-import { SpResultRow, SpResults } from '../../core/api/sp.models';
+import { SpResultRow, SpResults, SpResultsQuery } from '../../core/api/sp.models';
 import { QaMultiSelect } from '../../ui';
 import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
+import { SpXlsxDownload } from './sp-xlsx-download';
 import { spResults, spTimelines } from './sp-fixtures';
 import { SpResultsPage } from './sp-results-page';
 
@@ -14,6 +15,7 @@ describe('SpResultsPage', () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
   let downloads: { resultCode: number; done: () => void }[];
+  let programDownloads: { timelineId: number; query: SpResultsQuery; done: () => void; fail: (e: unknown) => void }[];
 
   const el = () => harness.routeNativeElement as HTMLElement;
 
@@ -38,13 +40,20 @@ describe('SpResultsPage', () => {
 
   beforeEach(async () => {
     downloads = [];
+    programDownloads = [];
     const fakeCsv = {
       download: (_timelineId: number, resultCode: number) =>
         new Promise<void>((resolve) => {
           downloads.push({ resultCode, done: resolve });
         }),
     };
-    http = setupSpTesting(undefined, [{ provide: SpCsvDownload, useValue: fakeCsv }], [{ path: '', component: SpResultsPage }]);
+    const fakeXlsx = {
+      download: (timelineId: number, query: SpResultsQuery) =>
+        new Promise<void>((resolve, reject) => {
+          programDownloads.push({ timelineId, query, done: resolve, fail: reject });
+        }),
+    };
+    http = setupSpTesting(undefined, [{ provide: SpCsvDownload, useValue: fakeCsv }, { provide: SpXlsxDownload, useValue: fakeXlsx }], [{ path: '', component: SpResultsPage }]);
     await startSpSession(http);
     TestBed.inject(SpContext).setMe(meData());
   });
@@ -422,6 +431,72 @@ describe('SpResultsPage', () => {
   // QA-24 (Ángel's list, approved 14-Dec): center, submitted by, edited by and "my results". The SP list carries none of
   // them today; each filter shows only once the server's `options` carries its key, and only then is its param sent
   // (the server refuses an unknown query param with 400).
+  // QA-24: one file with every comment of the timeline, for the results the list shows.
+  describe('QA-24 export of the program comments', () => {
+    const exportAll = () => el().querySelector<HTMLButtonElement>('[data-testid="sp-export-all"]');
+    const centers = { centers: [{ key: 'CENTER-02', label: 'CIAT' }, { key: 'CENTER-05', label: 'IITA' }] };
+    const withCenters = (): SpResults => ({ ...spResults(), options: { ...spResults().options, ...centers } });
+    const picker = (label: string) =>
+      harness.routeDebugElement!.queryAll(By.directive(QaMultiSelect)).map((d) => d.componentInstance as QaMultiSelect).find((p) => p.label() === label)!;
+
+    it('shows the button once the list is in; it asks the whole timeline with the filters on screen', async () => {
+      await open();
+      expect(exportAll()).toBeNull();
+      await flushResults(7, withCenters());
+      expect(exportAll()?.textContent).toContain('Export all comments');
+
+      picker('Center').value.set(['CENTER-02', 'CENTER-05']);
+      await settle();
+      (await until(() => http.expectOne((r) => r.url === `${SP_API}/sp/timelines/7/results`))).flush(spOk(withCenters()));
+      await settle();
+
+      exportAll()!.click();
+      await settle();
+      expect(programDownloads.length).toBe(1);
+      expect(programDownloads[0].timelineId).toBe(7);
+      expect(programDownloads[0].query).toMatchObject({ programId: null, center: ['CENTER-02', 'CENTER-05'] });
+    });
+
+    it('a double click downloads once; the button shows the spinner and is disabled until the file is saved', async () => {
+      await open();
+      await flushResults(7);
+      exportAll()!.click();
+      exportAll()!.click();
+      await settle();
+      expect(programDownloads.length).toBe(1);
+      expect(exportAll()!.disabled).toBe(true);
+      expect(exportAll()!.getAttribute('aria-busy')).toBe('true');
+
+      programDownloads[0].done();
+      await settle();
+      expect(exportAll()!.disabled).toBe(false);
+      expect(el().querySelector('[data-testid="sp-export-all-error"]')).toBeNull();
+    });
+
+    it('a failure says "Download failed, try again" (never the server text) and the button works again', async () => {
+      await open();
+      await flushResults(7);
+      exportAll()!.click();
+      await settle();
+      programDownloads[0].fail(new Error('socket hang up'));
+      await settle();
+      expect(el().querySelector('[data-testid="sp-export-all-error"]')?.textContent?.trim()).toBe('Download failed, try again');
+      expect(el().textContent).not.toContain('socket hang up');
+      expect(exportAll()!.disabled).toBe(false);
+
+      exportAll()!.click();
+      await settle();
+      expect(programDownloads.length).toBe(2);
+      expect(el().querySelector('[data-testid="sp-export-all-error"]')).toBeNull();
+    });
+
+    it('a list with no results has nothing to export', async () => {
+      await open();
+      await flushResults(7, spResults({ rows: [] }));
+      expect(exportAll()!.disabled).toBe(true);
+    });
+  });
+
   describe('QA-24 filters that wait for the server', () => {
     const extraOptions = {
       mine: [
@@ -439,6 +514,16 @@ describe('SpResultsPage', () => {
     const pickers = () => harness.routeDebugElement!.queryAll(By.directive(QaMultiSelect)).map((d) => d.componentInstance as QaMultiSelect);
     const picker = (label: string) => pickers().find((p) => p.label() === label)!;
     const call = async (): Promise<TestRequest> => until(() => http.expectOne((r) => r.url === `${SP_API}/sp/timelines/7/results`));
+
+    it('a server whose options carry no centers shows no Center filter and sends no center, even with a kept pick', async () => {
+      TestBed.inject(SpContext).extraFilters.set({ centers: ['CENTER-02'] });
+      await open();
+      const first = await call();
+      expect(first.request.params.has('center')).toBe(false);
+      first.flush(spOk({ ...spResults(), options: { ...spResults().options, mine: [], submitters: [], editors: [] } }));
+      await settle();
+      expect(pickers().map((p) => p.label())).not.toContain('Center');
+    });
 
     it("today's server: only QA status and Result type, and a kept pick of a new filter is never sent", async () => {
       TestBed.inject(SpContext).extraFilters.set({ centers: ['CIAT'] });
