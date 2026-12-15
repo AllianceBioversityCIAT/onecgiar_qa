@@ -35,6 +35,7 @@ import { OvPace, PaceVm } from './ov-pace';
 import { PROGRAMS, RESULTS, qaStage } from '../results/results.mock';
 import { QaButtonImports, QaLoadingImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaSelectOption, QaStateCard } from '../../../ui';
 import { OvStages, StageStatus, TimelineStagesVm } from './ov-stages';
+import { OvTimelineDates, TimelineDatesVm, timelineDatesVm } from './ov-timeline-dates';
 import { LaneStepState, OvTimelineLanes, TimelineLaneVm } from './ov-timeline-lanes';
 import { OvTypeProgress, TypeProgressVm } from './ov-type-progress';
 import { fmt, parseDate, shortDate, timelineInfo } from './overview-calc';
@@ -200,6 +201,7 @@ const ROLE_OF: Readonly<Record<RoleName, OverviewRole | null>> = {
     QaMultiSelect,
     OvCycleHero,
     OvTimelineLanes,
+    OvTimelineDates,
     OvStages,
     OvPace,
     OvTypeProgress,
@@ -561,6 +563,9 @@ export class OverviewView {
       };
     }),
   );
+
+  /** F-096: the read-only "Timeline" card: the same timelines as the lanes, with every step and its dates. */
+  protected readonly timelineDates = computed<TimelineDatesVm[]>(() => timelineDatesVm(this.shown()));
 
   // ---------- Stages of one timeline (pop-up) ----------
   /** Timeline whose stages pop-up is open (kept while it animates out). */
