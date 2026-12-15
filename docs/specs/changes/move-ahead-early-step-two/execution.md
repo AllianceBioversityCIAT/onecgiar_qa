@@ -243,3 +243,23 @@
 - **Running totals vs budget:** tasks 7/10 · LOC ≈ 8,850 (budget ~6,000, overrun approved by Santi at the T-6 tripwire) · review rounds 10/~16.
 - **Final verification:** VERIFIED; Reviewer PASS.
 - **Coordinator update (onecgiar-qa-a1, 2026-12-14):** QA-11's `0024_result_origin` is on `origin/dev` (e4b9d5b3, `when` 1797288017046). At the `dev` merge (T-10 prerequisite): re-chain `0025_snapshot.json` `prevId` to 0024's snapshot id and set the journal `when` > 1797288017046 (ours is 1797273403006 today); dev also carries `0022_reopen_step_one`, so the dev-side `schema.spec.ts` `.sql` count needs +1 (25 → 26) as a dev-only merge fix. Not done on this branch yet: staging lacks 0024, so re-chaining here would break `drizzle-kit check` on the branch.
+
+### T-8: Prove nothing else changed — PASS
+
+- **Date:** 2026-12-14
+- **Attempts:** 1
+- **Attempt 1** (effort medium)
+  - files changed (new, tests only): `server/src/assessment/regression-without-step-two-move.spec.ts` (26), `server/src/ingestion/regression-without-step-two-move.spec.ts` (30), `server/test/regression-without-step-two-move.e2e-spec.ts` (27). No production change.
+  - Baseline adjustment (Leader, brief): pre-change rule taken from `origin/staging` `35ac639d` (merged in at 5fd02f7b), not `7632e68e`, because `feat/lead-review-mg-feedback` changed some readers in between; expected values hand-derived as literal tables.
+  - Implementer verification: lint baseline only; build clean; unit `6 failed | 5759 passed | 9 skipped` (Windows baseline); e2e `62 files, 1791 passed`.
+  - Falsifiers (executed, reverted hash-identical): (1) the three `moved: boolean = false` defaults in `role-steps.ts` → `true` → `Tests 6 failed | 20 passed (26)` (`expected true to be false`); (2) `movedToStepTwoOf` returns `{ movedToStepTwo: null }` → `Tests 6 failed | 21 passed (27)` (SP and assessor detail key sets gain `movedToStepTwo`).
+  - Spec diff `git diff 35ac639d -- 'server/**/*.spec.ts' 'server/test/**/*.e2e-spec.ts'`: 18 files, 3,865+/8−; every non-addition is a schema-shape pin (`assessment.write-store.spec.ts` lock select; `loads.unit-of-work.spec.ts` INSERT columns; `schema.spec.ts` `.sql` count 23→24 and journal tail → `0025`). Against `7632e68e`, the extra non-additions are in files with zero diff vs `35ac639d` — made by staging commits `0dc0644b`, `a1288d80`, `718cc1c4`, `50bb8f8e` (lead-review-mg-feedback).
+  - Evidence re-run (Leader-inline): lint 1 baseline warning, build OK, unit `Tests 6 failed | 5759 passed | 9 skipped (5774)`, e2e `Tests 1791 passed (1791)`, spec diff `18 files changed, 3865 insertions(+), 8 deletions(-)` → **VERIFIED**.
+  - Reviewer verdict: **PASS** — no tautological expected value; predicate table matches § 7.3 "Today" (visible = in_progress||closed, answerable = in_progress, clarification = authored && in_progress, started = in_progress||closed); exact key sets via sorted keys + `toEqual`; the one `toMatchObject` is the shared error-envelope helper.
+  - runtime events: none
+- **spawns:** implementer 48 calls, 180,687 tokens, ended partial (assumptions only); reviewer not reported by host, ended complete
+- **Not Done / Assumptions (verbatim):** The pre-change `programsAnswerableFor` did not exist as a function. At `35ac639d` it was the inline `programs step is 'in_progress'` check in the readers, so the table pins `answerable = (state === 'in_progress')`. The SQL form of the QA stage (`statusSqlCase` with `programsStepMoved` left out) is not re-pinned here. The existing `qa-status.spec.ts` "is the CASE the FR-5 table spells out, as text" test already pins it exactly with `p2_started = 0` and passes unedited. — Leader: closable.
+- **ADVISORY:** some § 7.3 reader rows (SP respond POST at each clock, assessor clarification answer/thread form, listing `commentsVisible` value, `worklist.service.ts:394` `clarificationWindowOpen`) have no new no-stamp row here — covered by unedited existing suites (MAS-R-8's stated proof); `_label` used as a lookup key (rename); half-stamped `movedToStepTwoOf` case belongs in its unit spec; baseline values checked against § 7.3/P-22, not the 35ac639d blobs.
+- **Requirements covered:** MAS-R-8, MAS-NFR-1.
+- **Running totals vs budget:** tasks 8/10 · LOC ≈ 9,500 (overrun approved) · review rounds 11/~16.
+- **Final verification:** VERIFIED; Reviewer PASS.

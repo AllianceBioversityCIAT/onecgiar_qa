@@ -173,7 +173,7 @@ T-5 and T-6 both edit `assessment.service.ts`: serial (T-5 first).
 
 ## T-8: Prove nothing else changed
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S · **Depends on:** T-6, T-7
 - **Requirements:** MAS-R-8, MAS-NFR-1
 - **Design refs:** § 2, DD-5, DD-8
