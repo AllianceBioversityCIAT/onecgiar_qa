@@ -81,6 +81,15 @@ function opensEarly(t: WorklistTimeline): boolean {
   return t.roleSteps.some((s) => EARLY_ROLES.has(s.role) && s.state === 'upcoming' && s.position === step.position);
 }
 
+/**
+ * Label only (Santi, 15-Dec): an Admin with no reviewer role also sees an early-open timeline as "Open early" with its
+ * step's real date, not "Upcoming". It changes no permission: `opensEarly` still decides what the page lets them do.
+ */
+function readsOpenEarly(t: WorklistTimeline): boolean {
+  if (opensEarly(t)) return true;
+  return t.earlyOpen === true && t.step?.state === 'upcoming' && t.roles.length > 0 && t.roles.every((r) => r === 'ADMIN');
+}
+
 /** `05 Nov 2026, 23:59 CET (Rome)` for a step moment; null when it is not a real `YYYY-MM-DDTHH:mm`. */
 function stepMoment(text: string): string | null {
   const m = splitMoment(text);
@@ -111,8 +120,8 @@ export function timelineOptions(timelines: readonly WorklistTimeline[]): readonl
       value: String(t.id),
       label: t.name,
       group: t.kind === 'official' ? 'Main batch' : 'Complementary batches',
-      description: t.step ? stepNote(t.step, opensEarly(t)) : undefined,
-      tag: t.step ? (opensEarly(t) ? OPEN_EARLY : STEP_STATE[t.step.state]) : undefined,
+      description: t.step ? stepNote(t.step, readsOpenEarly(t)) : undefined,
+      tag: t.step ? (readsOpenEarly(t) ? OPEN_EARLY : STEP_STATE[t.step.state]) : undefined,
     }));
 }
 
