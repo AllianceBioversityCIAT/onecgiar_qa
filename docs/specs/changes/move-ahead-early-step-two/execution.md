@@ -328,8 +328,27 @@
 | 5 | As that cell's program (SP): open a moved result | comments visible, writable; detail carries `movedToStepTwo { at, moveId }`; respond → 200 |
 | 6 | As an assessor of an UNMOVED cell of the same timeline: comment / validate | accepted (MAS-R-5 — if refused, STOP: regression) |
 | 7 | As the moved result's assessor: comment, validate, Finish, delete | 409 `ASSESSMENT_FINISHED`; withdraw a round-1 comment → 409 `ASSESSMENT_STEP_CLOSED` |
-| 8 | Unmoved result as SP before step 2 | not visible (404 / not listed) |
+| 8 | Unmoved result as SP before step 2 | listed (pre-existing P2-3911 list, status Pending) with 0 comments; detail shows no comments; respond refused (corrected 2026-12-15, see walk run 1) |
 | 9 | Step-3 drawer (`GET …/loads/early-readiness`) | moved cell carries `inStepTwo: true`; a mixed cell (moved + close-ended) has no key |
 | 10 | After the program resubmits: start the step-3 early load on the moved cell | 202, round 2 on the Lead step; a mixed cell → 409 `EARLY_STEP_NOT_PROGRAMS` |
 
 Gaps already known (record, do not block): MAS-NFR-4 latency on a ~500-result timeline (time step 1's readiness GET); readiness `available` vs a reopened moved result (P-24 fix pending on `feat/reopen-step-one`).
+
+#### T-10 walk run 1 (2026-12-15, qatest, by onecgiar-qa-a1 on Santi's behalf)
+
+Setup: `dev` with Yeck's front (build >= 184, `feat/cycle-move-ahead-step-two`), timeline 57 "AI flow validation 2026-12-10", Admin.
+
+| # | Result | Observed |
+|---|---|---|
+| 0/1 | PASS | Step-1 strip "No group is fully assessed yet · 122 not assessed"; readiness available. SP06 × Other output (10187, the only result of that type) made ready: Admin as Assessor → Approve all (14) → Finish. Strip → "1 group ready · 1 whole result type · 121 not assessed"; by result type, Other output "1 assessed · Ready", every other row "N not assessed" (KP row present). |
+| 2 | PASS | Drawer "1 result will move to QA round 1 · Step 2 (SP06 · 1)" → Yes, move results. Step 1 "1 moved ahead to step 2"; step 2 "Open early · Opens for the rest in 2 days · No group moved to step 2 early is fully resubmitted yet". |
+| 3 | not walked | Idempotent replay is API-only (the UI reuses the key only on retry); covered by `test/assessment-step-two-move.e2e-spec.ts`. |
+| 4 | not walked | 409 on a not-ready cell is API-only (the UI only lets Ready cells be picked); covered by the same e2e. |
+| 5 | not walked | 10187 had no comments, so it ended Quality Assessed; nothing for the program to answer. |
+| 6 | PASS | Unmoved 10185 (SP06 Policy change) as Assessor: Approve all (18) / Approve / Add comment present (writable) — MAS-R-5 holds. |
+| 7 | PASS | 10187 as Assessor: "This assessment is read only for you", no Approve / Comment / Finish buttons. |
+| 8 | PASS (script corrected) | SP view (prtest embed, SP06, timeline 57, step 2 Upcoming) lists all 10 SP06 results: 10187 "Quality Assessed"; 9 unmoved (8612, 8646, 8932, 10114, 10179, 10185, 10189, 10190, 10194) "Pending", 0 comments. |
+| 9/10 | not walked | Step-3 chain needs the program to resubmit a moved result. |
+
+- **Step 8 finding, settled (Leader, 2026-12-15): not a gap.** Listing a program's results before step 2 is the pre-existing P2-3911 SP list (`staging`'s `sp-view.service.ts` passes `commentsVisible: commentsVisibleIn(stepState)` and lists every round-1 row, comment count `0` while the programs step is upcoming). MAS-R-5 forbids the program seeing the **comments** of unmoved results before step 2, not the rows. This spec only added `movedCommentsVisible`, which counts comments on stamped rows (`sp-view.store.ts` `countFor`); unmoved rows still count `0`, and `commentsOf` returns `[]` for them. The script's "404 / not listed" expectation was the Leader's error; row 8 corrected.
+- **Still to walk before `[x]`:** step 5 (a moved result **with** comments: the SP sees and answers them while step 2 is upcoming) and steps 9/10 (after that program resubmits). Steps 3/4 rest on e2e evidence unless Santi wants them by API.
