@@ -92,3 +92,9 @@
 - **Idea:** today, once one comment on a field is escalated, the other comments of that field can only be escalated (no *Agree with the program*), and *Check all* is refused while any field is escalated. The Lead may want to agree with one comment without greening the field. Review with MG whether *Agree* should close a sibling comment without greening the field (spec `changes/lead-review-mg-feedback`, rule JD-4 kept as is).
 - **Verdict:** 🟡 a rule change in the server's decision and validation checks, plus the front's choices; needs MG's decision first.
 - **What is needed:** business decision (MG, via Santi); then a back change (Santi) and a front change (Yeck).
+
+## 2026-12-15 · Santi · Enforce two assessors for MELIA knowledge products
+
+- **Idea:** F-074 says a MELIA KP needs two assessors. Today QA only shows the MELIA pill and filter (spec `changes/worklist-kp-type-melia`); nothing stops one assessor from finishing the result alone. Enforce the second assessor: a MELIA KP cannot leave round 1 until two different assessors have finished it.
+- **Verdict:** 🔴 changes the QA flow (finish rule, statuses, worklist counters) and needs a business rule for who the second assessor is and what happens when only one is assigned.
+- **What is needed:** business decision (MG / Ángel, via Santi); then a spec of its own (`/akili-propose`), back change in the finish rule (Santi) and a front change for the second-review state (Yeck).

@@ -206,3 +206,18 @@
 ## Gate after T-6 — Budget tripwire (2026-12-15)
 - Tripwire: 1,887 LOC in `server/` against ~1,800 after 6 of 7 tasks. Stopped for the user (never auto-approved).
 - Decision (Santi, 2026-12-15): continue to T-7 with ~2,050 LOC and 13 review rounds; recorded in `design.md` §12 and the `tasks.md` header.
+
+### T-7: Contract note and docs — PASS (attempt 2)
+
+**Attempt 1 — Reviewer FAIL**
+- Files changed: `server/test/support/without-title-backfill.ts` (`emptyKpBackfillStore`; `withoutTitleBackfill` also overrides `KP_BACKFILL_STORE`; names unchanged), `server/test/AGENTS.md`, `server/src/assessment/AGENTS.md` (options 2 statements; `kp-backfill.ts` row; helper line), `docs/qa-context.md` (two dated KP items; A1 and P-12 under *Open questions*), `docs/ideas.md` (enforce two assessors for MELIA, 🔴), new `docs/specs/changes/worklist-kp-type-melia/front-contract.md`.
+- Falsifier (helper): e2e `KpBackfill` lines before 418, after 0. Grep table: every name in the note hits the model, DTO or service.
+- Implementer verification: e2e exit 0, 57 files / 1686 passed; build exit 0; lint baseline only.
+- Evidence re-run (Leader inline): `pnpm test:e2e` exit 0, 57 / 1686, `KpBackfill` lines 0; build clean; lint baseline only → VERIFIED.
+- Reviewer verdict: **FAIL** (verbatim issue):
+  1. **Discovered Issue:** The worklist example in `front-contract.md` shows `"resultType": { "key": "KP", "label": "Knowledge product" }`. The shipped KP result type key is `knowledge_product` (`KP_TYPE_KEY`, server/src/ingestion/kp-classifier.ts:44), and the row's `kp` is built only when `resultTypeKey === KP_TYPE_KEY` (worklist.service.ts:684). Yeck could copy `"KP"` into the front, for example to decide which rows are KPs, and that check would never match. "Illustrative values" is fine for ids and counts, not for a fixed constant the contract depends on.
+     **Violated Rule:** tasks.md T-7 Disqualifier: "a note written from the design instead of the shipped code". Also the note's own promise ("Written from the shipped server code") and requirements.md KPM-R-7.
+     **Remediation Suggestion:** Change the example to `"resultType": { "key": "knowledge_product", "label": "Knowledge product" }`. Optionally add one line saying that `kp` is non-null exactly when `resultType.key === 'knowledge_product'`.
+- ADVISORY (attempt 1): mark the options example "(trimmed to the new part)"; "no ASCII letters or digits" is more precise; the helper name `withoutTitleBackfill` now covers both backfills (rename later).
+- spawns: implementer 17 calls, 116919 tokens, ended complete; reviewer not reported by host, ended complete.
+- Next: attempt 2, effort medium → high, same Implementer context resumed with the FAIL report verbatim.

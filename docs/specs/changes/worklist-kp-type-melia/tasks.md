@@ -119,7 +119,7 @@ T-1 and T-2 are independent. T-3 and T-4 need both. T-5 needs T-2. T-6 needs T-5
 - **Skills:** nestjs-feature, nestjs-testing
 
 ## T-7: Contract note and docs
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-3, T-4, T-6
 - **Requirements:** KPM-R-7 (front contract note), design 7.5 (AGENTS counts)
