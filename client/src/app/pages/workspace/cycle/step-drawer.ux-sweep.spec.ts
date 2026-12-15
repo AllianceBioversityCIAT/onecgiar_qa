@@ -38,6 +38,9 @@ describe('StepDrawer UX sweep (15-Dec)', () => {
     await mount(1);
     expect(loadBtn()).toBeUndefined();
     expect(loadValue()).toBe('No');
+    // The note follows the value: no "by hand" next to a "No".
+    expect(loadSection().textContent).not.toContain('by hand');
+    expect(loadSection().textContent).toContain('Results are not loaded into this step.');
   });
 
   it('step 4 (no round either) offers no load button and says "No"', async () => {
@@ -50,6 +53,8 @@ describe('StepDrawer UX sweep (15-Dec)', () => {
     await mount(0);
     expect(loadValue()).toBe('Yes');
     expect(loadSection().textContent).toContain('Starts QA round 1');
+    expect(loadSection().textContent).toContain('You load results into this step by hand');
+    expect(loadSection().textContent).not.toContain('Results are not loaded');
   });
 
   it('a live step that starts a round and has not loaded yet offers the load action', async () => {

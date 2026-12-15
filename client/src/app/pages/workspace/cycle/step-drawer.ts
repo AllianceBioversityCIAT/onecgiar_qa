@@ -262,7 +262,7 @@ interface StepDraft {
           <div class="flex items-start gap-4">
             <div class="flex min-w-0 flex-1 flex-col gap-1">
               <h3 id="cycle-step-load" class="m-0 text-(length:--fs-14) font-semibold text-(--text)">Loads results</h3>
-              <p class="m-0 text-(length:--fs-12) leading-[1.5] text-pretty text-(--text-muted)">You load results into this step by hand: what was submitted since the last load, plus what the programs corrected.</p>
+              <p class="m-0 text-(length:--fs-12) leading-[1.5] text-pretty text-(--text-muted)">{{ d.batch ? 'You load results into this step by hand: what was submitted since the last load, plus what the programs corrected.' : 'Results are not loaded into this step.' }}</p>
               @if (d.batch) {
                 <span class="mt-1 inline-flex items-center gap-1 self-start rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium text-(--text-3)">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7" /></svg>
