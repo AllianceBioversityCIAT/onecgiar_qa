@@ -1,13 +1,16 @@
 import { Component, input } from '@angular/core';
 import { QaTooltipImports } from '../../../ui';
 
-/** ⓘ next to the result code: science program, timeline, step, assessor, submitted. */
+/**
+ * ⓘ next to the result code: science program, timeline, step, assessor, submitted.
+ * 18px drawn, 32px to hit (`before:` inset, WCAG 2.5.8 asks 24); a tap opens it (`qaTooltip`).
+ */
 @Component({
   selector: 'qa-review-code-info',
   imports: [QaTooltipImports],
   host: { class: 'contents' },
   template: `
-    <button type="button" [qaTooltip]="info" aria-label="Result details" class="flex size-[18px] flex-none items-center justify-center rounded-full p-0 text-(--text-muted) hover:text-(--primary) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">
+    <button type="button" [qaTooltip]="info" aria-label="Result details" data-testid="review-code-info" class="relative flex size-[18px] flex-none items-center justify-center rounded-full p-0 text-(--text-muted) before:absolute before:-inset-[7px] before:content-[''] hover:text-(--primary) focus-visible:shadow-(--focus-ring) focus-visible:outline-none">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg>
     </button>
     <ng-template #info>
