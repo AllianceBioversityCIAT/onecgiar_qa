@@ -1376,4 +1376,92 @@ describe('ResultsView on the worklist API', () => {
       expect(api.released).toEqual([]);
     });
   });
+
+  describe('F-095: filter by assessor (MG, 15-Dec), only when the server offers `assessors`', () => {
+    interface Comp { setAssessors(v: readonly string[]): void; clearAll(): void }
+    const comp = (harness: RouterTestingHarness) => harness.routeDebugElement!.componentInstance as Comp;
+    const ASSESSORS = [{ id: 1060, nickname: 'Assessor MC' }, { id: 8, nickname: null }];
+    const withAssessors = () => {
+      api.optionsAnswer = () => of({ ...OPTIONS, assessors: ASSESSORS } as WorklistOptions);
+    };
+    const assessorFilter = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('qa-multi-select button[aria-label="Assessor"], qa-multi-select button[aria-label^="Assessor, "]');
+    const assessorChip = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('button[aria-label="Remove Assessor filter"]');
+
+    it('an older server (no `assessors` in the options): no filter, no chip, nothing sent', async () => {
+      const harness = await open('/results');
+      expect(assessorFilter(harness)).toBeNull();
+      expect('assessedBy' in api.last().query).toBe(false);
+    });
+
+    it('empty `assessors`: no filter either', async () => {
+      api.optionsAnswer = () => of({ ...OPTIONS, assessors: [] } as WorklistOptions);
+      const harness = await open('/results');
+      expect(assessorFilter(harness)).toBeNull();
+    });
+
+    it('with `assessors` the filter shows; a null nickname reads "Assessor #id"', async () => {
+      withAssessors();
+      const harness = await open('/results');
+      const button = assessorFilter(harness)!;
+      expect(button).not.toBeNull();
+      button.click();
+      await settle(harness);
+      const panel = document.querySelector('[role="dialog"], [role="listbox"], [data-multi-panel]') ?? document.body;
+      const labels = [...panel.querySelectorAll<HTMLElement>('[role="checkbox"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
+      expect(labels).toEqual(expect.arrayContaining([expect.stringContaining('Assessor MC'), expect.stringContaining('Assessor #8')]));
+    });
+
+    it('picking assessors sends `assessedBy` (ids), writes it to the URL with a chip; removing the chip drops both', async () => {
+      withAssessors();
+      const harness = await open('/results');
+      comp(harness).setAssessors(['1060', '8']);
+      await settle(harness);
+      expect(api.last().query.assessedBy).toEqual([1060, 8]);
+      expect(router.url).toContain('assessedBy=1060,8');
+      expect(assessorChip(harness)).not.toBeNull();
+      assessorChip(harness)!.click();
+      await settle(harness);
+      expect('assessedBy' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('assessedBy=');
+    });
+
+    it('`assessedBy` in the URL is read (ids only, once each) and sent on the first request', async () => {
+      withAssessors();
+      await open('/results?assessedBy=1060,1060,8,abc');
+      expect(api.calls[0].query.assessedBy).toEqual([1060, 8]);
+    });
+
+    it('a URL assessor the server does not offer (old server) leaves the query and the URL', async () => {
+      const harness = await open('/results?assessedBy=1060');
+      expect('assessedBy' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('assessedBy=');
+      expect(assessorChip(harness)).toBeNull();
+    });
+
+    it('Clear all drops the assessors too', async () => {
+      withAssessors();
+      const harness = await open('/results?assessedBy=1060');
+      expect(assessorChip(harness)).not.toBeNull();
+      comp(harness).clearAll();
+      await settle(harness);
+      expect('assessedBy' in api.last().query).toBe(false);
+      expect(assessorChip(harness)).toBeNull();
+    });
+
+    it('the counters are the server\'s, whatever the filter (they do not follow the rows shown)', async () => {
+      withAssessors();
+      api.pageAnswer = (_id, q) =>
+        of(page(q.assessedBy ? [row('9890')] : [row('9890'), row('9891')], { counters: { pending: 5, finished: 3, total: 8 } }));
+      const harness = await open('/results');
+      const before = text(harness);
+      comp(harness).setAssessors(['1060']);
+      await settle(harness);
+      expect(codes(harness)).toEqual(['9890']);
+      const store = (harness.routeDebugElement!.componentInstance as { store: { counters(): unknown } }).store;
+      expect(store.counters()).toEqual({ pending: 5, finished: 3, total: 8 });
+      expect(before).toBeTruthy();
+    });
+  });
 });

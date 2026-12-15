@@ -140,6 +140,8 @@ export interface WorklistQuery {
   readonly resultTypeKey?: readonly string[];
   /** MG, 14-Dec: new and/or updated results (`isReplicated`). Send only to a server whose rows carry `isReplicated`. */
   readonly origin?: readonly WorklistOrigin[];
+  /** F-095: user ids of the assessors (same criterion as the "Assessed by" column). Counters do not follow it. */
+  readonly assessedBy?: readonly number[];
   /** Result code (exact or prefix) or title (contains), at most 200 characters. */
   readonly q?: string;
   readonly sort?: WorklistSort;
@@ -265,6 +267,8 @@ export interface WorklistOptions {
   readonly programs: readonly ProgramRef[];
   readonly resultTypes: readonly KeyLabel[];
   readonly statuses: readonly KeyLabel<QaStatus>[];
+  /** F-095: the people the "Assessor" filter offers. Absent (an older server) or empty = no filter. */
+  readonly assessors?: readonly Person[];
 }
 
 // ── Assessment view (§ 5) ───────────────────────────────────────────────────

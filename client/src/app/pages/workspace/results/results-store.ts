@@ -30,10 +30,12 @@ export interface ResultsFilters {
   readonly typeKeys: readonly string[];
   /** MG, 14-Dec: New / Updated results. Kept from the URL always; sent only once the server shows it knows it. */
   readonly origins: readonly WorklistOrigin[];
+  /** F-095: user ids of the assessors to filter by (`?assessedBy=`). */
+  readonly assessorIds: readonly number[];
   readonly q: string;
 }
 
-export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], origins: [], q: '' };
+export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], origins: [], assessorIds: [], q: '' };
 
 /** Rows per request ("Load more" asks for the next ones). */
 export const PAGE_LIMIT = 25;
@@ -276,6 +278,7 @@ export class ResultsStore {
       programId: f.programIds,
       resultTypeKey: f.typeKeys,
       ...(this.originSupported() && f.origins.length ? { origin: f.origins } : {}),
+      ...(f.assessorIds.length ? { assessedBy: f.assessorIds } : {}),
       // Inner runs of spaces (a pasted title) become one, like the text the server matches against (UX-27).
       q: f.q.trim().replace(/\s+/g, ' ').slice(0, 200),
       ...(this.sort ? { sort: this.sort.key, dir: this.sort.dir } : {}),
