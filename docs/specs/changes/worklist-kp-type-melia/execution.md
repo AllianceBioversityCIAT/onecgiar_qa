@@ -173,3 +173,32 @@
 - Issues: none.
 - Final verification: green (VERIFIED).
 - Running totals vs budget (7 tasks, ~1,800 LOC, 12 rounds): 5 tasks done, 1288 LOC in `server/` since `8f6d7e92` (snapshot excluded), 6 review rounds.
+
+### T-6: Worklist service and HTTP: `kp`, `kpType`, `melia`, `kpTypes` — PASS
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-15 |
+| Attempts | 1 |
+| Skills | nestjs-feature, nestjs-testing · effort medium |
+
+**Attempt 1**
+- Files changed: `server/src/assessment/worklist.service.ts` (`WorklistQuery.kpTypeKeys` / `melia`; `WorklistKp`, `WorklistRow.kp`, `WorklistOptions.kpTypes`; private `scopeFor(user, timeline, access, statuses, hasLoad)`; `list` keeps `withLoad`, passes `[...new Set(…)]` and `melia === true`; `options` uses `hasLoad: true`, no `withLoad`, no role → `kpTypes: []`; `kpTypeOptions()` label = most frequent spelling, tie by code unit, sort `localeCompare` en/base then key; `toRow` `kp` only when `resultTypeKey === KP_TYPE_KEY`), `server/src/assessment/dto/worklist.query.ts` (`kpType`, `melia` per design 7.6), `server/src/assessment/worklist.controller.ts` (mapping + descriptions), `server/src/assessment/models/worklist.model.ts` (`WorklistKpModel`, `WorklistKpTypeOptionModel`, `WorklistRowModel.kp`, `WorklistOptionsModel.kpTypes`), `server/src/assessment/worklist.service.spec.ts`, `server/test/assessment-worklist.e2e-spec.ts` (400 cases on the `kpType` / `melia` field only, TOO_LONG at 65 vs 200 at 64, `kp` on rows, filters, `kpTypes`; OpenAPI query-name list).
+- Red run: not pure greenfield (implementation written first). Observed reds in the touched assertions: service FR-6 column keys `+ "kp"`; e2e row `toEqual` `+ "kp": null`.
+- Falsifier 1 (`kp` for every row): FAIL `expected { type: null, typeKey: null, …(2) } to be null`. Falsifier 2 (`IsIn(['true','false'])`): `melia=false` e2e FAIL `expected 200 to be 400`. Falsifier 3 (`withLoad` in options): FAIL `expected 3 to be 2`. Falsifier 4 (`localeCompare` tie-break): tie row FAIL. All reverted.
+- Implementer verification: `src/assessment` 1837 passed / 3 skipped; build ok; lint baseline only; e2e `assessment-worklist` + `openapi` 63 passed (+ `comments-export` 79). Note: `pnpm test:e2e -- <files>` ignores the file arguments; the Implementer ran `vitest --config ./vitest.config.e2e.ts <files>`.
+- Evidence re-run (Leader inline): `vitest run src/assessment` 85 files / 1837 passed / 3 skipped; build clean; lint baseline only; full `pnpm test:e2e` exit 0, 57 files / 1686 passed → **VERIFIED**.
+- Reviewer verdict: **PASS** — `kp` always present, null for non-KP; other row fields unchanged; `scopeFor` a faithful move; options 2 statements; label and sort per KPM-R-6; DTO per 7.6 with field-specific 400s; OpenAPI models; front reads unchanged; `comments-export` unaffected; constant import of `KP_TYPE_KEY` acceptable (same kind as existing imports).
+- spawns: implementer 90 calls (over the 60-call checkpoint bound; reported complete instead of a checkpoint), 180628 tokens, ended complete; reviewer not reported by host, ended complete.
+
+**ADVISORY (not gating)**
+- RISK: a one-line comment in `scopeFor` that options and page may disagree on `hasLoad` when a timeline has no load (result still correct by P-14).
+- READABILITY: `KP_TYPE_KEY` import placement; unrelated prettier reformat of `stepInForce`.
+- RELIABILITY: type `WorklistKp.group` as the group union so the compiler enforces the OpenAPI enum.
+- RELIABILITY: out-of-scope exclusion and no-role `[]` are proven in unit tests only; spot-check a scoped assessor's `kpTypes` on the qatest walk.
+
+- Requirements covered: KPM-R-3, KPM-R-4 (validation + behavior), KPM-R-5, KPM-R-6, KPM-R-7 (OpenAPI), KPM-NFR-1, KPM-NFR-2.
+- Decisions: `server/src/assessment/AGENTS.md` statement-count line left to T-7 (its scope).
+- Issues: Implementer passed the 60-call bound without a checkpoint (persona bound); no harm to the result.
+- Final verification: green (VERIFIED).
+- Running totals vs budget (7 tasks, ~1,800 LOC, 12 rounds): 6 tasks done, 1887 LOC in `server/` since `8f6d7e92` (snapshot excluded), 7 review rounds.

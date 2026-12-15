@@ -102,7 +102,7 @@ T-1 and T-2 are independent. T-3 and T-4 need both. T-5 needs T-2. T-6 needs T-5
 - **Skills:** nestjs-data, nestjs-testing
 
 ## T-6: Worklist service and HTTP: `kp`, `kpType`, `melia`, `kpTypes`
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-5
 - **Requirements:** KPM-R-3 (Rows, incl. every other field unchanged), KPM-R-4 (Validation), KPM-R-5 (Any other value → 400; Counters unchanged), KPM-R-6 (label rule, sort, Nothing to offer, Existing lists unchanged), KPM-R-7, KPM-NFR-1, KPM-NFR-2 (options = 2 statements)

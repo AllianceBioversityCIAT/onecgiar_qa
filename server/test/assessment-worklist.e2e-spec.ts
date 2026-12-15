@@ -217,6 +217,7 @@ describe('Worklist routes (e2e)', () => {
         updated: false,
         program: { id: 1, code: 'SP01', name: 'Breeding' },
         resultType: { key: 'KP', label: 'Knowledge product' },
+        kp: null,
         comments: 0,
         answeredBySp: 0,
         assessedBy: [],
@@ -341,6 +342,105 @@ describe('Worklist routes (e2e)', () => {
       expect(search.status).toBe(200);
     });
 
+    describe('changes/worklist-kp-type-melia: kp, kpType and melia', () => {
+      const kpRow = (code: number, extra: Partial<FakeMembership> = {}) =>
+        membership(code, {
+          resultTypeKey: 'knowledge_product',
+          kpType: 'Journal Article',
+          kpTypeKey: 'journal_article',
+          kpIsMelia: true,
+          kpGroup: 'review',
+          ...extra,
+        });
+      const asAdmin = () => ({ token: bearer('sub-admin') });
+      const resultCodes = (res: request.Response) =>
+        res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
+
+      it.each([
+        ['kpType=', 'kpType'],
+        [
+          `kpType=${Array.from({ length: 51 }, (_, i) => `k${i}`).join(',')}`,
+          'kpType',
+        ],
+        [`kpType=${'a'.repeat(65)}`, 'kpType'],
+        ['kpType=ok,', 'kpType'],
+        ['melia=false', 'melia'],
+        ['melia=1', 'melia'],
+        ['melia=', 'melia'],
+        ['melia=yes', 'melia'],
+      ])(
+        '%s: 400 VALIDATION_FAILED on the %s field only',
+        async (query, field) => {
+          const res = await a.send('get', `/timelines/1/worklist?${query}`);
+          expectError(res, 400, 'VALIDATION_FAILED');
+          expect(res.body.error.fields).toEqual([
+            expect.objectContaining({ field }),
+          ]);
+        },
+      );
+
+      it('a 65-character key is TOO_LONG, a 64-character key is a well-formed empty page', async () => {
+        const tooLong = await a.send(
+          'get',
+          `/timelines/1/worklist?kpType=${'a'.repeat(65)}`,
+        );
+        expect(tooLong.body.error.fields).toEqual([
+          expect.objectContaining({ field: 'kpType', code: 'TOO_LONG' }),
+        ]);
+        const ok = await a.send(
+          'get',
+          `/timelines/1/worklist?kpType=${'a'.repeat(64)}`,
+        );
+        expect(ok.status).toBe(200);
+        expect(ok.body.data.rows).toEqual([]);
+      });
+
+      it('kpType and melia=true filter KP rows, and every row carries kp', async () => {
+        a.world.memberships.push(
+          kpRow(101),
+          kpRow(102, {
+            kpType: 'Working Paper',
+            kpTypeKey: 'working_paper',
+            kpIsMelia: false,
+          }),
+          kpRow(103, { kpIsMelia: false }),
+          membership(104, { resultTypeKey: 'policy_change' }),
+        );
+        const all = await a.send('get', '/timelines/1/worklist', asAdmin());
+        expect(all.status).toBe(200);
+        const byCode = (code: number) =>
+          all.body.data.rows.find(
+            (r: { resultCode: number }) => r.resultCode === code,
+          );
+        expect(byCode(101).kp).toEqual({
+          type: 'Journal Article',
+          typeKey: 'journal_article',
+          isMelia: true,
+          group: 'review',
+        });
+        expect(byCode(104).kp).toBeNull();
+        const byType = await a.send(
+          'get',
+          '/timelines/1/worklist?kpType=journal_article',
+          asAdmin(),
+        );
+        expect(resultCodes(byType)).toEqual([101, 103]);
+        const melia = await a.send(
+          'get',
+          '/timelines/1/worklist?melia=true',
+          asAdmin(),
+        );
+        expect(melia.status).toBe(200);
+        expect(resultCodes(melia)).toEqual([101]);
+        const both = await a.send(
+          'get',
+          '/timelines/1/worklist?kpType=journal_article,working_paper&melia=true',
+          asAdmin(),
+        );
+        expect(resultCodes(both)).toEqual([101]);
+      });
+    });
+
     it('an unassigned timeline is a 404 TIMELINES_NOT_FOUND, byte-equal to a missing one', async () => {
       a.world.memberships.push(membership(301, { timelineId: 2 }));
       const unassigned = await a.send('get', '/timelines/2/worklist');
@@ -403,6 +503,34 @@ describe('Worklist routes (e2e)', () => {
       );
     });
 
+    it('offers the KP types of the caller scope, sorted by label', async () => {
+      a.world.memberships.push(
+        membership(101, {
+          resultTypeKey: 'knowledge_product',
+          kpType: 'Working Paper',
+          kpTypeKey: 'working_paper',
+        }),
+        membership(102, {
+          resultTypeKey: 'knowledge_product',
+          kpType: 'Book',
+          kpTypeKey: 'book',
+        }),
+      );
+      const res = await a.send('get', '/timelines/1/worklist/options', {
+        token: bearer('sub-admin'),
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.data.kpTypes).toEqual([
+        { key: 'book', label: 'Book' },
+        { key: 'working_paper', label: 'Working Paper' },
+      ]);
+    });
+
+    it('kpTypes is an empty list when the scope has no typed KP', async () => {
+      const res = await a.send('get', '/timelines/1/worklist/options');
+      expect(res.body.data.kpTypes).toEqual([]);
+    });
+
     it('a program outside the caller program scope is not listed', async () => {
       await a.programScope(a.users.assessor.id, [2]);
       const res = await a.send('get', '/timelines/1/worklist/options');
@@ -453,7 +581,9 @@ describe('Worklist routes (e2e)', () => {
       expect(queryNames).toEqual([
         'cursor',
         'dir',
+        'kpType',
         'limit',
+        'melia',
         'programId',
         'q',
         'resultTypeKey',
