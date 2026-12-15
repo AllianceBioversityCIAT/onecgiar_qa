@@ -626,6 +626,60 @@ describe('SpResultsPage', () => {
       expect(el().textContent).not.toContain('No results match your filters.');
     });
 
+    // H6: another timeline offers other centers; a kept pick it does not offer would hide every result.
+    const toTimeline8 = () =>
+      until(() => {
+        const open = http.match((r) => r.url === `${SP_API}/sp/timelines/8/results`);
+        if (!open.length) throw new Error('no request for timeline 8 yet');
+        return open;
+      });
+
+    it('another timeline: the picked centers it does not offer let go when its answer arrives, and are not sent again', async () => {
+      await open();
+      await flushResults(7, withExtras());
+      picker('Center').value.set(['CIAT', 'IITA']);
+      await settle();
+      (await call()).flush(spOk(withExtras()));
+      await settle();
+
+      TestBed.inject(SpContext).timelineId.set(8);
+      await settle();
+      const other = { ...spResults(), options: { ...spResults().options, centers: [{ key: 'IITA', label: 'IITA' }, { key: 'ILRI', label: 'ILRI' }] } };
+      // The pick goes with the first request (the page cannot know yet what timeline 8 offers); the overview asks the whole list.
+      const first = await toTimeline8();
+      expect(first.map((c) => c.request.params.get('center'))).toContain('CIAT,IITA');
+      first.forEach((c) => c.flush(spOk(other)));
+      await settle();
+      expect(TestBed.inject(SpContext).extraFilters().centers).toEqual(['IITA']);
+      const again = await until(() => http.expectOne((r) => r.url === `${SP_API}/sp/timelines/8/results`));
+      expect(again.request.params.get('center')).toBe('IITA');
+      again.flush(spOk(other));
+      await settle();
+      expect(picker('Center').value()).toEqual(['IITA']);
+    });
+
+    it('another timeline that offers none of the picked centers: the pick is cleared and no "No results" ghost is left', async () => {
+      await open();
+      await flushResults(7, withExtras());
+      picker('Center').value.set(['CIAT']);
+      await settle();
+      (await call()).flush(spOk(withExtras()));
+      await settle();
+
+      TestBed.inject(SpContext).timelineId.set(8);
+      await settle();
+      const other = { ...spResults(), options: { ...spResults().options, centers: [{ key: 'ILRI', label: 'ILRI' }] } };
+      (await toTimeline8()).forEach((c) => c.flush(spOk(c.request.params.has('center') ? { ...other, rows: [] } : other)));
+      await settle();
+      const again = await until(() => http.expectOne((r) => r.url === `${SP_API}/sp/timelines/8/results`));
+      expect(again.request.params.has('center')).toBe(false);
+      again.flush(spOk(other));
+      await settle();
+      expect(TestBed.inject(SpContext).extraFilters().centers).toEqual([]);
+      expect(el().textContent).not.toContain('No results match your filters.');
+      expect(el().textContent).not.toContain('Clear filters');
+    });
+
     it('another program starts the new filters over', () => {
       const ctx = TestBed.inject(SpContext);
       ctx.extraFilters.set({ centers: ['CIAT'], mine: ['created'] });
