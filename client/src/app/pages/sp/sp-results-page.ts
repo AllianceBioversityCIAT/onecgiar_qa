@@ -15,6 +15,7 @@ import {
 } from '../../ui';
 import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
+import { SpXlsxDownload } from './sp-xlsx-download';
 import { STEP_STATE_LABEL, statusLabel, statusTone, stepTone, stepWindow } from './sp-format';
 import { SpResultsRowsSkeleton, SpResultsSkeleton } from './sp-results-skeleton';
 import { SpResultsSummary, SpResultsSummarySkeleton } from './sp-results-summary';
@@ -173,10 +174,25 @@ const EXTRA_FILTERS: readonly { readonly key: SpExtraFilter; readonly label: str
             @if (filtersOn()) {
               <button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="clearFilters()">Clear filters</button>
             }
+            <button
+              hlmBtn
+              qaBtn
+              tone="secondary"
+              size="sm"
+              type="button"
+              class="ml-auto max-sm:w-full"
+              data-testid="sp-export-all"
+              [loading]="exportingAll()"
+              [disabled]="rows().length === 0"
+              (click)="exportAll()"
+            >Export all comments</button>
           </div>
         }
 
         <p class="sr-only" aria-live="polite">{{ exportNotice() }}</p>
+        @if (exportAllError(); as message) {
+          <p data-testid="sp-export-all-error" class="m-0 rounded-lg border border-(--danger-soft) bg-(--danger-bg) px-3 py-2 text-(length:--fs-13) text-(--danger-strong)" role="alert">{{ message }}</p>
+        }
         @if (exportError(); as message) {
           <p class="m-0 rounded-lg border border-(--danger-soft) bg-(--danger-bg) px-3 py-2 text-(length:--fs-13) text-(--danger-strong)" role="alert">
             {{ message }}
@@ -290,6 +306,7 @@ export class SpResultsPage {
   protected readonly ctx = inject(SpContext);
   private readonly api = inject(SpApi);
   private readonly csv = inject(SpCsvDownload);
+  private readonly xlsx = inject(SpXlsxDownload);
 
   protected readonly headers = ['Code', 'Title', 'Type', 'Assessor comments', 'Answered by SP', 'QA status', 'Actions'];
   protected readonly stepStateLabel = STEP_STATE_LABEL;
@@ -484,6 +501,8 @@ export class SpResultsPage {
   protected readonly exporting = signal<number | null>(null);
   protected readonly exportError = signal<string | null>(null);
   protected readonly exportNotice = signal('');
+  protected readonly exportingAll = signal(false);
+  protected readonly exportAllError = signal<string | null>(null);
 
   protected onTimeline(value: string | null): void {
     if (!value) return;
@@ -518,6 +537,29 @@ export class SpResultsPage {
       this.exportError.set(`We could not export the comments of result ${row.resultCode}. ${toApiError(error).message}`);
     } finally {
       this.exporting.set(null);
+    }
+  }
+
+  /** QA-24: one file with every comment of the timeline, for the results the list shows (same filters, same program). */
+  protected async exportAll(): Promise<void> {
+    const timelineId = this.activeTimelineId();
+    if (timelineId === null || this.exportingAll()) return;
+    this.exportingAll.set(true);
+    this.exportAllError.set(null);
+    this.exportNotice.set('');
+    try {
+      await this.xlsx.download(timelineId, {
+        programId: this.ctx.programParam(),
+        status: this.ctx.statuses(),
+        resultTypeKey: this.ctx.resultTypes(),
+        ...this.extraQuery(),
+      });
+      this.exportNotice.set('Comments exported.');
+    } catch {
+      // Whatever the cause (server error, network cut after the file started), the program only needs to retry.
+      this.exportAllError.set('Download failed, try again');
+    } finally {
+      this.exportingAll.set(false);
     }
   }
 }
