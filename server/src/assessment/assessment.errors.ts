@@ -108,6 +108,12 @@ export class ReopenStepTwoStartedError extends ConflictException {
   }
 }
 
+export class ReopenProgramsRespondedError extends ConflictException {
+  constructor() {
+    super(errorBody('REOPEN_PROGRAMS_RESPONDED'));
+  }
+}
+
 export class ReopenRoundTwoStartedError extends ConflictException {
   constructor() {
     super(errorBody('REOPEN_ROUND_TWO_STARTED'));

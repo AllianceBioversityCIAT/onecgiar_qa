@@ -5,7 +5,7 @@
 | Spec path | docs/specs/changes/reopen-step-one |
 | Status | Approved — Santi, 2026-12-11 (Phase 3 "1") · PR strategy: 3 PRs (T-2..T-4 · T-5..T-8 · T-9..T-10) |
 | Requirements / Design | `requirements.md` (FR-1..FR-9, NFR-1..NFR-7, approved with the judgment amendments) · `design.md` (JUDGMENT: APPROVED ✅, `judgment.md`) |
-| Budget (design § 10.1) | 10 code tasks + 2 human gates · ≈ 4,600 production LOC + ≈ 7,300 test LOC · ≈ 20 review rounds (LOC raised again by Santi on 2026-12-14 night after T-10's server part, was 4,000 / 6,500, to cover T-9 and T-10's client part; raised by Santi on 2026-12-14 before T-6, was 3,000 / 5,000 / 16; LOC first raised on 2026-12-11 after the T-4 tripwire, was 1,230 / 1,800). This is the tripwire for `/akili-execute` |
+| Budget (design § 10.1) | 12 code tasks (T-11, T-12 added 2026-12-15) + 2 human gates · ≈ 4,600 production LOC + ≈ 7,300 test LOC · ≈ 20 review rounds (LOC raised again by Santi on 2026-12-14 night after T-10's server part, was 4,000 / 6,500, to cover T-9 and T-10's client part; raised by Santi on 2026-12-14 before T-6, was 3,000 / 5,000 / 16; LOC first raised on 2026-12-11 after the T-4 tripwire, was 1,230 / 1,800). This is the tripwire for `/akili-execute` |
 | Branch | `feat/reopen-step-one`, from `origin/staging`. Not `fix/open-in-reporting-ipsr`: that branch carries other work |
 | Migration number | The next free number when T-2 starts. `0020` is used by `fix/open-in-reporting-ipsr`; if that branch is not on `staging` yet, coordinate the number with it |
 | Verification | server `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` · HTTP `cd server && pnpm test:e2e --reporter=dot` · client `cd client && npx ng build && npx ng test --watch=false` (`AGENTS.md` § Verification commands) |
@@ -22,6 +22,7 @@ T-2 → T-3 → T-4 → T-5 → T-7 → T-8 → T-10      │
                                 T-8 → T-9     │
                           T-6 waits for G-1 ◄──┘
 T-6, T-8, T-9, T-10 → G-2 (human: qatest deploy + walk)
+T-8 → T-12 (Santi, 2026-12-15: reopen while step 2 is in progress) → G-2
 ```
 
 **Order amendment (Santi, 2026-12-14):** T-7 and T-8 run now, before T-6 and before G-1 (G-1 still waits for the Reporting TEST checks P-14a and P-22). T-7 depends on T-5 (was T-6); T-8 depends on T-7. **Rule: the branch is not merged to `dev` until T-6 is done.** Without T-6, a reopen would work in qatest but nothing would lock the moved-back results again in Reporting.
@@ -91,7 +92,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Size:** S
 - **Depends on:** T-2
 - **Requirements:**
-  - FR-1: *Mistaken close* (BUT `BEFORE_TODAY`); *Step 2 already open* (AND every later step closed or in progress; AND round 2 started).
+  - FR-1: *Mistaken close* (BUT `BEFORE_TODAY`); *Step 2 already open* (renamed 2026-12-15 to *Step 2 closed or round 2 started*; see T-12) (AND every later step closed or in progress; AND round 2 started).
   - FR-3: *Admin ended after close*; *Not step-1 ends*; *Quality Assessed already in Reporting* (classification only).
 - **Design refs:** design.md § 7 *step-reopen-rules*, *Selection*; DD-2, DD-3, DD-11; P-2, P-16, P-20
 - **Scope:**
@@ -257,7 +258,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Size:** M
 - **Depends on:** T-7
 - **Requirements:**
-  - FR-1: *Not an Admin*; *Step 2 already open* (AND the generic edit still `LOCKED`).
+  - FR-1: *Not an Admin*; *Step 2 already open* (renamed 2026-12-15, see T-12) (AND the generic edit still `LOCKED`).
   - FR-2: *Preview*.
   - FR-8: *Summary* (latest, until the next close; BUT no names in logs).
   - NFR-4 (403 for every non-Admin role), NFR-5.
@@ -295,7 +296,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
   - FR-2: *Preview* (BUT no save before confirming; AND the "stay released" statement; the kept and active-elsewhere lines when not zero).
   - FR-2: *Numbers changed* (the summary shows the saved counts).
   - FR-8: *Summary* (`latest` polled, the "not locked again" list).
-  - FR-1: *Mistaken close*; *Step 2 already open* (not eligible → no action, with reason).
+  - FR-1: *Mistaken close*; *Step 2 open, no program response* (the action shows); *Step 2 open, a program already responded* and *Step 2 closed or round 2 started* (not eligible → no action, with reason; amended 2026-12-15).
 - **Design refs:** design.md § 8; P-10
 - **Scope:**
   - `core/api/cycles-api.ts` + models: preview, reopen, latest.
@@ -362,6 +363,38 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Must land before this branch reaches `staging`.**
 - **Skills:** nestjs-testing
 
+## T-12: Allow the reopen while step 2 is in progress, refuse it once a program responded
+- **Status:** [x]
+- **Size:** S
+- **Depends on:** T-8 (T-11 untouched and independent: different rule, same file `step-reopen-rules.ts`, so the two run serially)
+- **Decision:** Santi, 2026-12-15 (option A, typed by him): "A reopen of a closed step 1 is ALLOWED while step 2 is in progress, as long as no science program has responded yet on that timeline. If any program activity exists, refuse with a clear code." Supersedes Q-5's answer of 2026-12-11.
+- **Requirements:**
+  - FR-1: *Step 2 open, no program response* (THEN step 2 reads `upcoming` with its new opening; AND comments hidden; BUT no reopen without a new step-2 opening after the new close).
+  - FR-1: *Step 2 open, a program already responded* (THEN `REOPEN_PROGRAMS_RESPONDED`, nothing written; AND the same when the response lands after the preview).
+  - FR-1: *Step 2 closed or round 2 started* (`REOPEN_STEP_TWO_STARTED` for a closed step 2 or a later step started; `REOPEN_ROUND_TWO_STARTED` unchanged; generic edit still `LOCKED`).
+  - FR-2: the preview answers the same `reason` as the reopen.
+- **Design refs:** design.md § 6 *Refusal codes*, *`step2OpensAt` when step 2 is in progress*; § 7 *step-reopen-rules*, *StepReopenService* step 2; DD-2, DD-10 reversion, DD-15; P-25, P-26, P-27, P-28
+- **Scope:**
+  - `step-reopen-rules.ts`: `reopenEligibility` gains `programsResponded`; step 2 `in_progress` passes; step 2 `closed` or a later step not `upcoming` → `REOPEN_STEP_TWO_STARTED`; `programsResponded` → `REOPEN_PROGRAMS_RESPONDED` (order of design § 7); `ReopenRefusal` gains the code.
+  - `step-reopen.store.ts`: one read `hasProgramResponses(timelineId)` on `StepReopenReads` (the `EXISTS` of design § 7), on both the plain store and the transaction store; the in-memory fake (`test/support/in-memory-step-reopen.ts`) follows.
+  - `step-reopen.service.ts` `refusal()`: passes the new read. No change to the lock order: the reopen still calls `refusal()` after `lockTimeline`.
+  - `assessment.errors.ts`, `common/error-codes.ts`: `REOPEN_PROGRAMS_RESPONDED` (409); `REOPEN_STEP_TWO_STARTED` message corrected to "step 2 has closed" (DD-15). `step-reopen.controller.ts`: the OpenAPI lists and `refusalOf` map the new code.
+  - Not touched: `assessment.store.ts` (Yeck's), `client/**` (Yeck's), the FR-3 writes (comments are already hidden per moved-back assessment, P-26), T-11's `classifyCandidate`.
+  - Backend route: lead existing design · tests `nestjs-testing` · `tdd`.
+- **Tests:**
+  - `step-reopen-rules.spec.ts`: the matrix gains the program-response dimension — step 2 `in_progress` × no response → eligible; × response → `REOPEN_PROGRAMS_RESPONDED`; step 2 `upcoming` × response → `REOPEN_PROGRAMS_RESPONDED`; step 2 `closed` → `REOPEN_STEP_TWO_STARTED`; step 3 started → `REOPEN_STEP_TWO_STARTED`; round 2 → unchanged. Existing rows that expected `REOPEN_STEP_TWO_STARTED` for an in-progress step 2 change (the rule changed; recorded as the one allowed assertion change).
+  - `step-reopen.service.spec.ts`: step 2 in progress, no response, with `step2OpensAt` after the new close → saved, step 2 reads `upcoming`, comments of moved-back results hidden; without `step2OpensAt` → `VALIDATION_FAILED` `OVERLAPS_PREVIOUS_STEP` on `steps[1].opensAt`, nothing written; a response that appears after the preview and before the reopen's lock → `REOPEN_PROGRAMS_RESPONDED`, nothing written; the preview answers the same reason.
+  - `step-reopen.store.spec.ts`: the SQL shape of `hasProgramResponses` (joins through comment → assessment → membership, filtered by timeline, `LIMIT 1` / `EXISTS`).
+  - `test/step-reopen.e2e-spec.ts`: 409 `REOPEN_PROGRAMS_RESPONDED` on POST and `reason` on preview; a happy path with step 2 in progress; the existing PATCH-still-`LOCKED` test keeps its `LOCKED` assertion with step 2 closed (it ran with step 2 in progress).
+- **Verification:** the server and HTTP commands.
+- **Falsifier:** (1) drop the `programsResponded` check → the "a program already responded" cases go red. (2) Call the program-response read before `lockTimeline` in the reopen (or only in the preview) → the "response after the preview" case goes red. (3) Filter the read by step-1 assessments only, or skip the timeline filter → a store-spec row goes red.
+- **Red run:** predicted — the new cases fail on the current code at their assertions (observed in T-12 before the change).
+- **Disqualifier:** a fake whose response read ignores the timeline id; a race test where the response exists before the preview too (the preview path then proves nothing about the lock); a rules test where step 2 is `in_progress` only by a mocked state instead of real dates through `viewTimeline`.
+- **Consumers:** `grep -rn "REOPEN_STEP_TWO_STARTED\|reopenEligibility\|StepReopenReads" server/src server/test` → `step-reopen-rules.ts`, `step-reopen-rules.spec.ts`, `step-reopen.service.ts`, `step-reopen.service.spec.ts`, `step-reopen.controller.ts`, `step-reopen.store.ts`, `assessment.errors.ts`, `common/error-codes.ts`, `test/step-reopen.e2e-spec.ts`, `test/support/in-memory-step-reopen.ts`. Client (Yeck, not here): `cycles.models.ts`, `step-reopen.logic.ts`, `step-drawer.ts` copy (P-28).
+- **Review:** full — it changes eligibility under the reopen's locks.
+- **Done when:** both commands are green (baseline: the 6 known Windows failures), the reds are quoted, and the client follow-up for Yeck is recorded in `execution.md`.
+- **Skills:** nestjs-testing, tdd
+
 ## G-2: Deploy to qatest and walk the reopen (human gate)
 - **Status:** [ ]
 - **Size:** M
@@ -393,7 +426,8 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 | Requirement | Scenario / clause | Task |
 |---|---|---|
 | FR-1 | Mistaken close; BUT `BEFORE_TODAY`; AND opening date not changeable | T-3, T-8, T-9 |
-| FR-1 | Step 2 already open; AND every later step; AND round 2; AND generic edit `LOCKED` | T-3, T-8 |
+| FR-1 | Step 2 open, no program response; Step 2 open, a program already responded (amended 2026-12-15) | T-12 |
+| FR-1 | Step 2 closed or round 2 started; AND every later step; AND round 2; AND generic edit `LOCKED` | T-3, T-8, T-12 |
 | FR-1 | Not an Admin | T-8 |
 | FR-2 | Preview; BUT no save before confirming; AND the "stay released" statement | T-8, T-9 |
 | FR-2 | Numbers changed | T-4, T-9 |

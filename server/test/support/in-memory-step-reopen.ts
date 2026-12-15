@@ -79,6 +79,12 @@ export class InMemoryReopenState {
   unendCalls = 0;
   /** A call number after which `unendMembership` throws: a database that fails in the middle. */
   failAfterUnends: number | null = null;
+  /**
+   * Runs once, when a transaction takes `lockTimeline`: a write of another
+   * request that commits before the lock is granted (a program response that
+   * lands between the preview and the reopen's lock, T-12, P-26).
+   */
+  onLockTimeline: (() => void) | null = null;
   /** The version a timeline edit that commits between the read and the lock leaves (set to test a stale version). */
   versionOf(timelineId: number): number {
     return this.versions.get(timelineId) ?? 1;
@@ -145,6 +151,29 @@ export class InMemoryStepReopenStore implements StepReopenStore {
             m.timelineId === timelineId &&
             ((m.round ?? 1) > 1 || m.endReason === 'not_finished'),
         ),
+    );
+  }
+
+  /**
+   * The SQL of `buildProgramResponses`: an `sp_comment_responses` row whose
+   * comment's assessment belongs to a membership of THIS timeline, whatever the
+   * step, the round, or whether the comment was deleted (P-25).
+   */
+  hasProgramResponses(timelineId: number): Promise<boolean> {
+    this.world.statements += 1;
+    return Promise.resolve(
+      this.world.spResponses.some((response) => {
+        const comment = this.world.comments.find(
+          (c) => c.id === response.commentId,
+        );
+        const assessment = this.world.assessments.find(
+          (a) => a.id === comment?.assessmentId,
+        );
+        const membership = this.world.memberships.find(
+          (m) => m.id === assessment?.membershipId,
+        );
+        return membership?.timelineId === timelineId;
+      }),
     );
   }
 
@@ -302,6 +331,9 @@ export class InMemoryStepReopenWriteStore
 
   lockTimeline(timelineId: number): Promise<ReopenTimelineHead | undefined> {
     this.log('lockTimeline');
+    const landed = this.state.onLockTimeline;
+    this.state.onLockTimeline = null;
+    landed?.();
     const timeline = this.world.timelines.find((t) => t.id === timelineId);
     return Promise.resolve(
       timeline === undefined

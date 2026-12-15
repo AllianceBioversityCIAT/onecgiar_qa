@@ -9,6 +9,8 @@
 >
 > See `design.md` § 12.
 
+> **Superseded in part (2026-12-15, Santi — option A):** an open step 2 no longer blocks the reopen. An Admin can reopen a closed step 1 while step 2 is in progress, as long as no science program has responded on that timeline. Step 2 then goes back to upcoming, with a new opening after the new close. This replaces Mariagiulia's 2026-12-11 answer "only before step 2" (Q-5), which this proposal quotes below as history. See `requirements.md` FR-1 and `design.md` § 12.
+
 ## 1. Document Control
 
 | Field | Value |

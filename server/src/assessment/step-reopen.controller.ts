@@ -31,6 +31,7 @@ import type { AuthenticatedUser } from '../users/current-user.cache.js';
 import { Permission } from '../users/permissions.js';
 import {
   ReopenNotClosedError,
+  ReopenProgramsRespondedError,
   ReopenRoundTwoStartedError,
   ReopenStepTwoStartedError,
 } from './assessment.errors.js';
@@ -106,6 +107,7 @@ export class StepReopenController {
         enum: [
           'REOPEN_NOT_CLOSED',
           'REOPEN_STEP_TWO_STARTED',
+          'REOPEN_PROGRAMS_RESPONDED',
           'REOPEN_ROUND_TWO_STARTED',
         ],
       },
@@ -127,7 +129,7 @@ export class StepReopenController {
   @ApiOperation({
     summary: 'Reopen step 1 of a timeline',
     description:
-      'Moves step 1 to a new close (and optionally step 2 to a new opening) and sends the results closed by the step back to the assessors, in one transaction. The numbers are those of save time. `version` is required; when it moved, 409 `TIMELINES_VERSION_STALE`. Refused with 409 when step 1 is not closed, a later step has opened, or round 2 has started. Every date problem is listed in one 400. Safe to retry with the same `Idempotency-Key`: a repeat answers the same body and reopens nothing twice.',
+      'Moves step 1 to a new close (and optionally step 2 to a new opening) and sends the results closed by the step back to the assessors, in one transaction. The numbers are those of save time. `version` is required; when it moved, 409 `TIMELINES_VERSION_STALE`. Refused with 409 when step 1 is not closed, step 2 has closed or a later step has started, a science program has already responded on the timeline, or round 2 has started. A step 2 in progress is allowed when no program has responded; then `step2OpensAt` must move it after the new close. Every date problem is listed in one 400. Safe to retry with the same `Idempotency-Key`: a repeat answers the same body and reopens nothing twice.',
   })
   @ApiOkEnvelope(
     {
@@ -152,6 +154,7 @@ export class StepReopenController {
       409: [
         'REOPEN_NOT_CLOSED',
         'REOPEN_STEP_TWO_STARTED',
+        'REOPEN_PROGRAMS_RESPONDED',
         'REOPEN_ROUND_TWO_STARTED',
         'TIMELINES_VERSION_STALE',
         'CYCLES_CLOSED',
@@ -244,6 +247,8 @@ function refusalOf(error: ReopenRefusedError): Error {
       return new ReopenNotClosedError();
     case 'REOPEN_STEP_TWO_STARTED':
       return new ReopenStepTwoStartedError();
+    case 'REOPEN_PROGRAMS_RESPONDED':
+      return new ReopenProgramsRespondedError();
     case 'REOPEN_ROUND_TWO_STARTED':
       return new ReopenRoundTwoStartedError();
   }

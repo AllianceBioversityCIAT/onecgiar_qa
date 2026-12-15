@@ -393,7 +393,12 @@ export const ERROR_CATALOG = {
   REOPEN_STEP_TWO_STARTED: {
     status: 409,
     message:
-      'A later step of this timeline has already opened, so step 1 cannot be reopened.',
+      'Step 2 of this timeline has closed, or a later step has started, so step 1 cannot be reopened.',
+  },
+  REOPEN_PROGRAMS_RESPONDED: {
+    status: 409,
+    message:
+      'A science program has already responded on this timeline, so step 1 cannot be reopened.',
   },
   REOPEN_ROUND_TWO_STARTED: {
     status: 409,

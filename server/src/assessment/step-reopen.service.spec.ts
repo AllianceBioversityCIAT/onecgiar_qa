@@ -8,7 +8,8 @@ import {
   TimelineVersionStaleError,
 } from '../admin-config/admin-config.errors.js';
 import type { AdminConfigContext } from '../admin-config/admin-config.context.js';
-import type { RomeMinute } from '../admin-config/rome-date.js';
+import { nowInRome, type RomeMinute } from '../admin-config/rome-date.js';
+import { viewTimeline } from '../admin-config/timelines/timeline-view.js';
 import {
   InMemoryAssessmentWorld,
   defaultFakeSteps,
@@ -988,12 +989,13 @@ describe('the dates, the lock and the refusals (FR-1 as the reopen sees it)', ()
     expect(fixture.snapshot()).toEqual(before);
   });
 
-  it('refuses when step 2 has started, naming REOPEN_STEP_TWO_STARTED, writing nothing', async () => {
+  it('refuses when step 2 has closed, naming REOPEN_STEP_TWO_STARTED, writing nothing', async () => {
     const fixture = new Fixture();
     fixture.buildTheCloseOfTimelineOne();
-    // Step 2 opened on 21 March 00:00 Rome: it is in progress.
-    fixture.world.timelines[0]!.steps[1]!.opensAt =
-      '2026-03-21T00:00' as RomeMinute;
+    // T-12: step 2 ran 2 to 15 March 23:59 Rome and has closed (an in-progress step 2 no longer refuses).
+    const stepTwo = fixture.world.timelines[0]!.steps[1]!;
+    stepTwo.opensAt = '2026-03-02T00:00' as RomeMinute;
+    stepTwo.closesAt = '2026-03-15T23:59' as RomeMinute;
     const before = fixture.snapshot();
     const error = await fixture
       .service()
@@ -1039,6 +1041,205 @@ describe('the dates, the lock and the refusals (FR-1 as the reopen sees it)', ()
       .reopen(ctx(), 1, request())
       .catch((e: unknown) => e);
     expect((error as ReopenRefusedError).code).toBe('REOPEN_ROUND_TWO_STARTED');
+  });
+});
+
+// T-12 (Santi, option A, 2026-12-15): step 2 in progress is allowed while no
+// science program has responded on the timeline. "Now" is 21 March 10:00 Rome;
+// step 2 opened at 00:00 that day, so it is in progress by its real dates.
+describe('Step 2 in progress (FR-1, T-12)', () => {
+  const NEW_STEP_TWO_OPENING = '2026-03-25T00:00';
+
+  /** Step 2 opened today at 00:00; a result goes back, and one stays Quality Assessed. */
+  function stepTwoInProgress(): Fixture {
+    const fixture = new Fixture();
+    fixture.world.timelines[0]!.steps[1]!.opensAt =
+      '2026-03-21T00:00' as RomeMinute;
+    fixture.add({
+      id: 1,
+      ended: 'returned',
+      assessment: { status: 'returned', by: 'system' },
+      release: { outcome: 'not_qaed', status: 'sent' },
+    });
+    fixture.add({
+      id: 301,
+      ended: 'released_qaed',
+      assessment: { status: 'quality_assessed', by: 'system' },
+      release: { outcome: 'qaed', status: 'sent' },
+    });
+    return fixture;
+  }
+
+  /** A science program answered one comment: an `sp_comment_responses` row. */
+  function respond(fixture: Fixture, commentId: number): void {
+    fixture.world.spResponses.push({
+      id: 3000 + fixture.world.spResponses.length,
+      commentId,
+      kind: 'accept',
+      body: null,
+      responderName: 'A Program',
+      responderEmail: 'program@example.org',
+      programId: 3,
+      createdAt: new Date('2026-03-21T08:30:00Z'),
+    });
+  }
+
+  const stepStates = (fixture: Fixture) =>
+    viewTimeline({
+      steps: fixture.world.timelines[0]!.steps,
+      assignedRoles: [],
+      now: nowInRome(NOW),
+      hasLoad: true,
+    }).stepStates;
+
+  it('is real dates: step 2 reads in_progress before the reopen', () => {
+    expect(stepStates(stepTwoInProgress())).toMatchObject({
+      1: 'closed',
+      2: 'in_progress',
+    });
+  });
+
+  it('with no program response and a new step-2 opening after the new close: saved, step 2 reads upcoming, the moved-back comments are hidden', async () => {
+    const fixture = stepTwoInProgress();
+    expect((await fixture.service().preview(1)).eligible).toBe(true);
+
+    const outcome = await fixture
+      .service()
+      .reopen(ctx(), 1, request({ step2OpensAt: NEW_STEP_TWO_OPENING }));
+
+    expect(outcome.counts).toMatchObject({ back: 1, keptQaed: 1 });
+    const [one, two] = fixture.world.timelines[0]!.steps;
+    expect(one!.closesAt).toBe(NEW_CLOSE);
+    expect(two!.opensAt).toBe(NEW_STEP_TWO_OPENING);
+    expect(stepStates(fixture)).toMatchObject({
+      1: 'in_progress',
+      2: 'upcoming',
+    });
+    // FR-3 (DD-10): the comment of the result that went back is hidden; the kept one is not.
+    expect(fixture.commentOf(1).visibleToProgramAt).toBeNull();
+    expect(fixture.commentOf(301).visibleToProgramAt).not.toBeNull();
+  });
+
+  it('without step2OpensAt the existing overlap rule refuses: OVERLAPS_PREVIOUS_STEP on steps[1].opensAt, nothing written', async () => {
+    const fixture = stepTwoInProgress();
+    const before = fixture.snapshot();
+
+    const error = await fixture
+      .service()
+      .reopen(ctx(), 1, request())
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TimelineValidationError);
+    expect((error as TimelineValidationError).issues).toEqual([
+      { field: 'steps[1].opensAt', code: 'OVERLAPS_PREVIOUS_STEP' },
+    ]);
+    expect(fixture.snapshot()).toEqual(before);
+  });
+
+  it('a program response refuses the reopen with REOPEN_PROGRAMS_RESPONDED and writes nothing; the preview says the same', async () => {
+    const fixture = stepTwoInProgress();
+    respond(fixture, 7001);
+    const before = fixture.snapshot();
+
+    const error = await fixture
+      .service()
+      .reopen(ctx(), 1, request({ step2OpensAt: NEW_STEP_TWO_OPENING }))
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ReopenRefusedError);
+    expect((error as ReopenRefusedError).code).toBe(
+      'REOPEN_PROGRAMS_RESPONDED',
+    );
+    expect(fixture.snapshot()).toEqual(before);
+    await expect(fixture.service().preview(1)).resolves.toMatchObject({
+      eligible: false,
+      reason: 'REOPEN_PROGRAMS_RESPONDED',
+      counts: { back: 0 },
+    });
+  });
+
+  it('judges a response whatever step 2 reads: step 2 still upcoming, a response refuses too', async () => {
+    const fixture = stepTwoInProgress();
+    fixture.world.timelines[0]!.steps[1]!.opensAt =
+      '2026-03-25T00:00' as RomeMinute;
+    respond(fixture, 7001);
+    await expect(fixture.service().preview(1)).resolves.toMatchObject({
+      reason: 'REOPEN_PROGRAMS_RESPONDED',
+    });
+    const error = await fixture
+      .service()
+      .reopen(ctx(), 1, request())
+      .catch((e: unknown) => e);
+    expect((error as ReopenRefusedError).code).toBe(
+      'REOPEN_PROGRAMS_RESPONDED',
+    );
+  });
+
+  it('counts a response on a deleted comment, and on a comment of a step-2 assessment', async () => {
+    const deleted = stepTwoInProgress();
+    deleted.commentOf(1).deletedAt = new Date('2026-03-21T08:45:00Z');
+    deleted.commentOf(1).deletedBy = 5;
+    respond(deleted, 7001);
+    await expect(deleted.service().preview(1)).resolves.toMatchObject({
+      reason: 'REOPEN_PROGRAMS_RESPONDED',
+    });
+
+    const stepTwoComment = stepTwoInProgress();
+    stepTwoComment.assessmentOf(1).stepPosition = 2;
+    respond(stepTwoComment, 7001);
+    await expect(stepTwoComment.service().preview(1)).resolves.toMatchObject({
+      reason: 'REOPEN_PROGRAMS_RESPONDED',
+    });
+  });
+
+  it('only a response of THIS timeline counts: one on a comment of another timeline of the cycle does not refuse', async () => {
+    const fixture = stepTwoInProgress();
+    fixture.world.timelines.push({
+      id: 2,
+      cycleId: 1,
+      name: 'T2',
+      kind: 'additional',
+      steps: steps(),
+    });
+    fixture.add({
+      id: 900,
+      timelineId: 2,
+      resultCode: 900,
+      assessment: { status: 'returned', by: 'system' },
+    });
+    respond(fixture, 7900);
+
+    await expect(fixture.service().preview(1)).resolves.toMatchObject({
+      eligible: true,
+    });
+    await expect(
+      fixture
+        .service()
+        .reopen(ctx(), 1, request({ step2OpensAt: NEW_STEP_TWO_OPENING })),
+    ).resolves.toMatchObject({ counts: { back: 1 } });
+  });
+
+  it('a response saved after the preview and before the lock: the preview said eligible, the reopen refuses and writes nothing', async () => {
+    const fixture = stepTwoInProgress();
+    const service = fixture.service();
+    // At preview time there is no response (the disqualifier: the row must be absent here).
+    expect(fixture.world.spResponses).toEqual([]);
+    expect((await service.preview(1)).eligible).toBe(true);
+    const before = fixture.snapshot();
+
+    // The program's response commits while the reopen waits for the timeline lock.
+    fixture.state.onLockTimeline = () => respond(fixture, 7001);
+    const error = await service
+      .reopen(ctx(), 1, request({ step2OpensAt: NEW_STEP_TWO_OPENING }))
+      .catch((e: unknown) => e);
+
+    expect(fixture.world.spResponses).toHaveLength(1);
+    expect(error).toBeInstanceOf(ReopenRefusedError);
+    expect((error as ReopenRefusedError).code).toBe(
+      'REOPEN_PROGRAMS_RESPONDED',
+    );
+    expect(fixture.snapshot()).toEqual(before);
+    expect(fixture.world.writeLog).not.toContain('reopen:updateDates');
   });
 });
 
