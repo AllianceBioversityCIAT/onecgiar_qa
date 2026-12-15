@@ -3,7 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { SP01, SP02, SP_API, meData, setupSpTesting, spErr, spOk, startSpSession, until } from '../../core/sp/sp-testing';
-import { SpResultRow, SpResults, SpResultsQuery } from '../../core/api/sp.models';
+import { SP_ERROR, SpResultRow, SpResults, SpResultsQuery } from '../../core/api/sp.models';
+import { ApiError, CLIENT_ERROR } from '../../core/http/api-envelope';
 import { QaMultiSelect } from '../../ui';
 import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
@@ -488,6 +489,31 @@ describe('SpResultsPage', () => {
       await settle();
       expect(programDownloads.length).toBe(2);
       expect(el().querySelector('[data-testid="sp-export-all-error"]')).toBeNull();
+    });
+
+    // H4: staging has no comments.xlsx route yet (only Santi's dev back). Nothing in `options` says the route exists
+    // (`centers` is left out whenever no result has a lead center), so the button stays and a 404 says so.
+    it('a back without the route (plain 404, no SP envelope) says "Export is not available yet", not "try again"', async () => {
+      await open();
+      await flushResults(7);
+      exportAll()!.click();
+      await settle();
+      programDownloads[0].fail(new ApiError({ status: 404, code: CLIENT_ERROR.UNEXPECTED_RESPONSE, message: 'Something went wrong.' }));
+      await settle();
+      const text = el().querySelector('[data-testid="sp-export-all-error"]')?.textContent?.trim();
+      expect(text).toBe('Export is not available yet');
+      expect(el().textContent).not.toContain('try again');
+      expect(exportAll()!.disabled).toBe(false);
+    });
+
+    it('a 404 with the SP envelope (the route exists, the timeline does not cover the program) is a failed download', async () => {
+      await open();
+      await flushResults(7);
+      exportAll()!.click();
+      await settle();
+      programDownloads[0].fail(new ApiError({ status: 404, code: SP_ERROR.NOT_FOUND, message: 'We could not find this timeline.' }));
+      await settle();
+      expect(el().querySelector('[data-testid="sp-export-all-error"]')?.textContent?.trim()).toBe('Download failed, try again');
     });
 
     it('a list with no results has nothing to export', async () => {
