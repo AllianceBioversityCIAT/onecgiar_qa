@@ -28,7 +28,7 @@ export interface RoundTwoLeadSummary {
  * Same tokens as the SP ring (sp-summary.ts), so a colour means the same on both pages.
  */
 const SLICES: readonly { readonly key: keyof WorklistRoundTwoLead; readonly label: string; readonly color: string }[] = [
-  { key: 'validated', label: 'Validated in round 2', color: 'var(--st-approved-fg)' },
+  { key: 'validated', label: 'Approved in round 2', color: 'var(--st-approved-fg)' },
   { key: 'escalated', label: 'Escalated', color: 'var(--st-indigo-fg)' },
   { key: 'notYetAssessed', label: 'Not yet assessed', color: 'var(--st-pending-fg)' },
 ];
@@ -59,7 +59,7 @@ const RING_STROKE = 14;
 const RING_GAP = 2;
 
 /**
- * QA-03: how the Lead's round-2 review is going (Validated in round 2 / Escalated / Not yet assessed), as numbers and a
+ * QA-03: how the Lead's round-2 review is going (Approved in round 2 / Escalated / Not yet assessed), as numbers and a
  * ring, so MG tells "reviewed and validated" from "not reviewed". Same ring and legend as the SP overview (QA-23,
  * sp-results-summary.ts). The server counts it over the caller's whole scope, so filters never change it. The ring is
  * drawing only (`aria-hidden`): the legend names every part with its count and share.

@@ -540,7 +540,7 @@ describe('ResultsView on the worklist API', () => {
     const card = harness.routeNativeElement!.querySelector('[data-testid="round-two-lead"]');
     expect(card).not.toBeNull();
     const legend = [...card!.querySelectorAll('[data-testid="round-two-lead-legend"] li')].map((li) => [...li.querySelectorAll('span')].map((x) => x.textContent!.trim()).filter(Boolean).join(' '));
-    expect(legend).toEqual(['Validated in round 2 1 6%', 'Escalated 1 6%', 'Not yet assessed 14 88%']);
+    expect(legend).toEqual(['Approved in round 2 1 6%', 'Escalated 1 6%', 'Not yet assessed 14 88%']);
     expect(card!.textContent).not.toContain('Filters do not change these numbers.');
   });
 

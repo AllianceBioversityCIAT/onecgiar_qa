@@ -260,7 +260,7 @@ export class ResultsView {
   });
 
   /**
-   * QA-03: the Lead's round-2 review (Validated in round 2 / Escalated / Not yet assessed) from the server's unfiltered
+   * QA-03: the Lead's round-2 review (Approved in round 2 / Escalated / Not yet assessed) from the server's unfiltered
    * `counters.roundTwoLead`. `null` (no card) on an older server or with no round-2 result counted.
    */
   protected readonly roundTwoLead = computed(() => roundTwoLeadSummary(this.store.counters().roundTwoLead));

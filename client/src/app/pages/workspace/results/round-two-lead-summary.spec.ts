@@ -6,7 +6,7 @@ describe('roundTwoLeadSummary (QA-03)', () => {
     const s = roundTwoLeadSummary({ validated: 1, escalated: 1, notYetAssessed: 14 })!;
     expect(s.counted).toBe(16);
     expect(s.slices.map((x) => [x.key, x.label, x.count, x.percent])).toEqual([
-      ['validated', 'Validated in round 2', 1, '6%'],
+      ['validated', 'Approved in round 2', 1, '6%'],
       ['escalated', 'Escalated', 1, '6%'],
       ['notYetAssessed', 'Not yet assessed', 14, '88%'],
     ]);
@@ -42,7 +42,7 @@ describe('RoundTwoLeadSummaryCard (QA-03)', () => {
     const parts = [...el.querySelectorAll('circle[data-slice]')].map((c) => c.getAttribute('data-slice'));
     expect(parts).toEqual(['escalated', 'notYetAssessed']);
     const legend = [...el.querySelectorAll('[data-testid="round-two-lead-legend"] li')].map((li) => [...li.querySelectorAll('span')].map((x) => x.textContent!.trim()).filter(Boolean).join(' '));
-    expect(legend).toEqual(['Validated in round 2 0 0%', 'Escalated 1 6%', 'Not yet assessed 15 94%']);
+    expect(legend).toEqual(['Approved in round 2 0 0%', 'Escalated 1 6%', 'Not yet assessed 15 94%']);
     expect(el.textContent).toContain('16');
   });
 
