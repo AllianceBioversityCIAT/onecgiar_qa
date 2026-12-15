@@ -1,13 +1,14 @@
 import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, input, linkedSignal, model, output, signal, viewChild } from '@angular/core';
-import { EarlyCellRef, EarlyReadinessCell } from '../../../core/api/loads.models';
+import { EarlyCellRef, EarlyReadiness } from '../../../core/api/loads.models';
+import { StepTwoReadiness } from '../../../core/api/step-two-moves.models';
 import { QaButtonImports, QaDrawerCloseGuard, QaDrawerImports, QaLoadingImports, QaProgress, QaSegmented, QaSegmentedOption, QaSwitch } from '../../../ui';
 import { Timeline } from './cycle.mock';
 import { formatNumber } from './cycle.logic';
-import { EarlyGroup, cellKey, cellReady, heroCount, programGroups, selectedCells, typeGroups } from './early-groups';
-import { EarlyReadState } from './early-move';
+import { EARLY_COPY, EarlyKind, unavailableText } from './early-copy';
+import { EarlyGroup, MoveCell, cellBack, cellKey, cellWaiting, cellWouldNotFinish, heldKeys, heroCount, movableKeys, programGroups, selectedCells, typeGroups } from './early-groups';
 import { EarlyMoveSkeleton } from './early-move-skeleton';
+import { ReadState } from './early-reads';
 import { LoadDrawerNames } from './load-drawer';
-import { earlyReasonText } from './load.copy';
 
 type Mode = 'program' | 'type' | 'cell';
 
@@ -28,10 +29,13 @@ export const CONFIRM_ARM_MS = 600;
 
 /**
  * @akili-spec changes/move-ahead-early (MAE-R-1, MAE-R-2; front contract § 1-2; mockup state 2)
+ * @akili-spec changes/move-ahead-early-step-two (MAS-R-1, MAS-R-2; front contract § 1-2, § 4 warning, § 5 chain)
  * "Move results ahead early": pick ready groups (a whole program, a whole result type, or single program x type cells)
- * and send their results to the Lead's step now, without waiting for its date. Groups are computed in the front (Q1,
+ * and send their results to the next step now, without waiting for its date. Groups are computed in the front (Q1,
  * `early-groups.ts`); only ready ones can be picked. The move needs a second, explicit tap (it cannot be undone).
- * Presentational: `EarlyMove` (the view) reads the matrix and runs the move.
+ * One drawer for both moves (`kind`): step 2 → 3 (programs → Lead assessors) and step 1 → 2 (assessors → programs);
+ * what each says lives in `early-copy.ts`.
+ * Presentational: `EarlyMove` / `StepTwoMove` (the view) read the matrix and run the move.
  */
 @Component({
   selector: 'qa-cycle-early-drawer',
@@ -41,7 +45,7 @@ export const CONFIRM_ARM_MS = 600;
       [(open)]="open"
       [closeGuard]="stayWhileMoving"
       title="Move results ahead early"
-      subtitle="Sends groups whose results were all resubmitted in the Reporting Tool to the Lead assessors now, without waiting for the step to open. The rest keep their dates."
+      [subtitle]="copy().subtitle"
       width="720px"
     >
       @if (open()) {
@@ -49,7 +53,7 @@ export const CONFIRM_ARM_MS = 600;
         @if (timeline(); as t) {
           <p class="m-0 flex flex-wrap items-center gap-2 text-(length:--fs-13) text-(--text-2)">
             <span class="font-semibold text-(--text)">{{ t.name }}</span>
-            <span class="rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)">From step 2</span>
+            <span class="rounded-md border border-(--border) px-1.5 py-px text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)">From step {{ copy().from }}</span>
           </p>
         }
         @if (!s || (s.status === 'loading' && !readiness())) {
@@ -69,18 +73,14 @@ export const CONFIRM_ARM_MS = 600;
               <span [id]="ids.mode" class="text-(length:--fs-13) font-medium text-(--text-2)">Move by</span>
               <qa-segmented [value]="mode()" (valueChange)="setMode($event)" [options]="modes" [aria-labelledby]="ids.mode" />
               <p class="m-0 text-(length:--fs-12) text-pretty text-(--text-3)">
-                @if (mode() === 'cell') {
-                  Each cell is one program and one result type: resubmitted of all its results. A dashed cell still has results not resubmitted.
-                } @else {
-                  A group is ready when every one of its results was resubmitted in the Reporting Tool.
-                }
+                {{ mode() === 'cell' ? copy().cellHint : copy().groupHint }}
               </p>
             </div>
 
             @if (mode() === 'cell') {
               <div class="flex-none overflow-x-auto rounded-[10px] border border-(--border)">
                 <table class="w-full min-w-[560px] border-collapse text-(length:--fs-13)">
-                  <caption class="sr-only">Resubmitted results by science program and result type</caption>
+                  <caption class="sr-only">{{ copy().matrixCaption }}</caption>
                   <thead>
                     <tr>
                       <th scope="col" class="px-2.5 py-2 text-left align-bottom text-(length:--fs-12) font-medium text-(--text-4)">Program</th>
@@ -100,16 +100,16 @@ export const CONFIRM_ARM_MS = 600;
                               <span class="text-(--text-muted)" aria-hidden="true">–</span><span class="sr-only">No results</span>
                             } @else {
                               <span [attr.data-testid]="'early-cell-' + key(c)" class="inline-flex">
-                                @if (ready(c)) {
+                                @if (canPick(c)) {
                                   <span class="inline-flex min-w-16 items-center justify-center gap-1.5 rounded-[7px] border px-2 py-1 font-semibold tabular-nums" [class]="isCellOn(c) ? 'border-(--tint-border-2) bg-(--tint-2) text-(--accent)' : 'border-(--border) bg-(--surface) text-(--text-2)'">
                                     <qa-switch [checked]="isCellOn(c)" (checkedChange)="toggleCell(c, $event)" [disabled]="!pickable()" [aria-label]="cellLabel(c)" />
                                     {{ fmt(back(c)) }}
                                   </span>
-                                } @else if (back(c) + c.waiting === 0) {
-                                  <span class="inline-flex min-w-16 justify-center rounded-[7px] bg-(--surface-5) px-2 py-1 font-medium text-(--text-muted)">Moved<span class="sr-only">: {{ c.moved }} already in step 3</span></span>
+                                } @else if (back(c) + waiting(c) === 0) {
+                                  <span class="inline-flex min-w-16 justify-center rounded-[7px] bg-(--surface-5) px-2 py-1 font-medium text-(--text-muted)">Moved<span class="sr-only">: {{ c.moved }} already in step {{ copy().to }}</span></span>
                                 } @else {
                                   <span class="inline-flex min-w-16 justify-center rounded-[7px] border border-dashed border-(--border-strong) px-2 py-1 font-medium text-(--text-3) tabular-nums" [title]="cellLabel(c)">
-                                    <span aria-hidden="true">{{ back(c) }}/{{ back(c) + c.waiting }}</span>
+                                    <span aria-hidden="true">{{ back(c) }}/{{ back(c) + waiting(c) }}</span>
                                     <span class="sr-only">{{ cellLabel(c) }}</span>
                                   </span>
                                 }
@@ -141,21 +141,30 @@ export const CONFIRM_ARM_MS = 600;
                     <div class="flex min-w-0 flex-col gap-1">
                       <span data-testid="early-group-name" [id]="rowId(g) + '-name'" class="min-w-0 text-(length:--fs-14) font-semibold break-words" [class]="g.ready ? 'text-(--text)' : 'text-(--text-3)'">{{ groupName(g) }}</span>
                       @if (allMoved(g)) {
-                        <span [id]="rowId(g) + '-count'" class="text-(length:--fs-12) text-(--text-3)"><span class="font-semibold text-(--text) tabular-nums">{{ fmt(g.moved) }}</span> in step 3</span>
+                        <span [id]="rowId(g) + '-count'" class="text-(length:--fs-12) text-(--text-3)"><span class="font-semibold text-(--text) tabular-nums">{{ fmt(g.moved) }}</span> in step {{ copy().to }}</span>
                       } @else {
-                        <qa-progress class="max-w-40" [value]="g.back" [max]="g.back + g.waiting || 1" [attr.aria-label]="groupName(g) + ': resubmitted'" />
+                        <qa-progress class="max-w-40" [value]="g.back" [max]="g.back + g.waiting || 1" [attr.aria-label]="groupName(g) + ': ' + copy().back" />
                         <span [id]="rowId(g) + '-count'" class="text-(length:--fs-12) text-(--text-3)">
-                          <span class="font-semibold text-(--text) tabular-nums">{{ fmt(g.back) }}</span> resubmitted@if (g.moved) {<span> · {{ fmt(g.moved) }} moved</span>}
+                          <span class="font-semibold text-(--text) tabular-nums">{{ fmt(g.back) }}</span> {{ copy().back }}@if (g.moved) {<span> · {{ fmt(g.moved) }} moved</span>}
                         </span>
                       }
                     </div>
-                    <span class="justify-self-end max-[520px]:col-start-2 max-[520px]:justify-self-start">
+                    <span class="flex flex-wrap justify-end gap-1.5 justify-self-end max-[520px]:col-start-2 max-[520px]:justify-start max-[520px]:justify-self-start">
                       @if (allMoved(g)) {
                         <span class="qa-tag qa-tag--muted">Moved</span>
                       } @else if (g.ready) {
                         <span class="qa-tag qa-dot qa-tag--ok">Ready</span>
+                      } @else if (g.held) {
+                        <!-- Step 2 → 3 while step 1 is in force: only what an early move already put in step 2 can go on. -->
+                        <span data-testid="early-held" class="qa-tag qa-tag--muted">Waits for step 2</span>
                       } @else if (g.waiting) {
-                        <span class="qa-tag qa-dot qa-tag--warn">{{ fmt(g.waiting) }} not resubmitted</span>
+                        <!-- Disjoint counts: what is not assessed / not resubmitted, and (step 1 → 2) what would not finish, each on its own. -->
+                        @if (g.waiting - g.wouldNotFinish; as n) {
+                          <span data-testid="early-waiting" class="qa-tag qa-dot qa-tag--warn">{{ fmt(n) }} {{ copy().waiting }}</span>
+                        }
+                        @if (g.wouldNotFinish; as n) {
+                          <span data-testid="early-would-not-finish" class="qa-tag qa-dot qa-tag--warn">{{ fmt(n) }} would not finish</span>
+                        }
                       } @else {
                         <span class="qa-tag qa-tag--muted">Nothing to move</span>
                       }
@@ -183,15 +192,20 @@ export const CONFIRM_ARM_MS = 600;
                   </ul>
                 }
                 <div class="flex flex-col gap-1.5 border-t border-(--tint-border) pt-3 text-(length:--fs-13) leading-[1.5] text-(--text-2)">
-                  <p class="m-0">Lead assessors can review them <span class="font-semibold text-(--text)">from today</span>, before their step opens.</p>
-                  <p class="m-0">Programs can no longer respond on these results. The other <span class="font-semibold text-(--text) tabular-nums">{{ fmt(rest()) }}</span> stay in step 2 with their dates.</p>
+                  @if (kind() === 'step-two') {
+                    <p class="m-0">Their science program can respond <span class="font-semibold text-(--text)">from today</span>, before step 2 opens.</p>
+                    <p class="m-0">Assessors can no longer work on these results. The other <span class="font-semibold text-(--text) tabular-nums">{{ fmt(rest()) }}</span> stay in step 1 until it closes.</p>
+                  } @else {
+                    <p class="m-0">Lead assessors can review them <span class="font-semibold text-(--text)">from today</span>, before their step opens.</p>
+                    <p class="m-0">Programs can no longer respond on these results. The other <span class="font-semibold text-(--text) tabular-nums">{{ fmt(rest()) }}</span> stay in step 2 with their dates.</p>
+                  }
                 </div>
               } @else {
                 <p class="m-0 flex flex-wrap items-baseline gap-x-2.5">
                   <span class="text-(length:--fs-30) leading-[1.05] font-bold tracking-[-0.02em] text-(--text-3) tabular-nums">0</span>
                   <span class="text-(length:--fs-16) font-semibold text-(--text-2)"> results selected</span>
                 </p>
-                <p class="m-0 text-(length:--fs-13) text-(--text-3)">Pick a ready group above. Only groups whose results were all resubmitted can move.</p>
+                <p class="m-0 text-(length:--fs-13) text-(--text-3)">{{ copy().pickHint }}</p>
               }
             </div>
           }
@@ -203,10 +217,9 @@ export const CONFIRM_ARM_MS = 600;
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="ml-auto flex-none transition-transform group-open:rotate-90"><path d="M9 6l6 6-6 6" /></svg>
             </summary>
             <ul class="m-0 flex flex-col gap-1 pr-4 pb-3 pl-10 text-(length:--fs-13) leading-[1.55] text-pretty text-(--text-3)">
-              <li>Only a group whose results were all resubmitted in the Reporting Tool (or carried to the Lead) can move.</li>
-              <li>Moved results enter QA round 2 for the Lead assessors, as the step 3 load does, with the same rules.</li>
-              <li>The step dates do not change. Everything not moved goes on as planned.</li>
-              <li>A move cannot be undone.</li>
+              @for (line of copy().how; track $index) {
+                <li>{{ line }}</li>
+              }
             </ul>
           </details>
         }
@@ -221,7 +234,7 @@ export const CONFIRM_ARM_MS = 600;
             <!-- "Go back" takes the right-most spot the move button had, and the focus; "Yes" waits CONFIRM_ARM_MS before it
                  accepts a tap. A double click or a second Enter on "Move N results" never confirms, whatever the layout. -->
             <div role="alertdialog" aria-label="Confirm the move" [attr.aria-describedby]="ids.confirm" class="flex w-full flex-wrap items-center justify-end gap-[10px]">
-              <p [id]="ids.confirm" class="m-0 mr-auto min-w-0 flex-[1_1_280px] text-(length:--fs-13) leading-[1.55] text-(--text-2)">Move {{ fmt(hero()) }} {{ hero() === 1 ? 'result' : 'results' }} to step 3 now? Programs can no longer respond on them. This cannot be undone.</p>
+              <p data-testid="early-confirm" [id]="ids.confirm" class="m-0 mr-auto min-w-0 flex-[1_1_280px] text-(length:--fs-13) leading-[1.55] text-(--text-2)">{{ copy().confirm(hero()) }}</p>
               <button hlmBtn qaBtn tone="primary" type="button" [loading]="busy()" [disabled]="busy() || !canSubmit() || !armed()" (click)="submit()">Yes, move results</button>
               <button #goBack hlmBtn qaBtn tone="secondary" type="button" [disabled]="busy()" (click)="cancelConfirm()">Go back</button>
             </div>
@@ -239,7 +252,9 @@ export const CONFIRM_ARM_MS = 600;
 export class EarlyMoveDrawer {
   readonly open = model(false);
   readonly timeline = input<Timeline | null>(null);
-  readonly state = input<EarlyReadState | null>(null);
+  /** Which early move this drawer runs: step 2 → 3 (default) or step 1 → 2. */
+  readonly kind = input<EarlyKind>('step-three');
+  readonly state = input<ReadState<EarlyReadiness | StepTwoReadiness> | null>(null);
   readonly names = input.required<LoadDrawerNames>();
   /** The move is in flight (spinner, no second tap). */
   readonly busy = input(false);
@@ -255,7 +270,9 @@ export class EarlyMoveDrawer {
   /** Esc / overlay / X wait for the move's answer, so a refusal shows here instead of after the drawer is gone. */
   protected readonly stayWhileMoving: QaDrawerCloseGuard = () => !this.busy();
   protected readonly key = cellKey;
-  protected readonly ready = cellReady;
+  protected readonly back = cellBack;
+  protected readonly waiting = cellWaiting;
+  protected readonly copy = computed(() => EARLY_COPY[this.kind()]);
   private readonly uid = `qa-early-${++nextId}`;
   protected readonly ids = { mode: `${this.uid}-mode`, confirm: `${this.uid}-confirm` };
   private readonly injector = inject(Injector);
@@ -274,7 +291,7 @@ export class EarlyMoveDrawer {
       const cells = this.cells();
       if (programGroups(cells).some((g) => g.ready)) return 'program';
       if (typeGroups(cells).some((g) => g.ready)) return 'type';
-      return cells.some(cellReady) ? 'cell' : 'program';
+      return movableKeys(cells).size ? 'cell' : 'program';
     },
   });
 
@@ -282,10 +299,13 @@ export class EarlyMoveDrawer {
     const s = this.state();
     return s && s.status !== 'error' ? s.readiness : null;
   });
-  private readonly cells = computed(() => this.readiness()?.cells ?? []);
+  private readonly cells = computed<readonly MoveCell[]>(() => this.readiness()?.cells ?? []);
+  /** The cells a move can send now: ready, and (step 2 → 3 in the by-move window) already in step 2. */
+  private readonly movableCells = computed(() => movableKeys(this.cells()));
+  private readonly held = computed(() => heldKeys(this.cells()));
   protected readonly reason = computed(() => {
     const r = this.readiness();
-    return r ? earlyReasonText(r.reason, r.roundOneOpen) : '';
+    return r ? unavailableText(this.kind(), r) : '';
   });
   /** The move can be offered: the matrix is here and the server says a move may start now. */
   protected readonly movable = computed(() => this.readiness()?.available === true && this.state()?.status !== 'error');
@@ -306,22 +326,24 @@ export class EarlyMoveDrawer {
    * The chosen cells. Empty when the drawer opens (or the timeline changes); after a re-read (a 409, a move that
    * ended) it keeps only the cells that are still ready.
    */
-  protected readonly selected = linkedSignal<{ open: boolean; id: string | null; cells: readonly EarlyReadinessCell[] }, ReadonlySet<string>>({
+  protected readonly selected = linkedSignal<{ open: boolean; id: string | null; cells: readonly MoveCell[] }, ReadonlySet<string>>({
     source: () => ({ open: this.open(), id: this.timeline()?.id ?? null, cells: this.cells() }),
     computation: (src, prev) => {
       if (!prev || prev.source.open !== src.open || prev.source.id !== src.id) return new Set();
       // A chosen cell is no longer ready: start the pick again on the refreshed groups (keeping part of a group the
       // admin picked whole would move something they did not see chosen).
-      const stillReady = new Set(src.cells.filter(cellReady).map(cellKey));
+      const stillReady = movableKeys(src.cells);
       return [...prev.value].every((k) => stillReady.has(k)) ? prev.value : new Set();
     },
   });
 
   protected readonly hero = computed(() => heroCount(this.cells(), this.selected()));
-  /** Results of the timeline's candidates that stay in step 2 after this move. */
+  /** Results of the timeline's candidates that stay in the step they are in after this move. */
   protected readonly rest = computed(() => {
     const t = this.readiness()?.totals;
-    return t ? Math.max(0, t.resubmitted + t.carried + t.waiting - this.hero()) : 0;
+    if (!t) return 0;
+    const candidates = 'assessed' in t ? t.assessed + t.notAssessed + t.wouldNotFinish : t.resubmitted + t.carried + t.waiting;
+    return Math.max(0, candidates - this.hero());
   });
   protected readonly chips = computed(() => {
     const out = new Map<string, number>();
@@ -368,8 +390,8 @@ export class EarlyMoveDrawer {
     if (value === 'program' || value === 'type' || value === 'cell') this.mode.set(value);
   }
 
-  protected back(c: EarlyReadinessCell): number {
-    return c.resubmitted + c.carried;
+  protected canPick(c: MoveCell): boolean {
+    return this.movableCells().has(cellKey(c));
   }
 
   protected allMoved(g: EarlyGroup): boolean {
@@ -388,9 +410,18 @@ export class EarlyMoveDrawer {
     return g.programCode ?? this.names().program(Number(g.id));
   }
 
-  protected cellLabel(c: EarlyReadinessCell): string {
-    const head = `${c.programCode ?? this.names().program(c.programId)}, ${this.names().type(c.resultTypeKey)}: ${this.back(c)} resubmitted`;
-    return c.waiting ? `${head}, ${c.waiting} not resubmitted` : head;
+  protected cellLabel(c: MoveCell): string {
+    const copy = this.copy();
+    const wouldNotFinish = cellWouldNotFinish(c);
+    const notBack = cellWaiting(c) - wouldNotFinish;
+    return [
+      `${c.programCode ?? this.names().program(c.programId)}, ${this.names().type(c.resultTypeKey)}: ${cellBack(c)} ${copy.back}`,
+      notBack ? `${notBack} ${copy.waiting}` : '',
+      wouldNotFinish ? `${wouldNotFinish} would not finish` : '',
+      this.held().has(cellKey(c)) ? 'waits for step 2 to open' : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
   }
 
   protected isGroupOn(g: EarlyGroup): boolean {
@@ -398,7 +429,7 @@ export class EarlyMoveDrawer {
     return g.movable.length > 0 && g.movable.every((c) => sel.has(cellKey(c)));
   }
 
-  protected isCellOn(c: EarlyReadinessCell): boolean {
+  protected isCellOn(c: MoveCell): boolean {
     return this.selected().has(cellKey(c));
   }
 
@@ -413,8 +444,8 @@ export class EarlyMoveDrawer {
     });
   }
 
-  protected toggleCell(c: EarlyReadinessCell, on: boolean): void {
-    if (!cellReady(c)) return;
+  protected toggleCell(c: MoveCell, on: boolean): void {
+    if (!this.canPick(c)) return;
     this.selected.update((sel) => {
       const next = new Set(sel);
       if (on) next.add(cellKey(c));
