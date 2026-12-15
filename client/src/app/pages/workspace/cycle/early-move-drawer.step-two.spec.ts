@@ -241,7 +241,11 @@ describe('EarlyMoveDrawer, step 2 → 3 while step 1 is in force (by-move window
     expect(document.querySelectorAll('table [role="switch"]').length).toBe(1);
     const held = byTestId('early-cell-2|policy_change')!;
     expect(switchIn(held)).toBeNull();
-    expect(squash(held)).toContain('waits for step 2 to open');
+    // Its one result is back (1/1), so the count alone would read as ready: the cell says what it waits for, in sight.
+    expect(squash(byTestId('early-cell-held', held))).toContain('Waits for step 2');
+    expect(held.querySelector('[aria-hidden="true"]')?.textContent ?? '').not.toContain('1/1');
+    // And in full for a screen reader.
+    expect(squash(held)).toContain('SP02, Policy change: 1 resubmitted, waits for step 2 to open');
     expect(switchIn(byTestId('early-cell-3|policy_change')!)).not.toBeNull();
   });
 

@@ -107,6 +107,12 @@ export const CONFIRM_ARM_MS = 600;
                                   </span>
                                 } @else if (back(c) + waiting(c) === 0) {
                                   <span class="inline-flex min-w-16 justify-center rounded-[7px] bg-(--surface-5) px-2 py-1 font-medium text-(--text-muted)">Moved<span class="sr-only">: {{ c.moved }} already in step {{ copy().to }}</span></span>
+                                } @else if (isHeld(c)) {
+                                  <!-- Step 2 → 3 while step 1 is in force: the cell is not in step 2 yet. Its count alone could read as ready. -->
+                                  <span data-testid="early-cell-held" class="inline-flex min-w-16 justify-center rounded-[7px] bg-(--surface-5) px-2 py-1 font-medium text-(--text-muted)" [title]="cellLabel(c)">
+                                    <span aria-hidden="true">Waits for step 2</span>
+                                    <span class="sr-only">{{ cellLabel(c) }}</span>
+                                  </span>
                                 } @else {
                                   <span class="inline-flex min-w-16 justify-center rounded-[7px] border border-dashed border-(--border-strong) px-2 py-1 font-medium text-(--text-3) tabular-nums" [title]="cellLabel(c)">
                                     <span aria-hidden="true">{{ back(c) }}/{{ back(c) + waiting(c) }}</span>
@@ -394,6 +400,10 @@ export class EarlyMoveDrawer {
     return this.movableCells().has(cellKey(c));
   }
 
+  protected isHeld(c: MoveCell): boolean {
+    return this.held().has(cellKey(c));
+  }
+
   protected allMoved(g: EarlyGroup): boolean {
     return g.back + g.waiting === 0 && g.moved > 0;
   }
@@ -418,7 +428,7 @@ export class EarlyMoveDrawer {
       `${c.programCode ?? this.names().program(c.programId)}, ${this.names().type(c.resultTypeKey)}: ${cellBack(c)} ${copy.back}`,
       notBack ? `${notBack} ${copy.waiting}` : '',
       wouldNotFinish ? `${wouldNotFinish} would not finish` : '',
-      this.held().has(cellKey(c)) ? 'waits for step 2 to open' : '',
+      this.isHeld(c) ? 'waits for step 2 to open' : '',
     ]
       .filter(Boolean)
       .join(', ');
