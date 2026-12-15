@@ -250,4 +250,13 @@ describe('Review: complementary entries named by the back (QA-15)', () => {
     expect(el.querySelector('[data-testid="complementary-name"]')).toBeNull();
     expect(clean(el.querySelectorAll('[data-testid="complementary-row"]')[1])).toContain('02');
   });
+
+  // WCAG 1.3.1: the header has 3 columnheaders, so a named row must still be 1 rowheader + 2 cells.
+  it('a named row keeps the table shape: one rowheader that carries the name, and two cells', () => {
+    const row = render(complementary([entry()], { entryElements: NAMES.slice(0, 1) })).querySelector('[data-testid="complementary-row"]')!;
+    expect(row.querySelectorAll('[role="rowheader"]').length).toBe(1);
+    expect(row.querySelectorAll('[role="cell"]').length).toBe(2);
+    expect(clean(row.querySelector('[role="rowheader"]'))).toContain('P-101 - Seed kit');
+    expect(row.querySelector('[data-testid="complementary-name"]')!.getAttribute('aria-hidden')).toBe('true');
+  });
 });
