@@ -34,7 +34,7 @@ T-1 and T-2 are independent. T-3 and T-4 need both. T-5 needs T-2. T-6 needs T-5
 - **Skills:** nestjs, nestjs-testing, tdd
 
 ## T-2: Add migration 0027 and the three columns
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** KPM-NFR-3; KPM-R-1 "Existing memberships read null" (no default); KPM-R-6 case-exact grouping (collation)
