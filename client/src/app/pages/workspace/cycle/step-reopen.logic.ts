@@ -25,7 +25,9 @@ export function reopenReasonText(reason: string | undefined): string {
     case CYCLE_ERROR.REOPEN_NOT_CLOSED:
       return 'Step 1 is not closed, so there is nothing to reopen.';
     case CYCLE_ERROR.REOPEN_STEP_TWO_STARTED:
-      return 'Step 2 has already opened, so step 1 can no longer be reopened.';
+      return 'Step 2 has closed, or a later step has started, so step 1 can no longer be reopened.';
+    case CYCLE_ERROR.REOPEN_PROGRAMS_RESPONDED:
+      return 'A science program has already responded on this timeline, so step 1 cannot be reopened.';
     case CYCLE_ERROR.REOPEN_ROUND_TWO_STARTED:
       return 'Round 2 has already started for this timeline (results were loaded or carried into it), so step 1 can no longer be reopened.';
     default:
@@ -123,7 +125,9 @@ export function reopenErrorMessage(e: ApiError): string {
     case CYCLE_ERROR.REOPEN_NOT_CLOSED:
       return 'Step 1 is no longer closed, so there is nothing to reopen. Close this window to see the timeline as it is now.';
     case CYCLE_ERROR.REOPEN_STEP_TWO_STARTED:
-      return 'Step 2 opened before you confirmed, so step 1 can no longer be reopened.';
+      return 'Step 2 closed, or a later step started, before you confirmed, so step 1 can no longer be reopened.';
+    case CYCLE_ERROR.REOPEN_PROGRAMS_RESPONDED:
+      return 'A science program responded before you confirmed, so step 1 can no longer be reopened.';
     case CYCLE_ERROR.REOPEN_ROUND_TWO_STARTED:
       return 'Round 2 started before you confirmed, so step 1 can no longer be reopened.';
     case CYCLE_ERROR.TIMELINES_VERSION_STALE:
@@ -144,6 +148,7 @@ export function rereadAfter(code: string): boolean {
   return (
     code === CYCLE_ERROR.REOPEN_NOT_CLOSED ||
     code === CYCLE_ERROR.REOPEN_STEP_TWO_STARTED ||
+    code === CYCLE_ERROR.REOPEN_PROGRAMS_RESPONDED ||
     code === CYCLE_ERROR.REOPEN_ROUND_TWO_STARTED ||
     code === CYCLE_ERROR.CYCLES_CLOSED
   );

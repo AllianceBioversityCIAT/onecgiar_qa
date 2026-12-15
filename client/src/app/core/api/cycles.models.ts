@@ -184,8 +184,10 @@ export const CYCLE_ERROR = {
   TIMELINES_IN_PROGRESS_UNCONFIRMED: 'TIMELINES_IN_PROGRESS_UNCONFIRMED',
   /** Reopen step 1 (409, and the preview's `reason`): step 1 is not closed. */
   REOPEN_NOT_CLOSED: 'REOPEN_NOT_CLOSED',
-  /** Reopen step 1: step 2 (or a later step) has opened. */
+  /** Reopen step 1: step 2 has closed, or a later step has started (T-12: an open step 2 alone no longer refuses). */
   REOPEN_STEP_TWO_STARTED: 'REOPEN_STEP_TWO_STARTED',
+  /** Reopen step 1: step 2 is open and a science program already responded on the timeline (T-12). */
+  REOPEN_PROGRAMS_RESPONDED: 'REOPEN_PROGRAMS_RESPONDED',
   /** Reopen step 1: round 2 has started for the timeline (a round-2 load, or results carried to round 2). */
   REOPEN_ROUND_TWO_STARTED: 'REOPEN_ROUND_TWO_STARTED',
 } as const;
@@ -197,7 +199,7 @@ export const CYCLE_ERROR = {
  */
 
 /** Why step 1 cannot be reopened now; new codes may appear (show them with a generic sentence). */
-export type ReopenRefusal = 'REOPEN_NOT_CLOSED' | 'REOPEN_STEP_TWO_STARTED' | 'REOPEN_ROUND_TWO_STARTED';
+export type ReopenRefusal = 'REOPEN_NOT_CLOSED' | 'REOPEN_STEP_TWO_STARTED' | 'REOPEN_PROGRAMS_RESPONDED' | 'REOPEN_ROUND_TWO_STARTED';
 
 /** What a reopen does (preview) or did (save): counts only, never names (NFR-5). */
 export interface ReopenCounts {

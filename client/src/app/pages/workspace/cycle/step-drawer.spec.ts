@@ -438,13 +438,36 @@ describe('StepDrawer — "Reopen step 1" on a closed step 1 only', () => {
     http.expectOne(PREVIEW);
   });
 
+  // @akili-spec changes/reopen-step-one (T-12: step 2 open, no program response yet)
+  it('eligible with step 2 open: says no program has responded yet and that step 2 goes back to Upcoming', async () => {
+    const stepTwoOpen = { ...LIVE, steps: LIVE.steps.map((p, i) => ({ ...p, state: i === 0 ? ('closed' as const) : i === 1 ? ('in_progress' as const) : ('upcoming' as const) })) };
+    const fixture = await openStep(stepTwoOpen, 0);
+    http.expectOne(PREVIEW).flush({ success: true, data: { eligible: true, counts, timelineVersion: 4 }, meta });
+    await settle(fixture);
+
+    expect(action()).toBeDefined();
+    const line = document.querySelector('[data-testid="cycle-step-reopen"]')?.textContent ?? '';
+    expect(line).toContain('no science program has responded yet');
+    expect(line).toContain('Upcoming');
+    expect(line).not.toContain("hasn't opened yet");
+  });
+
+  it('a program already responded: no action, and the reason in words', async () => {
+    const fixture = await openStep(LIVE, 0);
+    http.expectOne(PREVIEW).flush({ success: true, data: { eligible: false, reason: 'REOPEN_PROGRAMS_RESPONDED', counts, timelineVersion: 4 }, meta });
+    await settle(fixture);
+
+    expect(action()).toBeUndefined();
+    expect(document.querySelector('[data-testid="cycle-step-reopen-reason"]')?.textContent).toContain('A science program has already responded on this timeline');
+  });
+
   it('not eligible: no action, and the reason where the dates are locked', async () => {
     const fixture = await openStep(LIVE, 0);
     http.expectOne(PREVIEW).flush({ success: true, data: { eligible: false, reason: 'REOPEN_STEP_TWO_STARTED', counts, timelineVersion: 4 }, meta });
     await settle(fixture);
 
     expect(action()).toBeUndefined();
-    expect(document.querySelector('[data-testid="cycle-step-reopen-reason"]')?.textContent).toContain('Step 2 has already opened');
+    expect(document.querySelector('[data-testid="cycle-step-reopen-reason"]')?.textContent).toContain('Step 2 has closed, or a later step has started');
   });
 
   it('while the check runs there is no action yet', async () => {
