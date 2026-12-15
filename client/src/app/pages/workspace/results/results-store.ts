@@ -97,6 +97,11 @@ export class ResultsStore {
    */
   readonly originSupported = signal(this.memory.originSupported);
 
+  /** The server answered 400 to a query with `assessedBy` (an older one): the filter is hidden and no longer sent. */
+  readonly assessorsRefused = signal(false);
+  /** The last query built carried `assessedBy`. */
+  private sentAssessors = false;
+
   private filters: ResultsFilters = NO_FILTERS;
   private sort: ResultsSort | null = null;
   private generation = 0;
@@ -136,10 +141,15 @@ export class ResultsStore {
         this.state.set('ready');
         return;
       }
-      const [menus] = await Promise.all([
-        firstValueFrom(this.api.worklistOptions(id)),
-        this.fetchFirst(gen, Math.min(wanted, MAX_PAGE_LIMIT)),
-      ]);
+      // An assessor filter (a shared link) is sent only to ids the options offer, so the options come first then.
+      const optionsCall = firstValueFrom(this.api.worklistOptions(id));
+      let early: WorklistOptions | null = null;
+      if (filters.assessorIds.length) {
+        early = await optionsCall;
+        if (gen !== this.generation) return;
+        this.options.set(early);
+      }
+      const [menus] = await Promise.all([optionsCall, this.fetchFirst(gen, Math.min(wanted, MAX_PAGE_LIMIT))]);
       if (gen !== this.generation) return;
       if (wanted > MAX_PAGE_LIMIT) await this.fillRows(gen, wanted); // one request holds fewer
       if (gen !== this.generation) return;
@@ -273,12 +283,16 @@ export class ResultsStore {
 
   private query(): WorklistQuery {
     const f = this.filters;
+    // F-095: like `origin`, only to a server that offers assessors, and only their ids; one that refused it (400) is not asked again.
+    const offered = new Set((this.options().assessors ?? []).map((p) => p.id));
+    const assessors = this.assessorsRefused() ? [] : f.assessorIds.filter((id) => offered.has(id));
+    this.sentAssessors = assessors.length > 0;
     return {
       status: f.statuses,
       programId: f.programIds,
       resultTypeKey: f.typeKeys,
       ...(this.originSupported() && f.origins.length ? { origin: f.origins } : {}),
-      ...(f.assessorIds.length ? { assessedBy: f.assessorIds } : {}),
+      ...(assessors.length ? { assessedBy: assessors } : {}),
       // Inner runs of spaces (a pasted title) become one, like the text the server matches against (UX-27).
       q: f.q.trim().replace(/\s+/g, ' ').slice(0, 200),
       ...(this.sort ? { sort: this.sort.key, dir: this.sort.dir } : {}),
@@ -320,6 +334,7 @@ export class ResultsStore {
   private fail(error: unknown): void {
     // A server rolled back refuses `origin` (400): "Try again" asks without it; a server that knows it says so again.
     this.knowOrigin(false);
+    if (this.sentAssessors && toApiError(error).status === 400) this.assessorsRefused.set(true);
     this.error.set(toApiError(error).message);
     this.loadingMore.set(false);
     this.state.set('error');

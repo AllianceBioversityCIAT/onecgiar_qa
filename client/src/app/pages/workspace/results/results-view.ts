@@ -320,7 +320,7 @@ export class ResultsView {
   );
   /** F-095: the assessors the server offers; none (an older server, or nobody has assessed) = no filter. */
   protected readonly assessorOptions = computed(() =>
-    (this.store.options().assessors ?? []).map((p) => ({ value: String(p.id), label: reviewerLabel(p) })),
+    (this.store.assessorsRefused() ? [] : this.store.options().assessors ?? []).map((p) => ({ value: String(p.id), label: reviewerLabel(p) })),
   );
   protected readonly typeOptions = computed(() =>
     this.store.options().resultTypes.map((t) => ({ value: t.key, label: t.label })),
