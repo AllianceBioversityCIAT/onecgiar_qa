@@ -1,5 +1,18 @@
 # Move groups of results ahead to step 2 early — Execution Log
 
+## HANDOVER (2026-12-15)
+
+- **State:** T-1..T-9 `[x]`; T-10 (qatest walk) `[~]`, waiting for Yeck's front (he builds it after the reopen adjustments). Branch `origin/feat/move-ahead-early-step-two` pushed; merged to `dev` at `f429e7a2` (pipeline green; TEST migrate to 0025 still to confirm in the walk's step 0).
+- **Walk:** script in this log → "T-10 walk script" (11 steps with expected codes); front contract for Yeck in `front-contract.md`. Resume with `/akili-execute changes/move-ahead-early-step-two` once the screens are on qatest.
+- **Before staging (no staging merge yet):**
+  1. Wait until QA-11 (`changes/result-origin-new-updated`, migration 0024) is on `staging`. Order: QA-11 → step-two → reopen.
+  2. `git merge --no-ff origin/staging` into this branch (no rebase).
+  3. Apply the QA-11 fixture fixes already done on `dev`: `worklist.store-moved-step-two.spec.ts` filters `origins: []`; `regression-without-step-two-move.e2e-spec.ts` worklist row key set gains `isReplicated`; INSERT column pins gain `is_replicated`; `timeline_results` fixtures gain `isReplicated`.
+  4. Re-chain 0025 after 0024: `0025_snapshot.json` `prevId` = staging's 0024 snapshot id, journal `when` > 0024's; rebuild the snapshot from the merged schema; `.sql` count pin; `drizzle-kit check`, `tsc` parity, full suites.
+  5. Staging merge only with Yeck's OK (`merge --no-ff` + push).
+- **P-24:** handled by reopen's T-11 (moved results excluded from a step-1 reopen) — must land on `feat/reopen-step-one` before either branch reaches staging.
+- **tsc over specs:** branch = staging baseline (48 errors, none from this spec) at `b16359c1`.
+
 ## Document Control
 
 | Field | Value |
