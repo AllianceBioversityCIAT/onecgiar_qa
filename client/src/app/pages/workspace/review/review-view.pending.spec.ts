@@ -97,6 +97,26 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
     });
   });
 
+  describe('one count in the aside, the footer and the Finish confirmation (Santi, 15-Dec)', () => {
+    /** Every Assessed field green; the description keeps its comment: a green field that carries a comment. */
+    const greenWithComment = (): AssessmentView => {
+      const base = viewFixture();
+      return { ...base, sections: base.sections.map((x) => ({ ...x, fields: x.fields.map((f) => (f.key === 'general.description' ? { ...f, validated: true } : { ...f, validated: true, comments: [] })) })) };
+    };
+
+    it('a green field with a comment is one approved field: the aside and the confirmation say the same numbers', async () => {
+      api.view.mockReturnValue(of(greenWithComment()));
+      const el = await open();
+      expect(text(el.querySelector('qa-review-aside'))).toContain('5 of 5 fields approved');
+      expect(text(el.querySelector('qa-review-aside'))).not.toContain('with comments');
+      byName(footer(el), 'Finish assessment')!.click();
+      await settle();
+      const confirm = text(footer(el).querySelector('#review-finish-text'));
+      expect(confirm).toContain('5 fields approved');
+      expect(confirm).not.toContain('1 with comments');
+    });
+  });
+
   describe('the progress, always in sight', () => {
     it('the footer says "1 of 5 approved · 1 with comments · 3 to go" (the commented one is not an approved one), with a bar, and the sections add up to the same 3', async () => {
       const el = await open();

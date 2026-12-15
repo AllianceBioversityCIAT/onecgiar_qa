@@ -376,3 +376,12 @@ describe('what "approved" counts (Santi, 15-Dec): only the green fields; the Lea
     expect(toTocVm([{ ...toc, thread: [] }], true).escalated).toBe(0);
   });
 });
+
+describe('the ToC count the page binds for the TPB (review-view.html: extra = reviewed - approved)', () => {
+  it('is 0: a judge handles nothing by approving, so nothing is added beside "approved"', () => {
+    const page = toReviewVm(viewFixture(), true, ME, 'tpb');
+    const toc = page.sections.find((s) => s.isToc)!.toc!;
+    expect(page.otherLabel).toBe('with comments');
+    expect(toc.reviewed - toc.approved).toBe(0);
+  });
+});
