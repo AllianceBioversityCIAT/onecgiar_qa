@@ -125,6 +125,7 @@ export class QaShell {
   /** Phones (< 640 px): the top-bar search opens from a magnifier, in place of the spacer. */
   protected readonly mobileSearchOpen = signal(false);
   private readonly searchBox = viewChild<ElementRef<HTMLInputElement>>('searchBox');
+  private readonly searchOpenButton = viewChild<ElementRef<HTMLButtonElement>>('searchOpen');
   private readonly injector = inject(Injector);
 
   protected readonly email = computed(() => this.session.user()?.email ?? '');
@@ -189,9 +190,16 @@ export class QaShell {
     afterNextRender(() => this.searchBox()?.nativeElement.focus(), { injector: this.injector });
   }
 
+  /** Closes the phone search and gives the focus back to its magnifier (not to the page's body). */
+  protected closeMobileSearch(): void {
+    if (!this.mobileSearchOpen()) return;
+    this.mobileSearchOpen.set(false);
+    afterNextRender(() => this.searchOpenButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
   protected closeOverlays(): void {
     this.mobileNavOpen.set(false);
-    this.mobileSearchOpen.set(false);
+    this.closeMobileSearch();
     this.userMenuOpen.set(false);
   }
 

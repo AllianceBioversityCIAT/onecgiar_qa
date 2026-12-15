@@ -34,6 +34,12 @@ describe('QaCyclePanel', () => {
     expect(el.textContent).toContain('Step 1 of 5');
   });
 
+  it('a long batch name wraps instead of ending in "…" (2x text, review 15-Dec)', () => {
+    const line = render('Main Batch - 2026 annual reporting').querySelector('[data-testid="cycle-panel-batch"]')!;
+    expect(line.classList.contains('truncate')).toBe(false);
+    expect(line.classList.contains('break-words')).toBe(true);
+  });
+
   it('without a main batch name it still says "Main batch"', () => {
     expect(render(null).querySelector('[data-testid="cycle-panel-batch"]')?.textContent?.trim()).toBe('Main batch');
   });

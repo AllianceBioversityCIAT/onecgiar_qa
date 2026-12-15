@@ -221,12 +221,17 @@ describe('QaShell — phones and large text (UX sweep 15-Dec)', () => {
     expect(form.classList.contains('hidden')).toBe(false);
     expect(form.classList.contains('flex')).toBe(true);
     expect(document.activeElement).toBe(form.querySelector('input'));
+    // Short words on a phone (the long ones were cut with 2x text); the full name stays for screen readers.
+    expect(form.querySelector('input')!.placeholder).toBe('Code or title');
+    expect(form.querySelector('input')!.getAttribute('aria-label')).toBe('Search results by code or title');
     expect(el.querySelector('[data-testid="mobile-search-open"]')).toBeNull();
     // The open box takes the bar on phones: the bell and the user menu step aside.
     expect(el.querySelector('header > div:last-child')!.classList.contains('max-sm:hidden')).toBe(true);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();
+    await fixture.whenStable();
     expect(form.classList.contains('hidden')).toBe(true);
+    expect(document.activeElement).toBe(el.querySelector('[data-testid="mobile-search-open"]'));
     expect(el.querySelector('header > div:last-child')!.classList.contains('max-sm:hidden')).toBe(false);
   });
 
@@ -237,8 +242,10 @@ describe('QaShell — phones and large text (UX sweep 15-Dec)', () => {
     fixture.detectChanges();
     el.querySelector<HTMLButtonElement>('[data-testid="mobile-search-close"]')!.click();
     fixture.detectChanges();
+    await fixture.whenStable();
     expect(el.querySelector('form[role="search"]')!.classList.contains('hidden')).toBe(true);
-    expect(el.querySelector('[data-testid="mobile-search-open"]')).not.toBeNull();
+    // The focus goes back to the magnifier, not to the page's body (review, 15-Dec).
+    expect(document.activeElement).toBe(el.querySelector('[data-testid="mobile-search-open"]'));
   });
 
   it('under lg the whole drawer scrolls and the logo shrinks to fit instead of being cut', () => {
