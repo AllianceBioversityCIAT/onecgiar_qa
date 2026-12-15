@@ -106,6 +106,8 @@ describe('the chain to step 3 over HTTP (MAS-R-6, e2e)', () => {
       status: 'pending',
       kpGroup: null,
       awaitsStep: null,
+      movedToStepTwoAt: null,
+      stepTwoMoveId: null,
       snapshotSk: 'SNAP#',
       snapshotHash: 'b'.repeat(64),
       catalogVersion: '1.29',
@@ -116,6 +118,12 @@ describe('the chain to step 3 over HTTP (MAS-R-6, e2e)', () => {
       entryRound: 1,
       previousMembershipId: null,
       changedFields: null,
+      title: null,
+      reportingState: null,
+      reportingCheckedAt: null,
+      roundOneUnfinishedAt: null,
+      roundOneUnreviewedKeys: null,
+      movedEarlyAt: null,
       ...over,
     });
   };

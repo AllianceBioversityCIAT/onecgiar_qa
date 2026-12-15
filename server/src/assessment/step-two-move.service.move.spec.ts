@@ -885,7 +885,9 @@ describe('MAS-R-5 the step-1 close skips what a move already ended', () => {
     expect(s.world.releases).toHaveLength(4);
     // Audit rows: one per result, the moved ones still stamped at the move's instant.
     expect(
-      s.world.audits.map((a) => a.assessmentId).sort((x, y) => x - y),
+      s.world.audits
+        .map((a) => a.assessmentId)
+        .sort((x, y) => (x ?? 0) - (y ?? 0)),
     ).toEqual([101, 102, 103, 104]);
     expect(
       s.world.assessments.find((a) => a.membershipId === movedKp)!.finishedAt,

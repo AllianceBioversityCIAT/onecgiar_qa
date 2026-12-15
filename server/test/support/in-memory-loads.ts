@@ -560,6 +560,8 @@ export class InMemoryLoadsStore implements LoadsStore {
       title: values.title ?? null,
       // Move-ahead-early: only an early move's run stamps a row; left out otherwise, as before.
       ...(values.movedEarlyAt ? { movedEarlyAt: values.movedEarlyAt } : {}),
+      movedToStepTwoAt: null,
+      stepTwoMoveId: null,
     };
     this.world.history.push(
       `result:insert:${values.resultCode}@${values.timelineId}`,

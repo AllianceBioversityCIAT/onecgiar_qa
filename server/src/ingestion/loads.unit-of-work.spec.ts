@@ -256,6 +256,8 @@ function memberRow(
     status: 'pending',
     kpGroup: null,
     awaitsStep: null,
+    movedToStepTwoAt: null,
+    stepTwoMoveId: null,
     snapshotSk: 'SNAP#',
     snapshotHash: 'b'.repeat(64),
     catalogVersion: '1.29',
@@ -3607,7 +3609,9 @@ describe('the sync window and the round of a start over a stub MySQL driver (FR-
     const insert = inTx.find((s) =>
       s.sql.startsWith('insert into `timeline_loads`'),
     )!;
-    expect(insert.sql).toMatch(/`round`, `step_position`, `early_cells`\) values/);
+    expect(insert.sql).toMatch(
+      /`round`, `step_position`, `early_cells`\) values/,
+    );
     expect(insert.params).toEqual(
       expect.arrayContaining([113, JSON.stringify(emptySummary(2))]),
     );
