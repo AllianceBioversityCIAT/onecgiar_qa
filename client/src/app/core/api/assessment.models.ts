@@ -364,6 +364,12 @@ export interface ThreadItem {
   readonly tpbDecision?: Decision<TpbDecisionKind>;
 }
 
+/** QA-15: the element behind one entry of the complementary field (`entryElements[i]` goes with `value[i]`). */
+export interface EntryElement {
+  readonly resultId: number;
+  readonly label: string | null;
+}
+
 export interface AssessmentField {
   readonly key: string;
   readonly label: string;
@@ -377,6 +383,12 @@ export interface AssessmentField {
   readonly labels: FieldLabels | null;
   /** IRL / IUL only: the PRMS level number (integer 0-9) the server read from the snapshot; `null` when it has none. Absent on other fields and on an older server. */
   readonly reportedLevel?: number | null;
+  /**
+   * QA-15, only on `ipsr_step_3.complementary_components`: the complementary innovation / enabler / solution behind each
+   * entry of `value`, SAME INDEX. `label` is "<result_code> - <title>", or null when the snapshot has none. Absent when the
+   * back cannot trust the pairing, and on an older server: then the rows keep their plain numbering.
+   */
+  readonly entryElements?: readonly EntryElement[];
   /** Subfield key -> the list in `labels` its option ids belong to (e.g. `actor_type` -> `actor_types`). Absent when none. */
   readonly subfieldLists?: Readonly<Record<string, string>>;
   /** Always `false` on a `view` field. */
