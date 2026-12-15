@@ -19,6 +19,7 @@ const RESULT = {
   showAssessedBy: false,
   instructions: '',
   locked: false,
+  lockedNote: '',
   reportingUrl: null,
   details: [],
 } satisfies ResultHeaderVm;
@@ -56,5 +57,42 @@ describe('ReviewAside — narrow layout uses the shared select for the sections'
     const select = fixture.debugElement.query(By.directive(QaSelect)).componentInstance as QaSelect;
     select.value.set('2');
     expect(went).toEqual([2]);
+  });
+});
+
+describe('ReviewAside: what the progress and the lock note say', () => {
+  const mount = (result: ResultHeaderVm, approved = 1, total = 19, extra = 0, extraLabel = 'with comments') => {
+    const fixture = TestBed.createComponent(ReviewAside);
+    fixture.componentRef.setInput('result', result);
+    fixture.componentRef.setInput('sections', SECTIONS);
+    fixture.componentRef.setInput('approved', approved);
+    fixture.componentRef.setInput('extra', extra);
+    fixture.componentRef.setInput('extraLabel', extraLabel);
+    fixture.componentRef.setInput('total', total);
+    fixture.detectChanges();
+    return (fixture.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ');
+  };
+
+  it('counts approved fields with the one verb of the page, never "resolved"', () => {
+    const text = mount(RESULT);
+    expect(text).toContain('1 of 19 fields approved');
+    expect(text).not.toContain('resolved');
+  });
+
+  it('1 approved + 1 commented reads "1 of 19 fields approved · 1 with comments", never 2 approved', () => {
+    const text = mount(RESULT, 1, 19, 1);
+    expect(text).toContain('1 of 19 fields approved · 1 with comments');
+    expect(text).not.toContain('2 of 19');
+  });
+
+  it('Lead round 2 names the others "escalated"; none = nothing added', () => {
+    expect(mount(RESULT, 3, 19, 2, 'escalated')).toContain('3 of 19 fields approved · 2 escalated');
+    expect(mount(RESULT, 3, 19, 0, 'escalated')).not.toContain('·');
+  });
+
+  it('shows the note of the lock the mapper sends', () => {
+    expect(mount({ ...RESULT, locked: true, lockedNote: 'Your comments and decisions go to the Third-Party Broker, not to the program.' })).toContain(
+      'Your comments and decisions go to the Third-Party Broker, not to the program.',
+    );
   });
 });

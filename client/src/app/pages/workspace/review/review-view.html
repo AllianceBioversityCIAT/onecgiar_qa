@@ -24,7 +24,10 @@
             <qa-review-aside
               [result]="page.header"
               [sections]="sectionNav()"
-              [resolved]="resolvedCount()"
+              [approved]="tally().count"
+              [extra]="tally().extra"
+              [extraLabel]="tally().extraLabel"
+              [verb]="tally().verb"
               [total]="totalCount()"
               [aiCount]="aiCount"
               [guidance]="guidance"
@@ -258,7 +261,9 @@
                       [groups]="toc.groups"
                       [count]="toc.count"
                       [programs]="toc.programs"
-                      [reviewed]="toc.reviewed"
+                      [approved]="toc.approved"
+                      [extra]="page.otherLabel === 'escalated' ? toc.escalated : toc.reviewed - toc.approved"
+                      [extraLabel]="page.otherLabel"
                       [removed]="toc.removed"
                       [title]="sec.name"
                       [requiredReview]="toc.assessed > 0"
@@ -304,6 +309,10 @@
               @if (narrow() || compact()) {
                 <div class="mt-4 flex flex-col gap-3">
                   <div class="rounded-lg border border-(--border) bg-(--surface) px-[14px] py-3 text-(length:--fs-13) leading-[1.55] font-normal text-pretty text-(--text-2)">{{ h.instructions }}</div>
+                  @if (compact() && h.locked) {
+                    <!-- No side panel on a phone: the note that says who sees the reviewer's comments goes here (Santi, 15-Dec). -->
+                    <p data-testid="review-instructions-note" class="m-0 text-(length:--fs-12) leading-[1.45] font-normal text-(--text-4)">{{ h.lockedNote }}</p>
+                  }
                   <a hlmBtn qaBtn tone="secondary" size="sm" class="self-start" [href]="guidance.url" target="_blank" rel="noopener">
                     <span>{{ guidance.label }}</span>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-4)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3" /></svg>
@@ -326,8 +335,9 @@
               [canFinish]="page.canFinish"
               [warnCount]="openCount()"
               [warnText]="warnText()"
-              [resolvedCount]="resolvedCount()"
-              [commentedCount]="page.commented"
+              [resolvedCount]="tally().count"
+              [countWord]="tally().verb === 'approved' ? 'approved' : 'reviewed'"
+              [commentedCount]="tally().verb === 'approved' ? page.otherHandled : page.commented"
               [escalated]="page.escalated"
               [skipped]="skippedCount()"
               [finishTo]="page.finishTo"
@@ -354,7 +364,7 @@
 
       <!-- ===== Navigator drawer (below 768px) ===== -->
       @if (compact()) {
-        <qa-drawer [(open)]="navOpen" title="Sections" [subtitle]="totalCount() > 0 ? resolvedCount() + ' of ' + totalCount() + ' fields resolved' : 'No fields to assess in this result'">
+        <qa-drawer [(open)]="navOpen" title="Sections" [subtitle]="totalCount() > 0 ? tally().text : 'No fields to assess in this result'">
           <nav aria-label="Sections" class="flex flex-col gap-1">
             @for (s of sectionNav(); track s.n; let i = $index) {
               <button
@@ -399,10 +409,10 @@
 
 <!-- ===== A green write that ends the assessment (FR-14): confirmed first, it cannot be undone ===== -->
 <qa-dialog [(open)]="confirmEndOpen" title="Finish as Quality Assessed?" width="440px">
-  <p class="m-0 text-(length:--fs-14) leading-[1.55] text-pretty text-(--text-2)">Every core field will be validated, so this assessment finishes as Quality Assessed and becomes read only. This cannot be undone.</p>
+  <p class="m-0 text-(length:--fs-14) leading-[1.55] text-pretty text-(--text-2)">Every core field will be approved, so this assessment finishes as Quality Assessed and becomes read only. This cannot be undone.</p>
   <div qaDialogFooter class="contents">
     <button hlmBtn qaBtn tone="secondary" type="button" (click)="confirmEndOpen.set(false)">Cancel</button>
-    <button hlmBtn qaBtn tone="primary" type="button" (click)="confirmEnd()">Validate and finish</button>
+    <button hlmBtn qaBtn tone="primary" type="button" (click)="confirmEnd()">Approve and finish</button>
   </div>
 </qa-dialog>
 

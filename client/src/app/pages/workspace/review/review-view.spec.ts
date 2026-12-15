@@ -333,20 +333,20 @@ describe('ReviewView on the assessment API', () => {
   });
 
   describe('fields (FR-9, NFR-8)', () => {
-    it('the green/grey mark has an icon and the accessible name "Validated" / "Not validated"', async () => {
+    it('the green/grey mark has an icon and the accessible name "Approved" / "Not approved"', async () => {
       const el = await open();
       // The icon beside the name is decorative: the meaning is in the text, not in color alone.
       const decorative = (c: Element) => [...c.querySelectorAll('qa-review-state-chips > span')][0].querySelector('[aria-hidden="true"]');
       const title = card(el, 'Title of Result');
-      expect(text(title.querySelector('qa-review-state-chips')!.parentElement!)).toContain('Validated');
-      expect(text(title)).not.toContain('Not validated');
+      expect(text(title.querySelector('qa-review-state-chips')!.parentElement!)).toContain('Approved');
+      expect(text(title)).not.toContain('Not approved');
       expect(decorative(title)).not.toBeNull();
-      // F-029: a commented field carries the Comment mark only; an uncommented grey field reads "Not validated".
-      expect(text(card(el, 'Description of Result'))).not.toMatch(/Validated/);
+      // F-029: a commented field carries the Comment mark only; an uncommented grey field reads "Not approved".
+      expect(text(card(el, 'Description of Result'))).not.toMatch(/Approved/);
       byName(el, 'Geographic location, 2 pending')!.click();
       harness.detectChanges();
       const countries = card(el, 'Countries');
-      expect(text(countries)).toContain('Not validated');
+      expect(text(countries)).toContain('Not approved');
       expect(decorative(countries)).not.toBeNull();
     });
 
@@ -355,7 +355,7 @@ describe('ReviewView on the assessment API', () => {
       const view = card(el, 'Result code');
       expect(text(view)).toContain('View only');
       expect(text(view)).toContain('9890');
-      expect(text(view)).not.toMatch(/Validated|Not validated|Core/);
+      expect(text(view)).not.toMatch(/Approved|Not approved|Core/);
       expect(view.querySelectorAll('button')).toHaveLength(0);
     });
 
@@ -1065,7 +1065,7 @@ describe('ReviewView on the assessment API', () => {
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: [IRL] });
         expect(reasonBox()).toBeNull();
         expect(document.body.textContent).not.toContain('nothing was validated');
-        expect(toasts.info).toHaveBeenCalledWith('Validated. Your note about the AI could not be saved.');
+        expect(toasts.info).toHaveBeenCalledWith('Approved. Your note about the AI could not be saved.');
       });
 
       it('an empty reason validates without posting validated_above_ai (the server refuses an empty reason)', async () => {
@@ -1226,7 +1226,7 @@ describe('ReviewView on the assessment API', () => {
         const dialog = text(el.querySelector('[role="alertdialog"]')!);
         expect(dialog).not.toContain('Returned to program');
         expect(dialog).not.toContain('The result becomes');
-        expect(text(el.querySelector('qa-review-footer [role="alert"]')!)).toBe('Validate or comment this core field first: ToC contributions.');
+        expect(text(el.querySelector('qa-review-footer [role="alert"]')!)).toBe('Approve or comment this core field first: ToC contributions.');
         const confirm = byName(el.querySelector('qa-review-footer')!, 'Finish assessment')!;
         expect(confirm.disabled).toBe(true);
         confirm.click();
@@ -1307,7 +1307,7 @@ describe('ReviewView on the assessment API', () => {
         await toConfirm(el);
         byName(el, 'Finish assessment')!.click();
         await settle();
-        expect(text(el.querySelector('qa-review-footer [role="alert"]')!)).toBe('Validate or comment this core field first: ToC contributions.');
+        expect(text(el.querySelector('qa-review-footer [role="alert"]')!)).toBe('Approve or comment this core field first: ToC contributions.');
         expect(api.view).toHaveBeenCalledTimes(1);
         expect(byName(el, 'Keep working')).toBeDefined();
       });
@@ -1957,7 +1957,7 @@ describe('ReviewView on the assessment API', () => {
         await settle();
         byName(el, 'Finish anyway')!.click();
         await settle();
-        expect(text(footer(el).querySelector('[role="alert"]')!)).toBe('Validate or escalate this core field first: Description of Result.');
+        expect(text(footer(el).querySelector('[role="alert"]')!)).toBe('Approve or escalate this core field first: Description of Result.');
         expect(byName(footer(el), 'Finish assessment')!.disabled).toBe(true);
         byName(footer(el), 'Go to Description of Result')!.click();
         await settle();
@@ -1972,7 +1972,7 @@ describe('ReviewView on the assessment API', () => {
         await settle();
         byName(footer(el), 'Finish assessment')!.click();
         await settle();
-        expect(text(footer(el).querySelector('[role="alert"]')!)).toBe('Validate or escalate this core field first: Description of Result.');
+        expect(text(footer(el).querySelector('[role="alert"]')!)).toBe('Approve or escalate this core field first: Description of Result.');
         expect(byName(footer(el), 'Go to Description of Result')).toBeDefined();
       });
     });
@@ -2006,7 +2006,7 @@ describe('ReviewView on the assessment API', () => {
         expect(text(all)).toBe('Approve all');
         expect(all.getAttribute('aria-disabled')).toBe('true');
         expect(all.className).not.toContain('bg-(--tint-2)');
-        expect(await tooltipOf(all)).toBe('Every core field is already validated or escalated to TPB.');
+        expect(await tooltipOf(all)).toBe('Every core field is already approved or escalated to TPB.');
         expect(byName(el, 'Uncheck all')).toBeUndefined();
         all.click();
         await settle();
@@ -2254,8 +2254,8 @@ describe('ReviewView on the assessment API', () => {
       expect(text(toc)).toContain('Seed policy adopted');
       expect(text(toc)).toContain('SP06 Climate Action');
       expect(text(toc)).toContain('Required review');
-      expect(text(toc)).toContain('0 reviewed');
-      expect(text(toc).match(/Not validated/g)).toHaveLength(1);
+      expect(text(toc)).toContain('0 approved');
+      expect(text(toc).match(/Not approved/g)).toHaveLength(1);
     });
 
     it('measures its own width: the element it watches is still on the page after the skeleton leaves (wide layout on a wide screen)', async () => {
@@ -2279,7 +2279,7 @@ describe('ReviewView on the assessment API', () => {
       }
     });
 
-    it('a ToC with no Assessed field is context only: no "Required review" tag and no reviewed count', async () => {
+    it('a ToC with no Assessed field is context only: no "Required review" tag and no approved count', async () => {
       const view = viewFixture();
       api.view.mockReturnValue(
         of({ ...view, sections: view.sections.map((s) => ({ ...s, fields: s.fields.map((f) => ({ ...f, mode: 'view' as const })) })) }),
@@ -2290,7 +2290,7 @@ describe('ReviewView on the assessment API', () => {
       const toc = el.querySelector('section')!;
       expect(text(toc)).toContain('3 contributions across 1 science program');
       expect(text(toc)).not.toContain('Required review');
-      expect(text(toc)).not.toContain('reviewed');
+      expect(text(toc)).not.toContain('approved');
     });
 
     it('a slower answer for a result left behind never replaces the one on screen', async () => {
@@ -2308,19 +2308,19 @@ describe('ReviewView on the assessment API', () => {
       expect(el.querySelector('h1')?.textContent).toContain('Dairy value chain');
     });
 
-    it('an auto-validated result is not assessed: no pending count, no "Not validated" mark and no write button, even when the caller may write', async () => {
+    it('an auto-validated result is not assessed: no pending count, no "Not approved" mark and no write button, even when the caller may write', async () => {
       api.view.mockReturnValue(of(viewFixture({ header: { ...viewFixture().header, status: 'auto_validated' } })));
       const el = await open();
       expect(text(el)).toContain('Auto-validated: this result is not assessed.');
       expect(text(el)).toContain('No fields to assess in this result');
-      expect(text(el)).not.toMatch(/\d+ of \d+ fields resolved/);
+      expect(text(el)).not.toMatch(/\d+ of \d+ fields approved/);
       expect(text(el)).not.toMatch(/\d+ pending/);
-      expect(text(el)).not.toContain('Not validated');
+      expect(text(el)).not.toContain('Not approved');
       const names = buttons(el).map((b) => b.getAttribute('aria-label') ?? text(b));
       expect(names.filter((n) => /^(Approve|Undo|Add comment|Uncheck all|Finish assessment)/.test(n))).toEqual([]);
     });
 
-    it('nothing to assess: the navigator says so instead of "0 of 0 fields resolved"', async () => {
+    it('nothing to assess: the navigator says so instead of "0 of 0 fields approved"', async () => {
       const view = viewFixture();
       api.view.mockReturnValue(
         of({ ...view, sections: view.sections.map((s) => ({ ...s, fields: s.fields.map((f) => ({ ...f, mode: 'view' as const })) })) }),

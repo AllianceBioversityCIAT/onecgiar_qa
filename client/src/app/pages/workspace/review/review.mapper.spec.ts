@@ -32,6 +32,9 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       // general: title green, description commented → 0; ToC: toc.entries grey → 1; geo: countries + regions grey → 2.
       expect(vm.sections.map((s) => s.open)).toEqual([0, 1, 2, 0]);
       expect([vm.resolved, vm.total, vm.commented]).toEqual([2, 5, 1]);
+      // Santi, 15-Dec: "approved" counts the green ones only; the commented one is named apart.
+      expect([vm.approved, vm.otherHandled, vm.otherLabel]).toEqual([1, 1, 'with comments']);
+      expect(vm.sections[1].toc).toMatchObject({ approved: 0, reviewed: 0 });
       expect(vm.canFinish).toBe(true);
     });
   });
@@ -51,7 +54,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     it('an Assessed field carries the green or grey mark by name, and the Core tag only when core', () => {
       const title = byLabel(general(), 'Title of Result');
       const description = byLabel(general(), 'Description of Result');
-      expect(chipLabels(title)).toEqual(['Validated']);
+      expect(chipLabels(title)).toEqual(['Approved']);
       expect(title.states[0].kind).toBe('ok');
       expect(title.isCore).toBe(true);
       // F-029: a commented field shows the Comment mark only.
@@ -60,7 +63,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(description.isCore).toBe(false);
     });
 
-    it('F-029: a commented field shows the Comment mark only, never Validated nor Not validated beside it', () => {
+    it('F-029: a commented field shows the Comment mark only, never Approved nor Not approved beside it', () => {
       const grey = toFieldVm(field({ key: 'k', label: 'K', comments: [comment()] }), true);
       const green = toFieldVm(field({ key: 'k', label: 'K', validated: true, comments: [comment()] }), true);
       for (const f of [grey, green]) {
@@ -69,7 +72,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       }
       // A withdrawn comment no longer counts: the field shows its mark again.
       const withdrawn = toFieldVm(field({ key: 'k', label: 'K', comments: [comment({ state: 'withdrawn' })] }), true);
-      expect(chipLabels(withdrawn)).toEqual(['Not validated']);
+      expect(chipLabels(withdrawn)).toEqual(['Not approved']);
       // The buttons stay: the assessor can still validate or undo a commented field.
       expect(grey.actions).toMatchObject({ approve: true, secondaryLabel: 'View comments' });
       expect(green.actions).toMatchObject({ undo: 'approval' });
@@ -383,7 +386,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(answer.states).toEqual([]);
       expect(answer.links).toEqual([{ label: 'Answer', code: '', value: 'Yes' }]);
       expect(first.id).toBe('toc.entries');
-      expect(first.states.map((s) => s.label)).toEqual(['Not validated']);
+      expect(first.states.map((s) => s.label)).toEqual(['Not approved']);
       expect(first.actions?.approve).toBe(true);
       expect(second.id).toBe('toc.entries#1');
       expect(second.states).toEqual([]);
@@ -716,13 +719,13 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     const auto = (over: Parameters<typeof viewFixture>[0] = {}) =>
       viewFixture({ ...over, header: { ...viewFixture().header, status: 'auto_validated' } });
 
-    it('counts nothing as pending: no "N pending" per section and no "0 of N fields resolved"', () => {
+    it('counts nothing as pending: no "N pending" per section and no "0 of N fields approved"', () => {
       const vm = toReviewVm(auto());
       expect(vm.sections.map((s) => s.open)).toEqual([0, 0, 0, 0]);
       expect([vm.resolved, vm.total, vm.commented, vm.validated]).toEqual([0, 0, 0, 0]);
     });
 
-    it('no field carries a "Not validated" mark, a Core tag or a button, even for a caller who may write', () => {
+    it('no field carries a "Not approved" mark, a Core tag or a button, even for a caller who may write', () => {
       const vm = toReviewVm(auto({ writable: true, readOnlyReason: null }));
       const fields = vm.sections.flatMap((s) => s.fields);
       expect(fields.length).toBeGreaterThan(0);
@@ -1011,8 +1014,8 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     });
 
     it('coreUncommentedMessage: the same words the page shows for the 409 ASSESSMENT_CORE_UNCOMMENTED', () => {
-      expect(coreUncommentedMessage(['Result level'])).toBe('Validate or comment this core field first: Result level.');
-      expect(coreUncommentedMessage(['Result level', 'Title of Result'])).toBe('Validate or comment these core fields first: Result level, Title of Result.');
+      expect(coreUncommentedMessage(['Result level'])).toBe('Approve or comment this core field first: Result level.');
+      expect(coreUncommentedMessage(['Result level', 'Title of Result'])).toBe('Approve or comment these core fields first: Result level, Title of Result.');
       expect(coreUncommentedMessage([])).toBe('');
     });
 
@@ -1054,11 +1057,11 @@ describe('review.mapper (API assessment view → Review view models)', () => {
 
     it('the check follows effectiveValidated: a carried green with validated false reads Validated, offers Undo', () => {
       const title = byLabel(general(), 'Title of Result');
-      expect(title.states[0]).toEqual({ kind: 'ok', label: 'Validated', count: 0 });
+      expect(title.states[0]).toEqual({ kind: 'ok', label: 'Approved', count: 0 });
       expect(title.actions).toMatchObject({ approve: false, undo: 'approval' });
     });
 
-    it('a stored green the Lead took back (effectiveValidated false over validated true) reads Not validated', () => {
+    it('a stored green the Lead took back (effectiveValidated false over validated true) reads Not approved', () => {
       const v = withField('general.title', (f) => ({ ...f, validated: true, effectiveValidated: false, carried: false }));
       const title = byLabel(general(v), 'Title of Result');
       expect(title.states[0].kind).toBe('not');
@@ -1095,7 +1098,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       const description = byLabel(general(), 'Description of Result');
       expect([title.carried, title.updated]).toEqual([true, false]);
       expect([description.carried, description.updated]).toEqual([false, true]);
-      expect(chipLabels(title)).toEqual(['Validated', 'Green in round 1, unchanged']);
+      expect(chipLabels(title)).toEqual(['Approved', 'Green in round 1, unchanged']);
       expect(chipLabels(description)).toEqual(['Updated', 'Commented']);
       expect(description.states.find((c) => c.label === 'Updated')?.kind).toBe('changes');
       expect(title.states.find((c) => c.label === 'Green in round 1, unchanged')?.kind).toBe('agreed');
@@ -1150,8 +1153,8 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       });
 
       it('the message names what the Lead must do: validate or escalate', () => {
-        expect(coreUndecidedMessage(['Description of Result'])).toBe('Validate or escalate this core field first: Description of Result.');
-        expect(coreUndecidedMessage(['A', 'B'])).toBe('Validate or escalate these core fields first: A, B.');
+        expect(coreUndecidedMessage(['Description of Result'])).toBe('Approve or escalate this core field first: Description of Result.');
+        expect(coreUndecidedMessage(['A', 'B'])).toBe('Approve or escalate these core fields first: A, B.');
         expect(coreUndecidedMessage([])).toBe('');
       });
 

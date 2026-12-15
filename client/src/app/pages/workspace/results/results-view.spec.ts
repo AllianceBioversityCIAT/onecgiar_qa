@@ -540,7 +540,7 @@ describe('ResultsView on the worklist API', () => {
     const card = harness.routeNativeElement!.querySelector('[data-testid="round-two-lead"]');
     expect(card).not.toBeNull();
     const legend = [...card!.querySelectorAll('[data-testid="round-two-lead-legend"] li')].map((li) => [...li.querySelectorAll('span')].map((x) => x.textContent!.trim()).filter(Boolean).join(' '));
-    expect(legend).toEqual(['Validated in round 2 1 6%', 'Escalated 1 6%', 'Not yet assessed 14 88%']);
+    expect(legend).toEqual(['Approved in round 2 1 6%', 'Escalated 1 6%', 'Not yet assessed 14 88%']);
     expect(card!.textContent).not.toContain('Filters do not change these numbers.');
   });
 
@@ -1030,14 +1030,15 @@ describe('ResultsView on the worklist API', () => {
       ]);
     });
 
-    it('the pill sits by the code, apart from the round-2 "Updated" of the QA stage cell, and does not look like a status', async () => {
+    it('the pill sits by the code, apart from the round-2 "Resubmitted" of the QA stage cell, and does not look like a status', async () => {
       api.pageAnswer = () => of(page([row('9890', { isReplicated: true, updated: true, round: 2 })]));
       const harness = await open('/results');
       const tr = harness.routeNativeElement!.querySelector('tbody tr')!;
       const pill = tr.querySelector<HTMLElement>('[data-origin]')!;
       expect(pill.closest('td')?.querySelector('a')?.textContent?.trim()).toBe('9890');
       const stage = [...tr.querySelectorAll('td')].find((td) => td.textContent?.includes('Pending'))!;
-      expect(stage.textContent).toContain('Updated');
+      expect(stage.textContent).toContain('Resubmitted');
+      expect(stage.textContent).not.toContain('Updated');
       expect(stage.contains(pill)).toBe(false);
       expect(stage.textContent).not.toContain('Updated result');
       expect(pill.className).not.toContain('qa-tag');
