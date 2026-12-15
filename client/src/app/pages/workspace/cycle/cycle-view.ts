@@ -1,4 +1,4 @@
-import { Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, DOCUMENT, ElementRef, Injector, OnInit, afterNextRender, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { HlmField, HlmFieldDescription } from '@spartan/field';
 import { HlmInput } from '@spartan/input';
 import { Timeline as ApiTimeline } from '../../../core/api/cycles.models';
@@ -12,7 +12,7 @@ import { EarlyMove } from './early-move';
 import { EarlyMoveDrawer } from './early-move-drawer';
 import { StepTwoMove } from './step-two-move';
 import { Timeline } from './cycle.mock';
-import { MenuAction, formatNumber, isStepInForce, loadTargets, stepRow, stepState, timelineStart, timelineVM } from './cycle.logic';
+import { MenuAction, formatNumber, isStepInForce, loadTargets, stepRow, stepState, timelineNow, timelineStart, timelineVM } from './cycle.logic';
 import { RomeClock } from '../../../core/domain/rome-clock';
 import { nowInRome } from '../../../core/domain/rome-date';
 import { LoadDrawer, LoadDrawerNames, RunRequest } from './load-drawer';
@@ -22,7 +22,7 @@ import { ExportCommentsDrawer, ExportCommentsPreset } from '../export/export-com
 import { ProgressDrawer, StepProgress } from './progress-drawer';
 import { StepClearEvent, StepDrawer, StepRequest, StepSaveEvent } from './step-drawer';
 import { TimelineActions } from './timeline-actions';
-import { TimelineCard } from './timeline-card';
+import { NOW_TONE, TimelineCard } from './timeline-card';
 import { TimelineDrawer, TimelineRequest, TimelineSaveEvent, TimelineSaveFeedback } from './timeline-drawer';
 import { TimelineSteps } from './timeline-steps';
 
@@ -102,6 +102,21 @@ export class CycleView implements OnInit {
     return this.loadable().has(r.timeline.id) && isStepInForce(r.timeline, r.index, this.clock.minute());
   });
   protected readonly closedTotal = computed(() => this.closedList().length);
+  /** The main batch folds its steps only while it is Scheduled (not started); folded by default. UI state only. */
+  protected readonly mainFoldable = computed(() => {
+    // The server status only changes on a reload; the steps move with the clock (officialVM reads it).
+    const ot = this.officialVM();
+    return ot?.status === 'Scheduled' && ot.steps.length > 0 && ot.steps.every((s) => s.state === 'future' && !s.waiting);
+  });
+  protected readonly mainOpen = signal(false);
+  protected readonly mainStepsShown = computed(() => !this.mainFoldable() || this.mainOpen());
+  protected readonly mainNow = timelineNow;
+  protected readonly mainTone = NOW_TONE;
+  private readonly document = inject(DOCUMENT);
+  private readonly mainTitle = viewChild<ElementRef<HTMLElement>>('mainTitle');
+  private readonly mainToggle = viewChild<ElementRef<HTMLButtonElement>>('mainToggle');
+  /** The fold button had focus when the batch stopped folding (a step opened): the title takes it, so it is never lost. */
+  private focusMainTitle = false;
 
   // ---- Drawers ----
   protected readonly peopleOpen = signal(false);
@@ -137,6 +152,18 @@ export class CycleView implements OnInit {
   constructor() {
     // Read after the first render, in the browser only: the server render and hydration both start closed.
     afterNextRender(() => this.openBatches.set(readOpenBatches()));
+    // Runs before the template drops the button: note whether it holds the focus…
+    effect(() => {
+      if (this.mainFoldable()) return;
+      const btn = untracked(() => this.mainToggle()?.nativeElement);
+      if (btn && btn === this.document.activeElement) this.focusMainTitle = true;
+    });
+    // …and once it is gone, hand the focus to the title.
+    afterRenderEffect(() => {
+      if (this.mainToggle() || !this.focusMainTitle) return;
+      this.focusMainTitle = false;
+      this.mainTitle()?.nativeElement.focus();
+    });
   }
 
   protected setBatchOpen(id: string, open: boolean): void {
