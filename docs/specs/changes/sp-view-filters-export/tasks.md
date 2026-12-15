@@ -34,7 +34,7 @@ T-1 → T-2 → T-3 → T-4 → T-5 → T-6
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | S (~80 prod LOC incl. generated JSON excluded · ~70 test LOC) |
 | Depends on | none |
 | Requirements | SVF-R-4 (Scenario: New load, incl. AND IT MUST cut the label; Scenario: No lead center), SVF-NFR-3, SVF-NFR-5 |

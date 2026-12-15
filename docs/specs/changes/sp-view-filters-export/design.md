@@ -103,7 +103,7 @@ The file name uses the program's code as `resolveProgram` gives it (the official
 - A pure function in `load-rules.ts`: from `values['contributors.lead_center']` and `labels?.centers`, it returns `{ leadCenterId, leadCenterLabel }`.
   - A non-empty trimmed string is the code. A finite number becomes text (premise P-5).
   - Anything else gives `null` for both.
-  - A code longer than 32 characters is treated as none and counted in the load log, with ids only.
+  - A code longer than 32 characters is treated as none. It is not logged: CLARISA codes are at most 15 characters (`results_center.center_id`), so the case is defensive only. Amended at execute time, T-1, 2026-12-15.
   - The label is `labels.centers[code]` when it is a string, cut to 255 characters; otherwise `null`.
 - `load-runner.ts:545` adds `...leadCenterOf(result.values, result.labels)` and `leadCenterReadAt: now` to the `LotMembership`, next to `title`.
 - The three fields are **optional** on `LotMembership` (`loads.unit-of-work.ts:135`) and `NewMembershipValues`, like `title`. Its other builders (`load-runner.ts`, `loads.unit-of-work.spec.ts`) compile unchanged. `ai-enqueue.service.ts` uses a different interface, `AiLotMembership` (JS-2). They flow into the insert through the existing `...membership` spread (`loads.unit-of-work.ts:584-608`).
