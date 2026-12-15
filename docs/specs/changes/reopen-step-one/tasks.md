@@ -364,7 +364,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-testing
 
 ## T-12: Allow the reopen while step 2 is in progress, refuse it once a program responded
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-8 (T-11 untouched and independent: different rule, same file `step-reopen-rules.ts`, so the two run serially)
 - **Decision:** Santi, 2026-12-15 (option A, typed by him): "A reopen of a closed step 1 is ALLOWED while step 2 is in progress, as long as no science program has responded yet on that timeline. If any program activity exists, refuse with a clear code." Supersedes Q-5's answer of 2026-12-11.
