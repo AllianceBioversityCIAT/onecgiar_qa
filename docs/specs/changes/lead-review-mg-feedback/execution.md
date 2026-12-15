@@ -191,3 +191,19 @@ spawns: implementer (1 + resume) not reported by host, ended complete; reviewer 
 | 5 Program view: no Request clarification | not run in browser | Covered by T3 e2e; to glance with an SP account |
 
 T5 stays `[~]`: P-9 open (needs a round-2 result with a disagreed core comment), 4b and 5 optional.
+
+### T5 — qatest walk, P-9 (2026-12-14, later)
+
+- Setup: Santi answered **Disagree** on 8634 (SP03 × Innovation development, *Result level*, core) and resubmitted the group's returned results in prtest; the group was moved early to round 2 (timeline 58).
+- As the real Lead on 8634: the disagreed comment offered **Agree with the program** and **Escalate to TPB** ✅.
+- **P-9 ✅ (settled):** *Agree with the program* saved **without** a comment and **with** a comment on qatest MySQL, no error (Santi, 2026-12-14). Option A (`''` under `chk_comment_decisions_body`) holds; no migration needed.
+- Step 5 ✅ (earlier screenshot): the SP form shows only Accept / Disagree; Accept note optional.
+- Not run (optional): TPB view of 10214's escalated comment (no TPB assigned on timeline 58).
+
+T5 closed: docs PASS (attempt 2) + walk; P-9 verified.
+
+## Summary
+
+All five tasks done. Back end: T1 escalate accepted core comments (optional), T2 `decisionRequired`, T3 refuse new `request_clarification`, T4 optional Agree comment (`''` + `NULLIF`, no migration), T5 docs + qatest walk. Reviewer PASS on every task (T5 docs on attempt 2). Server ≈ +855 / −68 (≈95 prod). On dev `279d1697` (merged by Yeck). Next: staging (`merge --no-ff`, Yeck's OK), then the `staging → main` PR (Santi / Cris) before the step 2 → 3 move on 2026-12-16 night.
+
+Follow-ups recorded (not in scope): OpenAPI `minLength: 1` / class doc on `DecideCommentBody` stale for an empty Agree; `decisionRequired` model description says "before the Lead can finish" (it blocks validation); duplicated `nullIfEmpty`; JD-4 sibling rule to review with MG (`docs/ideas.md`).

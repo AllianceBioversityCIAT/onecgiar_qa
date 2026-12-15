@@ -192,6 +192,24 @@ describe('OpenAPI document (e2e)', () => {
     expect(documentedRoutes(doc).filter(isSpRoute).length).toBeGreaterThan(0);
   });
 
+  it('describes the result origin on the worklist row and query (changes/result-origin-new-updated, ROU-R-5)', () => {
+    const schemas = doc.components?.schemas as Record<string, any>;
+    const flag = schemas.WorklistRowModel.properties.isReplicated;
+    expect(flag).toMatchObject({ type: 'boolean', nullable: true });
+    expect(flag.description).toContain('Not the `updated` flag');
+    expect(schemas.WorklistRowModel.required).toContain('isReplicated');
+    const list = (doc.paths['/api/v1/timelines/{timelineId}/worklist'] as any)
+      .get;
+    const origin = list.parameters.find(
+      (p: { in: string; name: string }) =>
+        p.in === 'query' && p.name === 'origin',
+    );
+    expect(origin).toBeDefined();
+    expect(origin.required).toBeFalsy();
+    expect(origin.schema.type).toBe('array');
+    expect(origin.schema.items.enum).toEqual(['new', 'updated']);
+  });
+
   it('describes the request bodies with their validation bounds', () => {
     const schemas = doc.components?.schemas as Record<string, any>;
     expect(schemas.LoginDto).toMatchObject({

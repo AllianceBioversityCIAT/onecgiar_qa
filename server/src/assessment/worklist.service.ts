@@ -98,6 +98,8 @@ export interface WorklistQuery {
   statuses?: readonly QaStatus[];
   programIds?: readonly number[];
   resultTypeKeys?: readonly string[];
+  /** changes/result-origin-new-updated (DD-3): `new` = `is_replicated` false, `updated` = true; unknown rows match neither. */
+  origins?: readonly ('new' | 'updated')[];
   q?: string;
   sort?: WorklistSortKey;
   dir?: SortDirection;
@@ -113,6 +115,8 @@ export interface WorklistRow {
   round: number;
   /** FR-6: a round-2 re-entry with changed fields; the keys never leave the store (DD-11). */
   updated: boolean;
+  /** changes/result-origin-new-updated (ROU-R-3): Reporting's `is_replicated` read at load; `null` = unknown. Always present. */
+  isReplicated: boolean | null;
   program: { id: number; code: string; name: string };
   resultType: { key: string; label: string };
   comments: number;
@@ -409,6 +413,7 @@ export class WorklistService {
           statuses,
           programIds: query.programIds ?? [],
           resultTypeKeys: query.resultTypeKeys ?? [],
+          origins: [...new Set(query.origins ?? [])],
           q: q ? q : null,
         },
         sort: { key: sort, dir, programOrder, resultTypeOrder },
@@ -593,6 +598,7 @@ export class WorklistService {
       title: record.title,
       round: record.round,
       updated: record.updated,
+      isReplicated: record.isReplicated ?? null,
       program: {
         id: record.programId,
         code: program?.code ?? String(record.programId),

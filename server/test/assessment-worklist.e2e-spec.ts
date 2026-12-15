@@ -215,6 +215,7 @@ describe('Worklist routes (e2e)', () => {
         title: 'Result 101',
         round: 1,
         updated: false,
+        isReplicated: null,
         program: { id: 1, code: 'SP01', name: 'Breeding' },
         resultType: { key: 'KP', label: 'Knowledge product' },
         comments: 0,
@@ -341,6 +342,109 @@ describe('Worklist routes (e2e)', () => {
       expect(search.status).toBe(200);
     });
 
+    describe('result origin (changes/result-origin-new-updated, ROU-R-3, ROU-R-4)', () => {
+      const codesOf = (res: request.Response) =>
+        res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
+
+      beforeEach(() => {
+        a.world.memberships.push(
+          membership(101, { isReplicated: true }),
+          membership(102, { isReplicated: false, programId: 1 }),
+          membership(103, { isReplicated: null }),
+          membership(104),
+          membership(105, { isReplicated: false, programId: 2 }),
+          // programId 2 rows that `origin=new` must remove: the AND test below needs them.
+          membership(106, { isReplicated: true, programId: 2 }),
+          membership(107, { isReplicated: null, programId: 2 }),
+        );
+      });
+
+      it('rows read true, false, null and null, and the key is present on every row', async () => {
+        const res = await a.send('get', '/timelines/1/worklist');
+        expect(res.status).toBe(200);
+        const rows = res.body.data.rows as Array<Record<string, unknown>>;
+        expect(rows.map((r) => r.isReplicated)).toEqual([
+          true,
+          false,
+          null,
+          null,
+          false,
+          true,
+          null,
+        ]);
+        expect(rows.every((r) => Object.hasOwn(r, 'isReplicated'))).toBe(true);
+        // The `updated` flag is not the origin.
+        expect(rows.every((r) => r.updated === false)).toBe(true);
+      });
+
+      it('no origin: the same rows as before, the null ones included', async () => {
+        const res = await a.send('get', '/timelines/1/worklist');
+        expect(codesOf(res)).toEqual([101, 102, 103, 104, 105, 106, 107]);
+      });
+
+      it.each([
+        ['origin=new', [102, 105]],
+        ['origin=updated', [101, 106]],
+        ['origin=new,updated', [101, 102, 105, 106]],
+        ['origin=new,updated,new', [101, 102, 105, 106]],
+        ['origin=new,new', [102, 105]],
+        ['origin=updated&origin=new', [101, 102, 105, 106]],
+      ])('%s lists %j', async (query, expected) => {
+        const res = await a.send('get', `/timelines/1/worklist?${query}`);
+        expect(res.status).toBe(200);
+        expect(codesOf(res)).toEqual(expected);
+      });
+
+      it('combines with another filter by AND', async () => {
+        // programId=2 alone returns 105, 106 and 107; origin=new alone returns 102 and 105.
+        const res = await a.send(
+          'get',
+          '/timelines/1/worklist?origin=new&programId=2',
+        );
+        expect(res.status).toBe(200);
+        expect(codesOf(res)).toEqual([105]);
+      });
+
+      it('the counters ignore origin', async () => {
+        const plain = await a.send('get', '/timelines/1/worklist');
+        const filtered = await a.send(
+          'get',
+          '/timelines/1/worklist?origin=updated',
+        );
+        expect(filtered.body.data.counters).toEqual(plain.body.data.counters);
+        expect(filtered.body.data.counters.total).toBe(7);
+      });
+
+      it('pages through the false rows only with meta.page.nextCursor', async () => {
+        const first = await a.send(
+          'get',
+          '/timelines/1/worklist?limit=1&origin=new',
+        );
+        expect(codesOf(first)).toEqual([102]);
+        const cursor = first.body.meta.page.nextCursor as string;
+        expect(typeof cursor).toBe('string');
+        const second = await a.send(
+          'get',
+          `/timelines/1/worklist?limit=1&origin=new&cursor=${encodeURIComponent(cursor)}`,
+        );
+        expect(codesOf(second)).toEqual([105]);
+        expect(second.body.meta.page.nextCursor).toBeNull();
+      });
+
+      it.each([
+        ['origin=old'],
+        ['origin='],
+        ['origin=new,old'],
+        [`origin=${Array.from({ length: 51 }, () => 'new').join(',')}`],
+      ])('%s: 400 VALIDATION_FAILED on origin', async (query) => {
+        const res = await a.send('get', `/timelines/1/worklist?${query}`);
+        expectError(res, 400, 'VALIDATION_FAILED');
+        expect(res.body.error.fields).toEqual([
+          expect.objectContaining({ field: 'origin' }),
+        ]);
+      });
+    });
+
     it('an unassigned timeline is a 404 TIMELINES_NOT_FOUND, byte-equal to a missing one', async () => {
       a.world.memberships.push(membership(301, { timelineId: 2 }));
       const unassigned = await a.send('get', '/timelines/2/worklist');
@@ -454,6 +558,7 @@ describe('Worklist routes (e2e)', () => {
         'cursor',
         'dir',
         'limit',
+        'origin',
         'programId',
         'q',
         'resultTypeKey',

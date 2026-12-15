@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty-four SQL files', () => {
-    expect(files).toHaveLength(24);
+  it('are exactly twenty-five SQL files', () => {
+    expect(files).toHaveLength(25);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -467,6 +467,42 @@ describe('committed migrations', () => {
       expect(c!.notNull).toBe(false);
       expect(c!.hasDefault).toBe(false);
     }
+  });
+
+  // changes/result-origin-new-updated ROU-NFR-3: 0024 adds one nullable boolean
+  // to timeline_results; the down script drops it. Reads the generated SQL files.
+  it('0024 adds is_replicated as a nullable boolean with no default, and its down script drops it', () => {
+    const upRaw = readFileSync(
+      `${migrationsDir}0024_result_origin.sql`,
+      'utf8',
+    );
+    const statements = upRaw
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    expect(statements).toEqual([
+      'ALTER TABLE `timeline_results` ADD `is_replicated` boolean;',
+    ]);
+    // No NOT NULL and no DEFAULT: existing rows must read NULL (unknown), never
+    // new or updated.
+    expect(statements[0]).not.toMatch(/NOT NULL/i);
+    expect(statements[0]).not.toMatch(/DEFAULT/i);
+    const down = readFileSync(
+      `${migrationsDir}rollback/0024_result_origin.down.sql`,
+      'utf8',
+    );
+    expect(down).toContain(
+      'ALTER TABLE `timeline_results` DROP COLUMN `is_replicated`;',
+    );
+  });
+
+  it('declares is_replicated nullable with no default on the schema', () => {
+    const c = getTableConfig(schema.timelineResults).columns.find(
+      (col) => col.name === 'is_replicated',
+    );
+    expect(c).toBeDefined();
+    expect(c!.notNull).toBe(false);
+    expect(c!.hasDefault).toBe(false);
   });
 
   // P2-3917 AC6 (DD-P6): 0015 adds one table, keyed once per (membership, field).
@@ -2132,6 +2168,7 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       round_one_unfinished_at: 'datetime',
       round_one_unreviewed_keys: 'json',
       moved_early_at: 'datetime',
+      is_replicated: 'boolean',
     });
   });
 
@@ -3423,10 +3460,10 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
   });
 
-  it('puts the last journal entry (0023) at the greatest when, strictly above the superseded 0019', () => {
+  it('puts the last journal entry (0024) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0023_move_ahead_early');
-    expect(last.idx).toBe(23);
+    expect(last.tag).toBe('0024_result_origin');
+    expect(last.idx).toBe(24);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);

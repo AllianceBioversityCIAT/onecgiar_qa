@@ -94,6 +94,7 @@ describe('ReportingResultsFeedClient', () => {
             program: { clarisaId: 5, code: 'SP05' },
             resultTypeKey: 'policy_change',
             submittedAt: '2026-09-30T14:03:12.000Z',
+            isReplicated: null,
           },
         ],
       });
@@ -114,6 +115,50 @@ describe('ReportingResultsFeedClient', () => {
       fetchMock.mockResolvedValue(json(body));
       const page = await client.list({ phaseYear: 2026 });
       expect(page.items[0].submittedAt).toBeNull();
+    });
+
+    // ROU-R-1 / ROU-NFR-1: only a JSON boolean counts; no truthiness, no throw.
+    it('list: is_replicated reads true/false only for a boolean, else null, other fields untouched', async () => {
+      const base = (
+        fixture('results-list') as { items: Array<Record<string, unknown>> }
+      ).items[0];
+      const wire = (id: number, extra: Record<string, unknown>) => ({
+        ...base,
+        result_id: id,
+        ...extra,
+      });
+      const body = {
+        ...(fixture('results-list') as Record<string, unknown>),
+        total: 6,
+        items: [
+          wire(1, { is_replicated: true }),
+          wire(2, { is_replicated: false }),
+          wire(3, {}),
+          wire(4, { is_replicated: null }),
+          wire(5, { is_replicated: 'true' }),
+          wire(6, { is_replicated: 1 }),
+        ],
+      };
+      fetchMock.mockResolvedValue(json(body));
+      const page = await client.list({ phaseYear: 2026 });
+      expect(page.items.map((i) => i.isReplicated)).toEqual([
+        true,
+        false,
+        null,
+        null,
+        null,
+        null,
+      ]);
+      page.items.forEach((item, idx) => {
+        const { isReplicated: _flag, ...rest } = item;
+        expect(rest).toEqual({
+          resultId: idx + 1,
+          resultCode: 5120,
+          program: { clarisaId: 5, code: 'SP05' },
+          resultTypeKey: 'policy_change',
+          submittedAt: '2026-09-30T14:03:12.000Z',
+        });
+      });
     });
 
     it('details: POST /qa/results/details with the snake_case body', async () => {
