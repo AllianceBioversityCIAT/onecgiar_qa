@@ -260,12 +260,12 @@ const CELL = {
               }
             </td>
             <td class="flex flex-col items-end gap-0.5" [class]="cell.stage">
-              <!-- Below 1000px the Round column is merged here, beside "Updated". -->
+              <!-- Below 1000px the Round column is merged here, beside "Resubmitted". -->
               @if (r.round) {
                 <span class="@min-[1000px]:hidden"><span data-round-inline class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round"><span aria-hidden="true">R{{ r.round }}</span><span class="sr-only">Round {{ r.round }}</span></span></span>
               }
               @if (r.updated) {
-                <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Updated</span>
+                <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Resubmitted</span>
               }
               <span class="inline-flex items-center rounded-md px-[10px] py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap @max-[17.5rem]:whitespace-normal" [class]="r.statusClass">{{ r.statusLabel }}</span>
               @if (r.lockedNote) {
