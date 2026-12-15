@@ -9,6 +9,7 @@
  */
 
 import type { ActingRole } from './acting-role';
+import type { StepAudience } from './cycles.models';
 import type { MovedToStepTwo } from './step-two-moves.models';
 
 /** The 12 QA statuses (contract § 3.1 plus `not_finished`). Closed set, in display order. */
@@ -102,6 +103,23 @@ export interface WorklistTimeline {
    * otherwise. Per timeline, not per caller role: it explains "open early" while the caller's step reads `upcoming`.
    */
   readonly earlyOpen?: boolean;
+  /** F-096: all the timeline's steps, in any order. Absent on a server that does not send them yet (the front then shows the caller's own step only). */
+  readonly steps?: readonly WorklistTimelineStep[];
+}
+
+/**
+ * F-096 (asked to the back, additive and optional): one of the timeline's steps, so every role can read the whole
+ * schedule without the admin-only timelines endpoint. A timeline can have fewer than five (each audience at most once):
+ * `position` is the step's number in that timeline (1-based) and `audience` says who works it.
+ */
+export interface WorklistTimelineStep {
+  readonly position: number;
+  readonly audience: StepAudience;
+  readonly name: string;
+  /** Rome wall-clock minutes, `YYYY-MM-DDTHH:mm`. */
+  readonly opensAt: string;
+  readonly closesAt: string;
+  readonly status: StepState;
 }
 
 export interface WorklistTimelines {

@@ -21,6 +21,10 @@ export interface OvStep {
   readonly opensAt: string;
   readonly closesAt: string;
   readonly state: StepState;
+  /** F-096: the step of the role on screen (set only when the role is known: not for the admin). */
+  readonly yours?: boolean;
+  /** F-096: the step's number in its timeline (1-based; a timeline can have fewer than five steps). */
+  readonly position?: number;
 }
 
 export interface OvTimeline {
@@ -33,6 +37,10 @@ export interface OvTimeline {
   readonly allResultTypes: boolean;
   readonly resultTypeKeys: readonly string[];
   readonly steps: readonly OvStep[];
+  /** F-096: every step of the timeline for the read-only dates card, when a non-admin role got them from the server. `steps` stays as it was. */
+  readonly allSteps?: readonly OvStep[];
+  /** F-096: a non-admin role whose server did not send `steps`: the dates card knows only their step. */
+  readonly onlyYourStep?: boolean;
 }
 
 export interface OvRow {
@@ -158,7 +166,7 @@ const fromTimeline = (t: Timeline): OvTimeline => ({
   programIds: t.programIds,
   allResultTypes: t.allResultTypes,
   resultTypeKeys: t.resultTypeKeys,
-  steps: t.steps.map((s) => ({ name: s.name, audience: s.audience, round: s.round, opensAt: s.opensAt, closesAt: s.closesAt, state: s.state })),
+  steps: t.steps.map((s) => ({ name: s.name, audience: s.audience, round: s.round, opensAt: s.opensAt, closesAt: s.closesAt, state: s.state, position: s.position })),
 });
 
 /**
@@ -166,9 +174,25 @@ const fromTimeline = (t: Timeline): OvTimeline => ({
  * roles here (Assessor step 1, Lead step 3), so each role reads its own step from `roleSteps`; `step` (the one in force)
  * only on an older server without it.
  */
-const fromWorklistTimeline = (t: WorklistTimeline, role: ReviewRole): OvTimeline => {
+export const fromWorklistTimeline = (t: WorklistTimeline, role: ReviewRole): OvTimeline => {
   const audience = ROLE_AUDIENCE[role];
   const step = t.roleSteps ? (t.roleSteps.find((s) => s.role === role) ?? null) : t.step;
+  const full = t.steps?.length
+    ? [...t.steps]
+        .sort((a, b) => a.position - b.position)
+        .map(
+          (s): OvStep => ({
+            name: s.name,
+            audience: s.audience,
+            round: s.audience === 'assessors' || s.audience === 'programs' ? 1 : 2,
+            opensAt: s.opensAt,
+            closesAt: s.closesAt,
+            state: s.status,
+            yours: s.audience === audience,
+            position: s.position,
+          }),
+        )
+    : null;
   return {
     id: t.id,
     name: t.name,
@@ -179,8 +203,9 @@ const fromWorklistTimeline = (t: WorklistTimeline, role: ReviewRole): OvTimeline
     allResultTypes: true,
     resultTypeKeys: [],
     steps: step
-      ? [{ name: step.name, audience, round: audience === 'assessors' || audience === 'programs' ? 1 : 2, opensAt: step.opensAt, closesAt: step.closesAt, state: step.state }]
+      ? [{ name: step.name, audience, round: audience === 'assessors' || audience === 'programs' ? 1 : 2, opensAt: step.opensAt, closesAt: step.closesAt, state: step.state, yours: true, position: step.position }]
       : [],
+    ...(full ? { allSteps: full } : { onlyYourStep: true }),
   };
 };
 
