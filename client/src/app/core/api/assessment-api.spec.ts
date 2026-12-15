@@ -114,6 +114,13 @@ describe('AssessmentApi', () => {
     await expect(page).rejects.toMatchObject({ status: 404, code: 'TIMELINES_NOT_FOUND' });
   });
 
+  it('view is silent: the review page shows its own error card, so no interceptor toast repeats it (UX sweep 15-Dec)', () => {
+    api.view(29, 8793).subscribe({ error: () => undefined });
+    const req = http.expectOne((r) => r.url === `${API}/timelines/29/results/8793/assessment`);
+    expect(req.request.context.get(SILENT_ERRORS)).toBe(true);
+    req.flush({ success: true, data: {}, meta: meta() });
+  });
+
   it('view reads one result of one timeline and sends round only when asked', () => {
     api.view(29, 8793).subscribe();
     const plain = http.expectOne((r) => r.url === `${API}/timelines/29/results/8793/assessment`);
