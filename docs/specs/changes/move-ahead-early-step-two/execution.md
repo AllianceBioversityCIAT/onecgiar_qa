@@ -361,3 +361,14 @@ Setup: `dev` with Yeck's front (build >= 184, `feat/cycle-move-ahead-step-two`),
 
 - **Coverage now:** MAS-R-1/R-2 (readiness + move, runs 1–2), MAS-R-3 (moved result read only for the assessor, run 1 step 7), MAS-R-4 (program answers early, run 2 step 5; QA stage "Returned to program"), MAS-R-5 (unmoved writable for assessors, comments hidden from the program, runs 1–2).
 - **Still to walk before `[x]`:** steps 9/10 (step-3 chain: SP06 resubmits 10185 in Reporting, then `inStepTwo: true` on the cell and the early step-3 load). Steps 3/4 rest on e2e evidence (`test/assessment-step-two-move.e2e-spec.ts`).
+
+#### T-10 walk run 3 (2026-12-15, prtest + qatest, by onecgiar-qa-a1 on Santi's behalf)
+
+| # | Result | Observed |
+|---|---|---|
+| 9 | PASS | prtest: 10185 un-submitted (justification "QA test: applying the accepted QA comment (step-two walk)"), title shortened to "TEST QA Dec batch - Policy Change 01 - National climate strategy", saved, re-submitted (Success). qatest Cycle, timeline 57: step 1 "2 moved ahead to step 2"; step 2 card "Open early · 1 group ready · 1 whole program · 1 whole result type · Move ahead early" — the `inStepTwo` cell surfaces in the step-3 drawer. |
+| 10 | PASS (accepted path) | Panel from step 2 (Program and type) listed only SP06 × Policy change (1) → "1 result will move to QA round 2 · Step 3 · QA open for Lead Assessors (SP06 · 1) … The other 0 stay in step 2" → Yes, move results. Results list: 10185 now R2 "Round 2", "Updated · Pending", 1 comment, 1 answered by SP, new title. |
+
+- **Not walked:** the mixed-cell 409 `EARLY_STEP_NOT_PROGRAMS` (step 10's refused path; the UI lists only `inStepTwo` cells) — covered by `test/ingestion-early-chain.e2e-spec.ts`. Steps 3/4 likewise e2e only.
+- **Walk outcome:** every UI-reachable step passed on qatest MySQL (runs 1–3); MAS-R-1..R-6 observed end to end (move → assessor read-only → program answers early → resubmit → early step-3 load). Known gaps unchanged: MAS-NFR-4 latency not timed; P-24 (reopen T-11) pending.
+- **T-10 gate:** coordinator (onecgiar-qa-a1) asked to close T-10; per the gated mode, `[x]` waits for Santi's own words.
