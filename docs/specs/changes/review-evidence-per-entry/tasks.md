@@ -34,7 +34,7 @@ T-1 → T-2
 
 ## T-1: Server — `entryElements` on the complementary field
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** FR-1, FR-2, FR-3, NFR-1..3

@@ -479,6 +479,22 @@ export class AssessmentFieldModel {
   })
   reportedLevel?: number | null;
 
+  // @akili-spec changes/review-evidence-per-entry
+  @ApiPropertyOptional({
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        resultId: { type: 'number', example: 101 },
+        label: { type: 'string', nullable: true, example: 'P-101 - Seed kit' },
+      },
+      required: ['resultId', 'label'],
+    },
+    description:
+      'Only on the complementary field (`ipsr_step_3.complementary_components`): the element behind each entry, aligned with `value` (same length and order). Absent when the pairing with the bundle field cannot be trusted',
+  })
+  entryElements?: Array<{ resultId: number; label: string | null }>;
+
   @ApiProperty({
     type: Boolean,
     required: false,
