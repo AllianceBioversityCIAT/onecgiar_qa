@@ -313,3 +313,10 @@ Gate for every task: no failing test beyond this list.
 - **spawns:** implementer 71 calls, 190,005 tokens, ended complete; reviewer 17 calls, 64,521 tokens, ended complete (PASS).
 - **Budget running totals:** tasks 8/12 done (T-10 client part, T-9, T-11 open) · production LOC ≈ 3,941 / ≈ 4,600 (T-12 +78/-14) · test LOC ≈ 6,855 / ≈ 7,300 (+472/-30) · review rounds 17 / ≈ 20 → within budget; ≈ 659 production, ≈ 445 test and 3 rounds left.
 - **Final verification:** VERIFIED (above).
+
+### 2026-12-15 · G-2 walk on qatest — first part (Santi's go; dev d73feeb0, pipeline 49538374829)
+
+- **Refused case:** timeline *Full Test with Cami* (step 1 closed, step 2 in progress, programs responded and 9 results moved early to step 3) → the drawer shows "Can't be reopened" (generic text: the client has no copy for `REOPEN_PROGRAMS_RESPONDED` yet; with the early moves `REOPEN_ROUND_TWO_STARTED` also applies). No write.
+- **Allowed case (T-12):** timeline 55 *Round-1 second assessment test* (step 1 closed 14 Dec 23:59, step 2 in progress since 15 Dec 00:00, no program response). Preview: 2 back, 0 re-locks, 0 cancelled. Reopen at 15 Dec 13:34 CET with step 1 closing 15 Dec 14:00 and step 2 moved to 16 Dec 00:00 → "Step 1 is open again until 15 Dec 2026, 14:00 (Rome)", 2 back, 0 sent to re-lock, 0 cancelled, "No release had reached Reporting yet". Step 2 shown upcoming ("Opens in 1 day"). Results 9130 and 9604 back to Pending; 9637 and 9787 kept Quality Assessed.
+- **Second close:** the sweep closed step 1 at 14:00 → 9130 and 9604 "Not finished in round 1"; the timeline shows "Step 2 of 5 · Opens in 1 day". 
+- **Still owed for G-2:** the re-lock path on a timeline with returned results already released, no program response and no step-two moves (none exists on qatest today); the MySQL checks listed by the T-6/T-7 reviewers (one close row per close, no `marker_failed`); Yeck's client copy for `REOPEN_PROGRAMS_RESPONDED`.
