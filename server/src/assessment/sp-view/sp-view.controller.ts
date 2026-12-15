@@ -6,6 +6,7 @@ import {
   Controller,
   Get,
   Inject,
+  Logger,
   Param,
   Put,
   Query,
@@ -19,6 +20,9 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
+import { XLSX_MIME, writeXlsx } from '../comments-export/xlsx-writer.js';
+import { SpCommentsExportService } from './sp-export.service.js';
+import { SP_EXPORT_HEADER } from './sp-export.rows.js';
 import { buildCommentsCsv, csvFileName } from './sp-csv.js';
 import { ApiErrorResponses, ApiOkEnvelope } from '../../common/api-response.js';
 import {
@@ -55,7 +59,11 @@ import {
 @SpSession()
 @Controller('sp')
 export class SpViewController {
+  private readonly logger = new Logger('SpCommentsExport');
+
   constructor(
+    @Inject(SpCommentsExportService)
+    private readonly exports: SpCommentsExportService,
     @Inject(SpAccessService) private readonly access: SpAccessService,
     @Inject(SpViewService) private readonly view: SpViewService,
     @Inject(SpResponseService) private readonly responses: SpResponseService,
@@ -216,5 +224,60 @@ export class SpViewController {
         'Cache-Control': 'no-store',
       })
       .send(buildCommentsCsv(view));
+  }
+
+  @ApiOperation({
+    summary: "Download all the program's QA comments of a timeline as .xlsx",
+    description:
+      'One sheet "Comments": one row per QA comment visible to the program (a result with none is one row with the comment columns empty), with its latest response and clarification answer. Takes the same filters as the results list (`status`, `resultTypeKey`, `center`); an admin session must pass `programId`. Privacy: no assessor, no email and no internal outcome in the file. Same scope and 404 as the list; errors keep the JSON envelope, and a failure after the file started cuts the connection so a broken file never opens as whole.',
+  })
+  @ApiProduces(XLSX_MIME)
+  @ApiOkResponse({
+    description: 'The .xlsx file, as an attachment',
+    content: { [XLSX_MIME]: { schema: { type: 'string', format: 'binary' } } },
+  })
+  @ApiErrorResponses({
+    400: ['VALIDATION_FAILED'],
+    401: ['SP_SESSION_INVALID'],
+    404: ['SP_NOT_FOUND'],
+    503: ['SERVICE_UNAVAILABLE'],
+  })
+  @Get('timelines/:timelineId/comments.xlsx')
+  async commentsXlsx(
+    @CurrentSpSession() session: SpSessionPrincipal,
+    @Param() params: SpTimelineParams,
+    @Query() query: SpResultsQuery,
+    @Res() response: Response,
+  ): Promise<void> {
+    // Everything that can fail as JSON fails here, before the first byte.
+    const prepared = await this.exports.prepare(
+      session,
+      params.timelineId,
+      query.programId,
+      {
+        statuses: query.status ?? [],
+        resultTypeKeys: query.resultTypeKey ?? [],
+        centers: query.center ?? [],
+      },
+    );
+    response.status(200).set({
+      'Content-Type': XLSX_MIME,
+      'Content-Disposition': `attachment; filename="${prepared.fileName}"`,
+      'Cache-Control': 'no-store',
+    });
+    try {
+      await writeXlsx(response, 'Comments', SP_EXPORT_HEADER, prepared.rows);
+    } catch (error) {
+      // Headers are gone: cut the connection, never leave a short file that looks whole.
+      this.logger.warn(
+        JSON.stringify({
+          event: 'sp_comments_export_failed',
+          timelineId: params.timelineId,
+          programId: query.programId ?? null,
+          error: error instanceof Error ? error.name : 'unknown',
+        }),
+      );
+      response.destroy();
+    }
   }
 }
