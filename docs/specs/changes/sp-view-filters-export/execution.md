@@ -50,3 +50,20 @@
 | Spawns | Implementer: 32 + 3 calls, 122,000 tokens · Reviewer: 16 calls, 53,152 tokens (+ re-review) |
 | Decisions | Estimate overrun: ~170 code lines (~220 with wiring and comments) against ~120. The overrun comes from the title-backfill template plus the `failed` path; there is no scope creep |
 | Running totals | Tasks 2/6 · prod LOC ~310 (budget 470) · review rounds 3/7 |
+
+### T-3 — Center filter and options on the SP list · PASS · 2026-12-15
+
+| Field | Value |
+|---|---|
+| Final status | PASS (attempt 1) |
+| Commit | `2d11f422` |
+| Requirements | SVF-R-1, R-2, R-3, R-6, SVF-NFR-1 |
+| Files changed | `server/src/assessment/sp-view/dto/sp-view.query.ts`, `models/sp-view.model.ts`, `sp-view.controller.ts`, `sp-view.service.ts`, `sp-view.store.ts`; specs `sp-view.service.spec.ts`, `sp-view.store.spec.ts`, `test/sp-view.e2e-spec.ts`; fakes `test/support/in-memory-sp.ts`, `test/support/in-memory-assessment.ts` |
+| Red run (pre-change code) | e2e `?center=CENTER-02, CENTER-05,` gave `Error: expected 200 "OK", got 400 "Bad Request"` (`test/sp-view.e2e-spec.ts:240`). The service spec failed on `AssertionError: expected undefined to deeply equal [ { key: 'CENTER-05', …(1) }, …(2) ]` (`options.centers` undefined) and on `expected [ 1, 2, 3, 4 ] to deeply equal [ 2 ]`. The store spec failed on `expected 'select …' to contain 'left join \`timeline_results\` \`latest_…'` |
+| Falsifiers | F1 (CASE on `latest_round.id IS NOT NULL`): the store spec went red on `to contain 'CASE WHEN \`latest_round\`.\`lead_center…'`. F2 (`startsWith`): `expected [ 1, 2, 3 ] to deeply equal []`. F3 (`toLowerCase`): `expected [ 1, 3 ] to deeply equal []`. F4 (no trim): the e2e gave `expected [ 5001 ] to deeply equal [ 5001, 7003 ]`. F5 (`centers` always present): `expected true to be false`. All reverted |
+| Implementer verification | lint 0 (1 pre-existing warning), build 0, unit 5523 passed with 7 known failures, e2e 1676 passed, `worklist.service.spec.ts` 74/74 |
+| Evidence re-run (Leader inline) | VERIFIED: build exit 0, `src/assessment/sp-view` 69 passed, `test/sp-view.e2e-spec.ts` 21 passed |
+| Reviewer | `akili-reviewer`, full: **PASS** on every must-check point (CASE on `lead_center_read_at`; `latest_round` alias, unique per P-12; one statement; exact case-sensitive match; options; JS-3; 400s; P-7 front contract; Disqualifier; the fake store's CASE). The `FakeMembership` fields were judged necessary and the LOC overrun justified (the `results()` body moved into `listed()`, as § 7.3 asks) |
+| ADVISORY | The fake `resolvedCenter` has no round-2 e2e case. `sql.match(/^select/gi)` pins nothing, and `entry_round = 2` is not asserted as a param. The e2e 400 cases do not assert `VALIDATION_FAILED`. The options sort has no tie-break on equal labels. `listed()` has no declared return type (carried into T-4: declare it there). The "first non-null label" rule has no test |
+| Spawns | Implementer: 54 calls, 135,817 tokens · Reviewer: 22 calls, 75,179 tokens |
+| Running totals | Tasks 3/6 · prod LOC ~430 (budget 470) · review rounds 4/7. Projection: T-4 ~150 + T-5 ~50 gives ~630, about 34% over. Budget tripwire raised to Santi |

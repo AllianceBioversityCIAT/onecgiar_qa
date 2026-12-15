@@ -123,7 +123,7 @@ T-1 → T-2 → T-3 → T-4 → T-5 → T-6
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (~70 prod LOC · ~120 test LOC) |
 | Depends on | T-1 |
 | Requirements | SVF-R-1 (all scenarios, incl. the BUT on partial code and case, trimming and empties, AND IT MUST 400 on >50 / >32), SVF-R-2 (both scenarios, incl. the BUT "no center no listed result has" and the key left out), SVF-R-3, SVF-R-6 (all three scenarios), SVF-NFR-1 |
