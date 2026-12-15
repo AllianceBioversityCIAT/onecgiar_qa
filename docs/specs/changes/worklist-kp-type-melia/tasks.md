@@ -5,7 +5,7 @@
 | Spec | `changes/worklist-kp-type-melia` · `requirements.md` (KPM-R-1..7, NFR-1..4) · `design.md` (judged, `judgment.md` APPROVED) |
 | Branch / worktree | `feat/worklist-kp-type-melia` · `D:\PRMS\onecgiar_qa-kp` (base `origin/staging` `fbd41d10`) |
 | Verification base | `cd server && npm run lint && npm run build && npx vitest run <files>`; e2e `npm run test:e2e -- <file>` (in-memory, no DB) |
-| Budget (design 12) | 7 tasks (design said 6: the worklist work is split store / service, see T-5, T-6), ~850 LOC, 8 review rounds |
+| Budget (design 12) | 7 tasks (design said 6: the worklist work is split store / service, see T-5, T-6), ~1,800 LOC, 12 review rounds (re-set by Santi 2026-12-15 at the T-4 tripwire; was ~850 / 8) |
 
 ## Dependency graph
 
@@ -124,9 +124,9 @@ T-1 and T-2 are independent. T-3 and T-4 need both. T-5 needs T-2. T-6 needs T-5
 - **Depends on:** T-3, T-4, T-6
 - **Requirements:** KPM-R-7 (front contract note), design 7.5 (AGENTS counts)
 - **Design refs:** design 8, 9, 13
-- **Scope:** new `docs/specs/changes/worklist-kp-type-melia/front-contract.md` (row `kp` with `typeKey`, `kpType` csv, `melia=true` only, `kpTypes` in scope, presence of `kp` = server knows the filters); `server/src/assessment/AGENTS.md` (options 2 statements; KP backfill line); `docs/qa-context.md` (KP type and MELIA shown and filterable; MELIA KPs need two assessors per F-074, flow not enforced; A1 assumption under *Open questions*); `docs/ideas.md` (enforce two assessors for MELIA). Not touched: `client/`.
+- **Scope:** `server/test/support/without-title-backfill.ts` also swaps `KP_BACKFILL_STORE` for an empty store, and the matching row in `server/test/AGENTS.md` names both backfills (added by Santi 2026-12-15: the e2e apps booted `KpBackfill` with no database, 406 ERROR lines); new `docs/specs/changes/worklist-kp-type-melia/front-contract.md` (row `kp` with `typeKey`, `kpType` csv, `melia=true` only, `kpTypes` in scope, presence of `kp` = server knows the filters); `server/src/assessment/AGENTS.md` (options 2 statements; KP backfill line); `docs/qa-context.md` (KP type and MELIA shown and filterable; MELIA KPs need two assessors per F-074, flow not enforced; A1 assumption under *Open questions*); `docs/ideas.md` (enforce two assessors for MELIA). Not touched: `client/`.
 - **Tests:** none.
-- **Verification:** manual: each key and param in `front-contract.md` matches `models/worklist.model.ts` and `dto/worklist.query.ts` (grep each name).
+- **Verification:** `cd server && pnpm test:e2e` green with no `[KpBackfill]` ERROR line; manual: each key and param in `front-contract.md` matches `models/worklist.model.ts` and `dto/worklist.query.ts` (grep each name).
 - **Falsifier:** a name in the note absent from the code → the grep returns 0.
 - **Red run:** n/a (no test gate).
 - **Disqualifier:** a note written from the design instead of the shipped code.

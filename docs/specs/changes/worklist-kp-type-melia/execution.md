@@ -140,3 +140,8 @@
 - Issues: the title-backfill exemplar has the same missing-counts gap (not touched).
 - Final verification: green (VERIFIED).
 - Running totals vs budget (7 tasks, ~850 LOC ≈ 300 prod + 550 tests, 8 rounds): 4 tasks done, 1,098 LOC added in `server/` since `8f6d7e92` (325 production, 773 tests; generated snapshot excluded), 5 review rounds. **Budget tripwire: LOC 1,098 > ~850 with 3 tasks left (T-5, T-6 are M). Production is on plan (325 vs ≈ 300); the overrun is tests (773 vs ≈ 550). Stopped for the user.**
+
+## Gate after T-3 / T-4 — Budget tripwire (2026-12-15)
+- Tripwire: 1,098 LOC (325 production, 773 tests) against ~850 after 4 of 7 tasks. Stopped for the user (never auto-approved).
+- Decision (Santi, 2026-12-15): continue with a new budget of ~1,800 LOC and 12 review rounds; recorded in `design.md` §12 and the `tasks.md` header.
+- Decision (Santi, 2026-12-15): the e2e noise (406 `[KpBackfill]` ERROR lines, no failure) is fixed in T-7: `test/support/without-title-backfill.ts` also swaps `KP_BACKFILL_STORE` for an empty store, and the `server/test/AGENTS.md` row names both backfills. T-7 scope and verification amended in `tasks.md`.
