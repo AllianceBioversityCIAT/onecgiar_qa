@@ -44,3 +44,13 @@
 | Evidence re-run (Leader inline) | VERIFIED: lint 0, build 0, `sp-view` unit 73 passed, new e2e 2 passed |
 | Reviewer | `akili-reviewer`, checklist: **PASS** (model, e2e for an accepted field and for feed down, advisories a and b discriminating, scope, feed isolation per app) |
 | Running totals | Tasks 2/3 · prod LOC ~130 (budget 90) · review rounds 2/4 |
+
+### T-3: Front contract, push and hand-off · IN PROGRESS · 2026-12-15
+
+| Field | Value |
+|---|---|
+| Status | `[~]`: everything is done except the qatest walk |
+| Commits | `308234ef` (front contract + T-2 record), pushed as `feat/sp-changed-in-reporting` |
+| Dev merge | Santi approved doing it here. Branch `dev-merge/sp-changed-in-reporting` from `origin/dev`, merge commit → `origin/dev` `7df80dd8` (fast-forward from `7a62800b`). 3 conflicts, all in sp-view. In the service, dev's `programsAnswerableFor` (move-ahead-early-step-two) now drives `writable = open && !answersClosed`, which feeds both the live check and the response. The model import was added. The spec keeps both of the appended describe blocks. Gate on the merge: lint 0, build 0, unit 6129 passed / 7 known env failures, e2e 1866 passed |
+| Hand-off | SendMessage to `onecgiar-qa-a1` with the SHA and the resolution |
+| Pending | The qatest walk: accept a comment, edit that field in Reporting TEST, open the result (the tag, value and labels show), open it again (same date). Also check a field that Reporting no longer sends (T-1 advisory) |

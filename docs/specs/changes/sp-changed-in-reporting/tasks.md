@@ -94,7 +94,7 @@ Order: T-1 → T-2 → T-3 (serial).
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [~] (contract, push and dev merge done; qatest walk pending) |
 | Size | S (docs) |
 | Depends on | T-2 |
 | Review | `checklist` |
