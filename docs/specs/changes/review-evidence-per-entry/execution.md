@@ -52,3 +52,10 @@
 - **Endpoints checked:** `assessment.controller.ts:86`, `sp-view.controller.ts:134`, prefix `api/v1` (`common/configure-app.ts:15`).
 - **REVIEW_SKIPPED:** task marked `skip-eligible`; claim proved above (example from code output, not design text).
 - **Running totals vs budget:** tasks 2/2 · LOC ~507 vs ~260 (overrun accepted by Santi) · review rounds 2/2.
+
+## qatest walk — P-7
+
+- **Date:** 2026-12-15 · dev `cf68ad30` (merged by `onecgiar-qa-a1`), deployed to qatest.
+- **Package:** 10212 (Innovation package, timeline 57), opened as admin in Chrome; response of `GET /api/v1/timelines/57/results/10212/assessment?round=1` read in the page.
+- **Observed:** bundle field (`view`) `[{ result: "11532", … }]`; complementary field (`assessed`) carries `entryElements: [{ resultId: 11532, label: "9064 - testing- data platforms for dairy cattle recording …" }]` — digit-string id normalized to a number, label non-null.
+- **Result:** P-7 **VERIFIED**; design Premise Ledger updated. No writes made on qatest.
