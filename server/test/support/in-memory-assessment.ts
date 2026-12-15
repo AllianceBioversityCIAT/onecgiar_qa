@@ -150,6 +150,8 @@ export interface FakeMembership {
   roundOneUnfinishedAt?: Date | null;
   /** `timeline_results.moved_early_at` (changes/move-ahead-early, DD-6): set = moved early; absent = NULL. */
   movedEarlyAt?: Date | null;
+  /** `timeline_results.is_replicated` (changes/result-origin-new-updated): true = updated, false = new; null or absent = unknown. */
+  isReplicated?: boolean | null;
   /** `timeline_results.round_one_unreviewed_keys` (FR-12), kept by the step-1 close; absent = NULL. */
   roundOneUnreviewedKeys?: string[] | null;
   changedFields?: string[] | null;
@@ -600,6 +602,18 @@ export class InMemoryWorklistStore implements WorklistStore {
         ) {
           return false;
         }
+        // changes/result-origin-new-updated (DD-3): same semantics as the SQL; an unknown row matches no origin.
+        if (filters.origins.length > 0) {
+          const wanted = (origin: 'new' | 'updated') =>
+            filters.origins.includes(origin);
+          const keep =
+            r.isReplicated === true
+              ? wanted('updated')
+              : r.isReplicated === false
+                ? wanted('new')
+                : false;
+          if (!keep) return false;
+        }
         if (q !== null) {
           const byCode = String(r.resultCode).startsWith(q);
           const byTitle = (r.title ?? '').toLowerCase().includes(q);
@@ -743,6 +757,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         leadEscalated: facts.leadEscalated === true,
         tpbEscalated: facts.tpbEscalated === true,
         movedEarly: facts.movedEarly === true,
+        isReplicated: m.isReplicated ?? null,
         comments:
           assessment === undefined
             ? 0

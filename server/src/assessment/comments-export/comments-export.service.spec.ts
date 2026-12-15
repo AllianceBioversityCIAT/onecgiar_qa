@@ -30,6 +30,7 @@ const row = (membershipId: number, resultCode: number): WorklistRow => ({
   title: `Result ${resultCode}`,
   round: 1,
   updated: false,
+  isReplicated: null,
   program: { id: 1, code: 'SP01', name: 'Program one' },
   resultType: { key: 'KP', label: 'Knowledge product' },
   comments: 0,

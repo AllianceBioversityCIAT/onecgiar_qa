@@ -5,6 +5,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   char,
   check,
   customType,
@@ -155,6 +156,10 @@ export const timelineResults = mysqlTable(
     // created this round-2 membership. NULL = not moved early; no default, so
     // existing rows never read as moved.
     movedEarlyAt: datetime('moved_early_at'),
+    // Added by migration 0024 (changes/result-origin-new-updated ROU-R-2):
+    // Reporting's is_replicated at load; NULL = unknown. No default, so existing
+    // rows never read as new or updated; written once at insert, never updated.
+    isReplicated: boolean('is_replicated'),
   },
   (t) => [
     uniqueIndex('uq_timeline_results_active_key').on(t.activeKey),

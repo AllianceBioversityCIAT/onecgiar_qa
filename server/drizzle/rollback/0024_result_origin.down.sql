@@ -1,0 +1,14 @@
+-- Manual down script for 0024_result_origin (changes/result-origin-new-updated, ROU-NFR-3).
+-- Applied by a human, never by drizzle-kit or by an agent. Run it only on a
+-- database where 0024 was applied, take a backup first, and run it WITHOUT
+-- `--force` so the first failing statement stops the script.
+--
+-- LOSSY: it drops `timeline_results.is_replicated` (Reporting's flag read at
+-- load: new or updated). The memberships stay; they just stop carrying the
+-- origin, and the worklist can no longer tell new from updated. ROLL THE CODE
+-- BACK FIRST: the version that reads or writes the column fails once it is
+-- gone. The version before it does not touch it and keeps working.
+--
+-- AFTER a rollback, delete the `0024` row from drizzle's `__drizzle_migrations`
+-- table, or drizzle will not re-apply `0024`.
+ALTER TABLE `timeline_results` DROP COLUMN `is_replicated`;

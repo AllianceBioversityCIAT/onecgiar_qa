@@ -151,6 +151,14 @@ export class WorklistRowModel {
   })
   updated!: boolean;
 
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description:
+      'From Reporting at load: true = updated from an earlier phase, false = new, null = unknown. Not the `updated` flag',
+  })
+  isReplicated!: boolean | null;
+
   @ApiProperty({ type: WorklistProgramModel })
   program!: WorklistProgramModel;
 
