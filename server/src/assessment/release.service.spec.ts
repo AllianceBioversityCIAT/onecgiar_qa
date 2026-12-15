@@ -19,6 +19,8 @@ import {
 import type { AssessmentAuditAction } from '../database/drizzle/schema/assessment-audit-events.js';
 import { FakeResultsFeed } from '../../test/support/fake-results-feed.js';
 import { ReleaseSweeper } from './release-sweeper.js';
+import type { RelockService } from './relock.service.js';
+
 import type { ReleaseStore } from './release.store.js';
 import {
   RELEASE_LEASE_MS,
@@ -29,6 +31,11 @@ import {
   releaseBackoffMs,
   type ReleasePause,
 } from './release.service.js';
+
+/** The re-lock half of a sweep (changes/reopen-step-one T-6): nothing queued in these release tests. */
+const idleRelocks = {
+  dispatch: () => Promise.resolve({}),
+} as unknown as RelockService;
 
 // The release outbox (T-12; FR-18, NFR-3, design 7.6) over the fake unit of
 // work. Expected values come from the scenarios of requirements.md and are
@@ -1759,7 +1766,7 @@ describe('send pacing and the stop signal (FR-8, design 7.8; DD-6, judgment C-1,
   describe('every path is paced (judgment C-1)', () => {
     it('paces the sweeper path: its back-to-back dispatch({ maxRounds: 1 }) calls are separated by the gap, and none follows the short batch', async () => {
       const { feed, service, queue, events } = paced();
-      const sweeper = new ReleaseSweeper(service, {
+      const sweeper = new ReleaseSweeper(service, idleRelocks, {
         sweepIntervalMs: 60_000,
         batchPauseMs: GAP,
       });
@@ -2102,7 +2109,7 @@ describe('send pacing and the stop signal (FR-8, design 7.8; DD-6, judgment C-1,
     it('the shutdown waits for at most one send: ReleaseSweeper.beforeApplicationShutdown stops the round queued behind it', async () => {
       const deferred = deferredFeed();
       const { service, queue, sent } = paced({ feed: deferred.feed });
-      const sweeper = new ReleaseSweeper(service, {
+      const sweeper = new ReleaseSweeper(service, idleRelocks, {
         sweepIntervalMs: 60_000,
         batchPauseMs: GAP,
       });
