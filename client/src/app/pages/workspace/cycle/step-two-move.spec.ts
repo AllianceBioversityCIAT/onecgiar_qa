@@ -372,6 +372,15 @@ describe('StepTwoMove', () => {
         expect(api.readiness).toHaveBeenCalledWith(58);
       });
 
+      it('a history in a shape the front does not know is not a crash: it reads as "could not confirm"', async () => {
+        await lostThenRefused();
+        historyAnswer = () => of([{ id: 7 } as never]);
+        expect(await stepTwo.move(SP03)).toBe(false);
+        expect(stepTwo.error()).toMatch(/could not confirm/i);
+        expect(stepTwo.moving()).toBe(false);
+        expect(toasts.success).not.toHaveBeenCalled();
+      });
+
       it('a retry that goes through (200, or the replayed first answer) is simply done: no history read', async () => {
         moveAnswer = () => throwError(() => new ApiError({ status: 0, code: CLIENT_ERROR.NETWORK, message: 'offline' }));
         await stepTwo.move(SP03);

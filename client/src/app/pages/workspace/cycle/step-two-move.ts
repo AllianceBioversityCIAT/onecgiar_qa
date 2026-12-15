@@ -182,18 +182,18 @@ export class StepTwoMove {
    * move (a real refusal). `'unknown'`: the history could not be read.
    */
   private async findOurMove(apiId: number, cells: readonly EarlyCellRef[], since: number): Promise<StepTwoMoveItem | null | 'unknown'> {
-    let moves: readonly StepTwoMoveItem[];
     try {
-      moves = await firstValueFrom(this.api.history(apiId));
+      const moves = await firstValueFrom(this.api.history(apiId));
+      return (
+        moves.find((m) => {
+          const listed = new Set(m.cells.map(cellKey));
+          const at = Date.parse(m.movedAt);
+          return cells.every((c) => listed.has(cellKey(c))) && Number.isFinite(at) && at >= since - CLOCK_SLACK_MS;
+        }) ?? null
+      );
     } catch {
+      // Network, 5xx, or an answer in a shape this front does not know.
       return 'unknown';
     }
-    return (
-      moves.find((m) => {
-        const listed = new Set(m.cells.map(cellKey));
-        const at = Date.parse(m.movedAt);
-        return cells.every((c) => listed.has(cellKey(c))) && Number.isFinite(at) && at >= since - CLOCK_SLACK_MS;
-      }) ?? null
-    );
   }
 }
