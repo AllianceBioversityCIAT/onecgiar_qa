@@ -4,7 +4,7 @@
 
 | Spec path | Requirements | Status | Last updated |
 |---|---|---|---|
-| `docs/specs/changes/lead-round-two-counts` | `requirements.md` (approved by Santi, 2026-12-15) | Draft | 2026-12-15 |
+| `docs/specs/changes/lead-round-two-counts` | `requirements.md` (approved by Santi, 2026-12-15) | Approved (Santi, 2026-12-15; Judgment Day ESCALATED → N-2 fixed, not re-judged, by Santi's choice) | 2026-12-15 |
 
 | Field | Value |
 |---|---|
