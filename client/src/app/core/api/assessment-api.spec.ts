@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { ApiError } from '../http/api-envelope';
-import { NO_QUEUE, SILENT_ERRORS, TIMEOUT_MS, UNSENT_LABEL } from '../http/request-context';
+import { NO_QUEUE, SILENT_ERRORS, TIMEOUT_MS, UNSENT_LABEL, silentErrors } from '../http/request-context';
 import { AssessmentApi } from './assessment-api';
 import { ASSESSMENT_ERROR } from './assessment.models';
 import { decisionResultFixture, roundTwoViewFixture } from '../../pages/workspace/review/review.round2-fixture';
@@ -95,6 +95,18 @@ describe('AssessmentApi', () => {
     const empty = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
     expect(empty.request.params.has('origin')).toBe(false);
     empty.flush({ success: true, data: worklistData, meta: meta(null) });
+  });
+
+  it('a worklist read can be made silent (no error toast) with a context; by default it is not', () => {
+    void firstValueFrom(api.worklist(29, { limit: 1 }, silentErrors()));
+    const quiet = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
+    expect(quiet.request.context.get(SILENT_ERRORS)).toBe(true);
+    quiet.flush({ success: true, data: worklistData, meta: meta(null) });
+
+    void firstValueFrom(api.worklist(29));
+    const loud = http.expectOne((r) => r.url === `${API}/timelines/29/worklist`);
+    expect(loud.request.context.get(SILENT_ERRORS)).toBe(false);
+    loud.flush({ success: true, data: worklistData, meta: meta(null) });
   });
 
   it('the last worklist page has a null cursor', async () => {

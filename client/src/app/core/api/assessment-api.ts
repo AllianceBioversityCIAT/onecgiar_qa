@@ -66,10 +66,13 @@ export class AssessmentApi {
     return this.http.get<ApiEnvelope<WorklistTimelines>>(`${this.base}/worklist/timelines`, { context }).pipe(unwrap<WorklistTimelines>());
   }
 
-  /** One worklist page. List filters go as csv; `cursor` is valid only with the same `sort` and `dir`. */
-  worklist(timelineId: number, query: WorklistQuery = {}): Observable<WorklistPage> {
+  /**
+   * One worklist page. List filters go as csv; `cursor` is valid only with the same `sort` and `dir`. `context`: e.g.
+   * `silentErrors()` for a background read whose failure the page must not toast (ResultsStore's Origin check).
+   */
+  worklist(timelineId: number, query: WorklistQuery = {}, context?: HttpContext): Observable<WorklistPage> {
     return this.http
-      .get<ApiEnvelope<Worklist>>(`${this.base}/timelines/${timelineId}/worklist`, { params: worklistParams(query) })
+      .get<ApiEnvelope<Worklist>>(`${this.base}/timelines/${timelineId}/worklist`, { params: worklistParams(query), context })
       .pipe(
         unwrapWithCursor<Worklist>(),
         map(({ data, nextCursor }) => ({ ...data, nextCursor })),

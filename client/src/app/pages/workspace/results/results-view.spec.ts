@@ -6,7 +6,9 @@ import { Observable, Subject, of, throwError } from 'rxjs';
 import { AccessControl } from '../../../core/access/access-control';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { QA_STATUSES, WorklistOptions, WorklistPage, WorklistQuery, WorklistRow, WorklistTimelines } from '../../../core/api/assessment.models';
+import { HttpContext } from '@angular/common/http';
 import { ApiError } from '../../../core/http/api-envelope';
+import { SILENT_ERRORS } from '../../../core/http/request-context';
 import { Toasts } from '../../../core/http/toasts';
 import { ResultsView } from './results-view';
 
@@ -63,7 +65,7 @@ const page = (rows: readonly WorklistRow[], patch: Partial<WorklistPage> = {}): 
 class FakeApi {
   timelinesAnswer: () => Observable<WorklistTimelines> = () => of(TIMELINES);
   pageAnswer: (id: number, q: WorklistQuery) => Observable<WorklistPage> = () => of(page([row('9890'), row('9891')]));
-  readonly calls: { id: number; query: WorklistQuery }[] = [];
+  readonly calls: { id: number; query: WorklistQuery; context?: HttpContext }[] = [];
 
   timelines(): Observable<WorklistTimelines> {
     return this.timelinesAnswer();
@@ -80,8 +82,8 @@ class FakeApi {
   worklistOptions(id: number): Observable<WorklistOptions> {
     return this.optionsAnswer(id);
   }
-  worklist(id: number, query: WorklistQuery = {}): Observable<WorklistPage> {
-    this.calls.push({ id, query });
+  worklist(id: number, query: WorklistQuery = {}, context?: HttpContext): Observable<WorklistPage> {
+    this.calls.push({ id, query, context });
     return this.pageAnswer(id, query);
   }
   last(): { id: number; query: WorklistQuery } {
@@ -1112,6 +1114,8 @@ describe('ResultsView on the worklist API', () => {
       expect(originFilter(harness)).not.toBeNull();
       const probes = api.calls.filter((c) => c.query.limit === 1 && !c.query.q);
       expect(probes).toHaveLength(1);
+      // A background check: if it fails, no red toast over a page that loaded fine (review, 15-Dec).
+      expect(probes[0].context?.get(SILENT_ERRORS)).toBe(true);
     });
 
     it('a server that stops sending the key (rolled back) hides the filter and stops sending origin', async () => {

@@ -13,6 +13,7 @@ import {
   WorklistTimeline,
 } from '../../../core/api/assessment.models';
 import { toApiError } from '../../../core/http/api-envelope';
+import { silentErrors } from '../../../core/http/request-context';
 import { Toasts } from '../../../core/http/toasts';
 import { NOT_UNFINISHED_ANYMORE, RELEASED_AS_IS } from '../review/review-store';
 import { ResultsFiltersMemory } from './results-filters-memory';
@@ -300,11 +301,11 @@ export class ResultsStore {
   private probeOrigin(gen: number, id: number): void {
     if (this.originProbed) return;
     this.originProbed = true;
-    firstValueFrom(this.api.worklist(id, { limit: 1 })).then(
+    firstValueFrom(this.api.worklist(id, { limit: 1 }, silentErrors())).then(
       (page) => {
         if (gen === this.generation && page.rows.length) this.knowOrigin(page.rows.some((r) => Object.hasOwn(r, 'isReplicated')));
       },
-      () => undefined, // the Origin filter just stays hidden; the list itself already answered
+      () => undefined, // silent: the Origin filter just stays hidden; the list itself already answered
     );
   }
 
