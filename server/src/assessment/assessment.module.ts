@@ -26,6 +26,11 @@ import {
 } from '../admin-config/timelines/timeline-loads.js';
 import { UsersModule } from '../users/users.module.js';
 import {
+  DrizzleLeadCenterBackfillStore,
+  LEAD_CENTER_BACKFILL_STORE,
+  LeadCenterBackfill,
+} from './lead-center-backfill.js';
+import {
   DrizzleTitleBackfillStore,
   TITLE_BACKFILL_STORE,
   TitleBackfill,
@@ -208,6 +213,12 @@ import {
     // The title backfill (T-13, FR-24): a bootstrap hook that is not awaited.
     { provide: TITLE_BACKFILL_STORE, useClass: DrizzleTitleBackfillStore },
     TitleBackfill,
+    // The lead center backfill (changes/sp-view-filters-export T-2, SVF-R-5): a bootstrap hook that is not awaited.
+    {
+      provide: LEAD_CENTER_BACKFILL_STORE,
+      useClass: DrizzleLeadCenterBackfillStore,
+    },
+    LeadCenterBackfill,
     // AI suggestions (ai-suggestions T-5, T-8): the worker's items in DynamoDB, the usage rows in MySQL.
     { provide: AI_SUGGESTION_STORE, useClass: DynamoAiSuggestionStore },
     { provide: AI_USAGE_STORE, useClass: DrizzleAiUsageStore },
