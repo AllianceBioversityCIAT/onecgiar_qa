@@ -207,20 +207,26 @@ describe('LeadCenterBackfill (SVF-R-5, DD-2)', () => {
     await expect(backfill.whenDone()).resolves.toBeUndefined();
 
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('assessment_lead_center_backfill');
+    expect(lines[0]).toContain('lead_center_backfill');
     expect(lines[0]).not.toContain('secret-host');
   });
 
   it('resolves when the update throws, and the run ends there', async () => {
     const { store, snapshots, backfill } = build(3);
     snapshots.withCenter.set(1001, 'CIAT');
-    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const errors: string[] = [];
+    vi.spyOn(Logger.prototype, 'error').mockImplementation((...args) => {
+      errors.push(JSON.stringify(args));
+    });
     store.setIfUnread = () => Promise.reject(new Error('lock wait timeout'));
 
     backfill.onApplicationBootstrap();
 
     await expect(backfill.whenDone()).resolves.toBeUndefined();
     expect(snapshots.gets).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('lead_center_backfill');
+    expect(errors[0]).not.toContain('lock wait timeout');
   });
 
   it('returns from the bootstrap hook before the store has answered', async () => {

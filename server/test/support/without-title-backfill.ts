@@ -22,11 +22,11 @@ export const emptyLeadCenterBackfillStore: LeadCenterBackfillStore = {
 };
 
 /**
- * It also stops the lead center backfill (sp-view-filters-export T-2) the same way.
  * The title backfill (T-13) starts on `app.init()` and reads the relational
  * database. The e2e apps have no database (the pool connects lazily and
  * refuses), so every `Test.createTestingModule` that loads `AppModule` or
- * `AssessmentModule` and calls `init()` wraps its builder in this.
+ * `AssessmentModule` and calls `init()` wraps its builder in this. It also
+ * stops the lead center backfill (sp-view-filters-export T-2) the same way.
  */
 export function withoutTitleBackfill(
   builder: TestingModuleBuilder,

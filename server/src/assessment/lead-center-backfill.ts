@@ -196,10 +196,10 @@ export class LeadCenterBackfill
   private async runLogged(): Promise<void> {
     try {
       const result = await this.run();
-      this.logger.log({ event: 'assessment_lead_center_backfill', ...result });
+      this.logger.log({ event: 'lead_center_backfill', ...result });
     } catch (error) {
       this.logger.error({
-        event: 'assessment_lead_center_backfill',
+        event: 'lead_center_backfill',
         outcome: 'failed',
         error: error instanceof Error ? error.name : 'unknown',
       });
