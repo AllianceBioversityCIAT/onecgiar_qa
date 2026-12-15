@@ -352,3 +352,35 @@ function reviewerMark(view: AvailableSuggestionView): string | null {
   if (view.copiedByReviewer !== true) return null;
   return view.editedByReviewer === true ? 'Copied and edited' : 'Copied by the reviewer';
 }
+
+/** One block of the AI explanation: a paragraph, or a run of "- " / "• " / "* " lines as one list. */
+export type AiExplanationBlock = { readonly kind: 'p'; readonly text: string } | { readonly kind: 'ul'; readonly items: readonly string[] };
+
+const BULLET = /^\s*[-•*]\s+/;
+
+/**
+ * The worker writes its bullets as "- " lines. Shown as text they read as dashes and, with large text, as a ragged
+ * column; as a real list they wrap under their own marker (UX sweep 15-Dec). Blank lines only separate blocks.
+ */
+export function explanationBlocks(text: string): readonly AiExplanationBlock[] {
+  const blocks: AiExplanationBlock[] = [];
+  let items: string[] | null = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      items = null;
+      continue;
+    }
+    if (BULLET.test(line)) {
+      if (!items) {
+        items = [];
+        blocks.push({ kind: 'ul', items });
+      }
+      items.push(line.replace(BULLET, ''));
+    } else {
+      items = null;
+      blocks.push({ kind: 'p', text: line });
+    }
+  }
+  return blocks;
+}

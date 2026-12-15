@@ -6,7 +6,7 @@
     <qa-review-skeleton />
   }
   @case ('error') {
-    <div class="flex min-h-[50dvh] items-center px-6 py-10 sm:px-10">
+    <div class="flex min-h-[50dvh] items-center justify-center px-6 py-10 sm:px-10">
       <qa-state-card alert class="w-full max-w-[520px]" heading="We could not open this result" [message]="store.error()?.message ?? null">
         @if (store.error()?.retryable !== false) {
           <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="retry()">Try again</button>
@@ -215,7 +215,8 @@
                     @if (page.canValidate && page.total > 0) {
                       <!-- Every Assessed field of the result in one request (FR-10). Never for the TPB nor the PPU.
                            F-068: "Approve all" (the per-field verb), tonal and with the number of fields it turns green, so it reads as the one-click way.
-                           Nothing left for it to send (round 2: the rest is escalated or waits for a decision on a round-1 comment): no number, quiet and disabled, the reason in its title.
+                           Nothing left for it to send (round 2: the rest is escalated or waits for a decision on a round-1 comment): no number, quiet and
+                           aria-disabled (not disabled), so a tap, a hover or the keyboard still reaches it and its tooltip says why (UX sweep 15-Dec: a title never showed on touch).
                            Busy too while the result is read again (an outdated page, Santi 14-Dec): a second tap says nothing twice. -->
                       <button
                         hlmBtn
@@ -224,9 +225,11 @@
                         size="sm"
                         type="button"
                         [loading]="validating().has(allKey) || store.refreshing()"
-                        [disabled]="validating().size > 0 || nothingToApprove()"
-                        [attr.title]="nothingToApprove() ? nothingToApproveHint() : null"
-                        (click)="toggleAll()"
+                        [disabled]="validating().size > 0"
+                        [attr.aria-disabled]="nothingToApprove() || null"
+                        [qaTooltip]="nothingToApprove() ? (nothingToApproveHint() ?? '') : ''"
+                        class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                        (click)="nothingToApprove() || toggleAll()"
                         data-testid="review-approve-all"
                       >
                         @if (allGreen()) {

@@ -34,8 +34,9 @@
   @case ('warn') {
     <span role="status" class="flex-[1_1_280px] text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)"><span class="font-(family-name:--qa-mono) font-semibold tabular-nums">{{ warnCount() }}</span> {{ warnText() }}</span>
     <div class="flex max-w-full flex-[0_1_auto] flex-wrap items-center gap-2.5 @max-[20rem]:flex-auto">
-      <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none @max-[20rem]:flex-1" (click)="reviewThem.emit()">Review them</button>
-      <button hlmBtn qaBtn tone="primary" type="button" class="flex-none @max-[20rem]:flex-1" (click)="finishAnyway.emit()">Finish anyway</button>
+      <!-- UX sweep 15-Dec: the safe way (go back to the pending fields) is the primary one; finishing anyway stays a step aside. -->
+      <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none @max-[20rem]:flex-1" (click)="finishAnyway.emit()">Finish anyway</button>
+      <button hlmBtn qaBtn tone="primary" type="button" class="flex-none @max-[20rem]:flex-1" (click)="reviewThem.emit()">Review them</button>
     </div>
   }
   @default {

@@ -114,6 +114,13 @@ describe('ReviewView on the assessment API', () => {
   const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
   /** F-068: "Approve all" (was "Check all") carries the pending count in its name. */
   const approveAll = (el: Element) => buttons(el).find((b) => /^Approve all( \(\d+\))?$/.test(text(b)));
+  /** UX sweep 15-Dec: the reason of a quiet Approve all is a tooltip (focus opens it), not a title. */
+  const tooltipOf = async (button: HTMLElement) => {
+    button.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    harness.detectChanges();
+    return document.body.querySelector('[role="tooltip"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  };
   const cards = (el: Element) => [...el.querySelectorAll('qa-review-field-card')];
   const card = (el: Element, label: string) => cards(el).find((c) => text(c).startsWith(label))!;
 
@@ -1989,17 +1996,17 @@ describe('ReviewView on the assessment API', () => {
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, fieldKeys: ['general.title'] });
         // The grey one went green: only the escalated one is left, which Approve all never sends.
         expect(text(approveAll(el)!)).toBe('Approve all');
-        expect(approveAll(el)!.disabled).toBe(true);
+        expect(approveAll(el)!.getAttribute('aria-disabled')).toBe('true');
       });
 
-      it('escalated only (the rest green): no number, quiet and disabled, so it never asks for a click that sends nothing', async () => {
+      it('escalated only (the rest green): no number, quiet and aria-disabled, so it never asks for a click that sends nothing', async () => {
         api.view.mockReturnValue(of(escalatedView(true)));
         const el = await open();
         const all = approveAll(el)!;
         expect(text(all)).toBe('Approve all');
-        expect(all.disabled).toBe(true);
+        expect(all.getAttribute('aria-disabled')).toBe('true');
         expect(all.className).not.toContain('bg-(--tint-2)');
-        expect(all.getAttribute('title')).toBe('Every core field is already validated or escalated to TPB.');
+        expect(await tooltipOf(all)).toBe('Every core field is already validated or escalated to TPB.');
         expect(byName(el, 'Uncheck all')).toBeUndefined();
         all.click();
         await settle();
@@ -2041,16 +2048,19 @@ describe('ReviewView on the assessment API', () => {
         expect(api.setValidations).toHaveBeenCalledWith(29, 9890, { validated: true, all: true });
       });
 
-      it('only undecided fields left: no number, disabled, the reason in its title, and nothing is sent', async () => {
+      it('only undecided fields left: no number, aria-disabled (still reachable by tap and keyboard), the reason in a tooltip, nothing is sent (UX sweep 15-Dec)', async () => {
         api.view.mockReturnValue(of(roundTwoViewFixture()));
         const el = await open();
         const all = approveAll(el)!;
         expect(text(all)).toBe('Approve all');
-        expect(all.disabled).toBe(true);
-        expect(all.getAttribute('title')).toBe('Decide the round-1 comments first: agree with the program or escalate them.');
+        expect(all.disabled).toBe(false);
+        expect(all.getAttribute('aria-disabled')).toBe('true');
+        expect(all.getAttribute('title')).toBeNull();
+        expect(await tooltipOf(all)).toBe('Decide the round-1 comments first: agree with the program or escalate them.');
         all.click();
         await settle();
         expect(api.setValidations).not.toHaveBeenCalled();
+        expect(toasts.info).not.toHaveBeenCalled();
       });
     });
 
