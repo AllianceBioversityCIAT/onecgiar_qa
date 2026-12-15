@@ -65,7 +65,7 @@ Order: T-1 → T-2 → T-3 (serial).
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | S (~10 prod LOC · ~60 test LOC) |
 | Depends on | T-1 |
 | Requirements | CIR-NFR-3, plus CIR-R-1 and R-3 over HTTP |

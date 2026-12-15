@@ -30,3 +30,17 @@
 | ADVISORY | The labels row uses `toMatchObject`; use `toEqual` so the CIR-R-4 cut is proven (→ T-2). A field that Reporting's answer leaves out counts as changed with no `value`, the same as AC6 (→ T-3 walk note). A failed write drops the value just read (by design § 2). Gate the marker on `field.mode === 'assessed'`, as comments are (→ T-2). `findReportingChanges` sits outside the try/catch, the same as the other reads |
 | Spawns | Implementer: 30 calls, 136,135 tokens (+ cut run) · Reviewer: full |
 | Running totals | Tasks 1/3 · prod LOC ~120 (budget 90) · review rounds 1/4 |
+
+### T-2: OpenAPI model and e2e · PASS · 2026-12-15
+
+| Field | Value |
+|---|---|
+| Final status | PASS (attempt 1) |
+| Commit | `417cf78e` |
+| Requirements | CIR-NFR-3, CIR-R-1 and R-3 over HTTP, CIR-R-4 (advisory a) |
+| Files changed | `sp-view/models/sp-view.model.ts`, `sp-view.service.ts` (mode gate), `sp-view.service.spec.ts`, `server/test/sp-changed-in-reporting.e2e-spec.ts` (new) |
+| Red run | Advisory (b): `marks only assessed fields, like the comments: expected { …(2) } to be undefined`. e2e: predicted, model-only change (T-1 already serves the shape); `test/openapi.e2e-spec.ts` does not pin `SpFieldModel` (the Reviewer confirmed this) |
+| Implementer verification | lint 0, build 0, unit 5516 passed / 7 known env failures, e2e 1701 passed |
+| Evidence re-run (Leader inline) | VERIFIED: lint 0, build 0, `sp-view` unit 73 passed, new e2e 2 passed |
+| Reviewer | `akili-reviewer`, checklist: **PASS** (model, e2e for an accepted field and for feed down, advisories a and b discriminating, scope, feed isolation per app) |
+| Running totals | Tasks 2/3 · prod LOC ~130 (budget 90) · review rounds 2/4 |
