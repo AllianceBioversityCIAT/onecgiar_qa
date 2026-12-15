@@ -96,6 +96,7 @@ import {
 import { SpApiKeyGuard } from './sp-view/sp-api-key.guard.js';
 import { SpSessionGuard } from './sp-view/sp-session.guard.js';
 import { SpViewController } from './sp-view/sp-view.controller.js';
+import { SpCommentsExportService } from './sp-view/sp-export.service.js';
 import { SpViewService } from './sp-view/sp-view.service.js';
 import { SpAssessorController } from './sp-view/sp-assessor.controller.js';
 import { SpResponseService } from './sp-view/sp-response.service.js';
@@ -233,6 +234,7 @@ import {
     // The SP reads: their port and service (over the assessment stores and AssessmentService.viewInputsFor).
     { provide: SP_VIEW_STORE, useClass: DrizzleSpViewStore },
     SpViewService,
+    SpCommentsExportService,
     // The SP writes (a program response, an assessor's clarification answer): one transaction each, in the module's lock order.
     {
       provide: SP_RESPONSE_UNIT_OF_WORK,

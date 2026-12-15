@@ -52,6 +52,7 @@ import { SpNotFoundError, SpProgramRequiredError } from './sp-view.errors.js';
 import {
   SP_VIEW_STORE,
   type SpOwnerRecord,
+  type SpResultRecord,
   type SpTimelineRecord,
   type SpViewStore,
 } from './sp-view.store.js';
@@ -121,6 +122,14 @@ export interface SpResultsFilters {
   statuses: readonly QaStatus[];
   resultTypeKeys: readonly string[];
   centers: readonly string[];
+}
+
+/** What `listed` returns: each filtered record paired with its row, and the options of the unfiltered list. */
+export interface SpListed {
+  program: SpProgram;
+  context: SpTimelineContext;
+  items: Array<{ record: SpResultRecord; row: SpResultRow }>;
+  options: SpResultsResponse['options'];
 }
 
 /** A program the scope resolved, and the session it belongs to. */
@@ -251,7 +260,7 @@ export class SpViewService {
     timelineId: number,
     programId: number | undefined,
     filters: SpResultsFilters,
-  ) {
+  ): Promise<SpListed> {
     const { program } = await this.resolveProgram(session, programId);
     const context = await this.timelineFor(
       program.id,

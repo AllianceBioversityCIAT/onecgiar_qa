@@ -11,6 +11,7 @@ import type {
   ClarificationAnswerRecord,
   SpCommentRecord,
   SpCommentScope,
+  SpExportCommentRecord,
   SpOwnerRecord,
   SpResponseRecord,
   SpResultRecord,
@@ -328,6 +329,62 @@ export class InMemorySpViewStore implements SpViewStore {
           body,
           createdAt,
         })),
+    );
+  }
+
+  findExportComments(
+    membershipIds: readonly number[],
+    stepPosition: number,
+  ): Promise<SpExportCommentRecord[]> {
+    if (membershipIds.length === 0) return Promise.resolve([]);
+    this.world.statements += 1;
+    const out: SpExportCommentRecord[] = [];
+    for (const a of this.world.assessments) {
+      if (
+        !membershipIds.includes(a.membershipId) ||
+        a.stepPosition !== stepPosition
+      ) {
+        continue;
+      }
+      for (const c of this.world.comments) {
+        if (
+          c.assessmentId !== a.id ||
+          (c.visibleToProgramAt ?? null) === null ||
+          c.state === 'withdrawn' ||
+          (c.deletedAt ?? null) !== null
+        ) {
+          continue;
+        }
+        const commentId = commentIdOf(this.world, c);
+        // The latest response, and the answer to THAT response only (JD-7).
+        const latest = this.world.spResponses
+          .filter((r) => r.commentId === commentId)
+          .sort((x, y) => y.id - x.id)[0];
+        out.push({
+          commentId,
+          membershipId: a.membershipId,
+          fieldKey: c.fieldKey ?? 'general.title',
+          body: c.body ?? 'A comment',
+          state: c.state,
+          createdAt: c.createdAt ?? new Date('2026-03-10T09:00:00.000Z'),
+          responseKind: latest?.kind ?? null,
+          responseBody: latest?.body ?? null,
+          responderName: latest?.responderName ?? null,
+          respondedAt: latest?.createdAt ?? null,
+          clarificationAnswer:
+            this.world.clarificationAnswers.find(
+              (x) => latest !== undefined && x.responseId === latest.id,
+            )?.body ?? null,
+        });
+      }
+    }
+    return Promise.resolve(
+      out.sort(
+        (x, y) =>
+          x.membershipId - y.membershipId ||
+          x.createdAt.getTime() - y.createdAt.getTime() ||
+          x.commentId - y.commentId,
+      ),
     );
   }
 
