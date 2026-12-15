@@ -5,7 +5,7 @@
 | Spec path | docs/specs/changes/reopen-step-one |
 | Status | Approved — Santi, 2026-12-11 (Phase 3 "1") · PR strategy: 3 PRs (T-2..T-4 · T-5..T-8 · T-9..T-10) |
 | Requirements / Design | `requirements.md` (FR-1..FR-9, NFR-1..NFR-7, approved with the judgment amendments) · `design.md` (JUDGMENT: APPROVED ✅, `judgment.md`) |
-| Budget (design § 10.1) | 10 code tasks + 2 human gates · ≈ 4,000 production LOC + ≈ 6,500 test LOC · ≈ 20 review rounds (raised by Santi on 2026-12-14 before T-6, was 3,000 / 5,000 / 16; LOC first raised on 2026-12-11 after the T-4 tripwire, was 1,230 / 1,800). This is the tripwire for `/akili-execute` |
+| Budget (design § 10.1) | 10 code tasks + 2 human gates · ≈ 4,600 production LOC + ≈ 7,300 test LOC · ≈ 20 review rounds (LOC raised again by Santi on 2026-12-14 night after T-10's server part, was 4,000 / 6,500, to cover T-9 and T-10's client part; raised by Santi on 2026-12-14 before T-6, was 3,000 / 5,000 / 16; LOC first raised on 2026-12-11 after the T-4 tripwire, was 1,230 / 1,800). This is the tripwire for `/akili-execute` |
 | Branch | `feat/reopen-step-one`, from `origin/staging`. Not `fix/open-in-reporting-ipsr`: that branch carries other work |
 | Migration number | The next free number when T-2 starts. `0020` is used by `fix/open-in-reporting-ipsr`; if that branch is not on `staging` yet, coordinate the number with it |
 | Verification | server `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` · HTTP `cd server && pnpm test:e2e --reporter=dot` · client `cd client && npx ng build && npx ng test --watch=false` (`AGENTS.md` § Verification commands) |
