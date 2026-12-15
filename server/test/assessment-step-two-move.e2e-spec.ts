@@ -26,6 +26,11 @@ import { FIELD_A, FIELD_B, IN_STEP_1, spSteps } from './support/sp-seed.js';
 const admin = () => bearer('sub-admin');
 const policy = () => bearer('sub-policy');
 const policy2 = () => bearer('sub-policy2');
+// A planted comment id is optional on the fake row; the tests that act on one need it.
+const idOf = (row: { id?: number }): number => {
+  if (row.id === undefined) throw new Error('planted comment has no id');
+  return row.id;
+};
 const AFTER_CLOSE = new Date('2026-11-10T23:00:30Z');
 const TYPE = 'policy_change';
 const SP1 = 1;
@@ -464,7 +469,7 @@ describe('POST /timelines/:id/step-two-moves (e2e)', () => {
       );
       const after = written();
 
-      const res = await remove(moved.id);
+      const res = await remove(idOf(moved));
 
       expectError(res, 409, 'ASSESSMENT_FINISHED');
       expect(written()).toEqual(after);
@@ -536,10 +541,10 @@ describe('POST /timelines/:id/step-two-moves (e2e)', () => {
       await move().expect(200);
       const after = written();
 
-      const res = await withdraw(moved.id);
+      const res = await withdraw(idOf(moved));
 
       expectError(res, 409, 'ASSESSMENT_STEP_CLOSED');
-      expect(stateOf(moved.id)).toBe('open');
+      expect(stateOf(idOf(moved))).toBe('open');
       expect(written()).toEqual(after);
     });
 

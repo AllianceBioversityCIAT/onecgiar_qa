@@ -139,6 +139,8 @@ function addRow(
     status: 'pending',
     kpGroup: null,
     awaitsStep: null,
+    movedToStepTwoAt: null,
+    stepTwoMoveId: null,
     snapshotSk: 'SNAP#',
     snapshotHash: 'b'.repeat(64),
     catalogVersion: '1.29',

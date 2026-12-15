@@ -1,5 +1,15 @@
 # Move groups of results ahead to step 2 early — Execution Log
 
+## HANDOVER (2026-12-15)
+
+- **State:** T-1..T-10 `[x]` (qatest walk runs 1–3 PASS, 2026-12-15; validated 2026-12-15, `validation-report.md` PASS with 4 WARN). Branch `origin/feat/move-ahead-early-step-two` pushed; merged to `dev` at `f429e7a2` (pipeline green; 0025 live on TEST — the walk wrote `step_two_moves` rows).
+- **Walk:** script in this log → "T-10 walk script" (11 steps with expected codes); front contract for Yeck in `front-contract.md`. Resume with `/akili-execute changes/move-ahead-early-step-two` once the screens are on qatest.
+- **Staging merge prepared (2026-12-15, Santi "si"):** merge commit `9cef5f6f` brings `origin/staging` `7b944a3a` (QA-11 with 0024) into the branch. Steps 1–4 done: 0025 `prevId` = 0024 `f4fe4bf9`; journal `when` 1797363127395 (merge time, greater than every staging entry; staging ends at 0024 `1797288017046`); snapshot rebuilt from 0024 + this spec (`drizzle-kit generate`: no schema changes); `.sql` count pin 25; QA-11 fixture fixes applied (`origins: []`, `isReplicated` key, INSERT pins, fixtures).
+  - Gates: `drizzle-kit check` clean; build PASS; lint PASS (known warning only); tsc = staging baseline file by file (49 errors on `7b944a3a`, none from this spec); unit 6 failed = Windows baseline after the pin fixes; e2e green (the 3 worklist key-set failures fixed by the `isReplicated` key; suite re-run 27/27; `loads.unit-of-work.spec.ts` 198/198).
+  - **Step 5 done (2026-12-15):** Yeck's OK relayed by Santi; `git merge --no-ff` onto `origin/staging` `7b944a3a` → `f683e083`, pushed (fast-forward, no force). The merge tree is identical to the tested branch head `8685d473`. Next: `/akili-archive changes/move-ahead-early-step-two`.
+- **P-24:** handled by reopen's T-11 at reopen's own staging step; does not block this merge (coordinator, 2026-12-15).
+- **tsc over specs:** branch = staging baseline (48 errors, none from this spec) at `b16359c1`.
+
 ## Document Control
 
 | Field | Value |
@@ -294,3 +304,68 @@
 
 - **Gate (Santi, 2026-12-15, own words):** "ok T-9, sube la rama y llévala a dev para T-10".
 - **P-24 (first step, Leader, read at `origin/feat/reopen-step-one` 4191d39b):** CONFIRMED — the reopen CAN reopen a stamped membership. `step-reopen-rules.ts` `reopenEligibility` allows a reopen only when step 1 is closed and every later step is still `upcoming` (exactly the by-move gap where moved results exist); `classifyCandidate` selects a membership when it has a not-finished mark, **a system end (`endedBySystem`)**, or an Admin end after the close. The move ends memberships with the system actor (DD-7, `ended_by_system`), so a moved `returned` result — and a moved `quality_assessed` one whose `qaed` release is unsent — goes `back` (reopened) while its program may already be answering early. Recommended fix on `feat/reopen-step-one` (W-2): `classifyCandidate` returns `excluded` for a membership with `moved_to_step_two_at` set (keeps the program's early work; no stamp to clear), plus a test. Owner: the reopen session (onecgiar-qa-reopen-09) via the coordinator; must land before either branch reaches staging.
+- **Coordinator decisions (onecgiar-qa-a1, 2026-12-15):** dev worktree free; the dev merge may precede the reopen fix (dev carries reopen T-2..T-5 only, no reopen API on TEST); **P-24 decided:** moved results are excluded from a step-1 reopen (`classifyCandidate` → `excluded` when `moved_to_step_two_at` is set, + test) — owned by the reopen session, must land on `feat/reopen-step-one` before either branch reaches staging.
+- **Branch pushed:** `origin/feat/move-ahead-early-step-two` d990d9a2.
+- **Dev merge:** in `D:\PRMS\onecgiar_qa-dev`, `git merge --no-ff origin/feat/move-ahead-early-step-two` → 6 conflicts resolved by an implementer (journal, `schema/index.ts`, `schema.spec.ts`, `timeline-results.ts`, `loads.unit-of-work.spec.ts`, `in-memory-assessment.ts`). 0025 re-chained: `prevId` f4fe4bf9-de1d-4cfd-ad9b-4f16a8985b17 (dev's 0024), `when` 1797332916103 (> 0024's 1797288017046); 0025 snapshot rebuilt from the merged schema via a throw-away `drizzle-kit generate` probe (41 tables, incl. reopen 0022 and QA-11's `is_replicated`); 0025 SQL byte-identical to the branch. Dev-only fixes: `.sql` count 26; INSERT column pins; `worklist.store-moved-step-two.spec.ts` gains `origins: []` (QA-11 made it required); `regression-without-step-two-move.e2e-spec.ts` row key set gains `isReplicated` (QA-11 addition).
+- Verification on the merged dev tree (Leader-inline): `drizzle-kit check` fine; lint 0 errors; build OK; unit `Tests 6 failed | 5907 passed | 15 skipped (5928)` (Windows baseline); e2e `62 files, 1810 passed` → VERIFIED. Merge commit `f429e7a2` (parents e4b9d5b3, d990d9a2) pushed to `origin/dev`.
+- **Findings for the coordinator:** (1) dev's `0024_snapshot.json` (QA-11) omits the reopen 0022 tables (38 tables vs 40 in 0022/0023) — a plain `db:generate` on dev would re-emit reopen DDL; the chain is consistent again from 0025. (2) On Windows, autocrlf turns rollback `.sql` files CRLF in a fresh merge checkout, so the schema spec's down-script test can fail locally (not on Linux CI); a `.gitattributes` `*.sql eol=lf` rule would fix it. (3) When QA-11 reaches staging, this branch needs the same two spec fixes (`origins: []`, `isReplicated`) and the 0025 re-chain.
+- spawns: implementer (dev merge) 40 calls, 129,836 tokens, ended complete.
+- **Dev pipeline:** `qa-dev-cicd` run 49527888959 on `f429e7a2` — success (server/client checks, images incl. migrate, Jenkins `qa-application-2026-dev-cd` triggered; the TEST migrate to 0025 is not yet confirmed from a log — check first on the walk).
+- **Walk blocked (2026-12-15):** Santi chose "the step-1 test timeline"; the walk was attempted from his logged-in qatest tab, but the API (`qatest-serv`) authenticates with a Bearer token held in the app's memory (no cookie session), so calling it from the tab would mean handling his token — not done. Yeck's screens for this feature do not exist yet. **Santi's decision:** walk it in the UI when Yeck's front lands; T-10 stays `[~]`.
+
+#### T-10 walk script (for Yeck / Santi, on the step-1 test timeline on qatest)
+
+| # | Do | Expect |
+|---|---|---|
+| 0 | Confirm TEST has migration `0025_move_ahead_early_step_two` (Jenkins log or DB `__drizzle_migrations`) | applied after `0024_result_origin` |
+| 1 | Cycle panel → readiness matrix (`GET /timelines/:id/step-two-moves/readiness`) | 200; `available: true`; counts disjoint (`assessed` / `wouldNotFinish` / `notAssessed`); at least one cell `ready` |
+| 2 | Move one fully Assessed cell (`POST …/step-two-moves`, with `Idempotency-Key`) | 200 `{ id, counts, cells }`; history (`GET …/step-two-moves`) lists who/when/cells/counts |
+| 3 | Same request again with the same key | same answer, `Idempotency-Replayed: true`; nothing moved twice |
+| 4 | Move a not-ready cell | 409 `EARLY_CELLS_NOT_READY` with `error.cells`; nothing written |
+| 5 | As that cell's program (SP): open a moved result | comments visible, writable; detail carries `movedToStepTwo { at, moveId }`; respond → 200 |
+| 6 | As an assessor of an UNMOVED cell of the same timeline: comment / validate | accepted (MAS-R-5 — if refused, STOP: regression) |
+| 7 | As the moved result's assessor: comment, validate, Finish, delete | 409 `ASSESSMENT_FINISHED`; withdraw a round-1 comment → 409 `ASSESSMENT_STEP_CLOSED` |
+| 8 | Unmoved result as SP before step 2 | listed (pre-existing P2-3911 list, status Pending) with 0 comments; detail shows no comments; respond refused (corrected 2026-12-15, see walk run 1) |
+| 9 | Step-3 drawer (`GET …/loads/early-readiness`) | moved cell carries `inStepTwo: true`; a mixed cell (moved + close-ended) has no key |
+| 10 | After the program resubmits: start the step-3 early load on the moved cell | 202, round 2 on the Lead step; a mixed cell → 409 `EARLY_STEP_NOT_PROGRAMS` |
+
+Gaps already known (record, do not block): MAS-NFR-4 latency on a ~500-result timeline (time step 1's readiness GET); readiness `available` vs a reopened moved result (P-24 fix pending on `feat/reopen-step-one`).
+
+#### T-10 walk run 1 (2026-12-15, qatest, by onecgiar-qa-a1 on Santi's behalf)
+
+Setup: `dev` with Yeck's front (build >= 184, `feat/cycle-move-ahead-step-two`), timeline 57 "AI flow validation 2026-12-10", Admin.
+
+| # | Result | Observed |
+|---|---|---|
+| 0/1 | PASS | Step-1 strip "No group is fully assessed yet · 122 not assessed"; readiness available. SP06 × Other output (10187, the only result of that type) made ready: Admin as Assessor → Approve all (14) → Finish. Strip → "1 group ready · 1 whole result type · 121 not assessed"; by result type, Other output "1 assessed · Ready", every other row "N not assessed" (KP row present). |
+| 2 | PASS | Drawer "1 result will move to QA round 1 · Step 2 (SP06 · 1)" → Yes, move results. Step 1 "1 moved ahead to step 2"; step 2 "Open early · Opens for the rest in 2 days · No group moved to step 2 early is fully resubmitted yet". |
+| 3 | not walked | Idempotent replay is API-only (the UI reuses the key only on retry); covered by `test/assessment-step-two-move.e2e-spec.ts`. |
+| 4 | not walked | 409 on a not-ready cell is API-only (the UI only lets Ready cells be picked); covered by the same e2e. |
+| 5 | not walked | 10187 had no comments, so it ended Quality Assessed; nothing for the program to answer. |
+| 6 | PASS | Unmoved 10185 (SP06 Policy change) as Assessor: Approve all (18) / Approve / Add comment present (writable) — MAS-R-5 holds. |
+| 7 | PASS | 10187 as Assessor: "This assessment is read only for you", no Approve / Comment / Finish buttons. |
+| 8 | PASS (script corrected) | SP view (prtest embed, SP06, timeline 57, step 2 Upcoming) lists all 10 SP06 results: 10187 "Quality Assessed"; 9 unmoved (8612, 8646, 8932, 10114, 10179, 10185, 10189, 10190, 10194) "Pending", 0 comments. |
+| 9/10 | not walked | Step-3 chain needs the program to resubmit a moved result. |
+
+- **Step 8 finding, settled (Leader, 2026-12-15): not a gap.** Listing a program's results before step 2 is the pre-existing P2-3911 SP list (`staging`'s `sp-view.service.ts` passes `commentsVisible: commentsVisibleIn(stepState)` and lists every round-1 row, comment count `0` while the programs step is upcoming). MAS-R-5 forbids the program seeing the **comments** of unmoved results before step 2, not the rows. This spec only added `movedCommentsVisible`, which counts comments on stamped rows (`sp-view.store.ts` `countFor`); unmoved rows still count `0`, and `commentsOf` returns `[]` for them. The script's "404 / not listed" expectation was the Leader's error; row 8 corrected.
+- **Still to walk before `[x]`:** step 5 (a moved result **with** comments: the SP sees and answers them while step 2 is upcoming) and steps 9/10 (after that program resubmits). Steps 3/4 rest on e2e evidence unless Santi wants them by API.
+
+#### T-10 walk run 2 (2026-12-15, qatest, by onecgiar-qa-a1 on Santi's behalf)
+
+| # | Result | Observed |
+|---|---|---|
+| 5 | PASS | Timeline 57, 10185 (SP06 × Policy change, single-result cell): Admin as Assessor added one comment on Title of Result, Approve all → Finish ("Finished by Admin on 15 Dec"). Cycle step 1 "1 group ready · 120 not assessed"; Program-and-type panel, SP06 × Policy change ready → "1 result will move to QA round 1 · Step 2 (SP06 · 1) … The other 120 stay in step 1" → Yes, move results. SP view (prtest, SP06, step 2 still Upcoming): 10185 listed "Returned to program", 1 comment, 0/1 answered, Export enabled; detail shows the comment "Awaiting response" with only Accept / Disagree (no clarification request, LRM-R-5); Accept → Save response → "Answered · Accepted by Santiago Sanchez · 15 Dec 2026, 19:32", field chip "You accepted this comment: update it in the Reporting Tool". Unmoved SP06 rows still show 0 comments (MAS-R-5). |
+
+- **Coverage now:** MAS-R-1/R-2 (readiness + move, runs 1–2), MAS-R-3 (moved result read only for the assessor, run 1 step 7), MAS-R-4 (program answers early, run 2 step 5; QA stage "Returned to program"), MAS-R-5 (unmoved writable for assessors, comments hidden from the program, runs 1–2).
+- **Still to walk before `[x]`:** steps 9/10 (step-3 chain: SP06 resubmits 10185 in Reporting, then `inStepTwo: true` on the cell and the early step-3 load). Steps 3/4 rest on e2e evidence (`test/assessment-step-two-move.e2e-spec.ts`).
+
+#### T-10 walk run 3 (2026-12-15, prtest + qatest, by onecgiar-qa-a1 on Santi's behalf)
+
+| # | Result | Observed |
+|---|---|---|
+| 9 | PASS | prtest: 10185 un-submitted (justification "QA test: applying the accepted QA comment (step-two walk)"), title shortened to "TEST QA Dec batch - Policy Change 01 - National climate strategy", saved, re-submitted (Success). qatest Cycle, timeline 57: step 1 "2 moved ahead to step 2"; step 2 card "Open early · 1 group ready · 1 whole program · 1 whole result type · Move ahead early" — the `inStepTwo` cell surfaces in the step-3 drawer. |
+| 10 | PASS (accepted path) | Panel from step 2 (Program and type) listed only SP06 × Policy change (1) → "1 result will move to QA round 2 · Step 3 · QA open for Lead Assessors (SP06 · 1) … The other 0 stay in step 2" → Yes, move results. Results list: 10185 now R2 "Round 2", "Updated · Pending", 1 comment, 1 answered by SP, new title. |
+
+- **Not walked:** the mixed-cell 409 `EARLY_STEP_NOT_PROGRAMS` (step 10's refused path; the UI lists only `inStepTwo` cells) — covered by `test/ingestion-early-chain.e2e-spec.ts`. Steps 3/4 likewise e2e only.
+- **Walk outcome:** every UI-reachable step passed on qatest MySQL (runs 1–3); MAS-R-1..R-6 observed end to end (move → assessor read-only → program answers early → resubmit → early step-3 load). Known gaps unchanged: MAS-NFR-4 latency not timed; P-24 (reopen T-11) pending.
+- **T-10 gate:** coordinator (onecgiar-qa-a1) asked to close T-10; **approved by Santi ("ok t-10", 2026-12-15)** → `[x]`. The moved result's withdraw refusal (409 `ASSESSMENT_STEP_CLOSED`) is not reachable in the UI (no buttons, run 1 step 7); it rests on e2e.

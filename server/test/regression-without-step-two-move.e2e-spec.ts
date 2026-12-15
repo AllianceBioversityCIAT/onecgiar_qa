@@ -206,20 +206,23 @@ describe('SP and QA-stage responses without a move keep their exact key sets (e2
       ['step 2 upcoming', IN_STEP_1, 'assessed'],
       ['step 2 in progress', IN_STEP_2, 'returned_to_program'],
       ['step 2 closed', AFTER_STEP_2, 'returned_to_program'],
-    ] as const)('%s -> %s in the worklist and the assessor header', async (_l, at, status) => {
-      await build(at);
-      const list = await a.send('get', '/timelines/1/worklist', {
-        token: policy(),
-      });
-      const row = list.body.data.rows.find(
-        (r: { resultCode: number }) => r.resultCode === w.codeA,
-      );
-      expect(row.status).toBe(status);
-      const detail = await a.send('get', resultPath('', w.codeA), {
-        token: policy(),
-      });
-      expect(detail.body.data.header.status).toBe(status);
-    });
+    ] as const)(
+      '%s -> %s in the worklist and the assessor header',
+      async (_l, at, status) => {
+        await build(at);
+        const list = await a.send('get', '/timelines/1/worklist', {
+          token: policy(),
+        });
+        const row = list.body.data.rows.find(
+          (r: { resultCode: number }) => r.resultCode === w.codeA,
+        );
+        expect(row.status).toBe(status);
+        const detail = await a.send('get', resultPath('', w.codeA), {
+          token: policy(),
+        });
+        expect(detail.body.data.header.status).toBe(status);
+      },
+    );
   });
 });
 
@@ -267,6 +270,8 @@ describe('step 3 readiness and start without a moved cell answer as before (e2e)
       status: 'pending',
       kpGroup: null,
       awaitsStep: null,
+      movedToStepTwoAt: null,
+      stepTwoMoveId: null,
       snapshotSk: 'SNAP#',
       snapshotHash: 'b'.repeat(64),
       catalogVersion: '1.29',
@@ -277,6 +282,13 @@ describe('step 3 readiness and start without a moved cell answer as before (e2e)
       entryRound: 1,
       previousMembershipId: null,
       changedFields: null,
+      title: null,
+      reportingState: null,
+      reportingCheckedAt: null,
+      roundOneUnfinishedAt: null,
+      roundOneUnreviewedKeys: null,
+      movedEarlyAt: null,
+      isReplicated: null,
     };
     w.loadsWorld.results.push(row);
     const items: FeedListItem[] = [
