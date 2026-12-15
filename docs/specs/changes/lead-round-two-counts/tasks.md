@@ -43,7 +43,7 @@ T-1 (roundTwoLead counters: store + service + fake + model + tests) → T-2 (fro
 
 ## T-2: Front contract note and full gates
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1
 - **Requirements:** RTL-R-4 (front contract note), RTL-NFR-2 (full suites)

@@ -29,3 +29,25 @@
 - **Requirements covered:** RTL-R-1, RTL-R-2, RTL-R-3 (all scenarios and clauses), RTL-R-4 (OpenAPI), RTL-NFR-1..3
 - **Decisions made:** `src/assessment/AGENTS.md` gained a `counters.roundTwoLead` row (docs, listed in Consumers)
 - **Running totals vs budget:** tasks 1/2 · LOC ~70 prod + ~330 test · review rounds 1 — test LOC above the ~200 estimate; total ~400, at the tripwire line, not over
+
+### T-2: Front contract note and full gates — gate evidence (written before the verdict)
+
+- **Attempt 1:** files changed: `docs/specs/changes/lead-round-two-counts/front-contract.md` (new; written by the Leader — docs — audited by an independent Reviewer)
+- **Full gates on HEAD (`8abc9ddf`):** `npm run test:e2e` → `Test Files 57 passed (57)`, `Tests 1680 passed (1680)`; `npx vitest run` → `Tests 7 failed | 5490 passed | 9 skipped (5511)` (T-1 re-run, same tree); `npm run build` → exit 0; `npm run lint` → one pre-existing warning (`schema.spec.ts:3779`)
+- **Pre-existing failures:** the same 7 tests by name were shown failing on a pristine `origin/staging` `fbd41d10` worktree (`Tests 7 failed | 314 passed (321)`), recorded in `docs/specs/changes/result-origin-new-updated/execution.md` (T-4 entry, same base commit as this branch): `no-qa-tokens.spec.ts` ×5 (Windows `config\x` paths), `ai-contract.spec.ts` ×1 (manifest), `schema.spec.ts` 0019 backfill (`node:sqlite`)
+- **Name cross-check:** note uses `roundTwoLead`, `validated`, `escalated`, `notYetAssessed`, `WorklistRoundTwoLeadModel` = `server/src/assessment/models/worklist.model.ts:192,215,268,272`
+- **This branch's 7 failures by name** (from the T-1 re-run on `8abc9ddf`): `no-qa-tokens.spec.ts` › scans the real source tree · signs no token in server/src · reads secrets only in their config file · reads CLARISA_API_KEY only in config/catalogs.config.ts · reads SP_ACCESS_API_KEY only in config/sp-access.config.ts; `ai-contract.spec.ts` › every copied file matches the manifest of the synced worker commit; `schema.spec.ts` › committed migration 0019 … backfill, run as written over seeded rows
+- **Reviewer (checklist): PASS** — names, buckets, rules and zeros in the note match the T-1 code; disqualifier satisfied by the staging proof on the same base commit
+- **T-2 final: PASS (2026-12-15)** · Review intensity: not skipped — override (a) the note is an obligation the front executes · spawns: reviewer not reported by host (ended complete) · runtime events: none
+- **Requirements covered:** RTL-R-4 (front contract note), RTL-NFR-2 (full suites)
+
+## Summary
+
+| Task | Result | Attempts | Commit |
+|---|---|---|---|
+| T-1 `counters.roundTwoLead` | PASS | 1 | `8abc9ddf` |
+| T-2 front contract + full gates | PASS | 1 | T-2 commit |
+
+- **Budget:** 2/2 tasks · ~70 prod + ~330 test LOC (~400, at the tripwire line, not over; test LOC above estimate) · 2 Reviewer verdicts (≤ 5).
+- **Left for qatest (no local DB):** walk timeline 58 after its step-3 load (2026-12-15 18:00 Bogotá): the counters statement runs on MySQL (ONLY_FULL_GROUP_BY, DECIMAL sums), a Lead finish moves a result from notYetAssessed to validated/escalated, escalated stays after TPB/PPU.
+- **Not merged:** branch pushed only; dev and staging merges are coordinated by `onecgiar-qa-a1` (staging frozen until PR #23 is in main).
