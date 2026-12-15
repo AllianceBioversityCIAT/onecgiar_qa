@@ -93,7 +93,7 @@ Serial: T-2 touches the shared boundary `server/src/database/**`; T-3 reads the 
 
 ## T-4: Front contract note and full gates
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-3
 - **Requirements:** ROU-R-5 (front contract note), ROU-R-6 (deploy rule stated), ROU-NFR-2 (whole suites)

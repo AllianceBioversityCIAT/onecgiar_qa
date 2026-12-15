@@ -74,3 +74,38 @@
 - **Decisions made:** `comments-export` spec fixtures gained `isReplicated: null` (they build a full `WorklistRow`; key-only); mapper returns `null` for null/undefined else `Boolean(x)`
 - **Issues encountered:** a provider rate limit killed the first Implementer mid-task (recovered by resume). Pre-existing prettier issue in `worklist.service.ts:82` left untouched.
 - **Running totals vs budget:** tasks 3/4 · LOC ~110 prod + ~430 test (incl. generated-free count; test LOC above the ~300 estimate, total ~540 under the ~600 tripwire) · review rounds 4 (+1 implicit FAIL) — within the 7-round tripwire
+
+### T-4: Front contract note and full gates — gate evidence (written before the verdict)
+
+- **Attempt 1:** files changed: `docs/specs/changes/result-origin-new-updated/front-contract.md` (new; written by the Leader — docs, not production code — and audited by an independent Reviewer)
+- **Full gates on HEAD (T-3 commit):**
+  - `cd server && npm run test:e2e` → `Test Files 57 passed (57)`, `Tests 1692 passed (1692)`
+  - `cd server && npx vitest run` → `Tests 7 failed | 5495 passed | 9 skipped (5511)`
+  - `npm run build` → exit 0 · `npm run lint` → one pre-existing warning (`schema.spec.ts:3816 require-array-sort-compare`)
+- **Pre-existing failures shown on staging (T-4 disqualifier):** temporary detached worktree at `origin/staging` `fbd41d10` (no change of this spec; `node_modules` via junction, removed after), command `npx vitest run src/auth/no-qa-tokens.spec.ts src/ai-suggestions/ai-contract.spec.ts src/database/drizzle/schema/schema.spec.ts` → `Tests 7 failed | 314 passed (321)`, the same 7 by name:
+  1. `no-qa-tokens.spec.ts > … the tree > scans the real source tree (a wrong path could pass vacuously)`
+  2. `no-qa-tokens.spec.ts > … the tree > signs no token in server/src`
+  3. `no-qa-tokens.spec.ts > … reads secrets only in their config file: COGNITO_CLIENT_SECRET (auth), DYNAMODB_SECRET_ACCESS_KEY (dynamodb), COGNITO_ADMIN_SECRET_ACCESS_KEY (cognito-admin)`
+  4. `no-qa-tokens.spec.ts > … reads CLARISA_API_KEY only in config/catalogs.config.ts …`
+  5. `no-qa-tokens.spec.ts > … reads SP_ACCESS_API_KEY only in config/sp-access.config.ts …`
+  6. `ai-contract.spec.ts > AI worker contract copy (T-2, NFR-4) > every copied file matches the manifest of the synced worker commit`
+  7. `schema.spec.ts > committed migration 0019 … > backfill, run as written over seeded rows > …` (`No such built-in module: node:sqlite`)
+- **Name cross-check vs front (`origin/feat/results-new-updated`):** `isReplicated` in `assessment.models.ts`, `results-store.ts`, `results-view.html`; `assessment.models.ts:111` `export type WorklistOrigin = 'new' | 'updated';`; `CommentsExportQuery` (`:199-206`) has no `origin` — matches the OpenAPI names
+- **Reviewer (attempt 1): FAIL** — (1) note said P-10 "confirmed" and omitted "open before PROD" (T-4 Scope; design.md P-10); (2) staging proof not yet recorded here. Fix: § "Review first" #4 and § 4 now say relayed/not read at source, do not ship the pill to PROD until P-10 closes; this entry records the proof.
+- **Attempt 2:** files changed: `front-contract.md` ("Review first" #4, § 4 P-10 wording); evidence above recorded — **Reviewer: PASS** (re-check of § "Review first", § 4 and this entry)
+- **T-4 final: PASS (2026-12-14)** · Review intensity: not skipped — override (a) the note is an obligation the front executes, (e) rework · spawns: reviewer not reported by host (two verdicts, ended complete) · runtime events: none
+- **Requirements covered:** ROU-R-5 (front contract note), ROU-R-6 (deploy rule stated), ROU-NFR-2 (full suites, failures shown pre-existing on staging)
+
+## Summary
+
+| Task | Result | Attempts | Commit |
+|---|---|---|---|
+| T-1 feed parse | PASS | 1 | `89d84495` |
+| T-2 column + load (0024) | PASS | 2 | `77ae503d` |
+| T-3 worklist row + `origin` (one commit) | PASS | 2 | T-3 commit |
+| T-4 front contract + full gates | PASS | 2 | T-4 commit |
+
+- **Budget:** 4/4 tasks · ~110 prod LOC + ~430 test LOC (+ generated migration snapshot) · 7 Reviewer verdicts (+1 implicit FAIL) against the 7-round tripwire — at the limit, not over; test LOC above estimate (consumer fixtures and the extra AND-case rows).
+- **Left for qatest (no local DB):** migration 0024 runs on the dev deploy; walk `origin=new` / `updated` / both and check a fresh load stores `true`/`false` (Reporting `is_replicated` is live on prtest). Old memberships read `null` (no back-fill, Q1).
+- **Open:** P-10 (label wording before PROD) — Santi with the Reporting twin.
+- **Not pushed to dev/staging:** branch pushed only; dev merge needs Yeck's OK. Branch is behind `origin/staging` (`fbd41d10`, 69 commits, no migration ≥ 0024 there).
