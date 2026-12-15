@@ -121,6 +121,10 @@ export interface WorklistFilters {
   statuses: readonly QaStatus[];
   programIds: readonly number[];
   resultTypeKeys: readonly string[];
+  /** changes/worklist-kp-type-melia (KPM-R-4): KP type keys; empty = no filter. A row without a key (non-KP, unknown type) never matches. */
+  kpTypeKeys: readonly string[];
+  /** changes/worklist-kp-type-melia (KPM-R-5): only KP rows whose MELIA flag is true. */
+  meliaOnly: boolean;
   /** Trimmed, never empty: result code prefix or title substring. */
   q: string | null;
 }
@@ -172,6 +176,11 @@ export interface WorklistRecord {
   tpbEscalated: boolean;
   /** changes/move-ahead-early (DD-6): the membership's `moved_early_at` is set; absent reads `false`. */
   movedEarly?: boolean;
+  /** changes/worklist-kp-type-melia (KPM-R-3): the stored KP facts; absent reads `null` (non-KP, or not stored). */
+  kpType?: string | null;
+  kpTypeKey?: string | null;
+  kpIsMelia?: boolean | null;
+  kpGroup?: string | null;
   /** Non-withdrawn comments of the assessment. */
   comments: number;
   /** P2-3911: non-withdrawn comments in `accepted`, `accepted_with_comment` or `disagreed`. */
@@ -185,6 +194,18 @@ export interface WorklistRecord {
   status: QaStatus | null;
   /** The value the sort ordered by; the cursor carries the last one. */
   sortValue: string | number;
+}
+
+/**
+ * changes/worklist-kp-type-melia (KPM-R-6, design 7.4): one raw group of the
+ * KP types in scope: a key with one stored spelling of its label and how many
+ * listed memberships carry that exact spelling (case-exact). The service picks
+ * the label (most frequent, then code order) and sorts.
+ */
+export interface WorklistKpTypeCount {
+  typeKey: string;
+  type: string;
+  count: number;
 }
 
 export interface WorklistStatusCount {
@@ -211,6 +232,12 @@ export interface WorklistStore {
   findPage(criteria: WorklistPageCriteria): Promise<WorklistRecord[]>;
   /** One statement: memberships of the scope grouped by QA status, filters ignored. */
   countByStatus(scope: WorklistScope): Promise<WorklistStatusCount[]>;
+  /**
+   * changes/worklist-kp-type-melia (KPM-R-6): one statement: the KP types of the
+   * memberships the scope lists (filters ignored), grouped by key and stored
+   * label. Rows without a type key are never grouped.
+   */
+  kpTypes(scope: WorklistScope): Promise<WorklistKpTypeCount[]>;
 }
 
 // ---- Drizzle adapter -------------------------------------------------------
@@ -655,6 +682,10 @@ export class DrizzleWorklistStore implements WorklistStore {
       filters.resultTypeKeys.length > 0
         ? inArray(t.resultTypeKey, [...filters.resultTypeKeys])
         : undefined,
+      filters.kpTypeKeys.length > 0
+        ? inArray(t.kpTypeKey, [...filters.kpTypeKeys])
+        : undefined,
+      filters.meliaOnly ? eq(t.kpIsMelia, true) : undefined,
       q === null
         ? undefined
         : or(
@@ -707,6 +738,11 @@ export class DrizzleWorklistStore implements WorklistStore {
         tpbEscalated: sql<number>`${tpbEscalatedSql()}`,
         // changes/move-ahead-early (DD-6)
         movedEarly: sql<number>`(${t.movedEarlyAt} IS NOT NULL)`,
+        // changes/worklist-kp-type-melia (KPM-R-3)
+        kpType: t.kpType,
+        kpTypeKey: t.kpTypeKey,
+        kpIsMelia: t.kpIsMelia,
+        kpGroup: t.kpGroup,
         comments: this.commentCount(),
         answeredBySp: this.answeredCount(),
         assessmentId: a.id,
@@ -782,6 +818,26 @@ export class DrizzleWorklistStore implements WorklistStore {
       .groupBy(sql`status_key`, a.status);
   }
 
+  /** The KP types statement (design 7.4); public so a spec can read its SQL. */
+  buildKpTypesQuery(scope: WorklistScope) {
+    return this.db
+      .select({
+        typeKey: t.kpTypeKey,
+        type: t.kpType,
+        count: sql<number>`COUNT(*)`,
+      })
+      .from(t)
+      .leftJoin(
+        a,
+        and(
+          eq(a.timelineResultId, t.id),
+          eq(a.stepPosition, currentStepSql(scope)),
+        ),
+      )
+      .where(and(this.scopeWhere(scope), isNotNull(t.kpTypeKey)))
+      .groupBy(t.kpTypeKey, t.kpType);
+  }
+
   async findPage(criteria: WorklistPageCriteria): Promise<WorklistRecord[]> {
     const rows = await this.buildPageQuery(criteria);
     const numeric = NUMERIC_SORT_KEYS.includes(criteria.sort.key);
@@ -815,6 +871,10 @@ export class DrizzleWorklistStore implements WorklistStore {
       leadEscalated: Number(row.leadEscalated) === 1,
       tpbEscalated: Number(row.tpbEscalated) === 1,
       movedEarly: Number(row.movedEarly) === 1,
+      kpType: row.kpType,
+      kpTypeKey: row.kpTypeKey,
+      kpIsMelia: row.kpIsMelia === null ? null : Boolean(row.kpIsMelia),
+      kpGroup: row.kpGroup,
       comments: Number(row.comments),
       answeredBySp: Number(row.answeredBySp),
       assessedBy:
@@ -841,5 +901,14 @@ export class DrizzleWorklistStore implements WorklistStore {
       assessmentStatus: row.assessmentStatus,
       count: Number(row.count),
     }));
+  }
+
+  async kpTypes(scope: WorklistScope): Promise<WorklistKpTypeCount[]> {
+    const rows = await this.buildKpTypesQuery(scope);
+    return rows.flatMap((row) =>
+      row.typeKey === null || row.type === null
+        ? []
+        : [{ typeKey: row.typeKey, type: row.type, count: Number(row.count) }],
+    );
   }
 }

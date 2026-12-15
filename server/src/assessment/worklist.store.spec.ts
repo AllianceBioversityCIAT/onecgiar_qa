@@ -63,7 +63,14 @@ function criteria(
 ): WorklistPageCriteria {
   return {
     ...scope(),
-    filters: { statuses: [], programIds: [], resultTypeKeys: [], q: null },
+    filters: {
+      statuses: [],
+      programIds: [],
+      resultTypeKeys: [],
+      kpTypeKeys: [],
+      meliaOnly: false,
+      q: null,
+    },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
     after: null,
     take: 26,
@@ -304,6 +311,8 @@ describe('DrizzleWorklistStore SQL', () => {
           statuses: ['pending'],
           programIds: [],
           resultTypeKeys: [],
+          kpTypeKeys: [],
+          meliaOnly: false,
           q: '50%_x',
         },
       }),
@@ -729,6 +738,77 @@ describe('DrizzleWorklistStore: the reviewers of a page', () => {
     );
     expect(text).toContain(
       "EXISTS (SELECT 1 FROM `assessment_reviewers` `rev_signed` WHERE `rev_signed`.`assessment_id` = `result_assessments`.`id` AND `rev_signed`.`signed_at` IS NOT NULL) = 1 THEN 'assessed'",
+    );
+  });
+});
+
+// changes/worklist-kp-type-melia (KPM-R-4, KPM-R-5, KPM-R-6, design 7.4)
+describe('DrizzleWorklistStore KP type and MELIA', () => {
+  const withFilters = (kpTypeKeys: string[], meliaOnly: boolean) =>
+    criteria({
+      filters: {
+        statuses: [],
+        programIds: [],
+        resultTypeKeys: [],
+        kpTypeKeys,
+        meliaOnly,
+        q: null,
+      },
+    });
+
+  it('filters by the listed keys with IN, NULL never matching', () => {
+    const { sql: text, params } = pageSql(
+      withFilters(['journal_article', 'working_paper'], false),
+    );
+    expect(whereOf(text)).toContain(
+      '`timeline_results`.`kp_type_key` in (?, ?)',
+    );
+    expect(whereOf(text)).not.toContain('kp_type_key` is null');
+    expect(params).toEqual(
+      expect.arrayContaining(['journal_article', 'working_paper']),
+    );
+  });
+
+  it('filters MELIA with an equality on the flag', () => {
+    const { sql: text, params } = pageSql(withFilters([], true));
+    expect(whereOf(text)).toContain('`timeline_results`.`kp_is_melia` = ?');
+    expect(params).toContain(true);
+  });
+
+  it('adds neither predicate when both filters are empty', () => {
+    const text = whereOf(pageSql(withFilters([], false)).sql);
+    expect(text).not.toContain('kp_type_key');
+    expect(text).not.toContain('kp_is_melia');
+  });
+
+  it('selects the four KP columns on the page', () => {
+    const select = pageSql(withFilters([], false)).sql.split(' from ')[0];
+    for (const column of [
+      'kp_type',
+      'kp_type_key',
+      'kp_is_melia',
+      'kp_group',
+    ]) {
+      expect(select).toContain(`\`timeline_results\`.\`${column}\``);
+    }
+  });
+
+  it('lists the KP types over the scope predicate, grouped by key and label', () => {
+    const { sql: text } = store.buildKpTypesQuery(scope()).toSQL();
+    const count = store.buildCountQuery(scope()).toSQL().sql;
+    expect(text).toContain('`timeline_results`.`kp_type_key`');
+    expect(text).toContain('`timeline_results`.`kp_type_key` is not null');
+    expect(text).toContain('left join `result_assessments`');
+    expect(text).toContain('count(*)'.toUpperCase());
+    // The scope predicate is the one the counters read (D1).
+    const START = '(`timeline_results`.`timeline_id` = ?';
+    const scopeOf = (statement: string, end: string) =>
+      statement.slice(statement.indexOf(START), statement.lastIndexOf(end));
+    expect(
+      scopeOf(text, ' and `timeline_results`.`kp_type_key` is not null'),
+    ).toBe(scopeOf(count, ' group by'));
+    expect(text).toMatch(
+      /group by `timeline_results`\.`kp_type_key`, `timeline_results`\.`kp_type`$/,
     );
   });
 });

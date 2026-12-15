@@ -145,3 +145,31 @@
 - Tripwire: 1,098 LOC (325 production, 773 tests) against ~850 after 4 of 7 tasks. Stopped for the user (never auto-approved).
 - Decision (Santi, 2026-12-15): continue with a new budget of ~1,800 LOC and 12 review rounds; recorded in `design.md` §12 and the `tasks.md` header.
 - Decision (Santi, 2026-12-15): the e2e noise (406 `[KpBackfill]` ERROR lines, no failure) is fixed in T-7: `test/support/without-title-backfill.ts` also swaps `KP_BACKFILL_STORE` for an empty store, and the `server/test/AGENTS.md` row names both backfills. T-7 scope and verification amended in `tasks.md`.
+
+### T-5: Worklist store: select, filter and list KP types — PASS
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-15 |
+| Attempts | 1 |
+| Skills | nestjs-data, nestjs-testing · effort medium |
+
+**Attempt 1**
+- Files changed: `server/src/assessment/worklist.store.ts` (required `WorklistFilters.kpTypeKeys` / `meliaOnly`; `filterWhere` adds `kp_type_key IN (…)` and `kp_is_melia = true`; page selects `kpType`, `kpTypeKey`, `kpIsMelia`, `kpGroup`; optional `WorklistRecord` fields; `WorklistKpTypeCount { typeKey, type, count }` raw grouped rows; `WorklistStore.kpTypes(scope)`; `buildKpTypesQuery(scope)` = same left join as `buildCountQuery`, `scopeWhere` + `kp_type_key IS NOT NULL`, group by key and type), `server/src/assessment/worklist.service.ts` (Leader narrowing: only `kpTypeKeys: []`, `meliaOnly: false` to compile; T-6 wires the real values), `server/test/support/in-memory-assessment.ts` (parity: filters, fields, case-exact `kpTypes` over `listed(scope)`), `server/src/assessment/worklist.store.spec.ts` (inline filters + 5 SQL tests), `server/src/assessment/worklist.store-moved-early.spec.ts` (inline filters). `scope-ppu.spec.ts` / `scope-tpb.spec.ts` carry no inline `WorklistFilters`: unchanged, green.
+- Red run (new spec vs HEAD store): 4 failed / 38 passed — IN filter, MELIA equality, page selects the four columns, kp-types over the scope predicate grouped.
+- Falsifier 1 (`or(inArray, isNull)`): FAIL `expected ' where ((…' not to contain 'kp_type_key` is null'`. Falsifier 2 (no `scopeWhere`): FAIL `expected '' to be '(`timeline_results`.`timeline_id` = ?…'` (scope slice equals the counters'). Falsifier 3 (group by key only): FAIL on the anchored `group by … kp_type_key, … kp_type$` regex. All reverted.
+- Implementer verification: 4 store suites 82 passed; + `comments-export` 110 passed; `src/assessment` 1824 passed / 3 skipped; build clean; lint baseline only.
+- Evidence re-run (Leader inline): `vitest run src/assessment` 85 files / 1824 passed / 3 skipped; build clean; lint baseline only → **VERIFIED**.
+- Reviewer verdict: **PASS** — NULL-safe filters, AND composition, paging untouched, scope join and predicate identical to the counters, case-exact parity, statement count +1 within KPM-NFR-2; dropping a (key, null type) row is acceptable (T-1 never produces it).
+- spawns: implementer 25 calls, 148657 tokens, ended complete; reviewer not reported by host, ended complete.
+
+**ADVISORY (not gating)**
+- RELIABILITY: `isNotNull(t.kpType)` in the kp-types WHERE would make the SQL say what the TS filter does (optional; T-1 guarantees it).
+- READABILITY: `WorklistKpTypeCount` import out of alphabetical order in `in-memory-assessment.ts`.
+- RISK: `expect(params).toContain(true)` in the MELIA test adds little; the `kp_is_melia = ?` text assertion is the proof.
+
+- Requirements covered: KPM-R-4 / KPM-R-5 SQL, KPM-R-6 scope and case-exact grouping, KPM-NFR-2.
+- Decisions: Leader narrowing on `worklist.service.ts` (compile only); in-memory parity tested in T-6 per `tasks.md`.
+- Issues: none.
+- Final verification: green (VERIFIED).
+- Running totals vs budget (7 tasks, ~1,800 LOC, 12 rounds): 5 tasks done, 1288 LOC in `server/` since `8f6d7e92` (snapshot excluded), 6 review rounds.

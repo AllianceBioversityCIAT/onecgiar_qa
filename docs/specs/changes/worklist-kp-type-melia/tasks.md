@@ -85,7 +85,7 @@ T-1 and T-2 are independent. T-3 and T-4 need both. T-5 needs T-2. T-6 needs T-5
 - **Skills:** nestjs-data, nestjs, nestjs-testing
 
 ## T-5: Worklist store: select, filter and list KP types
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-2
 - **Requirements:** KPM-R-4 (One or more keys; non-KP and unknown never listed; AND; paging), KPM-R-5 (MELIA only; AND), KPM-R-6 (In scope incl. BUT "must NOT include a key from outside the scope"; case-exact counts), KPM-NFR-2

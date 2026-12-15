@@ -26,6 +26,7 @@ import type {
   WorklistRecord,
   WorklistScope,
   WorklistStatusCount,
+  WorklistKpTypeCount,
   WorklistStep,
   WorklistStore,
   WorklistTimeline,
@@ -150,6 +151,11 @@ export interface FakeMembership {
   roundOneUnfinishedAt?: Date | null;
   /** `timeline_results.moved_early_at` (changes/move-ahead-early, DD-6): set = moved early; absent = NULL. */
   movedEarlyAt?: Date | null;
+  /** `timeline_results.kp_type`, `kp_type_key`, `kp_is_melia`, `kp_group` (changes/worklist-kp-type-melia); absent = NULL. */
+  kpType?: string | null;
+  kpTypeKey?: string | null;
+  kpIsMelia?: boolean | null;
+  kpGroup?: string | null;
   /** `timeline_results.round_one_unreviewed_keys` (FR-12), kept by the step-1 close; absent = NULL. */
   roundOneUnreviewedKeys?: string[] | null;
   changedFields?: string[] | null;
@@ -600,6 +606,15 @@ export class InMemoryWorklistStore implements WorklistStore {
         ) {
           return false;
         }
+        if (
+          filters.kpTypeKeys.length > 0 &&
+          (r.kpTypeKey === null ||
+            r.kpTypeKey === undefined ||
+            !filters.kpTypeKeys.includes(r.kpTypeKey))
+        ) {
+          return false;
+        }
+        if (filters.meliaOnly && r.kpIsMelia !== true) return false;
         if (q !== null) {
           const byCode = String(r.resultCode).startsWith(q);
           const byTitle = (r.title ?? '').toLowerCase().includes(q);
@@ -648,6 +663,24 @@ export class InMemoryWorklistStore implements WorklistStore {
           assessmentStatus: r.assessmentStatus,
           count: 1,
         });
+      } else {
+        held.count += 1;
+      }
+    }
+    return Promise.resolve([...groups.values()]);
+  }
+
+  kpTypes(scope: WorklistScope): Promise<WorklistKpTypeCount[]> {
+    this.world.statements += 1;
+    // Grouped like the SQL: by key and stored label, case-exact (the `utf8mb4_bin` columns).
+    const groups = new Map<string, WorklistKpTypeCount>();
+    for (const r of this.listed(scope)) {
+      if (r.kpTypeKey === null || r.kpTypeKey === undefined) continue;
+      if (r.kpType === null || r.kpType === undefined) continue;
+      const id = JSON.stringify([r.kpTypeKey, r.kpType]);
+      const held = groups.get(id);
+      if (held === undefined) {
+        groups.set(id, { typeKey: r.kpTypeKey, type: r.kpType, count: 1 });
       } else {
         held.count += 1;
       }
@@ -743,6 +776,10 @@ export class InMemoryWorklistStore implements WorklistStore {
         leadEscalated: facts.leadEscalated === true,
         tpbEscalated: facts.tpbEscalated === true,
         movedEarly: facts.movedEarly === true,
+        kpType: m.kpType ?? null,
+        kpTypeKey: m.kpTypeKey ?? null,
+        kpIsMelia: m.kpIsMelia ?? null,
+        kpGroup: m.kpGroup ?? null,
         comments:
           assessment === undefined
             ? 0

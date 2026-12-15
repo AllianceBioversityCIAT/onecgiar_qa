@@ -409,6 +409,8 @@ export class WorklistService {
           statuses,
           programIds: query.programIds ?? [],
           resultTypeKeys: query.resultTypeKeys ?? [],
+          kpTypeKeys: [],
+          meliaOnly: false,
           q: q ? q : null,
         },
         sort: { key: sort, dir, programOrder, resultTypeOrder },

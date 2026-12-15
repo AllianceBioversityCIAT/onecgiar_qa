@@ -22,7 +22,7 @@ const pageCriteria = () =>
     roundTwoStepPositions: [3],
     clarificationWindowOpen: false,
     hideAutoValidated: false,
-    filters: { statuses: [], programIds: [], resultTypeKeys: [], q: null },
+    filters: { statuses: [], programIds: [], resultTypeKeys: [], kpTypeKeys: [], meliaOnly: false, q: null },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
     after: null,
     take: 26,
