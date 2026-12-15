@@ -69,7 +69,7 @@ T-1 (steps on the worklist timeline + OpenAPI + tests) → T-2 (front contract n
 
 ## T-2: Front contract note and full gates
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1
 - **Requirements:** FR-3 (front contract note), NFR-2 (whole suites)

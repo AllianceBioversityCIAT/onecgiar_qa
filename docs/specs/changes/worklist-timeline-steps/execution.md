@@ -62,3 +62,33 @@
 ## Budget note (T-1)
 
 The total is ~355 LOC against a tripwire of ~350. Production code is on estimate (~36 vs ~35). The overrun is test code: the six F-096 cases with full fixtures, one e2e and one OpenAPI test. T-2 adds documentation only (0 LOC of code). Reported to Santi at this gate, per the tripwire rule.
+
+### T-2: Front contract note and full gates — PASS (2026-12-15)
+
+- **Attempts:** 1
+- **Attempt 1:** files changed: `docs/specs/changes/worklist-timeline-steps/front-contract.md` (new; written by the Leader — docs — audited by an independent Reviewer)
+- **Full gates on HEAD `e38a968f` (+ the note), Leader-run, recorded before the verdict:**
+  - `npm run lint` → one pre-existing warning (`schema.spec.ts:3816`)
+  - `npm run build` → exit 0
+  - `npx vitest run` → `Tests 7 failed | 5511 passed | 9 skipped (5527)`
+  - `npm run test:e2e` → `Test Files 57 passed (57)`, `Tests 1701 passed (1701)`
+- **The 7 unit failures by name, the same 7 shown failing on pristine `origin/staging` `fbd41d10`** (`docs/specs/archive/2026-12-15-changes--result-origin-new-updated/execution.md`, T-4 entry): `no-qa-tokens.spec.ts` ×5 (scans the real source tree · signs no token in server/src · reads secrets only in their config file · reads CLARISA_API_KEY only … · reads SP_ACCESS_API_KEY only …), `ai-contract.spec.ts` (every copied file matches the manifest …), `schema.spec.ts` 0019 backfill (`node:sqlite`)
+- **Name cross-check vs front (`origin/feat/overview-timeline-dates`, `client/src/app/core/api/assessment.models.ts`):** `WorklistTimelineStep { position, audience, name, opensAt, closesAt, status: StepState }`, `StepState = 'upcoming' | 'in_progress' | 'closed'`, `WorklistTimeline.steps?` — equal to `WorklistTimelineStepModel` and to the note. The front comment states its fallback ("Absent on a server that does not send them yet (the front then shows the caller's own step only)"), which the note cites
+- **Reviewer (checklist): PASS** — every T-2 scope bullet covered; every claim checked against the code (`worklist.service.ts:336-363` key order, `:157` `readOnlyReason`, `timeline-view.ts:76-88` hold, `timelines.controller.ts:159`, `timeline.model.ts:100`); disqualifier not triggered (7 failures match by name)
+- runtime events: none
+- **Review intensity:** not skipped — override (a) the note is an obligation the front executes
+- spawns: reviewer not reported by host (ended complete)
+- **ADVISORY (4R, not gating):** READABILITY — the "already on dev" statement about the front branch is relayed by `onecgiar-qa-a1`, not read from dev here; READABILITY — the archived QA-11 log truncates the 0019 test name (match rests on file, describe block and `node:sqlite`)
+- **Requirements covered:** FR-3 (front contract note), NFR-2 (full suites)
+- **Running totals vs budget:** tasks 2/2 · ~36 prod + ~320 test LOC (+ docs) — over the ~350 tripwire by test LOC, accepted by Santi at the T-1 gate ("1", 2026-12-15) · review rounds 2 (≤ 5)
+
+## Summary
+
+| Task | Result | Attempts | Commit |
+|---|---|---|---|
+| T-1 `steps` on each worklist timeline | PASS | 1 | `e38a968f` |
+| T-2 front contract + full gates | PASS | 1 | T-2 commit |
+
+- **Budget:** 2/2 tasks · ~36 prod + ~320 test LOC (over the ~350 line by test code; accepted by Santi) · 2 Reviewer verdicts.
+- **No migration, no DB change.** Nothing to walk on qatest beyond: `GET /worklist/timelines` returns `steps` on every timeline, and Yeck's Overview shows all dates.
+- **Not pushed:** push needs Santi's OK; `onecgiar-qa-a1` merges to dev.
