@@ -59,7 +59,7 @@ import {
 @SpSession()
 @Controller('sp')
 export class SpViewController {
-  private readonly logger = new Logger('SpCommentsExport');
+  private readonly logger = new Logger('SpViewController');
 
   constructor(
     @Inject(SpCommentsExportService)

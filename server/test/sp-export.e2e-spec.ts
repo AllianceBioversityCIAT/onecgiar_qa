@@ -2,6 +2,7 @@
 // The file is opened with exceljs, as a spreadsheet would.
 import ExcelJS from 'exceljs';
 import type request from 'supertest';
+import { SP_EXPORT_HEADER } from '../src/assessment/sp-view/sp-export.rows.js';
 import { SP_VIEW_STORE } from '../src/assessment/sp-view/sp-view.store.js';
 import {
   buildAssessmentApp,
@@ -55,13 +56,13 @@ describe('SP comments xlsx (e2e)', () => {
     book.getWorksheet('Comments')!.eachRow((row) => {
       rows.push((row.values as unknown[]).slice(1));
     });
-    expect(rows[0]).toHaveLength(14);
-    expect(rows[0]![0]).toBe('Result code');
+    expect(rows[0]).toEqual([...SP_EXPORT_HEADER]);
     expect(rows.length).toBeGreaterThan(1);
     const text = JSON.stringify(rows);
     expect(text).toContain('Please add the evidence link');
     for (const absent of [
       PLANTED.nickname,
+      PLANTED.nickname2,
       PLANTED.first,
       PLANTED.last,
       'sp-user@example.org',
@@ -75,6 +76,9 @@ describe('SP comments xlsx (e2e)', () => {
     const foreign = await get('/sp/timelines/2/comments.xlsx').expect(404);
     expect(foreign.headers['content-type']).toMatch(/application\/json/);
     expect(JSON.parse(String(foreign.body)).error.code).toBe('SP_NOT_FOUND');
+    const other = await get(`${path}?programId=2`).expect(404);
+    expect(other.headers['content-type']).toMatch(/application/json/);
+    expect(JSON.parse(String(other.body)).error.code).toBe('SP_NOT_FOUND');
     const admin = await a.spLogin({
       programCode: null,
       isReportingAdmin: true,
