@@ -133,12 +133,12 @@ describe('OvTimelineDates (F-096)', () => {
   it('marks "Your step" only on the user step and notes when only that step is known', () => {
     const only = render(timelineDatesVm([fromWorklistTimeline(worklist(), 'LEAD_ASSESSOR')], TODAY));
     expect(only.textContent).toContain('Your step');
-    expect(only.textContent).toContain('Only your step is shown');
+    expect(only.textContent).toContain('Only your step’s dates are shown');
     fixture.destroy();
     TestBed.resetTestingModule();
     const full = render(timelineDatesVm([fromWorklistTimeline(worklist({ steps: FIVE }), 'LEAD_ASSESSOR')], TODAY));
     expect(full.querySelectorAll('ol > li')).toHaveLength(5);
-    expect(full.textContent).not.toContain('Only your step is shown');
+    expect(full.textContent).not.toContain('Only your step’s dates are shown');
     expect(full.textContent?.match(/Your step/g)).toHaveLength(1);
   });
 

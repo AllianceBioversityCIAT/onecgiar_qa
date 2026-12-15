@@ -148,7 +148,7 @@ describe('OverviewView (real data + Sample blocks)', () => {
     const card = el.querySelector('qa-ov-timeline-dates')!;
     expect(card.querySelectorAll('ol > li')).toHaveLength(1);
     expect(card.textContent).toContain('Your step');
-    expect(card.textContent).toContain('Only your step is shown');
+    expect(card.textContent).toContain('Only your step’s dates are shown');
   });
 
   it('F-096: an assessor on a server that sends `steps` sees all five, their own marked', async () => {
@@ -159,7 +159,7 @@ describe('OverviewView (real data + Sample blocks)', () => {
     const card = el.querySelector('qa-ov-timeline-dates')!;
     expect(card.querySelectorAll('ol > li')).toHaveLength(5);
     expect(card.textContent?.match(/Your step/g)).toHaveLength(1);
-    expect(card.textContent).not.toContain('Only your step is shown');
+    expect(card.textContent).not.toContain('Only your step’s dates are shown');
   });
 
   it('phones with large text: "Open Cycle" stays beside its title and the filters share one row that scrolls (UX sweep 15-Dec)', async () => {

@@ -97,7 +97,7 @@ export function timelineDatesVm(timelines: readonly OvTimeline[], today: string 
               <span class="text-(length:--fs-12) text-(--text-muted)">{{ t.kind }}</span>
             </div>
             @if (t.onlyYourStep) {
-              <p class="m-0 mb-3 text-(length:--fs-12) text-(--text-3)">Only your step is shown.</p>
+              <p class="m-0 mb-3 text-(length:--fs-12) text-(--text-3)">Only your step&rsquo;s dates are shown.</p>
             }
             <ol
               class="m-0 grid list-none grid-cols-1 gap-x-3 p-0 @3xl:grid-cols-[repeat(var(--n),minmax(0,1fr))]"
@@ -136,11 +136,13 @@ export function timelineDatesVm(timelines: readonly OvTimeline[], today: string 
                   <div class="flex min-w-0 flex-1 flex-col gap-1.5">
                     <div class="text-(length:--fs-12) font-medium text-(--text-muted)">Step {{ s.n }}</div>
                     <div class="text-(length:--fs-14) leading-[1.3] font-semibold break-words text-(--text)" [class.text-(--accent)]="s.current">{{ s.name }}</div>
-                    <div class="flex flex-col font-(family-name:--qa-mono) text-(length:--fs-12) font-medium text-(--text-3) tabular-nums">
+                    <!-- The dates are what the business asked to see: main text, not a caption. -->
+                    <div class="flex flex-col font-(family-name:--qa-mono) text-(length:--fs-14) font-medium break-words text-(--text) tabular-nums">
                       <span>{{ s.from }}</span>
                       <span>{{ s.to }}</span>
                     </div>
-                    <div class="flex flex-wrap items-center gap-1.5">
+                    <!-- mt-auto: the pills share one row across the steps even when a title takes two lines. -->
+                    <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
                       <span
                         class="qa-tag px-2 py-[2px]"
                         [class]="s.state === 'in_progress' ? 'qa-dot qa-tag--ok' : s.state === 'closed' ? 'qa-dot qa-tag--neutral' : 'qa-tag--muted'"
