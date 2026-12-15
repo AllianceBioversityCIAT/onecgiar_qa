@@ -60,6 +60,7 @@ const page = (over: Partial<WorklistScope> = {}): WorklistPageCriteria => ({
     resultTypeKeys: [],
     kpTypeKeys: [],
     meliaOnly: false,
+    assessorIds: [],
     q: null,
     origins: [],
   },

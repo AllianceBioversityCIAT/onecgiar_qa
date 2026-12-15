@@ -22,6 +22,7 @@ import {
   type MembershipFacts,
 } from '../../src/assessment/scope.js';
 import type {
+  WorklistAssessor,
   WorklistPageCriteria,
   WorklistRecord,
   WorklistScope,
@@ -698,6 +699,13 @@ export class InMemoryWorklistStore implements WorklistStore {
           return false;
         }
         if (filters.meliaOnly && r.kpIsMelia !== true) return false;
+        // @akili-spec changes/worklist-assessor-filter (WAF-R-1): the row's own `assessedBy`, same rule as the SQL predicate.
+        if (
+          filters.assessorIds.length > 0 &&
+          !r.assessedBy.some((u) => filters.assessorIds.includes(u.userId))
+        ) {
+          return false;
+        }
         // changes/result-origin-new-updated (DD-3): same semantics as the SQL; an unknown row matches no origin.
         if (filters.origins.length > 0) {
           const wanted = (origin: 'new' | 'updated') =>
@@ -789,6 +797,19 @@ export class InMemoryWorklistStore implements WorklistStore {
       }
     }
     return Promise.resolve([...groups.values()]);
+  }
+
+  /** @akili-spec changes/worklist-assessor-filter (WAF-R-2): the users of `assessedBy` over the scope, once each. */
+  findAssessors(scope: WorklistScope): Promise<WorklistAssessor[]> {
+    // The Drizzle adapter runs two reads (round 1 reviewers, round 2 finishers).
+    this.world.statements += 2;
+    const byId = new Map<number, WorklistAssessor>();
+    for (const r of this.listed(scope)) {
+      for (const u of r.assessedBy) {
+        byId.set(u.userId, { id: u.userId, nickname: u.nickname });
+      }
+    }
+    return Promise.resolve([...byId.values()]);
   }
 
   /**

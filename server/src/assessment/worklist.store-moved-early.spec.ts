@@ -29,6 +29,7 @@ const pageCriteria = () =>
       kpTypeKeys: [],
       meliaOnly: false,
       origins: [],
+      assessorIds: [],
       q: null,
     },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
