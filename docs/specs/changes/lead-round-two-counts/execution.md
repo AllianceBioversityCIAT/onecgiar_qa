@@ -1,6 +1,6 @@
 # Count the Lead's round-2 work by result state — Execution Log
 
-## HANDOVER (2026-12-15 — Santi on vacation until ~2027-01-01)
+## HANDOVER (2026-12-15)
 
 | Item | State |
 |---|---|
