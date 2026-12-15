@@ -261,3 +261,12 @@
 - runtime events: provider-limit death (Implementer) ×1 → rung 3; provider-limit death (Reviewer) ×1 → rung 3.
 - ADVISORY: no single test combines `kpType` / `melia` with `origin`; schema.spec expected-shape key order differs from the column order (cosmetic).
 - Next: dev is locked by the coordinator (`onecgiar-qa-a1`) until SP view's `0028_sp_lead_center` lands; then re-read `origin/dev`'s journal and bump 0027's `when` above its max before the merge to dev.
+
+## Merge to dev — 2026-12-15 (`origin/dev` 6db08974)
+- Done in a temporary worktree from `origin/dev` bfd02f31 (dev lock lifted by the coordinator `onecgiar-qa-a1` after `0028_sp_lead_center`); dev moved twice during the merge (move-ahead-early-step-two 7a62800b, QA-21 7df80dd8), both merged in; final push `7df80dd8..6db08974`.
+- Journal on dev: every applied entry kept byte-identical (… 0025 1797332916103, 0028 1797350142272), then `0027_worklist_kp` 1797360541627 last → TEST runs only 0027 (three nullable ADDs).
+- Conflicts (8 files) resolved keeping both sides: lead center backfill + KP backfill (module, e2e helper emptying title + lead center + KP stores, `server/test/AGENTS.md`), 0025/0028 columns then 0027's, INSERT column-order regexes, dev's `clarificationWindowEarly` moved into `scopeFor` (the options' `kpTypes` scope now matches the page). Glue: `worklist.store-moved-step-two.spec.ts` filters, `regression-without-step-two-move.e2e-spec.ts` row keys + `kp`, `in-memory-loads.ts` step-two + KP fields. Snapshot chain rebuilt for drizzle-kit (0025 → 0027 → 0028; dev's 0028 snapshot gained the KP columns; metadata only), `db:generate` → no changes; seven schema.spec tests (0003–0009) compare sorted tags.
+- Evidence (Leader inline, on the final tree): build ok; lint baseline only; `vitest run src` 6192 passed / 8 failed, all environment on Windows/Node 20 (`ai-contract` CRLF, `no-qa-tokens` ×5 backslash paths, schema.spec `node:sqlite` and dev's 0025 rollback test on a CRLF file); e2e 65 files / 1879 passed, 0 backfill ERROR lines → VERIFIED. Reviewer: **PASS**.
+- runtime events: none in this merge.
+- **Staging-order risk (Reviewer advisory, carry to the staging merge):** 0027's `when` is above 0025 and 0028. If 0027 reaches PROD before them, PROD skips them. At the staging merge, re-chain 0027 after staging's last migration with `when` = now, keeping staging's journal; 0028 / 0026 must take later `when`s if they land after.
+- Next: qatest walk after the deploy (P-12 and the KPM-R-3..6 checks), then the staging merge with Yeck's OK.
