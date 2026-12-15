@@ -1460,3 +1460,126 @@ describe('previousValuesOf (F-064)', () => {
     expect(out.get('general.primary_program')!.labels).toBeNull();
   });
 });
+
+// @akili-spec changes/review-evidence-per-entry
+describe('buildAssessmentView: entryElements on the complementary field (review-evidence-per-entry FR-1..FR-3)', () => {
+  const PKG = 'innovation_package';
+  const COMP = 'ipsr_step_3.complementary_components';
+  const BUNDLE = 'ipsr_step_2_1.complementary_innovations';
+  const LIST = 'ipsr_bundle_candidates';
+  const labels = {
+    [LIST]: { '101': 'P-101 - Seed kit', '102': 'P-102 - Credit' },
+  };
+  const complementary = [{ note: 'a' }, { note: 'b' }];
+  const values = (over: Record<string, unknown> = {}) => ({
+    'ipsr_step_1.is_expert_workshop_organized': true,
+    'general.title': 'T',
+    [COMP]: complementary,
+    [BUNDLE]: [{ result: 101 }, { result: '102' }],
+    ...over,
+  });
+  const pkgView = (
+    vals: Record<string, unknown>,
+    visibility: Record<string, FieldVisibility> = {},
+    fallback: FieldVisibility = 'assessed',
+  ) =>
+    buildAssessmentView({
+      catalog,
+      resultType: PKG,
+      config: applicableFields(catalog, PKG).map((f) => ({
+        resultTypeKey: PKG,
+        fieldKey: f.key,
+        visibility: visibility[f.key] ?? fallback,
+        isCore: false,
+        isAiInput: false,
+      })),
+      values: vals,
+      labels,
+      validated: new Map(),
+      comments: [],
+    });
+  const allFields = (view: ReturnType<typeof pkgView>) => [
+    ...view.sections.flatMap((s) => s.fields),
+    ...view.other,
+  ];
+  const comp = (view: ReturnType<typeof pkgView>) =>
+    allFields(view).find((f) => f.key === COMP)!;
+
+  it('carries the pairing on the complementary field with value untouched', () => {
+    const field = comp(pkgView(values()));
+    expect(field.entryElements).toEqual([
+      { resultId: 101, label: 'P-101 - Seed kit' },
+      { resultId: 102, label: 'P-102 - Credit' },
+    ]);
+    expect(field.value).toEqual([{ note: 'a' }, { note: 'b' }]);
+  });
+
+  it('adds the key to no other field', () => {
+    const others = allFields(pkgView(values())).filter((f) => f.key !== COMP);
+    expect(others.length).toBeGreaterThan(5);
+    expect(others.filter((f) => Object.hasOwn(f, 'entryElements'))).toEqual([]);
+  });
+
+  it('never puts the key on an "other" field, even when the catalog lacks the complementary field (J-8)', () => {
+    const without: FieldCatalog = {
+      ...catalog,
+      fields: catalog.fields.filter((f) => f.key !== COMP),
+    };
+    const view = buildAssessmentView({
+      catalog: without,
+      resultType: PKG,
+      config: applicableFields(without, PKG).map((f) => ({
+        resultTypeKey: PKG,
+        fieldKey: f.key,
+        visibility: 'assessed' as const,
+        isCore: false,
+        isAiInput: false,
+      })),
+      values: values(),
+      labels,
+      validated: new Map(),
+      comments: [],
+    });
+    const other = view.other.find((f) => f.key === COMP)!;
+    expect(other).toBeDefined();
+    expect(Object.hasOwn(other, 'entryElements')).toBe(false);
+  });
+
+  it('leaves the key off when the lists differ in length (fail closed)', () => {
+    const field = comp(pkgView(values({ [BUNDLE]: [{ result: 101 }] })));
+    expect(Object.hasOwn(field, 'entryElements')).toBe(false);
+    expect(field.value).toEqual(complementary);
+  });
+
+  it('still carries the key when the bundle field is Hidden (FR-3)', () => {
+    const view = pkgView(values(), { [BUNDLE]: 'hidden' });
+    expect(allFields(view).some((f) => f.key === BUNDLE)).toBe(false);
+    expect(comp(view).entryElements).toHaveLength(2);
+  });
+
+  it('carries the key when the complementary field is View only', () => {
+    const view = pkgView(values(), { [COMP]: 'view_only' });
+    const field = comp(view);
+    expect(field.mode).toBe('view');
+    expect(field.entryElements).toHaveLength(2);
+  });
+
+  it('annotateForRound keeps the key', () => {
+    const out = annotateForRound(pkgView(values()), {
+      round: 2,
+      role: 'LEAD_ASSESSOR',
+      changedFields: null,
+      stored: new Map(),
+      roundOneGreens: new Set(),
+      thread: [],
+      userId: 9,
+      ownDecisions: new Map(),
+      ended: false,
+    });
+    const field = out.sections.flatMap((s) => s.fields).find((f) => f.key === COMP)!;
+    expect(field.entryElements).toEqual([
+      { resultId: 101, label: 'P-101 - Seed kit' },
+      { resultId: 102, label: 'P-102 - Credit' },
+    ]);
+  });
+});

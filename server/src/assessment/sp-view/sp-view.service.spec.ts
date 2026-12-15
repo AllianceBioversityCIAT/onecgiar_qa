@@ -61,15 +61,21 @@ describe('SpViewService.result: the AI level fields (ai-reason-level-number FR-1
       ),
     ),
   );
-  const TYPE = 'innovation_development';
-
-  async function resultJson() {
+  async function resultJson(
+    type = 'innovation_development',
+    values: Record<string, unknown> = {
+      'innovation_dev.readiness_level': 18,
+      'innovation_dev.readiness_level_number': 7,
+      'general.title': 'T',
+    },
+    labels?: unknown,
+  ) {
     const service = serviceWith(TEMPLATE);
     const stub = service as unknown as Record<string, unknown>;
     stub['assessment'] = {
       viewInputsFor: async () => ({
-        config: applicableFields(catalog, TYPE).map((f) => ({
-          resultTypeKey: TYPE,
+        config: applicableFields(catalog, type).map((f) => ({
+          resultTypeKey: type,
           fieldKey: f.key,
           visibility: 'assessed',
           isCore: false,
@@ -77,12 +83,8 @@ describe('SpViewService.result: the AI level fields (ai-reason-level-number FR-1
         })),
         catalog,
         snapshot: {
-          values: {
-            'innovation_dev.readiness_level': 18,
-            'innovation_dev.readiness_level_number': 7,
-            'general.title': 'T',
-          },
-          labels: undefined,
+          values,
+          labels,
         },
       }),
     };
@@ -98,7 +100,7 @@ describe('SpViewService.result: the AI level fields (ai-reason-level-number FR-1
     service.ownerOf = (async () => null) as never;
     service.membershipFor = (async () => ({
       resultCode: 5001,
-      resultTypeKey: TYPE,
+      resultTypeKey: type,
       title: 'T',
       assessment: null,
       status: 'pending',
@@ -118,6 +120,30 @@ describe('SpViewService.result: the AI level fields (ai-reason-level-number FR-1
     expect(irl.reportedLevel).toBe(7);
     const title = fields.find((f) => f.key === 'general.title')!;
     expect(Object.hasOwn(title, 'reportedLevel')).toBe(false);
+  });
+
+  // @akili-spec changes/review-evidence-per-entry
+  it('carries entryElements on the complementary field of an innovation package', async () => {
+    const fields = await resultJson(
+      'innovation_package',
+      {
+        'ipsr_step_1.is_expert_workshop_organized': true,
+        'ipsr_step_3.complementary_components': [{ a: 1 }, { a: 2 }],
+        'ipsr_step_2_1.complementary_innovations': [
+          { result: 101 },
+          { result: 102 },
+        ],
+      },
+      { ipsr_bundle_candidates: { '101': 'P-101 - Seed kit' } },
+    );
+    const comp = fields.find(
+      (f) => f.key === 'ipsr_step_3.complementary_components',
+    )!;
+    expect(comp.entryElements).toEqual([
+      { resultId: 101, label: 'P-101 - Seed kit' },
+      { resultId: 102, label: null },
+    ]);
+    expect(comp.value).toEqual([{ a: 1 }, { a: 2 }]);
   });
 });
 
