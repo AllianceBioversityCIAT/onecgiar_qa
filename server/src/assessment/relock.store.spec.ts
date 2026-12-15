@@ -112,6 +112,16 @@ describe('superseded and unsettled', () => {
   });
 });
 
+describe('the round-1 view read', () => {
+  it('asks for a taken re-lock of the membership with ONE select ... limit 1', () => {
+    const { sql: text, params } = reads.buildHasTaken(7).toSQL();
+    expect(text).toMatch(
+      /^select 1 from `assessment_relocks` where \(`assessment_relocks`\.`timeline_result_id` = \? and `assessment_relocks`\.`status` = \?\) limit \?$/,
+    );
+    expect(params).toEqual([7, 'taken', 1]);
+  });
+});
+
 describe('the writes of one transaction', () => {
   it('settles with ONE UPDATE conditional on pending, which frees the lease', () => {
     const { sql: text, params } = writes

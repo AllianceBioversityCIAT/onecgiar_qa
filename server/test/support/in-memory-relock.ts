@@ -150,6 +150,14 @@ export class InMemoryRelockStore implements RelockStore {
         })),
     );
   }
+
+  hasTakenRelock(timelineResultId: number): Promise<boolean> {
+    return Promise.resolve(
+      this.world.relocks.some(
+        (r) => r.timelineResultId === timelineResultId && r.status === 'taken',
+      ),
+    );
+  }
 }
 
 /** The statements of one re-lock transaction, with the undo log of its unit of work. */

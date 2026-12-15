@@ -323,7 +323,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** impeccable-bridge, angular-developer, tailwind-design-system
 
 ## T-10: Show "Changed in Reporting Tool" on a re-locked round-1 result
-- **Status:** [ ]
+- **Status:** [~] server part done (2026-12-14, see execution.md); client part (Yeck) pending
 - **Size:** S
 - **Depends on:** T-8
 - **Requirements:** FR-6: *Program edited before the re-lock* (the tag and its current value; AND the value copy of comments kept).

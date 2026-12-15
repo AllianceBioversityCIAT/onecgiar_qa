@@ -96,6 +96,8 @@ export interface RelockStore {
   supersedeStale(ids: readonly number[], at: Date): Promise<number[]>;
   /** The reopens with no settled counts and no `pending` re-lock, oldest first, at most `UNSETTLED_LIMIT`. */
   findUnsettled(): Promise<UnsettledReopen[]>;
+  /** FR-6: whether the membership has a re-lock Reporting answered `taken` (ONE statement); the round-1 view reads it. */
+  hasTakenRelock(timelineResultId: number): Promise<boolean>;
 }
 
 /** One answered re-lock (conditional on `pending`). */
@@ -357,6 +359,20 @@ export class DrizzleRelockStore implements RelockStore {
 
   async findUnsettled(): Promise<UnsettledReopen[]> {
     return await this.buildUnsettled();
+  }
+
+  buildHasTaken(timelineResultId: number) {
+    return this.db
+      .select({ one: sql<number>`1` })
+      .from(r)
+      .where(
+        and(eq(r.timelineResultId, timelineResultId), eq(r.status, 'taken')),
+      )
+      .limit(1);
+  }
+
+  async hasTakenRelock(timelineResultId: number): Promise<boolean> {
+    return (await this.buildHasTaken(timelineResultId)).length > 0;
   }
 }
 

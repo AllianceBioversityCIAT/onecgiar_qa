@@ -103,6 +103,7 @@ import {
   type ReleaseDispatcher,
 } from './release.service.js';
 import { buildValueCopy } from './comment-value-copy.js';
+import { RELOCK_STORE, type RelockStore } from './relock.store.js';
 import { changedFields } from '../ingestion/load-rules.js';
 import {
   RESULTS_FEED,
@@ -512,6 +513,10 @@ export class AssessmentService {
     @Optional()
     @Inject(spAccessConfig.KEY)
     private readonly spAccess?: ConfigType<typeof spAccessConfig>,
+    /** reopen-step-one FR-6: whether a round-1 result was re-locked; absent in unit specs that build the service by hand. */
+    @Optional()
+    @Inject(RELOCK_STORE)
+    private readonly relocks?: RelockStore,
   ) {}
 
   /**
@@ -3308,10 +3313,18 @@ export class AssessmentService {
             roundOneThread,
           )
         : { values: new Map<string, unknown>() };
+    // reopen-step-one FR-6: a re-locked round-1 result reads the changes the re-lock outbox recorded (read only).
+    const relockedRoundOne =
+      membership.round === 1 &&
+      (await this.relocks?.hasTakenRelock(membership.membershipId)) === true;
     const reportingChanges =
-      membership.round !== 1 && membership.tpbAssessment !== null
+      relockedRoundOne ||
+      (membership.round !== 1 && membership.tpbAssessment !== null)
         ? await this.store.findReportingChanges(membership.membershipId)
         : [];
+    const roundOneNow = relockedRoundOne
+      ? await this.readChangedValues(membership, reportingChanges)
+      : undefined;
     const [programs, resultTypes] = await Promise.all([
       this.catalog.listSciencePrograms(),
       this.catalog.listResultTypes(),
@@ -3357,8 +3370,8 @@ export class AssessmentService {
               ]),
             ),
             reportingNow: reportingNowOf(
-              reportingRead.values,
-              reportingRead.labels,
+              roundOneNow?.values ?? reportingRead.values,
+              roundOneNow?.labels ?? reportingRead.labels,
               (key) =>
                 catalog.fields.find((field) => field.key === key)
                   ?.controlLists ?? [],
@@ -3616,6 +3629,44 @@ export class AssessmentService {
     } catch (error) {
       this.logger.warn(
         `reporting_change_check_failed membership=${membership.membershipId} ${error instanceof Error ? error.name : 'error'}`,
+      );
+      return none;
+    }
+  }
+
+  /**
+   * reopen-step-one FR-6: Reporting's current values of the fields the re-lock
+   * recorded, ONE `details` call, nothing stored. A failure is logged with ids
+   * only: the tag shows without a value and the view never fails (NFR-4).
+   */
+  private async readChangedValues(
+    membership: MembershipRecord,
+    changes: readonly { fieldKey: string }[],
+  ): Promise<{ values: ReadonlyMap<string, unknown>; labels?: FeedLabels }> {
+    const none = { values: new Map<string, unknown>() };
+    if (changes.length === 0 || this.feed === undefined) return none;
+    const fieldKeys = changes.map((row) => row.fieldKey);
+    try {
+      const details = await this.feed.details({
+        phaseYear: membership.phaseYear,
+        resultIds: [membership.resultId],
+        fieldKeys,
+      });
+      const current = details.results.find(
+        (r) => r.resultId === membership.resultId,
+      );
+      if (current === undefined) return none;
+      return {
+        values: new Map(
+          fieldKeys
+            .filter((key) => key in current.values)
+            .map((key) => [key, current.values[key]]),
+        ),
+        ...(current.labels === undefined ? {} : { labels: current.labels }),
+      };
+    } catch (error) {
+      this.logger.warn(
+        `round_one_relock_values_failed membership=${membership.membershipId} ${error instanceof Error ? error.name : 'error'}`,
       );
       return none;
     }
