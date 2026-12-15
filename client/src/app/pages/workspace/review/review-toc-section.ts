@@ -27,7 +27,10 @@ export class ReviewTocSection {
   /** Real contributions (0 when the result only has the ToC mapping card). */
   readonly count = input(0);
   readonly programs = input(0);
-  readonly reviewed = input(0);
+  /** Fields approved, and (extra) the ones handled another way: "2 approved · 1 with comments". */
+  readonly approved = input(0);
+  readonly extra = input(0);
+  readonly extraLabel = input('with comments');
   /** Section name as the API sends it. */
   readonly title = input('Theory of change');
   /** At least one field of the section is Assessed (false = shown for context only: no "Required review"). */

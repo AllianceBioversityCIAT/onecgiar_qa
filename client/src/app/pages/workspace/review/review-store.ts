@@ -149,7 +149,7 @@ const ROUND_ONE_DELETE_STEP_CLOSED = 'The assessors step is closed, so comments 
 /** Why a green write on one field was refused in round 2, by code: shown next to the field, not in a toast. */
 const FIELD_REFUSALS: Readonly<Record<string, string>> = {
   [ASSESSMENT_ERROR.CORE_COMMENT_UNDECIDED]: 'Decide the round-1 comments on this field first: agree with the program or escalate them.',
-  [ASSESSMENT_ERROR.FIELD_ESCALATED]: 'This field is escalated to TPB, so it cannot be validated.',
+  [ASSESSMENT_ERROR.FIELD_ESCALATED]: 'This field is escalated to TPB, so it cannot be approved.',
 };
 
 /** FR-2: the toast of a round-1 sign-off: the result stays editable until step 1 closes, so it never sounds final. */
@@ -170,7 +170,7 @@ const RESULT_CHANGED = 'This result changed. Look at the fields again, then try 
  * Round 2: Approve all (internally "check all") found nothing to send (every core field is green or escalated). The
  * page also says it on the button, which then offers no click (F-068).
  */
-export const NOTHING_TO_CHECK = 'Every core field is already validated or escalated to TPB.';
+export const NOTHING_TO_CHECK = 'Every core field is already approved or escalated to TPB.';
 /**
  * Round 2: Approve all found nothing to send because what is left waits for the Lead's decision on a round-1 comment
  * (the server refuses those whole, `ASSESSMENT_CORE_COMMENT_UNDECIDED`). Said on the button and in a toast (F-068).
@@ -982,8 +982,8 @@ export class ReviewStore implements OnDestroy {
             : message
           : // Approve all by keys still refused (another escalate landed meanwhile, contract § 4.2): one by one.
             names.length
-            ? `Escalated to TPB: ${names.join(', ')}. Approve all cannot run; validate the other fields one by one.`
-            : 'A core field is escalated to TPB, so Approve all cannot run. Validate the other fields one by one.',
+            ? `Escalated to TPB: ${names.join(', ')}. Approve all cannot run; approve the other fields one by one.`
+            : 'A core field is escalated to TPB, so Approve all cannot run. Approve the other fields one by one.',
       );
     }
     return true;

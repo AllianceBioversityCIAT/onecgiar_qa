@@ -169,6 +169,21 @@ describe('F-055: who assessed a result, seen inside it', () => {
         }
       });
 
+      it('on a phone (no side panel) the lock note under the instructions still says who sees the comments (Santi, 15-Dec)', async () => {
+        api.view.mockReturnValue(of(viewFixture()));
+        const phone = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+        vi.stubGlobal('matchMedia', vi.fn(() => phone));
+        try {
+          const el = await open();
+          await harness.fixture.whenStable();
+          harness.detectChanges();
+          expect(el.querySelector('qa-review-aside')).toBeNull();
+          expect(text(el.querySelector('[data-testid="review-instructions-note"]'))).toBe('Your comments are not visible to the program yet.');
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+
       it('on a phone, when the end keeps its own sentence (it names every assessor), the header does not repeat "Assessed by"', async () => {
         api.view.mockReturnValue(of(ended({ finishedAt: '2026-12-12T22:00:00.000Z' })));
         const phone = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };

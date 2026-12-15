@@ -1,8 +1,8 @@
 // @akili-spec escalation/round-2
 import { roundTwoViewFixture, threadItem, withField, withThread } from './review.round2-fixture';
 import { closedPpuView, ppuItem, ppuViewFixture, tpbItem, tpbLeadOwnItem, tpbViewFixture } from './review.round2-judge-fixture';
-import { escalatedUndecidedMessage, reviewerModeOf, toReviewVm } from './review.mapper';
-import { viewFixture } from './review.api-fixture';
+import { escalatedUndecidedMessage, reviewerModeOf, toReviewVm, toTocVm } from './review.mapper';
+import { comment, field, viewFixture } from './review.api-fixture';
 import type { AssessmentField, AssessmentView } from '../../../core/api/assessment.models';
 
 const ME = 1053;
@@ -315,5 +315,73 @@ describe('FR-7: the PPU sees the current Reporting value under the changed tag',
 
   it('a field never marked as changed has no line', () => {
     expect(description(withPpuField((f) => ({ ...f, changedInReporting: undefined }))).nowInReporting).toBe('');
+  });
+});
+
+describe('the aside text of a reviewer who writes (Santi, 15-Dec: one verb, and the Lead\'s round 2 has its own)', () => {
+  const ROUND_ONE = 'Review each field against the assessor guidance. Approve it, or leave a comment explaining what needs to change.';
+
+  it('round 1 (assessor): approve it or comment; the comments are not visible to the program yet', () => {
+    const { header } = toReviewVm(viewFixture(), true, ME, 'assessor');
+    expect(header.instructions).toBe(ROUND_ONE);
+    expect(header.locked).toBe(true);
+    expect(header.lockedNote).toBe('Your comments are not visible to the program yet.');
+  });
+
+  it('round 2 (Lead): agree or escalate, and the decisions go to the Third-Party Broker, not to the program', () => {
+    const { header } = toReviewVm(roundTwoViewFixture(), true, ME, 'lead');
+    expect(header.instructions).toBe('Review what the program answered: agree with it, or escalate it with a comment.');
+    expect(header.locked).toBe(true);
+    expect(header.lockedNote).toBe('Your comments and decisions go to the Third-Party Broker, not to the program.');
+  });
+
+  it('a Lead reading round 1 keeps the round 1 text', () => {
+    const { header } = toReviewVm(viewFixture(), true, ME, 'lead');
+    expect(header.instructions).toBe(ROUND_ONE);
+    expect(header.lockedNote).toBe('Your comments are not visible to the program yet.');
+  });
+
+  it('nothing to say where nothing is locked: the TPB has no note', () => {
+    expect(toReviewVm(tpbViewFixture(), true, ME, 'tpb').header.lockedNote).toBe('');
+  });
+});
+
+describe('what "approved" counts (Santi, 15-Dec): only the green fields; the Lead\'s others are the escalated ones', () => {
+  const escalate = { decision: 'escalate' as const, body: 'Goes to TPB.', decidedAt: '2026-11-26T10:00:00.000Z' };
+  const lead = (view: AssessmentView) => toReviewVm(view, true, ME, 'lead');
+
+  it('a grey field escalated to the TPB: "1 escalated" is exactly what the Finish confirmation counts', () => {
+    const page = lead(withThread({ decision: escalate }));
+    expect(page.otherLabel).toBe('escalated');
+    expect(page.approved).toBe(1);
+    expect(page.otherHandled).toBe(1);
+    expect(page.escalated).toBe(1);
+    expect(page.otherHandled).toBe(page.escalated);
+  });
+
+  it('a green field with the Lead\'s own comment that is not escalated adds nothing: no "1 escalated" beside "0 escalated to the TPB"', () => {
+    const view = withField('general.title', (f) => ({
+      ...f,
+      comments: [comment({ id: 8300, fieldKey: 'general.title', author: { id: 14, nickname: 'lea' }, stepPosition: 3, round: 2, decision: null, decidable: true, choices: ['escalate'] })],
+    }));
+    const page = lead(view);
+    expect(page.approved).toBe(1);
+    expect(page.otherHandled).toBe(0);
+    expect(page.escalated).toBe(0);
+  });
+
+  it('the ToC counts its escalated fields too (a round-2 escalated field is grey, never "reviewed")', () => {
+    const toc = field({ key: 'toc.entries', label: 'ToC contributions', core: true, value: [], validated: false, effectiveValidated: false, actionable: true, thread: [threadItem({ decision: escalate })] });
+    expect(toTocVm([toc], true).escalated).toBe(1);
+    expect(toTocVm([{ ...toc, thread: [] }], true).escalated).toBe(0);
+  });
+});
+
+describe('the ToC count the page binds for the TPB (review-view.html: extra = reviewed - approved)', () => {
+  it('is 0: a judge handles nothing by approving, so nothing is added beside "approved"', () => {
+    const page = toReviewVm(viewFixture(), true, ME, 'tpb');
+    const toc = page.sections.find((s) => s.isToc)!.toc!;
+    expect(page.otherLabel).toBe('with comments');
+    expect(toc.reviewed - toc.approved).toBe(0);
   });
 });
