@@ -1,5 +1,23 @@
 # Reopen step 1 after the close (F-060) — Execution Log
 
+## HANDOVER — 2026-12-15 (Santi on vacation until ~2027-01-01)
+
+**State.** Branch `feat/reopen-step-one` (pushed, e750cee9 + this note). Server tasks T-2…T-8, T-10 (server part) and T-12 are done; T-6 re-lock outbox done. Yeck's front (T-9 drawer button, T-10 label) is on `feat/cycle-reopen-step-one`. Both are merged to `dev` (d73feeb0) and deployed to qatest. **Not on `staging`.** Do not merge to `staging` before the items marked 🛑 below.
+
+**Rule in force (T-12, Santi 2026-12-15, supersedes MG's Q-5 answer):** an Admin can reopen a closed step 1 while step 2 is upcoming **or in progress**, as long as no science program has responded on the timeline. Refusals, first match wins: `REOPEN_NOT_CLOSED` · `REOPEN_STEP_TWO_STARTED` (step 2 closed or a later step started) · `REOPEN_PROGRAMS_RESPONDED` (409, new) · `REOPEN_ROUND_TWO_STARTED`. With step 2 in progress, `step2OpensAt` must come after the new close; step 2 goes back to upcoming.
+
+**Walked on qatest (2026-12-15, see the G-2 entry at the end):** refused case (*Full Test with Cami*); reopen with step 2 in progress on timeline 55 (*Round-1 second assessment test*): 2 results back, step 2 back to upcoming; the automatic re-close at 14:00 ended them once. Reporting TEST: P-14a and P-22 verified with Postman (results 10220/id 12688 and 9130/id 11598; 10220 released back afterwards).
+
+**Left to do**
+1. **Yeck, today (2026-12-15):** the 4 front adjustments for T-12 on `feat/cycle-reopen-step-one` — `REOPEN_PROGRAMS_RESPONDED` in the refusal map and type; its texts (preview and save); `REOPEN_STEP_TWO_STARTED` texts reworded to "step 2 has closed"; the drawer copy "Step 2 hasn't opened yet…" and a notice that step 2 goes back to upcoming. Then merge to `dev` with any pending back fixes (the test-only tsc fix e750cee9 is not on `dev` yet).
+2. **G-2, re-lock walk (still owed):** a timeline with returned results already released to Reporting, no program response and no step-two moves. None exists on qatest today; *AI flow validation 2026-12-10* qualifies after its step 1 closes (16 Dec 23:59) if no program responds and nothing is moved early. Check in prtest that each moved-back result shows "Under QA review" again; check `GET /timelines/:id/reopens/latest` settles (`settledCounts`); reviewer checks: one close row per close, no `marker_failed` log line.
+3. **G-1, still owed (all Low, before staging):** Q-2 and N-2 (Reporting team), P-15 (Mariagiulia: Admin ends after the close also go back; sign-offs stay), P-16 (Cris: `TZ` of every QA server process). Santi also owes MG the note that T-12 supersedes her Q-5 answer.
+4. 🛑 **T-11 (P-24, approved by Santi 2026-12-15):** exclude results moved early to step 2 (`timeline_results.moved_to_step_two_at`) from the reopen. Done in the same step that merges `staging` into this branch, once step-two's migration 0025 is on `staging`. Until then, do not reopen a timeline with step-two moves on qatest.
+5. 🛑 **Migration renumber 0022 → 0026** at staging time, generated from staging's chain (0021 → 0023 → 0024 → 0025), SQL safe to run twice (TEST already applied 0022). Snapshots 0022 and 0023 are siblings (both prevId 0021) on this branch — do not regenerate from them.
+6. 🛑 **Staging order (coordination session, agreed):** QA-11 (0024) → move-ahead-early-step-two (0025) → reopen-step-one (0026 + T-11). Staging merge needs Yeck's OK; no PR (direct `merge --no-ff`).
+
+**Budget (design § 10.1):** ≈3,941 / 4,600 production LOC, ≈6,855 / 7,300 test LOC, 17 / 20 review rounds (before Yeck's T-12 front and T-11).
+
 ## 1. Document Control
 
 | Field | Value |
