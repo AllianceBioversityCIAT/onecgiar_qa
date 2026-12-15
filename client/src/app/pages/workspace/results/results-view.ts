@@ -12,6 +12,7 @@ import { ResultsSkeleton } from './results-skeleton';
 import { ResultsFiltersMemory, ResultsListPlace } from './results-filters-memory';
 import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
 import { ResultRowVm, ResultsTable, SortDir, SortKey } from './results-table';
+import { RoundTwoLeadSummaryCard, roundTwoLeadSummary } from './round-two-lead-summary';
 import { ORIGIN_TEXT, STATUS_LABELS, earlyOpenText, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
 
 /** The round-2 statuses the counter line names, in workflow order. */
@@ -105,7 +106,7 @@ function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): 
 @Component({
   selector: 'qa-results-view',
   templateUrl: './results-view.html',
-  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaDialogImports, ResultsTable, ResultsSkeleton],
+  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaDialogImports, ResultsTable, ResultsSkeleton, RoundTwoLeadSummaryCard],
   providers: [ResultsStore],
 })
 export class ResultsView {
@@ -254,6 +255,12 @@ export class ResultsView {
       label: STATUS_LABELS[s].charAt(0).toLowerCase() + STATUS_LABELS[s].slice(1),
     }));
   });
+
+  /**
+   * QA-03: the Lead's round-2 review (Validated in round 2 / Escalated / Not yet assessed) from the server's unfiltered
+   * `counters.roundTwoLead`. `null` (no card) on an older server or with no round-2 result counted.
+   */
+  protected readonly roundTwoLead = computed(() => roundTwoLeadSummary(this.store.counters().roundTwoLead));
 
   /** Big number at the right of the context card, once the timeline answered. */
   protected readonly totalText = computed(() => (this.store.state() === 'ready' ? this.store.counters().total.toLocaleString('en-US') : null));

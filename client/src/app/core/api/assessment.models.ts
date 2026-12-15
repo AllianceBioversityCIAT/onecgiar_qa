@@ -199,6 +199,19 @@ export interface WorklistCounters {
    * do not change it (front contract § 9.2). Absent on an older server.
    */
   readonly byStatus?: Readonly<Record<QaStatus, number>>;
+  /**
+   * QA-03 (changes/lead-round-two-counts, front-contract § 1): the Lead's round-2 work by result state, same scope as
+   * `total` (filters and the page do not change it). `{0,0,0}` with no round 2; the three may add up to less than the
+   * round-2 results (ended or Auto-validated without a Lead finish count in none). Absent on an older server.
+   */
+  readonly roundTwoLead?: WorklistRoundTwoLead;
+}
+
+/** QA-03: Lead round-2 buckets. An escalated result stays escalated after the TPB / PPU act. */
+export interface WorklistRoundTwoLead {
+  readonly validated: number;
+  readonly escalated: number;
+  readonly notYetAssessed: number;
 }
 
 export interface Worklist {
