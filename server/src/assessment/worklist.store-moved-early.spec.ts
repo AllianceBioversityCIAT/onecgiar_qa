@@ -27,6 +27,7 @@ const pageCriteria = () =>
       programIds: [],
       resultTypeKeys: [],
       origins: [],
+      assessorIds: [],
       q: null,
     },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },

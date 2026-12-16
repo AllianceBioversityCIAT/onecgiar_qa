@@ -28,6 +28,7 @@ const pageCriteria = (origins: readonly Origin[]) =>
       programIds: [],
       resultTypeKeys: [],
       origins,
+      assessorIds: [],
       q: null,
     },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },

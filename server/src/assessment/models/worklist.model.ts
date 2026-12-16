@@ -310,6 +310,15 @@ export class WorklistStatusOptionModel {
   label!: string;
 }
 
+/** @akili-spec changes/worklist-assessor-filter (WAF-R-2, DD-3): a person as a row shows them, without an email. */
+export class WorklistAssessorModel {
+  @ApiProperty({ type: Number, example: 7 })
+  id!: number;
+
+  @ApiProperty({ type: String, nullable: true, example: 'Ana' })
+  nickname!: string | null;
+}
+
 export class WorklistOptionsModel {
   @ApiProperty({ type: [WorklistProgramModel] })
   programs!: WorklistProgramModel[];
@@ -319,4 +328,11 @@ export class WorklistOptionsModel {
 
   @ApiProperty({ type: [WorklistStatusOptionModel] })
   statuses!: WorklistStatusOptionModel[];
+
+  @ApiProperty({
+    type: [WorklistAssessorModel],
+    description:
+      'Users who appear in "Assessed by" of a row inside the caller scope (Auto-validated included), once each, by nickname (none last), then id',
+  })
+  assessors!: WorklistAssessorModel[];
 }

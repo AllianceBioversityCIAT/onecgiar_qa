@@ -130,6 +130,12 @@ export interface WorklistFilters {
   resultTypeKeys: readonly string[];
   /** changes/result-origin-new-updated (DD-2, DD-3): `new` = `is_replicated` 0, `updated` = 1; empty = no predicate. Required so a missed caller fails the build. */
   origins: readonly ('new' | 'updated')[];
+  /**
+   * @akili-spec changes/worklist-assessor-filter (WAF-R-1, DD-1): user ids; a row
+   * matches when its `assessedBy` holds one of them. Deduplicated; empty = no
+   * predicate. Required so a missed caller fails the build.
+   */
+  assessorIds: readonly number[];
   /** Trimmed, never empty: result code prefix or title substring. */
   q: string | null;
 }
@@ -161,6 +167,12 @@ export interface WorklistReviewer {
   userId: number;
   nickname: string | null;
   asAdmin: boolean;
+}
+
+/** @akili-spec changes/worklist-assessor-filter (WAF-R-2): one user who appears in `assessedBy` of a row in scope. */
+export interface WorklistAssessor {
+  id: number;
+  nickname: string | null;
 }
 
 /** One membership as the list shows it. `updated` is a boolean on purpose: the changed keys never leave the store (DD-11). */
@@ -231,11 +243,17 @@ export interface WorklistStore {
   findPage(criteria: WorklistPageCriteria): Promise<WorklistRecord[]>;
   /** One statement: memberships of the scope grouped by QA status, filters ignored. */
   countByStatus(scope: WorklistScope): Promise<WorklistStatusCount[]>;
+  /**
+   * @akili-spec changes/worklist-assessor-filter (WAF-R-2): the users in
+   * `assessedBy` of the rows of the scope, once each, in no particular order.
+   * Two statements (round-1 reviewers, round-2 finishers).
+   */
+  findAssessors(scope: WorklistScope): Promise<WorklistAssessor[]>;
 }
 
 // ---- Drizzle adapter -------------------------------------------------------
 
-type WorklistDb = Pick<DrizzleDB, 'select'>;
+type WorklistDb = Pick<DrizzleDB, 'select' | 'selectDistinct'>;
 
 const t = timelineResults;
 const a = resultAssessments;
@@ -717,6 +735,26 @@ export class DrizzleWorklistStore implements WorklistStore {
     }
   }
 
+  /**
+   * @akili-spec changes/worklist-assessor-filter (WAF-R-1, DD-1): the row's
+   * `assessedBy` in SQL, on the assessment joined at the current step: round 1 =
+   * a reviewer row of it, round 2 = its finisher. No assessment matches nothing.
+   */
+  private assessorWhere(ids: readonly number[]): SQL | undefined {
+    if (ids.length === 0) return undefined;
+    const list = [...ids];
+    const reviewed = this.db
+      .select({ one: sql`1` })
+      .from(assessmentReviewers)
+      .where(
+        and(
+          eq(assessmentReviewers.assessmentId, a.id),
+          inArray(assessmentReviewers.userId, list),
+        ),
+      );
+    return sql`CASE WHEN ${t.entryRound} <= 1 THEN EXISTS (${reviewed}) ELSE ${inArray(a.finishedBy, list)} END`;
+  }
+
   private filterWhere(criteria: WorklistPageCriteria): Array<SQL | undefined> {
     const { filters } = criteria;
     const q = filters.q;
@@ -731,6 +769,7 @@ export class DrizzleWorklistStore implements WorklistStore {
         ? inArray(t.resultTypeKey, [...filters.resultTypeKeys])
         : undefined,
       originWhere(filters.origins),
+      this.assessorWhere(filters.assessorIds),
       q === null
         ? undefined
         : or(
@@ -868,6 +907,52 @@ export class DrizzleWorklistStore implements WorklistStore {
       )
       .where(this.scopeWhere(scope))
       .groupBy(sql`status_key`, a.status);
+  }
+
+  /**
+   * @akili-spec changes/worklist-assessor-filter (WAF-R-2): the round-1 reviewers
+   * of the scope's rows, on the assessment joined at the current step.
+   */
+  buildRoundOneAssessorsQuery(scope: WorklistScope) {
+    return this.db
+      .selectDistinct({ id: users.id, nickname: users.nickname })
+      .from(t)
+      .innerJoin(
+        a,
+        and(
+          eq(a.timelineResultId, t.id),
+          eq(a.stepPosition, currentStepSql(scope)),
+        ),
+      )
+      .innerJoin(assessmentReviewers, eq(assessmentReviewers.assessmentId, a.id))
+      .innerJoin(users, eq(users.id, assessmentReviewers.userId))
+      .where(and(this.scopeWhere(scope), sql`${t.entryRound} <= 1`));
+  }
+
+  /** @akili-spec changes/worklist-assessor-filter (WAF-R-2): the round-2 finishers of the scope's rows. */
+  buildRoundTwoAssessorsQuery(scope: WorklistScope) {
+    return this.db
+      .selectDistinct({ id: users.id, nickname: users.nickname })
+      .from(t)
+      .innerJoin(
+        a,
+        and(
+          eq(a.timelineResultId, t.id),
+          eq(a.stepPosition, currentStepSql(scope)),
+        ),
+      )
+      .innerJoin(users, eq(users.id, a.finishedBy))
+      .where(and(this.scopeWhere(scope), sql`${t.entryRound} > 1`));
+  }
+
+  async findAssessors(scope: WorklistScope): Promise<WorklistAssessor[]> {
+    const [roundOne, roundTwo] = await Promise.all([
+      this.buildRoundOneAssessorsQuery(scope),
+      this.buildRoundTwoAssessorsQuery(scope),
+    ]);
+    const byId = new Map<number, WorklistAssessor>();
+    for (const user of [...roundOne, ...roundTwo]) byId.set(user.id, user);
+    return [...byId.values()];
   }
 
   async findPage(criteria: WorklistPageCriteria): Promise<WorklistRecord[]> {
