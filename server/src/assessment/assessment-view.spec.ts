@@ -1024,6 +1024,88 @@ describe('annotateForRound (FR-3, FR-4, FR-5, FR-7)', () => {
       });
     });
 
+    // @akili-spec changes/lead-not-implemented-highlight (LNI-R-1, DD-6): not_implemented only on an accepted core comment, and only when the timeline has a PPU step.
+    it.each(['accepted', 'accepted_with_comment'] as const)(
+      'LNI-R-1: an %s core comment offers escalate and not_implemented when the timeline has a PPU step, neither required',
+      (state) => {
+        const out = fieldsOf(
+          annotateForRound(
+            roundView(),
+            input({
+              thread: [line({ state })],
+              timelineHasPpuStep: true,
+            }),
+          ),
+        );
+        expect(out[CORE]!.thread[0]).toMatchObject({
+          decidable: true,
+          decisionRequired: false,
+          choices: ['escalate', 'not_implemented'],
+        });
+      },
+    );
+
+    it('DD-6: the same accepted core comment offers escalate only when the timeline has no PPU step (flag false or absent)', () => {
+      for (const flag of [{ timelineHasPpuStep: false }, {}]) {
+        const out = fieldsOf(
+          annotateForRound(
+            roundView(),
+            input({ thread: [line({ state: 'accepted' })], ...flag }),
+          ),
+        );
+        expect(out[CORE]!.thread[0]).toMatchObject({ choices: ['escalate'] });
+      }
+    });
+
+    it('LNI-R-1: not_implemented is never offered on a disagreed comment or on a non-core field, PPU step or not', () => {
+      const out = fieldsOf(
+        annotateForRound(
+          roundView(),
+          input({
+            thread: [
+              line({ commentId: 11, state: 'disagreed' }),
+              line({ commentId: 12, fieldKey: PLAIN, state: 'accepted' }),
+            ],
+            timelineHasPpuStep: true,
+          }),
+        ),
+      );
+      expect(out[CORE]!.thread[0]!.choices).not.toContain('not_implemented');
+      expect(out[PLAIN]!.thread[0]?.choices ?? []).not.toContain('not_implemented');
+    });
+
+    it('DD-5: agree_program is hidden beside a live not_implemented on the field; the item keeps its own choices; clearing restores it', () => {
+      const thread = (marked: boolean) => [
+        line({ commentId: 7001 }),
+        line({
+          commentId: 7004,
+          state: 'accepted',
+          ...(marked
+            ? {
+                decision: 'not_implemented' as const,
+                decisionBody: 'Not done in the new version.',
+                decidedAt: new Date('2026-11-25T09:00:00.000Z'),
+              }
+            : {}),
+        }),
+      ];
+      const items = (marked: boolean) =>
+        fieldsOf(
+          annotateForRound(
+            roundView(),
+            input({ thread: thread(marked), timelineHasPpuStep: true }),
+          ),
+        )[CORE]!.thread;
+      expect(items(true)).toMatchObject([
+        { commentId: 7001, choices: ['escalate'] },
+        { commentId: 7004, choices: ['escalate', 'not_implemented'] },
+      ]);
+      expect(items(false)).toMatchObject([
+        { commentId: 7001, choices: ['agree_program', 'escalate'] },
+        { commentId: 7004, choices: ['escalate', 'not_implemented'] },
+      ]);
+    });
+
     // @akili-spec changes/lead-review-mg-feedback (LRM-R-4): decisionRequired = required state AND decidable for the caller.
     describe('LRM-R-4 decisionRequired', () => {
       const itemOf = (

@@ -107,7 +107,7 @@ Backend route: rules `none — project conventions`; suites `nestjs-testing`; `t
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (≈60 prod LOC, ≈120 test LOC) |
 | Depends on | T2 |
 | Requirements | LNI-R-1 (all scenarios, incl. "BUT must NOT be stored" and "Changed before the end"); LNI-R-2 (green cleared on mark); LNI-R-8 (audit on decide and clear) |
