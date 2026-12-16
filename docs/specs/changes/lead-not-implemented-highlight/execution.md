@@ -161,3 +161,29 @@
 
 ## Constitution Impact: T6
 - `server/src/assessment/AGENTS.md` conventions row "Field green (DD-T8)" (about :99) lacks the NI override (a field with a live NI case never reads or writes a step-4 green). Pending item for `/akili-archive`.
+
+### T7 — PPU without a TPB row, NI cases, reporting changes
+
+- **Attempt 1 — Reviewer FAIL** (2026-12-16). Production code conformant; one issue: no test drives the straight route end to end (the new e2e and T5's listing e2e plant the post-Lead-end world). Violated: `tasks.md` § T7 Tests last bullet ("e2e covering the straight route end to end: Lead NI → Finish → the PPU lists it → Done → *Quality Assessed*"); coverage row R-3. Remediation: one chained case — `buildAssessmentApp(IN_LEAD_STEP)` + `seedRoundTwoWorld`, Lead PUTs `not_implemented` + Finish, assert Lead `escalated` + step-5 row + no step-4 row, `setClock(IN_PPU_STEP)`, PPU lists Pending PPU, opens (choices `['ppu_done']`), Done → `quality_assessed`, one `qaed` release, comment `done`; nothing pushed into `a.world` after seeding. Evidence re-run attempt 1: VERIFIED (33 e2e + 152 unit). Retry at effort high.
+- **Status:** PASS · 2026-12-16 · attempts: 2 · gate auto-approved (Santi's run-to-end instruction)
+- **Skills / effort:** nestjs-testing · attempt 1 medium, attempt 2 high (rework bump)
+- **Attempt 1** (FAIL above)
+  - Files changed: `server/src/assessment/assessment.service.ts` (+43/−15), `server/test/assessment-round-two-straight-ppu-decide.e2e-spec.ts` (new)
+  - `escalatedTpb` → TPB row or `null` (no TPB row requires a step-5 row, else 404; keys on row presence, so a reopened-then-escalated result keeps the strict path). `ppuCases` `tpb_sided_assessor | not_implemented`. `ppuEffectiveOf` nullable `tpb` and passes `tpbNotImplementedFields(...)` into `tpbEffectiveOf` (T6 forward pointer closed: an NI field reads green at step 5 only through the PPU's Done mark). `ppuDecideAt` pins with `tpb ?? membership.leadAssessment`. Reporting gate `tpbAssessment !== null || ppuAssessment !== null`; `checkReportingChanges` includes `not_implemented`.
+  - Red run (pre-T7): 4 failed — Done `AssertionError: expected 404 to be 200` (`AssessmentNotFoundError` from `escalatedTpb`); reporting test (filter lacked NI); the read-only open already passed.
+  - Falsifiers executed: strict `escalatedTpb` → 2 failed `expected 404 to be 200`; `ppuCases` TPB-only → 3 failed `expected { status: 'pending', …(4) } to match object { status: 'quality_assessed', …(1) }`.
+  - Gate: lint 0 errors; tsc 55; unit 7 failed (baseline) | 6618 passed; e2e 68 files / 1921 passed; build OK; IMPORT OK. Re-run: VERIFIED (34 e2e incl. PPU suites → 33 at that time; 152 unit).
+- **Attempt 2**
+  - Files changed: `server/test/assessment-round-two-straight-ppu-decide.e2e-spec.ts` (chained case), `server/src/assessment/assessment.service.ts` (comment at :1872 only). A stray line-ending-only change to `server/test/support/in-memory-assessment.ts` (no content diff) was restored by the Leader.
+  - Chained case: `buildAssessmentApp(IN_LEAD_STEP)` + `seedRoundTwoWorld`, accepted core comment 7005; timeline steps with TPB + PPU positions and PPU user assigned before the Lead acts (config/actors, copies `seedPpuWorld`); Lead PUT `not_implemented` + body → Finish `escalated`; step-5 row `pending` role PPU, no step-4 row, no release; `setClock(IN_PPU_STEP)`; PPU worklist `[[roundTwoId,'pending_ppu']]`; open 200 writable, choices `['ppu_done']`; Done → `quality_assessed`, one `qaed` release, comment `done`; `comment_events` 7005 `not_implemented → done` by the PPU (LNI-R-8).
+  - Red: strict `escalatedTpb` → chained case `AssertionError: expected 404 to be 200`, 3 failed | 3 passed. No production fix needed — T4's real output is consumed by T7 as is.
+  - Implementer gate: lint 0 errors; tsc 55; unit 7 failed (baseline) | 6618 passed; e2e 68 files / 1922 passed; build clean; IMPORT OK.
+  - Evidence re-run (Leader inline): **VERIFIED** — straight-ppu-decide + PPU e2e (4 files) 34 passed.
+  - Reviewer: **PASS** — attempt-1 issue closed; setup before the first HTTP call is config/actors/pre-Lead inputs only; red split explained; named checks (T6, T7 edits) still conformant.
+- **spawns:** implementer A1 37 calls, 142297 tokens, ended complete; reviewer A1 19 calls, 62374 tokens, ended fail; implementer A2 22 calls, 112212 tokens, ended complete; reviewer A2 reported on completion
+- **ADVISORY (4R, not gating):** chained-case PPU setup duplicates `seedPpuWorld` (an `assignPpuStep` helper would share it); chained case reads `thread[0]` (use `.find` by commentId); `escalatedTpb` rebuilds `ppuStraight` inline.
+- **Not Done / Assumptions (verbatim summary):** service-spec items folded into the e2e (the PPU view spec is pure); straight-route mixed `ppuCases` reads round-1 and Lead assessments as before; PPU actor/config set in the test before the Lead acts.
+- **Decisions:** execute-time spec edit — `tasks.md` T7 Falsifier and Red run: "PPU open returns 404" → "PPU Done returns 404 (the read-only open already passes)"; "Done on NI returns 409 and the result never ends" → "Done on NI is stored (200, `isPpuDecidable` accepts it since T2) but the result never ends (stays `pending`)". Reason: observed red and falsifier. Carried to both T7 Reviewer briefs (conforms) and to the T8 Reviewer brief.
+- **Requirements covered:** LNI-R-3 (PPU opens); LNI-R-5 (all); LNI-R-8 (PPU Done).
+- **Running totals vs budget:** tasks 7/8 · diff T1–T7 ≈ +1,450/−92 plus 7 new files · review rounds 8/15.
+- **Final verification:** VERIFIED + Reviewer PASS (attempt 2).
