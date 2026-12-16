@@ -58,6 +58,8 @@ const page = (over: Partial<WorklistScope> = {}): WorklistPageCriteria => ({
     statuses: [],
     programIds: [],
     resultTypeKeys: [],
+    kpTypeKeys: [],
+    meliaOnly: false,
     origins: [],
     q: null,
   },

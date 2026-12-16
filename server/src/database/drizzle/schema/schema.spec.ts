@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty-five SQL files', () => {
-    expect(files).toHaveLength(25);
+  it('are exactly twenty-six SQL files', () => {
+    expect(files).toHaveLength(26);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -608,6 +608,48 @@ describe('committed migrations', () => {
         '0024_result_origin',
       );
     });
+  });
+
+  // changes/worklist-kp-type-melia KPM-NFR-3: 0027 adds three nullable columns
+  // to timeline_results (design 5, DD-9); the down script drops them. Reads the
+  // generated SQL files, not only the schema.
+  it('0027 adds kp_type, kp_type_key and kp_is_melia as nullable columns with no default, and its down script drops all three', () => {
+    const upRaw = readFileSync(`${migrationsDir}0027_worklist_kp.sql`, 'utf8');
+    const statements = upRaw
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    expect(statements).toEqual([
+      'ALTER TABLE `timeline_results` ADD `kp_type` varchar(255) COLLATE utf8mb4_bin;',
+      'ALTER TABLE `timeline_results` ADD `kp_type_key` varchar(64) COLLATE utf8mb4_bin;',
+      'ALTER TABLE `timeline_results` ADD `kp_is_melia` boolean;',
+    ]);
+    // Existing rows must read NULL: no NOT NULL, no DEFAULT.
+    for (const s of statements) {
+      expect(s).not.toMatch(/NOT NULL/i);
+      expect(s).not.toMatch(/DEFAULT/i);
+    }
+    const down = readFileSync(
+      `${migrationsDir}rollback/0027_worklist_kp.down.sql`,
+      'utf8',
+    );
+    for (const column of ['kp_type', 'kp_type_key', 'kp_is_melia']) {
+      expect(down).toContain(
+        `ALTER TABLE \`timeline_results\` DROP COLUMN \`${column}\`;`,
+      );
+    }
+  });
+
+  it('declares kp_type, kp_type_key and kp_is_melia nullable with no default and the binary collation on the schema', () => {
+    for (const name of ['kp_type', 'kp_type_key', 'kp_is_melia']) {
+      const c = columnOf(schema.timelineResults, name);
+      expect(c.notNull).toBe(false);
+      expect(c.hasDefault).toBe(false);
+    }
+    const sqlTypes = shape(schema.timelineResults);
+    expect(sqlTypes['kp_type']).toBe('varchar(255) COLLATE utf8mb4_bin');
+    expect(sqlTypes['kp_type_key']).toBe('varchar(64) COLLATE utf8mb4_bin');
+    expect(sqlTypes['kp_is_melia']).toBe('boolean');
   });
 
   // P2-3917 AC6 (DD-P6): 0015 adds one table, keyed once per (membership, field).
@@ -2271,6 +2313,9 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       round_one_unfinished_at: 'datetime',
       round_one_unreviewed_keys: 'json',
       moved_early_at: 'datetime',
+      kp_type: 'varchar(255) COLLATE utf8mb4_bin',
+      kp_type_key: 'varchar(64) COLLATE utf8mb4_bin',
+      kp_is_melia: 'boolean',
       is_replicated: 'boolean',
       moved_to_step_two_at: 'datetime',
       step_two_move_id: 'int unsigned',
@@ -3565,10 +3610,24 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
   });
 
-  it('puts the last journal entry (0025) at the greatest when, strictly above the superseded 0019', () => {
+  it('puts 0025 at the greatest when of the entries up to it, strictly above the superseded 0019', () => {
+    const entry = journal.entries.find(
+      (e) => e.tag === '0025_move_ahead_early_step_two',
+    )!;
+    expect(entry.idx).toBe(25);
+    expect(entry.when).toBe(
+      Math.max(
+        ...journal.entries.filter((e) => e.idx <= 25).map((e) => e.when),
+      ),
+    );
+    // drizzle skips an equal value too: strictly greater.
+    expect(entry.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
+  });
+
+  it('puts the last journal entry (0027) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0025_move_ahead_early_step_two');
-    expect(last.idx).toBe(25);
+    expect(last.tag).toBe('0027_worklist_kp');
+    expect(last.idx).toBe(27);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);

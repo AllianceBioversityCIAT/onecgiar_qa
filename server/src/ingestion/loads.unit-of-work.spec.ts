@@ -3810,7 +3810,7 @@ describe('a round-2 membership beside a returned round-1 one (FR-2, FR-5, FR-8)'
       s.sql.startsWith('insert into `timeline_results`'),
     )!;
     expect(insert.sql).toMatch(
-      /`entry_round`, `previous_membership_id`, `changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`, `moved_early_at`, `is_replicated`, `moved_to_step_two_at`, `step_two_move_id`\) values/,
+      /`entry_round`, `previous_membership_id`, `changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`, `moved_early_at`, `is_replicated`, `moved_to_step_two_at`, `step_two_move_id`, `kp_type`, `kp_type_key`, `kp_is_melia`\) values/,
     );
     expect(insert.sql).not.toContain('kind');
     expect(insert.params.slice(-3)).toEqual([2, 7, '["title"]']);
@@ -3823,6 +3823,43 @@ describe('a round-2 membership beside a returned round-1 one (FR-2, FR-5, FR-8)'
       loadedResubmitted: 1,
       round: 2,
     });
+  });
+
+  it('over a stub MySQL driver the KP type, its key and MELIA are the last three parameters of the membership INSERT (KPM-R-1)', async () => {
+    const { uow, log } = stub({
+      locked: [
+        loadValues({
+          id: 41,
+          timelineId: 11,
+          heartbeatAt: stamp,
+          round: 2,
+          stepPosition: 3,
+          summary: emptySummary(2),
+        }),
+      ],
+    });
+
+    await uow.recordLot(
+      lotCommand(41, [], {
+        memberships: [
+          lotMember(5121, {
+            kpType: 'Journal Article',
+            kpTypeKey: 'journal_article',
+            kpIsMelia: true,
+          }),
+        ],
+        processed: 1,
+      }),
+    );
+
+    const insert = inTransaction(log).find((s) =>
+      s.sql.startsWith('insert into `timeline_results`'),
+    )!;
+    expect(insert.params.slice(-3)).toEqual([
+      'Journal Article',
+      'journal_article',
+      true,
+    ]);
   });
 
   it('an insert in the same round again is the skip ALREADY_IN_THIS_TIMELINE and not a failed lot: one row exists, the lot is recorded and the load keeps running (FR-5, "Duplicate insert in the same round")', async () => {
@@ -4540,7 +4577,7 @@ describe('the title of a membership reaches the INSERT (FR-24, design 7.8)', () 
         s.sql.startsWith('insert into `timeline_results`'),
       )!;
       expect(insert.sql).toMatch(
-        /`changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`, `moved_early_at`, `is_replicated`, `moved_to_step_two_at`, `step_two_move_id`\) values/,
+        /`changed_fields`, `title`, `reporting_state`, `reporting_checked_at`, `round_one_unfinished_at`, `round_one_unreviewed_keys`, `moved_early_at`, `is_replicated`, `moved_to_step_two_at`, `step_two_move_id`, `kp_type`, `kp_type_key`, `kp_is_melia`\) values/,
       );
       expect(insert.params.at(-1)).toBe(title);
     },

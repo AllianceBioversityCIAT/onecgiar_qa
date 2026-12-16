@@ -26,6 +26,11 @@ import {
 } from '../admin-config/timelines/timeline-loads.js';
 import { UsersModule } from '../users/users.module.js';
 import {
+  DrizzleKpBackfillStore,
+  KP_BACKFILL_STORE,
+  KpBackfill,
+} from './kp-backfill.js';
+import {
   DrizzleTitleBackfillStore,
   TITLE_BACKFILL_STORE,
   TitleBackfill,
@@ -230,6 +235,9 @@ import {
     // The title backfill (T-13, FR-24): a bootstrap hook that is not awaited.
     { provide: TITLE_BACKFILL_STORE, useClass: DrizzleTitleBackfillStore },
     TitleBackfill,
+    // The KP backfill (worklist-kp-type-melia T-4, KPM-R-2): same shape, also not awaited.
+    { provide: KP_BACKFILL_STORE, useClass: DrizzleKpBackfillStore },
+    KpBackfill,
     // AI suggestions (ai-suggestions T-5, T-8): the worker's items in DynamoDB, the usage rows in MySQL.
     { provide: AI_SUGGESTION_STORE, useClass: DynamoAiSuggestionStore },
     { provide: AI_USAGE_STORE, useClass: DrizzleAiUsageStore },
