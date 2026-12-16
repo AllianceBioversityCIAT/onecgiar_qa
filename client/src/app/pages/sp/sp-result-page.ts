@@ -13,7 +13,7 @@ import { SpCommentThread } from './sp-comment-thread';
 import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
 import { SpFieldValue } from './sp-field-value';
-import { pendingUpdate, statusLabel, statusTone } from './sp-format';
+import { pendingUpdate, reportingChange, ReportingChange, statusLabel, statusTone } from './sp-format';
 import { SpResultSkeleton } from './sp-result-skeleton';
 
 interface SectionVm {
@@ -180,6 +180,21 @@ export function withComment(view: SpResult, comment: SpComment, counts: SpResult
                         }
                       </div>
                       <qa-sp-field-value [value]="f.value" [labels]="f.labels" [notApplicable]="f.notApplicable" [entryElements]="f.entryElements" />
+                      <!-- QA-21: the program already changed the field in Reporting, so the reminder is gone. With the current value
+                           (same formatter and labels as the review page) it reads "Now in Reporting: …"; without it (read only,
+                           Reporting down) only the honest "Updated in Reporting" and the date. -->
+                      @if (changes().get(f.key); as change) {
+                        @if (change.current; as now) {
+                          <div data-testid="sp-now-in-reporting" class="mt-1 flex flex-col gap-1 rounded-md border-l-2 border-(--st-approved-fg) bg-(--st-approved-bg) px-3 py-2">
+                            <p class="m-0 text-(length:--fs-12) font-semibold text-(--st-approved-fg)">Now in Reporting:</p>
+                            <!-- No entryElements: they pair the OLD entries by index, never the current value's. -->
+                            <qa-sp-field-value [value]="now.value" [labels]="now.labels" />
+                            <p class="m-0 text-(length:--fs-12) text-(--text-3)">Changed in Reporting on {{ change.detectedAt }} (Rome time)</p>
+                          </div>
+                        } @else {
+                          <p data-testid="sp-changed-in-reporting" class="m-0 mt-1 text-(length:--fs-12) font-medium text-(--st-approved-fg)">Updated in Reporting on {{ change.detectedAt }} (Rome time)</p>
+                        }
+                      }
                     </div>
                     @for (c of f.comments; track c.id) {
                       <qa-sp-comment-thread
@@ -309,6 +324,18 @@ export class SpResultPage {
     }
     if (v.readOnlyReason === 'step_closed') return 'Step 2 is closed. Responses are read-only.';
     return 'Responses are read-only.';
+  });
+
+  /** QA-21: what changed in Reporting, per field key, built once per view (a fresh object on every check would trip NG0100 and recompute). */
+  protected readonly changes = computed<ReadonlyMap<string, ReportingChange>>(() => {
+    const v = this.view();
+    const map = new Map<string, ReportingChange>();
+    if (!v) return map;
+    for (const f of [...v.sections.flatMap((s) => s.fields), ...v.other]) {
+      const change = reportingChange(f);
+      if (change) map.set(f.key, change);
+    }
+    return map;
   });
 
   /** Accessible name and tooltip of a field's pencil (QA-21). */

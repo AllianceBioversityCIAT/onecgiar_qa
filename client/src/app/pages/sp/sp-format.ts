@@ -5,6 +5,7 @@ import { entryElementNames } from '../../core/domain/complementary-innovations';
 import type { SpField, SpFieldLabels, SpResponseKind, SpStep } from '../../core/api/sp.models';
 import { evidenceEntry } from '../../core/domain/evidence-entry';
 import { evidenceTags } from '../../core/domain/tag-evidence';
+import { mergeLabels } from '../../core/domain/merge-labels';
 import { TOC_LEVELS_LIST, TOC_STATEMENT_KEY, tocStatementLabel } from '../../core/domain/toc-statement-label';
 
 /** QA status labels of the SP view (P2-3911 AC5). */
@@ -217,8 +218,31 @@ const ACCEPTED_STATES: readonly string[] = ['accepted', 'accepted_with_comment']
  * The value is the result's load snapshot, not a live read of the Reporting Tool, so an edit made there shows only after
  * a new load.
  */
-export function pendingUpdate(field: Pick<SpField, 'value' | 'comments'>): boolean {
+export function pendingUpdate(field: Pick<SpField, 'value' | 'comments' | 'changedInReporting'>): boolean {
+  // QA-21: the program already changed it in Reporting (the back saw the difference): nothing left to ask.
+  if (field.changedInReporting) return false;
   return field.comments.some(
     (c) => ACCEPTED_STATES.includes(c.state) && (c.valueTruncated || sameValue(c.valueCopy.value, field.value)),
   );
+}
+
+/** What the SP view tells about a field the program already changed in Reporting (QA-21). */
+export interface ReportingChange {
+  /** When QA first saw the difference, on the Rome clock. */
+  readonly detectedAt: string;
+  /** Reporting's current value with the field's labels merged with the ones sent along; null when this load did not read Reporting. */
+  readonly current: { readonly value: unknown; readonly labels: SpFieldLabels | null } | null;
+}
+
+/**
+ * "Now in Reporting: …" of a field, like the review page (`review.mapper.ts` FR-7): the raw current value with the field's
+ * labels merged with those sent with it. Without `value` (read-only result, Reporting unreachable) there is no current value.
+ */
+export function reportingChange(field: Pick<SpField, 'labels' | 'changedInReporting'>): ReportingChange | null {
+  const c = field.changedInReporting;
+  if (!c) return null;
+  return {
+    detectedAt: romeMoment(c.detectedAt),
+    current: 'value' in c ? { value: c.value, labels: mergeLabels(field.labels, c.labels) } : null,
+  };
 }
