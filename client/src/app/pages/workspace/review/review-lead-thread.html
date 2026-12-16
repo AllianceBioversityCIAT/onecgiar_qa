@@ -20,6 +20,21 @@
           <span class="text-(length:--fs-12) font-semibold text-(--text-2)">{{ item.who }} · {{ item.own ? 'Lead assessor' : 'Assessor' }}</span>
           <span class="ml-auto flex-none font-(family-name:--qa-mono) text-(length:--fs-11) font-normal text-(--text-4) tabular-nums">{{ item.date }}</span>
         </div>
+        @if (item.caseTag; as tag) {
+          <!-- QA-02 (a): which kind of item the TPB / PPU reads (a not-implemented one, or a case the TPB sent). Words and an
+               icon, never colour alone. -->
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="case-tag">
+            <span class="inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-0.5 text-(length:--fs-11) font-semibold" [class]="tag.kind === 'not_implemented' ? 'bg-(--st-editing-bg) text-(--st-editing-fg)' : 'border border-(--border) bg-(--surface-3) text-(--text-2)'">
+              @if (tag.kind === 'not_implemented') {
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>
+              }
+              {{ tag.label }}
+            </span>
+            @if (tag.hint) {
+              <span class="text-(length:--fs-12) leading-[1.45] text-(--text-3)">{{ tag.hint }}</span>
+            }
+          </div>
+        }
         <div [id]="'lead-thread-text-' + id" class="text-(length:--fs-14) leading-[1.55] font-normal text-pretty wrap-anywhere whitespace-pre-line text-(--text-2)">{{ item.text }}</div>
         @if (item.valueThen !== null) {
           <div class="flex flex-col gap-[3px] rounded-[6px] bg-(--surface-3) px-2.5 py-2">

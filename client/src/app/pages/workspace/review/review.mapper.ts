@@ -31,6 +31,10 @@ import {
   isCase,
   isEscalated,
   isGreen,
+  isHighlighted,
+  isNotImplemented,
+  highlightOf,
+  leadRulingOf,
   PLANNED_RESULT_KEY,
   isHiddenByPlannedResult,
   isHiddenWhenEmpty,
@@ -50,6 +54,7 @@ import { STATUS_LABELS, qaStatusPill } from '../results/qa-status';
 import type { CommentsDrawerMode, CommentsDrawerVm } from './review-comments-drawer';
 import {
   CardStatusVm,
+  CaseTagVm,
   DecisionNoteVm,
   FieldActions,
   EntryPartVm,
@@ -170,6 +175,8 @@ export interface TocVm {
   readonly approved: number;
   /** Assessed ToC fields with a live `escalate` (the Lead's round 2: they stay grey, so they are not in `reviewed`). */
   readonly escalated: number;
+  /** QA-02 (a): Assessed ToC fields the Lead highlighted, by an escalate or a not-implemented (the section's "N escalated / not implemented"). */
+  readonly highlighted: number;
   /** ToC fields the configuration marks as Assessed (0 = the whole section is shown for context only). */
   readonly assessed: number;
   /**
@@ -210,12 +217,23 @@ export interface ReviewVm {
   readonly commented: number;
   /** Counted fields that are green (`isGreen`): the number every "N approved" text shows (Santi, 15-Dec). `resolved` still drives K to go and Finish. */
   readonly approved: number;
-  /** Handled in another way than green: a comment (round 1), or the Lead's escalation (round 2; equals `escalated`). */
+  /**
+   * Handled in another way than green: a comment (round 1), or the Lead's highlight (round 2: `escalated` plus
+   * `notImplemented`).
+   */
   readonly otherHandled: number;
-  /** What `otherHandled` is called: "with comments", or "escalated" for the Lead's round 2. */
-  readonly otherLabel: 'with comments' | 'escalated';
+  /**
+   * What `otherHandled` is called: "with comments"; for the Lead's round 2 "escalated", or (QA-02 a) "not implemented"
+   * when no field is escalated, "highlighted" when the result has both kinds.
+   */
+  readonly otherLabel: 'with comments' | 'escalated' | 'not implemented' | 'highlighted';
   /** Round 2, Lead: core fields the Lead escalated (the confirm text says how many go to the TPB). Null anywhere else. */
   readonly escalated: number | null;
+  /**
+   * Round 2, Lead (QA-02 a): core fields marked not implemented and not escalated (they go to the PPU). A field with
+   * both kinds counts in `escalated` only, so the two never count a field twice. Null anywhere else.
+   */
+  readonly notImplemented: number | null;
   /** Assessed fields that are green. */
   readonly validated: number;
   /** Who reads the page: the round-1 assessor, the Lead, the TPB or the PPU. */
@@ -230,7 +248,8 @@ export interface ReviewVm {
    * Status the result takes if it is finished now, mirroring the server's `endOnFinish`: empty while Finish would
    * be refused (`finishBlockedBy`); returned while a core field is grey (and commented), and in step 1 also while
    * any comment still stands (`returnsOnAnyComment`); Quality Assessed otherwise. Round 2 (Lead): Pending for
-   * TPB review while a core field is effectively grey, Quality Assessed otherwise (`finishOutcome`).
+   * TPB review while a core field is effectively grey (Pending PPU when the only highlights are not-implemented
+   * decisions, QA-02 a), Quality Assessed otherwise (`finishOutcome`).
    */
   readonly finishTo: string;
   /**
@@ -273,6 +292,9 @@ const TPB_INSTRUCTIONS =
 /** P2-3917: the PPU closes the cases; there is no Finish. */
 const PPU_INSTRUCTIONS =
   'Close each case the TPB sided with the assessor: mark it as done once it is solved. The last one closes the result as Quality Assessed.';
+/** QA-02 (a): the result carries a not-implemented case, so the cases are of two kinds. */
+const PPU_INSTRUCTIONS_BOTH =
+  'Close each case (the TPB sided with the assessor, or the Lead marked it as not implemented): mark it as done once it is solved. The last one closes the result as Quality Assessed.';
 /** The thread block's heading, by reader. */
 const THREAD_TITLES: Readonly<Record<ReviewerMode, string>> = {
   assessor: 'Round 1 comments',
@@ -579,8 +601,9 @@ function actions(f: AssessmentField, writable: boolean): FieldActions | null {
   if (!writable) return count > 0 ? base : null;
   return {
     ...base,
-    // Round 2: an escalated field cannot turn green (409 ASSESSMENT_FIELD_ESCALATED); the Lead clears the escalate first.
-    approve: !isGreen(f) && !isEscalated(f),
+    // Round 2: a highlighted field (escalated, or not implemented: QA-02 a) cannot turn green (409
+    // ASSESSMENT_FIELD_ESCALATED for both); the Lead clears that decision first.
+    approve: !isGreen(f) && !isHighlighted(f),
     undo: isGreen(f) ? 'approval' : null,
     secondary: true,
     secondaryLabel: count > 0 ? 'View comments' : 'Add comment',
@@ -637,6 +660,8 @@ const NO_LEAD: LeadContext = { decide: false, othersGreen: false };
 const DECISION_LABELS: Readonly<Record<DecisionKind, { readonly offer: string; readonly taken: string }>> = {
   agree_program: { offer: 'Agree with the program', taken: 'Agreed with the program' },
   escalate: { offer: 'Escalate to TPB', taken: 'Escalated to TPB' },
+  // QA-02 (a): the words of the front contract § 2 (the export says the same).
+  not_implemented: { offer: 'Not implemented', taken: 'Not implemented (to PPU)' },
   tpb_agree_program: { offer: 'Agree with the program', taken: 'Agreed with the program' },
   tpb_agree_assessor: { offer: 'Agree with the assessor', taken: 'Agreed with the assessor' },
   ppu_done: { offer: 'Mark as done', taken: 'Done' },
@@ -646,6 +671,7 @@ const known = (kind: DecisionKind): boolean => Object.hasOwn(DECISION_LABELS, ki
 /** The Lead's ruling as a TPB or a PPU reads it. */
 const LEAD_RULINGS: Readonly<Partial<Record<DecisionKind, string>>> = {
   escalate: 'Escalated to TPB by the Lead',
+  not_implemented: 'Not implemented (to PPU), by the Lead',
   agree_program: 'The Lead agreed with the program',
 };
 /** The TPB's decision as a PPU reads it. */
@@ -687,6 +713,36 @@ const acceptedButSame = (f: Pick<AssessmentField, 'updated'>, t: ThreadItem): bo
 const acceptedUnchangedOf = (f: AssessmentField, lead: LeadContext, thread: readonly ThreadItemVm[]): boolean =>
   lead.roundTwoLead === true && isAssessed(f) && f.core && thread.some((t) => t.unchanged);
 
+/**
+ * QA-02 (a): a not-implemented comment as a TPB or a PPU reads it: its state, or the Lead's ruling with no TPB decision
+ * after it (front contract § 3: tell the kinds apart by `leadDecision.decision` and the presence of `tpbDecision`).
+ */
+const isNotImplementedItem = (t: ThreadItem): boolean =>
+  t.state === 'not_implemented' || (t.leadDecision?.decision === 'not_implemented' && !t.tpbDecision);
+
+/** QA-02 (a): the not-implemented case of the item is still open: marked by the Lead, not Done by the PPU. */
+const isOpenNotImplemented = (t: ThreadItem): boolean =>
+  t.state !== 'done' && t.decision?.decision !== 'ppu_done' && (t.state === 'not_implemented' || leadRulingOf(t) === 'not_implemented');
+
+/**
+ * QA-02 (a): the card's alert icon. An Assessed field, not green, with a not-implemented case still open; read from
+ * the thread whoever the reader is (the Lead's live decision, the TPB's context item, the PPU's case).
+ */
+const notImplementedOf = (f: AssessmentField): boolean => isAssessed(f) && !isGreen(f) && (f.thread ?? []).some(isOpenNotImplemented);
+
+const CASE_TAG_NOT_IMPLEMENTED = 'Not implemented';
+/** QA-02 (a): the tag of a thread item for the TPB (a not-implemented comment is context) and the PPU (the kind of case). */
+function caseTagOf(t: ThreadItem, mode: ReviewerMode): CaseTagVm | null {
+  if (mode === 'tpb') {
+    return isNotImplementedItem(t) ? { kind: 'not_implemented', label: CASE_TAG_NOT_IMPLEMENTED, hint: 'For the PPU. Nothing to decide here.' } : null;
+  }
+  if (mode !== 'ppu' || !isCase(t, mode)) return null;
+  if (isNotImplementedItem(t)) return { kind: 'not_implemented', label: CASE_TAG_NOT_IMPLEMENTED, hint: 'Sent by the Lead. The TPB did not review it.' };
+  return t.state === 'tpb_sided_assessor' || t.tpbDecision?.decision === 'tpb_agree_assessor'
+    ? { kind: 'tpb_sided_assessor', label: 'TPB sided with the assessor', hint: '' }
+    : null;
+}
+
 /** The thread heading of a field: the TPB / PPU headings only where the field has a case, else the neutral one. */
 function threadTitleOf(f: AssessmentField, mode: ReviewerMode): string {
   if (isJudge(mode) && !(f.thread ?? []).some((t) => isCase(t, mode))) return 'Comments';
@@ -703,8 +759,12 @@ const offered = (f: Pick<AssessmentField, 'core'>, mode: ReviewerMode, kind: Dec
 
 /** Round-1 states a Lead decides (contract § 3.1). */
 const TO_DECIDE: ReadonlySet<CommentState> = new Set<CommentState>(['disagreed', 'open', 'clarification_requested']);
-/** A comment that keeps its field grey: escalated, or still waiting for a decision (contract § 4.1, § 4.2). */
-const holdsGrey = (t: ThreadItem): boolean => t.decision?.decision === 'escalate' || (!t.decision && TO_DECIDE.has(t.state));
+/**
+ * A comment that keeps its field grey: escalated or marked not implemented (QA-02 a), or still waiting for a decision
+ * (contract § 4.1, § 4.2).
+ */
+const holdsGrey = (t: ThreadItem): boolean =>
+  t.decision?.decision === 'escalate' || t.decision?.decision === 'not_implemented' || (!t.decision && TO_DECIDE.has(t.state));
 
 /** The round-1 thread of an actionable core field, as the card shows it. Empty anywhere else. */
 function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
@@ -747,6 +807,7 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
       mode,
       lead: mode === 'lead' ? null : decisionNote(t.leadDecision, LEAD_RULINGS),
       tpb: mode === 'ppu' ? decisionNote(t.tpbDecision, TPB_RULINGS) : null,
+      caseTag: caseTagOf(t, mode),
       noteOptional: mode === 'ppu',
       // Contract § 4.4: not one the program answered, never one's own.
       canDelete: mode === 'lead' && lead.remove === true && !t.response && t.author.id !== (lead.me ?? null),
@@ -788,6 +849,7 @@ function toOwnVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
       mode: 'lead' as const,
       lead: null,
       tpb: null,
+      caseTag: null,
       noteOptional: false,
       canDelete: false,
     }));
@@ -964,6 +1026,7 @@ export function toFieldVm(
     threadOpen: leadThread.some((t) => t.pending || t.unchanged),
     threadTitle: threadTitleOf(f, lead.mode ?? 'lead'),
     acceptedUnchanged: acceptedUnchangedOf(f, lead, leadThread),
+    notImplemented: notImplementedOf(f),
   };
 }
 
@@ -1162,7 +1225,7 @@ export function toTocVm(
     // Round 2 (Lead): the field's round-1 thread and own comments go on its first card, as on a field card.
     const context = lead?.(f) ?? NO_LEAD;
     const leadThread = toThreadVm(f, context);
-    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending || t.unchanged), threadTitle: threadTitleOf(f, context.mode ?? 'lead'), acceptedUnchanged: acceptedUnchangedOf(f, context, leadThread) };
+    const thread = { leadThread, leadOwn: toOwnVm(f, context), threadOpen: leadThread.some((t) => t.pending || t.unchanged), threadTitle: threadTitleOf(f, context.mode ?? 'lead'), acceptedUnchanged: acceptedUnchangedOf(f, context, leadThread), notImplemented: notImplementedOf(f) };
     const status = (i: number): TocStatus =>
       i === 0
         ? { ...cardStatus(f, writable), ...thread, before: null }
@@ -1234,6 +1297,7 @@ export function toTocVm(
     reviewed: fields.filter((f) => isAssessed(f) && reviewed(f)).length,
     approved: fields.filter((f) => isAssessed(f) && approved(f)).length,
     escalated: fields.filter((f) => isAssessed(f) && isEscalated(f)).length,
+    highlighted: fields.filter((f) => isAssessed(f) && isHighlighted(f)).length,
     assessed: fields.filter(isAssessed).length,
     removed,
   };
@@ -1307,7 +1371,9 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
       : canAct && mode === 'tpb'
         ? TPB_INSTRUCTIONS
         : canAct && mode === 'ppu'
-          ? PPU_INSTRUCTIONS
+          ? fieldsOfView(view).some((f) => (f.thread ?? []).some((t) => isCase(t, 'ppu') && isNotImplementedItem(t)))
+            ? PPU_INSTRUCTIONS_BOTH
+            : PPU_INSTRUCTIONS
       : canAct
         ? leadRoundTwo
           ? LEAD_ROUND_TWO_INSTRUCTIONS
@@ -1333,20 +1399,30 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
  * result shows as Assessed: a round-1 Finish happens in step 1, before the program sees the comments in step 2
  * (F-034; the server reads Returned to program once step 2 starts). Round 2
  * (contract § 4.3): Quality Assessed when no core field is effectively grey, else escalated, which the result shows
- * as Pending for TPB review (a grey core field with no escalate is refused by the server, not announced here).
+ * as Pending for TPB review (a grey core field with no escalate is refused by the server, not announced here). QA-02
+ * (a): with not-implemented decisions and no live escalate the result goes straight to the PPU (Pending PPU).
  */
 function finishOutcome(view: AssessmentView, assessed: readonly AssessmentField[]): string {
   // An `all`-scope Lead (FR-11) is refused while any other Assessed field is grey (it cannot be escalated, § 7.7): what
   // reaches here is blocked-free, so a grey field can only be a core one and this stays core-only on purpose.
   const grey = assessed.some((f) => f.core && !isGreen(f));
-  if (view.round === 2) return grey ? STATUS_LABELS.pending_tpb_review : STATUS_LABELS.quality_assessed;
+  if (view.round === 2) {
+    if (!grey) return STATUS_LABELS.quality_assessed;
+    const straightToPpu = assessed.some(isNotImplemented) && !assessed.some(isEscalated);
+    return straightToPpu ? STATUS_LABELS.pending_ppu : STATUS_LABELS.pending_tpb_review;
+  }
   return grey || returnsOnAnyComment(view) ? STATUS_LABELS.assessed : STATUS_LABELS.quality_assessed;
 }
 
-/** TPB (P2-3916 § 5): Pending PPU once any item sides with the assessor, Quality Assessed when all side with the program. */
+/**
+ * TPB (P2-3916 § 5): Pending PPU once any item sides with the assessor, Quality Assessed when all side with the
+ * program. QA-02 (a): a not-implemented comment on the result is the PPU's case whatever the TPB decides, so its field
+ * stays grey and the TPB's end goes to the PPU too. `fields` = every Assessed field (such a field may carry no
+ * escalated comment, so it is not among the ones the TPB counts).
+ */
 function tpbOutcome(fields: readonly AssessmentField[]): string {
-  const assessor = fields.some((f) => (f.thread ?? []).some((t) => t.decision?.decision === 'tpb_agree_assessor'));
-  return assessor ? STATUS_LABELS.pending_ppu : STATUS_LABELS.quality_assessed;
+  const toPpu = fields.some((f) => (f.thread ?? []).some((t) => t.decision?.decision === 'tpb_agree_assessor' || isOpenNotImplemented(t)));
+  return toPpu ? STATUS_LABELS.pending_ppu : STATUS_LABELS.quality_assessed;
 }
 
 /**
@@ -1450,6 +1526,10 @@ export function toReviewVm(
   const marked = markPending(sections, new Set(openFields.map((f) => f.key)));
   const openLabels = new Map(openFields.map((f) => [f.key, fieldLabel(f.key, f.label)] as const));
   const signoffs = signoffLines(view);
+  // The Lead's round 2: the core fields it highlighted, each in ONE bucket (`highlightOf`: an escalate wins).
+  const leadRoundTwo = roundTwo && mode === 'lead';
+  const escalated = assessed.filter((f) => f.core && highlightOf(f) === 'escalate').length;
+  const notImplemented = assessed.filter((f) => f.core && highlightOf(f) === 'not_implemented').length;
   return {
     header: toHeaderVm(view, canAct, mode),
     sections: marked,
@@ -1458,18 +1538,20 @@ export function toReviewVm(
     resolved: counted.filter(resolved).length,
     total: counted.length,
     approved: counted.filter((f) => stateOf(f).green).length,
-    // Round 1: handled without being green (a comment). Lead round 2: the escalated ones, the same count the Finish
-    // confirmation says; never a subtraction, so a green field with the Lead's own comment is not "escalated".
-    otherHandled: roundTwo && mode === 'lead' ? assessed.filter((f) => f.core && isEscalated(f)).length : counted.filter((f) => resolved(f) && !stateOf(f).green).length,
-    otherLabel: roundTwo && mode === 'lead' ? 'escalated' : 'with comments',
+    // Round 1: handled without being green (a comment). Lead round 2: the highlighted ones (escalated, or not
+    // implemented: QA-02 a), the same counts the Finish confirmation says; never a subtraction, so a green field with
+    // the Lead's own comment is not "escalated".
+    otherHandled: leadRoundTwo ? escalated + notImplemented : counted.filter((f) => resolved(f) && !stateOf(f).green).length,
+    otherLabel: !leadRoundTwo ? 'with comments' : notImplemented === 0 ? 'escalated' : escalated === 0 ? 'not implemented' : 'highlighted',
     commented: judge ? counted.length : assessed.filter((f) => stateOf(f).openComments > 0).length,
     validated: assessed.filter(isGreen).length,
     canFinish: canAct && pending && mode !== 'ppu',
     mode,
     canValidate,
     tracksOpen: canAct && pending,
-    escalated: roundTwo && mode === 'lead' ? assessed.filter((f) => f.core && isEscalated(f)).length : null,
-    finishTo: mode === 'ppu' || finishBlockedBy.length ? '' : judge ? tpbOutcome(counted) : finishOutcome(view, assessed),
+    escalated: leadRoundTwo ? escalated : null,
+    notImplemented: leadRoundTwo ? notImplemented : null,
+    finishTo: mode === 'ppu' || finishBlockedBy.length ? '' : judge ? tpbOutcome(assessed) : finishOutcome(view, assessed),
     finishBlockedBy,
     finishBlockedFields: blocked.map((f) => ({ key: f.key, label: f.label })),
     signoffs,
