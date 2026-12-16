@@ -30,6 +30,7 @@ const pageCriteria = (origins: readonly Origin[]) =>
       kpTypeKeys: [],
       meliaOnly: false,
       origins,
+      assessorIds: [],
       q: null,
     },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },

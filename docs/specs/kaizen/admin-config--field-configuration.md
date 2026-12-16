@@ -57,7 +57,7 @@
 | Target | `server/test/AGENTS.md` |
 | Edit | A DTO that bounds an array or a body (`ArrayMaxSize`, `MaxLength` on a large field) gets one e2e at the maximum over HTTP. The body then crosses the JSON parser limit in `src/common/configure-app.ts`, so the test proves that the transport and the DTO agree. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -67,7 +67,7 @@
 | Target | methodology |
 | Edit | `general-setup/design.md` API section: for every declared size bound (array max, body size), state the transport limit it must fit (body parser, gateway, proxy) and add a task that tests the maximum end to end. A domain bound with no transport check is an unverified contract. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -77,7 +77,7 @@
 | Target | `server/src/admin-config/AGENTS.md` |
 | Edit | Reporting catalog counts: a field with `result_types: ["*"]` applies to every type; expand it before counting rows (2026: 504 applicable fields over 9 types, not the per-type sum of 234). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -87,7 +87,7 @@
 | Target | KZ-admin-config--cycle-timelines-3 |
 | Edit | Add source `admin-config/field-configuration` (a Reporting key at T-2, an admin token at T-11, both through chat despite the plan). Raise severity Low → Medium: a second recurrence ended in a Disqualifier waiver. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -97,7 +97,7 @@
 | Target | KZ-admin-config--cycle-timelines-2 |
 | Edit | Add source `admin-config/field-configuration`: an unreported fixture reformat, and a lint run on one file at T-9. Recurrence noted; severity stays Medium. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P6
 
@@ -107,7 +107,7 @@
 | Target | KZ-auth--user-management--core-3 |
 | Edit | Add source `admin-config/field-configuration`: T-10 attempt 1 (branch claim, 5xx replay claim) and R-5 attempt 1 (false limit math in a comment). Recurrence noted; severity stays Medium. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P7
 
@@ -117,7 +117,7 @@
 | Target | `AGENTS.md` (root), line 32 |
 | Edit | "field configuration per result type" → "field configuration per cycle (draft, preview and published versions per result type)". |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ## Archive-time notes
 

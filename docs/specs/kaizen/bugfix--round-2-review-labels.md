@@ -56,7 +56,7 @@
 | Target | `docs/specs/general-setup/design.md` — Conventions table, after the `Premise Ledger` row |
 | Edit | `\| Values from another source \| A view that shows a value the snapshot does not hold (a live Reporting read) names, in a Premise Ledger row, where that value's display labels come from \|` |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -66,7 +66,7 @@
 | Target | `docs/specs/general-setup/task.md` — Conventions table, `Verification` row |
 | Edit | Append: `A live check on TEST that needs a step still open names the result, the state it must keep, and the actions that would consume it (e.g. "do not finish: finishing releases it to Reporting").` |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### Archive Step 3 (constitution sync)
 

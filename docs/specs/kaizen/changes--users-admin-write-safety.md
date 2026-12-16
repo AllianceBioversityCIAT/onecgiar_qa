@@ -45,7 +45,7 @@ None new. Its root causes are covered by existing lessons, most of which were wr
 | Target | KZ-admin-config--cycle-timelines-1 |
 | Edit | Add source `changes/users-admin-write-safety`: T-7 measured NFR-3 (≤ 20 ms) on the in-memory key store, which cannot evaluate the four MySQL round trips; the task text itself named that harness. Reviewer FAIL; NFR-3 on MySQL left an open gap. |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -55,7 +55,7 @@ None new. Its root causes are covered by existing lessons, most of which were wr
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `changes/users-admin-write-safety`: ~3,600 LOC planned, ≈ 8,200 actual (≈ 75 % tests); cause named in the log: the concurrency harness (SQL-executing driver, contract suite on fake and adapter) and the interceptor decision table. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P3
 
@@ -65,7 +65,7 @@ None new. Its root causes are covered by existing lessons, most of which were wr
 | Target | `docs/trd/trd.md` § 5.1 MySQL (TRD content; no ADR superseded) |
 | Edit | Add table `idempotency_keys` (migration `0002_idempotency_keys`, `idem_key` binary collation): one row per admin and key, request fingerprint, stored answer, lease owner token, `expires_at` (24 h). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -75,7 +75,7 @@ None new. Its root causes are covered by existing lessons, most of which were wr
 | Target | `docs/trd/trd.md` § 6 API Surface & Contracts |
 | Edit | Writes marked `@Idempotent()` accept `Idempotency-Key`; a replay answers with the first response and the `Idempotency-Replayed` header; 409 `IDEMPOTENCY_IN_PROGRESS` (120 s lease) is transient; 422 `IDEMPOTENCY_KEY_REUSED` for a different request; `PUT /users/:id` is the aggregate edit. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -85,4 +85,4 @@ None new. Its root causes are covered by existing lessons, most of which were wr
 | Target | `docs/trd/trd.md` § 11 Error Handling & Observability (the spec said "§ 7 logging"; the TRD was renumbered since) |
 | Edit | Request log lines carry an `idempotency` field; the interceptor writes `event:idempotency` lines with ids only, never the stored body. |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |

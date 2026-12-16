@@ -61,7 +61,7 @@
 | Target | `server/src/database/AGENTS.md` — rules section |
 | Edit | "A `Date` inside a hand-written `sql` template goes through `sql.param(value, column)`, never raw: a raw `Date` reaches mysql2 unencoded and is written in the server's local zone, not UTC. (KZ-changes--review-live-presence-1)" |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -71,7 +71,8 @@
 | Target | `docs/specs/kaizen-log.md` — Active Lessons row of KZ-ingestion--timeline-sync-1 |
 | Edit | Recurrence +1 (KZ-changes--review-live-presence-2): widen the lesson from "stored keys" to "fixtures carry the shape the store returns (same nulls, same set fields)"; raise severity to High. |
 | Severity | Medium |
-| Status | pending |
+| Status | deferred |
+| Apply note | Irregular Target (a file path, not a KZ-id) — re-target to KZ-ingestion--timeline-sync-1 at next pass. |
 
 ### P3
 
@@ -81,7 +82,7 @@
 | Target | `docs/infrastructure.md` § 5 — Infrastructure Rules & Constraints |
 | Edit | "Re-testing a step on TEST: moving `timeline_steps` dates reopens the step, but does not undo the step-close job (finished reviewers, returned results, `timeline_step_jobs` marker). Use a result no one has finished, or a new timeline." |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -91,7 +92,7 @@
 | Target | `server/src/assessment/AGENTS.md` — new section after "The QA Admin acting as a reviewer" |
 | Edit | "## Review presence (spec `changes/review-live-presence`) — `presence.*` files, table `review_presence` (0021). A caller is present only when `writeDecision.writable && !finished`; the answer carries `Person` (id, nickname, admin) only, never a name or email. One beat = 6 statements in round 1. The sweeper deletes rows idle > 10 min (`PRESENCE_SWEEP_INTERVAL_MS`, 0 = off)." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -102,3 +103,4 @@
 | Edit | "`NOT_A_WRITE` makes the request-safety interceptor treat a PUT/DELETE as a read, and is honoured only on URLs ending in `/assessment/presence` (H-1). Never put it on a real write: the write would lose its `Idempotency-Key` and its queue." |
 | Severity | Low |
 | Status | pending |
+| Apply note | front — left for Yeck (Santi, 2026-12-15) |

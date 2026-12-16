@@ -39,7 +39,7 @@ Clean run — one task, one attempt, falsifier red, no rework. Nothing new to le
 | Target | `server/src/admin-config/AGENTS.md` — *Field configuration* file table, after the `field-config-catalog.ts` row |
 | Edit | `\| \`visible-when.ts\` \| Pure \`isVisible(condition, resultType, values)\`: Reporting's \`visible_when\` (\`eq\`, \`in\`, \`any\`, \`all\`; \`$result_type\`), loose equality, fails open on a missing or non-scalar value; \`assessment-view.ts\` drops a hidden top-level field except ToC and core Assessed fields (F-015), and reads it for \`required_when\` too \|` |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### Archive Step 3 (constitution sync)
 

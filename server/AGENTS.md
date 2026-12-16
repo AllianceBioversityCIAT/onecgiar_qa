@@ -4,7 +4,7 @@ NestJS 12 API of OneCGIAR QA. This guide adds to the root `AGENTS.md`; root rule
 
 ## Overview
 
-- **Stack:** NestJS 12 (Express), TypeScript as ES modules (`"type": "module"`, imports end in `.js`), Drizzle ORM + MySQL 8 (workflow state), ElectroDB + DynamoDB (snapshots, not used yet), Vitest, oxlint, Prettier.
+- **Stack:** NestJS 12 (Express), TypeScript as ES modules (`"type": "module"`, imports end in `.js`), Drizzle ORM + MySQL 8 (workflow state), ElectroDB + DynamoDB (result snapshots, `ResultSnapshot`), Vitest, oxlint, Prettier.
 - **Package manager:** `pnpm` only. Never `npm install` here (the client uses npm; the server does not).
 - **API surface:** everything under the global prefix `/api/v1`. Every route is authenticated by default; `GET /api/v1/health` and the auth entry points are the only public ones (see `src/auth/AGENTS.md`).
 - **Architecture:** modular monolith (TRD ADR-001). Feature modules live under `src/<module>/`; they talk through exported providers, never through each other's internals.
@@ -14,15 +14,16 @@ NestJS 12 API of OneCGIAR QA. This guide adds to the root `AGENTS.md`; root rule
 | Path | What lives there | Guide |
 |---|---|---|
 | `src/main.ts` | Bootstrap: `configureApp(app)` + listen on `PORT` (default 3000) | — |
-| `src/app.module.ts` | Root module: global config validation, DB modules, `UsersModule`, `AuthModule`, `AdminConfigModule`, the two global guards | — |
+| `src/app.module.ts` | Root module: global config validation, DB modules, `UsersModule`, `AuthModule`, `AdminConfigModule`, `IngestionModule`, the two global guards | — |
 | `src/app.controller.ts` | `GET /api/v1/health` (public) | — |
 | `src/common/` | HTTP wiring shared by app and e2e: prefix, helmet, CORS, cookies, body parsing, validation pipe, the response standard (envelope, error catalog, field errors), request id, OpenAPI document | `src/common/AGENTS.md` |
 | `src/config/` | Env validation and typed config namespaces | `src/config/AGENTS.md` |
 | `src/database/` | Drizzle (MySQL) and DynamoDB modules, schema, seeds | `src/database/AGENTS.md` |
 | `src/users/` | Users, roles, role assignments, program scope, permission catalog, `can()` / `canReview()`, current-user cache, the admin API (`/users`, `/catalogs`) with audit | `src/users/AGENTS.md` |
 | `src/admin-config/` | Cycles and QA timelines: cycle create/list/activate, timeline defaults, create (official/additional, scope, 1-5 dated steps), list/detail with computed status and readiness, user assignment, timeline edit; field configuration per cycle (draft, preview, publish of immutable versions from the Reporting catalog of the cycle's year). Admin only; Rome-date rules | `src/admin-config/AGENTS.md` |
+| `src/ingestion/` | Step-1 loads (`IngestionModule`) | `src/ingestion/AGENTS.md` |
 | `src/auth/` | Cognito client, token verification, admission, login/session controllers, password recovery, global guards, decorators | `src/auth/AGENTS.md` |
-| `src/notifications/` | Transactional email through the One CGIAR Notification Microservice (`EmailClient`, never throws) and the access email (`AccessNotifier`: granted / roles updated / removed, in the app's "JP" palette), sent after a committed change of a user's access | — |
+| `src/notifications/` | Transactional email through the One CGIAR Notification Microservice (`EmailClient`, never throws) and the access email (`AccessNotifier`: granted / roles updated / removed, in the app's "JP" palette), sent after a committed change of a user's access. It exports `EmailClient` and the shared email style (`email-style.ts`); `assessment` uses them for the step-1 reminder and imports nothing from `access-email.ts` (W-8) | — |
 | `drizzle/` | Generated SQL migrations (drizzle-kit). Never hand-edit an applied migration | `src/database/AGENTS.md` |
 | `test/` | e2e suites over the real app (`*.e2e-spec.ts`) and their fakes | `test/AGENTS.md` |
 

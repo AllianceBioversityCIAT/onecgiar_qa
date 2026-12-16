@@ -50,7 +50,7 @@
 | Target | `docs/specs/general-setup/design.md` (Conventions → Premise Ledger) |
 | Edit | When a change adds a caller or role to a write that is deduplicated or feeds metrics (unique key, once-per-step row), the ledger lists the key and every path that now reaches the write — including default entries such as the Admin's automatic act-as (F-035) — and states whose row wins. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -60,7 +60,7 @@
 | Target | methodology |
 | Edit | Premise Ledger: a change that widens who may call a deduplicated or metrics write must list the dedupe key and every path (including default/implicit ones) that now reaches it, and say whose record wins the key. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -70,7 +70,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `bugfix/ai-events-acting-admin` — recurrence (×1.9): sized from the gates (9 e2e cases + unit + client spec) but the per-gate fixture setup (a second round-2 world with its own AI item) was not counted. Note: budget each gate's fixture/world setup, not only its assertions. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### Archive Step 3 (constitution sync)
 

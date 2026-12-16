@@ -46,7 +46,7 @@ No new lesson. The one improvement signal (test budget) is a recurrence, recorde
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `bugfix/ai-reason-level-number` — recurrence (test LOC ×2.5: T-1 256 lines for reader, view, SP JSON and CSV pins; T-2 new service spec 272 lines with a counted fake). The execution log itself named this lesson at the tripwire. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### Archive Step 3 (constitution sync)
 

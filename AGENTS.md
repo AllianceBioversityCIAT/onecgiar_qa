@@ -29,14 +29,16 @@ These documents are the constitution. Read them before proposing, specifying or 
 | Domain | Covers |
 |---|---|
 | `auth` | Cognito login/refresh, token verification, users and scoped roles |
-| `admin-config` | Cycles and QA timelines (dated steps, rounds, scope, assigned users — `server/src/admin-config/`), field configuration per result type |
+| `admin-config` | Cycles and QA timelines (dated steps, rounds, scope, assigned users — `server/src/admin-config/`), field configuration per cycle (draft, preview and published versions per result type) |
 | `ingestion` | Reporting API integration, snapshots, sync |
+| `assessment` | Step-by-step assessment of loaded results: worklist, field validations, comments, ends, release to Reporting (`server/src/assessment/`) |
 | `evaluation` | Field-by-field review |
 | `comments` | Comment flow and state machine |
 | `escalation` | Lead → TPB → PPU |
 | `ai-assist` | AI suggestions and usage tracking |
 | `history` | Snapshot history and diffs |
 | `dashboards` | Progress views |
+| `notifications` | In-app updates for people (bell, Notifications page); mock data today |
 | `bugfix`, `changes`, `epic` | Cross-cutting fixes, small changes, multi-spec efforts |
 
 Also: `docs/specs/kaizen/` (one entry per spec, written by the `kaizen` skill) and `docs/specs/audits/` (one report per `/akili-audit`). Their `README.md` files are scaffolding, never entries.
@@ -67,9 +69,11 @@ A green run should print one summary line; failures always print in full.
 
 | Package | Command |
 |---|---|
-| server | `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot` |
+| server | `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot && npx tsc --noEmit -p tsconfig.json` |
 | server (HTTP surface) | `cd server && pnpm test:e2e --reporter=dot` |
 | client | `cd client && npx ng build && npx ng test --watch=false` |
+
+`tsc -p tsconfig.json` type-checks spec files, which vitest and `pnpm build` skip; record any pre-existing errors as the baseline.
 
 ## Module Guides
 
@@ -77,11 +81,13 @@ Root rules always apply; a child guide only adds or narrows. Guides follow the [
 
 - `client/CLAUDE.md` — Angular/TypeScript conventions and accessibility rules for the front.
 - `server/AGENTS.md` — NestJS API: layout, commands, code conventions, security rules.
-  - `server/src/auth/AGENTS.md` — Cognito client, token verification, admission, session cookies, guards and decorators.
-  - `server/src/users/AGENTS.md` — users, roles, role assignments, permission catalog, `can()`, current-user cache.
+  - `server/src/auth/AGENTS.md` — Cognito client and admin client (`CognitoAdminModule`), token verification, admission, session cookies, guards and decorators.
+  - `server/src/users/AGENTS.md` — users, roles, role assignments, program scope and exclusions, permission catalog, `can()`/`canReview`, current-user cache, the admin API (`/users`, `/catalogs`) and audit.
   - `server/src/database/AGENTS.md` — Drizzle/MySQL and DynamoDB wiring, schema guarantees, migrations and seeds.
   - `server/src/config/AGENTS.md` — environment variables, validation, typed config, secrets.
   - `server/src/admin-config/AGENTS.md` — cycles, QA timelines and the field configuration per cycle: modules, lock order, activation retry, validation flow, draft revision and publish race, Europe/Rome clock.
+  - `server/src/ingestion/AGENTS.md` — step-1 loads from Reporting: routes, the load runner (lots, retries, lease), memberships and snapshots, KP rule and release.
+  - `server/src/assessment/AGENTS.md` — assessment module: bindings (DD-1), lock order, unit of work and retries, release outbox, logging and privacy, testing.
   - `server/src/common/AGENTS.md` — HTTP bootstrap (`configureApp`), the response standard (envelope, error catalog, field errors), request id.
   - `server/test/AGENTS.md` — e2e suites, test world, fakes and test rules.
 
@@ -168,7 +174,8 @@ Effort is per task and orthogonal to the tier: the tier picks the model, effort 
 
 | Skill | Applies to | When to load |
 |---|---|---|
-| `nestjs-expert` | `server/` | Any NestJS module, DI, guards, interceptors, testing |
+| `nestjs-feature` | `server/` | Adding or changing endpoints: modules, controllers, services, validation, status codes, error bodies |
+| `nestjs`, `nestjs-auth`, `nestjs-data`, `nestjs-production`, `nestjs-testing` | `server/` | Project layout and module system; auth and permissions; Drizzle persistence and migrations; config, logs and health; unit and e2e tests |
 | `nestjs-best-practices` | `server/` | Designing or reviewing modules, security, error handling |
 | `api-design-principles` | `server/` API, client consumers | New or changed endpoints, DTOs, pagination, error envelope |
 | `error-handling-patterns` | `server/`, `client/` | Exception filters, job failures, retries, front error states |

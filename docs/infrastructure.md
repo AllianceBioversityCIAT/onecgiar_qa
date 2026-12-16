@@ -60,6 +60,7 @@ Cloud region: AWS **us-east-1**. The API stays on its own subdomain; no extra pr
 - No secrets in the repo; `.env` files are git-ignored.
 - One DynamoDB table per env; never share tables between envs.
 - Every AWS resource carries the project tags used on `feature/qa-ssr-lambda`.
+- Re-testing a step on TEST: moving `timeline_steps` dates reopens the step, but does not undo the step-close job (finished reviewers, returned results, `timeline_step_jobs` marker). Use a result no one has finished, or a new timeline.
 
 ## 6. Local Environment
 

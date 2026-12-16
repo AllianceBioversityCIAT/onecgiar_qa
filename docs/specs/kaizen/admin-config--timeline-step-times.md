@@ -61,7 +61,7 @@
 | Target | methodology |
 | Edit | `/akili-specify` premise ledger: a premise marked `UNVERIFIED` with **High** impact whose check is a single command (tool behavior, a CLI flag, a generator's output) is probed during specify, and its row records the command and result. Only premises that need a human, credentials or a shared environment may be deferred to a task. |
 | Severity | High |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P2
 
@@ -71,7 +71,7 @@
 | Target | `docs/specs/general-setup/task.md` |
 | Edit | Add to the task template's Verification notes: "Every grep or command written here was run once against HEAD while specifying, and its current output is quoted (expected count included)." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P3
 
@@ -81,7 +81,7 @@
 | Target | methodology |
 | Edit | `/akili-specify` tasks gate: dry-run each task's verification command against HEAD and quote its output. A scenario whose THEN states a status lists every precondition the status rules use (e.g. "the timeline has a load"). |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P4
 
@@ -91,7 +91,7 @@
 | Target | `server/test/AGENTS.md` |
 | Edit | Add: "An OpenAPI pin for a request DTO asserts its `required` list as well as its properties; `@ApiProperty` defaults to required, so every `@IsOptional()` property sets `required: false`." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -101,7 +101,7 @@
 | Target | KZ-auth--user-management--core-1 |
 | Edit | Recurrence: `admin-config/timeline-step-times` — DD-3's `@ts-expect-error` gate (`rome-date.spec.ts`) was proven only by a hand-run `tsc`, because no gate type-checks spec files and two existing `tsc` errors still block a typecheck command. Add this spec as a source; raise to High (second recurrence of an unfixed gate). |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P6
 
@@ -121,7 +121,7 @@
 | Target | `docs/trd/trd.md` (module table, `admin-config` row, line ~149) |
 | Edit | Replace "dates are `Europe/Rome` calendar days" with "step boundaries are `Europe/Rome` wall-clock minutes (`QA_TIME_ZONE`); cycle spans stay calendar days (spec `admin-config/timeline-step-times`)". |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P8
 
@@ -131,4 +131,4 @@
 | Target | `docs/trd/trd.md` (data model, `timeline_steps` row, line ~178) |
 | Edit | Replace "opens_on, closes_on (`date`, Rome calendar days) … CHECKs: closes_on ≥ opens_on" with "opens_at, closes_at (`datetime`, Rome wall-clock minute, migration `0006`) … CHECKs: closes_at > opens_at". |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |

@@ -47,7 +47,7 @@ None new. The budget overrun repeats an existing root cause (P1).
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source spec `bugfix/ai-enqueue-field-version` (≈615 LOC vs ~250; tests ≈360 of it). Recurrence 5, and the first after the Budget convention was applied (`general-setup/design.md` Conventions → Budget, 06:59 the same day): the design § 10 line (12:04) still gave one test total ("≈170 tests/fakes/docs") with no per-gate list, while T-2 needed a disagreeing fake and per-lot log spies. The convention exists but was not applied at specify time; see P4. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -57,7 +57,7 @@ None new. The budget overrun repeats an existing root cause (P1).
 | Target | `docs/specs/assessment/ai-suggestions/requirements.md:19` — FR-1 (design § 10 reversion challenge, validation R-2) |
 | Edit | Replace `(\`effectiveFor(cycleId, timelineId, resultTypeKey)\`, or the version its assessment pinned)` with `(the version its assessment pinned, else the cycle's latest published version — \`bugfix/ai-enqueue-field-version\`, 2026-12-02)`. |
 | Severity | Medium |
-| Status | pending |
+| Status | rejected (archived specs are frozen history) |
 
 ### P3
 
@@ -67,7 +67,7 @@ None new. The budget overrun repeats an existing root cause (P1).
 | Target | `AGENTS.md:171` — Skill Map |
 | Edit | Delete the row `` | `nestjs-expert` | `server/` | Any NestJS module, DI, guards, interceptors, testing | `` (retired skill; `nestjs-best-practices` on the next row stays). |
 | Severity | Low |
-| Status | pending |
+| Status | superseded (resolved by cycle-reporting-phase#P7, Santi 2026-12-15) |
 
 ### P4
 
@@ -77,7 +77,7 @@ None new. The budget overrun repeats an existing root cause (P1).
 | Target | AKILI `/akili-specify` Step 2.4 (Budget) |
 | Edit | Before writing the `**Budget (tripwire):**` line, list the requirements' defect-class gates and give each one suite with its LOC; a single "≈N tests" total fails the step. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### Archive Step 3 (constitution sync)
 

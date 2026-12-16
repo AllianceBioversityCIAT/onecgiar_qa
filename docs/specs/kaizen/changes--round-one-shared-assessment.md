@@ -46,7 +46,7 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | KZ-admin-config--cycle-timelines-1 |
 | Edit | Add source `changes/round-one-shared-assessment`: T-8 — the real `findMemberships` second query never ran in any test (every test used the in-memory `assessmentEnded` flag); T-6 — the injected pause recorded the requested gap, not the jittered production wait. Two Reviewer FAILs from fake-only evidence for a real adapter / timer. Recurrence noted (also in `changes--move-ahead-early-step-two` T-3, `users-admin-write-safety` T-7). |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -56,7 +56,7 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `changes/round-one-shared-assessment`: budget 5,500 LOC re-baselined three times to 18,000; final ≈ 16,080. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P3
 
@@ -66,7 +66,7 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | KZ-auth--user-management--core-3 |
 | Edit | Add source `changes/round-one-shared-assessment`: FR-5 and design § 8 said "Assessed by" shows in the Overview list "as before"; no such list existed (test-report gap 1, clause dropped). T-6's docstring and `docs/infrastructure.md` claimed sends "at least `RELEASE_BATCH_PAUSE_MS` apart" while the code jittered the gap. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -76,7 +76,8 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `.agents/` (personas) |
 | Edit | Run `akili doctor --agents --fix` on `staging`: leader `primary-instructions`, `test-harness`; reviewer `audit-checklist`; tester `context-alignment`, `prove-behavior` reported OUTDATED (akili-specs v2.47.0). |
 | Severity | Low |
-| Status | pending |
+| Status | deferred |
+| Apply note | Persona drift needs an `akili doctor --agents` run, not a verbatim edit. |
 
 ### P5
 
@@ -86,7 +87,8 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `server/src/database/AGENTS.md` |
 | Edit | Add migration `0019_round_one_shared_assessment`: tables `assessment_reviewers` (PK `assessment_id`, `user_id`; `as_admin`, sign-off, `last_change_at` — copy the column names from the 0019 SQL) and `timeline_step_jobs` (one `reminder` / `close` marker per step); columns `result_assessments.ended_by_system`, `timeline_results.round_one_unfinished_at`, `round_one_unreviewed_keys`. |
 | Severity | Medium |
-| Status | pending |
+| Status | deferred |
+| Apply note | No verbatim edit (VAGUE): column names must be copied from the 0019 SQL. |
 
 ### P6
 
@@ -96,7 +98,8 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `server/src/assessment/AGENTS.md` |
 | Edit | Round 1: Finish is a per-reviewer sign-off (no end); the step-1 close timer (`step-close.*`, reminder 3 days before) ends open results as Returned / Quality Assessed / Not finished; `assessedBy` lists every reviewer; the Admin can finish after the close or *Release as is*. Round 2: the Lead reviews every field of a carried result but escalates core fields only. Refresh the statement counts. |
 | Severity | Medium |
-| Status | pending |
+| Status | deferred |
+| Apply note | No verbatim edit (VAGUE): "refresh the statement counts" needs a recount. |
 
 ### P7
 
@@ -106,7 +109,7 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `server/src/config/AGENTS.md` |
 | Edit | Add `step-close.config.ts`: `STEP_CLOSE_SWEEP_INTERVAL_MS` (close / reminder sweep) and `RELEASE_BATCH_PAUSE_MS` (gap between release sends, no jitter). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P8
 
@@ -116,7 +119,7 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `server/test/AGENTS.md` |
 | Edit | Add `support/in-memory-step-close.ts` (in-memory step-close store for service and e2e suites). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P9
 
@@ -126,7 +129,7 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `server/src/ingestion/AGENTS.md` (+ its front-contract § 8) |
 | Edit | Add: the step-3 load is refused with 409 `LOAD_ROUND_ONE_OPEN` (`error.count`) while round 1 is open; the preview carries `roundOneOpen` and `toLoad.carried`; a not-finished round-1 membership is `carried` into round 2. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P10
 
@@ -136,7 +139,8 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `server/src/common/AGENTS.md` (error envelope) and `docs/trd/trd.md` § 6 |
 | Edit | The error envelope may carry `error.count` (number) next to `code` and `fields` (validation W-3). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
+| Apply note | Applied to server/src/common/AGENTS.md and docs/trd/trd.md § 6 (`count?` in the error shape). |
 
 ### P11
 
@@ -146,7 +150,7 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `server/AGENTS.md` (`src/notifications/` row) |
 | Edit | `notifications` exports `EmailClient` and the shared email style (`email-style.ts`); `assessment` uses them for the step-1 reminder and imports nothing from `access-email.ts` (W-8). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P12
 
@@ -156,7 +160,8 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `docs/trd/trd.md` § 3 (QAS) and § 7.4 Closure (TRD content; no ADR superseded) |
 | Edit | § 3: add the NFR-1 statement-count measure under QAS-PERF-2 and a QAS row for NFR-3 (paced release sends). § 7.4: the step-1 close timer ends open round-1 results and releases them paced by `RELEASE_BATCH_PAUSE_MS` (W-10). |
 | Severity | Low |
-| Status | pending |
+| Status | deferred |
+| Apply note | No verbatim edit (VAGUE): QAS rows for NFR-1 / NFR-3 must be composed. |
 
 ### P13
 
@@ -166,4 +171,5 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `docs/infrastructure.md` (MySQL row, ~line 28) |
 | Edit | Replace "TEST/PROD instances to confirm" with the confirmed TEST and PROD instances (owner: Cris / Infra; no hosts or credentials in the repo). |
 | Severity | Low |
-| Status | pending |
+| Status | deferred |
+| Apply note | Needs Cris's confirmed TEST/PROD instance names (not in the repo). |

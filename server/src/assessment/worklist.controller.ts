@@ -83,6 +83,8 @@ export class WorklistController {
       {
         statuses: query.status,
         programIds: query.programId,
+        // @akili-spec changes/worklist-assessor-filter (WAF-R-1)
+        assessorIds: query.assessedBy,
         resultTypeKeys: query.resultTypeKey,
         origins: query.origin,
         kpTypeKeys: query.kpType,
@@ -100,7 +102,7 @@ export class WorklistController {
   @ApiOperation({
     summary: 'The filter options of a worklist',
     description:
-      'The programs and result types inside the caller scope, the KP types of the memberships the caller lists, and every QA status. A timeline that is not offered to the caller is a 404.',
+      'The programs and result types inside the caller scope, the KP types of the memberships the caller lists, every QA status, and the assessors (`id` and `nickname` only) who appear in "Assessed by" of a row inside the caller scope. A timeline that is not offered to the caller is a 404.',
   })
   @ApiOkEnvelope(WorklistOptionsModel)
   @ApiErrorResponses(TIMELINE_ERRORS)
