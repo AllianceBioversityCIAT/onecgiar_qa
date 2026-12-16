@@ -26,6 +26,9 @@ const EXPORT_PARAMS = ['status', 'resultTypeKey', 'center'] as const satisfies r
 /** Same as the request-safety interceptor's default: no eternal spinner. */
 const SP_TIMEOUT_MS = 30_000;
 
+/** QA-24: the server walks every comment of the timeline before the first byte; 30 s would cut a large program (as F-061's export). */
+const SP_EXPORT_TIMEOUT_MS = 120_000;
+
 const SESSION_GONE = (): ApiError =>
   new ApiError({
     status: 401,
@@ -116,22 +119,24 @@ export class SpApi {
       const values = query[key];
       if (values?.length) params = params.set(key, values.join(','));
     }
-    return this.call((headers) =>
-      this.http
-        .get(`${this.base}/sp/timelines/${timelineId}/comments.xlsx`, { headers, params, observe: 'response', responseType: 'blob' })
-        .pipe(catchError((error: unknown) => from(blobError(error)).pipe(switchMap((e) => throwError(() => e))))),
+    return this.call(
+      (headers) =>
+        this.http
+          .get(`${this.base}/sp/timelines/${timelineId}/comments.xlsx`, { headers, params, observe: 'response', responseType: 'blob' })
+          .pipe(catchError((error: unknown) => from(blobError(error)).pipe(switchMap((e) => throwError(() => e))))),
+      SP_EXPORT_TIMEOUT_MS,
     );
   }
 
   /** Adds the bearer, the timeout, and ends the SP session on a 401. */
-  private call<T>(send: (headers: HttpHeaders) => Observable<T>): Observable<T> {
+  private call<T>(send: (headers: HttpHeaders) => Observable<T>, timeoutMs = SP_TIMEOUT_MS): Observable<T> {
     return defer(() => {
       const token = this.session.token();
       if (!token) {
         this.session.expire('session_expired');
         return throwError(() => SESSION_GONE());
       }
-      return send(new HttpHeaders({ Authorization: `Bearer ${token}` })).pipe(timeout(SP_TIMEOUT_MS));
+      return send(new HttpHeaders({ Authorization: `Bearer ${token}` })).pipe(timeout(timeoutMs));
     }).pipe(
       catchError((error: unknown) => {
         const apiError = toApiError(error);
