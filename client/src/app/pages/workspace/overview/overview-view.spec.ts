@@ -273,9 +273,59 @@ describe('OverviewView (real data + Sample blocks)', () => {
   });
 
   it('a reviewer without real blocks gets no empty grid: their work and the timelines only', async () => {
-    const el = await render('tpb', [{ role: 'TPB' }]);
+    const el = await render('ppu', [{ role: 'PPU' }]);
     expect(el.querySelector('[data-testid="overview-sample-block"]')).toBeNull();
     expect(el.querySelector('.xl\\:grid-cols-12')).toBeNull();
+  });
+
+  describe('F-086: the TPB\'s decisions come from the worklist it already reads (Santi, 16-dic)', () => {
+    const split = (el: HTMLElement) => el.querySelector('qa-ov-split');
+    /** The worklist lists the timeline for this role (the Overview loads a role's rows only from its own timelines). */
+    const as = (role: 'TPB' | 'PPU') => {
+      mine = { ...WORKLIST_TIMELINES, timelines: WORKLIST_TIMELINES.timelines.map((t) => ({ ...t, roles: [role] })) };
+    };
+    const parts = (el: HTMLElement) =>
+      [...(split(el)?.querySelectorAll('li') ?? [])].map((li) => [...li.querySelectorAll('span')].map((x) => x.textContent?.trim()).join(' '));
+
+    it('splits the escalated results into to decide, sent to PPU and quality assessed, with real counts and no Sample tag', async () => {
+      as('TPB');
+      rows = [row(1, 'pending_tpb_review'), row(2, 'pending_tpb_review'), row(3, 'pending_ppu'), row(4, 'quality_assessed'), row(5, 'auto_validated')];
+      const el = await render('tpb', [{ role: 'TPB' }]);
+      expect(split(el)).not.toBeNull();
+      expect(split(el)?.closest('[data-testid="overview-sample-block"]')).toBeNull();
+      expect(split(el)?.className).toContain('xl:col-span-12');
+      expect(parts(el)).toEqual(['To decide 50% 2', 'Sent to PPU 25% 1', 'Quality assessed 25% 1']);
+    });
+
+    it('uses the same words and counts as the TPB\'s "Your work" rows, so both blocks agree', async () => {
+      as('TPB');
+      rows = [row(1, 'pending_tpb_review'), row(3, 'pending_ppu'), row(4, 'quality_assessed')];
+      const el = await render('tpb', [{ role: 'TPB' }]);
+      const work = el.querySelector('qa-ov-your-work')?.textContent?.replace(/\s+/g, ' ') ?? '';
+      for (const label of ['To decide', 'Sent to PPU', 'Quality assessed']) expect(work).toContain(label);
+      expect(parts(el)).toEqual(['To decide 33% 1', 'Sent to PPU 33% 1', 'Quality assessed 33% 1']);
+    });
+
+    it('with one part only (all still to decide), the bar is one color and the other rows read 0', async () => {
+      as('TPB');
+      rows = [row(1, 'pending_tpb_review'), row(2, 'pending_tpb_review')];
+      const el = await render('tpb', [{ role: 'TPB' }]);
+      expect(split(el)?.querySelectorAll('[role="img"] > span').length).toBe(1);
+      expect(parts(el)).toEqual(['To decide 100% 2', 'Sent to PPU 0% 0', 'Quality assessed 0% 0']);
+    });
+
+    it('BUT NOT: no block while the TPB has no escalated result, nor for another reviewing role', async () => {
+      as('TPB');
+      rows = [row(1, 'pending'), row(2, 'auto_validated')];
+      const tpb = await render('tpb', [{ role: 'TPB' }]);
+      expect(tpb.querySelector('qa-ov-your-work')).not.toBeNull();
+      expect(split(tpb)).toBeNull();
+      TestBed.resetTestingModule();
+      as('PPU');
+      rows = [row(1, 'pending_ppu'), row(2, 'quality_assessed')];
+      expect(split(await render('ppu', [{ role: 'PPU' }]))).toBeNull();
+    });
+
   });
 
   it('when turned on, tags only the blocks without an endpoint as "Sample", with the reason on hover', async () => {
