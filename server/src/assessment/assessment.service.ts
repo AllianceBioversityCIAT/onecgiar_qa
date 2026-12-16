@@ -1232,7 +1232,17 @@ export class AssessmentService {
         if (undecided.length > 0) {
           throw new AssessmentCoreUndecidedError(undecided);
         }
-        const green = await this.tpbEffectiveOf(assessments, membership, lead);
+        const ni = await this.tpbNotImplementedFields(
+          assessments,
+          membership,
+          lead,
+        );
+        const green = await this.tpbEffectiveOf(
+          assessments,
+          membership,
+          lead,
+          ni,
+        );
         const withAssessor = new Set(
           items
             .filter((item) => item.decision === 'tpb_agree_assessor')
@@ -1242,7 +1252,8 @@ export class AssessmentService {
           core.map((key) => ({
             key,
             effectiveGreen: green(key, state.get(key)),
-            escalated: withAssessor.has(key),
+            // @akili-spec changes/lead-not-implemented-highlight (LNI-R-4, round-2 N-1): a field with a live not_implemented case is grey and highlighted, so the TPB end escalates it to the PPU.
+            escalated: withAssessor.has(key) || ni.has(key),
           })),
         );
         if (typeof outcome === 'object') {
@@ -2013,6 +2024,7 @@ export class AssessmentService {
     assessments: AssessmentWriteStore,
     membership: MembershipRecord,
     lead: NonNullable<MembershipRecord['leadAssessment']>,
+    notImplemented: ReadonlySet<string> = new Set(),
   ): Promise<(key: string, stored: boolean | undefined) => boolean> {
     const carried = await this.effectiveOf(assessments, membership);
     const leadMarks = new Map(
@@ -2021,7 +2033,33 @@ export class AssessmentService {
         row.validated,
       ]),
     );
-    return (key, stored) => stored ?? carried(key, leadMarks.get(key));
+    // LNI-R-2, DD-4: a field with a live not_implemented case is grey at step 4, whatever the marks below.
+    return (key, stored) =>
+      !notImplemented.has(key) &&
+      (stored ?? carried(key, leadMarks.get(key)));
+  }
+
+  /**
+   * changes/lead-not-implemented-highlight (LNI-R-4): the fields of the result
+   * that carry a live `not_implemented` comment, over the round-1 assessment
+   * and the Lead's step-3 one. Per field: the TPB never marks these green.
+   */
+  private async tpbNotImplementedFields(
+    assessments: AssessmentWriteStore,
+    membership: MembershipRecord,
+    lead: NonNullable<MembershipRecord['leadAssessment']>,
+  ): Promise<ReadonlySet<string>> {
+    const ids = [membership.previousAssessmentId, lead.id].filter(
+      (id): id is number => id !== null,
+    );
+    const live = (
+      await Promise.all(ids.map((id) => assessments.findLiveCommentStates(id)))
+    ).flat();
+    return new Set(
+      live
+        .filter((comment) => comment.state === 'not_implemented')
+        .map((comment) => comment.fieldKey),
+    );
   }
 
   /**
@@ -2152,11 +2190,21 @@ export class AssessmentService {
         lead,
         await assessments.findDecisions(locked.id),
       );
+      const ni = await this.tpbNotImplementedFields(
+        assessments,
+        membership,
+        lead,
+      );
       const wanted = tpbFieldGreen(
         items.filter((item) => item.fieldKey === target.fieldKey),
-        false, // the live-not-implemented flag is wired later; false keeps today's result
+        ni.has(target.fieldKey),
       );
-      const green = await this.tpbEffectiveOf(assessments, membership, lead);
+      const green = await this.tpbEffectiveOf(
+        assessments,
+        membership,
+        lead,
+        ni,
+      );
       if (
         wanted !== null &&
         green(target.fieldKey, state.get(target.fieldKey)) !== wanted

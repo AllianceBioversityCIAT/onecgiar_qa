@@ -135,3 +135,29 @@
 - Stale child guide: `server/src/assessment/AGENTS.md` scope rows (about :93 and :112) still describe TPB = `leadEscalated`, PPU = `tpbEscalated`. Pending item for `/akili-archive` (shared-file write discipline: not edited on this spec branch).
 - Parent `## Module Guides` index: no change.
 - CodeGraph: not initialized — no re-index.
+
+### T6 — TPB with NI cases (mixed route)
+
+- **Status:** PASS · 2026-12-16 · attempts: 1 · gate auto-approved (Santi's run-to-end instruction)
+- **Skills / effort:** nestjs-testing · medium (as listed)
+- **Attempt 1**
+  - Files changed: `server/src/assessment/assessment.service.ts` (+53/−5), `server/test/assessment-round-two-tpb-ni.e2e-spec.ts` (new)
+  - New private `tpbNotImplementedFields` → per-field set of fieldKeys with a live `not_implemented` comment over `[previousAssessmentId, lead.id]` (same sources as `tpbItems`). TPB end flag `withAssessor.has(key) || ni.has(key)`; TPB decide write `tpbFieldGreen(items, ni.has(target.fieldKey))` (T2 placeholder gone); `tpbEffectiveOf` optional `notImplemented` set → never reads green on those keys. `findEscalationThread` and `tpbItems` unchanged (NI listed as context, no choices).
+  - Red run (pre-T6): case (b) Finish `AssertionError: expected 409 to be 200` (`ASSESSMENT_CORE_UNDECIDED`); case (a) `expected [ { fieldKey: 'general.title', validated: true } ] to not deep equally contain …`; case (c) 409.
+  - Falsifiers executed: end flag without `ni.has(key)` → (a)(b)(c) `expected 409 to be 200` (CORE_UNDECIDED); `tpbFieldGreen(items, false)` → (a) step-4 green written; NI also removed from `tpbEffectiveOf` → (a) fails.
+  - Implementer gate (final full runs): lint 0 errors; tsc 55; unit 7 failed (baseline) | 6618 passed; e2e 67 files / 1916 passed; build OK; IMPORT OK.
+  - Evidence re-run (Leader inline): **VERIFIED** — TPB e2e (3 files) 23 passed; `assessment-view-tpb`, `assessment.store-tpb`, `round-two-tpb-rules` 43 passed.
+  - Reviewer: **PASS** — LNI-R-4 both scenarios, LNI-R-2 at step 4 (no step-4 green written or read); disqualifier met (cases a and b); corrected falsifier still bites (a stored step-4 green would read green and feed `tpbMarks` at step 5). TPB read view needs no change: it reads the step-4 mark else the Lead mark, T6 never writes one and T3 clears the Lead's; not in T6 scope.
+- **spawns:** implementer 50 calls, 139947 tokens, ended complete; reviewer reported on completion
+- **ADVISORY (4R, not gating):** no e2e asserts a TPB reader's `effectiveValidated === false` for the NI field; `findLiveCommentStates` read twice per id (tpbItems + NI set); `ppuEffectiveOf` still calls `tpbEffectiveOf` without the NI set (T7 note); `server/src/assessment/AGENTS.md:99` "Field green (DD-T8)" row lacks the NI override → archive pending item (shared-file discipline).
+- **Not Done / Assumptions (verbatim summary):** PPU paths untouched (`ppuEffectiveOf` without NI is T7's call); TPB read path in `assessment-view.ts` not touched (Reviewer: no change needed).
+- **Decisions:** tests deviate from "TPB end and decide service specs plus one e2e" — no service-spec harness exists for the TPB end/decide; the e2e drives the real service (accepted by the Reviewer). Execute-time spec edit — `tasks.md` T6 Falsifier second clause: "→ case (a) ends `quality_assessed`" → "→ case (a) writes a step-4 green on F (the end flag and `tpbEffectiveOf` still carry the NI set, so the end stays `escalated`)". Reason: observed falsifier. Carried to the T7 Reviewer brief. T2 forward pointer (per-field `hasLiveNi`) closed.
+- **Requirements covered:** LNI-R-4 (both scenarios); LNI-R-2 (grey at step 4).
+- **Running totals vs budget:** tasks 6/8 · diff T1–T6 ≈ +1,300/−77 plus 6 new files · review rounds 6/15.
+- **Final verification:** VERIFIED + Reviewer PASS.
+
+#### Forward pointers
+- T7 `[advisory-grade]`: `ppuEffectiveOf` calls `tpbEffectiveOf` without the NI set; with a nullable `tpb` (T7 scope) make sure an NI field reads green at step 5 only through the PPU's own Done-driven mark.
+
+## Constitution Impact: T6
+- `server/src/assessment/AGENTS.md` conventions row "Field green (DD-T8)" (about :99) lacks the NI override (a field with a live NI case never reads or writes a step-4 green). Pending item for `/akili-archive`.
