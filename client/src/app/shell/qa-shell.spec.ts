@@ -11,6 +11,7 @@ import { ActiveCycle } from './active-cycle';
 import { QaShell } from './qa-shell';
 import { WorkspaceLayout } from './workspace-layout';
 import { ResultsFiltersMemory } from '../pages/workspace/results/results-filters-memory';
+import { NO_FILTERS } from '../pages/workspace/results/results-store';
 
 describe('QaShell — sign out', () => {
   const session = { user: signal(null), isSignedIn: () => true, signOut: vi.fn(() => Promise.resolve()) };
@@ -109,7 +110,7 @@ describe('QaShell — top-bar search', () => {
 
   it('from another page it opens Results on the last timeline seen there, with only the search', () => {
     const shell = create(true);
-    TestBed.inject(ResultsFiltersMemory).last = { timelineId: 7, statuses: ['pending'], programIds: [3], typeKeys: [], origins: [], q: 'old' };
+    TestBed.inject(ResultsFiltersMemory).last = { ...NO_FILTERS, timelineId: 7, statuses: ['pending'], programIds: [3], q: 'old' };
     const router = TestBed.inject(Router);
     vi.spyOn(router, 'url', 'get').mockReturnValue('/overview');
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
@@ -143,7 +144,7 @@ describe('QaShell — top-bar search', () => {
     });
     TestBed.overrideComponent(QaShell, { set: { template: '', providers: [{ provide: ActiveCycle, useValue: { card: signal(null), refresh: vi.fn() } }] } });
     const memory = TestBed.inject(ResultsFiltersMemory);
-    const filters = { timelineId: 7, statuses: [], programIds: [], typeKeys: [], origins: [], q: 'soil' };
+    const filters = { ...NO_FILTERS, timelineId: 7, q: 'soil' };
 
     const first = TestBed.createComponent(QaShell);
     memory.last = filters;

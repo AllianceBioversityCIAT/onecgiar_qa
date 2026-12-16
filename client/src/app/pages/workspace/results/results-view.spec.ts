@@ -1376,4 +1376,322 @@ describe('ResultsView on the worklist API', () => {
       expect(api.released).toEqual([]);
     });
   });
+
+  describe('F-095: filter by assessor (MG, 15-Dec), only when the server offers `assessors`', () => {
+    interface Comp { setAssessors(v: readonly string[]): void; clearAll(): void }
+    const comp = (harness: RouterTestingHarness) => harness.routeDebugElement!.componentInstance as Comp;
+    const ASSESSORS = [{ id: 1060, nickname: 'Assessor MC' }, { id: 8, nickname: null }];
+    const withAssessors = () => {
+      api.optionsAnswer = () => of({ ...OPTIONS, assessors: ASSESSORS } as WorklistOptions);
+    };
+    const assessorFilter = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('qa-multi-select button[aria-label="Assessor"], qa-multi-select button[aria-label^="Assessor, "]');
+    const assessorChip = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('button[aria-label="Remove Assessor filter"]');
+
+    it('an older server (no `assessors` in the options): no filter, no chip, nothing sent', async () => {
+      const harness = await open('/results');
+      expect(assessorFilter(harness)).toBeNull();
+      expect('assessedBy' in api.last().query).toBe(false);
+    });
+
+    it('empty `assessors`: no filter either', async () => {
+      api.optionsAnswer = () => of({ ...OPTIONS, assessors: [] } as WorklistOptions);
+      const harness = await open('/results');
+      expect(assessorFilter(harness)).toBeNull();
+    });
+
+    it('with `assessors` the filter shows; a null nickname reads "Assessor #id"', async () => {
+      withAssessors();
+      const harness = await open('/results');
+      const button = assessorFilter(harness)!;
+      expect(button).not.toBeNull();
+      button.click();
+      await settle(harness);
+      const panel = document.querySelector('[role="dialog"], [role="listbox"], [data-multi-panel]') ?? document.body;
+      const labels = [...panel.querySelectorAll<HTMLElement>('[role="checkbox"]')].map((o) => o.textContent?.replace(/\s+/g, ' ').trim());
+      expect(labels).toEqual(expect.arrayContaining([expect.stringContaining('Assessor MC'), expect.stringContaining('Assessor #8')]));
+    });
+
+    it('picking assessors sends `assessedBy` (ids), writes it to the URL with a chip; removing the chip drops both', async () => {
+      withAssessors();
+      const harness = await open('/results');
+      comp(harness).setAssessors(['1060', '8']);
+      await settle(harness);
+      expect(api.last().query.assessedBy).toEqual([1060, 8]);
+      expect(router.url).toContain('assessedBy=1060,8');
+      expect(assessorChip(harness)).not.toBeNull();
+      assessorChip(harness)!.click();
+      await settle(harness);
+      expect('assessedBy' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('assessedBy=');
+    });
+
+    it('`assessedBy` in the URL is read (ids only, once each) and sent on the first request', async () => {
+      withAssessors();
+      await open('/results?assessedBy=1060,1060,8,abc');
+      expect(api.calls[0].query.assessedBy).toEqual([1060, 8]);
+    });
+
+    it('a URL assessor the server does not offer (old server) leaves the query and the URL', async () => {
+      const harness = await open('/results?assessedBy=1060');
+      expect('assessedBy' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('assessedBy=');
+      expect(assessorChip(harness)).toBeNull();
+    });
+
+    it('Clear all drops the assessors too', async () => {
+      withAssessors();
+      const harness = await open('/results?assessedBy=1060');
+      expect(assessorChip(harness)).not.toBeNull();
+      comp(harness).clearAll();
+      await settle(harness);
+      expect('assessedBy' in api.last().query).toBe(false);
+      expect(assessorChip(harness)).toBeNull();
+    });
+
+    it('H1: a URL with assessedBy against a server that offers no assessors: no assessedBy sent, the screen is ready', async () => {
+      const harness = await open('/results?assessedBy=12');
+      expect(api.calls.some((c) => 'assessedBy' in c.query)).toBe(false);
+      expect(text(harness)).not.toContain('The results could not load.');
+      expect(codes(harness)).toEqual(['9890', '9891']);
+    });
+
+    it('H1: only the ids the server offers are sent', async () => {
+      withAssessors();
+      await open('/results?assessedBy=1060,99');
+      expect(api.calls[0].query.assessedBy).toEqual([1060]);
+      expect(api.calls.some((c) => (c.query.assessedBy ?? []).includes(99))).toBe(false);
+    });
+
+    it('H1: a 400 that names assessedBy: "Try again" asks without it, the screen recovers and the filter hides', async () => {
+      withAssessors();
+      let refuse = false;
+      api.pageAnswer = (_id, q) =>
+        q.assessedBy && refuse
+          ? throwError(() => new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'property assessedBy should not exist' }))
+          : of(page([row('9890'), row('9891')]));
+      const harness = await open('/results');
+      refuse = true;
+      comp(harness).setAssessors(['1060']);
+      await settle(harness);
+      expect(text(harness)).toContain('The results could not load.');
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Try again'))!.click();
+      await settle(harness);
+      expect('assessedBy' in api.last().query).toBe(false);
+      expect(codes(harness)).toEqual(['9890', '9891']);
+      expect(assessorFilter(harness)).toBeNull();
+    });
+
+    it('the counters are the server\'s, whatever the filter (they do not follow the rows shown)', async () => {
+      withAssessors();
+      api.pageAnswer = (_id, q) =>
+        of(page(q.assessedBy ? [row('9890')] : [row('9890'), row('9891')], { counters: { pending: 5, finished: 3, total: 8 } }));
+      const harness = await open('/results');
+      const before = text(harness);
+      comp(harness).setAssessors(['1060']);
+      await settle(harness);
+      expect(codes(harness)).toEqual(['9890']);
+      const store = (harness.routeDebugElement!.componentInstance as { store: { counters(): unknown } }).store;
+      expect(store.counters()).toEqual({ pending: 5, finished: 3, total: 8 });
+      expect(before).toBeTruthy();
+    });
+  });
+
+  describe('Knowledge Product type and MELIA filters, only when the server offers `kpTypes`', () => {
+    interface Comp { setKpTypes(v: readonly string[]): void; setMelia(on: boolean): void }
+    const comp = (harness: RouterTestingHarness) => harness.routeDebugElement!.componentInstance as Comp;
+    const KP_TYPES = [
+      { key: 'book', label: 'Book' },
+      { key: 'journal_article', label: 'Journal Article' },
+    ];
+    const withKp = () => (api.optionsAnswer = () => of({ ...OPTIONS, kpTypes: KP_TYPES } as WorklistOptions));
+    const typeFilter = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('qa-multi-select button[aria-label="KP type"], qa-multi-select button[aria-label^="KP type, "]');
+    const meliaSwitch = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelector<HTMLElement>('[data-testid="melia-filter"] [role="switch"]');
+    const chip = (harness: RouterTestingHarness, name: string) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>(`button[aria-label="Remove ${name} filter"]`);
+    const sentKp = () => api.calls.filter((c) => 'kpType' in c.query || 'melia' in c.query);
+
+    it('an older server (no `kpTypes`): no filters, nothing sent even with the params in the URL', async () => {
+      const harness = await open('/results?kpType=book&melia=true');
+      expect(typeFilter(harness)).toBeNull();
+      expect(meliaSwitch(harness)).toBeNull();
+      expect(sentKp()).toHaveLength(0);
+      expect(router.url).not.toContain('kpType');
+      expect(router.url).not.toContain('melia');
+    });
+
+    it('empty `kpTypes`: no type filter, but the MELIA switch shows', async () => {
+      api.optionsAnswer = () => of({ ...OPTIONS, kpTypes: [] } as WorklistOptions);
+      const harness = await open('/results');
+      expect(typeFilter(harness)).toBeNull();
+      expect(meliaSwitch(harness)).not.toBeNull();
+    });
+
+    it('picking types sends `kpType` as csv, writes it to the URL with a chip; removing the chip drops both', async () => {
+      withKp();
+      const harness = await open('/results');
+      expect(typeFilter(harness)).not.toBeNull();
+      comp(harness).setKpTypes(['journal_article', 'book']);
+      await settle(harness);
+      expect(api.last().query.kpType).toEqual(['journal_article', 'book']);
+      expect(router.url).toContain('kpType=journal_article,book');
+      expect(chip(harness, 'KP type')!.parentElement!.textContent).toContain('Journal Article, Book');
+      chip(harness, 'KP type')!.click();
+      await settle(harness);
+      expect('kpType' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('kpType');
+    });
+
+    it('the MELIA switch sends `melia: true` and never `false`', async () => {
+      withKp();
+      const harness = await open('/results');
+      expect(sentKp()).toHaveLength(0);
+      meliaSwitch(harness)!.click();
+      await settle(harness);
+      expect(api.last().query.melia).toBe(true);
+      expect(router.url).toContain('melia=true');
+      expect(chip(harness, 'MELIA')).not.toBeNull();
+      meliaSwitch(harness)!.click();
+      await settle(harness);
+      expect('melia' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('melia');
+    });
+
+    it('a shared link waits for the options: only offered keys are sent, the others leave the URL', async () => {
+      withKp();
+      const harness = await open('/results?kpType=book,ghost&melia=true');
+      expect(sentKp().every((c) => (c.query.kpType ?? []).join() === 'book' && c.query.melia === true)).toBe(true);
+      expect(api.calls.some((c) => (c.query.kpType ?? []).includes('ghost'))).toBe(false);
+      expect(api.calls[0].query.kpType).toEqual(['book']); // the first request already carries only the offered key
+      expect(router.url).toContain('kpType=book');
+      expect(router.url).not.toContain('ghost');
+      expect(typeFilter(harness)).not.toBeNull();
+    });
+
+    it.each(['false', '1', 'TRUE'])('`melia=%s` in the URL is ignored, never sent', async (value) => {
+      withKp();
+      const harness = await open(`/results?melia=${value}`);
+      expect(api.calls.some((c) => 'melia' in c.query)).toBe(false);
+      expect(meliaSwitch(harness)!.getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('a 400 on a query with a KP filter hides both filters and "Try again" asks without them', async () => {
+      withKp();
+      let refuse = false;
+      api.pageAnswer = (_id, q) =>
+        refuse && (q.kpType || q.melia)
+          ? throwError(() => new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'property kpType should not exist' }))
+          : of(page([row('9890')]));
+      const harness = await open('/results');
+      refuse = true;
+      meliaSwitch(harness)!.click();
+      await settle(harness);
+      expect(text(harness)).toContain('The results could not load.');
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Try again'))!.click();
+      await settle(harness);
+      expect('melia' in api.last().query).toBe(false);
+      expect(codes(harness)).toEqual(['9890']);
+      expect(typeFilter(harness)).toBeNull();
+      expect(meliaSwitch(harness)).toBeNull();
+    });
+
+    it('Clear all drops the KP filters too', async () => {
+      withKp();
+      const harness = await open('/results?kpType=book&melia=true');
+      expect(chip(harness, 'KP type')).not.toBeNull();
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Clear all'))!.click();
+      await settle(harness);
+      expect('kpType' in api.last().query || 'melia' in api.last().query).toBe(false);
+      expect(chip(harness, 'MELIA')).toBeNull();
+    });
+  });
+
+  describe('Assessor, KP type and MELIA together (F-095 + QA-16/17)', () => {
+    const withBoth = () => {
+      api.optionsAnswer = () =>
+        of({ ...OPTIONS, assessors: [{ id: 1060, nickname: 'Assessor MC' }], kpTypes: [{ key: 'book', label: 'Book' }] } as WorklistOptions);
+    };
+    const chip = (harness: RouterTestingHarness, name: string) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>(`button[aria-label="Remove ${name} filter"]`);
+    const refuse400 = (field: string) =>
+      throwError(() => new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: `property ${field} should not exist` }));
+    const retry = async (harness: RouterTestingHarness) => {
+      await settle(harness);
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Try again'))!.click();
+      await settle(harness);
+    };
+
+    it('the three travel together from the URL, show a chip each and Clear all drops all of them', async () => {
+      withBoth();
+      const harness = await open('/results?assessedBy=1060&kpType=book&melia=true');
+      const q = api.calls[0].query;
+      expect(q.assessedBy).toEqual([1060]);
+      expect(q.kpType).toEqual(['book']);
+      expect(q.melia).toBe(true);
+      expect(chip(harness, 'Assessor')).not.toBeNull();
+      expect(chip(harness, 'KP type')).not.toBeNull();
+      expect(chip(harness, 'MELIA')).not.toBeNull();
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Clear all'))!.click();
+      await settle(harness);
+      const last = api.last().query;
+      expect('assessedBy' in last || 'kpType' in last || 'melia' in last).toBe(false);
+      expect(router.url).not.toMatch(/assessedBy|kpType|melia/);
+    });
+
+    it('a 400 that only melia causes does not hide the assessor filter', async () => {
+      withBoth();
+      api.pageAnswer = (_id, q) => (q.melia ? refuse400('melia') : of(page([row('9890')])));
+      const harness = await open('/results?assessedBy=1060&melia=true');
+      await retry(harness); // 1st 400: both groups were sent, the assessors are dropped as a guess
+      await retry(harness); // still 400: the assessors were not the cause, they come back and the KP filters go
+      expect(api.last().query.assessedBy).toEqual([1060]);
+      expect('melia' in api.last().query).toBe(false);
+      expect(chip(harness, 'Assessor')).not.toBeNull();
+      expect(chip(harness, 'MELIA')).toBeNull();
+    });
+
+    it('a 400 that only assessedBy causes does not hide the KP filters', async () => {
+      withBoth();
+      api.pageAnswer = (_id, q) => (q.assessedBy ? refuse400('assessedBy') : of(page([row('9890')])));
+      const harness = await open('/results?assessedBy=1060&kpType=book');
+      await retry(harness);
+      expect('assessedBy' in api.last().query).toBe(false);
+      expect(api.last().query.kpType).toEqual(['book']);
+      expect(chip(harness, 'KP type')).not.toBeNull();
+      expect(chip(harness, 'Assessor')).toBeNull();
+    });
+
+    it('after a 400 and "Try again", a refused KP filter leaves the chip and the URL', async () => {
+      withBoth();
+      let refuse = false;
+      api.pageAnswer = (_id, q) => (refuse && (q.kpType || q.melia) ? refuse400('kpType') : of(page([row('9890')])));
+      const harness = await open('/results?kpType=book');
+      expect(chip(harness, 'KP type')).not.toBeNull();
+      refuse = true;
+      harness.routeNativeElement!.querySelector<HTMLElement>('[data-testid="melia-filter"] [role="switch"]')!.click();
+      await retry(harness);
+      expect(codes(harness)).toEqual(['9890']);
+      expect(chip(harness, 'KP type')).toBeNull();
+      expect(chip(harness, 'MELIA')).toBeNull();
+      await settle(harness); // the URL write is a router navigation
+      expect(router.url).not.toMatch(/kpType|melia/);
+    });
+
+    it('a later 400 that is not about the filters (the options call) does not refuse the assessors', async () => {
+      withBoth();
+      api.optionsAnswer = (id) => (id === 30 ? refuse400('anything') : of({ ...OPTIONS, assessors: [{ id: 1060, nickname: 'Assessor MC' }] } as WorklistOptions));
+      const harness = await open('/results?assessedBy=1060');
+      expect(chip(harness, 'Assessor')).not.toBeNull();
+      (harness.routeDebugElement!.componentInstance as { onTimeline(v: string | null): void }).onTimeline('30');
+      await settle(harness);
+      expect(text(harness)).toContain('The results could not load.');
+      api.optionsAnswer = () => of({ ...OPTIONS, assessors: [{ id: 1060, nickname: 'Assessor MC' }] } as WorklistOptions);
+      await retry(harness);
+      expect(api.last().query.assessedBy).toEqual([1060]);
+      expect(chip(harness, 'Assessor')).not.toBeNull();
+    });
+  });
 });
