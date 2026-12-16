@@ -133,17 +133,23 @@ describe('DrizzleSpViewStore SQL (P2-3911)', () => {
   });
 });
 
-describe('DrizzleSpViewStore.buildExportCommentsQuery (SVF-R-8, JS-7)', () => {
-  const { sql, params } = store.buildExportCommentsQuery([4, 5], 1).toSQL();
+describe('DrizzleSpViewStore.buildExportCommentsQuery (SVF-R-8, every round)', () => {
+  const { sql, params } = store
+    .buildExportCommentsQuery(7, [4512, 4513], 1)
+    .toSQL();
   const selected = sql
     .slice(sql.indexOf('select') + 6, sql.indexOf(' from '))
-    .split(/,\s*(?=`)/)
+    .split(/,\s*(?=`|nullif)/)
     .map((x) => x.trim());
 
-  it('selects the ten comment columns of the design and the answer, and no author', () => {
+  it('selects the comment, its round and step, the answer and the Lead and TPB decisions, and no author', () => {
     expect(selected).toEqual([
       '`assessment_comments`.`id`',
       '`result_assessments`.`timeline_result_id`',
+      '`timeline_results`.`result_code`',
+      '`timeline_results`.`entry_round`',
+      '`assessment_comments`.`step_position`',
+      '`assessment_comments`.`acted_as_admin`',
       '`assessment_comments`.`field_key`',
       '`assessment_comments`.`body`',
       '`assessment_comments`.`state`',
@@ -153,21 +159,37 @@ describe('DrizzleSpViewStore.buildExportCommentsQuery (SVF-R-8, JS-7)', () => {
       '`sp_comment_responses`.`responder_name`',
       '`sp_comment_responses`.`created_at`',
       '`comment_clarification_answers`.`body`',
+      '`lead_decision`.`decision`',
+      "nullif(`lead_decision`.`body`, '')",
+      '`tpb_decision`.`decision`',
+      "nullif(`tpb_decision`.`body`, '')",
     ]);
   });
 
   it('never names a user, nickname, email or author column', () => {
-    expect(sql).not.toMatch(/users|nickname|email|author_id/i);
+    expect(sql).not.toMatch(/users|nickname|email|author_id|decided_by/i);
   });
 
-  it('keeps the visible rule and the step', () => {
+  it('reads every membership of the codes in the timeline, live comments only, and assessors comments once visible', () => {
+    expect(sql).toContain('`timeline_results`.`timeline_id` = ?');
+    expect(sql).toContain('`timeline_results`.`result_code` in (?, ?)');
     expect(sql).toContain(
-      '`assessment_comments`.`visible_to_program_at` is not null',
+      '(`assessment_comments`.`step_position` <> ? or `assessment_comments`.`visible_to_program_at` is not null)',
     );
     expect(sql).toContain('`assessment_comments`.`deleted_at` is null');
     expect(sql).toContain('`assessment_comments`.`state` <> ?');
-    expect(sql).toMatch(/`result_assessments`.`step_position` = \?/);
-    expect(params).toEqual(expect.arrayContaining([4, 5, 1, 'withdrawn']));
+    expect(sql).not.toMatch(/`entry_round` = \?/);
+    expect(params).toEqual(
+      expect.arrayContaining([7, 4512, 4513, 1, 'withdrawn']),
+    );
+  });
+
+  it('joins the Lead and TPB decisions by role', () => {
+    expect(sql).toMatch(
+      /left join `comment_decisions` `lead_decision` on \(`lead_decision`.`comment_id` = `assessment_comments`.`id` and `lead_decision`.`role_code` = \?\)/,
+    );
+    expect(sql).toMatch(/left join `comment_decisions` `tpb_decision`/);
+    expect(params).toEqual(expect.arrayContaining(['LEAD_ASSESSOR', 'TPB']));
   });
 
   it('joins the answer by the latest response id, never by the comment', () => {

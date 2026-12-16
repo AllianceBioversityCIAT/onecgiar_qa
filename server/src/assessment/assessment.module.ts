@@ -36,6 +36,11 @@ import {
   KpBackfill,
 } from './kp-backfill.js';
 import {
+  DrizzleOriginBackfillStore,
+  ORIGIN_BACKFILL_STORE,
+  OriginBackfill,
+} from './origin-backfill.js';
+import {
   DrizzleTitleBackfillStore,
   TITLE_BACKFILL_STORE,
   TitleBackfill,
@@ -255,6 +260,9 @@ import {
     // The KP backfill (worklist-kp-type-melia T-4, KPM-R-2): same shape, also not awaited.
     { provide: KP_BACKFILL_STORE, useClass: DrizzleKpBackfillStore },
     KpBackfill,
+    // The origin backfill (result-origin follow-up): fills `is_replicated` on rows loaded before 0024; not awaited.
+    { provide: ORIGIN_BACKFILL_STORE, useClass: DrizzleOriginBackfillStore },
+    OriginBackfill,
     // AI suggestions (ai-suggestions T-5, T-8): the worker's items in DynamoDB, the usage rows in MySQL.
     { provide: AI_SUGGESTION_STORE, useClass: DynamoAiSuggestionStore },
     { provide: AI_USAGE_STORE, useClass: DrizzleAiUsageStore },

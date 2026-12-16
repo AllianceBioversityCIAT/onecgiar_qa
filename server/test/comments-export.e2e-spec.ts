@@ -160,6 +160,46 @@ describe('Comments export (F-061, e2e)', () => {
     ).toEqual([]);
   });
 
+  it('a round-2 row also carries the comments of its round-1 membership (LRL-R-2)', async () => {
+    a.world.memberships.push({
+      id: 3,
+      timelineId: 1,
+      resultCode: 101,
+      title: 'Result one',
+      programId: 1,
+      resultTypeKey: 'policy_change',
+      round: 2,
+      previousMembershipId: 1,
+    });
+    a.world.assessments.push({
+      id: 13,
+      membershipId: 3,
+      stepPosition: 3,
+      status: 'pending',
+    });
+    a.world.comments.push({
+      id: 503,
+      assessmentId: 13,
+      authorId: a.users.lead.id,
+      state: 'open',
+      fieldKey: 'title',
+      body: 'Lead round-2 comment',
+      createdAt: new Date('2026-03-13T09:00:00Z'),
+      stepPosition: 3,
+      round: 2,
+    });
+    const res = await download('/timelines/1/comments.xlsx');
+    expect(res.status).toBe(200);
+    const rows = await sheetOf(res.body as Buffer);
+    // The real worklist lists only the latest round (`latestInScope`); this fake
+    // also lists the round-1 row, so read the round-2 row of 101 only.
+    const roundTwo = rows.filter((r) => r[0] === 101 && r[3] === 2);
+    expect(roundTwo.map((r) => r[13])).toEqual([
+      'El título no coincide',
+      'Lead round-2 comment',
+    ]);
+  });
+
   it('never carries an email: the planted responder email is not in the inflated sheet', async () => {
     const res = await download(
       '/timelines/1/comments.xlsx?includeDeleted=true',

@@ -229,7 +229,7 @@ export class SpViewController {
   @ApiOperation({
     summary: "Download all the program's QA comments of a timeline as .xlsx",
     description:
-      'One sheet "Comments": one row per QA comment visible to the program (a result with none is one row with the comment columns empty), with its latest response and clarification answer. Takes the same filters as the results list (`status`, `resultTypeKey`, `center`); an admin session must pass `programId`. Privacy: no assessor, no email and no internal outcome in the file. Same scope and 404 as the list; errors keep the JSON envelope, and a failure after the file started cuts the connection so a broken file never opens as whole.',
+      'One sheet "Comments": one row per QA comment of the listed results over every round (round 1 and round 2; an assessors comment only once visible to the program; a result with none is one row with the comment columns empty), with its round, the ROLE that wrote it (Assessor, Lead assessor, TPB, PPU or QA Admin), its latest response and clarification answer, and the Lead assessor and TPB decisions with their text. Takes the same filters as the results list (`status`, `resultTypeKey`, `center`); an admin session must pass `programId`. Privacy: never a person\'s name, nickname or email of a reviewer. Same scope and 404 as the list; errors keep the JSON envelope, and a failure after the file started cuts the connection so a broken file never opens as whole.',
   })
   @ApiProduces(XLSX_MIME)
   @ApiOkResponse({
