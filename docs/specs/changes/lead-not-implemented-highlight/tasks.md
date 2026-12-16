@@ -193,7 +193,7 @@ Store spec: the select carries the step-5 row.
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (≈60 prod LOC, ≈140 test LOC) |
 | Depends on | T4 |
 | Requirements | LNI-R-3 (all clauses: listed for the PPU; not in any TPB list, count or lane; TPB 404; never *Pending for TPB review*); LNI-R-7 (statuses, Lead counts) |
@@ -221,7 +221,7 @@ Backend route: data `nestjs-data`; suites `nestjs-testing`.
 
 | Verification field | Value |
 |---|---|
-| Falsifier | Leave out `!ppuStraight` in the TPB SQL branch only → the agreement spec fails (TS ≠ SQL) and the TPB list e2e shows the result |
+| Falsifier | Leave out `!ppuStraight` in the TPB SQL branch only → the agreement spec fails (TS ≠ SQL). The TPB list e2e cannot see this branch: the e2e app uses the in-memory worklist store, which applies `rowCovers`, never the SQL (corrected at execute T5, 2026-12-16); a TS-side omission is what the e2e catches |
 | Red run | Execute on the pre-T5 code after T4: the TPB lists the straight result (`leadEscalated` true, `scope.ts:242`); quote it |
 | Disqualifier | An agreement spec whose fixtures never include a straight result is inert |
 | Consumers | `scope*.spec.ts`, `scope-tpb.spec.ts`, `scope-ppu.spec.ts`, `worklist.store*.spec.ts`, `worklist.store-round-two-lead.spec.ts`, `qa-status*.spec.ts`, worklist and Overview e2e, `test/support/in-memory-assessment.ts` |

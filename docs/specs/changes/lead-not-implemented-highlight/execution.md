@@ -108,3 +108,30 @@
 
 #### Forward pointers
 - T5 `[advisory-grade]`: `ppuStraight` is defined by row existence (no step-4 row AND a step-5 row); note in the T5 report how a reopened Lead step followed by an escalate re-end would read (both rows) — record, do not widen.
+
+### T5 — Coverage, status and counts
+
+- **Status:** PASS · 2026-12-16 · attempts: 1 · gate auto-approved (Santi's run-to-end instruction)
+- **Skills / effort:** nestjs-data, nestjs-testing · medium (as listed)
+- **Attempt 1**
+  - Files changed: `server/src/assessment/{scope,assessment.service,worklist.store,worklist.service,qa-status.spec}.ts`, `server/src/assessment/scope-ppu-straight.spec.ts` (new), `server/test/support/in-memory-assessment.ts`, `server/test/assessment-worklist.e2e-spec.ts`, `server/test/assessment-round-two-straight-ppu.e2e-spec.ts` (new) (+98/−5 tracked plus 2 new files)
+  - `ppuStraight` = no step-4 row AND a step-5 row: TS `membershipFacts` (`tpbAssessment === null && ppuAssessment !== null`), SQL `ppuStraightSql` (NOT EXISTS / EXISTS, literals only), in-memory `world.ppuStraight`. `rowCovers` and `reviewerRowCondition`: TPB `leadEscalated && !ppuStraight`, PPU `tpbEscalated || ppuStraight`. Record type, select, mapper, `toRow` carry it. `leadBucketSumSql` and `STATUS_RULES` unchanged (P-6).
+  - Red run (post-T4, pre-T5): unit 7 failed (e.g. `AssertionError: expected undefined to be true` on "straight route: the Lead escalated, only a PPU row"); e2e `expected [ { membershipId: 2, …(14) } ] to deeply equal []` (TPB lists it) and `expected [] to deeply equal [ [ 2, 'pending_ppu', null ] ]`.
+  - Falsifier executed (drop `NOT ppuStraightSql` in the TPB SQL branch): agreement spec red — `expected '(\`timeline_results\`.\`entry_round\` = ?…' to contain 'NOT (NOT EXISTS (SELECT 1 FROM \`resul…'`; e2e stayed green (in-memory store — see Decisions).
+  - Implementer gate (final full runs): lint 0 errors; tsc 55; unit 7 failed (baseline) | 6618 passed; e2e 66 files / 1912 passed; build OK; IMPORT OK.
+  - Evidence re-run (Leader inline): **VERIFIED** — scope/qa-status/worklist unit 18 files / 454 passed; straight-ppu + worklist e2e 88 passed.
+  - Reviewer: **PASS** — three twins compute the same row-existence form; LNI-R-3 (minus T7's open/write), LNI-R-7, DD-2; e2e wiring claim verified (`server/test/support/assessment-app.ts:264-270` swaps in the in-memory stores); structural SQL check adequate given the T8 qatest walk gates the merge.
+- **spawns:** implementer 40 calls, 172402 tokens, ended partial (assumptions only, no owed item); reviewer reported on completion
+- **ADVISORY (4R, not gating):** `ppuAssessment !== null` treats an `undefined` field as straight (`!= null` would match the TPB side; one test literal at `assessment-moved-early.service.spec.ts:194-206` builds that shape harmlessly); `buildCountQuery` → `scopeWhere` inferred, not opened, to go through `scopeCondition` (T8 walk checks TPB counts on MySQL); agreement regex is greedy and does not pin the correlation.
+- **Known limit (recorded, not widened):** a result that went straight (step-5 row, no step-4) and is then reopened at the Lead step and re-ended with an `escalate` gets a step-4 row too → `ppuStraight` false, TPB covers, PPU only via `tpbEscalated`. `ppuStraight` is not a lifetime property; T6/T7 must not assume it is.
+- **Not Done / Assumptions (verbatim summary):** PPU "writable" asserted as `readOnlyReason: null` (coverage + step window); PPU open/write on a straight result is T7. "TPB Overview lane" read as the TPB worklist counters (server has no lane concept; the client Overview builds from rows and counters — Reviewer accepted). LNI-R-7 counts and qa-status rows are regression pins (green pre-T5). SQL twin verified structurally only (no DB).
+- **Decisions:** execute-time spec edit — `tasks.md` T5 Falsifier: "and the TPB list e2e shows the result" → the e2e app uses the in-memory worklist store, so only the structural agreement spec guards the SQL branch. Reason: observed falsifier run; verified by the Reviewer. Carried to the T6 Reviewer brief.
+- **Requirements covered:** LNI-R-3 (listing, TPB exclusion, 404, status); LNI-R-7.
+- **Running totals vs budget:** tasks 5/8 · diff T1–T5 ≈ +1,250/−72 plus 5 new files · review rounds 5/15.
+- **Final verification:** VERIFIED + Reviewer PASS.
+
+## Constitution Impact: T5
+- Module reshaped: `server/src/assessment/` scope rule — TPB coverage is now `leadEscalated && !ppuStraight`, PPU coverage `tpbEscalated || ppuStraight`.
+- Stale child guide: `server/src/assessment/AGENTS.md` scope rows (about :93 and :112) still describe TPB = `leadEscalated`, PPU = `tpbEscalated`. Pending item for `/akili-archive` (shared-file write discipline: not edited on this spec branch).
+- Parent `## Module Guides` index: no change.
+- CodeGraph: not initialized — no re-index.

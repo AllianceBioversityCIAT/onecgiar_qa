@@ -769,6 +769,7 @@ export class WorklistService {
         endReason: record.endReason,
         leadEscalated: record.leadEscalated,
         tpbEscalated: record.tpbEscalated,
+        ppuStraight: record.ppuStraight,
         movedEarly: record.movedEarly === true,
       },
       timing,
