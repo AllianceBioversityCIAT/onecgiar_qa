@@ -128,6 +128,30 @@ describe('SpCommentsExportService.prepare', () => {
     expect(rows[0]!.slice(4)).toEqual(Array(16).fill(''));
   });
 
+  it('reads the comments of a result moved ahead early while the programs step is upcoming', async () => {
+    const { world, service, spy } = build(3, {
+      at: new Date('2026-11-05T10:00:00Z'),
+    });
+    world.memberships[0]!.movedToStepTwoAt = new Date('2026-11-04T10:00:00Z');
+    world.comments.push({
+      assessmentId: 2,
+      authorId: 9,
+      state: 'open',
+      id: 2,
+      fieldKey: 'general.title',
+      body: 'Not moved yet',
+      visibleToProgramAt: new Date('2026-11-04T12:00:00Z'),
+    });
+    const rows = await drain(
+      (await service.prepare(session, 1, undefined, NONE)).rows,
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![1]).toEqual([1001]);
+    const byCode = (code: number) => rows.filter((r) => r[0] === code);
+    expect(byCode(1001).map((r) => r[8])).toEqual(['Check this']);
+    expect(byCode(1002).map((r) => r[8])).toEqual(['']);
+  });
+
   it('runs no statement when the timeline has no assessors step', async () => {
     const { service, spy } = build(3, {
       steps: spSteps().filter((s) => s.audience !== 'assessors'),
