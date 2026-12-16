@@ -25,6 +25,8 @@ export const commentDecisionKinds = [
   'tpb_agree_program',
   'tpb_agree_assessor',
   'ppu_done',
+  // changes/lead-not-implemented-highlight (DD-1): appended last so stored ordinals do not move.
+  'not_implemented',
 ] as const;
 export type CommentDecisionKind = (typeof commentDecisionKinds)[number];
 

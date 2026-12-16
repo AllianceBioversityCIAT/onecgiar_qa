@@ -306,11 +306,11 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  // dev only: one more than staging's twenty-eight. dev keeps
+  // dev only: one more than staging's twenty-nine. dev keeps
   // 0022_reopen_step_one, the first version of 0029, because TEST applied it
   // (see the 0029 block at the end of this file).
-  it('are exactly twenty-nine SQL files', () => {
-    expect(files).toHaveLength(29);
+  it('are exactly thirty SQL files', () => {
+    expect(files).toHaveLength(30);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -3250,6 +3250,7 @@ describe('round two schema (escalation/round-2 design 5)', () => {
       'tpb_sided_assessor',
       'done',
       'lead_sided_program',
+      'not_implemented', // 0030 appends it last (changes/lead-not-implemented-highlight)
     ]);
     expect(colOf(schema.commentEvents, 'to_state')?.getSQLType()).toContain(
       "'lead_sided_program'",
@@ -3308,7 +3309,7 @@ describe('round two schema (escalation/round-2 design 5)', () => {
     const config = getTableConfig(t!);
     expect(config.name).toBe('comment_decisions');
     expect(colOf(t!, 'decision')?.getSQLType()).toBe(
-      "enum('agree_program','escalate','tpb_agree_program','tpb_agree_assessor','ppu_done')",
+      "enum('agree_program','escalate','tpb_agree_program','tpb_agree_assessor','ppu_done','not_implemented')",
     );
     expect(colOf(t!, 'role_code')?.getSQLType()).toBe('varchar(32)');
     expect(colOf(t!, 'body')?.getSQLType()).toBe('varchar(2000)');
@@ -3704,10 +3705,22 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
   });
 
-  it('puts the last journal entry (0029) at the greatest when, strictly above the superseded 0019', () => {
+  it('puts 0027 at the greatest when of the entries up to it, strictly above the superseded 0019', () => {
+    const entry = journal.entries.find((e) => e.tag === '0027_worklist_kp')!;
+    expect(entry.idx).toBe(27);
+    expect(entry.when).toBe(
+      Math.max(
+        ...journal.entries.filter((e) => e.idx <= 27).map((e) => e.when),
+      ),
+    );
+    // drizzle skips an equal value too: strictly greater.
+    expect(entry.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
+  });
+
+  it('puts the last journal entry (0030) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0029_reopen_step_one');
-    expect(last.idx).toBe(29);
+    expect(last.tag).toBe('0030_lead_not_implemented');
+    expect(last.idx).toBe(30);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
@@ -4480,13 +4493,13 @@ describe('committed migration 0029 (reopen step one)', () => {
     expect(identifiers.filter((i) => i.length > 64)).toEqual([]);
   });
 
-  it('ends the journal on 0029 at idx 29, newer than every entry before it, and chains its snapshot to the 0028 one', () => {
-    const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.idx).toBe(29);
+  it('puts 0029 at idx 29, newer than every entry before it, and chains its snapshot to the 0028 one', () => {
+    // 0030 appends after it, so 0029 is no longer the last entry.
+    const last = journal.entries.find((e) => e.idx === 29)!;
     expect(last.tag).toBe('0029_reopen_step_one');
     // Drizzle runs a migration only when its `when` is above the last applied
-    // one: 0029 must be the strict maximum, or staging and PROD would skip it.
-    for (const e of journal.entries.slice(0, -1)) {
+    // one: 0029 must be the strict maximum of the entries up to it.
+    for (const e of journal.entries.filter((x) => x.idx < 29)) {
       expect(last.when, e.tag).toBeGreaterThan(e.when);
     }
     // dev only (the dev journal rule in the reopen-step-one execution log):
@@ -4673,5 +4686,122 @@ describe('committed migration 0029 (reopen step one)', () => {
     expect(restoredAudit).not.toContain("'reopen'");
     expect(restoredAudit).toContain("'validate_first'");
     expect(downStatements[order[9]!]!).not.toContain("'reopen_step_one'");
+  });
+});
+
+// @akili-spec changes/lead-not-implemented-highlight (LNI-NFR-1, LNI-R-8, DD-1): migration 0030.
+// Read from the committed SQL: the schema constants alone do not prove what the migration runs.
+describe('committed migration 0030 (lead not implemented)', () => {
+  const read = (path: string) => readFileSync(path, 'utf8');
+  const up = read(`${migrationsDir}0030_lead_not_implemented.sql`);
+  const down = read(
+    `${migrationsDir}rollback/0030_lead_not_implemented.down.sql`,
+  );
+  const journal = JSON.parse(read(`${migrationsDir}meta/_journal.json`)) as {
+    entries: Array<{ idx: number; when: number; tag: string }>;
+  };
+  const snapshot = (n: string) =>
+    JSON.parse(read(`${migrationsDir}meta/${n}_snapshot.json`)) as {
+      id: string;
+      prevId: string;
+    };
+  const statementsOf = (text: string) =>
+    text
+      .split('--> statement-breakpoint')
+      .map((x) =>
+        x
+          .split(/\r?\n/)
+          .filter((line) => !line.trimStart().startsWith('--'))
+          .join('\n')
+          .trim(),
+      )
+      .filter(Boolean);
+  const STATES_BEFORE = [
+    'open',
+    'withdrawn',
+    'clarification_requested',
+    'accepted',
+    'accepted_with_comment',
+    'disagreed',
+    'escalated',
+    'tpb_sided_program',
+    'tpb_sided_assessor',
+    'done',
+    'lead_sided_program',
+  ];
+  const DECISIONS_BEFORE = [
+    'agree_program',
+    'escalate',
+    'tpb_agree_program',
+    'tpb_agree_assessor',
+    'ppu_done',
+  ];
+  const enumOf = (values: string[]) =>
+    `enum(${values.map((v) => `'${v}'`).join(',')})`;
+
+  it('is journal idx 30, tagged 0030_lead_not_implemented, appended after 0029 (dev also keeps the 0022 reopen row) and above every other entry', () => {
+    const entry = journal.entries.find((e) => e.idx === 30)!;
+    expect(entry.tag).toBe('0030_lead_not_implemented');
+    expect(journal.entries[journal.entries.indexOf(entry) - 1]!.tag).toBe(
+      '0029_reopen_step_one',
+    );
+    expect(journal.entries.find((e) => e.idx === 22)!.tag).toBe(
+      '0022_reopen_step_one',
+    );
+    // Strictly above: drizzle skips an older or equal `when`.
+    for (const e of journal.entries.filter((x) => x.idx < 30)) {
+      expect(entry.when, e.tag).toBeGreaterThan(e.when);
+    }
+    // The 0030 snapshot chains to the 0029 one, which dev now carries too.
+    expect(snapshot('0030').prevId).toBe(snapshot('0029').id);
+    expect(snapshot('0030').id).not.toBe(snapshot('0030').prevId);
+  });
+
+  it('appends not_implemented last to the state and decision enums', () => {
+    expect(schema.commentStates.at(-1)).toBe('not_implemented');
+    expect(schema.commentStates.slice(0, -1)).toEqual(STATES_BEFORE);
+    expect(schema.commentDecisionKinds.at(-1)).toBe('not_implemented');
+    expect(schema.commentDecisionKinds.slice(0, -1)).toEqual(DECISIONS_BEFORE);
+  });
+
+  it('runs four MODIFY COLUMN statements that keep the old members in order and end with not_implemented', () => {
+    const states = enumOf([...STATES_BEFORE, 'not_implemented']);
+    expect(statementsOf(up)).toEqual([
+      `ALTER TABLE \`assessment_comments\` MODIFY COLUMN \`state\` ${states} NOT NULL DEFAULT 'open';`,
+      `ALTER TABLE \`comment_events\` MODIFY COLUMN \`from_state\` ${states};`,
+      `ALTER TABLE \`comment_events\` MODIFY COLUMN \`to_state\` ${states} NOT NULL;`,
+      `ALTER TABLE \`comment_decisions\` MODIFY COLUMN \`decision\` ${enumOf([...DECISIONS_BEFORE, 'not_implemented'])} NOT NULL;`,
+    ]);
+  });
+
+  it('keeps from_state nullable and to_state NOT NULL (read from the SQL, and from the table definition)', () => {
+    const statements = statementsOf(up);
+    const from = statements.find((x) => x.includes('`from_state`'))!;
+    const to = statements.find((x) => x.includes('`to_state`'))!;
+    expect(from).not.toContain('NOT NULL');
+    expect(to).toMatch(/NOT NULL;$/);
+    const cols = getTableConfig(schema.commentEvents).columns;
+    expect(cols.find((c) => c.name === 'from_state')?.notNull).toBe(false);
+    expect(cols.find((c) => c.name === 'to_state')?.notNull).toBe(true);
+  });
+
+  it('has a down script that narrows the enums back, with the four preflight COUNT(*) queries and the lossy note', () => {
+    const counts = [...down.matchAll(/^--\s+SELECT COUNT\(\*\) FROM .*$/gm)].map(
+      (m) => m[0].trimEnd(),
+    );
+    expect(counts).toEqual([
+      "--   SELECT COUNT(*) FROM `comment_decisions` WHERE `decision` = 'not_implemented';",
+      "--   SELECT COUNT(*) FROM `assessment_comments` WHERE `state` = 'not_implemented';",
+      "--   SELECT COUNT(*) FROM `comment_events` WHERE `to_state` = 'not_implemented';",
+      "--   SELECT COUNT(*) FROM `comment_events` WHERE `from_state` = 'not_implemented';",
+    ]);
+    expect(down).toContain('LOSSY');
+    const states = enumOf(STATES_BEFORE);
+    expect(statementsOf(down)).toEqual([
+      `ALTER TABLE \`assessment_comments\` MODIFY COLUMN \`state\` ${states} NOT NULL DEFAULT 'open';`,
+      `ALTER TABLE \`comment_events\` MODIFY COLUMN \`from_state\` ${states};`,
+      `ALTER TABLE \`comment_events\` MODIFY COLUMN \`to_state\` ${states} NOT NULL;`,
+      `ALTER TABLE \`comment_decisions\` MODIFY COLUMN \`decision\` ${enumOf(DECISIONS_BEFORE)} NOT NULL;`,
+    ]);
   });
 });

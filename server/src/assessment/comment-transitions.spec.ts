@@ -102,6 +102,18 @@ describe('comment transitions (FR-19, design 7.7, P2-3911)', () => {
     ['tpb_sided_program', 'done', 'ppu'],
     ['escalated', 'done', 'ppu'],
     ['tpb_sided_assessor', 'done', 'tpb'],
+    // changes/lead-not-implemented-highlight (LNI-R-8): not_implemented is the Lead's alone, closes by the PPU alone, and goes nowhere else.
+    ['accepted', 'not_implemented', 'tpb'],
+    ['accepted', 'not_implemented', 'ppu'],
+    ['accepted_with_comment', 'not_implemented', 'tpb'],
+    ['accepted_with_comment', 'not_implemented', 'ppu'],
+    ['accepted', 'not_implemented', 'program'],
+    ['disagreed', 'not_implemented', 'lead'],
+    ['open', 'not_implemented', 'lead'],
+    ['not_implemented', 'done', 'lead'],
+    ['not_implemented', 'done', 'tpb'],
+    ['not_implemented', 'lead_sided_program', 'lead'],
+    ['not_implemented', 'escalated', 'lead'],
     ['tpb_sided_assessor', 'done', 'program'],
   ])('refuses %s -> %s by %s', (from, to, by) => {
     expect(findTransition(from, to, by)).toBeUndefined();
@@ -115,14 +127,14 @@ describe('comment transitions (FR-19, design 7.7, P2-3911)', () => {
     }
   });
 
-  it('has exactly the 34 reachable moves: 3 by the author, 20 by the program, 8 by the Lead, 2 by the TPB, 1 by the PPU', () => {
+  it('has exactly the 37 reachable moves: 3 by the author, 20 by the program, 10 by the Lead, 2 by the TPB, 2 by the PPU', () => {
     const reachable = COMMENT_TRANSITIONS.filter((row) => row.reachable);
-    expect(reachable).toHaveLength(34);
+    expect(reachable).toHaveLength(37);
     expect(
       reachable
         .filter((row) => row.by === 'ppu')
         .map((row) => `${row.from}->${row.to}`),
-    ).toEqual(['tpb_sided_assessor->done']);
+    ).toEqual(['tpb_sided_assessor->done', 'not_implemented->done']);
     expect(
       reachable
         .filter((row) => row.by === 'tpb')
@@ -151,6 +163,8 @@ describe('comment transitions (FR-19, design 7.7, P2-3911)', () => {
       'clarification_requested->escalated',
       'accepted->escalated',
       'accepted_with_comment->escalated',
+      'accepted->not_implemented',
+      'accepted_with_comment->not_implemented',
     ]);
   });
 
@@ -159,5 +173,30 @@ describe('comment transitions (FR-19, design 7.7, P2-3911)', () => {
       expect(findTransition(from, 'escalated', 'lead')?.reachable).toBe(true);
       expect(isTransitionAllowed(from, 'escalated', 'lead')).toBe(true);
     }
+  });
+
+  // changes/lead-not-implemented-highlight (LNI-R-8, DD-1): the Lead's decision and the PPU's close.
+  it('declares accepted and accepted_with_comment -> not_implemented by the Lead, and not_implemented -> done by the PPU', () => {
+    for (const from of ['accepted', 'accepted_with_comment'] as const) {
+      expect(findTransition(from, 'not_implemented', 'lead')?.reachable).toBe(
+        true,
+      );
+      expect(isTransitionAllowed(from, 'not_implemented', 'lead')).toBe(true);
+    }
+    expect(isTransitionAllowed('not_implemented', 'done', 'ppu')).toBe(true);
+  });
+
+  it('refuses accepted -> not_implemented for the tpb and ppu roles, and declares no not_implemented -> lead_sided_program', () => {
+    for (const by of ['tpb', 'ppu'] as const) {
+      expect(isTransitionAllowed('accepted', 'not_implemented', by)).toBe(
+        false,
+      );
+    }
+    expect(
+      COMMENT_TRANSITIONS.filter(
+        (row) =>
+          row.from === 'not_implemented' && row.to === 'lead_sided_program',
+      ),
+    ).toEqual([]);
   });
 });
