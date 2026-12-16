@@ -26,14 +26,15 @@ This contract is for Yeck (front). It covers the server side of spec `changes/sp
 
 ## 2. `GET /sp/timelines/:timelineId/comments.xlsx` (new)
 
-It returns every comment the program can see on the timeline, in one Excel file. Program-side privacy: **no assessor name, no email, no internal outcome** (Lead, TPB and PPU decisions are not included).
+It returns every comment of the program's results on the timeline, **over every round** (round 1 and round 2), in one Excel file. Each comment shows the **role** that wrote it, never the person: no reviewer name, nickname or email. *(Updated 2026-12-16, Santi: round-2 comments and the Lead / TPB decisions are now included; before, the file had round 1 only and no decisions.)*
 
 | Part | Contract |
 |---|---|
 | Query | The same as the list: `programId` (admin only), `status`, `resultTypeKey`, `center`. The file covers exactly the results the list shows for the same filters |
 | 200 | `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="sp-qa-comments-<program code>-timeline-<id>-<YYYY-MM-DD>.xlsx"`, `Cache-Control: no-store`. Any character in the code outside `[A-Za-z0-9-]` becomes `-` |
-| Sheet `Comments` | 14 columns, in this order: `Result code`, `Title`, `Result type`, `QA status`, `Section`, `Field`, `Comment`, `Comment date`, `Comment state`, `Program response`, `Program response text`, `Responded by`, `Responded at`, `Clarification answer` |
-| Rows | One row per visible comment, ordered by the field's position, then by date. A listed result with no visible comment still gets one row, with the comment columns empty. Before the programs' step starts, every result gets that one empty row |
+| Sheet `Comments` | 20 columns, in this order: `Result code`, `Title`, `Result type`, `QA status`, `Round`, `Role`, `Section`, `Field`, `Comment`, `Comment date`, `Comment state`, `Program response`, `Program response text`, `Responded by`, `Responded at`, `Clarification answer`, `Lead assessor decision`, `Lead assessor comment`, `TPB decision`, `TPB comment` |
+| `Role` | The audience of the step the comment was written in: `Assessor`, `Lead assessor`, `TPB`, `PPU`; `QA Admin` when an admin wrote it acting as the role |
+| Rows | One row per live comment (not withdrawn, not deleted; an assessors comment only once visible to the program), ordered by round, then step, then the field's position, then by date. A listed result with no visible comment still gets one row, with the comment columns empty. Before the programs' step starts, every result gets that one empty row |
 | `Comment state` | As the program sees it (the same state as the SP view). For example, an escalated comment reads "Disagreed" |
 | `Clarification answer` | Filled only when the comment's **latest** response is a clarification request that has been answered |
 

@@ -173,16 +173,19 @@ A listed result's lead center SHALL be the center of its **latest** membership i
 - THEN the answer is the list's 404 `SP_NOT_FOUND` in the JSON envelope, and no file is sent
 - AND an admin session without `programId` gets the list's 400
 
-### SVF-R-8 — The program file never shows assessors or internal outcomes
+### SVF-R-8 — The program file shows roles, never people
 
-The SP xlsx SHALL have exactly these columns, in order: `Result code`, `Title`, `Result type`, `QA status`, `Section`, `Field`, `Comment`, `Comment date`, `Comment state`, `Program response`, `Program response text`, `Responded by`, `Responded at`, `Clarification answer`.
+*(Amended 2026-12-16, Santi: every round and the Lead / TPB decisions are included; the file names the role, never the person. Before, round 1 only and no decisions.)*
 
-#### Scenario: Privacy
-- GIVEN comments written by assessors, one escalated by the Lead and later decided by the TPB
+The SP xlsx SHALL have exactly these columns, in order: `Result code`, `Title`, `Result type`, `QA status`, `Round`, `Role`, `Section`, `Field`, `Comment`, `Comment date`, `Comment state`, `Program response`, `Program response text`, `Responded by`, `Responded at`, `Clarification answer`, `Lead assessor decision`, `Lead assessor comment`, `TPB decision`, `TPB comment`. It covers every membership (round 1 and round 2) of each listed result.
+
+#### Scenario: Every round, by role
+- GIVEN a result with assessor comments in round 1, one escalated by the Lead and decided by the TPB, and a Lead comment in round 2
 - WHEN the SP downloads the file
-- THEN `Comment state` is the program-side state (the escalated comment reads as its latest response implies, e.g. "Disagreed")
-- BUT it must NOT contain an assessor's name or nickname, an email address, a Lead, TPB or PPU decision or comment, a step name or position, or a field validation
-- AND it must NOT contain a withdrawn comment, a deleted comment, or a comment not yet visible to the program
+- THEN every comment is a row with its round and its role (`Assessor`, `Lead assessor`, `TPB`, `PPU`, or `QA Admin` when an admin acted as the role)
+- AND the escalated comment shows the Lead decision and text and the TPB decision and text
+- BUT it must NOT contain a reviewer's name, nickname or email
+- AND it must NOT contain a withdrawn comment, a deleted comment, or an assessors comment not yet visible to the program
 - AND IT MUST write every cell as a plain value, never as a formula (a comment starting with `=` reads as text), as the admin file does
 
 ### SVF-R-9 — File behavior is the admin file's

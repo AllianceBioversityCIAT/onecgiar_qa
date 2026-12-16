@@ -338,23 +338,28 @@ export class InMemorySpViewStore implements SpViewStore {
   }
 
   findExportComments(
-    membershipIds: readonly number[],
-    stepPosition: number,
+    timelineId: number,
+    resultCodes: readonly number[],
+    assessorsStepPosition: number,
   ): Promise<SpExportCommentRecord[]> {
-    if (membershipIds.length === 0) return Promise.resolve([]);
+    if (resultCodes.length === 0) return Promise.resolve([]);
     this.world.statements += 1;
     const out: SpExportCommentRecord[] = [];
     for (const a of this.world.assessments) {
+      const m = this.world.memberships.find((x) => x.id === a.membershipId);
       if (
-        !membershipIds.includes(a.membershipId) ||
-        a.stepPosition !== stepPosition
+        m === undefined ||
+        m.timelineId !== timelineId ||
+        !resultCodes.includes(m.resultCode)
       ) {
         continue;
       }
       for (const c of this.world.comments) {
+        const stepPosition = c.stepPosition ?? a.stepPosition;
         if (
           c.assessmentId !== a.id ||
-          (c.visibleToProgramAt ?? null) === null ||
+          (stepPosition === assessorsStepPosition &&
+            (c.visibleToProgramAt ?? null) === null) ||
           c.state === 'withdrawn' ||
           (c.deletedAt ?? null) !== null
         ) {
@@ -365,9 +370,19 @@ export class InMemorySpViewStore implements SpViewStore {
         const latest = this.world.spResponses
           .filter((r) => r.commentId === commentId)
           .sort((x, y) => y.id - x.id)[0];
+        const decision = (role: string) =>
+          this.world.commentDecisions.find(
+            (d) => d.commentId === commentId && d.roleCode === role,
+          );
+        const lead = decision('LEAD_ASSESSOR');
+        const tpb = decision('TPB');
         out.push({
           commentId,
           membershipId: a.membershipId,
+          resultCode: m.resultCode,
+          round: m.round ?? 1,
+          stepPosition,
+          actedAsAdmin: c.actedAsAdmin ?? false,
           fieldKey: c.fieldKey ?? 'general.title',
           body: c.body ?? 'A comment',
           state: c.state,
@@ -380,13 +395,19 @@ export class InMemorySpViewStore implements SpViewStore {
             this.world.clarificationAnswers.find(
               (x) => latest !== undefined && x.responseId === latest.id,
             )?.body ?? null,
+          leadDecision: lead?.decision ?? null,
+          leadBody: lead?.body || null,
+          tpbDecision: tpb?.decision ?? null,
+          tpbBody: tpb?.body || null,
         });
       }
     }
     return Promise.resolve(
       out.sort(
         (x, y) =>
-          x.membershipId - y.membershipId ||
+          x.resultCode - y.resultCode ||
+          x.round - y.round ||
+          x.stepPosition - y.stepPosition ||
           x.createdAt.getTime() - y.createdAt.getTime() ||
           x.commentId - y.commentId,
       ),

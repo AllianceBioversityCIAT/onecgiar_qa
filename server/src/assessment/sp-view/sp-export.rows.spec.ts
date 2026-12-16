@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { CommentExportRecord } from '../comments-export/comments-export.rows.js';
-import { SP_EXPORT_HEADER, spExportRows } from './sp-export.rows.js';
+import type { StepAudience } from '../../database/drizzle/schema/timeline-steps.js';
+import { SP_EXPORT_HEADER, roleOf, spExportRows } from './sp-export.rows.js';
 import type { SpResultRow } from './sp-view.service.js';
 import type { SpExportCommentRecord } from './sp-view.store.js';
 
-// SVF-R-7, SVF-R-8: the program export rows. Expected values are written out.
+// SVF-R-7/8, every round (Santi, 2026-12-16): the program export rows show each
+// comment's round and the ROLE that wrote it, plus the Lead and TPB decisions,
+// never a person. Expected values are written out.
 
 const MARK = 'ASSESSOR-MARK';
 
@@ -23,11 +25,23 @@ const fields = new Map([
   ['a.field', { label: 'Field A', section: 'Section 1', order: 2 }],
 ]);
 
+const audiences = new Map<number, StepAudience>([
+  [1, 'assessors'],
+  [2, 'programs'],
+  [3, 'lead_assessors'],
+  [4, 'tpb'],
+  [5, 'ppu'],
+]);
+
 const comment = (
   extra: Partial<SpExportCommentRecord> = {},
 ): SpExportCommentRecord => ({
   commentId: 1,
   membershipId: 7,
+  resultCode: 4512,
+  round: 1,
+  stepPosition: 1,
+  actedAsAdmin: false,
   fieldKey: 'a.field',
   body: 'Please check the title',
   state: 'open',
@@ -37,36 +51,31 @@ const comment = (
   responderName: null,
   respondedAt: null,
   clarificationAnswer: null,
+  leadDecision: null,
+  leadBody: null,
+  tpbDecision: null,
+  tpbBody: null,
   ...extra,
 });
 
-/** The admin record with the marker in every field the SP record has no column for, cast to the SP input (the task's Disqualifier). */
-const adminShaped = (extra: Partial<SpExportCommentRecord>) => {
-  const admin: CommentExportRecord = {
-    ...comment(),
-    stepPosition: 1,
+/** A record carrying assessor-only fields the SP record does not have (cast in, as a store slip would). */
+const withAuthor = (extra: Partial<SpExportCommentRecord>) =>
+  ({
+    ...comment(extra),
     authorNickname: MARK,
-    authorAsAdmin: true,
-    withdrawn: true,
-    deleted: true,
-    validated: true,
-    leadDecision: MARK as never,
-    leadBody: MARK,
-    tpbDecision: MARK as never,
-    tpbBody: MARK,
-    ppuDecision: MARK as never,
-    ...(extra as Partial<CommentExportRecord>),
-  };
-  return admin as unknown as SpExportCommentRecord;
-};
+    authorEmail: `${MARK}@cgiar.org`,
+    authorId: 99,
+  }) as unknown as SpExportCommentRecord;
 
 describe('SP_EXPORT_HEADER', () => {
-  it('is the 14 columns of the contract, in order', () => {
+  it('is the 20 columns of the contract, in order', () => {
     expect(SP_EXPORT_HEADER).toEqual([
       'Result code',
       'Title',
       'Result type',
       'QA status',
+      'Round',
+      'Role',
       'Section',
       'Field',
       'Comment',
@@ -77,18 +86,47 @@ describe('SP_EXPORT_HEADER', () => {
       'Responded by',
       'Responded at',
       'Clarification answer',
+      'Lead assessor decision',
+      'Lead assessor comment',
+      'TPB decision',
+      'TPB comment',
     ]);
   });
 });
 
+describe('roleOf', () => {
+  it('names the step audience, or QA Admin when an admin acted as the role', () => {
+    expect(roleOf({ stepPosition: 1, actedAsAdmin: false }, audiences)).toBe(
+      'Assessor',
+    );
+    expect(roleOf({ stepPosition: 3, actedAsAdmin: false }, audiences)).toBe(
+      'Lead assessor',
+    );
+    expect(roleOf({ stepPosition: 4, actedAsAdmin: false }, audiences)).toBe(
+      'TPB',
+    );
+    expect(roleOf({ stepPosition: 5, actedAsAdmin: false }, audiences)).toBe(
+      'PPU',
+    );
+    expect(roleOf({ stepPosition: 3, actedAsAdmin: true }, audiences)).toBe(
+      'QA Admin',
+    );
+    expect(roleOf({ stepPosition: 9, actedAsAdmin: false }, audiences)).toBe(
+      '',
+    );
+  });
+});
+
 describe('spExportRows', () => {
-  it('writes one row per comment with the labels of the field and the Rome minute', () => {
-    expect(spExportRows(row, [comment()], fields)).toEqual([
+  it('writes one row per comment with round, role, field labels and the Rome minute', () => {
+    expect(spExportRows(row, [comment()], fields, audiences)).toEqual([
       [
         4512,
         'Improved maize varieties',
         'Knowledge product',
         'Returned to program',
+        1,
+        'Assessor',
         'Section 1',
         'Field A',
         'Please check the title',
@@ -99,32 +137,72 @@ describe('spExportRows', () => {
         '',
         '',
         '',
+        '',
+        '',
+        '',
+        '',
       ],
     ]);
   });
 
-  it('shows no assessor value in any cell and keeps the responder name as written', () => {
-    const cells = spExportRows(
+  it('shows a round-2 Lead comment and the Lead and TPB decisions with their text', () => {
+    const [r1, r2] = spExportRows(
       row,
       [
-        adminShaped({
-          state: 'escalated',
+        comment({
+          commentId: 2,
+          state: 'tpb_sided_program',
           responseKind: 'disagree',
           responseBody: 'We disagree',
-          responderName: 'x@y.org',
+          responderName: 'Program focal point',
           respondedAt: new Date('2026-03-11T08:00:00.000Z'),
+          leadDecision: 'escalate',
+          leadBody: 'The program is right on scope',
+          tpbDecision: 'tpb_agree_program',
+          tpbBody: 'Agreed',
+        }),
+        comment({
+          commentId: 3,
+          round: 2,
+          stepPosition: 3,
+          body: 'Add the DOI',
         }),
       ],
       fields,
+      audiences,
+    );
+    expect(r1!.slice(4, 6)).toEqual([1, 'Assessor']);
+    expect(r1!.slice(11, 14)).toEqual([
+      'Disagreed',
+      'We disagree',
+      'Program focal point',
+    ]);
+    expect(r1!.slice(16)).toEqual([
+      'Escalated to TPB',
+      'The program is right on scope',
+      'Agreed with the program',
+      'Agreed',
+    ]);
+    expect(r2!.slice(4, 9)).toEqual([
+      2,
+      'Lead assessor',
+      'Section 1',
+      'Field A',
+      'Add the DOI',
+    ]);
+  });
+
+  it('never writes an assessor name, nickname or email', () => {
+    const cells = spExportRows(
+      row,
+      [withAuthor({ leadDecision: 'agree_program', leadBody: 'Fine' })],
+      fields,
+      audiences,
     );
     expect(JSON.stringify(cells)).not.toContain(MARK);
-    expect(cells[0]![11]).toBe('x@y.org');
-    expect(cells[0]![8]).toBe('Disagreed');
-    expect(cells[0]![9]).toBe('Disagreed');
   });
 
   it('gives an empty answer to a clarification answered before a later disagree', () => {
-    // The store joins the answer by the latest response: an older answer arrives as null.
     const [cells] = spExportRows(
       row,
       [
@@ -136,8 +214,9 @@ describe('spExportRows', () => {
         }),
       ],
       fields,
+      audiences,
     );
-    expect(cells![13]).toBe('');
+    expect(cells![15]).toBe('');
   });
 
   it('shows the answer to the latest clarification request and reads the escalated state as open', () => {
@@ -152,19 +231,25 @@ describe('spExportRows', () => {
         }),
       ],
       fields,
+      audiences,
     );
-    expect(cells![13]).toBe('The second table');
-    expect(cells![8]).toBe('Open');
+    expect(cells![15]).toBe('The second table');
+    expect(cells![10]).toBe('Open');
   });
 
   it('keeps a comment that starts with = as a text cell', () => {
-    const [cells] = spExportRows(row, [comment({ body: '=1+1' })], fields);
-    expect(cells![6]).toBe('=1+1');
-    expect(typeof cells![6]).toBe('string');
+    const [cells] = spExportRows(
+      row,
+      [comment({ body: '=1+1' })],
+      fields,
+      audiences,
+    );
+    expect(cells![8]).toBe('=1+1');
+    expect(typeof cells![8]).toBe('string');
   });
 
-  it('writes one row with ten empty comment cells for a result without comments', () => {
-    const rows = spExportRows(row, [], fields);
+  it('writes one row with sixteen empty comment cells for a result without comments', () => {
+    const rows = spExportRows(row, [], fields, audiences);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.slice(0, 4)).toEqual([
       4512,
@@ -172,14 +257,15 @@ describe('spExportRows', () => {
       'Knowledge product',
       'Returned to program',
     ]);
-    expect(rows[0]!.slice(4)).toEqual(Array(10).fill(''));
+    expect(rows[0]!.slice(4)).toEqual(Array(16).fill(''));
   });
 
-  it('orders by field order, then field key, then date, then id', () => {
+  it('orders by round, step, field order, field key, date, then id', () => {
     const at = (m: number) => new Date(Date.UTC(2026, 2, 10, 9, m));
     const rows = spExportRows(
       row,
       [
+        comment({ commentId: 7, round: 2, stepPosition: 3, createdAt: at(0) }),
         comment({ commentId: 5, fieldKey: 'a.field', createdAt: at(2) }),
         comment({ commentId: 4, fieldKey: 'a.field', createdAt: at(2) }),
         comment({ commentId: 3, fieldKey: 'a.field', createdAt: at(1) }),
@@ -188,8 +274,17 @@ describe('spExportRows', () => {
         comment({ commentId: 6, fieldKey: 'y.unknown', createdAt: at(0) }),
       ].map((c) => ({ ...c, body: `c${c.commentId}` })),
       fields,
+      audiences,
     );
-    expect(rows.map((r) => r[6])).toEqual(['c2', 'c3', 'c4', 'c5', 'c6', 'c1']);
-    expect(rows[4]![5]).toBe('y.unknown');
+    expect(rows.map((r) => r[8])).toEqual([
+      'c2',
+      'c3',
+      'c4',
+      'c5',
+      'c6',
+      'c1',
+      'c7',
+    ]);
+    expect(rows[4]![7]).toBe('y.unknown');
   });
 });

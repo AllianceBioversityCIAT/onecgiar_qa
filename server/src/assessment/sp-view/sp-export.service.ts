@@ -92,27 +92,33 @@ export class SpCommentsExportService {
     const position = context.assessmentStepPosition;
     // JD-6: no statement before the programs step starts or without an assessors' step.
     const read = commentsVisibleIn(context.stepState) && position !== null;
+    const audiences = new Map(
+      context.timeline.steps.map((s) => [s.position, s.audience]),
+    );
     let count = 0;
     for (let i = 0; i < items.length; i += SP_EXPORT_PAGE_SIZE) {
       const page = items.slice(i, i + SP_EXPORT_PAGE_SIZE);
+      // Every round of each listed result: its round-1 and round-2 memberships (Santi, 2026-12-16).
       const records = read
         ? await this.store.findExportComments(
-            page.map((x) => x.record.membershipId),
+            context.timeline.id,
+            page.map((x) => x.row.resultCode),
             position,
           )
         : [];
-      const byMembership = new Map<number, SpExportCommentRecord[]>();
+      const byResult = new Map<number, SpExportCommentRecord[]>();
       for (const record of records) {
-        byMembership.set(record.membershipId, [
-          ...(byMembership.get(record.membershipId) ?? []),
+        byResult.set(record.resultCode, [
+          ...(byResult.get(record.resultCode) ?? []),
           record,
         ]);
       }
-      for (const { record, row } of page) {
+      for (const { row } of page) {
         for (const cells of spExportRows(
           row,
-          byMembership.get(record.membershipId) ?? [],
+          byResult.get(row.resultCode) ?? [],
           fields,
+          audiences,
         )) {
           count++;
           yield cells;
