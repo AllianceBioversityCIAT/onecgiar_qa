@@ -53,7 +53,7 @@ const BUCKETS = [
               routerLink="/results"
               [queryParams]="link(r.key ?? r.type)"
               [attr.aria-label]="r.type + ': ' + waitingText(r) + ', ' + r.r1 + ' in Round 1, ' + r.r2 + ' in Round 2, ' + r.qaText + ' quality assessed'"
-              class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-5 py-2 no-underline hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @max-[15rem]:grid-cols-1 @xl:grid-cols-[13rem_minmax(0,1fr)_10.5rem]"
+              class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-5 py-2 no-underline hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @max-[15rem]:grid-cols-1 @xl:grid-cols-[13rem_minmax(0,1fr)_12.5rem]"
             >
               <span class="min-w-0 truncate text-(length:--fs-13) text-(--text-2) @max-xl:whitespace-normal">{{ r.type }}</span>
               <span class="col-span-2 row-start-2 flex h-3.5 gap-0.5 @max-[15rem]:col-span-1 @xl:col-span-1 @xl:row-start-auto" aria-hidden="true">
