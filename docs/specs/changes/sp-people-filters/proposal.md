@@ -10,6 +10,7 @@
 | Stack (detected) | NestJS + Drizzle/MySQL (`server/package.json`) → `nestjs`, `nestjs-feature`, `nestjs-data`, `nestjs-testing`. Reporting (`onecgiar_pr`, NestJS + TypeORM) for the twin change |
 | Approval Mode | gated |
 | Requirement source | Santi's brief (15-Dec-2026) and qa-task-list QA-24: "My results (created by me / submitted by me), Submitted by, Edited by". MG call 14-Dec. Spec 3 of the split approved by a1 for Santi (`changes/sp-view-filters-export/proposal.md`) |
+| Decision | **Santi, 2026-12-16:** go ahead with **R-1 and R-2** in Reporting (branch `feat/qa-sp-people-data` in onecgiar_pr, prepared for his review, not merged). **R-3 (Edited by) is deferred**, because `last_updated_by` is not reliable. So the QA side covers "My results" (created by me / submitted by me) and "Submitted by"; `editors` stays unoffered |
 | Scope of this document | **Proposal only** (a1, 15-Dec): it lists the Reporting changes. Santi decides on the Reporting twin before anyone specifies this |
 | Depends on | **A Reporting (`onecgiar_pr`) change**, and `changes/sp-view-filters-export` (same column and backfill pattern, migration 0028). Parallel-safe: no (it needs a new QA migration and the Reporting twin) |
 | Front contract already on staging | `client/src/app/core/api/sp.models.ts:76-119`. `SP_EXTRA_FILTERS = ['mine','centers','submitters','editors']`. Params `mine`, `submittedBy` and `editedBy` (csv). A filter shows only when `options` carries its key |
