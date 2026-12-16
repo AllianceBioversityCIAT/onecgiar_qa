@@ -2,7 +2,8 @@
 import { FIELD_STATE_CASES } from '../../pages/workspace/review/review.field-state-fixture';
 import { field } from '../../pages/workspace/review/review.api-fixture';
 import { threadItem } from '../../pages/workspace/review/review.round2-fixture';
-import { awaitsLeadDecision, fieldState, isGreen, isPendingItem } from './field-state';
+import { comment } from '../../pages/workspace/review/review.api-fixture';
+import { awaitsLeadDecision, fieldState, highlightOf, isEscalated, isGreen, isHighlighted, isNotImplemented, isOpenCase, isPendingItem, leadRulingOf } from './field-state';
 
 describe('fieldState (T1): one rule for what a field is, per reader and round', () => {
   for (const c of FIELD_STATE_CASES) {
@@ -72,6 +73,52 @@ describe('fieldState (T1): one rule for what a field is, per reader and round', 
       const decision = { decision: 'escalate' as const, body: 'x', decidedAt: '2026-12-14T10:00:00.000Z' };
       expect(isPendingItem({ decidable: true, decisionRequired: true, decision })).toBe(false);
       expect(isPendingItem({ decidable: true, decision })).toBe(false);
+    });
+  });
+
+  describe('QA-02 (a): a live not-implemented highlights the field like an escalate', () => {
+    const at = '2026-12-16T10:00:00.000Z';
+    const ni = { decision: 'not_implemented' as const, body: 'Same value.', decidedAt: at };
+    const esc = { decision: 'escalate' as const, body: 'To TPB.', decidedAt: at };
+    const f = (thread: Parameters<typeof field>[0]['thread'], comments: Parameters<typeof field>[0]['comments'] = []) =>
+      field({ key: 'k', label: 'K', core: true, thread, comments });
+
+    it('isNotImplemented reads the Lead\'s live decision; isEscalated stays the escalate alone; isHighlighted is either', () => {
+      const marked = f([threadItem({ decision: ni })]);
+      expect(isNotImplemented(marked)).toBe(true);
+      expect(isEscalated(marked)).toBe(false);
+      expect(isHighlighted(marked)).toBe(true);
+      const escalated = f([threadItem({ decision: esc })]);
+      expect(isNotImplemented(escalated)).toBe(false);
+      expect(isHighlighted(escalated)).toBe(true);
+      expect(isHighlighted(f([threadItem()]))).toBe(false);
+      // A decision the Lead cleared (DELETE) or changed to another kind is not live any more.
+      expect(isHighlighted(f([threadItem({ decision: undefined })]))).toBe(false);
+      expect(isHighlighted(f([threadItem({ decision: { decision: 'agree_program', body: null, decidedAt: at } })]))).toBe(false);
+    });
+
+    it('highlightOf names the kind for the words of the page: an escalate wins (the result goes to the TPB first)', () => {
+      expect(highlightOf(f([threadItem({ decision: ni })]))).toBe('not_implemented');
+      expect(highlightOf(f([threadItem({ decision: esc })]))).toBe('escalate');
+      expect(highlightOf(f([threadItem({ decision: ni }), threadItem({ commentId: 42, decision: esc })]))).toBe('escalate');
+      expect(highlightOf(f([], [comment({ fieldKey: 'k', round: 2, decision: esc })]))).toBe('escalate');
+      expect(highlightOf(f([threadItem()]))).toBeNull();
+    });
+
+    it('leadRulingOf: the Lead\'s ruling whoever reads the thread (leadDecision for the TPB / PPU, the item\'s own for the Lead)', () => {
+      expect(leadRulingOf(threadItem({ decision: ni }))).toBe('not_implemented');
+      expect(leadRulingOf(threadItem({ state: 'not_implemented', decision: undefined, leadDecision: ni }))).toBe('not_implemented');
+      // A PPU's Done is not the Lead's ruling.
+      expect(leadRulingOf(threadItem({ state: 'done', decision: { decision: 'ppu_done', body: null, decidedAt: at }, leadDecision: ni }))).toBe('not_implemented');
+      expect(leadRulingOf(threadItem({ decision: { decision: 'tpb_agree_assessor', body: 'x', decidedAt: at } }))).toBeNull();
+      expect(leadRulingOf(threadItem())).toBeNull();
+    });
+
+    it('a not-implemented comment is the PPU\'s case, never the TPB\'s', () => {
+      const item = threadItem({ state: 'not_implemented', round: 1, decision: undefined, leadDecision: ni });
+      expect(isOpenCase(item, 'ppu')).toBe(true);
+      expect(isOpenCase(item, 'tpb')).toBe(false);
+      expect(isOpenCase({ ...item, decision: { decision: 'ppu_done', body: null, decidedAt: at } }, 'ppu')).toBe(false);
     });
   });
 });

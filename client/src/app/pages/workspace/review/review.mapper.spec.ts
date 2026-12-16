@@ -1360,6 +1360,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
             mode: 'lead',
             lead: null,
             tpb: null,
+            caseTag: null,
             noteOptional: false,
             canDelete: false,
           },
