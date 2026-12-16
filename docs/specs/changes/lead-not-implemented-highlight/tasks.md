@@ -271,7 +271,7 @@ Backend route: service `none — project conventions`; suites `nestjs-testing`.
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (≈50 prod LOC, ≈140 test LOC) |
 | Depends on | T6 |
 | Requirements | LNI-R-3 "the PPU … can open it"; LNI-R-5 (all, incl. "BUT a clear never ends the result") |
@@ -298,8 +298,8 @@ Backend route: service `none — project conventions`; suites `nestjs-testing`.
 
 | Verification field | Value |
 |---|---|
-| Falsifier | Keep `escalatedTpb` strict → the straight-route PPU open returns 404. Keep `ppuCases` on `tpb_sided_assessor` only → Done on NI returns 409 and the result never ends |
-| Red run | Execute the straight-route PPU open on the pre-T7 code; quote the 404 (`assessment.service.ts:1628-1637`) |
+| Falsifier | Keep `escalatedTpb` strict → the straight-route PPU Done returns 404 (the read-only open already passes; corrected at execute T7, 2026-12-16). Keep `ppuCases` on `tpb_sided_assessor` only → Done on NI is stored (200, `isPpuDecidable` accepts it since T2) but the result never ends (stays `pending`) |
+| Red run | Execute the straight-route PPU Done on the pre-T7 code; quote the 404 (the open itself already returns 200) (`assessment.service.ts:1628-1637`) |
 | Disqualifier | A PPU test that seeds a TPB row cannot see the straight route |
 | Consumers | `assessment-view-ppu.spec.ts`, `assessment.store-ppu.spec.ts`, `round-two-ppu-rules.spec.ts`, PPU e2e, releases specs |
 

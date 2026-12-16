@@ -1737,12 +1737,22 @@ export class AssessmentService {
     }
   }
 
-  /** P2-3917 (DD-P4): the TPB's step-4 row, which must have ended `escalated` for a PPU to work on the result. */
+  /**
+   * P2-3917 (DD-P4): the TPB's step-4 row, which must have ended `escalated` for a PPU to work on the result.
+   * changes/lead-not-implemented-highlight (LNI-R-3, DD-3): a result the Lead sent straight to the PPU has no
+   * step-4 row, only its step-5 one: `null` then. A TPB row present keeps the strict rule.
+   */
   private escalatedTpb(
     membership: MembershipRecord,
-  ): NonNullable<MembershipRecord['tpbAssessment']> {
+  ): NonNullable<MembershipRecord['tpbAssessment']> | null {
     const tpb = membership.tpbAssessment;
-    if (tpb === null || tpb.status !== 'escalated') {
+    if (tpb === null) {
+      if (membership.ppuAssessment === null) {
+        throw new AssessmentNotFoundError();
+      }
+      return null;
+    }
+    if (tpb.status !== 'escalated') {
       throw new AssessmentNotFoundError();
     }
     return tpb;
@@ -1750,8 +1760,9 @@ export class AssessmentService {
 
   /**
    * P2-3917 (FR-4, FR-6): the PPU's cases under the step-5 lock: the live
-   * `tpb_sided_assessor` comments of the round-1 assessment and of the Lead's
-   * step-3 one, each with the PPU's live decision (`null` = not Done).
+   * `tpb_sided_assessor` or `not_implemented` (LNI-R-3, LNI-R-5) comments of the
+   * round-1 assessment and of the Lead's step-3 one, each with the PPU's live
+   * decision (`null` = not Done).
    */
   private async ppuCases(
     assessments: AssessmentWriteStore,
@@ -1769,7 +1780,11 @@ export class AssessmentService {
       decisions.filter(isLiveDecision).map((d) => [d.commentId, d.decision]),
     );
     return live
-      .filter((comment) => comment.state === 'tpb_sided_assessor')
+      .filter(
+        (comment) =>
+          comment.state === 'tpb_sided_assessor' ||
+          comment.state === 'not_implemented',
+      )
       .map((comment) => ({
         commentId: comment.id,
         fieldKey: comment.fieldKey,
@@ -1785,18 +1800,24 @@ export class AssessmentService {
   private async ppuEffectiveOf(
     assessments: AssessmentWriteStore,
     membership: MembershipRecord,
-    tpb: NonNullable<MembershipRecord['tpbAssessment']>,
+    tpb: NonNullable<MembershipRecord['tpbAssessment']> | null,
   ): Promise<(key: string, stored: boolean | undefined) => boolean> {
     const lead = membership.leadAssessment;
+    // LNI-R-5: a field with a live `not_implemented` case reads green at step 5 only through the PPU's own mark.
     const below =
       lead === null
         ? await this.effectiveOf(assessments, membership)
-        : await this.tpbEffectiveOf(assessments, membership, lead);
+        : await this.tpbEffectiveOf(
+            assessments,
+            membership,
+            lead,
+            await this.tpbNotImplementedFields(assessments, membership, lead),
+          );
+    // No TPB row (a result straight to the PPU): nothing between the Lead's marks and the PPU's.
     const tpbMarks = new Map(
-      (await assessments.findValidations(tpb.id)).map((row) => [
-        row.fieldKey,
-        row.validated,
-      ]),
+      (tpb === null ? [] : await assessments.findValidations(tpb.id)).map(
+        (row) => [row.fieldKey, row.validated],
+      ),
     );
     return (key, stored) => stored ?? below(key, tpbMarks.get(key));
   }
@@ -1848,7 +1869,8 @@ export class AssessmentService {
       timeline,
       membership,
       held,
-      tpb,
+      // DD-3: with no TPB row the Lead row is `pinnedBy`.
+      tpb ?? membership.leadAssessment,
       'core',
     );
     const context: WriteContext = {
@@ -3533,7 +3555,9 @@ export class AssessmentService {
       (await this.relocks?.hasTakenRelock(membership.membershipId)) === true;
     const reportingChanges =
       relockedRoundOne ||
-      (membership.round !== 1 && membership.tpbAssessment !== null)
+      (membership.round !== 1 &&
+        (membership.tpbAssessment !== null ||
+          membership.ppuAssessment !== null))
         ? await this.store.findReportingChanges(membership.membershipId)
         : [];
     const roundOneNow = relockedRoundOne
@@ -3820,7 +3844,11 @@ export class AssessmentService {
     const fields = [
       ...new Set(
         thread
-          .filter((row) => row.state === 'tpb_sided_assessor')
+          .filter(
+            (row) =>
+              row.state === 'tpb_sided_assessor' ||
+              row.state === 'not_implemented',
+          )
           .map((row) => row.fieldKey),
       ),
     ].sort();
