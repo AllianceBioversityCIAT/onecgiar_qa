@@ -219,3 +219,4 @@
 - Actual: 8 tasks · ≈389 production + ≈1,775 test inserted lines (≈2,164) · 10 review rounds.
 - Delta: LOC +~360 over the tripwire, entirely in tests; production and rounds within budget.
 - Status: execution stopped for Santi's decision; no push, no deploy.
+- **Decision (Santi, 2026-12-16):** option 1 — accept the overrun as is (production within budget; the extra lines are the red-run, falsifier and end-to-end tests). Execution resumes at the HITL step; no test trimming.
