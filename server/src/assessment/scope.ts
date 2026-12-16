@@ -217,6 +217,13 @@ export interface MembershipFacts {
    */
   tpbEscalated?: boolean;
   /**
+   * changes/lead-not-implemented-highlight (LNI-R-3, DD-2, design 7.2): the
+   * membership went straight from the Lead to the PPU: it holds no step-4
+   * (TPB) row and a step-5 (PPU) row. A TPB row then covers nothing and a PPU
+   * row covers it without `tpbEscalated`. Left out it is `false`, today's rule.
+   */
+  ppuStraight?: boolean;
+  /**
    * changes/move-ahead-early (DD-6, DD-7): the membership was moved early
    * (`timeline_results.moved_early_at` is set). Only a row whose role is
    * `earlyOpen` reads it, to write while its step is `upcoming`; left out it is
@@ -235,12 +242,16 @@ export interface MembershipFacts {
 /**
  * Does this reviewer row cover the membership's round, result type and program?
  * A TPB row also needs the membership to have reached step 4 (`leadEscalated`,
- * DD-T2); its SQL twin is the `EXISTS` of `reviewerRowCondition`.
+ * DD-T2) and not to have gone straight to the PPU (`ppuStraight`); a PPU row
+ * needs `tpbEscalated` or `ppuStraight` (LNI-R-3). Its SQL twin is the `EXISTS` of `reviewerRowCondition`.
  */
 export function rowCovers(row: ReviewerRow, facts: MembershipFacts): boolean {
   if (row.round !== facts.round) return false;
-  if (row.role === RoleCode.TPB && facts.leadEscalated !== true) return false;
-  if (row.role === RoleCode.PPU && facts.tpbEscalated !== true) return false;
+  const straight = facts.ppuStraight === true;
+  if (row.role === RoleCode.TPB && (facts.leadEscalated !== true || straight))
+    return false;
+  if (row.role === RoleCode.PPU && facts.tpbEscalated !== true && !straight)
+    return false;
   const typeCovered =
     row.resultTypes === 'all' || row.resultTypes.includes(facts.resultType);
   if (!typeCovered) return false;

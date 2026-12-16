@@ -428,6 +428,14 @@ export class InMemoryAssessmentWorld {
     return this.tpbAssessment(membership)?.status === 'escalated';
   }
 
+  /** changes/lead-not-implemented-highlight (LNI-R-3): no step-4 row and a step-5 row (`ppuStraightSql`). */
+  ppuStraight(membership: FakeMembership): boolean {
+    return (
+      this.tpbAssessment(membership) === undefined &&
+      this.ppuAssessment(membership) !== undefined
+    );
+  }
+
   /** P2-3916 (DD-T2): the Lead's step-3 assessment ended `escalated` (`leadEscalatedSql`). */
   leadEscalated(membership: FakeMembership): boolean {
     return this.leadAssessment(membership)?.status === 'escalated';
@@ -892,6 +900,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         endReason: m.endReason ?? null,
         leadEscalated: this.world.leadEscalated(m),
         tpbEscalated: this.world.tpbEscalated(m),
+        ppuStraight: this.world.ppuStraight(m),
         movedEarly: (m.movedEarlyAt ?? null) !== null,
         movedToStepTwo: (m.movedToStepTwoAt ?? null) !== null,
       };
@@ -945,6 +954,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         endReason: facts.endReason,
         leadEscalated: facts.leadEscalated === true,
         tpbEscalated: facts.tpbEscalated === true,
+        ppuStraight: facts.ppuStraight === true,
         movedEarly: facts.movedEarly === true,
         kpType: m.kpType ?? null,
         kpTypeKey: m.kpTypeKey ?? null,
@@ -1077,6 +1087,7 @@ export class InMemoryAssessmentStore implements AssessmentStore {
           endReason: m.endReason ?? null,
           leadEscalated: this.world.leadEscalated(m),
           tpbEscalated: this.world.tpbEscalated(m),
+          ppuStraight: this.world.ppuStraight(m),
         };
         return (
           inScope(criteria.access, facts) &&

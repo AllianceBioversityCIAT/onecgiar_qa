@@ -184,6 +184,9 @@ export function membershipFacts(membership: MembershipRecord): MembershipFacts {
     endReason: membership.endReason,
     leadEscalated: membership.leadAssessment?.status === 'escalated',
     tpbEscalated: membership.tpbAssessment?.status === 'escalated',
+    // changes/lead-not-implemented-highlight (design 7.2): no TPB row and a PPU row.
+    ppuStraight:
+      membership.tpbAssessment === null && membership.ppuAssessment !== null,
     // changes/move-ahead-early (DD-6): the stored `moved_early_at` stamp.
     movedEarly: membership.movedEarly === true,
   };
