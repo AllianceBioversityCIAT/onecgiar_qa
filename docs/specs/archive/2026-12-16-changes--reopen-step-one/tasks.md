@@ -289,7 +289,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-feature, api-design-principles, nestjs-testing
 
 ## T-9: Add "Reopen step 1" to the Cycle step drawer
-- **Status:** [ ]
+- **Status:** [x] — done by Yeck outside this branch (`feat/cycle-reopen-step-one`: 2ae9a021, 150b99a9, 15dd87b1, 801eef42, 295cab84, 28c3d5d7, 21e9690f, 4a9e2331), walked on qatest at G-2, in `main` through PR #24 (2026-12-16). The 360 px / dark-mode check was not recorded (validation WARN).
 - **Size:** M
 - **Depends on:** T-8
 - **Requirements:**
@@ -324,7 +324,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** impeccable-bridge, angular-developer, tailwind-design-system
 
 ## T-10: Show "Changed in Reporting Tool" on a re-locked round-1 result
-- **Status:** [~] server part done (2026-12-14, see execution.md); client part (Yeck) pending
+- **Status:** [x] — server part 2026-12-14 (execution.md); client part by Yeck (c84abe65, `review.mapper.round-one-reporting-change.spec.ts`), in `main` through PR #24 (2026-12-16)
 - **Size:** S
 - **Depends on:** T-8
 - **Requirements:** FR-6: *Program edited before the re-lock* (the tag and its current value; AND the value copy of comments kept).
@@ -396,7 +396,7 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-testing, tdd
 
 ## G-2: Deploy to qatest and walk the reopen (human gate)
-- **Status:** [ ]
+- **Status:** [x] — walked 2026-12-15 (execution.md: refused case, reopen with step 2 in progress on timeline 55, re-lock round trip on timeline 59 with result 10197); Yeck gave the OK for staging. Not recorded: the down script tried on a copy, the 360 px / dark-mode check, the reviewer log checks (validation WARN).
 - **Size:** M
 - **Depends on:** T-8, T-9, T-10, G-1
 - **Requirements:**
