@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 #
 # OneCGIAR QA API image (docs/infrastructure.md § 3: Docker in TEST).
 # Build context: server/
@@ -9,10 +8,11 @@
 # Configuration is injected at run time (DATABASE_URL, COGNITO_*, ALLOWED_ORIGINS,
 # DYNAMODB_TABLE_NAME, …); no secret is ever baked into the image.
 
+# Official Node image from the ECR Public mirror of Docker Hub (same digests, no Docker Hub login or rate limit).
 ARG NODE_VERSION=24-alpine
 
 # ---- base: Node + pnpm pinned to package.json "packageManager" ----
-FROM node:${NODE_VERSION} AS base
+FROM public.ecr.aws/docker/library/node:${NODE_VERSION} AS base
 ENV PNPM_HOME=/pnpm \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 ENV PATH=$PNPM_HOME:$PATH
@@ -47,7 +47,7 @@ USER node
 CMD ["./node_modules/.bin/drizzle-kit", "migrate"]
 
 # ---- runtime: the API (default target, keep it last) ----
-FROM node:${NODE_VERSION} AS runtime
+FROM public.ecr.aws/docker/library/node:${NODE_VERSION} AS runtime
 ENV NODE_ENV=production \
     PORT=3000
 WORKDIR /app
