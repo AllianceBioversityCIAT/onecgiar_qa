@@ -8,6 +8,11 @@ import {
 } from '../admin-config/admin-config.clock.js';
 import { TimelineNotFoundError } from '../admin-config/admin-config.errors.js';
 import { nowInRome, QA_TIME_ZONE } from '../admin-config/rome-date.js';
+import type { StepAudience } from '../admin-config/timelines/default-steps.js';
+import {
+  viewTimeline,
+  type TimelineStepState,
+} from '../admin-config/timelines/timeline-view.js';
 import {
   TIMELINE_LOADS,
   type TimelineLoads,
@@ -23,6 +28,7 @@ import {
   audienceStepState,
   currentStepPositionsOf,
   enabledReviewerRows,
+  programsAnswerableFor,
   programsStepStarted,
   liveReviewerRow,
   roleStepState,
@@ -86,6 +92,20 @@ export interface WorklistStepView {
   state: string;
 }
 
+/**
+ * @akili-spec changes/worklist-timeline-steps (design 3, DD-1..DD-3): a step of
+ * the timeline as the timeline's own date state reads it, the same for every
+ * caller (never the caller's own step).
+ */
+export interface WorklistTimelineStepView {
+  position: number;
+  name: string;
+  audience: StepAudience;
+  opensAt: string;
+  closesAt: string;
+  status: TimelineStepState;
+}
+
 export interface WorklistTimelineOption {
   id: number;
   name: string;
@@ -99,6 +119,8 @@ export interface WorklistTimelineOption {
   step: WorklistStepView | null;
   /** F-036: the step of each reviewer role of the caller, in step order (a Lead: ASSESSOR step 1 and LEAD_ASSESSOR step 3). */
   roleSteps: (WorklistStepView & { role: string })[];
+  /** changes/worklist-timeline-steps (FR-1): every step of the timeline, by position, always present. */
+  steps: WorklistTimelineStepView[];
   /**
    * changes/move-ahead-early (design 7.4, S-6, DD-8): present, as `true`, only
    * on a timeline holding a membership moved early, so the front can explain why
@@ -131,6 +153,8 @@ export interface WorklistTimelines {
 export interface WorklistQuery {
   statuses?: readonly QaStatus[];
   programIds?: readonly number[];
+  /** @akili-spec changes/worklist-assessor-filter (WAF-R-1): user ids; a row matches when its "Assessed by" holds one of them. */
+  assessorIds?: readonly number[];
   resultTypeKeys?: readonly string[];
   /** changes/worklist-kp-type-melia (KPM-R-4): KP type keys; empty or absent = no filter. */
   kpTypeKeys?: readonly string[];
@@ -236,6 +260,8 @@ export interface WorklistOptions {
   statuses: Array<{ key: QaStatus; label: string }>;
   /** changes/worklist-kp-type-melia (KPM-R-6): the KP types of the caller's scope, sorted by label. */
   kpTypes: Array<{ key: string; label: string }>;
+  /** @akili-spec changes/worklist-assessor-filter (WAF-R-2): the users in "Assessed by" of a row in scope; nickname only, never an email. */
+  assessors: Array<{ id: number; nickname: string | null }>;
 }
 
 const FINISHED_STATUSES: readonly QaStatus[] = [
@@ -323,6 +349,13 @@ export class WorklistService {
         now,
         hasLoad: withLoad.has(timeline.id),
       };
+      // F-096 (DD-1): the timeline's own state per step, once per timeline.
+      const timelineStates = viewTimeline({
+        steps: timing.steps,
+        assignedRoles: [],
+        now: timing.now,
+        hasLoad: timing.hasLoad,
+      }).stepStates;
       const stepOf = (audience: string | null): WorklistStepView | null => {
         const step = timeline.steps.find((s) => s.audience === audience);
         const roleRow = enabledReviewerRows().find(
@@ -371,6 +404,14 @@ export class WorklistService {
                 state: inForce.state,
               },
         roleSteps,
+        steps: timeline.steps.map((step) => ({
+          position: step.position,
+          name: step.name,
+          audience: step.audience,
+          opensAt: step.opensAt,
+          closesAt: step.closesAt,
+          status: timelineStates[step.position],
+        })),
         ...(timeline.movedEarly === true ? { earlyOpen: true as const } : {}),
       };
       return { option, opensAt: timeline.steps[0]?.opensAt ?? '' };
@@ -468,6 +509,8 @@ export class WorklistService {
           kpTypeKeys: [...new Set(query.kpTypeKeys ?? [])],
           meliaOnly: query.melia === true,
           origins: [...new Set(query.origins ?? [])],
+          // @akili-spec changes/worklist-assessor-filter (WAF-R-1)
+          assessorIds: [...new Set(query.assessorIds ?? [])],
           q: q ? q : null,
         },
         sort: { key: sort, dir, programOrder, resultTypeOrder },
@@ -579,9 +622,10 @@ export class WorklistService {
 
   /**
    * The filter options of the worklist (FR-4): the programs and result types
-   * inside the caller's scope, and every status. Scope only, no row is read:
-   * the catalog lookups, no per-row work. An assigned caller with no enabled
-   * role gets empty lists, like the page.
+   * inside the caller's scope, and every status. No per-row work: the catalog
+   * lookups, the load check of the scope's timing and the two assessor reads
+   * (changes/worklist-assessor-filter, WAF-R-2). An assigned caller with no
+   * enabled role gets empty lists, like the page.
    */
   async options(
     user: AuthenticatedUser,
@@ -594,13 +638,34 @@ export class WorklistService {
     ]);
     const rows = access.reviewerRows;
     if (!admin && rows.length === 0) {
-      return { programs: [], resultTypes: [], statuses: [], kpTypes: [] };
+      return {
+        programs: [],
+        resultTypes: [],
+        statuses: [],
+        kpTypes: [],
+        assessors: [],
+      };
     }
     // Design 7.5, P-14: a timeline with a `timeline_results` row has a load, and
     // with none the statement returns nothing whatever the windows say, so
     // `withLoad` is not asked: options adds one statement, not two.
     const { scope } = this.scopeFor(user, timeline, access, [], true);
     const kpTypes = kpTypeOptions(await this.store.kpTypes(scope));
+    // @akili-spec changes/worklist-assessor-filter (WAF-R-2, DD-2): the users of the rows in scope, filters ignored, Auto-validated included.
+    const found = await this.store.findAssessors(scope);
+    const byName = (name: string | null) => name?.toLowerCase() ?? null;
+    const assessors = found
+      .map(({ id, nickname }) => ({ id, nickname }))
+      .sort((x, y) => {
+        const nx = byName(x.nickname);
+        const ny = byName(y.nickname);
+        if (nx !== ny) {
+          if (nx === null) return 1;
+          if (ny === null) return -1;
+          return nx < ny ? -1 : 1;
+        }
+        return x.id - y.id;
+      });
     const programAllowed = (id: number) =>
       admin ||
       rows.some((row) =>
@@ -625,6 +690,7 @@ export class WorklistService {
         label: QA_STATUS_LABELS[key],
       })),
       kpTypes,
+      assessors,
     };
   }
 
@@ -651,6 +717,11 @@ export class WorklistService {
       ...currentStepPositionsOf(timeline.steps),
       clarificationWindowOpen:
         audienceStepState('programs', timing) === 'in_progress',
+      // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): the rows stamped moved read it per row (SQL).
+      clarificationWindowEarly: programsAnswerableFor(
+        audienceStepState('programs', timing),
+        true,
+      ),
       // P2-3917 (DD-P5): Pending PPU reads Unresolved once step 5 is closed.
       ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
       // F-034: a returned assessment reads Assessed until the program sees its comments.

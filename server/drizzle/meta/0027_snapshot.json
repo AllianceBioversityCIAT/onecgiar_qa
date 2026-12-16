@@ -1,8 +1,8 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "f1a3c591-35c8-4c16-8641-b75fcb694e78",
-  "prevId": "f4fe4bf9-de1d-4cfd-ad9b-4f16a8985b17",
+  "id": "d6d61b7b-47f4-429c-8032-30c6eff8d118",
+  "prevId": "04fd9fde-78db-4ad3-9e4e-d79a998cecf0",
   "tables": {
     "users": {
       "name": "users",
@@ -2148,6 +2148,20 @@
           "notNull": false,
           "autoincrement": false
         },
+        "moved_to_step_two_at": {
+          "name": "moved_to_step_two_at",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "step_two_move_id": {
+          "name": "step_two_move_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "kp_type": {
           "name": "kp_type",
           "type": "varchar(255) COLLATE utf8mb4_bin",
@@ -2232,6 +2246,19 @@
           "tableTo": "timeline_results",
           "columnsFrom": [
             "previous_membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "timeline_results_step_two_move_id_step_two_moves_id_fk": {
+          "name": "timeline_results_step_two_move_id_step_two_moves_id_fk",
+          "tableFrom": "timeline_results",
+          "tableTo": "step_two_moves",
+          "columnsFrom": [
+            "step_two_move_id"
           ],
           "columnsTo": [
             "id"
@@ -4695,6 +4722,109 @@
           "columns": [
             "membership_id",
             "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "step_two_moves": {
+      "name": "step_two_moves",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "timeline_id": {
+          "name": "timeline_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cells": {
+          "name": "cells",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "counts": {
+          "name": "counts",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "moved_by": {
+          "name": "moved_by",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "moved_at": {
+          "name": "moved_at",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_step_two_moves_timeline_moved": {
+          "name": "idx_step_two_moves_timeline_moved",
+          "columns": [
+            "timeline_id",
+            "moved_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "step_two_moves_timeline_id_timelines_id_fk": {
+          "name": "step_two_moves_timeline_id_timelines_id_fk",
+          "tableFrom": "step_two_moves",
+          "tableTo": "timelines",
+          "columnsFrom": [
+            "timeline_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "step_two_moves_moved_by_users_id_fk": {
+          "name": "step_two_moves_moved_by_users_id_fk",
+          "tableFrom": "step_two_moves",
+          "tableTo": "users",
+          "columnsFrom": [
+            "moved_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "step_two_moves_id": {
+          "name": "step_two_moves_id",
+          "columns": [
+            "id"
           ]
         }
       },

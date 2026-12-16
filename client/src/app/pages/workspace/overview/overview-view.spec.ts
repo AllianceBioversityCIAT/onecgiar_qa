@@ -132,6 +132,36 @@ describe('OverviewView (real data + Sample blocks)', () => {
     expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/3\s*results in QA/);
   });
 
+  it('F-096: the Admin gets the read-only Timeline card with every step and its dates', async () => {
+    const el = await render();
+    const card = el.querySelector('qa-ov-timeline-dates')!;
+    expect(card.textContent).toContain('December testing batch');
+    expect(card.querySelectorAll('ol > li')).toHaveLength(2);
+    expect(card.querySelector('[aria-current="step"]')?.textContent).toContain('In progress');
+    expect(card.textContent).toContain('23 Nov, 14:40');
+    expect(card.querySelectorAll('button, a, input')).toHaveLength(0);
+    expect(card.textContent).not.toContain('Your step');
+  });
+
+  it('F-096: an assessor on a server without `steps` sees their own step marked and the note', async () => {
+    const el = await render('assessor');
+    const card = el.querySelector('qa-ov-timeline-dates')!;
+    expect(card.querySelectorAll('ol > li')).toHaveLength(1);
+    expect(card.textContent).toContain('Your step');
+    expect(card.textContent).toContain('Only your step’s dates are shown');
+  });
+
+  it('F-096: an assessor on a server that sends `steps` sees all five, their own marked', async () => {
+    const t = WORKLIST_TIMELINES.timelines[0];
+    const steps = [1, 2, 3, 4, 5].map((position) => ({ position, audience: (['assessors', 'programs', 'lead_assessors', 'tpb', 'ppu'] as const)[position - 1], name: `Step name ${position}`, opensAt: `2099-12-0${position}T00:00`, closesAt: `2099-12-0${position}T23:59`, status: 'upcoming' as const }));
+    mine = { ...WORKLIST_TIMELINES, timelines: [{ ...t, steps }] };
+    const el = await render('assessor');
+    const card = el.querySelector('qa-ov-timeline-dates')!;
+    expect(card.querySelectorAll('ol > li')).toHaveLength(5);
+    expect(card.textContent?.match(/Your step/g)).toHaveLength(1);
+    expect(card.textContent).not.toContain('Only your step’s dates are shown');
+  });
+
   it('phones with large text: "Open Cycle" stays beside its title and the filters share one row that scrolls (UX sweep 15-Dec)', async () => {
     const el = await render();
     const header = el.querySelector<HTMLElement>('[data-testid="lanes-header"]')!;

@@ -260,6 +260,45 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
     });
   });
 
+  describe('the lock note on a phone belongs to who writes comments (Santi, 15-Dec)', () => {
+    const phone = () => {
+      const mq = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+      vi.stubGlobal('matchMedia', vi.fn(() => mq));
+    };
+
+    it('not for the TPB', async () => {
+      phone();
+      try {
+        const el = await open();
+        await harness.fixture.whenStable();
+        harness.detectChanges();
+        expect(el.querySelector('qa-review-aside')).toBeNull();
+        expect(el.querySelector('[data-testid="review-instructions-note"]')).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('not for the PPU', async () => {
+      api.view.mockReturnValue(of(ppuViewFixture()));
+      phone();
+      try {
+        const el = await open();
+        await harness.fixture.whenStable();
+        harness.detectChanges();
+        expect(el.querySelector('[data-testid="review-instructions-note"]')).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('not on a desktop (the side panel says it)', async () => {
+      const el = await open();
+      expect(el.querySelector('qa-review-aside')).not.toBeNull();
+      expect(el.querySelector('[data-testid="review-instructions-note"]')).toBeNull();
+    });
+  });
+
   describe('the PPU (step 5)', () => {
     beforeEach(() => api.view.mockReturnValue(of(ppuViewFixture())));
 

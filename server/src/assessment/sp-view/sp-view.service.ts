@@ -4,7 +4,7 @@
 // are visible to the program only once the programs step has started, never
 // withdrawn ones, and never with the assessor's identity.
 import { pickDefaultTimeline } from '../default-timeline.js';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import {
   ADMIN_CONFIG_CLOCK,
@@ -17,10 +17,18 @@ import {
   type TimelineLoads,
 } from '../../admin-config/timelines/timeline-loads.js';
 import { spAccessConfig } from '../../config/sp-access.config.js';
-import { titleOf } from '../../ingestion/load-rules.js';
+import { changedFields, titleOf } from '../../ingestion/load-rules.js';
+import {
+  RESULTS_FEED,
+  type ResultsFeed,
+} from '../../ingestion/results-feed.port.js';
 import { CatalogService } from '../../users/catalogs/catalog.service.js';
 import { AssessmentService } from '../assessment.service.js';
 import { reportingUrlFor } from '../reporting-link.js';
+import {
+  ASSESSMENT_UNIT_OF_WORK,
+  type AssessmentUnitOfWork,
+} from '../assessment.unit-of-work.js';
 import {
   ASSESSMENT_STORE,
   type AssessmentStore,
@@ -28,6 +36,8 @@ import {
 } from '../assessment.store.js';
 import {
   buildAssessmentView,
+  reportingNowOf,
+  type ReportingNow,
   type ViewField,
   type ViewSection,
 } from '../assessment-view.js';
@@ -37,7 +47,11 @@ import {
   statusOf,
   type QaStatus,
 } from '../qa-status.js';
-import { audienceStepState } from '../role-steps.js';
+import {
+  movedToStepTwoOf,
+  type MovedToStepTwoMark,
+} from '../moved-to-step-two.js';
+import { audienceStepState, programsAnswerableFor } from '../role-steps.js';
 import type { WorklistStep } from '../worklist.store.js';
 import type { SpProgram } from './sp-access.service.js';
 import type { SpSessionPrincipal } from './sp-access.store.js';
@@ -52,6 +66,7 @@ import { SpNotFoundError, SpProgramRequiredError } from './sp-view.errors.js';
 import {
   SP_VIEW_STORE,
   type SpOwnerRecord,
+  type SpResultRecord,
   type SpTimelineRecord,
   type SpViewStore,
 } from './sp-view.store.js';
@@ -90,12 +105,15 @@ export interface SpResultsResponse {
   options: {
     statuses: Array<{ key: QaStatus; label: string }>;
     resultTypes: Array<{ key: string; label: string }>;
+    centers?: Array<{ key: string; label: string }>;
   };
   step: SpStepView | null;
 }
 
 export type SpViewFieldOut = Omit<ViewField, 'comments'> & {
   comments: SpCommentView[];
+  /** changes/sp-changed-in-reporting: an accepted field seen changed in Reporting. */
+  changedInReporting?: { detectedAt: string } & Partial<ReportingNow>;
 };
 
 export interface SpResultResponse {
@@ -114,11 +132,22 @@ export interface SpResultResponse {
   writable: boolean;
   readOnlyReason: 'step_not_open' | 'step_closed' | null;
   counts: SpCounts;
+  /** changes/move-ahead-early-step-two (MAS-NFR-3): present only when the result was moved to step 2. */
+  movedToStepTwo?: MovedToStepTwoMark;
 }
 
 export interface SpResultsFilters {
   statuses: readonly QaStatus[];
   resultTypeKeys: readonly string[];
+  centers: readonly string[];
+}
+
+/** What `listed` returns: each filtered record paired with its row, and the options of the unfiltered list. */
+export interface SpListed {
+  program: SpProgram;
+  context: SpTimelineContext;
+  items: Array<{ record: SpResultRecord; row: SpResultRow }>;
+  options: SpResultsResponse['options'];
 }
 
 /** A program the scope resolved, and the session it belongs to. */
@@ -149,7 +178,12 @@ export class SpViewService {
     @Inject(ADMIN_CONFIG_CLOCK) private readonly clock: AdminConfigClock,
     @Inject(spAccessConfig.KEY)
     private readonly config: ConfigType<typeof spAccessConfig>,
+    @Inject(ASSESSMENT_UNIT_OF_WORK)
+    private readonly unitOfWork: AssessmentUnitOfWork,
+    @Optional() @Inject(RESULTS_FEED) private readonly feed?: ResultsFeed,
   ) {}
+
+  private readonly logger = new Logger(SpViewService.name);
 
   /**
    * The program a request reads. A non-admin session: its own program; any
@@ -240,13 +274,16 @@ export class SpViewService {
     };
   }
 
-  /** The program's results of a timeline, filtered server side; no paging. */
-  async results(
+  /**
+   * The program's listed results, filtered, each record paired with its row
+   * (JS-3: no index alignment), and the options of the unfiltered list.
+   */
+  async listed(
     session: SpSessionPrincipal,
     timelineId: number,
     programId: number | undefined,
     filters: SpResultsFilters,
-  ): Promise<SpResultsResponse> {
+  ): Promise<SpListed> {
     const { program } = await this.resolveProgram(session, programId);
     const context = await this.timelineFor(
       program.id,
@@ -258,50 +295,92 @@ export class SpViewService {
       programId: program.id,
       assessmentStepPosition: context.assessmentStepPosition,
       commentsVisible: commentsVisibleIn(context.stepState),
+      // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): the rows stamped moved read it per row.
+      movedCommentsVisible: commentsVisibleIn(context.stepState, true),
     });
     const resultTypes = await this.catalog.listResultTypes();
     const labelOf = (key: string) =>
       resultTypes.find((x) => x.key === key)?.name ?? key;
-    const all: SpResultRow[] = records.map((r) => ({
-      resultCode: r.resultCode,
-      title: r.title,
-      updated: r.updated,
-      resultType: { key: r.resultTypeKey, label: labelOf(r.resultTypeKey) },
-      comments: r.comments,
-      answered: r.answered,
-      // @akili-spec changes/round-one-shared-assessment (FR-9, FR-2, design 7.6, P-5): the
-      // program never reads `roundOneUnfinished` nor `signedOff`. Left out, a not-finished
-      // result reads Pending and a signed-off one never reads Assessed. Do not pass them.
-      status: statusOf({
-        membershipStatus: r.membershipStatus,
-        endReason: r.endReason,
-        // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
-        reportingState: r.reportingState,
-        assessmentStatus: r.assessmentStatus,
-        hasClarificationThread: r.hasClarificationThread,
-      }),
+    const all = records.map((r) => ({
+      record: r,
+      row: {
+        resultCode: r.resultCode,
+        title: r.title,
+        updated: r.updated,
+        resultType: { key: r.resultTypeKey, label: labelOf(r.resultTypeKey) },
+        comments: r.comments,
+        answered: r.answered,
+        // @akili-spec changes/round-one-shared-assessment (FR-9, FR-2, design 7.6, P-5): the
+        // program never reads `roundOneUnfinished` nor `signedOff`. Left out, a not-finished
+        // result reads Pending and a signed-off one never reads Assessed. Do not pass them.
+        status: statusOf({
+          membershipStatus: r.membershipStatus,
+          endReason: r.endReason,
+          // @akili-spec escalation/round-2-live-result-list (LRL-R-6)
+          reportingState: r.reportingState,
+          assessmentStatus: r.assessmentStatus,
+          hasClarificationThread: r.hasClarificationThread,
+        }),
+      } satisfies SpResultRow,
     }));
     const statuses = QA_STATUSES.filter((s) =>
-      all.some((r) => r.status === s),
+      all.some((x) => x.row.status === s),
     ).map((key) => ({ key, label: QA_STATUS_LABELS[key] }));
-    const typeKeys = [...new Set(all.map((r) => r.resultType.key))].sort(
+    const typeKeys = [...new Set(all.map((x) => x.row.resultType.key))].sort(
       (x, y) => labelOf(x).localeCompare(labelOf(y)),
     );
-    const rows = all.filter(
-      (r) =>
+    // SVF-R-2: distinct codes, the first non-null label else the code, sorted by label.
+    const centerKeys = [
+      ...new Set(
+        all.map((x) => x.record.leadCenterId).filter((k) => k !== null),
+      ),
+    ];
+    const centers = centerKeys
+      .map((key) => ({
+        key,
+        label:
+          all.find(
+            (x) => x.record.leadCenterId === key && x.record.leadCenterLabel,
+          )?.record.leadCenterLabel ?? key,
+      }))
+      .sort((x, y) => x.label.localeCompare(y.label));
+    const items = all.filter(
+      ({ record: r, row }) =>
         (filters.statuses.length === 0 ||
-          (r.status !== null && filters.statuses.includes(r.status))) &&
+          (row.status !== null && filters.statuses.includes(row.status))) &&
         (filters.resultTypeKeys.length === 0 ||
-          filters.resultTypeKeys.includes(r.resultType.key)),
+          filters.resultTypeKeys.includes(row.resultType.key)) &&
+        // SVF-R-1: exact and case-sensitive (JS-8).
+        (filters.centers.length === 0 ||
+          (r.leadCenterId !== null &&
+            filters.centers.includes(r.leadCenterId))),
     );
     return {
-      rows,
+      program,
+      context,
+      items,
       options: {
         statuses,
         resultTypes: typeKeys.map((key) => ({ key, label: labelOf(key) })),
+        ...(centers.length > 0 ? { centers } : {}),
       },
-      step: context.step,
     };
+  }
+
+  /** The program's results of a timeline, filtered server side; no paging. */
+  async results(
+    session: SpSessionPrincipal,
+    timelineId: number,
+    programId: number | undefined,
+    filters: SpResultsFilters,
+  ): Promise<SpResultsResponse> {
+    const { items, options, context } = await this.listed(
+      session,
+      timelineId,
+      programId,
+      filters,
+    );
+    return { rows: items.map((x) => x.row), options, step: context.step };
   }
 
   /**
@@ -309,7 +388,10 @@ export class SpViewService {
    * and whether a round-2 membership exists (LRL-R-3); null when there is none.
    */
   // @akili-spec escalation/round-2-live-result-list (LRL-R-3)
-  ownerOf(timelineId: number, resultCode: number): Promise<SpOwnerRecord | null> {
+  ownerOf(
+    timelineId: number,
+    resultCode: number,
+  ): Promise<SpOwnerRecord | null> {
     return this.store.findOwner(timelineId, resultCode);
   }
 
@@ -360,7 +442,10 @@ export class SpViewService {
     context: SpTimelineContext,
   ): Promise<SpCommentView[]> {
     const assessment = membership.assessment;
-    if (assessment === null || !commentsVisibleIn(context.stepState)) {
+    if (
+      assessment === null ||
+      !commentsVisibleIn(context.stepState, membership.movedToStepTwo === true)
+    ) {
       return [];
     }
     const comments = await this.store.findVisibleComments(assessment.id);
@@ -418,14 +503,49 @@ export class SpViewService {
         comment,
       ]);
     }
-    const withComments = (field: ViewField): SpViewFieldOut => ({
-      ...field,
-      comments: field.mode === 'assessed' ? (byField.get(field.key) ?? []) : [],
-    });
-    const resultTypes = await this.catalog.listResultTypes();
     const state = context.stepState;
     const answersClosed =
       owner?.hasRoundTwo === true || isRemovedInReporting(membership);
+    // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): a stamped membership also answers while step 2 is upcoming; `closed` never opens.
+    const open = programsAnswerableFor(state, membership.movedToStepTwo === true);
+    const writable = open && !answersClosed;
+    // @akili-spec changes/sp-changed-in-reporting (CIR-R-1..R-6)
+    const accepted = [
+      ...new Set(
+        comments
+          .filter(
+            (c) =>
+              c.state === 'accepted' || c.state === 'accepted_with_comment',
+          )
+          .map((c) => c.fieldKey),
+      ),
+    ].sort();
+    const reporting = await this.reportingChangesOf(
+      membership,
+      snapshot.values,
+      accepted,
+      writable,
+      (key) => catalog.fields.find((f) => f.key === key)?.controlLists ?? [],
+    );
+    const withComments = (field: ViewField): SpViewFieldOut => {
+      const detectedAt = reporting.stored.get(field.key);
+      return {
+        ...field,
+        comments:
+          field.mode === 'assessed' ? (byField.get(field.key) ?? []) : [],
+        ...(detectedAt === undefined ||
+        field.mode !== 'assessed' ||
+        !accepted.includes(field.key)
+          ? {}
+          : {
+              changedInReporting: {
+                detectedAt: detectedAt.toISOString(),
+                ...reporting.now.get(field.key),
+              },
+            }),
+      };
+    };
+    const resultTypes = await this.catalog.listResultTypes();
     return {
       header: {
         resultCode: membership.resultCode,
@@ -464,9 +584,9 @@ export class SpViewService {
       other: view.other.map(withComments),
       // @akili-spec escalation/round-2-live-result-list (LRL-R-3): once round 2 exists the program's step is over for the result.
       // LRL-R-6: a returned row the Reporting Tool removed (or did not receive) opens read only too.
-      writable: state === 'in_progress' && !answersClosed,
+      writable,
       readOnlyReason:
-        state === 'in_progress'
+        open
           ? answersClosed
             ? 'step_closed'
             : null
@@ -474,6 +594,78 @@ export class SpViewService {
             ? 'step_closed'
             : 'step_not_open',
       counts: countsOf(comments),
+      // MAS-NFR-3 (W-4): only when stamped; absent otherwise.
+      ...movedToStepTwoOf(membership),
+    };
+  }
+
+  /**
+   * CIR-R-1..R-6: one `details` call for the accepted fields while the program
+   * can still answer, the changed ones stored with the first date (insert-ignore),
+   * then the stored dates of the round-1 membership. A failure is logged with
+   * ids only and skipped (NFR-4). No accepted field: no call, no read (DD-6).
+   */
+  private async reportingChangesOf(
+    membership: MembershipRecord,
+    snapshotValues: Readonly<Record<string, unknown>>,
+    accepted: readonly string[],
+    writable: boolean,
+    listsOf: (fieldKey: string) => readonly string[],
+  ): Promise<{
+    stored: ReadonlyMap<string, Date>;
+    now: ReadonlyMap<string, ReportingNow>;
+  }> {
+    if (accepted.length === 0) return { stored: new Map(), now: new Map() };
+    let now: ReadonlyMap<string, ReportingNow> = new Map();
+    if (writable && this.feed !== undefined) {
+      try {
+        const details = await this.feed.details({
+          phaseYear: membership.phaseYear,
+          resultIds: [membership.resultId],
+          fieldKeys: [...accepted],
+        });
+        const current = details.results.find(
+          (r) => r.resultId === membership.resultId,
+        );
+        if (current !== undefined) {
+          const pick = (values: Readonly<Record<string, unknown>>) =>
+            Object.fromEntries(
+              accepted.filter((k) => k in values).map((k) => [k, values[k]]),
+            );
+          const read = pick(current.values);
+          const changed = changedFields(pick(snapshotValues), read);
+          if (changed.length > 0) {
+            // DD-5: a datetime column keeps whole seconds.
+            const at = new Date(
+              Math.floor(this.clock().getTime() / 1000) * 1000,
+            );
+            await this.unitOfWork.run(({ assessments }) =>
+              assessments.recordReportingChanges(
+                membership.membershipId,
+                changed,
+                at,
+              ),
+            );
+          }
+          now = reportingNowOf(
+            new Map(Object.entries(read)),
+            current.labels,
+            listsOf,
+          );
+        }
+      } catch (error) {
+        this.logger.warn(
+          `sp_reporting_change_check_failed membership=${membership.membershipId} ${error instanceof Error ? error.name : 'error'}`,
+        );
+        now = new Map();
+      }
+    }
+    const rows = await this.assessments.findReportingChanges(
+      membership.membershipId,
+    );
+    return {
+      stored: new Map(rows.map((r) => [r.fieldKey, r.detectedAt])),
+      now,
     };
   }
 

@@ -129,6 +129,32 @@ describe('Worklist routes (e2e)', () => {
                 state: 'in_progress',
               },
             ],
+            steps: [
+              {
+                position: 1,
+                name: 'Step 1',
+                audience: 'assessors',
+                opensAt: '2026-03-01T00:00',
+                closesAt: '2026-03-31T23:59',
+                status: 'in_progress',
+              },
+              {
+                position: 2,
+                name: 'Step 2',
+                audience: 'programs',
+                opensAt: '2026-04-01T00:00',
+                closesAt: '2026-04-30T23:59',
+                status: 'upcoming',
+              },
+              {
+                position: 3,
+                name: 'Step 3',
+                audience: 'lead_assessors',
+                opensAt: '2026-05-01T00:00',
+                closesAt: '2026-05-31T23:59',
+                status: 'upcoming',
+              },
+            ],
           },
         ],
         defaultTimelineId: 1,
@@ -150,6 +176,27 @@ describe('Worklist routes (e2e)', () => {
         [1, ['ADMIN']],
         [2, ['ADMIN']],
       ]);
+    });
+
+    // @akili-spec changes/worklist-timeline-steps (FR-1)
+    it('two different callers read equal steps on the same timeline', async () => {
+      a.world.memberships.push(membership(101));
+      const stepsOf = async (token?: string) => {
+        const res = await a.send(
+          'get',
+          '/worklist/timelines',
+          token === undefined ? {} : { token },
+        );
+        expect(res.status).toBe(200);
+        return res.body.data.timelines.find((t: { id: number }) => t.id === 1)
+          .steps;
+      };
+
+      const asAssessor = await stepsOf();
+      const asAdmin = await stepsOf(bearer('sub-admin'));
+
+      expect(asAssessor).toHaveLength(3);
+      expect(asAdmin).toEqual(asAssessor);
     });
 
     it('a caller with no assignment gets an empty list, not an error', async () => {
@@ -801,6 +848,150 @@ describe('Worklist routes (e2e)', () => {
     });
   });
 
+  // @akili-spec changes/worklist-assessor-filter (WAF-R-1, WAF-R-2)
+  describe('assessedBy filter and assessors option (changes/worklist-assessor-filter)', () => {
+    const admin = () => bearer('sub-admin');
+    const LEAD_STEP = 3;
+    const codesOf = (res: request.Response) =>
+      res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
+    const reviewer = (assessmentId: number, userId: number, minute: number) => ({
+      assessmentId,
+      userId,
+      asAdmin: false,
+      firstAt: new Date(Date.UTC(2026, 2, 10, 10, minute)),
+      lastAt: new Date(Date.UTC(2026, 2, 10, 10, minute)),
+      lastChangeAt: new Date(Date.UTC(2026, 2, 10, 10, minute)),
+      signedAt: null,
+    });
+
+    beforeEach(() => {
+      a.world.users.push(
+        { id: 7, nickname: 'Zed' },
+        { id: 9, nickname: 'Amy' },
+        { id: 11, nickname: null },
+      );
+      // A: round 1 by 7 and 9; B: round 1 by 9; C: round 2 finished by 7; D: nobody.
+      const rowA = membership(101, { programId: 1 });
+      const rowB = membership(102, { programId: 2 });
+      const rowC = membership(103, { programId: 2, round: 2 });
+      const rowD = membership(104, { programId: 1 });
+      a.world.memberships.push(rowA, rowB, rowC, rowD);
+      a.world.assessments.push(
+        {
+          id: 501,
+          membershipId: rowA.id,
+          stepPosition: 1,
+          status: 'pending',
+        },
+        {
+          id: 502,
+          membershipId: rowB.id,
+          stepPosition: 1,
+          status: 'pending',
+        },
+        {
+          id: 503,
+          membershipId: rowC.id,
+          stepPosition: LEAD_STEP,
+          status: 'quality_assessed',
+          finishedBy: 7,
+        },
+      );
+      a.world.reviewers.push(
+        reviewer(501, 7, 1),
+        reviewer(501, 9, 2),
+        reviewer(502, 9, 3),
+        // A reviewer row on the round-2 assessment: a round-2 row reads its finisher only.
+        reviewer(503, 11, 4),
+      );
+    });
+
+    it.each([
+      ['assessedBy=7', [101, 103]],
+      ['assessedBy=7,9', [101, 102, 103]],
+      ['assessedBy=9', [101, 102]],
+      ['assessedBy=11', []],
+      ['assessedBy=7&assessedBy=7,7', [101, 103]],
+    ])('%s lists %j (an unassessed row never)', async (query, expected) => {
+      const res = await a.send('get', `/timelines/1/worklist?${query}`, {
+        token: admin(),
+      });
+      expect(res.status).toBe(200);
+      expect(codesOf(res)).toEqual(expected);
+    });
+
+    it('combines with programId by AND', async () => {
+      const res = await a.send(
+        'get',
+        '/timelines/1/worklist?assessedBy=7,9&programId=2',
+        { token: admin() },
+      );
+      expect(codesOf(res)).toEqual([102, 103]);
+    });
+
+    it('the counters ignore the filter', async () => {
+      const plain = await a.send('get', '/timelines/1/worklist', {
+        token: admin(),
+      });
+      const filtered = await a.send(
+        'get',
+        '/timelines/1/worklist?assessedBy=7',
+        { token: admin() },
+      );
+      expect(filtered.body.data.counters).toEqual(plain.body.data.counters);
+      expect(filtered.body.data.counters.total).toBe(4);
+    });
+
+    it.each(['abc', '0', '-1', '1.5', '7,x'])(
+      'assessedBy=%s is a 400 VALIDATION_FAILED',
+      async (value) => {
+        const res = await a.send(
+          'get',
+          `/timelines/1/worklist?assessedBy=${value}`,
+          { token: admin() },
+        );
+        expectError(res, 400, 'VALIDATION_FAILED');
+      },
+    );
+
+    it('more than 50 ids is a 400 VALIDATION_FAILED', async () => {
+      const ids = Array.from({ length: 51 }, (_, i) => i + 1).join(',');
+      const res = await a.send(
+        'get',
+        `/timelines/1/worklist?assessedBy=${ids}`,
+        { token: admin() },
+      );
+      expectError(res, 400, 'VALIDATION_FAILED');
+    });
+
+    it('options list each assessor of the rows in scope once, by nickname (none last), id and nickname only', async () => {
+      const res = await a.send('get', '/timelines/1/worklist/options', {
+        token: admin(),
+      });
+      expect(res.status).toBe(200);
+      // 11 is a reviewer row of the round-2 assessment only: not an assessor of any row.
+      expect(res.body.data.assessors).toEqual([
+        { id: 9, nickname: 'Amy' },
+        { id: 7, nickname: 'Zed' },
+      ]);
+      expect(JSON.stringify(res.body.data.assessors)).not.toContain('@');
+    });
+
+    it('options of a reviewer scoped to one program list only the assessors of that program', async () => {
+      await a.programScope(a.users.assessor.id, [2]);
+      // Program 2 holds B (reviewed by 9) and C (round 2, outside an assessor scope).
+      const res = await a.send('get', '/timelines/1/worklist/options');
+      expect(res.status).toBe(200);
+      expect(res.body.data.assessors).toEqual([{ id: 9, nickname: 'Amy' }]);
+    });
+
+    it('the filter never widens a scoped reviewer: a row outside the scope is not listed', async () => {
+      await a.programScope(a.users.assessor.id, [2]);
+      const res = await a.send('get', '/timelines/1/worklist?assessedBy=7,9');
+      expect(codesOf(res)).toEqual([102]);
+    });
+  });
+
   describe('OpenAPI listing', () => {
     let doc: OpenAPIObject;
     beforeEach(() => {
@@ -835,6 +1026,7 @@ describe('Worklist routes (e2e)', () => {
         .map((p: { name: string }) => p.name)
         .sort();
       expect(queryNames).toEqual([
+        'assessedBy',
         'cursor',
         'dir',
         'kpType',

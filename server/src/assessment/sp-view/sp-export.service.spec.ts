@@ -1,0 +1,207 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { FieldCatalog } from '../../admin-config/field-config/field-config-catalog.js';
+import { InMemoryAssessmentWorld } from '../../../test/support/in-memory-assessment.js';
+import { InMemorySpViewStore } from '../../../test/support/in-memory-sp.js';
+import { spSteps } from '../../../test/support/sp-seed.js';
+import { SpCommentsExportService } from './sp-export.service.js';
+import type { SpSessionPrincipal } from './sp-access.store.js';
+import { SpNotFoundError, SpProgramRequiredError } from './sp-view.errors.js';
+import { SpViewService, type SpResultsFilters } from './sp-view.service.js';
+
+// SVF-R-7: the export reads the list's own results and asks for comments page by page.
+
+const NONE: SpResultsFilters = {
+  statuses: [],
+  resultTypeKeys: [],
+  centers: [],
+};
+const session: SpSessionPrincipal = {
+  id: 1,
+  email: 'p@x.org',
+  name: 'P',
+  programId: 1,
+  isReportingAdmin: false,
+};
+const admin: SpSessionPrincipal = {
+  ...session,
+  programId: null,
+  isReportingAdmin: true,
+};
+const catalog = {
+  sections: [{ key: 'general', label: 'General', order: 1 }],
+  fields: [
+    { key: 'general.title', label: 'Title', section: 'general', order: 1 },
+  ],
+} as unknown as FieldCatalog;
+
+/** Programs step open (11-20 Nov) unless `at` says otherwise. */
+function build(
+  count: number,
+  opts: { at?: Date; code?: string; steps?: ReturnType<typeof spSteps> } = {},
+) {
+  const world = new InMemoryAssessmentWorld();
+  world.timelines.push({
+    id: 1,
+    name: 'Official',
+    kind: 'official',
+    steps: opts.steps ?? spSteps(),
+  });
+  for (let i = 1; i <= count; i++) {
+    world.memberships.push({
+      id: i,
+      timelineId: 1,
+      resultCode: 1000 + i,
+      title: `Result ${i}`,
+      programId: 1,
+      resultTypeKey: i % 2 === 0 ? 'KP' : 'CI',
+    });
+    world.assessments.push({
+      id: i,
+      membershipId: i,
+      stepPosition: 1,
+      status: 'returned',
+    });
+  }
+  world.comments.push({
+    assessmentId: 1,
+    authorId: 9,
+    state: 'open',
+    id: 1,
+    fieldKey: 'general.title',
+    body: 'Check this',
+    visibleToProgramAt: new Date('2026-11-10T12:00:00Z'),
+  });
+  const store = new InMemorySpViewStore(world);
+  const clock = () => opts.at ?? new Date('2026-11-15T10:00:00Z');
+  const sp = new SpViewService(
+    store,
+    {} as never,
+    {} as never,
+    { withLoad: async () => new Set<number>([1]) } as never,
+    {
+      listSciencePrograms: async () => [
+        { id: 1, code: opts.code ?? 'SP01', name: 'Program' },
+      ],
+      listResultTypes: async () => [
+        { key: 'KP', name: 'Knowledge product' },
+        { key: 'CI', name: 'Capacity' },
+      ],
+    } as never,
+    clock as never,
+    {} as never,
+  );
+  const spy = vi.spyOn(store, 'findExportComments');
+  const service = new SpCommentsExportService(
+    sp,
+    store,
+    { findCycleYear: async () => 2026 } as never,
+    { forYear: async () => catalog },
+    clock as never,
+  );
+  return { world, sp, service, spy };
+}
+
+const drain = async (rows: AsyncIterable<unknown[]>) => {
+  const out: unknown[][] = [];
+  for await (const r of rows) out.push(r);
+  return out;
+};
+
+describe('SpCommentsExportService.prepare', () => {
+  it('lists the same results as the list for the same filters', async () => {
+    const { sp, service } = build(6);
+    const filters = { ...NONE, resultTypeKeys: ['KP'] };
+    const listed = await sp.results(session, 1, undefined, filters);
+    const prepared = await service.prepare(session, 1, undefined, filters);
+    const rows = await drain(prepared.rows);
+    expect(rows.map((r) => r[0])).toEqual(listed.rows.map((r) => r.resultCode));
+    expect(rows).toHaveLength(3);
+  });
+
+  it('runs no statement before the programs step starts', async () => {
+    const { service, spy } = build(3, { at: new Date('2026-11-05T10:00:00Z') });
+    const rows = await drain(
+      (await service.prepare(session, 1, undefined, NONE)).rows,
+    );
+    expect(spy).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.slice(4)).toEqual(Array(10).fill(''));
+  });
+
+  it('runs no statement when the timeline has no assessors step', async () => {
+    const { service, spy } = build(3, {
+      steps: spSteps().filter((s) => s.audience !== 'assessors'),
+    });
+    const rows = await drain(
+      (await service.prepare(session, 1, undefined, NONE)).rows,
+    );
+    expect(spy).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(3);
+  });
+
+  it('reads comments in pages of 200 results', async () => {
+    const { service, spy } = build(450);
+    const rows = await drain(
+      (await service.prepare(session, 1, undefined, NONE)).rows,
+    );
+    expect(spy.mock.calls.map(([ids]) => ids.length)).toEqual([200, 200, 50]);
+    expect(rows).toHaveLength(450);
+    expect(rows[0]![6]).toBe('Check this');
+  });
+
+  it('passes the scope 404 and the admin 400 through', async () => {
+    const { service } = build(1);
+    await expect(service.prepare(session, 1, 2, NONE)).rejects.toBeInstanceOf(
+      SpNotFoundError,
+    );
+    await expect(
+      service.prepare(session, 9, undefined, NONE),
+    ).rejects.toBeInstanceOf(SpNotFoundError);
+    await expect(
+      service.prepare(admin, 1, undefined, NONE),
+    ).rejects.toBeInstanceOf(SpProgramRequiredError);
+  });
+
+  it('writes a file name that needs no escaping', async () => {
+    const { service } = build(1, { code: 'SP/01' });
+    const { fileName } = await service.prepare(session, 1, undefined, NONE);
+    expect(fileName).toBe('sp-qa-comments-SP-01-timeline-1-2026-11-15.xlsx');
+  });
+});
+
+describe('SpCommentsExportService: the answer column (JD-7)', () => {
+  it('is empty when the answer belongs to an older response than the latest', async () => {
+    const { world, service } = build(1);
+    const at = new Date('2026-11-12T09:00:00Z');
+    const response = (
+      id: number,
+      kind: 'request_clarification' | 'disagree',
+    ) => ({
+      id,
+      commentId: 1,
+      kind,
+      body: 'Because',
+      responderName: 'Ana',
+      responderEmail: 'a@x.org',
+      programId: 1,
+      createdAt: at,
+    });
+    world.spResponses.push(
+      response(1, 'request_clarification'),
+      response(2, 'disagree'),
+    );
+    world.clarificationAnswers.push({
+      id: 1,
+      commentId: 1,
+      responseId: 1,
+      authorId: 9,
+      body: 'Stale answer',
+      createdAt: at,
+    });
+    const rows = await drain(
+      (await service.prepare(session, 1, undefined, NONE)).rows,
+    );
+    expect(rows[0]![9]).toBe('Disagreed');
+    expect(rows[0]![13]).toBe('');
+  });
+});

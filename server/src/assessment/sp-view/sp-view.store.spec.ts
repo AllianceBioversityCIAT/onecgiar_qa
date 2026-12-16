@@ -92,6 +92,27 @@ describe('DrizzleSpViewStore SQL (P2-3911)', () => {
     expect(params).toEqual(expect.arrayContaining([3, 5001, 1]));
   });
 
+  // @akili-spec changes/sp-view-filters-export (SVF-R-6, DD-4, JD-2)
+  it('reads the lead center of the latest membership through one join, keyed on its read mark', () => {
+    const { sql } = store
+      .buildResultsQuery({
+        timelineId: 3,
+        programId: 7,
+        assessmentStepPosition: 1,
+        commentsVisible: true,
+      })
+      .toSQL();
+    expect(sql).toContain(
+      'left join `timeline_results` `latest_round` on (`latest_round`.`timeline_id` = `timeline_results`.`timeline_id` and `latest_round`.`result_code` = `timeline_results`.`result_code` and `latest_round`.`entry_round` = ?)',
+    );
+    for (const column of ['lead_center_id', 'lead_center_label']) {
+      expect(sql).toContain(
+        `CASE WHEN \`latest_round\`.\`lead_center_read_at\` IS NOT NULL THEN \`latest_round\`.\`${column}\` ELSE \`timeline_results\`.\`${column}\` END`,
+      );
+    }
+    expect(sql.match(/^select/gi)).toHaveLength(1);
+  });
+
   it('counts nothing before the programs step starts', () => {
     const { sql } = store
       .buildResultsQuery({
@@ -109,5 +130,53 @@ describe('DrizzleSpViewStore SQL (P2-3911)', () => {
     expect(sql).toMatch(/`visible_to_program_at` is not null/);
     expect(sql).toMatch(/`state` <> \?/);
     expect(sql).not.toMatch(/author_id|nickname|`users`|acted_as_admin/);
+  });
+});
+
+describe('DrizzleSpViewStore.buildExportCommentsQuery (SVF-R-8, JS-7)', () => {
+  const { sql, params } = store.buildExportCommentsQuery([4, 5], 1).toSQL();
+  const selected = sql
+    .slice(sql.indexOf('select') + 6, sql.indexOf(' from '))
+    .split(/,\s*(?=`)/)
+    .map((x) => x.trim());
+
+  it('selects the ten comment columns of the design and the answer, and no author', () => {
+    expect(selected).toEqual([
+      '`assessment_comments`.`id`',
+      '`result_assessments`.`timeline_result_id`',
+      '`assessment_comments`.`field_key`',
+      '`assessment_comments`.`body`',
+      '`assessment_comments`.`state`',
+      '`assessment_comments`.`created_at`',
+      '`sp_comment_responses`.`kind`',
+      '`sp_comment_responses`.`body`',
+      '`sp_comment_responses`.`responder_name`',
+      '`sp_comment_responses`.`created_at`',
+      '`comment_clarification_answers`.`body`',
+    ]);
+  });
+
+  it('never names a user, nickname, email or author column', () => {
+    expect(sql).not.toMatch(/users|nickname|email|author_id/i);
+  });
+
+  it('keeps the visible rule and the step', () => {
+    expect(sql).toContain(
+      '`assessment_comments`.`visible_to_program_at` is not null',
+    );
+    expect(sql).toContain('`assessment_comments`.`deleted_at` is null');
+    expect(sql).toContain('`assessment_comments`.`state` <> ?');
+    expect(sql).toMatch(/`result_assessments`.`step_position` = \?/);
+    expect(params).toEqual(expect.arrayContaining([4, 5, 1, 'withdrawn']));
+  });
+
+  it('joins the answer by the latest response id, never by the comment', () => {
+    expect(sql).toMatch(
+      /left join `comment_clarification_answers` on `comment_clarification_answers`.`response_id` = `sp_comment_responses`.`id`/i,
+    );
+    expect(sql).not.toMatch(
+      /`comment_clarification_answers`.`comment_id` = `assessment_comments`.`id`/,
+    );
+    expect(sql).toMatch(/max\(`latest_response`.`id`\)/i);
   });
 });

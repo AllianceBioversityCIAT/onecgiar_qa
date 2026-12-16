@@ -185,6 +185,7 @@ describe('the timeline option `earlyOpen` (DD-8)', () => {
       'roles',
       'step',
       'roleSteps',
+      'steps',
     ]);
     expect(moved).toEqual({
       id: 1,
@@ -215,6 +216,32 @@ describe('the timeline option `earlyOpen` (DD-8)', () => {
           opensAt: '2026-05-01T00:00',
           closesAt: '2026-05-31T23:59',
           state: 'upcoming',
+        },
+      ],
+      steps: [
+        {
+          position: 1,
+          name: 'Step 1',
+          audience: 'assessors',
+          opensAt: '2026-03-01T00:00',
+          closesAt: '2026-03-31T23:59',
+          status: 'closed',
+        },
+        {
+          position: 2,
+          name: 'Step 2',
+          audience: 'programs',
+          opensAt: '2026-04-01T00:00',
+          closesAt: '2026-04-30T23:59',
+          status: 'in_progress',
+        },
+        {
+          position: 3,
+          name: 'Step 3',
+          audience: 'lead_assessors',
+          opensAt: '2026-05-01T00:00',
+          closesAt: '2026-05-31T23:59',
+          status: 'upcoming',
         },
       ],
       earlyOpen: true,

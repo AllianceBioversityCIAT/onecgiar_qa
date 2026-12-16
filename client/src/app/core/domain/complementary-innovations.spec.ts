@@ -155,3 +155,34 @@ describe('complementaryEvidenceEntries: the evidence of every enabler, both leve
     expect(complementaryEvidenceEntries(null)).toEqual([]);
   });
 });
+
+// QA-15: the back names each entry (`entryElements`, same index as `value`); the pairing is made BEFORE empty entries drop.
+describe('complementaryEntries: entryElements (QA-15)', () => {
+  const elements = [
+    { resultId: 101, label: 'P-101 - Seed kit' },
+    { resultId: 102, label: 'P-102 - Credit' },
+    { resultId: 103, label: null },
+  ];
+
+  it('names each entry with its label, and with the result id when the label is null', () => {
+    const rows = complementaryEntries([entry(), entry(), entry()], LABELS, elements)!;
+    expect(rows.map((r) => r.element)).toEqual(['P-101 - Seed kit', 'P-102 - Credit', '103']);
+  });
+
+  it('pairs before the empty entries drop: an empty entry takes its own name away, not the next one\'s', () => {
+    const rows = complementaryEntries([entry(), {}, entry()], LABELS, elements)!;
+    expect(rows.map((r) => [r.n, r.element])).toEqual([[1, 'P-101 - Seed kit'], [2, '103']]);
+  });
+
+  it('keeps today\'s numbering (element null) when the key is absent or the pairing cannot be trusted', () => {
+    const value = [entry(), entry()];
+    for (const bad of [undefined, null, [], [elements[0]], elements, 'x', [{ resultId: 'a', label: 'x' }, elements[1]], [null, elements[1]]]) {
+      expect(complementaryEntries(value, LABELS, bad as never)!.map((r) => r.element)).toEqual([null, null]);
+    }
+  });
+
+  it('ignores a blank label (shows the result id)', () => {
+    const rows = complementaryEntries([entry()], LABELS, [{ resultId: 7, label: '  ' }])!;
+    expect(rows[0].element).toBe('7');
+  });
+});

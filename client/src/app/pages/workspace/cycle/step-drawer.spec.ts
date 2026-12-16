@@ -1,5 +1,8 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { APP_CONFIG } from '../../../core/config/app-config';
 import { OFFICIAL_TIMELINE, TIMELINES } from './cycle.mock';
 import { CycleStep, Timeline } from './cycle.mock';
 import { StepClearEvent, StepDrawer, StepRequest, StepSaveEvent } from './step-drawer';
@@ -9,9 +12,11 @@ const SUB = TIMELINES.find((t) => t.id !== OFFICIAL_TIMELINE.id)!;
 
 @Component({
   imports: [StepDrawer],
-  template: `<qa-cycle-step-drawer [(open)]="open" [request]="request()" [live]="true" [loadable]="loadable()" [feedback]="feedback()" (saveStep)="sent.push($event)" (loadIntoStep)="loads = loads + 1" (clearLater)="cleared.push($event)" />`,
+  template: `<qa-cycle-step-drawer [(open)]="open" [request]="request()" [live]="live()" [loadable]="loadable()" [feedback]="feedback()" (saveStep)="sent.push($event)" (loadIntoStep)="loads = loads + 1" (clearLater)="cleared.push($event)" (reopened)="reopened = reopened + 1" />`,
 })
 class Host {
+  readonly live = signal(true);
+  reopened = 0;
   readonly open = signal(true);
   readonly request = signal<StepRequest>({ timeline: SUB, isOfficial: false, index: 0 });
   readonly sent: StepSaveEvent[] = [];
@@ -20,6 +25,19 @@ class Host {
   readonly feedback = signal<TimelineSaveFeedback | null>(null);
   loads = 0;
 }
+
+const API = 'https://api.test/api/v1';
+
+// Every spec reads the API through the testing backend: a closed step 1 asks whether it can be reopened.
+beforeEach(() => {
+  TestBed.configureTestingModule({
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      { provide: APP_CONFIG, useValue: { name: 'test', apiBaseUrl: API, ssoCallbackPath: '/auth/callback' } },
+    ],
+  });
+});
 
 const nameInput = () => document.querySelector<HTMLInputElement>('#cycle-step-name')!;
 const nameError = () => document.querySelector('#cycle-step-name-err')?.textContent?.trim() ?? '';
@@ -374,5 +392,130 @@ describe('StepDrawer — a closing that runs into the next step (Ángel, 11-Dec)
   it('only steps that have not opened move: an opened next step means no move offer', async () => {
     await collide(['in_progress', 'in_progress', 'upcoming', 'upcoming']);
     expect(document.querySelector('[data-testid="cycle-step-shift"]')).toBeNull();
+  });
+});
+
+// @akili-spec changes/reopen-step-one (T-9: FR-1 Mistaken close / Step 2 already open; design § 8)
+describe('StepDrawer — "Reopen step 1" on a closed step 1 only', () => {
+  const meta = { requestId: 'r', timestamp: 't' };
+  const PREVIEW = `${API}/timelines/58/steps/1/reopen-preview`;
+  const LATEST = `${API}/timelines/58/reopens/latest`;
+  const counts = { back: 120, notFinished: 10, cancelled: 30, relockQueued: 80, keptQaed: 0, activeElsewhere: 0 };
+  const LIVE: Timeline = {
+    ...SUB,
+    apiId: 58,
+    version: 4,
+    steps: SUB.steps.map((p, i) => ({ ...p, state: i === 0 ? ('closed' as const) : ('upcoming' as const) })),
+  };
+  const action = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Reopen step 1');
+  let http: HttpTestingController;
+
+  /** Renders without waiting for stability: a pending resource read keeps the app unstable until it is flushed. */
+  async function render(fixture: ComponentFixture<Host>): Promise<void> {
+    fixture.detectChanges();
+    await new Promise((r) => setTimeout(r));
+    fixture.detectChanges();
+  }
+
+  async function openStep(timeline: Timeline, index: number): Promise<ComponentFixture<Host>> {
+    http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.request.set({ timeline, isOfficial: false, index });
+    await render(fixture);
+    return fixture;
+  }
+
+  it('eligible: offers "Reopen step 1" next to the locked dates, and it opens the reopen dialog', async () => {
+    const fixture = await openStep(LIVE, 0);
+    http.expectOne(PREVIEW).flush({ success: true, data: { eligible: true, counts, timelineVersion: 4 }, meta });
+    await settle(fixture);
+
+    expect(action()).toBeDefined();
+    action()!.click();
+    await settle(fixture);
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Reopen step 1');
+    // The dialog reads its own, fresh preview.
+    http.expectOne(PREVIEW);
+  });
+
+  // @akili-spec changes/reopen-step-one (T-12: step 2 open, no program response yet)
+  it('eligible with step 2 open: says no program has responded yet and that step 2 goes back to Upcoming', async () => {
+    const stepTwoOpen = { ...LIVE, steps: LIVE.steps.map((p, i) => ({ ...p, state: i === 0 ? ('closed' as const) : i === 1 ? ('in_progress' as const) : ('upcoming' as const) })) };
+    const fixture = await openStep(stepTwoOpen, 0);
+    http.expectOne(PREVIEW).flush({ success: true, data: { eligible: true, counts, timelineVersion: 4 }, meta });
+    await settle(fixture);
+
+    expect(action()).toBeDefined();
+    const line = document.querySelector('[data-testid="cycle-step-reopen"]')?.textContent ?? '';
+    expect(line).toContain('no science program has responded yet');
+    expect(line).toContain('Upcoming');
+    expect(line).not.toContain("hasn't opened yet");
+  });
+
+  it('a program already responded: no action, and the reason in words', async () => {
+    const fixture = await openStep(LIVE, 0);
+    http.expectOne(PREVIEW).flush({ success: true, data: { eligible: false, reason: 'REOPEN_PROGRAMS_RESPONDED', counts, timelineVersion: 4 }, meta });
+    await settle(fixture);
+
+    expect(action()).toBeUndefined();
+    expect(document.querySelector('[data-testid="cycle-step-reopen-reason"]')?.textContent).toContain('A science program has already responded on this timeline');
+  });
+
+  it('not eligible: no action, and the reason where the dates are locked', async () => {
+    const fixture = await openStep(LIVE, 0);
+    http.expectOne(PREVIEW).flush({ success: true, data: { eligible: false, reason: 'REOPEN_STEP_TWO_STARTED', counts, timelineVersion: 4 }, meta });
+    await settle(fixture);
+
+    expect(action()).toBeUndefined();
+    expect(document.querySelector('[data-testid="cycle-step-reopen-reason"]')?.textContent).toContain('Step 2 has closed, or a later step has started');
+  });
+
+  it('while the check runs there is no action yet', async () => {
+    await openStep(LIVE, 0);
+    expect(action()).toBeUndefined();
+    http.expectOne(PREVIEW);
+  });
+
+  it('a closed step 2 asks nothing and offers nothing', async () => {
+    const twoClosed = { ...LIVE, steps: LIVE.steps.map((p, i) => ({ ...p, state: i <= 1 ? ('closed' as const) : ('upcoming' as const) })) };
+    await openStep(twoClosed, 1);
+    http.expectNone(PREVIEW);
+    expect(action()).toBeUndefined();
+  });
+
+  it('a step 1 still in progress asks no preview and offers no reopen', async () => {
+    const open = { ...LIVE, steps: LIVE.steps.map((p, i) => ({ ...p, state: i === 0 ? ('in_progress' as const) : ('upcoming' as const) })) };
+    await openStep(open, 0);
+    http.expectNone(PREVIEW);
+    http.match(LATEST);
+    expect(action()).toBeUndefined();
+  });
+
+  it('mock data (no API) asks nothing', async () => {
+    http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.live.set(false);
+    fixture.componentInstance.request.set({ timeline: { ...LIVE, apiId: undefined }, isOfficial: false, index: 0 });
+    await settle(fixture);
+    http.expectNone(PREVIEW);
+    expect(action()).toBeUndefined();
+  });
+
+  it('a step 1 reopened before shows the latest reopen until the next close, with its summary (FR-8)', async () => {
+    const open = { ...LIVE, steps: LIVE.steps.map((p, i) => ({ ...p, state: i === 0 ? ('in_progress' as const) : ('upcoming' as const) })) };
+    const fixture = await openStep(open, 0);
+    http.expectOne(LATEST).flush({
+      success: true,
+      data: { reopenId: 7, createdAt: '2026-12-14T14:00:00.000Z', counts, settledCounts: { relocked: 78, notRelocked: 2, relockSuperseded: 0 }, pendingRelocks: 0, notRelocked: [{ resultCode: 4410, reason: 'Not in the phase' }, { resultCode: 4512, reason: 'Locked' }] },
+      meta,
+    });
+    await settle(fixture);
+
+    const card = document.querySelector('[data-testid="cycle-step-last-reopen"]');
+    expect(card?.textContent).toContain('Step 1 was reopened on 14 Dec 2026, 15:00 CET');
+    expect(card?.textContent).toContain('2 not locked again');
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'View reopen summary')!.click();
+    await settle(fixture);
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Step 1 reopened');
   });
 });

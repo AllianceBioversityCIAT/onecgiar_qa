@@ -218,3 +218,45 @@ describe('ReviewFieldCard: complementary innovations table (F-066)', () => {
     expect(clean(el)).toContain('Some text');
   });
 });
+
+// QA-15: the row header names the complementary innovation / enabler / solution behind each entry.
+describe('Review: complementary entries named by the back (QA-15)', () => {
+  const NAMES = [
+    { resultId: 101, label: 'P-101 - Seed kit' },
+    { resultId: 102, label: null },
+  ];
+  const render = (f: AssessmentField): HTMLElement => {
+    const fixture = TestBed.createComponent(ReviewFieldCard);
+    fixture.componentRef.setInput('field', vmOf(f));
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  };
+  const clean = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  it('the mapper hands the names to the entries', () => {
+    const f = vmOf(complementary([entry(), entry()], { entryElements: NAMES }));
+    expect(f.complementary?.map((e) => e.element)).toEqual(['P-101 - Seed kit', '102']);
+  });
+
+  it('draws the name in each row, with the number kept', () => {
+    const rows = render(complementary([entry(), entry()], { entryElements: NAMES })).querySelectorAll('[data-testid="complementary-row"]');
+    expect(clean(rows[0].querySelector('[data-testid="complementary-name"]'))).toBe('P-101 - Seed kit');
+    expect(clean(rows[1].querySelector('[data-testid="complementary-name"]'))).toBe('102');
+    expect(clean(rows[0])).toContain('01');
+  });
+
+  it('without the key the rows keep the plain numbering and draw no name', () => {
+    const el = render(complementary([entry(), entry()]));
+    expect(el.querySelector('[data-testid="complementary-name"]')).toBeNull();
+    expect(clean(el.querySelectorAll('[data-testid="complementary-row"]')[1])).toContain('02');
+  });
+
+  // WCAG 1.3.1: the header has 3 columnheaders, so a named row must still be 1 rowheader + 2 cells.
+  it('a named row keeps the table shape: one rowheader that carries the name, and two cells', () => {
+    const row = render(complementary([entry()], { entryElements: NAMES.slice(0, 1) })).querySelector('[data-testid="complementary-row"]')!;
+    expect(row.querySelectorAll('[role="rowheader"]').length).toBe(1);
+    expect(row.querySelectorAll('[role="cell"]').length).toBe(2);
+    expect(clean(row.querySelector('[role="rowheader"]'))).toContain('P-101 - Seed kit');
+    expect(row.querySelector('[data-testid="complementary-name"]')!.getAttribute('aria-hidden')).toBe('true');
+  });
+});

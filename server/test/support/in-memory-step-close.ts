@@ -1,5 +1,8 @@
 // @akili-spec changes/round-one-shared-assessment
-import type { RomeMinute } from '../../src/admin-config/rome-date.js';
+import {
+  nowInRome,
+  type RomeMinute,
+} from '../../src/admin-config/rome-date.js';
 import type {
   CloseMarker,
   DueTimeline,
@@ -150,6 +153,16 @@ export class InMemoryStepCloseStore implements StepCloseStore {
   recordClose(marker: CloseMarker): Promise<boolean> {
     this.world.statements += 1;
     if (this.failMarker) return Promise.reject(new Error('marker store down'));
+    // @akili-spec changes/reopen-step-one
+    // Inserted only while step 1 is closed at the marker's minute (the due list's condition): a reopen that committed leaves no marker.
+    const step = this.world.timelines
+      .find((timeline) => timeline.id === marker.timelineId)
+      ?.steps.find(
+        (s) => s.position === marker.stepPosition && s.audience === 'assessors',
+      );
+    if (step === undefined || !(step.closesAt < nowInRome(marker.at))) {
+      return Promise.resolve(false);
+    }
     // INSERT IGNORE on the UNIQUE (timeline, step, job).
     if (
       this.markers.some(

@@ -310,6 +310,17 @@ export const ERROR_CATALOG = {
     message:
       'This timeline has no Lead assessors step, so results cannot be moved early.',
   },
+  // @akili-spec changes/move-ahead-early-step-two (MAS-R-2, design 6.2, 9)
+  EARLY_STEP_NOT_ASSESSORS: {
+    status: 409,
+    message:
+      'Results can be moved to step 2 only while step 1 is in progress, and it is not in progress now.',
+  },
+  EARLY_NO_PROGRAMS_STEP: {
+    status: 409,
+    message:
+      'This timeline has no programs step, so results cannot be moved to step 2.',
+  },
   LOADS_NOT_FOUND: { status: 404, message: 'This load does not exist.' },
   LOADS_CATALOG_MISSING: {
     status: 409,
@@ -373,6 +384,26 @@ export const ERROR_CATALOG = {
   ASSESSMENT_NOT_UNFINISHED: {
     status: 409,
     message: 'This result is not waiting as not finished in round 1.',
+  },
+  // @akili-spec changes/reopen-step-one (FR-1, design 6, P-18)
+  REOPEN_NOT_CLOSED: {
+    status: 409,
+    message: 'Step 1 of this timeline is not closed, so it cannot be reopened.',
+  },
+  REOPEN_STEP_TWO_STARTED: {
+    status: 409,
+    message:
+      'Step 2 of this timeline has closed, or a later step has started, so step 1 cannot be reopened.',
+  },
+  REOPEN_PROGRAMS_RESPONDED: {
+    status: 409,
+    message:
+      'A science program has already responded on this timeline, so step 1 cannot be reopened.',
+  },
+  REOPEN_ROUND_TWO_STARTED: {
+    status: 409,
+    message:
+      'Round 2 has already started for this timeline, so step 1 cannot be reopened.',
   },
   ASSESSMENT_NOT_COMMENT_AUTHOR: {
     status: 403,

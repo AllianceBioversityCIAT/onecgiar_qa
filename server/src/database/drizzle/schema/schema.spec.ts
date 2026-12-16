@@ -306,8 +306,8 @@ describe('committed migrations', () => {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  it('are exactly twenty-five SQL files', () => {
-    expect(files).toHaveLength(25);
+  it('are exactly twenty-eight SQL files', () => {
+    expect(files).toHaveLength(28);
   });
 
   // @akili-spec bugfix/ai-usage-admin-role-code NFR-2: 0018 swaps the once-key in ONE statement each way.
@@ -505,6 +505,111 @@ describe('committed migrations', () => {
     expect(c!.hasDefault).toBe(false);
   });
 
+  // changes/move-ahead-early-step-two MAS-NFR-3 (design 5, P-15): 0025 adds the
+  // step_two_moves table and two nullable marks on timeline_results. Reads the
+  // generated SQL files, not only the Drizzle objects.
+  describe('0025 move_ahead_early_step_two', () => {
+    const upRaw = readFileSync(
+      `${migrationsDir}0025_move_ahead_early_step_two.sql`,
+      'utf8',
+    );
+    const up = upRaw
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    const down = readFileSync(
+      `${migrationsDir}rollback/0025_move_ahead_early_step_two.down.sql`,
+      'utf8',
+    );
+
+    it('creates step_two_moves with the audit columns and both foreign keys in the SQL', () => {
+      const create = up.find((s) => s.startsWith('CREATE TABLE'))!;
+      expect(create).toContain('CREATE TABLE `step_two_moves`');
+      expect(create).toContain('`cells` json NOT NULL');
+      expect(create).toContain('`counts` json NOT NULL');
+      expect(create).toContain('`moved_by` int unsigned NOT NULL');
+      expect(create).toContain('`moved_at` datetime NOT NULL');
+      expect(create).toContain('`request_id` varchar(64),');
+      expect(upRaw).toContain(
+        'FOREIGN KEY (`timeline_id`) REFERENCES `timelines`(`id`)',
+      );
+      expect(upRaw).toContain(
+        'FOREIGN KEY (`moved_by`) REFERENCES `users`(`id`)',
+      );
+      expect(upRaw).toContain(
+        'FOREIGN KEY (`step_two_move_id`) REFERENCES `step_two_moves`(`id`)',
+      );
+    });
+
+    it('adds moved_to_step_two_at and step_two_move_id as nullable columns with no default in the SQL', () => {
+      const adds = up.filter((s) =>
+        s.startsWith('ALTER TABLE `timeline_results` ADD `'),
+      );
+      expect(adds).toEqual([
+        'ALTER TABLE `timeline_results` ADD `moved_to_step_two_at` datetime;',
+        'ALTER TABLE `timeline_results` ADD `step_two_move_id` int unsigned;',
+      ]);
+      for (const s of adds) {
+        expect(s).not.toMatch(/NOT NULL/i);
+        expect(s).not.toMatch(/DEFAULT/i);
+      }
+    });
+
+    it('declares the same shape on the schema, both new columns nullable with no default', () => {
+      const cols = getTableConfig(schema.timelineResults).columns;
+      for (const name of ['moved_to_step_two_at', 'step_two_move_id']) {
+        const c = cols.find((col) => col.name === name);
+        expect(c).toBeDefined();
+        expect(c!.notNull).toBe(false);
+        expect(c!.hasDefault).toBe(false);
+      }
+      const moves = getTableConfig(schema.stepTwoMoves);
+      expect(moves.columns.map((c) => c.name)).toEqual([
+        'id',
+        'timeline_id',
+        'cells',
+        'counts',
+        'moved_by',
+        'moved_at',
+        'request_id',
+      ]);
+      expect(
+        moves.foreignKeys.map((fk) => fk.reference().columns[0].name).sort(),
+      ).toEqual(['moved_by', 'timeline_id']);
+      expect(
+        getTableConfig(schema.timelineResults).foreignKeys.map(
+          (fk) => fk.reference().columns[0].name,
+        ),
+      ).toContain('step_two_move_id');
+    });
+
+    it('rolls back by dropping the foreign key and the columns, then the table', () => {
+      const lines = down
+        .split(/\r?\n/)
+        .filter((l) => !l.startsWith('--') && l.trim() !== '');
+      expect(lines).toEqual([
+        'ALTER TABLE `timeline_results` DROP FOREIGN KEY `timeline_results_step_two_move_id_step_two_moves_id_fk`;',
+        'ALTER TABLE `timeline_results` DROP COLUMN `step_two_move_id`;',
+        'ALTER TABLE `timeline_results` DROP COLUMN `moved_to_step_two_at`;',
+        'DROP TABLE `step_two_moves`;',
+      ]);
+    });
+
+    it('keeps every identifier within MySQL 64 characters and ends the journal on 0025', () => {
+      for (const id of upRaw.match(/`[^`]+`/g) ?? []) {
+        expect(id.length - 2).toBeLessThanOrEqual(64);
+      }
+      const journal = JSON.parse(
+        readFileSync(`${migrationsDir}meta/_journal.json`, 'utf8'),
+      ) as { entries: { tag: string }[] };
+      const tags = journal.entries.map((e) => e.tag);
+      expect(tags.filter((t) => t.startsWith('0025'))).toHaveLength(1);
+      expect(tags[tags.indexOf('0025_move_ahead_early_step_two') - 1]).toBe(
+        '0024_result_origin',
+      );
+    });
+  });
+
   // changes/worklist-kp-type-melia KPM-NFR-3: 0027 adds three nullable columns
   // to timeline_results (design 5, DD-9); the down script drops them. Reads the
   // generated SQL files, not only the schema.
@@ -545,6 +650,68 @@ describe('committed migrations', () => {
     expect(sqlTypes['kp_type']).toBe('varchar(255) COLLATE utf8mb4_bin');
     expect(sqlTypes['kp_type_key']).toBe('varchar(64) COLLATE utf8mb4_bin');
     expect(sqlTypes['kp_is_melia']).toBe('boolean');
+  });
+
+  // changes/sp-view-filters-export SVF-R-4, design 5: 0028 adds three nullable
+  // columns; the down script drops them. Reads the SQL files, not only the schema.
+  it('0028 adds the three lead center columns as nullable with no default, and its down script drops them', () => {
+    const upRaw = readFileSync(
+      `${migrationsDir}0028_sp_lead_center.sql`,
+      'utf8',
+    );
+    const statements = upRaw
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    expect(statements).toEqual([
+      'ALTER TABLE `timeline_results` ADD `lead_center_id` varchar(32) COLLATE utf8mb4_0900_ai_ci;',
+      'ALTER TABLE `timeline_results` ADD `lead_center_label` varchar(255) COLLATE utf8mb4_0900_ai_ci;',
+      'ALTER TABLE `timeline_results` ADD `lead_center_read_at` datetime;',
+    ]);
+    for (const s of statements) {
+      expect(s).not.toMatch(/NOT NULL/i);
+      expect(s).not.toMatch(/DEFAULT/i);
+    }
+    const down = readFileSync(
+      `${migrationsDir}rollback/0028_sp_lead_center.down.sql`,
+      'utf8',
+    );
+    for (const column of [
+      'lead_center_id',
+      'lead_center_label',
+      'lead_center_read_at',
+    ]) {
+      expect(down).toContain(
+        `ALTER TABLE \`timeline_results\` DROP COLUMN \`${column}\`;`,
+      );
+    }
+  });
+
+  it('declares the lead center columns nullable with no default on the schema', () => {
+    const columns = getTableConfig(schema.timelineResults).columns.filter((c) =>
+      c.name.startsWith('lead_center_'),
+    );
+    expect(columns.map((c) => c.name).sort()).toEqual([
+      'lead_center_id',
+      'lead_center_label',
+      'lead_center_read_at',
+    ]);
+    for (const c of columns) {
+      expect(c.notNull).toBe(false);
+      expect(c.hasDefault).toBe(false);
+    }
+  });
+
+  it('0028 is journal idx 28 and is later than every entry before it', () => {
+    const journal = JSON.parse(
+      readFileSync(`${migrationsDir}meta/_journal.json`, 'utf8'),
+    ) as { entries: Array<{ idx: number; when: number; tag: string }> };
+    const last = journal.entries.find((e) => e.idx === 28)!;
+    expect(last.tag).toBe('0028_sp_lead_center');
+    expect(last.idx).toBe(28);
+    for (const e of journal.entries.filter((x) => x.idx < 28)) {
+      expect(last.when).toBeGreaterThan(e.when);
+    }
   });
 
   // P2-3917 AC6 (DD-P6): 0015 adds one table, keyed once per (membership, field).
@@ -1216,7 +1383,8 @@ describe('timeline_audit_events schema (timeline-edit design 5, DD-10, FR-10, NF
       id: 'bigint unsigned NOT NULL',
       timeline_id: 'int unsigned NOT NULL',
       actor_id: 'int unsigned NOT NULL',
-      action: "enum('update','load_start','load_end') NOT NULL",
+      action:
+        "enum('update','load_start','load_end','reopen_step_one') NOT NULL",
       changes: 'json NOT NULL',
       request_id: 'varchar(64)',
       created_at: 'datetime NOT NULL',
@@ -1238,6 +1406,7 @@ describe('timeline_audit_events schema (timeline-edit design 5, DD-10, FR-10, NF
       'update',
       'load_start',
       'load_end',
+      'reopen_step_one',
     ]);
   });
 
@@ -2212,6 +2381,11 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       kp_type_key: 'varchar(64) COLLATE utf8mb4_bin',
       kp_is_melia: 'boolean',
       is_replicated: 'boolean',
+      moved_to_step_two_at: 'datetime',
+      step_two_move_id: 'int unsigned',
+      lead_center_id: 'varchar(32) COLLATE utf8mb4_0900_ai_ci',
+      lead_center_label: 'varchar(255) COLLATE utf8mb4_0900_ai_ci',
+      lead_center_read_at: 'datetime',
     });
   });
 
@@ -2291,6 +2465,7 @@ describe('timeline_results schema (step-1-loads design 5.2, FR-4, FR-5, NFR-6)',
       'cycle_id -> cycles.id',
       'load_id -> timeline_loads.id',
       'previous_membership_id -> timeline_results.id',
+      'step_two_move_id -> step_two_moves.id',
       'timeline_id -> timelines.id',
     ]);
   });
@@ -3059,14 +3234,14 @@ describe('round two schema (escalation/round-2 design 5)', () => {
   });
 
   it('appends the four audit actions', () => {
-    // Migration 0019 appends eight more after these (round-one-shared-assessment).
+    // Migration 0019 appends eight more after these (round-one-shared-assessment); 0029 appends reopen.
     expect(schema.assessmentAuditActions.slice(11, 15)).toEqual([
       'decision_set',
       'decision_clear',
       'comment_delete',
       'end_escalated',
     ]);
-    expect(schema.assessmentAuditActions).toHaveLength(23);
+    expect(schema.assessmentAuditActions).toHaveLength(24);
     expect(schema.assessmentAuditActions.slice(15)).toEqual([
       'signoff',
       'close_quality_assessed',
@@ -3076,6 +3251,7 @@ describe('round two schema (escalation/round-2 design 5)', () => {
       'flag_clear',
       'first_end',
       'validate_first',
+      'reopen',
     ]);
   });
 
@@ -3502,10 +3678,24 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
   });
 
-  it('puts the last journal entry (0027) at the greatest when, strictly above the superseded 0019', () => {
+  it('puts 0025 at the greatest when of the entries up to it, strictly above the superseded 0019', () => {
+    const entry = journal.entries.find(
+      (e) => e.tag === '0025_move_ahead_early_step_two',
+    )!;
+    expect(entry.idx).toBe(25);
+    expect(entry.when).toBe(
+      Math.max(
+        ...journal.entries.filter((e) => e.idx <= 25).map((e) => e.when),
+      ),
+    );
+    // drizzle skips an equal value too: strictly greater.
+    expect(entry.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
+  });
+
+  it('puts the last journal entry (0029) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0027_worklist_kp');
-    expect(last.idx).toBe(27);
+    expect(last.tag).toBe('0029_reopen_step_one');
+    expect(last.idx).toBe(29);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
@@ -3917,5 +4107,547 @@ describe('committed migration 0021 (review presence)', () => {
       .filter(Boolean);
     expect(statements).toEqual(['DROP TABLE `review_presence`']);
     expect(down).toContain('__drizzle_migrations');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// @akili-spec changes/reopen-step-one (NFR-6, design 5, DD-7): migration 0029.
+// Everything below reads the COMMITTED SQL, journal and snapshot, never a table
+// built by the spec. The `live_key` expression is lifted out of the SQL file and
+// evaluated, and the unique key over it is simulated in process (no MySQL exists
+// in this org: the real engine is only reached by the qatest walk).
+// 0029 is the regenerated 0022: same end effect, but a newer journal timestamp
+// than staging's 0023-0028 and safe to run twice (TEST already has the objects).
+// `upStatements` below is the EFFECTIVE DDL: each information_schema guard
+// wrapper is unwrapped to the statement it runs, so the step-order and content
+// assertions read the DDL itself. The wrapper has its own tests further down.
+// ---------------------------------------------------------------------------
+
+describe('committed migration 0029 (reopen step one)', () => {
+  const read = (path: string) => readFileSync(path, 'utf8');
+  const up = read(`${migrationsDir}0029_reopen_step_one.sql`);
+  const down = read(`${migrationsDir}rollback/0029_reopen_step_one.down.sql`);
+  const statementsOf = (text: string) =>
+    text
+      .split('--> statement-breakpoint')
+      .map((x) =>
+        x
+          .split('\n')
+          .filter((line) => !line.trimStart().startsWith('--'))
+          .join('\n')
+          .trim(),
+      )
+      .filter(Boolean);
+  const downStatements = statementsOf(down);
+  // Every breakpoint chunk, comments stripped, empty ones kept (drizzle sends an
+  // empty chunk as an empty query, which MySQL refuses).
+  const upChunks = up
+    .split('--> statement-breakpoint')
+    .map((x) =>
+      x
+        .split('\n')
+        .filter((line) => !line.trimStart().startsWith('--'))
+        .join('\n')
+        .trim(),
+    );
+  type Guard = {
+    condition: string;
+    ddl: string;
+    // 'absent': the DDL runs when the object is missing; 'present': only when it exists.
+    runsWhen: 'absent' | 'present';
+  };
+  const unquote = (s: string) => s.replace(/''/g, "'");
+  const guardPattern =
+    /^SET @ddl := \(SELECT IF\(EXISTS\((.*?)\), '((?:[^']|'')*)', '((?:[^']|'')*)'\)\);$/s;
+  const parseGuard = (chunk: string): Guard | null => {
+    const m = guardPattern.exec(chunk);
+    if (!m) return null;
+    const [, condition, first, second] = m;
+    return first === 'DO 0'
+      ? { condition: condition!, ddl: unquote(second!), runsWhen: 'absent' }
+      : { condition: condition!, ddl: unquote(first!), runsWhen: 'present' };
+  };
+  const isRunner = (chunk: string) =>
+    /^(PREPARE ddl_stmt FROM @ddl|EXECUTE ddl_stmt|DEALLOCATE PREPARE ddl_stmt);$/.test(
+      chunk,
+    );
+  const guards = upChunks.flatMap((c) => parseGuard(c) ?? []);
+  const upStatements = upChunks
+    .filter((c) => c !== '' && !isRunner(c))
+    .map((c) => {
+      const guard = parseGuard(c);
+      return guard ? `${guard.ddl};` : c.replace('IF NOT EXISTS ', '');
+    });
+  const at = (list: string[], prefix: string) =>
+    list.findIndex((s) => s.startsWith(prefix));
+  const journal = JSON.parse(read(`${migrationsDir}meta/_journal.json`)) as {
+    entries: { idx: number; when: number; tag: string }[];
+  };
+
+  it('creates the plain index before the old unique key is dropped (P-17)', () => {
+    const plain = at(
+      upStatements,
+      'CREATE INDEX `ix_assessment_releases_assessment` ON `assessment_releases` (`assessment_id`)',
+    );
+    const drop = at(
+      upStatements,
+      'ALTER TABLE `assessment_releases` DROP INDEX `uq_assessment_releases_assessment`',
+    );
+    expect(plain).toBeGreaterThanOrEqual(0);
+    expect(drop).toBeGreaterThanOrEqual(0);
+    expect(plain).toBeLessThan(drop);
+    // The drop is the last statement of the migration (step 7).
+    expect(drop).toBe(upStatements.length - 1);
+  });
+
+  it('follows the seven-step order of design 5', () => {
+    const order = [
+      'CREATE TABLE `timeline_reopens`',
+      'CREATE TABLE `assessment_relocks`',
+      'ALTER TABLE `timeline_audit_events` MODIFY COLUMN `action`',
+      'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `action`',
+      'CREATE INDEX `ix_assessment_releases_assessment`',
+      'ALTER TABLE `assessment_releases` MODIFY COLUMN `status`',
+      'ALTER TABLE `assessment_releases` ADD `reopen_id`',
+      'ALTER TABLE `assessment_releases` ADD `superseded_at`',
+      'ALTER TABLE `assessment_releases` ADD CONSTRAINT `fk_assessment_releases_reopen`',
+      'ALTER TABLE `assessment_releases` ADD `live_key`',
+      'ALTER TABLE `assessment_releases` ADD CONSTRAINT `uq_assessment_releases_live`',
+      'ALTER TABLE `assessment_releases` DROP INDEX `uq_assessment_releases_assessment`',
+    ].map((prefix) => {
+      const index = at(upStatements, prefix);
+      expect(index, prefix).toBeGreaterThanOrEqual(0);
+      return index;
+    });
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // timeline_reopens is referenced by assessment_relocks and by the release FK.
+    expect(
+      at(
+        upStatements,
+        'ALTER TABLE `assessment_relocks` ADD CONSTRAINT `assessment_relocks_reopen_id',
+      ),
+    ).toBeGreaterThan(at(upStatements, 'CREATE TABLE `assessment_relocks`'));
+  });
+
+  // The generated expression as the committed SQL states it.
+  const liveKeyExpr = (() => {
+    const stmt = upStatements.find((s) =>
+      s.startsWith('ALTER TABLE `assessment_releases` ADD `live_key`'),
+    );
+    expect(stmt).toBeDefined();
+    expect(stmt).toMatch(
+      /bigint unsigned GENERATED ALWAYS AS \(.*\) STORED;?$/s,
+    );
+    const match = /GENERATED ALWAYS AS \((IF\(.*\))\) STORED/s.exec(stmt!);
+    return match![1]!;
+  })();
+
+  type ReleaseRow = {
+    assessment_id: number;
+    status: string;
+    superseded_at: string | null;
+  };
+  // Evaluates IF(<cond>, NULL, `assessment_id`) over a row, where <cond> is a
+  // chain of OR over `col` = 'literal' and `col` IS [NOT] NULL atoms.
+  const liveKeyOf = (row: ReleaseRow): number | null => {
+    const shape = /^IF\((.*), NULL, `assessment_id`\)$/s.exec(liveKeyExpr);
+    expect(
+      shape,
+      'live_key must be IF(<cond>, NULL, `assessment_id`)',
+    ).not.toBe(null);
+    const atoms = shape![1]!.split(' OR ');
+    const holds = (atom: string): boolean => {
+      const eq = /^`(\w+)` = '([^']*)'$/.exec(atom);
+      if (eq) return row[eq[1] as keyof ReleaseRow] === eq[2];
+      const isNull = /^`(\w+)` IS (NOT )?NULL$/.exec(atom);
+      expect(isNull, `unsupported atom ${atom}`).not.toBe(null);
+      const empty = row[isNull![1] as keyof ReleaseRow] === null;
+      return isNull![2] ? !empty : empty;
+    };
+    return atoms.some(holds) ? null : row.assessment_id;
+  };
+  // The committed unique key over live_key: the engine allows many NULLs and
+  // one of each other value, so an insert is refused on a repeated live_key.
+  const uniqueLive = upStatements.some((s) =>
+    s.endsWith(
+      'ADD CONSTRAINT `uq_assessment_releases_live` UNIQUE(`live_key`);',
+    ),
+  );
+  const insertAll = (rows: ReleaseRow[]): { ok: boolean; error?: string } => {
+    expect(uniqueLive).toBe(true);
+    const seen = new Set<number>();
+    for (const row of rows) {
+      const key = liveKeyOf(row);
+      if (key === null) continue;
+      if (seen.has(key)) {
+        return { ok: false, error: `duplicate live_key ${key}` };
+      }
+      seen.add(key);
+    }
+    return { ok: true };
+  };
+  const live = (assessment_id: number): ReleaseRow => ({
+    assessment_id,
+    status: 'sent',
+    superseded_at: null,
+  });
+
+  it('gives live_key NULL for a cancelled release', () => {
+    expect(
+      liveKeyOf({ assessment_id: 7, status: 'cancelled', superseded_at: null }),
+    ).toBeNull();
+  });
+
+  it('gives live_key NULL for a release with superseded_at set', () => {
+    expect(
+      liveKeyOf({
+        assessment_id: 7,
+        status: 'sent',
+        superseded_at: '2026-12-11 10:00:00',
+      }),
+    ).toBeNull();
+  });
+
+  it('gives live_key the assessment id for a live release (pending, sent, refused)', () => {
+    for (const status of ['pending', 'sent', 'refused']) {
+      expect(liveKeyOf({ assessment_id: 7, status, superseded_at: null })).toBe(
+        7,
+      );
+    }
+  });
+
+  it('rejects two live releases for one assessment', () => {
+    expect(insertAll([live(7), live(7)]).ok).toBe(false);
+    expect(
+      insertAll([
+        { assessment_id: 7, status: 'pending', superseded_at: null },
+        { assessment_id: 7, status: 'refused', superseded_at: null },
+      ]).ok,
+    ).toBe(false);
+  });
+
+  it('accepts a cancelled or superseded release plus a live one, and any number of dead rows', () => {
+    expect(
+      insertAll([
+        { assessment_id: 7, status: 'cancelled', superseded_at: null },
+        live(7),
+      ]).ok,
+    ).toBe(true);
+    expect(
+      insertAll([
+        {
+          assessment_id: 7,
+          status: 'sent',
+          superseded_at: '2026-12-11 10:00:00',
+        },
+        live(7),
+      ]).ok,
+    ).toBe(true);
+    expect(
+      insertAll([
+        { assessment_id: 7, status: 'cancelled', superseded_at: null },
+        {
+          assessment_id: 7,
+          status: 'sent',
+          superseded_at: '2026-12-11 10:00:00',
+        },
+        { assessment_id: 7, status: 'cancelled', superseded_at: null },
+        live(7),
+        live(8),
+      ]).ok,
+    ).toBe(true);
+  });
+
+  it('declares on the schema the same live_key expression, unique key and plain index as the committed SQL', () => {
+    const config = getTableConfig(schema.assessmentReleases);
+    const liveKey = config.columns.find((c) => c.name === 'live_key') as
+      { generated?: { as: SQL; type: string } } | undefined;
+    expect(liveKey?.generated?.type).toBe('always');
+    expect(render(liveKey!.generated!.as)).toBe(liveKeyExpr);
+    const unique = config.indexes.find(
+      (i) => i.config.name === 'uq_assessment_releases_live',
+    );
+    expect(unique?.config.unique).toBe(true);
+    expect(names(unique!.config.columns)).toEqual(['live_key']);
+    const plain = config.indexes.find(
+      (i) => i.config.name === 'ix_assessment_releases_assessment',
+    );
+    expect(plain?.config.unique).toBeFalsy();
+    expect(names(plain!.config.columns)).toEqual(['assessment_id']);
+    // The old unique key is gone from the schema too.
+    expect(config.uniqueConstraints.map((u) => u.name)).not.toContain(
+      'uq_assessment_releases_assessment',
+    );
+    expect(uniqueColumnSets(schema.assessmentReleases)).toEqual([['live_key']]);
+    expect(config.foreignKeys.map((f) => f.getName())).toContain(
+      'fk_assessment_releases_reopen',
+    );
+  });
+
+  it('holds the new enum values in the schema and in the committed SQL', () => {
+    expect(schema.releaseStatuses).toEqual([
+      'pending',
+      'sent',
+      'refused',
+      'cancelled',
+    ]);
+    expect(schema.timelineAuditActions).toContain('reopen_step_one');
+    expect(schema.assessmentAuditActions).toContain('reopen');
+    const status = upStatements.find((s) =>
+      s.startsWith('ALTER TABLE `assessment_releases` MODIFY COLUMN `status`'),
+    );
+    expect(status).toContain("enum('pending','sent','refused','cancelled')");
+    const timeline = upStatements.find((s) =>
+      s.startsWith(
+        'ALTER TABLE `timeline_audit_events` MODIFY COLUMN `action`',
+      ),
+    );
+    expect(timeline).toContain("'reopen_step_one'");
+    const assessment = upStatements.find((s) =>
+      s.startsWith(
+        'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `action`',
+      ),
+    );
+    for (const value of schema.assessmentAuditActions) {
+      expect(assessment).toContain(`'${value}'`);
+    }
+  });
+
+  it('creates the re-lock outbox and the reopen record with their keys', () => {
+    expect(up).toContain(
+      'CONSTRAINT `uq_assessment_relocks_reopen_result` UNIQUE(`reopen_id`,`timeline_result_id`)',
+    );
+    expect(up).toContain(
+      'CREATE INDEX `idx_assessment_relocks_result_status` ON `assessment_relocks` (`timeline_result_id`,`status`)',
+    );
+    expect(up).toContain(
+      'CREATE INDEX `idx_timeline_reopens_timeline` ON `timeline_reopens` (`timeline_id`,`id`)',
+    );
+    expect(schema.relockStatuses).toEqual([
+      'pending',
+      'taken',
+      'not_taken',
+      'superseded',
+    ]);
+    expect(
+      getTableConfig(schema.timelineReopens).columns.map((c) => c.name),
+    ).toEqual([
+      'id',
+      'timeline_id',
+      'actor_id',
+      'old_closes_at',
+      'new_closes_at',
+      'old_step2_opens_at',
+      'new_step2_opens_at',
+      'counts',
+      'settled_counts',
+      'settled_at',
+      'request_id',
+      'created_at',
+    ]);
+    expect(
+      getTableConfig(schema.assessmentRelocks).columns.map((c) => c.name),
+    ).toEqual([
+      'id',
+      'reopen_id',
+      'timeline_result_id',
+      'result_id',
+      'phase_year',
+      'status',
+      'attempts',
+      'lease_until',
+      'reason',
+      'created_at',
+      'answered_at',
+      'changes_checked_at',
+    ]);
+  });
+
+  it('keeps every identifier within 64 characters', () => {
+    const identifiers = [...up.matchAll(/`(\w+)`/g)].map((m) => m[1]!);
+    expect(identifiers.filter((i) => i.length > 64)).toEqual([]);
+  });
+
+  it('ends the journal on 0029 at idx 29, newer than every entry before it, and chains its snapshot to the 0028 one', () => {
+    const last = journal.entries[journal.entries.length - 1]!;
+    expect(last.idx).toBe(29);
+    expect(last.tag).toBe('0029_reopen_step_one');
+    // Drizzle runs a migration only when its `when` is above the last applied
+    // one: 0029 must be the strict maximum, or staging and PROD would skip it.
+    for (const e of journal.entries.slice(0, -1)) {
+      expect(last.when, e.tag).toBeGreaterThan(e.when);
+    }
+    // The first version, 0022, is gone from the chain.
+    expect(journal.entries.map((e) => e.tag)).not.toContain(
+      ['0022', 'reopen_step_one'].join('_'),
+    );
+    const snapshot = (n: string) =>
+      JSON.parse(read(`${migrationsDir}meta/${n}_snapshot.json`)) as {
+        id: string;
+        prevId: string;
+      };
+    expect(snapshot('0029').prevId).toBe(snapshot('0028').id);
+  });
+
+  // The migration must be safe to run twice (TEST applied it as 0022 already).
+  // Drizzle's migrator sends each breakpoint chunk as one query on one
+  // connection, with no multipleStatements: one statement per chunk.
+  describe('is safe to run twice', () => {
+    const literalsAndIdentifiers = (chunk: string) =>
+      chunk.replace(/'(?:[^']|'')*'/g, "''").replace(/`[^`]*`/g, '``');
+
+    it('has no empty chunk and exactly one statement in every chunk', () => {
+      expect(upChunks.filter((c) => c === '')).toEqual([]);
+      for (const chunk of upChunks) {
+        const bare = literalsAndIdentifiers(chunk);
+        expect(bare.match(/;/g)?.length, chunk.slice(0, 80)).toBe(1);
+        expect(bare.endsWith(';'), chunk.slice(0, 80)).toBe(true);
+      }
+    });
+
+    it('creates the two tables with CREATE TABLE IF NOT EXISTS', () => {
+      const creates = upChunks.filter((c) => c.startsWith('CREATE TABLE'));
+      expect(creates).toHaveLength(2);
+      for (const c of creates) {
+        expect(c).toMatch(/^CREATE TABLE IF NOT EXISTS `\w+` \(/);
+      }
+    });
+
+    it('guards every other DDL with an information_schema check, run by PREPARE / EXECUTE / DEALLOCATE', () => {
+      const unguarded = upChunks.filter(
+        (c) =>
+          !c.startsWith('CREATE TABLE IF NOT EXISTS ') &&
+          parseGuard(c) === null &&
+          !isRunner(c),
+      );
+      expect(unguarded).toEqual([]);
+      // Each guard is followed by its three runner chunks, in order.
+      const kinds = upChunks.map((c) =>
+        parseGuard(c)
+          ? 'guard'
+          : c.startsWith('CREATE TABLE')
+            ? 'table'
+            : c.split(' ')[0],
+      );
+      const runner = ['PREPARE', 'EXECUTE', 'DEALLOCATE'];
+      kinds.forEach((kind, i) => {
+        if (kind === 'guard') {
+          expect(kinds.slice(i + 1, i + 4)).toEqual(runner);
+        }
+      });
+      expect(kinds.filter((k) => k === 'guard')).toHaveLength(15);
+      for (const g of guards) {
+        expect(g.condition).toMatch(
+          /^SELECT 1 FROM information_schema\.(COLUMNS|STATISTICS|TABLE_CONSTRAINTS) WHERE TABLE_SCHEMA = DATABASE\(\) AND TABLE_NAME = '\w+' AND /,
+        );
+      }
+    });
+
+    // The object a statement creates (or drops) and the object its guard looks for.
+    const objectOfDdl = (ddl: string): string => {
+      let m: RegExpExecArray | null;
+      if ((m = /^ALTER TABLE `(\w+)` ADD `(\w+)` /.exec(ddl)))
+        return `COLUMNS:${m[1]}:${m[2]}`;
+      if ((m = /^CREATE INDEX `(\w+)` ON `(\w+)`/.exec(ddl)))
+        return `STATISTICS:${m[2]}:${m[1]}`;
+      if ((m = /^ALTER TABLE `(\w+)` ADD CONSTRAINT `(\w+)` FOREIGN KEY/.exec(ddl)))
+        return `TABLE_CONSTRAINTS:${m[1]}:${m[2]}`;
+      if ((m = /^ALTER TABLE `(\w+)` ADD CONSTRAINT `(\w+)` UNIQUE/.exec(ddl)))
+        return `STATISTICS:${m[1]}:${m[2]}`;
+      if ((m = /^ALTER TABLE `(\w+)` DROP INDEX `(\w+)`$/.exec(ddl)))
+        return `STATISTICS:${m[1]}:${m[2]}`;
+      if (
+        (m = /^ALTER TABLE `(\w+)` MODIFY COLUMN `(\w+)` enum\(.*,'(\w+)'\)/.exec(
+          ddl,
+        ))
+      )
+        return `ENUM:${m[1]}.${m[2]}:${m[3]}`;
+      throw new Error(`unrecognised DDL ${ddl}`);
+    };
+    const objectOfCondition = (condition: string): string => {
+      const table = /TABLE_NAME = '(\w+)'/.exec(condition)![1]!;
+      const source = /information_schema\.(\w+)/.exec(condition)![1]!;
+      let m: RegExpExecArray | null;
+      if ((m = /COLUMN_NAME = '(\w+)' AND COLUMN_TYPE LIKE '%''(\w+)''%'$/.exec(condition)))
+        return `ENUM:${table}.${m[1]}:${m[2]}`;
+      if ((m = /COLUMN_NAME = '(\w+)'$/.exec(condition)))
+        return `${source}:${table}:${m[1]}`;
+      if ((m = /INDEX_NAME = '(\w+)'$/.exec(condition)))
+        return `${source}:${table}:${m[1]}`;
+      if (
+        (m = /CONSTRAINT_NAME = '(\w+)' AND CONSTRAINT_TYPE = 'FOREIGN KEY'$/.exec(
+          condition,
+        ))
+      )
+        return `${source}:${table}:${m[1]}`;
+      throw new Error(`unrecognised guard ${condition}`);
+    };
+
+    it('makes every guard look for exactly the object its statement creates', () => {
+      for (const g of guards) {
+        expect(objectOfCondition(g.condition), g.ddl).toBe(objectOfDdl(g.ddl));
+      }
+    });
+
+    it('drops the old unique key only when it exists, and every other statement only when its object is missing', () => {
+      const runsOnlyWhenPresent = guards.filter((g) => g.runsWhen === 'present');
+      expect(runsOnlyWhenPresent.map((g) => g.ddl)).toEqual([
+        'ALTER TABLE `assessment_releases` DROP INDEX `uq_assessment_releases_assessment`',
+      ]);
+    });
+
+    it('changes nothing on a second run and on a TEST that already has the objects, and runs all 15 statements on a fresh database', () => {
+      const run = (catalog: Set<string>): number => {
+        let executed = 0;
+        for (const g of guards) {
+          const found = catalog.has(objectOfCondition(g.condition));
+          if (found === (g.runsWhen === 'present')) {
+            executed += 1;
+            const key = objectOfDdl(g.ddl);
+            if (g.runsWhen === 'present') catalog.delete(key);
+            else catalog.add(key);
+          }
+        }
+        return executed;
+      };
+      const oldUnique =
+        'STATISTICS:assessment_releases:uq_assessment_releases_assessment';
+      // PROD / staging: only the old unique key exists.
+      const prod = new Set([oldUnique]);
+      expect(run(prod)).toBe(15);
+      expect(prod.has(oldUnique)).toBe(false);
+      expect(run(prod)).toBe(0);
+      // TEST: the whole 0022 result is already there.
+      const test = new Set(prod);
+      expect(run(test)).toBe(0);
+    });
+  });
+
+  it('has a down script that lists the seven reverse steps, flagged safe only before the first reopen', () => {
+    expect(down).toMatch(/SAFE ONLY BEFORE THE FIRST REOPEN/);
+    expect(down).toMatch(/__drizzle_migrations/);
+    const order = [
+      'ALTER TABLE `assessment_releases` ADD CONSTRAINT `uq_assessment_releases_assessment` UNIQUE(`assessment_id`)',
+      'ALTER TABLE `assessment_releases` DROP INDEX `uq_assessment_releases_live`',
+      'ALTER TABLE `assessment_releases` DROP COLUMN `live_key`',
+      'ALTER TABLE `assessment_releases` DROP FOREIGN KEY `fk_assessment_releases_reopen`',
+      'ALTER TABLE `assessment_releases` DROP COLUMN `reopen_id`',
+      'ALTER TABLE `assessment_releases` DROP COLUMN `superseded_at`',
+      "ALTER TABLE `assessment_releases` MODIFY COLUMN `status` enum('pending','sent','refused')",
+      'DROP INDEX `ix_assessment_releases_assessment` ON `assessment_releases`',
+      'ALTER TABLE `assessment_audit_events` MODIFY COLUMN `action`',
+      'ALTER TABLE `timeline_audit_events` MODIFY COLUMN `action`',
+      'DROP TABLE `assessment_relocks`',
+      'DROP TABLE `timeline_reopens`',
+    ].map((prefix) => {
+      const index = at(downStatements, prefix);
+      expect(index, prefix).toBeGreaterThanOrEqual(0);
+      return index;
+    });
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    const restoredAudit = downStatements[order[8]!]!;
+    expect(restoredAudit).not.toContain("'reopen'");
+    expect(restoredAudit).toContain("'validate_first'");
+    expect(downStatements[order[9]!]!).not.toContain("'reopen_step_one'");
   });
 });

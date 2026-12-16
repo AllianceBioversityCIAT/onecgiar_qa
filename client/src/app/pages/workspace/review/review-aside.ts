@@ -22,7 +22,13 @@ import { ResultHeaderVm, SectionNavVm } from './review-model';
 export class ReviewAside {
   readonly result = input.required<ResultHeaderVm>();
   readonly sections = input.required<readonly SectionNavVm[]>();
-  readonly resolved = input(0);
+  /** Fields counted as done: the approved ones (the TPB and the PPU: the decided ones, see `verb`). */
+  readonly approved = input(0);
+  /** Fields handled in another way than approved ("1 with comments", Lead round 2: "2 escalated"); 0 = nothing is added. */
+  readonly extra = input(0);
+  readonly extraLabel = input('with comments');
+  /** The word the count carries: "approved" for who approves, "resolved" for the judges, who do not (Santi, 15-Dec). */
+  readonly verb = input<'approved' | 'resolved'>('approved');
   readonly total = input(0);
   readonly aiCount = input(0);
   /** Container narrower than 900px: the column stacks on top and cannot collapse. */

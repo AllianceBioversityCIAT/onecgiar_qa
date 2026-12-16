@@ -106,4 +106,54 @@ describe('CyclesApi', () => {
     req.flush({ success: true, data: { id: 9, version: 3 }, meta });
     expect((await edited).version).toBe(3);
   });
+
+  // @akili-spec changes/reopen-step-one (design § 6, T-9)
+  describe('reopen step 1', () => {
+    const counts = { back: 120, notFinished: 10, cancelled: 30, relockQueued: 80, keptQaed: 0, activeElsewhere: 0 };
+
+    it('reads the preview silently (the step editor shows its own state)', async () => {
+      const answer = firstValueFrom(api.reopenPreview(9));
+      const req = http.expectOne(`${API}/timelines/9/steps/1/reopen-preview`);
+      expect(req.request.method).toBe('GET');
+      expect(req.request.context.get(SILENT_ERRORS)).toBe(true);
+      req.flush({ success: true, data: { eligible: false, reason: 'REOPEN_STEP_TWO_STARTED', counts, timelineVersion: 4 }, meta });
+      expect(await answer).toEqual({ eligible: false, reason: 'REOPEN_STEP_TWO_STARTED', counts, timelineVersion: 4 });
+    });
+
+    it('reopens with version + Rome minutes and the key it is given, outside the Unsent list', async () => {
+      const body = { version: 4, closesAt: '2026-12-18T23:59', step2OpensAt: '2026-12-19T00:00' };
+      const answer = firstValueFrom(api.reopenStepOne(9, 'July', body, 'key-1'));
+      const req = http.expectOne(`${API}/timelines/9/steps/1/reopen`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual(body);
+      expect(req.request.headers.get('Idempotency-Key')).toBe('key-1');
+      expect(req.request.context.get(NO_QUEUE)).toBe(true);
+      expect(req.request.context.get(SILENT_ERRORS)).toBe(true);
+      expect(req.request.context.get(UNSENT_LABEL)).toBe('Reopen step 1 of July');
+      req.flush({ success: true, data: { reopenId: 7, counts, timeline: { id: 9, version: 5 } }, meta });
+      const r = await answer;
+      expect(r.reopenId).toBe(7);
+      expect(r.timeline.version).toBe(5);
+    });
+
+    it('leaves step2OpensAt out when step 2 keeps its opening', () => {
+      void firstValueFrom(api.reopenStepOne(9, 'July', { version: 4, closesAt: '2026-12-18T23:59' }, 'key-2'));
+      const req = http.expectOne(`${API}/timelines/9/steps/1/reopen`);
+      expect(Object.keys(req.request.body as object)).toEqual(['version', 'closesAt']);
+      req.flush({ success: true, data: { reopenId: 8, counts, timeline: { id: 9 } }, meta });
+    });
+
+    it('reads the latest reopen silently, and null when there is none', async () => {
+      const latest = { reopenId: 7, createdAt: '2026-12-14T13:41:00.000Z', counts, settledCounts: null, pendingRelocks: 80, notRelocked: [] };
+      const one = firstValueFrom(api.latestReopen(9));
+      const req = http.expectOne(`${API}/timelines/9/reopens/latest`);
+      expect(req.request.context.get(SILENT_ERRORS)).toBe(true);
+      req.flush({ success: true, data: latest, meta });
+      expect(await one).toEqual(latest);
+
+      const none = firstValueFrom(api.latestReopen(9));
+      http.expectOne(`${API}/timelines/9/reopens/latest`).flush({ success: true, data: null, meta });
+      expect(await none).toBeNull();
+    });
+  });
 });

@@ -9,6 +9,8 @@
  */
 
 import type { ActingRole } from './acting-role';
+import type { StepAudience } from './cycles.models';
+import type { MovedToStepTwo } from './step-two-moves.models';
 
 /** The 12 QA statuses (contract § 3.1 plus `not_finished`). Closed set, in display order. */
 export const QA_STATUSES = [
@@ -101,6 +103,23 @@ export interface WorklistTimeline {
    * otherwise. Per timeline, not per caller role: it explains "open early" while the caller's step reads `upcoming`.
    */
   readonly earlyOpen?: boolean;
+  /** F-096: all the timeline's steps, in any order. Absent on a server that does not send them yet (the front then shows the caller's own step only). */
+  readonly steps?: readonly WorklistTimelineStep[];
+}
+
+/**
+ * F-096 (asked to the back, additive and optional): one of the timeline's steps, so every role can read the whole
+ * schedule without the admin-only timelines endpoint. A timeline can have fewer than five (each audience at most once):
+ * `position` is the step's number in that timeline (1-based) and `audience` says who works it.
+ */
+export interface WorklistTimelineStep {
+  readonly position: number;
+  readonly audience: StepAudience;
+  readonly name: string;
+  /** Rome wall-clock minutes, `YYYY-MM-DDTHH:mm`. */
+  readonly opensAt: string;
+  readonly closesAt: string;
+  readonly status: StepState;
 }
 
 export interface WorklistTimelines {
@@ -364,6 +383,12 @@ export interface ThreadItem {
   readonly tpbDecision?: Decision<TpbDecisionKind>;
 }
 
+/** QA-15: the element behind one entry of the complementary field (`entryElements[i]` goes with `value[i]`). */
+export interface EntryElement {
+  readonly resultId: number;
+  readonly label: string | null;
+}
+
 export interface AssessmentField {
   readonly key: string;
   readonly label: string;
@@ -377,6 +402,12 @@ export interface AssessmentField {
   readonly labels: FieldLabels | null;
   /** IRL / IUL only: the PRMS level number (integer 0-9) the server read from the snapshot; `null` when it has none. Absent on other fields and on an older server. */
   readonly reportedLevel?: number | null;
+  /**
+   * QA-15, only on `ipsr_step_3.complementary_components`: the complementary innovation / enabler / solution behind each
+   * entry of `value`, SAME INDEX. `label` is "<result_code> - <title>", or null when the snapshot has none. Absent when the
+   * back cannot trust the pairing, and on an older server: then the rows keep their plain numbering.
+   */
+  readonly entryElements?: readonly EntryElement[];
   /** Subfield key -> the list in `labels` its option ids belong to (e.g. `actor_type` -> `actor_types`). Absent when none. */
   readonly subfieldLists?: Readonly<Record<string, string>>;
   /** Always `false` on a `view` field. */
@@ -417,14 +448,18 @@ export interface AssessmentField {
   /** The round-1 thread of a core field. Round 1: `[]`. */
   readonly thread?: readonly ThreadItem[];
   /**
-   * P2-3917: the field's Reporting value differs from the one the Lead and the TPB judged ("Changed in Reporting Tool
-   * on <detectedAt>"). Absent otherwise, and before step 5.
+   * The field's Reporting value differs from the one QA holds ("Changed in Reporting Tool on <detectedAt>").
+   * - Round 2 (P2-3917): it differs from the one the Lead and the TPB judged; on actionable fields only, from step 5.
+   * - Round 1 (reopen-step-one FR-6): only on a result Reporting locked again after a reopen of step 1, on each field
+   *   the program changed in between. It can sit on ANY field of the view (Assessed or View only, a section or `other`).
+   * Absent otherwise.
    */
   readonly changedInReporting?: {
     readonly detectedAt: string;
     /**
-     * The raw current Reporting value, present only when this request read it (the PPU, step 5). Any JSON shape: an id,
-     * a list or an object, never assumed to be text.
+     * The raw current Reporting value, present only when this request read it (the PPU at step 5; round 1 on a re-locked
+     * result). Absent when Reporting could not be read: the tag then shows alone. Any JSON shape: an id, a list or an
+     * object, never assumed to be text.
      */
     readonly value?: unknown;
     /** The labels of `value`, from the same Reporting read, in the field's own lists and shape; only with `value`. */
@@ -523,6 +558,11 @@ export interface AssessmentView {
   readonly actingRoles?: readonly ActingRole[];
   /** ADMIN only (§ 2.1): the `X-Acting-Role` the view was built for; `null` = read only. */
   readonly actingRole?: ActingRole | null;
+  /**
+   * move-ahead-early-step-two (front contract § 6): the result was moved to step 2 early. Present only when it was;
+   * otherwise the key is absent. The assessor's writes on it are refused (409), the round-1 withdraw included.
+   */
+  readonly movedToStepTwo?: MovedToStepTwo;
 }
 
 // ── Writes (§ 6) ────────────────────────────────────────────────────────────

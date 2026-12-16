@@ -317,3 +317,17 @@
     bottom: var(--qa-toast-bottom-phone, 20px);
   }
 }
+
+/*
+ * A scrolling body says there is more: a soft shadow shows at the edge that hides content and fades out once the
+ * scroll reaches it (the "local" covers move with the content, the "scroll" shadows stay at the edges). No JS.
+ * Used by qa-dialog's body; under large text a phone often scrolls the dialog with the primary action still in view.
+ */
+@utility qa-scroll-hint {
+  background:
+    linear-gradient(var(--surface-raised) 30%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--surface-raised) 70%) bottom / 100% 28px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--text) 22%, transparent), transparent) top / 100% 12px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 22%, transparent), transparent) bottom / 100% 12px no-repeat scroll,
+    var(--surface-raised);
+}

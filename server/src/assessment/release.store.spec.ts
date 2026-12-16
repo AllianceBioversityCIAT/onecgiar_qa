@@ -103,6 +103,29 @@ describe('the claim (design 7.6 step 1)', () => {
     }
   });
 
+  // @akili-spec changes/reopen-step-one
+  it('leaves a result with a pending re-lock out of the year list and the due select, so a later release waits for it (DD-14, S-1)', () => {
+    const noPendingRelock =
+      /not exists \(select 1 from `assessment_relocks` where .*`assessment_relocks`\.`timeline_result_id` = `assessment_releases`\.`timeline_result_id`.*`assessment_relocks`\.`status` = 'pending'/;
+    expect(reads.buildDueYears(NOW).toSQL().sql).toMatch(noPendingRelock);
+    expect(reads.buildDueSelect(NOW, 50, 2026).toSQL().sql).toMatch(
+      noPendingRelock,
+    );
+  });
+
+  // @akili-spec changes/reopen-step-one
+  it('a cancelled row is never due: the claim reads status = ? with only pending bound', () => {
+    for (const { sql: text, params } of [
+      reads.buildDueYears(NOW).toSQL(),
+      reads.buildDueSelect(NOW, 50, 2026).toSQL(),
+      reads.buildClaimUpdate([7], NOW, LEASE).toSQL(),
+    ]) {
+      expect(text).toContain('`assessment_releases`.`status` = ?');
+      expect(params).toContain('pending');
+      expect(params).not.toContain('cancelled');
+    }
+  });
+
   it('reads the leased rows back with the timeline of each membership, by id', () => {
     const { sql: text } = reads.buildLeasedRows([7, 8]).toSQL();
     expect(text).toContain('from `assessment_releases`');
@@ -219,6 +242,106 @@ describe('the ack (design 7.6 step 3, design 5)', () => {
       7,
       'pending',
     ]);
+  });
+
+  // @akili-spec changes/reopen-step-one
+  it('settles a cancelled row with ONE conditional UPDATE that matches only while it is cancelled, and sets sent_at and superseded_at', () => {
+    const { sql: text, params } = writes
+      .buildSettleCancelled(7, 'not_in_qa', NOW)
+      .toSQL();
+    expect(text).toMatch(/^update `assessment_releases` set /);
+    expect(text).toContain(
+      'where (`assessment_releases`.`id` = ? and `assessment_releases`.`status` = ?)',
+    );
+    expect(params).toEqual([
+      'sent',
+      'not_in_qa',
+      '2026-11-13 10:00:00.000',
+      '2026-11-13 10:00:00.000',
+      7,
+      'cancelled',
+    ]);
+  });
+
+  // @akili-spec changes/reopen-step-one
+  it('reads the actor of the latest END audit row, never the reopen row, newest first', () => {
+    const { sql: text, params } = writes.buildLastEndActor(5).toSQL();
+    expect(text).toMatch(/^select `actor_id` from `assessment_audit_events` /);
+    expect(text).toContain(
+      'order by `assessment_audit_events`.`created_at` desc, `assessment_audit_events`.`id` desc limit ?',
+    );
+    expect(params).toEqual([
+      5,
+      'end_quality_assessed',
+      'end_returned',
+      'end_escalated',
+      'close_quality_assessed',
+      'close_returned',
+      'release_as_is',
+      1,
+    ]);
+    expect(params).not.toContain('reopen');
+  });
+
+  // @akili-spec changes/reopen-step-one
+  it('queues the re-lock pending for not_qaed and answered (not_taken, with its reason) for a qaed release', () => {
+    const base = {
+      reopenId: 3,
+      timelineResultId: 11,
+      resultId: 9011,
+      phaseYear: 2026,
+      at: NOW,
+    };
+    const pending = writes
+      .buildRelockInsert({ ...base, status: 'pending', reason: null })
+      .toSQL();
+    expect(pending.sql).toMatch(/^insert into `assessment_relocks` /);
+    expect(pending.params).toContain('pending');
+    expect(pending.params).not.toContain('not_taken');
+    const answered = writes
+      .buildRelockInsert({
+        ...base,
+        status: 'not_taken',
+        reason: 'qaed_in_reporting',
+      })
+      .toSQL();
+    expect(answered.params).toEqual(
+      expect.arrayContaining(['not_taken', 'qaed_in_reporting']),
+    );
+  });
+
+  // @akili-spec changes/reopen-step-one
+  it('a re-lock the reopen already queued is not inserted twice (option A-prime), and a qaed ack turns only a still-pending one into not_taken', () => {
+    const relock = {
+      reopenId: 3,
+      timelineResultId: 11,
+      resultId: 9011,
+      phaseYear: 2026,
+      status: 'not_taken' as const,
+      reason: 'qaed_in_reporting',
+      at: NOW,
+    };
+    expect(writes.buildRelockInsert(relock).toSQL().sql).toContain(
+      'on duplicate key update `id` = `id`',
+    );
+    const { sql: text, params } = writes.buildRelockQaed(relock).toSQL();
+    expect(text).toMatch(/^update `assessment_relocks` set /);
+    expect(text).toContain('`assessment_relocks`.`reopen_id` = ?');
+    expect(text).toContain('`assessment_relocks`.`timeline_result_id` = ?');
+    expect(text).toContain('`assessment_relocks`.`status` = ?');
+    expect(params.slice(-3)).toEqual([3, 11, 'pending']);
+    expect(params).toEqual(
+      expect.arrayContaining(['not_taken', 'qaed_in_reporting']),
+    );
+  });
+
+  // @akili-spec changes/reopen-step-one
+  it('clears settled_counts and settled_at of one reopen by id', () => {
+    const { sql: text, params } = writes.buildClearSettled(3).toSQL();
+    expect(text).toMatch(
+      /^update `timeline_reopens` set `settled_counts` = \?, `settled_at` = \? where `timeline_reopens`\.`id` = \?$/,
+    );
+    expect(params).toEqual([null, null, 3]);
   });
 
   it('keeps sent_at null for a refusal', () => {

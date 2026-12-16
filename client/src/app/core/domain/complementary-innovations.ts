@@ -40,6 +40,8 @@ export interface ComplementarySide {
 export interface ComplementaryEntry {
   /** 1-based, over the entries that hold something. */
   readonly n: number;
+  /** QA-15: the innovation / enabler / solution this entry is about; null when the back did not name it (plain numbering). */
+  readonly element: string | null;
   readonly readiness: ComplementarySide;
   readonly use: ComplementarySide;
 }
@@ -100,14 +102,30 @@ function sideOf(e: Obj, kind: 'readiness' | 'use', labels: Labels): Complementar
 const holds = (s: ComplementarySide): boolean => s.name !== null || s.current !== null || s.evidences.length > 0;
 
 /**
+ * QA-15: the name of each entry of `value`, by index, from the back's `entryElements` (`label`, else the result id).
+ * All or nothing: the pairing only holds when the lists have the same length and every item carries a result id, so
+ * anything else gives no names (the rows keep their plain numbering) and a name is never put on the wrong row.
+ */
+export function entryElementNames(value: readonly unknown[], elements: unknown): readonly (string | null)[] | null {
+  if (!Array.isArray(elements) || elements.length !== value.length) return null;
+  const names = elements.map((el) => {
+    if (!isObject(el) || typeof el['resultId'] !== 'number' || !Number.isFinite(el['resultId'])) return undefined;
+    return text(el['label']) ?? String(el['resultId']);
+  });
+  return names.every((n) => n !== undefined) ? (names as string[]) : null;
+}
+
+/**
  * The entries of the field, or null when the value is not a list of entries (older snapshot, empty list, plain
  * values): the card then keeps the flat text, so nothing can go blank.
+ * `entryElements` (QA-15) is zipped with `value` BEFORE the empty entries drop and the rest are renumbered.
  */
-export function complementaryEntries(value: unknown, labels: Labels): readonly ComplementaryEntry[] | null {
+export function complementaryEntries(value: unknown, labels: Labels, entryElements?: unknown): readonly ComplementaryEntry[] | null {
   if (!Array.isArray(value)) return null;
-  const sides = value.filter(isObject).map((e) => ({ readiness: sideOf(e, 'readiness', labels), use: sideOf(e, 'use', labels) }));
+  const names = entryElementNames(value, entryElements);
+  const sides = value.flatMap((e, i) => (isObject(e) ? [{ element: names?.[i] ?? null, readiness: sideOf(e, 'readiness', labels), use: sideOf(e, 'use', labels) }] : []));
   const held = sides.filter((s) => holds(s.readiness) || holds(s.use));
-  return held.length ? held.map((s, i) => ({ n: i + 1, ...s })) : null;
+  return held.length ? held.map((s, i) => ({ ...s, n: i + 1 })) : null;
 }
 
 /**

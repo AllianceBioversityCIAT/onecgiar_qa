@@ -290,6 +290,8 @@
   [loadable]="stepLoadable()"
   (loadIntoStep)="loadIntoStep()"
   (clearLater)="clearLaterSteps($event)"
+  (reopened)="stepReopened($event)"
+  (timelineChanged)="refreshAfterPeople()"
 />
 <qa-cycle-progress-drawer [(open)]="progressOpen" [progress]="progress()" />
 <qa-cycle-people-drawer [(open)]="peopleOpen" [timeline]="peopleTimeline()" [canWrite]="store.canWrite()" (changed)="refreshAfterPeople()" />
@@ -313,5 +315,17 @@
   [canMove]="early.canMove()"
   (move)="early.move($event)"
   (retry)="retryEarly()"
+/>
+<qa-cycle-early-drawer
+  kind="step-two"
+  [(open)]="stepTwo.open"
+  [timeline]="stepTwo.timeline()"
+  [state]="stepTwoState()"
+  [names]="loadNames"
+  [busy]="stepTwo.moving()"
+  [error]="stepTwo.error()"
+  [canMove]="stepTwo.canMove()"
+  (move)="moveToStepTwo($event)"
+  (retry)="retryStepTwo()"
 />
 <qa-cycle-load-summary-drawer [open]="!!loads.finished()" (openChange)="closeSummary($event)" [load]="loads.finished()" [names]="loadNames" />

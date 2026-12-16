@@ -35,7 +35,11 @@ import {
   syncWindow,
   type SkipReason,
 } from './load-rules.js';
-import { earlyTimeGate } from './early-readiness.js';
+import {
+  cellsInStepTwoByMove,
+  earlyTimeGate,
+  inByMoveWindow,
+} from './early-readiness.js';
 import {
   DrizzleLoadsStore,
   type CycleMembershipRow,
@@ -157,6 +161,10 @@ export interface LotMembership {
   changedFields?: string[] | null;
   /** The title of the result (step-1-assessment FR-24, design 7.8); absent = none. Cut and checked by the runner. */
   title?: string | null;
+  /** SVF-R-4: the snapshot's lead center code and label, and when they were read; absent = NULL (never read). */
+  leadCenterId?: string | null;
+  leadCenterLabel?: string | null;
+  leadCenterReadAt?: Date;
   /** Move-ahead-early MAE-NFR-4: set only by an early move's run, on each round-2 row it creates; absent = NULL. */
   movedEarlyAt?: Date;
   /** Result-origin ROU-R-2: Reporting's `is_replicated` read at load (true = updated, false = new); absent or null = unknown. */
@@ -381,13 +389,35 @@ export class LoadsUnitOfWork {
         // Move-ahead-early design 7.2 step 3: under the lock, an early move
         // re-judges the time gate with the load's own rules and enters round 2
         // on the Lead's step. Without cells none of this runs.
+        let byMove = false;
         if (command.earlyCells) {
           const gateSteps = await loads.findEarlySteps(timeline.id);
-          const gate = earlyTimeGate({
+          const gateInput = {
             cycleStatus: cycle.status,
             steps: gateSteps,
             now: nowMinute,
-          });
+          };
+          // Move-ahead-early-step-two design 7.5: only inside the by-move
+          // window, and only when EVERY chosen cell is in step 2 by move, the
+          // programs-step check is lifted. Judged under the lock (P-17).
+          if (
+            earlyTimeGate(gateInput).reason === 'STEP_NOT_PROGRAMS' &&
+            inByMoveWindow(gateSteps, nowMinute)
+          ) {
+            const chained = cellsInStepTwoByMove(
+              await loads.findRoundOneStampsByCell(timeline.id),
+            );
+            byMove =
+              command.earlyCells.length > 0 &&
+              command.earlyCells.every((cell) =>
+                chained.some(
+                  (known) =>
+                    known.programClarisaId === cell.programId &&
+                    known.resultTypeKey === cell.resultTypeKey,
+                ),
+              );
+          }
+          const gate = earlyTimeGate({ ...gateInput, byMove });
           if (gate.reason === 'CYCLE_CLOSED') {
             throw new StartRefused({ kind: 'cycle_closed' });
           }
@@ -411,7 +441,11 @@ export class LoadsUnitOfWork {
         // refused, not trimmed, so no membership is ever dropped for being open;
         // the sweep clears them within a minute and the Admin starts again.
         if (round > 1) {
-          const open = await loads.countOpenRoundOne(timeline.id);
+          // A start by move counts the chosen cells only (MAS-R-6, P-17).
+          const open = await loads.countOpenRoundOne(
+            timeline.id,
+            byMove ? command.earlyCells : undefined,
+          );
           if (open > 0) {
             throw new StartRefused({ kind: 'round_one_open', count: open });
           }

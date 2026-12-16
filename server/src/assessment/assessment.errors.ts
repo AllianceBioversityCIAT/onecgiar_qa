@@ -95,6 +95,31 @@ export class AssessmentNotUnfinishedError extends ConflictException {
   }
 }
 
+/** The step-1 reopen was refused for a business reason (changes/reopen-step-one FR-1); each code names which one. */
+export class ReopenNotClosedError extends ConflictException {
+  constructor() {
+    super(errorBody('REOPEN_NOT_CLOSED'));
+  }
+}
+
+export class ReopenStepTwoStartedError extends ConflictException {
+  constructor() {
+    super(errorBody('REOPEN_STEP_TWO_STARTED'));
+  }
+}
+
+export class ReopenProgramsRespondedError extends ConflictException {
+  constructor() {
+    super(errorBody('REOPEN_PROGRAMS_RESPONDED'));
+  }
+}
+
+export class ReopenRoundTwoStartedError extends ConflictException {
+  constructor() {
+    super(errorBody('REOPEN_ROUND_TWO_STARTED'));
+  }
+}
+
 /** An Admin-only action asked by someone who is not an ADMIN (FR-9, NFR-7): checked in the service, whatever the route guard did. */
 export class AssessmentAdminOnlyError extends ForbiddenException {
   constructor() {
@@ -244,5 +269,21 @@ export class AssessmentCoreUndecidedError extends ConflictException {
 export class AssessmentCommentNotDeletableError extends ConflictException {
   constructor() {
     super(errorBody('ASSESSMENT_COMMENT_NOT_DELETABLE'));
+  }
+}
+
+// @akili-spec changes/move-ahead-early-step-two (MAS-R-2, design 6.2)
+
+/** A move to step 2 was asked while step 1 is not in progress. */
+export class EarlyStepNotAssessorsError extends ConflictException {
+  constructor() {
+    super(errorBody('EARLY_STEP_NOT_ASSESSORS'));
+  }
+}
+
+/** The timeline has no programs step for a move to step 2 to enter. */
+export class EarlyNoProgramsStepError extends ConflictException {
+  constructor() {
+    super(errorBody('EARLY_NO_PROGRAMS_STEP'));
   }
 }

@@ -76,6 +76,21 @@ export class ListWorklistQuery {
   @Max(UNSIGNED_INT_MAX, { each: true })
   programId?: number[];
 
+  // @akili-spec changes/worklist-assessor-filter (WAF-R-1)
+  @ApiPropertyOptional({
+    type: [Number],
+    description:
+      'User ids of assessors, comma-separated: rows whose "Assessed by" holds at least one of them',
+  })
+  @IsOptional()
+  @Transform(toIntList)
+  @IsArray()
+  @ArrayMaxSize(MAX_CSV_VALUES)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(UNSIGNED_INT_MAX, { each: true })
+  assessedBy?: number[];
+
   @ApiPropertyOptional({
     type: [String],
     description: 'Result type keys, comma-separated',

@@ -263,9 +263,11 @@ describe('results.mapper', () => {
         expect(earlyOpenText(ppu, true, [moved])).toBeNull();
       });
 
-      it('Admin only (no reviewer role): the live step 3 upcoming is "Upcoming", the page stays read only', () => {
+      it('Admin only (no reviewer role): the live step 3 upcoming reads "Open early" with its real date (Santi, 15-Dec); the page stays read only', () => {
         const admin = early({ roles: ['ADMIN'], step: at(3), roleSteps: [] });
-        expect(tagOf(admin)).toBe('Upcoming');
+        expect(tagOf(admin)).toBe('Open early');
+        expect(timelineOptions([admin])[0].description).toBe('Open early · step opens 20 Dec 2026, 09:00 CET (Rome)');
+        expect(tagOf(early({ roles: ['ADMIN'], step: at(3), roleSteps: [], earlyOpen: false }))).toBe('Upcoming');
         expect(earlyOpenText(admin, true, [moved])).toBeNull();
       });
 
@@ -300,11 +302,11 @@ describe('results.mapper', () => {
         expect(tagOf(lead)).toBe('Upcoming');
       });
 
-      it('an older server with no roleSteps falls back to the roles: Lead / TPB "Open early", PPU / Admin / Assessor "Upcoming"', () => {
+      it('an older server with no roleSteps falls back to the roles: Lead / TPB "Open early", Admin (label only) "Open early", PPU / Assessor "Upcoming"', () => {
         expect(tagOf(early({ roles: ['LEAD_ASSESSOR'], step: at(3) }))).toBe('Open early');
         expect(tagOf(early({ roles: ['TPB'], step: at(4) }))).toBe('Open early');
         expect(tagOf(early({ roles: ['PPU'], step: at(5) }))).toBe('Upcoming');
-        expect(tagOf(early({ roles: ['ADMIN'], step: at(3) }))).toBe('Upcoming');
+        expect(tagOf(early({ roles: ['ADMIN'], step: at(3) }))).toBe('Open early');
         expect(tagOf(early({ roles: ['ASSESSOR'], step: at(1) }))).toBe('Upcoming');
       });
     });

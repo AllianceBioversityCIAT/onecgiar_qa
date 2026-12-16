@@ -36,9 +36,10 @@ pnpm exec vitest run --config ./vitest.config.e2e.ts test/auth-session.e2e-spec.
 | `assessment-clock.e2e-spec.ts` | FR-2 over HTTP with `ADMIN_CONFIG_CLOCK` overridden: step open and closed at the Rome minute |
 | `assessment-privacy.e2e-spec.ts` | NFR-5 log spy over every assessment route with planted strings; one fixed-shape `event:'assessment'` line per write |
 | `quick-comments.e2e-spec.ts` | `GET` and `POST /quick-comments`: live grant of the role, 201 then 200, audit rows |
-| `support/without-title-backfill.ts` | `withoutTitleBackfill(builder)`: replaces `TITLE_BACKFILL_STORE` and `KP_BACKFILL_STORE` with empty stores |
+| `support/without-title-backfill.ts` | `withoutTitleBackfill(builder)`: replaces `TITLE_BACKFILL_STORE`, `KP_BACKFILL_STORE` and `LEAD_CENTER_BACKFILL_STORE` with empty stores |
 | `support/assessment-app.ts` | `buildAssessmentApp()`: the real app over the in-memory assessment world (worklist, assessment, release stores, feed, snapshots, clock, catalog and config fakes) |
 | `support/in-memory-assessment.ts` | The assessment world: fake stores and unit of work, the fake's `holdLockUntil` barrier, `InMemoryReleaseStore` |
+| `support/in-memory-step-close.ts` | In-memory step-close store for service and e2e suites |
 | `support/real-load-writer.ts` | `runRealLoad`: a real `LoadRunner` over the in-memory loads world, so `snapshot_sk` is the key the loader wrote (never hand-build `SNAP#…`) |
 | `support/assessment-seed.ts` | The shared world of the cross-cutting suites: timeline, step window, two assessors, a pinned configuration |
 | `support/in-memory-stores.ts` | Fake stores that emulate unique keys and `active_key`; `writes` counter; the lock-emulating transactional world (`InMemoryDatabase`, `InMemoryUsersAdminUnitOfWork`: row locks `S`/`X`, uncommitted writes, snapshot vs committed reads) used for the unit-of-work and concurrency specs |
@@ -69,6 +70,8 @@ Then `const app = moduleRef.createNestApplication(); configureApp(app); await ap
 - **Response standard:** read success data from `res.body.data`; assert errors with `expectEnvelope(res, status, code)` (shape, `meta.requestId` = header, and the catalog `code`).
 - **Assert the negative too:** no `Set-Cookie` on a refusal, the client spy not called before validation, no secret in `res.text`, no row created.
 - **No disqualifiers:** a CORS test must send an `Origin`; a refresh test must not also send a valid Bearer token; asserting only a status cannot catch a missing side effect.
+- A DTO that bounds an array or a body (`ArrayMaxSize`, `MaxLength` on a large field) gets one e2e at the maximum over HTTP. The body then crosses the JSON parser limit in `src/common/configure-app.ts`, so the test proves that the transport and the DTO agree.
+- An OpenAPI pin for a request DTO asserts its `required` list as well as its properties; `@ApiProperty` defaults to required, so every `@IsOptional()` property sets `required: false`.
 - Silence or capture logs with `vi.spyOn(Logger.prototype, …)`. To **prove** something is not logged, capture every sink — `Logger.prototype`, `Logger.overrideLogger(sink)` (after `compile()`, which installs its own logger) and `console` — as `users-admin-privacy.e2e-spec.ts` does; a spy on one logger is not evidence; restore mocks and close the app in `afterEach`.
 - A new route needs: its e2e, and an update of FR-10's list in `auth-hardening.e2e-spec.ts` if it is public.
 - Prove a new test bites: run it against the unfixed code (or a mutation) and record the red run.

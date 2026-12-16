@@ -89,6 +89,14 @@ export class EarlyCellModel implements EarlyReadinessCellView {
       '`waiting` is 0 and `resubmitted + carried` is above 0. A cell with only `moved` is not ready',
   })
   ready!: boolean;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    example: true,
+    description:
+      'Only while the step 1 is in force or step 2 is still upcoming, and only when true: every round-1 result of the cell under assessment was moved to step 2 early, so the cell may chain to step 3',
+  })
+  inStepTwo?: true;
 }
 
 export class EarlyTotalsModel {

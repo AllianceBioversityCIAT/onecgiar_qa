@@ -1,6 +1,10 @@
 // @akili-spec assessment/step-1-assessment
 import type { TestingModuleBuilder } from '@nestjs/testing';
 import {
+  LEAD_CENTER_BACKFILL_STORE,
+  type LeadCenterBackfillStore,
+} from '../../src/assessment/lead-center-backfill.js';
+import {
   TITLE_BACKFILL_STORE,
   type TitleBackfillStore,
 } from '../../src/assessment/title-backfill.js';
@@ -15,6 +19,12 @@ export const emptyTitleBackfillStore: TitleBackfillStore = {
   setTitleIfNull: () => Promise.resolve(false),
 };
 
+/** The same for the lead center backfill: nothing unread, one empty page. */
+export const emptyLeadCenterBackfillStore: LeadCenterBackfillStore = {
+  unreadAfter: () => Promise.resolve([]),
+  setIfUnread: () => Promise.resolve(false),
+};
+
 /** A store with no unfilled KP membership: the KP backfill reads one empty page and ends. */
 export const emptyKpBackfillStore: KpBackfillStore = {
   unfilledAfter: () => Promise.resolve([]),
@@ -22,11 +32,11 @@ export const emptyKpBackfillStore: KpBackfillStore = {
 };
 
 /**
- * The title backfill (T-13) and the KP backfill (worklist-kp-type-melia)
+ * The title backfill (T-13), the KP backfill (worklist-kp-type-melia) and the lead center backfill (sp-view-filters-export T-2)
  * start on `app.init()` and read the relational database. The e2e apps have
  * no database (the pool connects lazily and refuses), so every
  * `Test.createTestingModule` that loads `AppModule` or `AssessmentModule` and
- * calls `init()` wraps its builder in this, which swaps both stores for empty
+ * calls `init()` wraps its builder in this, which swaps the three stores for empty
  * ones.
  */
 export function withoutTitleBackfill(
@@ -36,5 +46,7 @@ export function withoutTitleBackfill(
     .overrideProvider(TITLE_BACKFILL_STORE)
     .useValue(emptyTitleBackfillStore)
     .overrideProvider(KP_BACKFILL_STORE)
-    .useValue(emptyKpBackfillStore);
+    .useValue(emptyKpBackfillStore)
+    .overrideProvider(LEAD_CENTER_BACKFILL_STORE)
+    .useValue(emptyLeadCenterBackfillStore);
 }
