@@ -109,20 +109,38 @@ function stepNote(step: WorklistStep, early: boolean): string {
 }
 
 /**
+ * An Admin with no reviewer role has no step of their own: the server sends the next reviewer row, which skips a step
+ * nobody of theirs works (step 2 Programs), so during it `step` reads the next one as upcoming. Overview and Cycle read
+ * `steps[]`. For that caller the picker does too: the step in progress, else the first upcoming, else the last.
+ * Any other caller keeps their own step. Without `steps[]` (older server) nothing changes.
+ */
+function pickerStep(t: WorklistTimeline): WorklistStep | null {
+  const all = t.steps;
+  if (!all?.length || t.roles.length === 0 || !t.roles.every((r) => r === 'ADMIN')) return t.step;
+  const ordered = [...all].sort((a, b) => a.position - b.position);
+  const live = ordered.find((s) => s.status === 'in_progress') ?? ordered.find((s) => s.status === 'upcoming') ?? ordered[ordered.length - 1];
+  return { position: live.position, name: live.name, opensAt: live.opensAt, closesAt: live.closesAt, state: live.status };
+}
+
+/**
  * Timeline picker: the official one first ("Main batch"), then the additional ones. The tag (next to the chosen
- * timeline) is the caller's step state; the second line of every option adds when that step closes or opens, so
- * a finished timeline is told apart before it is opened.
+ * timeline) is the caller's step state (the timeline's live step for an Admin, see `pickerStep`); the second line of
+ * every option adds when that step closes or opens, so a finished timeline is told apart before it is opened.
  */
 export function timelineOptions(timelines: readonly WorklistTimeline[]): readonly QaSelectOption[] {
   return [...timelines]
     .sort((a, b) => Number(a.kind !== 'official') - Number(b.kind !== 'official'))
-    .map((t) => ({
-      value: String(t.id),
-      label: t.name,
-      group: t.kind === 'official' ? 'Main batch' : 'Complementary batches',
-      description: t.step ? stepNote(t.step, readsOpenEarly(t)) : undefined,
-      tag: t.step ? (readsOpenEarly(t) ? OPEN_EARLY : STEP_STATE[t.step.state]) : undefined,
-    }));
+    .map((t) => {
+      const view = { ...t, step: pickerStep(t) };
+      const early = readsOpenEarly(view);
+      return {
+        value: String(t.id),
+        label: t.name,
+        group: t.kind === 'official' ? 'Main batch' : 'Complementary batches',
+        description: view.step ? stepNote(view.step, early) : undefined,
+        tag: view.step ? (early ? OPEN_EARLY : STEP_STATE[view.step.state]) : undefined,
+      };
+    });
 }
 
 /**
