@@ -266,6 +266,35 @@ describe('OpenAPI document (e2e)', () => {
     expect(origin.schema.items.enum).toEqual(['new', 'updated']);
   });
 
+  it('describes the KP facts on the worklist row and the KP types in the options (changes/worklist-kp-type-melia, KPM-R-7)', () => {
+    const schemas = doc.components?.schemas as Record<string, any>;
+    const row = schemas.WorklistRowModel;
+    expect(row.required).toContain('kp');
+    const kp = row.properties.kp;
+    expect(kp.$ref ?? kp.allOf?.[0]?.$ref).toMatch(/WorklistKpModel$/);
+    expect(kp.nullable).toBe(true);
+    const kpModel = schemas.WorklistKpModel;
+    expect(Object.keys(kpModel.properties).sort()).toEqual([
+      'group',
+      'isMelia',
+      'type',
+      'typeKey',
+    ]);
+    expect(kpModel.properties.isMelia).toMatchObject({
+      type: 'boolean',
+      nullable: true,
+    });
+    const options = schemas.WorklistOptionsModel;
+    expect(options.required).toContain('kpTypes');
+    expect(options.properties.kpTypes.type).toBe('array');
+    expect(options.properties.kpTypes.items.$ref).toMatch(
+      /WorklistKpTypeOptionModel$/,
+    );
+    expect(
+      Object.keys(schemas.WorklistKpTypeOptionModel.properties).sort(),
+    ).toEqual(['key', 'label']);
+  });
+
   it('describes the request bodies with their validation bounds', () => {
     const schemas = doc.components?.schemas as Record<string, any>;
     expect(schemas.LoginDto).toMatchObject({

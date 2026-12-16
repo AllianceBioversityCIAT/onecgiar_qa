@@ -39,6 +39,7 @@ When a load brings results into step 1, each KP falls into one of three groups (
 - Taking a result into QA ("intake") locks it In QA in Reporting: its program can no longer edit or unsubmit it until QA releases it. *(Reporting contract v1.29; step-1-loads spec, 2026-11-04)*
 
 - **KP type and MELIA on the worklist (QA-16, QA-17).** Each KP row shows its type and a MELIA pill, and the worklist filters by KP type and by MELIA. KP rows only: other result types never match these filters. A KP with an unknown type matches no type filter. *(Santi, 2026-12-15; spec `changes/worklist-kp-type-melia`)*
+- Reporting sends the KP type and MELIA flag (`knowledge_product.type`, `knowledge_product.is_melia`): on TEST the loaded KPs show "Journal Article" and MELIA false, and the backfill filled the KPs loaded before the change. No MELIA KP exists on TEST yet. *(Santi, qatest walk, 2026-12-16)*
 - MELIA KPs need two assessors (F-074). QA does not enforce this yet: any assessor can finish a MELIA KP; the idea is in `docs/ideas.md`. *(Santi, 2026-12-15)*
 
 ## AI suggestions on IRL / IUL
@@ -94,5 +95,4 @@ Overview · Results (+ per-field detail with "AI match") · Cycle (phases + batc
 - When moving to the next year (2027), is a new phase created, or is the active one reconfigured (name and dates of the official timeline)?
 - What does the business call the cycle tied to a reporting year ("cycle", "phase", "Annual report 2026"), and who names it? Do "Official timeline" and "Sub-timelines" work? (Question for Angel, 2026-10-21.)
 - **A1, assumption (QA-16):** "first or second review" needs no new field; `round` plus the MELIA pill stand in for it. To confirm with Ángel / Sara. *(Santi, 2026-12-15)*
-- **KP type and MELIA data on TEST are unverified:** Reporting must send `knowledge_product.type` and `knowledge_product.is_melia` for the filters to have values. Check after the first load on TEST. *(Santi, 2026-12-15)*
 - Releasing "Not in QA" KPs as `qaed` makes Reporting show them as Quality Assessed although QA never looked at them. Is that the wanted meaning, or should they go as `not_qaed`? (For Angel, 2026-11-04.)

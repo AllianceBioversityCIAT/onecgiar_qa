@@ -14,7 +14,7 @@
 | Branch | `feat/worklist-kp-type-melia`, from `origin/staging` `fbd41d10`, worktree `D:\PRMS\onecgiar_qa-kp` |
 | Depends on | none to start. Shares the worklist files with `changes/result-origin-new-updated` (QA-11, migration 0024) and `feat/lead-round-two-counts` (QA-03); both reach staging first |
 | Parallel-safe | no: same worklist store, query DTO, row model and `timeline_results` schema as QA-11 |
-| Migration | **0027** (assigned to Santi; 0024 QA-11, 0025 step-two, 0026 reopen) |
+| Migration | **0027** (assigned to Santi; 0024 QA-11, 0025 step-two, 0026 reopen). Landed as 0027; reopen landed as 0029 (2026-12-16) |
 | Verified at | QA `origin/staging` `fbd41d10` |
 
 ## 1. Intent
