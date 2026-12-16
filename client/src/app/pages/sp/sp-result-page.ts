@@ -326,8 +326,7 @@ export class SpResultPage {
     return 'Responses are read-only.';
   });
 
-  /** Accessible name and tooltip of a field's pencil (QA-21). */
-  /** Per field key, built once per view (a fresh object on every check would trip NG0100 and recompute). */
+  /** QA-21: what changed in Reporting, per field key, built once per view (a fresh object on every check would trip NG0100 and recompute). */
   protected readonly changes = computed<ReadonlyMap<string, ReportingChange>>(() => {
     const v = this.view();
     const map = new Map<string, ReportingChange>();
@@ -339,6 +338,7 @@ export class SpResultPage {
     return map;
   });
 
+  /** Accessible name and tooltip of a field's pencil (QA-21). */
   protected editLabel(label: string): string {
     return `Edit "${label}" in the Reporting Tool`;
   }
