@@ -40,7 +40,8 @@ No new lesson: the open front task repeats KZ-bugfix--latest-config-for-unstarte
 | Target | KZ-bugfix--latest-config-for-unstarted-1 |
 | Edit | Add source spec `bugfix/show-auto-validated`: its front T-2 shipped without a `[SPEC:]` tag and was never closed (tasks.md — T-2 (no status); execution.md — Archive Reconciliation (`c7b05c5f`, `e03a5777`)). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
+| Apply note | Recurrence recorded in the lesson; the lesson is outside the top-10 digest cut (Santi, 2026-12-15), so no row. |
 
 ### Archive Step 3 (constitution sync)
 

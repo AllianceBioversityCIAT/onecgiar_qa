@@ -51,7 +51,7 @@
 | Target | `docs/specs/general-setup/design.md` — Premise Ledger guidance |
 | Edit | A `live-path` premise cites every step that can refuse or filter the request **before** the cited line (guards, scope or timeline resolution, status filters), not only the forward call chain; a scenario that needs a state one of those steps rejects is flagged at specify time. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -61,7 +61,7 @@
 | Target | methodology |
 | Edit | `/akili-specify` Premise Ledger, `live-path` class: require the citation to include the request's pre-steps (guards, resolution queries, status filters) that can 404 or filter, and cross-check each requirement scenario's GIVEN state against them. Source: KZ-changes--cycle-reporting-phase-1. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -71,7 +71,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source spec `changes/cycle-reporting-phase` (≈ 1,212 LOC vs ≈ 520; tests ≈ 75 %), recurrence 5. Even with the budget sized "from the defect-class gates", T-1 alone used ~649 LOC: the every-role 401/403 table, OpenAPI pins and the P-9 sweep across 10 test files that build `cycles` rows by hand were not counted. Suggest the estimate add a line per **shared-row fan-out** (hand-built rows of a changed table). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -81,7 +81,8 @@
 | Target | `server/src/admin-config/AGENTS.md:31` (Lock order) |
 | Edit | Add the reporting-phase write to the lock-order list: `PUT /cycles/:id/reporting-phase` locks the cycle row `FOR UPDATE` and nothing else. |
 | Severity | Low |
-| Status | pending |
+| Status | deferred |
+| Apply note | No verbatim edit (VAGUE) — compose and re-propose at next pass. |
 
 ### P5
 
@@ -91,7 +92,8 @@
 | Target | `server/src/database/AGENTS.md:25` (`cycles` row) |
 | Edit | Mark the 0017 down script **lossy** (it drops every set phase id), as the 0006 and 0008 entries are. |
 | Severity | Low |
-| Status | pending |
+| Status | deferred |
+| Apply note | No verbatim edit (VAGUE) — compose and re-propose at next pass. |
 
 ### P6
 
@@ -101,7 +103,8 @@
 | Target | `server/src/database/AGENTS.md:14` (migration list) |
 | Edit | The list stops at `0008`; extend it through `0017_cycle_reporting_phase` (pre-existing staleness, made more visible by this spec). |
 | Severity | Low |
-| Status | pending |
+| Status | deferred |
+| Apply note | No verbatim edit (VAGUE): the migration list needs 0009–0025 written out — compose at next pass. |
 
 ### P7
 
@@ -111,4 +114,5 @@
 | Target | root `AGENTS.md:171` (Skill Map) |
 | Edit | `nestjs-expert` is reported RETIRED by `akili doctor --agents`; replace its row with `nestjs-feature` plus the official set (`nestjs`, `nestjs-auth`, `nestjs-data`, `nestjs-production`, `nestjs-testing`). Also run `akili doctor --agents --fix` (persona drift in `leader.md`, `reviewer.md`, `tester.md`). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
+| Apply note | Skill Map row replaced (Santi decision, 2026-12-15); the `akili doctor --agents --fix` half was not run (persona drift stays deferred with changes--admin-default-act-as-assessor#P2). |

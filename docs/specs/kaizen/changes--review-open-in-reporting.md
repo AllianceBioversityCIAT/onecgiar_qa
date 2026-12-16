@@ -44,7 +44,7 @@ No new lesson. The budget overrun repeats an existing root cause → P1.
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source spec `changes/review-open-in-reporting` (192 LOC vs ~110, ×1.75; the overrun was test code — T-3 +61 spec lines for six role/state cases). Recurrence 5. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -54,7 +54,7 @@ No new lesson. The budget overrun repeats an existing root cause → P1.
 | Target | `.agents/` personas (`leader.md`, `reviewer.md`, `tester.md`) and `AGENTS.md:171` |
 | Edit | Run `akili doctor --agents --fix` (drift found 2026-12-02 at akili-specs v2.47.0; `AGENTS.md:171` names the retired `nestjs-expert`). Re-verify first: a later sync may have fixed it. |
 | Severity | Low |
-| Status | pending |
+| Status | superseded (resolved by cycle-reporting-phase#P7, Santi 2026-12-15) |
 
 ### Archive Step 3 (constitution sync)
 

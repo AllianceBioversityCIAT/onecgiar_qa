@@ -58,7 +58,7 @@
 | Target | `docs/specs/general-setup/requirements.md` — Document Control / assumptions table guidance |
 | Edit | "A business choice marked 'BA to confirm' blocks `/akili-execute` of the tasks that build on it: before the first such task, record the BA's answer in the row, or the back lead's explicit acceptance by row ID ('S-9 accepted as default by <name>, <date>')." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -68,7 +68,7 @@
 | Target | methodology |
 | Edit | `/akili-specify` requirements gate and `/akili-execute` Step 1: a requirement row whose owner column reads "to confirm" makes every task that covers it ineligible until the row carries a confirmation or a named acceptance; the gate lists those rows at approval instead of approving them silently. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -78,7 +78,7 @@
 | Target | methodology |
 | Edit | `implementer.md` spawn budget: "Reaching 60 tool calls is a checkpoint even when the work is green: report `STATUS: CHECKPOINT` (or the completion report, if you are done at that call). Finishing verified after the bound does not waive it." |
 | Severity | Low |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P4
 
@@ -88,7 +88,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `ingestion/step-1-loads`: the budget again sized test code flat (1,800) against a spec whose gates were a 6-role × 4-route 403 matrix, a lock-emulating in-memory world and a 29-test retry/lease matrix; two tripwires fired (T-5, T-8) and test LOC closed at ≈ 8,800 (×4.9). Recurrence 2 — raise severity to High. |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -98,7 +98,7 @@
 | Target | KZ-admin-config--cycle-timelines-3 |
 | Edit | Add source `ingestion/step-1-loads`: the T-12 plan named the handover (a file outside the repo), but the user pasted the access token into the free-text answer of the question that asked how to hand it over. Third occurrence. Proposed sharpening: ask for the token file to exist before the question, and offer no free-text path. Raise severity to Medium. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P6
 
@@ -108,7 +108,7 @@
 | Target | root `AGENTS.md` § Module Guides (after the `server/src/admin-config/AGENTS.md` line) |
 | Edit | "  - `server/src/ingestion/AGENTS.md` — step-1 loads from Reporting: routes, the load runner (lots, retries, lease), memberships and snapshots, KP rule and release." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P7
 
@@ -118,7 +118,7 @@
 | Target | `server/AGENTS.md` — Overview stack line (line 7) and § Layout / `src/app.module.ts` row |
 | Edit | Stack: "ElectroDB + DynamoDB (snapshots, not used yet)" → "ElectroDB + DynamoDB (result snapshots, `ResultSnapshot`)". Layout: add the row "`src/ingestion/` — step-1 loads (`IngestionModule`), see its `AGENTS.md`", and name `IngestionModule` in the `app.module.ts` row. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P8
 
@@ -128,7 +128,8 @@
 | Target | `server/src/database/AGENTS.md` — lines 14, 58 and the `0003` / `timeline_audit_events` notes |
 | Edit | Add `0007_timeline_loads.sql` to the migration list. Replace the `0003` note that says `timeline_loads` / `timeline_results` are not created (they exist since `0007`, with the unique keys `running_key`, `active_key` and `(timeline_id, result_code)`). `timeline_audit_events.action` adds `load_start`, `load_end`. Line 58 → "DynamoDB entities live in `dynamodb/entities/` (first: `ResultSnapshot`), built from the exported client and table name." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
+| Apply note | Partial: `0007_timeline_loads.sql` was already listed; applied the still-true parts (`timeline_audit_events.action` values, DynamoDB entities line). |
 
 ### P9
 
@@ -138,4 +139,5 @@
 | Target | `docs/trd/trd.md` — supersedes **ADR-005** ("Ingestion as in-process background runs, recorded in DynamoDB") |
 | Edit | Decision: step-1 loads are manual, per timeline step, and run in-process in the background. The run record is `timeline_loads` in MySQL (one running load per cycle by a unique key, heartbeat lease of 5 min), not an `IngestionRun` item in DynamoDB. DynamoDB keeps only `ResultSnapshot` (pk `RESULT#{result_code}`, sk `SNAP#{phase_year}#{cycle:06}#{timeline:08}#{load:010}`, no GSI). No automatic load when a batch opens. Evidence: step-1-loads design DD-1, § 5; TRD rows to refresh at the same time: § 5.1 (`timeline_loads`, `timeline_results` real since `0007`; audit actions `load_start` / `load_end`), § 5.2 (`IngestionRun` row), module table (`ingestion` stores), § 6 flow step 1 ("Admin opens batch → IngestionRun"). Also D-2 made concrete: at most one active membership per `(cycle, result_code)`. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
+| Apply note | Allocated ADR-012 in docs/trd/trd.md; ADR-005 flipped to "Superseded by ADR-012"; § 4, § 5.1, § 5.2 and § 7.1 rows refreshed. |

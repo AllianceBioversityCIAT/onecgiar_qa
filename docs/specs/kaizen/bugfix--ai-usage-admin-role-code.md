@@ -46,7 +46,7 @@ No new lesson. Judgment found and fixed its findings before any code (the gate w
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `bugfix/ai-usage-admin-role-code` — recurrence (×1.6): the migration's schema-spec describe was 78 lines vs ~15 planned and the e2e 169 vs ~105; the down-script header (pre-check, 29 lines vs ~15) was not budgeted. Note: a migration gate budgets its schema-spec pins and its rollback script, not only the SQL. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### Archive Step 3 (constitution sync)
 

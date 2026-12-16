@@ -43,7 +43,7 @@
 | Target | `docs/specs/general-setup/task.md` — task owner fields |
 | Edit | `- A task owned by someone outside the spec's run names the \`[SPEC:<path>]\` tag its commit must carry; the spec owner closes it from that commit (sha in execution.md) before archive.` |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### Archive Step 3 (constitution sync)
 

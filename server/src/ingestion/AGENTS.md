@@ -11,7 +11,7 @@ Timeline sync: the ADMIN brings the eligible results of Reporting into one timel
 | Path | Role |
 |---|---|
 | `ingestion.module.ts` | Wires the module (see *Bindings* below) |
-| `loads.controller.ts` | 6 routes (`GET .../loads/preview`, `POST .../loads` `@Idempotent({ required: true })` 202 (P2-4128: without `Idempotency-Key` it is 400 `VALIDATION_FAILED` on the header and nothing is written), `GET .../loads`, `GET .../loads/:loadId`, and the AI run of a load: `GET` / `POST .../loads/:loadId/ai-jobs`). `ADMIN_ACCESS` at class level; `preview` is declared before `:loadId` so the literal wins |
+| `loads.controller.ts` | 7 routes (`GET .../loads/early-readiness` (ADMIN),`GET .../loads/preview`, `POST .../loads` `@Idempotent({ required: true })` 202 (P2-4128: without `Idempotency-Key` it is 400 `VALIDATION_FAILED` on the header and nothing is written), `GET .../loads`, `GET .../loads/:loadId`, and the AI run of a load: `GET` / `POST .../loads/:loadId/ai-jobs`). `ADMIN_ACCESS` at class level; `preview` is declared before `:loadId` so the literal wins |
 | `ai-enqueue.service.ts` | Spec assessment/ai-suggestions FR-2, FR-3: the AI jobs of a recorded lot, the run status, the re-enqueue (see *AI jobs*) |
 | `loads.service.ts` | `preview`, `start`, `list`, `get`; one `ingestion` log line per request; the `LOAD_RUNNER` port the start fires after the commit |
 | `load-runner.ts` | The run: lots of 50, 3 attempts with 1 s then 4 s waits (±20 %), heartbeat every 60 s, catalog-version check with one forced refresh, the KP release port (`KP_RELEASE_ENABLED = true`) |
@@ -55,8 +55,15 @@ The other direction: `admin-config/timelines` reads the ingestion tables through
 - **A KP to review is assessed in step 1** (S-9 corrected 2026-11-04): `pending`, `awaits_step` always null. The column stays in `0007`, unused.
 - **No PII in logs (NFR-7).** One `event: 'ingestion'` line per request (`route`, `timelineId` or `loadId`, `outcome`, `reason?`): ids and fixed words only; only the runner's lines carry `round`, never a result title, name, body, URL or header. `FeedError` messages are fixed text.
 - **Audit:** `timeline_audit_events` gets a `load_start` row in the start's transaction and a `load_end` row when the load ends, both with the round; append-only, no PII.
+- **Round 1 still open:** the step-3 load is refused with 409 `LOAD_ROUND_ONE_OPEN` (`error.count`) while round 1 is open; the preview carries `roundOneOpen` and `toLoad.carried`; a not-finished round-1 membership is `carried` into round 2.
+- A key that one module stores (e.g. `timeline_results.snapshot_sk`, `'SNAP#' + suffix`) and another reads back is tested with the stored value passed through the reader, never only with keys the test builds itself. (KZ-ingestion--timeline-sync-1)
 - **AI jobs (spec assessment/ai-suggestions).** After a lot is recorded (never after the snapshots alone: DD-2), `AiEnqueueService.enqueueLot` sends one SQS job per (inserted `pending` membership, AI-input production field) and SETs `expected` on `AIRUN#load-<loadId>` (run id `load-<loadId>`, DD-1; SET, never ADD, so a retried lot counts once; the worker ADDs the other counters). It never throws: an SQS, DynamoDB or configuration failure is one `event:'ai_enqueue'` line (`route`, `loadId`, counts, `skipReasons` (comma-joined `reason=count`, omitted when nothing was skipped), `outcome` `ok`/`failed`/`disabled`) and the lot goes on (NFR-1). Without `AI_JOBS_QUEUE_URL` nothing is sent (`disabled`) and the two AI routes answer 409 `AI_JOBS_DISABLED`; `POST .../ai-jobs` resends the jobs of the load's still-active pending memberships (the worker skips stored ones).
 - **Typed errors from the catalog.** New codes go in `common/error-codes.ts` and, for the front, in `docs/specs/archive/2026-11-09-ingestion--timeline-sync/front-contract.md` (section 8). A code in `loads.errors.ts` missing from the contract is a review failure.
+
+## Early step-3 move (changes/move-ahead-early)
+
+- `POST …/loads` with `earlyCells` runs an early load that takes only the chosen cells' candidates, stamps `timeline_results.moved_early_at`, records `timeline_loads.early_cells`, and skips the Reporting check and the not-submitted sweep (changes/move-ahead-early).
+- The early step 2 → 3 move also accepts a cell **in step 2 by move** (every round-1 result under assessment stamped, at least one) while step 1 is in progress or step 2 is upcoming; readiness carries `inStepTwo: true` only then (changes/move-ahead-early-step-two MAS-R-6).
 
 ## Known gaps
 

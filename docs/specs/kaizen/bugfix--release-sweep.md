@@ -47,7 +47,7 @@
 | Target | `docs/specs/general-setup/design.md` (Conventions → Decisions) |
 | Edit | A decision that reuses an existing column or field for a second meaning (lease as backoff, status as flag) names every requirement that must tell the two meanings apart and how it still can; if none can, it says so before approval. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -57,7 +57,7 @@
 | Target | methodology |
 | Edit | Design decisions: when a stored field is given a second meaning to avoid a migration, check every requirement that must distinguish the two meanings, and record the check in the decision row. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### Archive Step 3 (constitution sync)
 

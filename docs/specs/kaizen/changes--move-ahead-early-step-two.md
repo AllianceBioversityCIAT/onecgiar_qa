@@ -49,7 +49,7 @@
 | Target | `.agents/leader.md` (append after the *Brief contract* bullet) |
 | Edit | `* **Forward pointers and qatest walk scripts quote the spec clause verbatim** (requirement ID + scenario line), never a paraphrase; each walk "Expect" that concerns behaviour the spec did not change cites today's behaviour on staging as its baseline. (changes/move-ahead-early-step-two)` |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -59,7 +59,7 @@
 | Target | methodology |
 | Edit | Extend the Leader persona's "pointer briefs, verbatim at the source" rule to every Leader-authored artifact that restates a spec rule (forward pointers, manual walk / HITL scripts), and require walk expectations about unchanged behaviour to cite the pre-change baseline. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -69,7 +69,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `changes/move-ahead-early-step-two`: budget ~6,000 LOC (≈4,500 tests) vs ≈6,300 test lines and a T-6 tripwire; the overrun came from one test row per § 7.3 reader and the T-3/T-4 rework suites (one suite per defect-class gate). Recurrence 5. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -79,7 +79,7 @@
 | Target | `server/src/assessment/AGENTS.md` (the *Assessed vs Returned to program* bullet, ~line 184) |
 | Edit | Replace "Input `programsStepStarted` is a per-timeline literal" with: `programsStepStarted` is the timeline flag **or** the row's `moved_to_step_two_at` stamp (changes/move-ahead-early-step-two P-12): a result moved to step 2 early reads `returned_to_program` while step 2 is upcoming. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -89,7 +89,7 @@
 | Target | `server/src/assessment/AGENTS.md` (routes / idempotency section, ~line 152) |
 | Edit | Add: `GET/POST timelines/:id/step-two-moves` and `GET …/step-two-moves/readiness` (ADMIN): moves ready cells to step 2 early and stamps `timeline_results.moved_to_step_two_at` + `step_two_move_id`. The POST is `@Idempotent({ required: true })` but does not call `markExecuted` (the replay reader reads comment ids). A crash between commit and stored answer re-runs as a 409 (design § 6.2, accepted). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P6
 
@@ -99,4 +99,4 @@
 | Target | `server/src/ingestion/AGENTS.md` (early step-3 move section) |
 | Edit | Add: the early step 2 → 3 move also accepts a cell **in step 2 by move** (every round-1 result under assessment stamped, at least one) while step 1 is in progress or step 2 is upcoming; readiness carries `inStepTwo: true` only then (changes/move-ahead-early-step-two MAS-R-6). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |

@@ -47,7 +47,7 @@
 | Target | `docs/specs/general-setup/design.md` (data / schema section) |
 | Edit | Add: "When a design writes a new value into an existing column, list every reader of that column (file:line) with the requirement that governs it; a reader under a 'sees X unchanged' requirement needs a mapping or a new column, decided in the design." |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -57,7 +57,7 @@
 | Target | methodology |
 | Edit | Design template: a decision that reuses an existing column for a new meaning must list that column's readers and check each against the requirements that govern what its audience sees, before the design gate. |
 | Severity | High |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -67,7 +67,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `escalation/round-2`: ~2,380 LOC planned, raised to ~5,500 after T-5 and ~9,500 after T-7 (×4); unit specs 2,785 and e2e 1,770 against 1,925 production at T-7. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -77,4 +77,4 @@
 | Target | KZ-assessment--step-1-assessment-1 |
 | Edit | Add source `escalation/round-2`: T-14 passed with two checks owed "before staging-center" (direct `0013` read, `0013` rollback on real MySQL); neither has a recorded close, and the code reached `staging` via `0450342d`. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |

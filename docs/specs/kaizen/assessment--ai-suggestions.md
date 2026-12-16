@@ -43,4 +43,4 @@ No new lesson. The open HITL tasks and the stale T-11 record are a recurrence of
 | Target | KZ-assessment--step-1-assessment-1 |
 | Edit | Add source `assessment/ai-suggestions`: T-7 (API HITL) and T-12 (UI HITL) never recorded, and T-11 still "blocked" in execution.md:67 while AI runs in PROD; the spec reached production with its HITL gate open. Recurrence 2. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |

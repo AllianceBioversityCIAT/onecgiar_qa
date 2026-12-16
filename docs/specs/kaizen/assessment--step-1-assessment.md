@@ -48,7 +48,7 @@
 | Target | `docs/specs/general-setup/task.md` (HITL task fields) |
 | Edit | Add: "Merge gate: a spec whose HITL task is `[ ]` or `[~]` does not merge to `staging` until the HITL result is recorded in `execution.md` or waived by the owner by name with the owed checks listed. Every '→ T-n HITL' forward pointer is copied into that task's checklist when it is written." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -58,7 +58,7 @@
 | Target | methodology |
 | Edit | Make HITL tasks a merge gate: a spec cannot reach the integration branch with an open HITL task unless the owner waives it by name, and the Leader copies each forward pointer addressed to a HITL task into that task's checklist at the time it is written (no pointer lives only in execution notes). |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -68,7 +68,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `assessment/step-1-assessment`: ≈4,800 production LOC planned, re-estimated to ≈11,000 (×2.3) at the T-9 tripwire; the estimate left out OpenAPI models, DTOs and SQL builders exposed for `toSQL()` tests (about a third of T-7…T-9). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -78,7 +78,7 @@
 | Target | `AGENTS.md` (root) — Spec organization domain table (after the `ingestion` row) and `## Module Guides` index |
 | Edit | Domain row: `` | `assessment` | Step-by-step assessment of loaded results: worklist, field validations, comments, ends, release to Reporting (`server/src/assessment/`) | ``. Index line: `` - `server/src/assessment/AGENTS.md` — assessment module: bindings (DD-1), lock order, unit of work and retries, release outbox, logging and privacy, testing. `` Also list `server/src/ingestion/AGENTS.md` if still missing. (From execution.md § Constitution Impact.) |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -88,7 +88,7 @@
 | Target | `docs/ux-ui/design.md` § 7 *Status vocabulary*, row "Result QA stage" |
 | Edit | Stale: "Round 1: Pending · In review · Assessed by 1 assessor · Assessed by 2 assessors — Round 2: Pending · Assessed — Final: Quality assessed…". Replace with: "Pending · Returned to program · Clarification requested · Pending for TPB review · Pending PPU · Unresolved · Quality Assessed · Auto-validated (computed, never stored; listed only when filtered for)". |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P6
 
@@ -98,7 +98,7 @@
 | Target | `docs/trd/trd.md` § 5.1 MySQL entities |
 | Edit | Add the `0009_assessment` tables: `result_assessments`, `assessment_field_validations`, `assessment_comments`, `comment_events`, `quick_comments`, `assessment_audit_events`, `assessment_releases` (outbox; unique `assessment_id`); plus `timeline_results.title` and end reason `released_qaed`. (Full text: execution.md § Constitution Impact.) |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P7
 
@@ -108,4 +108,4 @@
 | Target | `docs/trd/trd.md` § 7.3 Comment state machine and § 7.4 Closure |
 | Edit | § 7.3: add `OPEN ──author, no SP answer, step 1 or 2 open──▶ WITHDRAWN`. § 7.4: Reporting is notified through `POST /api/qa/results/release` by an after-commit outbox (`assessment_releases`) retried with leases; `not_in_qa` counts as released; `not_found` / `other_phase` / `not_submitted` are final. Drop "Endpoint TBD, PRD OQ-2". (Full text: execution.md § Constitution Impact; re-verify against later round-2 states at apply.) |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |

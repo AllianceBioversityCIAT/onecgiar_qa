@@ -11,12 +11,14 @@
 | Dependencies | Task IDs or `none`; tasks touching the same shared boundary (`.agents/leader.md` project block) are serial |
 | Requirements | Every FR/NFR **scenario and `BUT` / `AND IT MUST` clause** is owned by a named task |
 | Skills | From `AGENTS.md` § Skill Map plus matching conditional skills; real skills only |
-| Verification | A concrete command from `AGENTS.md` § Verification commands, or a manual check with its expected observation |
+| Verification | A concrete command from `AGENTS.md` § Verification commands, or a manual check with its expected observation. Every grep or command written here was run once against HEAD while specifying, and its current output is quoted (expected count included). A live check on TEST that needs a step still open names the result, the state it must keep, and the actions that would consume it (e.g. "do not finish: finishing releases it to Reporting") |
 | `Falsifier` | The mutation and the fixture on which correct and mutated code diverge; executed against the post-change code |
 | `Red run` | The run that showed the gate red before the change — or `n/a (no test gate)` when the gate is not a test |
 | `Disqualifier` | What makes the evidence worthless (e.g. "tests pass because the DB call is mocked away", "count includes pre-existing hits") |
 | `Consumers` | Files that pin a changed shared symbol (grep as run) — or `none (no shared symbol changed)` |
 | `Review` | `skip-eligible` · `checklist` · `full` · `lenses`, plus a one-line reason (rules in `/akili-specify` Step 3.2); no field is ever left blank |
+| HITL merge gate | A spec whose HITL task is `[ ]` or `[~]` does not merge to `staging` until the HITL result is recorded in `execution.md` or waived by the owner by name with the owed checks listed. Every '→ T-n HITL' forward pointer is copied into that task's checklist when it is written |
+| HITL access & impact | Who holds the credential and how it reaches the check (env var in the human's own shell, never chat); the permanent data the check leaves on a shared environment, and whether that is acceptable |
 
 ## Skeleton
 
@@ -50,3 +52,5 @@ T-1 → T-3 → T-4
 - Commits follow the team format: `<emoji> <type>(<module>) [TICKET]: <present-tense change in English>` on a work branch, never directly on `main`, `staging`, `staging-center` or `dev`.
 - The Leader records each attempt in `execution.md` (same folder) before flipping a checkbox.
 - Shared boundaries (`server/src/database/**`, `server/src/config/**`, `client/src/app/{spartan,ui,theme}/**`) change only in tasks that name them.
+- A Disqualifier of the form "every X also Y" names the sweep that enumerates every X (a grep or a test-name list) and asks the Implementer to report it as a table the Leader can re-run.
+- A task owned by someone outside the spec's run names the `[SPEC:<path>]` tag its commit must carry; the spec owner closes it from that commit (sha in execution.md) before archive.
