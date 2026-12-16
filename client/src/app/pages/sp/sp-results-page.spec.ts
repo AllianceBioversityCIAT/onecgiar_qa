@@ -491,7 +491,7 @@ describe('SpResultsPage', () => {
       expect(el().querySelector('[data-testid="sp-export-all-error"]')).toBeNull();
     });
 
-    // H4: staging has no comments.xlsx route yet (only Santi's dev back). Nothing in `options` says the route exists
+    // H4: an older back without the comments.xlsx route (the route is on staging and dev now). Nothing in `options` says the route exists
     // (`centers` is left out whenever no result has a lead center), so the button stays and a 404 says so.
     it('a back without the route (plain 404, no SP envelope) says "Export is not available yet", not "try again"', async () => {
       await open();

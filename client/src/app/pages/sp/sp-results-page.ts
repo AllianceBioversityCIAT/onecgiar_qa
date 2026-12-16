@@ -558,7 +558,7 @@ export class SpResultsPage {
       });
       this.exportNotice.set('Comments exported.');
     } catch (error) {
-      // H4: a back without the route answers 404 without the SP envelope (staging today); retrying never fixes that.
+      // H4: a back without the route answers 404 without the SP envelope (an older back); retrying never fixes that.
       // Any other cause (server error, network cut after the file started, an SP 404 for the timeline) is worth a retry.
       const missing = toApiError(error);
       this.exportAllError.set(
