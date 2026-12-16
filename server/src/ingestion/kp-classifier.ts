@@ -114,4 +114,55 @@ export function classifyResult(
   return { status: 'pending', kpGroup: 'review', awaitsStep: null };
 }
 
+/** Column caps of `timeline_results.kp_type` and `kp_type_key` (design 7.1). */
+export const KP_TYPE_MAX = 255;
+export const KP_TYPE_KEY_MAX = 64;
+
+/** What a load keeps of a KP's type and MELIA on its membership (KPM-R-1). */
+export interface KpFields {
+  kpType: string | null;
+  kpTypeKey: string | null;
+  kpIsMelia: boolean | null;
+}
+
+const NO_KP_FIELDS: KpFields = {
+  kpType: null,
+  kpTypeKey: null,
+  kpIsMelia: null,
+};
+
+function trimUnderscores(value: string): string {
+  return value.replace(/^_+|_+$/g, '');
+}
+
+function isMelia(value: unknown): boolean | null {
+  if (isTrue(value)) return true;
+  if (value === false || value === 0) return false;
+  return null;
+}
+
+/**
+ * The KP type, its filter key and MELIA read from a result's values
+ * (design 7.1). Pure; never throws; non-KP results read all null.
+ */
+export function kpFieldsOf(
+  resultTypeKey: string,
+  values: Record<string, unknown>,
+): KpFields {
+  if (resultTypeKey !== KP_TYPE_KEY) return NO_KP_FIELDS;
+  const kpIsMelia = isMelia(values['knowledge_product.is_melia']);
+  const raw = values['knowledge_product.type'];
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (trimmed === '') return { ...NO_KP_FIELDS, kpIsMelia };
+  const slug = trimUnderscores(
+    trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+  );
+  const key = trimUnderscores(slug.slice(0, KP_TYPE_KEY_MAX));
+  return {
+    kpType: Array.from(trimmed).slice(0, KP_TYPE_MAX).join(''),
+    kpTypeKey: key === '' ? null : key,
+    kpIsMelia,
+  };
+}
+
 export const DEFAULT_KP_RULES: KpRules = { classify: classifyResult };

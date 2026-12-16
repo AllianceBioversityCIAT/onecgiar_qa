@@ -22,10 +22,12 @@ import {
   type MembershipFacts,
 } from '../../src/assessment/scope.js';
 import type {
+  WorklistAssessor,
   WorklistPageCriteria,
   WorklistRecord,
   WorklistScope,
   WorklistStatusCount,
+  WorklistKpTypeCount,
   WorklistStep,
   WorklistStore,
   WorklistTimeline,
@@ -167,6 +169,11 @@ export interface FakeMembership {
   roundOneUnfinishedAt?: Date | null;
   /** `timeline_results.moved_early_at` (changes/move-ahead-early, DD-6): set = moved early; absent = NULL. */
   movedEarlyAt?: Date | null;
+  /** `timeline_results.kp_type`, `kp_type_key`, `kp_is_melia`, `kp_group` (changes/worklist-kp-type-melia); absent = NULL. */
+  kpType?: string | null;
+  kpTypeKey?: string | null;
+  kpIsMelia?: boolean | null;
+  kpGroup?: string | null;
   /** `timeline_results.is_replicated` (changes/result-origin-new-updated): true = updated, false = new; null or absent = unknown. */
   isReplicated?: boolean | null;
   /** `timeline_results.moved_to_step_two_at` (changes/move-ahead-early-step-two): set = ended by an early move to step 2; absent = NULL. */
@@ -183,6 +190,10 @@ export interface FakeMembership {
   /** The phase's result id (default: the result code) and year (default: the cycle's year, 2026). */
   resultId?: number;
   phaseYear?: number;
+  /** `timeline_results.lead_center_id`, `lead_center_label`, `lead_center_read_at` (sp-view-filters-export); absent = NULL. */
+  leadCenterId?: string | null;
+  leadCenterLabel?: string | null;
+  leadCenterReadAt?: Date | null;
 }
 
 export interface FakeAssessment {
@@ -679,6 +690,22 @@ export class InMemoryWorklistStore implements WorklistStore {
         ) {
           return false;
         }
+        if (
+          filters.kpTypeKeys.length > 0 &&
+          (r.kpTypeKey === null ||
+            r.kpTypeKey === undefined ||
+            !filters.kpTypeKeys.includes(r.kpTypeKey))
+        ) {
+          return false;
+        }
+        if (filters.meliaOnly && r.kpIsMelia !== true) return false;
+        // @akili-spec changes/worklist-assessor-filter (WAF-R-1): the row's own `assessedBy`, same rule as the SQL predicate.
+        if (
+          filters.assessorIds.length > 0 &&
+          !r.assessedBy.some((u) => filters.assessorIds.includes(u.userId))
+        ) {
+          return false;
+        }
         // changes/result-origin-new-updated (DD-3): same semantics as the SQL; an unknown row matches no origin.
         if (filters.origins.length > 0) {
           const wanted = (origin: 'new' | 'updated') =>
@@ -752,6 +779,37 @@ export class InMemoryWorklistStore implements WorklistStore {
       else if (bucket === 'not_yet') held.leadNotYet! += 1;
     }
     return Promise.resolve([...groups.values()]);
+  }
+
+  kpTypes(scope: WorklistScope): Promise<WorklistKpTypeCount[]> {
+    this.world.statements += 1;
+    // Grouped like the SQL: by key and stored label, case-exact (the `utf8mb4_bin` columns).
+    const groups = new Map<string, WorklistKpTypeCount>();
+    for (const r of this.listed(scope)) {
+      if (r.kpTypeKey === null || r.kpTypeKey === undefined) continue;
+      if (r.kpType === null || r.kpType === undefined) continue;
+      const id = JSON.stringify([r.kpTypeKey, r.kpType]);
+      const held = groups.get(id);
+      if (held === undefined) {
+        groups.set(id, { typeKey: r.kpTypeKey, type: r.kpType, count: 1 });
+      } else {
+        held.count += 1;
+      }
+    }
+    return Promise.resolve([...groups.values()]);
+  }
+
+  /** @akili-spec changes/worklist-assessor-filter (WAF-R-2): the users of `assessedBy` over the scope, once each. */
+  findAssessors(scope: WorklistScope): Promise<WorklistAssessor[]> {
+    // The Drizzle adapter runs two reads (round 1 reviewers, round 2 finishers).
+    this.world.statements += 2;
+    const byId = new Map<number, WorklistAssessor>();
+    for (const r of this.listed(scope)) {
+      for (const u of r.assessedBy) {
+        byId.set(u.userId, { id: u.userId, nickname: u.nickname });
+      }
+    }
+    return Promise.resolve([...byId.values()]);
   }
 
   /**
@@ -877,6 +935,10 @@ export class InMemoryWorklistStore implements WorklistStore {
         leadEscalated: facts.leadEscalated === true,
         tpbEscalated: facts.tpbEscalated === true,
         movedEarly: facts.movedEarly === true,
+        kpType: m.kpType ?? null,
+        kpTypeKey: m.kpTypeKey ?? null,
+        kpIsMelia: m.kpIsMelia ?? null,
+        kpGroup: m.kpGroup ?? null,
         isReplicated: m.isReplicated ?? null,
         comments:
           assessment === undefined

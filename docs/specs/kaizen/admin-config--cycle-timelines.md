@@ -62,7 +62,7 @@
 | Target | `server/src/database/AGENTS.md` — schema guarantees / transaction rules |
 | Edit | "A path that retries on a unique-key (1062) or deadlock (1213) race uses a bounded loop with a defined non-500 terminal answer (e.g. 503 retryable), never a single retry; fakes cannot reproduce InnoDB re-reads, so the race also needs a real-MySQL check in the spec's HITL task." |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -72,7 +72,7 @@
 | Target | methodology |
 | Edit | Reviewer persona / execute Step 2.3: a RESILIENCE advisory that names a concrete failure under concurrency on the real datastore (not reproducible by the fakes) is escalated by the Leader to the spec's HITL task as an added check, recorded in that task's brief — not left as an advisory that dies in execution.md. |
 | Severity | High |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -82,7 +82,7 @@
 | Target | `.agents/implementer.md` (append-only, under its reporting rules) |
 | Edit | "The report's files-changed list is the literal `git diff --stat` plus `git status --porcelain` output taken after your last edit; a test's name states only what its body exercises." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -92,7 +92,7 @@
 | Target | methodology |
 | Edit | Implementer report contract: require pasted `git diff --stat` / `git status --porcelain` evidence for the files-changed field (a claim without it is an implicit FAIL at the Leader's evidence re-run). |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P5
 
@@ -102,7 +102,7 @@
 | Target | `docs/specs/general-setup/task.md` — HITL task fields |
 | Edit | Add a HITL line: "Access & impact: who holds the credential and how it reaches the check (env var in the human's own shell, never chat); the permanent data the check leaves on a shared environment, and whether that is acceptable." |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P6
 

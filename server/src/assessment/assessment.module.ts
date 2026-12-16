@@ -26,6 +26,16 @@ import {
 } from '../admin-config/timelines/timeline-loads.js';
 import { UsersModule } from '../users/users.module.js';
 import {
+  DrizzleLeadCenterBackfillStore,
+  LEAD_CENTER_BACKFILL_STORE,
+  LeadCenterBackfill,
+} from './lead-center-backfill.js';
+import {
+  DrizzleKpBackfillStore,
+  KP_BACKFILL_STORE,
+  KpBackfill,
+} from './kp-backfill.js';
+import {
   DrizzleTitleBackfillStore,
   TITLE_BACKFILL_STORE,
   TitleBackfill,
@@ -104,6 +114,7 @@ import {
 import { SpApiKeyGuard } from './sp-view/sp-api-key.guard.js';
 import { SpSessionGuard } from './sp-view/sp-session.guard.js';
 import { SpViewController } from './sp-view/sp-view.controller.js';
+import { SpCommentsExportService } from './sp-view/sp-export.service.js';
 import { SpViewService } from './sp-view/sp-view.service.js';
 import { SpAssessorController } from './sp-view/sp-assessor.controller.js';
 import { SpResponseService } from './sp-view/sp-response.service.js';
@@ -235,6 +246,15 @@ import {
     // The title backfill (T-13, FR-24): a bootstrap hook that is not awaited.
     { provide: TITLE_BACKFILL_STORE, useClass: DrizzleTitleBackfillStore },
     TitleBackfill,
+    // The lead center backfill (changes/sp-view-filters-export T-2, SVF-R-5): a bootstrap hook that is not awaited.
+    {
+      provide: LEAD_CENTER_BACKFILL_STORE,
+      useClass: DrizzleLeadCenterBackfillStore,
+    },
+    LeadCenterBackfill,
+    // The KP backfill (worklist-kp-type-melia T-4, KPM-R-2): same shape, also not awaited.
+    { provide: KP_BACKFILL_STORE, useClass: DrizzleKpBackfillStore },
+    KpBackfill,
     // AI suggestions (ai-suggestions T-5, T-8): the worker's items in DynamoDB, the usage rows in MySQL.
     { provide: AI_SUGGESTION_STORE, useClass: DynamoAiSuggestionStore },
     { provide: AI_USAGE_STORE, useClass: DrizzleAiUsageStore },
@@ -249,6 +269,7 @@ import {
     // The SP reads: their port and service (over the assessment stores and AssessmentService.viewInputsFor).
     { provide: SP_VIEW_STORE, useClass: DrizzleSpViewStore },
     SpViewService,
+    SpCommentsExportService,
     // The SP writes (a program response, an assessor's clarification answer): one transaction each, in the module's lock order.
     {
       provide: SP_RESPONSE_UNIT_OF_WORK,

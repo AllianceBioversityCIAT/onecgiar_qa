@@ -13,6 +13,7 @@
 | Strength | `SHALL` / `MUST` (mandatory), `SHOULD` (expected), `MAY` (optional) |
 | Business rules | Cite the PRD (`docs/prd.md` § n) and, once added, the business-rules document by rule number |
 | Current behavior | Every claim about how the system behaves today carries a citation as run or `UNVERIFIED — confirm at source before relying on it` |
+| BA to confirm | A business choice marked 'BA to confirm' blocks `/akili-execute` of the tasks that build on it: before the first such task, record the BA's answer in the row, or the back lead's explicit acceptance by row ID ('S-9 accepted as default by <name>, <date>') |
 | Out of place here | Class names, libraries, step-by-step implementation — they go in `design.md` / `tasks.md` |
 
 ## Skeleton

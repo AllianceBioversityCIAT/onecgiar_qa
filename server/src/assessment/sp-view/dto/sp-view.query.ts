@@ -69,6 +69,27 @@ export class SpResultsQuery extends SpProgramQuery {
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   resultTypeKey?: string[];
+
+  // @akili-spec changes/sp-view-filters-export (SVF-R-1, JD-5): `toList` does not trim.
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Lead center codes, comma-separated or repeated; trimmed, empties dropped, exact and case-sensitive',
+  })
+  @IsOptional()
+  @Transform((params) => {
+    const list = toList(params);
+    return Array.isArray(list)
+      ? list
+          .map((v: unknown) => (typeof v === 'string' ? v.trim() : v))
+          .filter((v) => v !== '')
+      : list;
+  })
+  @IsArray()
+  @ArrayMaxSize(MAX_CSV_VALUES)
+  @IsString({ each: true })
+  @MaxLength(32, { each: true })
+  center?: string[];
 }
 
 export class SpTimelineParams {

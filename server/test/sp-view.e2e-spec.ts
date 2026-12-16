@@ -218,6 +218,61 @@ describe('SP view reads (e2e)', () => {
       await get('/sp/timelines/1/results?status=nope').expect(400);
     });
 
+    // @akili-spec changes/sp-view-filters-export (SVF-R-1, SVF-R-2, SVF-R-3)
+    describe('center filter', () => {
+      const centerOf = (resultCode: number, key: string | null) => {
+        const m = a.world.memberships.find(
+          (x) =>
+            x.resultCode === resultCode &&
+            x.timelineId === 1 &&
+            (x.round ?? 1) === 1,
+        )!;
+        m.leadCenterId = key;
+        m.leadCenterLabel = key === null ? null : `Label ${key}`;
+      };
+      const codesOf = (res: { body: { data: { rows: unknown[] } } }) =>
+        (res.body.data.rows as Array<{ resultCode: number }>).map(
+          (r) => r.resultCode,
+        );
+
+      it('trims, drops empties and keeps the results of every value', async () => {
+        centerOf(w.codeA, 'CENTER-02');
+        centerOf(7003, 'CENTER-05');
+        const res = await get(
+          `/sp/timelines/1/results?center=${encodeURIComponent('CENTER-02, CENTER-05,')}`,
+        ).expect(200);
+        expect(codesOf(res)).toEqual([w.codeA, 7003]);
+        expect(res.body.data.options.centers).toEqual([
+          { key: 'CENTER-02', label: 'Label CENTER-02' },
+          { key: 'CENTER-05', label: 'Label CENTER-05' },
+        ]);
+        const one = await get(
+          '/sp/timelines/1/results?center=CENTER-05',
+        ).expect(200);
+        expect(codesOf(one)).toEqual([7003]);
+      });
+
+      it('answers 400 for more than 50 values or a value over 32 characters', async () => {
+        const many = Array.from({ length: 51 }, (_, i) => `C${i}`).join(',');
+        await get(`/sp/timelines/1/results?center=${many}`).expect(400);
+        await get(`/sp/timelines/1/results?center=${'x'.repeat(33)}`).expect(
+          400,
+        );
+      });
+
+      it('still rejects mine, submittedBy and editedBy, and carries no such key', async () => {
+        for (const q of ['submittedBy=1', 'mine=created', 'editedBy=1']) {
+          const res = await get(`/sp/timelines/1/results?${q}`).expect(400);
+          expect(res.body.error.code).toBe('VALIDATION_FAILED');
+        }
+        const ok = await get('/sp/timelines/1/results').expect(200);
+        for (const key of ['mine', 'submitters', 'editors']) {
+          expect(Object.hasOwn(ok.body.data, key)).toBe(false);
+          expect(Object.hasOwn(ok.body.data.options, key)).toBe(false);
+        }
+      });
+    });
+
     it('reads one result with only the visible, non-withdrawn comments, in the SP shape', async () => {
       const res = await get(`/sp/timelines/1/results/${w.codeA}`).expect(200);
       const data = res.body.data;

@@ -217,10 +217,18 @@ export interface NewMembershipValues {
    * the column default, filled later by the backfill.
    */
   title?: string | null;
+  /** SVF-R-4: the lead center code and label of the snapshot, and when they were read; absent = NULL. */
+  leadCenterId?: string | null;
+  leadCenterLabel?: string | null;
+  leadCenterReadAt?: Date;
   /** Move-ahead-early MAE-NFR-4: when an early move created this round-2 row; absent = NULL (a normal load). */
   movedEarlyAt?: Date;
   /** Result-origin ROU-R-2: Reporting's `is_replicated` read at load; absent or null = unknown (NULL). */
   isReplicated?: boolean | null;
+  /** KPM-R-1: the KP type, its filter key and MELIA, read at load; absent = NULL (a non-KP). */
+  kpType?: string | null;
+  kpTypeKey?: string | null;
+  kpIsMelia?: boolean | null;
 }
 
 /** Which unique key refused a membership: the cycle-wide active one, or this timeline's own per round. */

@@ -37,6 +37,35 @@ const resultTitle = customType<{ data: string }>({
   },
 });
 
+// The lead center of the result, copied from its snapshot (sp-view-filters-export
+// SVF-R-4, design 5). Same spelled-out collation as the title, so the SP list's
+// center filter compares the same way on every database default.
+export const TIMELINE_RESULT_CENTER_COLLATION = 'utf8mb4_0900_ai_ci';
+const centerCode = customType<{ data: string }>({
+  dataType() {
+    return `varchar(32) COLLATE ${TIMELINE_RESULT_CENTER_COLLATION}`;
+  },
+});
+const centerLabel = customType<{ data: string }>({
+  dataType() {
+    return `varchar(255) COLLATE ${TIMELINE_RESULT_CENTER_COLLATION}`;
+  },
+});
+
+// The KP type text and its key (worklist-kp-type-melia design 5, DD-9). Binary
+// collation, spelled out like `title` spells out its own, so the `kpTypes`
+// GROUP BY keeps "Journal Article" and "Journal article" apart whatever the
+// database default is.
+export const TIMELINE_RESULT_KP_COLLATION = 'utf8mb4_bin';
+const kpText = (length: number) =>
+  customType<{ data: string }>({
+    dataType() {
+      return `varchar(${length}) COLLATE ${TIMELINE_RESULT_KP_COLLATION}`;
+    },
+  });
+const kpType = kpText(255);
+const kpTypeKey = kpText(64);
+
 export const timelineResultStatuses = [
   'pending',
   'auto_validated',
@@ -168,6 +197,19 @@ export const timelineResults = mysqlTable(
     stepTwoMoveId: int('step_two_move_id', { unsigned: true }).references(
       () => stepTwoMoves.id,
     ),
+    // Added by migration 0027 (worklist-kp-type-melia KPM-NFR-3): the KP type as
+    // read, its derived key, and whether it is MELIA. NULL = unknown or not a KP;
+    // no default, so existing rows read null.
+    kpType: kpType('kp_type'),
+    kpTypeKey: kpTypeKey('kp_type_key'),
+    kpIsMelia: boolean('kp_is_melia'),
+    // Added by migration 0028 (sp-view-filters-export SVF-R-4, SVF-R-5): the
+    // CLARISA code and label of `contributors.lead_center` as the load (or the
+    // startup backfill) read them. NULL code = none; `lead_center_read_at` NULL
+    // = never read, which is the backfill's queue. No default, no index.
+    leadCenterId: centerCode('lead_center_id'),
+    leadCenterLabel: centerLabel('lead_center_label'),
+    leadCenterReadAt: datetime('lead_center_read_at'),
   },
   (t) => [
     uniqueIndex('uq_timeline_results_active_key').on(t.activeKey),

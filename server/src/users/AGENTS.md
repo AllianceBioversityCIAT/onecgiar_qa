@@ -1,6 +1,6 @@
 # src/users — Agent Guide
 
-Users, roles, role assignments, program scope, permission evaluation and the **admin API** (`/users`, `/catalogs`). Specs: `docs/specs/auth/cognito-native-session/` (DD-1, § 7.1) and `docs/specs/auth/user-management/core/` (FR-1…FR-14, DD-1…DD-15). Other modules import `UsersModule` for `AuthorizationService` and the repositories — never the Drizzle stores directly. Root and `server/AGENTS.md` rules apply.
+Users, roles, role assignments, program scope, permission evaluation and the **admin API** (`/users`, `/catalogs`). Specs: `docs/specs/auth/cognito-native-session/` (DD-1, § 7.1) and `docs/specs/archive/2026-10-19-auth--user-management--core/` (FR-1…FR-14, DD-1…DD-15). Other modules import `UsersModule` for `AuthorizationService` and the repositories — never the Drizzle stores directly. Root and `server/AGENTS.md` rules apply.
 
 ## Files
 
@@ -28,6 +28,7 @@ Users, roles, role assignments, program scope, permission evaluation and the **a
 ## Rules
 
 - **Permissions are data, not code paths.** A new capability is a new `Permission` member plus the roles that grant it in `ROLE_DEFINITIONS`. Never write `if (user.role === 'ADMIN')`; call `can()` / `canAny()`. ADMIN grants **every** permission, derived from the catalog (DD-10): a new permission reaches ADMIN with no edit, and the matrix test changes.
+- `IMPLIED_ROLES`: `LEAD_ASSESSOR` implies `ASSESSOR` (one way; an Assessor never stands for a Lead). Read it through `roleCovers(held, wanted)` only (F-036, `bugfix/lead-round-one-delete`).
 - **Scope:** `global` roles have no scope key; `result_type` roles need a result type key or `'*'` = all result types, current and future (DD-1); `program` roles need a program id. `READ` is the marker every authenticated user holds (GUEST included). LEAD_ASSESSOR also grants the assessor permission within the same result type.
 - **Assessor/Lead exclusivity (DD-2, DD-11):** ASSESSOR and LEAD_ASSESSOR on overlapping result types (`*` overlaps everything) are forbidden for one user. The check lives in `RoleAssignmentsRepository` over the user's resulting active grants, under the user row lock, so every writer (service, seed) obeys it. Exception (`admin/acts-as-reviewer` R5, 2026-11-23): a user with a live ADMIN grant is exempt, because a QA Admin is transversal. The rule applies again to grants made after the ADMIN grant is revoked.
 - **Effective scope (DD-13):** `canReview` = permission for the result type (exact key or `*`) **and** program in scope (no rows = all) **and** no active exclusion. An active ADMIN is exempt from the scope and exclusion conjuncts only; the permission check and any later timeline predicate still apply. Exclusions of an admin stay stored.

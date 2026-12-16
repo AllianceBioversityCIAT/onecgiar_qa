@@ -16,6 +16,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/mysql-core';
 import { DRIZZLE } from '../../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../../database/drizzle/drizzle.module.js';
 import {
@@ -96,6 +97,9 @@ export interface SpResultRecord {
   hasClarificationThread: boolean;
   /** The result has a round-2 membership in this timeline with changed fields. */
   updated: boolean;
+  /** The latest membership's lead center (DD-4); null = none. */
+  leadCenterId: string | null;
+  leadCenterLabel: string | null;
   /** SP-visible comments (0 while they are not visible). */
   comments: number;
   /** SP-visible comments the program accepted, accepted with a comment or disagreed with. */
@@ -154,6 +158,21 @@ export interface SpCommentScope {
  * Who owns a result in a timeline (LRL-R-3): the program of its latest
  * membership, and whether a round-2 membership exists.
  */
+/** A visible comment of the program export, with its latest response and that response's answer. No author field exists (SVF-R-8). */
+export interface SpExportCommentRecord {
+  commentId: number;
+  membershipId: number;
+  fieldKey: string;
+  body: string;
+  state: CommentState;
+  createdAt: Date;
+  responseKind: SpResponseKind | null;
+  responseBody: string | null;
+  responderName: string | null;
+  respondedAt: Date | null;
+  clarificationAnswer: string | null;
+}
+
 export interface SpOwnerRecord {
   programId: number;
   hasRoundTwo: boolean;
@@ -184,6 +203,11 @@ export interface SpViewStore {
   findClarificationAnswers(
     commentIds: readonly number[],
   ): Promise<ClarificationAnswerRecord[]>;
+  /** One statement (none for no id): the visible comments of these memberships (at most 200) at the assessors' step, each with its latest response and the answer to that response. */
+  findExportComments(
+    membershipIds: readonly number[],
+    stepPosition: number,
+  ): Promise<SpExportCommentRecord[]>;
   /** One statement: a comment with its assessment and membership; null when there is none. */
   findCommentScope(commentId: number): Promise<SpCommentScope | null>;
 }
@@ -315,6 +339,12 @@ export class DrizzleSpViewStore implements SpViewStore {
   }
 
   buildResultsQuery(criteria: SpResultsCriteria) {
+    const latest = alias(t, 'latest_round');
+    // DD-4, JD-2: a round-2 row decides once its center is read; until then round 1 stands.
+    const centerOf = (column: 'lead_center_id' | 'lead_center_label') =>
+      sql<
+        string | null
+      >`CASE WHEN ${id('latest_round')}.${id('lead_center_read_at')} IS NOT NULL THEN ${id('latest_round')}.${id(column)} ELSE ${id('timeline_results')}.${id(column)} END`;
     return this.db
       .select({
         membershipId: t.id,
@@ -329,10 +359,20 @@ export class DrizzleSpViewStore implements SpViewStore {
         hasClarificationThread: sql<number>`EXISTS (SELECT 1 FROM ${id('assessment_comments')} WHERE ${id('assessment_comments')}.${id('assessment_id')} = ${id('result_assessments')}.${id('id')} AND ${programStateSql()} = 'clarification_requested')`,
         // DD-11: a boolean only; `changed_fields` itself is never selected.
         updated: sql<number>`EXISTS (SELECT 1 FROM ${id('timeline_results')} AS ${id('round_two')} WHERE ${id('round_two')}.${id('timeline_id')} = ${id('timeline_results')}.${id('timeline_id')} AND ${id('round_two')}.${id('result_code')} = ${id('timeline_results')}.${id('result_code')} AND ${id('round_two')}.${id('entry_round')} = 2 AND COALESCE(JSON_LENGTH(${id('round_two')}.${id('changed_fields')}), 0) > 0)`,
+        leadCenterId: centerOf('lead_center_id'),
+        leadCenterLabel: centerOf('lead_center_label'),
         comments: this.countFor(criteria, null),
         answered: this.countFor(criteria, ANSWERED_STATES),
       })
       .from(t)
+      .leftJoin(
+        latest,
+        and(
+          eq(latest.timelineId, t.timelineId),
+          eq(latest.resultCode, t.resultCode),
+          eq(latest.entryRound, 2),
+        ),
+      )
       .leftJoin(
         a,
         and(
@@ -371,6 +411,8 @@ export class DrizzleSpViewStore implements SpViewStore {
       assessmentStatus: row.assessmentStatus,
       hasClarificationThread: Number(row.hasClarificationThread) === 1,
       updated: Number(row.updated) === 1,
+      leadCenterId: row.leadCenterId,
+      leadCenterLabel: row.leadCenterLabel,
       comments: Number(row.comments),
       answered: Number(row.answered),
     }));
@@ -482,6 +524,57 @@ export class DrizzleSpViewStore implements SpViewStore {
   ): Promise<ClarificationAnswerRecord[]> {
     if (commentIds.length === 0) return [];
     return await this.buildClarificationAnswersQuery(commentIds);
+  }
+
+  buildExportCommentsQuery(
+    membershipIds: readonly number[],
+    stepPosition: number,
+  ) {
+    const r = spCommentResponses;
+    // The latest response of the comment, as one scalar (the admin export's pattern).
+    const latestResponseId = sql`(SELECT MAX(${id('latest_response')}.${id('id')}) FROM ${id('sp_comment_responses')} ${id('latest_response')} WHERE ${id('latest_response')}.${id('comment_id')} = ${c.id})`;
+    return (
+      this.db
+        .select({
+          commentId: c.id,
+          membershipId: a.timelineResultId,
+          fieldKey: c.fieldKey,
+          body: c.body,
+          state: c.state,
+          createdAt: c.createdAt,
+          responseKind: r.kind,
+          responseBody: r.body,
+          responderName: r.responderName,
+          respondedAt: r.createdAt,
+          clarificationAnswer: commentClarificationAnswers.body,
+        })
+        .from(c)
+        .innerJoin(a, eq(a.id, c.assessmentId))
+        .leftJoin(r, and(eq(r.commentId, c.id), eq(r.id, latestResponseId)))
+        // The answer to THAT response only (JD-7): an older response's answer never shows.
+        .leftJoin(
+          commentClarificationAnswers,
+          eq(commentClarificationAnswers.responseId, r.id),
+        )
+        .where(
+          and(
+            inArray(a.timelineResultId, [...membershipIds]),
+            eq(a.stepPosition, stepPosition),
+            isNotNull(c.visibleToProgramAt),
+            isNull(c.deletedAt),
+            ne(c.state, 'withdrawn'),
+          ),
+        )
+        .orderBy(asc(a.timelineResultId), asc(c.createdAt), asc(c.id))
+    );
+  }
+
+  async findExportComments(
+    membershipIds: readonly number[],
+    stepPosition: number,
+  ): Promise<SpExportCommentRecord[]> {
+    if (membershipIds.length === 0) return [];
+    return await this.buildExportCommentsQuery(membershipIds, stepPosition);
   }
 
   buildCommentScopeQuery(commentId: number) {

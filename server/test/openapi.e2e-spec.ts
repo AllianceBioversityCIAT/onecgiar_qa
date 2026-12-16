@@ -35,8 +35,11 @@ const isSpRoute = (key: string) => key.split(' ')[1].startsWith('/api/v1/sp/');
 const CSV_ROUTES = [
   'GET /api/v1/sp/timelines/:timelineId/results/:resultCode/comments.csv',
 ];
-/** F-061: the Admin's comments export answers an .xlsx file instead of the JSON envelope. */
-const XLSX_ROUTES = ['GET /api/v1/timelines/:timelineId/comments.xlsx'];
+/** F-061 and SVF-R-7: the Admin's and the SP comments exports answer an .xlsx file instead of the JSON envelope. */
+const XLSX_ROUTES = [
+  'GET /api/v1/timelines/:timelineId/comments.xlsx',
+  'GET /api/v1/sp/timelines/:timelineId/comments.xlsx',
+];
 const SESSION_ROUTES = [
   'POST /api/v1/auth/session/refresh',
   'POST /api/v1/auth/session/logout',
@@ -189,6 +192,39 @@ describe('OpenAPI document (e2e)', () => {
       expect(block.properties[key], key).toMatchObject({ type: 'number' });
       expect(block.properties[key].description, key).toBeTruthy();
     }
+  });
+
+  // @akili-spec changes/worklist-timeline-steps (FR-3)
+  it('describes the timeline steps: a required steps array of six-field items', () => {
+    const schemas = doc.components?.schemas as Record<string, any>;
+    const timeline = schemas.WorklistTimelineModel;
+    expect(timeline.required).toContain('steps');
+    expect(timeline.properties.steps.type).toBe('array');
+    expect(timeline.properties.steps.items.$ref).toMatch(
+      /WorklistTimelineStepModel$/,
+    );
+    const step = schemas.WorklistTimelineStepModel;
+    expect(Object.keys(step.properties).sort()).toEqual([
+      'audience',
+      'closesAt',
+      'name',
+      'opensAt',
+      'position',
+      'status',
+    ]);
+    expect(step.required.sort()).toEqual(Object.keys(step.properties).sort());
+    expect(step.properties.status.enum).toEqual([
+      'closed',
+      'in_progress',
+      'upcoming',
+    ]);
+    expect(step.properties.audience.enum).toEqual([
+      'assessors',
+      'programs',
+      'lead_assessors',
+      'tpb',
+      'ppu',
+    ]);
   });
 
   it('declares both security schemes', () => {

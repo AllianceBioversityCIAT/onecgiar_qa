@@ -161,10 +161,18 @@ export interface LotMembership {
   changedFields?: string[] | null;
   /** The title of the result (step-1-assessment FR-24, design 7.8); absent = none. Cut and checked by the runner. */
   title?: string | null;
+  /** SVF-R-4: the snapshot's lead center code and label, and when they were read; absent = NULL (never read). */
+  leadCenterId?: string | null;
+  leadCenterLabel?: string | null;
+  leadCenterReadAt?: Date;
   /** Move-ahead-early MAE-NFR-4: set only by an early move's run, on each round-2 row it creates; absent = NULL. */
   movedEarlyAt?: Date;
   /** Result-origin ROU-R-2: Reporting's `is_replicated` read at load (true = updated, false = new); absent or null = unknown. */
   isReplicated?: boolean | null;
+  /** KPM-R-1: the KP type, its filter key and MELIA, read at load; absent = NULL (a non-KP). */
+  kpType?: string | null;
+  kpTypeKey?: string | null;
+  kpIsMelia?: boolean | null;
 }
 
 export interface RecordLotCommand {
