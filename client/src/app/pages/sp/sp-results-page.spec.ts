@@ -429,8 +429,8 @@ describe('SpResultsPage', () => {
     });
   });
 
-  // QA-24 (Ángel's list, approved 14-Dec): center, submitted by, edited by and "my results". The SP list carries none of
-  // them today; each filter shows only once the server's `options` carries its key, and only then is its param sent
+  // QA-24 (Ángel's list, approved 14-Dec): center, submitted by, edited by and "my results". The SP list carries only the
+  // centers today; each filter shows only once the server's `options` carries its key, and only then is its param sent
   // (the server refuses an unknown query param with 400).
   // QA-24: one file with every comment of the timeline, for the results the list shows.
   describe('QA-24 export of the program comments', () => {

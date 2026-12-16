@@ -75,7 +75,7 @@ export interface SpResultRow {
 }
 
 /**
- * QA-24 filters (Ángel's list, 14-Dec) that need the server: none of them is sent yet. Each key, once `options`
+ * QA-24 filters (Ángel's list, 14-Dec) that need the server: only `centers` is sent today. Each key, once `options`
  * carries it, shows its filter and lets the page send its query param (`SP_EXTRA_FILTER_PARAM`); a server
  * without the key never receives the param, since it refuses unknown query params with 400.
  */
@@ -98,7 +98,7 @@ export interface SpResults {
     readonly resultTypes: readonly SpKeyLabel[];
     /** QA-24, not sent yet: the session user's own results, e.g. `created` "Created by me", `submitted` "Submitted by me". */
     readonly mine?: readonly SpKeyLabel[];
-    /** QA-24, not sent yet: the centers of the listed results. */
+    /** QA-24: the centers of the listed results (the back already sends it). */
     readonly centers?: readonly SpKeyLabel[];
     /** QA-24, not sent yet: who submitted the listed results in Reporting. */
     readonly submitters?: readonly SpKeyLabel[];
