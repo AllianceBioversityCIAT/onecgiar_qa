@@ -1,5 +1,8 @@
 // @akili-spec assessment/step-1-assessment
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { stepAudiences } from '../../database/drizzle/schema/timeline-steps.js';
+import type { StepAudience } from '../../admin-config/timelines/default-steps.js';
+import type { TimelineStepState } from '../../admin-config/timelines/timeline-view.js';
 import { QA_STATUSES, type QaStatus } from '../qa-status.js';
 
 /** OpenAPI models of the worklist routes (design 6). The service's views are what they describe. */
@@ -35,6 +38,37 @@ export class WorklistRoleStepModel extends WorklistStepModel {
   role!: string;
 }
 
+// @akili-spec changes/worklist-timeline-steps
+export class WorklistTimelineStepModel {
+  @ApiProperty({ type: Number, example: 1 })
+  position!: number;
+
+  @ApiProperty({ type: String, example: 'QA Platform open for assessors' })
+  name!: string;
+
+  @ApiProperty({ type: String, enum: stepAudiences, example: 'assessors' })
+  audience!: StepAudience;
+
+  @ApiProperty({
+    type: String,
+    example: '2026-03-01T00:00',
+    description: 'Rome wall-clock minute, `YYYY-MM-DDTHH:mm`, no offset',
+  })
+  opensAt!: string;
+
+  @ApiProperty({ type: String, example: '2026-03-31T23:59' })
+  closesAt!: string;
+
+  @ApiProperty({
+    type: String,
+    enum: ['closed', 'in_progress', 'upcoming'],
+    example: 'in_progress',
+    description:
+      'The timeline date state of the step at the server clock, not the caller own step. A timeline on hold (step 1 opened and no load yet) reads every step `upcoming`',
+  })
+  status!: TimelineStepState;
+}
+
 export class WorklistTimelineModel {
   @ApiProperty({ type: Number, example: 4 })
   id!: number;
@@ -67,6 +101,13 @@ export class WorklistTimelineModel {
       'The step of each reviewer role of the caller, in step order (F-036: a Lead assessor reads `ASSESSOR` step 1 and `LEAD_ASSESSOR` step 3). Empty for an Admin with no reviewer role',
   })
   roleSteps!: WorklistRoleStepModel[];
+
+  @ApiProperty({
+    type: [WorklistTimelineStepModel],
+    description:
+      'Every step of the timeline, by position, the same for every caller (it does not depend on the caller roles, unlike `step` and `roleSteps`). `status` is the timeline date state of the step, with the hold rule: step 1 opened and no load reads every step `upcoming`. Empty when the timeline has no steps',
+  })
+  steps!: WorklistTimelineStepModel[];
 }
 
 export class WorklistTimelinesModel {

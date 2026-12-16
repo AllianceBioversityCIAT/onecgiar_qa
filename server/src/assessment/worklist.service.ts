@@ -8,6 +8,11 @@ import {
 } from '../admin-config/admin-config.clock.js';
 import { TimelineNotFoundError } from '../admin-config/admin-config.errors.js';
 import { nowInRome, QA_TIME_ZONE } from '../admin-config/rome-date.js';
+import type { StepAudience } from '../admin-config/timelines/default-steps.js';
+import {
+  viewTimeline,
+  type TimelineStepState,
+} from '../admin-config/timelines/timeline-view.js';
 import {
   TIMELINE_LOADS,
   type TimelineLoads,
@@ -56,6 +61,20 @@ export interface WorklistStepView {
   state: string;
 }
 
+/**
+ * @akili-spec changes/worklist-timeline-steps (design 3, DD-1..DD-3): a step of
+ * the timeline as the timeline's own date state reads it, the same for every
+ * caller (never the caller's own step).
+ */
+export interface WorklistTimelineStepView {
+  position: number;
+  name: string;
+  audience: StepAudience;
+  opensAt: string;
+  closesAt: string;
+  status: TimelineStepState;
+}
+
 export interface WorklistTimelineOption {
   id: number;
   name: string;
@@ -69,6 +88,8 @@ export interface WorklistTimelineOption {
   step: WorklistStepView | null;
   /** F-036: the step of each reviewer role of the caller, in step order (a Lead: ASSESSOR step 1 and LEAD_ASSESSOR step 3). */
   roleSteps: (WorklistStepView & { role: string })[];
+  /** changes/worklist-timeline-steps (FR-1): every step of the timeline, by position, always present. */
+  steps: WorklistTimelineStepView[];
   /**
    * changes/move-ahead-early (design 7.4, S-6, DD-8): present, as `true`, only
    * on a timeline holding a membership moved early, so the front can explain why
@@ -282,6 +303,13 @@ export class WorklistService {
         now,
         hasLoad: withLoad.has(timeline.id),
       };
+      // F-096 (DD-1): the timeline's own state per step, once per timeline.
+      const timelineStates = viewTimeline({
+        steps: timing.steps,
+        assignedRoles: [],
+        now: timing.now,
+        hasLoad: timing.hasLoad,
+      }).stepStates;
       const stepOf = (audience: string | null): WorklistStepView | null => {
         const step = timeline.steps.find((s) => s.audience === audience);
         const roleRow = enabledReviewerRows().find(
@@ -330,6 +358,14 @@ export class WorklistService {
                 state: inForce.state,
               },
         roleSteps,
+        steps: timeline.steps.map((step) => ({
+          position: step.position,
+          name: step.name,
+          audience: step.audience,
+          opensAt: step.opensAt,
+          closesAt: step.closesAt,
+          status: timelineStates[step.position],
+        })),
         ...(timeline.movedEarly === true ? { earlyOpen: true as const } : {}),
       };
       return { option, opensAt: timeline.steps[0]?.opensAt ?? '' };
