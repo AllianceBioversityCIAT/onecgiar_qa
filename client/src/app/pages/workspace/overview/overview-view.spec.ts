@@ -306,6 +306,14 @@ describe('OverviewView (real data + Sample blocks)', () => {
       expect(parts(el)).toEqual(['To decide 33% 1', 'Sent to PPU 33% 1', 'Quality assessed 33% 1']);
     });
 
+    it('with one part only (all still to decide), the bar is one color and the other rows read 0', async () => {
+      as('TPB');
+      rows = [row(1, 'pending_tpb_review'), row(2, 'pending_tpb_review')];
+      const el = await render('tpb', [{ role: 'TPB' }]);
+      expect(split(el)?.querySelectorAll('[role="img"] > span').length).toBe(1);
+      expect(parts(el)).toEqual(['To decide 100% 2', 'Sent to PPU 0% 0', 'Quality assessed 0% 0']);
+    });
+
     it('BUT NOT: no block while the TPB has no escalated result, nor for another reviewing role', async () => {
       as('TPB');
       rows = [row(1, 'pending'), row(2, 'auto_validated')];
