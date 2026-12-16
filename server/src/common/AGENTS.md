@@ -19,6 +19,7 @@ The HTTP surface shared by `main.ts` and the e2e suites, so tests exercise the r
 
 ## Rules
 
+- **`error.count`:** the error envelope may carry `error.count` (number) next to `code` and `fields` (validation W-3).
 - **One wiring path.** Any global middleware, pipe, filter or parser goes into `configureApp`, never only into `main.ts` — otherwise e2e tests stop matching production.
 - **Body limits:** JSON is 100 KB everywhere except `PATCH /api/v1/cycles/:id/field-config/draft` (`FIELD_CONFIG_DRAFT_BODY_LIMIT`, 640 KB): its 2,000 items (about 176 bytes each with real catalog keys, ~285 bytes at the DTO maxima, ~570 KB) do not fit the default. It is a path-scoped first JSON parser (`isFieldConfigDraftJson`) ahead of the global one; over either limit the answer is 413 `PAYLOAD_TOO_LARGE` through `bodyParserErrors`.
 - **Order matters:** request id first (every later step and log line sees it); the JSON-only gate on `/api/v1/auth` runs before any body parser reads the body.

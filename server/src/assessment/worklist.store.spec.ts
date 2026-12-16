@@ -67,7 +67,10 @@ function criteria(
       statuses: [],
       programIds: [],
       resultTypeKeys: [],
+      kpTypeKeys: [],
+      meliaOnly: false,
       origins: [],
+      assessorIds: [],
       q: null,
     },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
@@ -310,7 +313,10 @@ describe('DrizzleWorklistStore SQL', () => {
           statuses: ['pending'],
           programIds: [],
           resultTypeKeys: [],
+          kpTypeKeys: [],
+          meliaOnly: false,
           origins: [],
+          assessorIds: [],
           q: '50%_x',
         },
       }),
@@ -737,5 +743,136 @@ describe('DrizzleWorklistStore: the reviewers of a page', () => {
     expect(text).toContain(
       "EXISTS (SELECT 1 FROM `assessment_reviewers` `rev_signed` WHERE `rev_signed`.`assessment_id` = `result_assessments`.`id` AND `rev_signed`.`signed_at` IS NOT NULL) = 1 THEN 'assessed'",
     );
+  });
+});
+
+// changes/worklist-kp-type-melia (KPM-R-4, KPM-R-5, KPM-R-6, design 7.4)
+describe('DrizzleWorklistStore KP type and MELIA', () => {
+  const withFilters = (kpTypeKeys: string[], meliaOnly: boolean) =>
+    criteria({
+      filters: {
+        statuses: [],
+        programIds: [],
+        resultTypeKeys: [],
+        kpTypeKeys,
+        meliaOnly,
+        origins: [],
+        assessorIds: [],
+        q: null,
+      },
+    });
+
+  it('filters by the listed keys with IN, NULL never matching', () => {
+    const { sql: text, params } = pageSql(
+      withFilters(['journal_article', 'working_paper'], false),
+    );
+    expect(whereOf(text)).toContain(
+      '`timeline_results`.`kp_type_key` in (?, ?)',
+    );
+    expect(whereOf(text)).not.toContain('kp_type_key` is null');
+    expect(params).toEqual(
+      expect.arrayContaining(['journal_article', 'working_paper']),
+    );
+  });
+
+  it('filters MELIA with an equality on the flag', () => {
+    const { sql: text, params } = pageSql(withFilters([], true));
+    expect(whereOf(text)).toContain('`timeline_results`.`kp_is_melia` = ?');
+    expect(params).toContain(true);
+  });
+
+  it('adds neither predicate when both filters are empty', () => {
+    const text = whereOf(pageSql(withFilters([], false)).sql);
+    expect(text).not.toContain('kp_type_key');
+    expect(text).not.toContain('kp_is_melia');
+  });
+
+  it('selects the four KP columns on the page', () => {
+    const select = pageSql(withFilters([], false)).sql.split(' from ')[0];
+    for (const column of [
+      'kp_type',
+      'kp_type_key',
+      'kp_is_melia',
+      'kp_group',
+    ]) {
+      expect(select).toContain(`\`timeline_results\`.\`${column}\``);
+    }
+  });
+
+  it('lists the KP types over the scope predicate, grouped by key and label', () => {
+    const { sql: text } = store.buildKpTypesQuery(scope()).toSQL();
+    const count = store.buildCountQuery(scope()).toSQL().sql;
+    expect(text).toContain('`timeline_results`.`kp_type_key`');
+    expect(text).toContain('`timeline_results`.`kp_type_key` is not null');
+    expect(text).toContain('left join `result_assessments`');
+    expect(text).toContain('count(*)'.toUpperCase());
+    // The scope predicate is the one the counters read (D1).
+    const START = '(`timeline_results`.`timeline_id` = ?';
+    const scopeOf = (statement: string, end: string) =>
+      statement.slice(statement.indexOf(START), statement.lastIndexOf(end));
+    expect(
+      scopeOf(text, ' and `timeline_results`.`kp_type_key` is not null'),
+    ).toBe(scopeOf(count, ' group by'));
+    expect(text).toMatch(
+      /group by `timeline_results`\.`kp_type_key`, `timeline_results`\.`kp_type`$/,
+    );
+  });
+});
+
+// @akili-spec changes/worklist-assessor-filter (WAF-R-1, WAF-R-2, WAF-NFR-2)
+describe('assessor filter and findAssessors SQL (changes/worklist-assessor-filter)', () => {
+  const withAssessors = (ids: number[]) =>
+    criteria({
+      filters: { ...criteria().filters, assessorIds: ids },
+    });
+
+  it('assessorIds: round 1 reads the reviewers of the joined assessment, round 2 its finisher, in one statement', () => {
+    const { sql: text } = pageSql(withAssessors([7, 9]));
+    expect(text).toContain(
+      'CASE WHEN `timeline_results`.`entry_round` <= 1 THEN EXISTS ((select 1 from `assessment_reviewers` where (`assessment_reviewers`.`assessment_id` = `result_assessments`.`id` and `assessment_reviewers`.`user_id` in (?, ?)))) ELSE `result_assessments`.`finished_by` in (?, ?) END',
+    );
+  });
+
+  it('no assessorIds: the predicate is absent', () => {
+    const { sql: text } = pageSql(criteria());
+    expect(text).not.toContain('`assessment_reviewers`.`user_id` in');
+    expect(text).not.toContain('`result_assessments`.`finished_by` in');
+  });
+
+  it('the counters statement never carries the predicate', () => {
+    const { sql: text } = store.buildCountQuery(scope()).toSQL();
+    expect(text).not.toContain('`result_assessments`.`finished_by` in');
+  });
+
+  it('findAssessors round 1 reads assessment_reviewers of the current-step assessment under the scope condition', () => {
+    const { sql: text } = store.buildRoundOneAssessorsQuery(scope()).toSQL();
+    expect(text).toContain('from `timeline_results` inner join `result_assessments`');
+    expect(text).toContain('inner join `assessment_reviewers`');
+    expect(text).toContain(
+      '`assessment_reviewers`.`assessment_id` = `result_assessments`.`id`',
+    );
+    expect(text).toContain('`timeline_results`.`timeline_id` = ?');
+    expect(text).toContain('`timeline_results`.`entry_round` <= 1');
+    expect(text).not.toContain('`result_assessments`.`finished_by`');
+  });
+
+  it('findAssessors round 2 reads finished_by of the current-step assessment under the scope condition', () => {
+    const { sql: text } = store.buildRoundTwoAssessorsQuery(scope()).toSQL();
+    expect(text).toContain(
+      '`users`.`id` = `result_assessments`.`finished_by`',
+    );
+    expect(text).toContain('`timeline_results`.`timeline_id` = ?');
+    expect(text).toContain('`timeline_results`.`entry_round` > 1');
+    expect(text).not.toContain('inner join `assessment_reviewers`');
+  });
+
+  it('findAssessors hides Auto-validated only when the scope says so (the service passes false)', () => {
+    const hide = "<> 'auto_validated'";
+    const hidden = store.buildRoundOneAssessorsQuery(scope()).toSQL().sql;
+    const shown = store
+      .buildRoundOneAssessorsQuery(scope({ hideAutoValidated: false }))
+      .toSQL().sql;
+    expect(hidden).toContain(hide);
+    expect(shown).not.toContain(hide);
   });
 });

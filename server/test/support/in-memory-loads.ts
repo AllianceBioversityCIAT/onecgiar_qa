@@ -568,6 +568,10 @@ export class InMemoryLoadsStore implements LoadsStore {
       ...(values.movedEarlyAt ? { movedEarlyAt: values.movedEarlyAt } : {}),
       movedToStepTwoAt: null,
       stepTwoMoveId: null,
+      // KPM-R-1: the KP fields as written; a membership without them reads null.
+      kpType: values.kpType ?? null,
+      kpTypeKey: values.kpTypeKey ?? null,
+      kpIsMelia: values.kpIsMelia ?? null,
     };
     this.world.history.push(
       `result:insert:${values.resultCode}@${values.timelineId}`,

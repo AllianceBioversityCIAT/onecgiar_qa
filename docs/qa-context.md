@@ -38,6 +38,9 @@ When a load brings results into step 1, each KP falls into one of three groups (
 - KPs to review do **not** wait for step 3. Ticket P2-3905 AC13 and P2-3906 AC6 said the opposite; both were corrected by comment. *(Juanda, back lead, 2026-11-04; Angel to confirm on Jira)*
 - Taking a result into QA ("intake") locks it In QA in Reporting: its program can no longer edit or unsubmit it until QA releases it. *(Reporting contract v1.29; step-1-loads spec, 2026-11-04)*
 
+- **KP type and MELIA on the worklist (QA-16, QA-17).** Each KP row shows its type and a MELIA pill, and the worklist filters by KP type and by MELIA. KP rows only: other result types never match these filters. A KP with an unknown type matches no type filter. *(Santi, 2026-12-15; spec `changes/worklist-kp-type-melia`)*
+- MELIA KPs need two assessors (F-074). QA does not enforce this yet: any assessor can finish a MELIA KP; the idea is in `docs/ideas.md`. *(Santi, 2026-12-15)*
+
 ## AI suggestions on IRL / IUL
 - Reporting sends the innovation readiness (IRL) value as an **option id, not the level**. The level lives only in the option name, and the name carries no number. Seen on TEST: 11 "Idea", 13 "Formulation", 16 "Model/Early Prototype", 17 "Semi-Controlled Testing" (level 6). *(captured on qatest, results 8605, 8568, 8565, 10207; Santi, 2026-12-04)*
 - So QA cannot tell the reported level of a labelled IRL/IUL: the reason check is off for those fields, and Approve validates them with no reason. To ask for the reason again, the AI worker has to expose the reported level (follow-up in `docs/ideas.md`). *(Santi, 2026-12-04; spec `bugfix/ai-reason-reported-level`)*
@@ -90,4 +93,6 @@ Overview · Results (+ per-field detail with "AI match") · Cycle (phases + batc
 - The mockup's "AI match" is not the same as the AI input that exists today.
 - When moving to the next year (2027), is a new phase created, or is the active one reconfigured (name and dates of the official timeline)?
 - What does the business call the cycle tied to a reporting year ("cycle", "phase", "Annual report 2026"), and who names it? Do "Official timeline" and "Sub-timelines" work? (Question for Angel, 2026-10-21.)
+- **A1, assumption (QA-16):** "first or second review" needs no new field; `round` plus the MELIA pill stand in for it. To confirm with Ángel / Sara. *(Santi, 2026-12-15)*
+- **KP type and MELIA data on TEST are unverified:** Reporting must send `knowledge_product.type` and `knowledge_product.is_melia` for the filters to have values. Check after the first load on TEST. *(Santi, 2026-12-15)*
 - Releasing "Not in QA" KPs as `qaed` makes Reporting show them as Quality Assessed although QA never looked at them. Is that the wanted meaning, or should they go as `not_qaed`? (For Angel, 2026-11-04.)

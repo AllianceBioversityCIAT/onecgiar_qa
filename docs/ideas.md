@@ -35,14 +35,14 @@
 ## 2026-10-19 · Juanda · Email the assessor when a role is assigned or changed
 
 - **Idea:** when a QA Admin grants, changes or removes a team member's role (or result types, programs, exclusions), QA sends that person an email saying what changed.
-- **Today** (`docs/specs/auth/user-management/core`): no email on any role change. The only email is Cognito's temporary-password invitation, sent when a custom user new to the shared pool is created or the invitation is resent. It uses the pool's shared template, which may not mention QA (P-10). PRD § 5 keeps notifications out of v1, and the user-management spec lists "email notifications beyond the one Cognito sends" as out of scope.
+- **Today** (`docs/specs/archive/2026-10-19-auth--user-management--core`): no email on any role change. The only email is Cognito's temporary-password invitation, sent when a custom user new to the shared pool is created or the invitation is resent. It uses the pool's shared template, which may not mention QA (P-10). PRD § 5 keeps notifications out of v1, and the user-management spec lists "email notifications beyond the one Cognito sends" as out of scope.
 - **Verdict:** 🔴. A new outbound channel: needs an email service (e.g. AWS SES on the CGIAR account — infrastructure), QA-branded templates, a decision on which events notify and whether people can opt out (business), and audit of what was sent. Not risky for the QA flow, but outside v1 scope.
 - **What is needed:** a business decision (QA product, Santi) on events and wording; infrastructure (Cris) for the sender; then a spec of its own (`/akili-propose`), built on the `user_audit_events` rows the user-management spec already writes.
 
 ## 2026-10-19 · Juanda · QA-branded invitation email for custom users
 
 - **Idea:** the temporary-password email that Cognito sends when a QA Admin creates a custom user should say it is for QA and link to the sign-in page.
-- **Today** (validated in `docs/specs/auth/user-management/core`, T-10): Cognito's default template — sender `no-reply@verificationemail.com`, subject "Your temporary password", one line with the username (the email) and the temporary password. No QA or PRMS name, no link. The user pool is shared with other applications, so its templates are shared too.
+- **Today** (validated in `docs/specs/archive/2026-10-19-auth--user-management--core`, T-10): Cognito's default template — sender `no-reply@verificationemail.com`, subject "Your temporary password", one line with the username (the email) and the temporary password. No QA or PRMS name, no link. The user pool is shared with other applications, so its templates are shared too.
 - **Verdict:** 🟡. Needs the pool owner (Cris): a `CustomMessage` Lambda trigger on the shared pool that brands the message only for QA. QA would send `ClientMetadata` (e.g. `{ app: 'qa' }`) in `AdminCreateUser` so the trigger can tell QA's invitations apart — a small change in `CognitoAdminClient`.
 - **What is needed:** agreement with the pool owner on the trigger (infrastructure); the email copy (QA product); then a small server change plus a real-pool smoke test.
 
@@ -92,3 +92,9 @@
 - **Idea:** today, once one comment on a field is escalated, the other comments of that field can only be escalated (no *Agree with the program*), and *Check all* is refused while any field is escalated. The Lead may want to agree with one comment without greening the field. Review with MG whether *Agree* should close a sibling comment without greening the field (spec `changes/lead-review-mg-feedback`, rule JD-4 kept as is).
 - **Verdict:** 🟡 a rule change in the server's decision and validation checks, plus the front's choices; needs MG's decision first.
 - **What is needed:** business decision (MG, via Santi); then a back change (Santi) and a front change (Yeck).
+
+## 2026-12-15 · Santi · Enforce two assessors for MELIA knowledge products
+
+- **Idea:** F-074 says a MELIA KP needs two assessors. Today QA only shows the MELIA pill and filter (spec `changes/worklist-kp-type-melia`); nothing stops one assessor from finishing the result alone. Enforce the second assessor: a MELIA KP cannot leave round 1 until two different assessors have finished it.
+- **Verdict:** 🔴 changes the QA flow (finish rule, statuses, worklist counters) and needs a business rule for who the second assessor is and what happens when only one is assigned.
+- **What is needed:** business decision (MG / Ángel, via Santi); then a spec of its own (`/akili-propose`), back change in the finish rule (Santi) and a front change for the second-review state (Yeck).

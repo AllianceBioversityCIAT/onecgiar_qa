@@ -67,6 +67,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Result 1001 comes back from the details as a MELIA journal article (KPM-R-1). */
+const EARLY_KP_ID = 1001;
+const EARLY_KP_VALUES = {
+  title: 'result 1001',
+  'knowledge_product.type': 'Journal Article',
+  'knowledge_product.is_melia': true,
+};
+
 const CHOSEN = [
   { programId: 3, resultTypeKey: 'policy_change' },
   { programId: 9, resultTypeKey: 'innovation_development' },
@@ -206,6 +214,9 @@ function returnedRow(
     reportingState: null,
     reportingCheckedAt: null,
     movedEarlyAt: null,
+    kpType: null,
+    kpTypeKey: null,
+    kpIsMelia: null,
   };
 }
 
@@ -301,8 +312,8 @@ async function mixedWorld() {
       .map((id) => ({
         resultId: id,
         resultCode: id + 4000,
-        resultTypeKey: typeOf.get(id) ?? 'policy_change',
-        values: { title: `result ${id}` },
+        resultTypeKey: id === EARLY_KP_ID ? 'knowledge_product' : (typeOf.get(id) ?? 'policy_change'),
+        values: id === EARLY_KP_ID ? EARLY_KP_VALUES : { title: `result ${id}` },
       })),
     notEligible: q.resultIds
       .filter((id) => id === 1005)
@@ -454,6 +465,28 @@ describe('an early run (MAE-R-2, design 7.3)', () => {
     const load = await runLoad(ctx);
 
     expect(summaryOf(load).returnedNotResubmitted.total).toBe(3);
+  });
+});
+
+describe('the KP fields of an early move (KPM-R-1)', () => {
+  it('a KP moved early carries its type and MELIA; a non-KP moved with it carries null', async () => {
+    const ctx = await build(CHOSEN);
+
+    await runLoad(ctx);
+
+    const moved = ctx.world.results.filter((r) => r.entryRound === 2);
+    const kp = moved.find((r) => r.resultCode === 5001)!;
+    const other = moved.find((r) => r.resultCode === 5002)!;
+    expect([kp.kpType, kp.kpTypeKey, kp.kpIsMelia]).toEqual([
+      'Journal Article',
+      'journal_article',
+      true,
+    ]);
+    expect([other.kpType, other.kpTypeKey, other.kpIsMelia]).toEqual([
+      null,
+      null,
+      null,
+    ]);
   });
 });
 

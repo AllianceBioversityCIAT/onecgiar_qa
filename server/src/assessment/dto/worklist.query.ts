@@ -11,6 +11,7 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
 } from 'class-validator';
 import { UNSIGNED_INT_MAX } from '../../admin-config/cycles/dto/cycle-params.js';
 import { QA_STATUSES, type QaStatus } from '../qa-status.js';
@@ -75,6 +76,21 @@ export class ListWorklistQuery {
   @Max(UNSIGNED_INT_MAX, { each: true })
   programId?: number[];
 
+  // @akili-spec changes/worklist-assessor-filter (WAF-R-1)
+  @ApiPropertyOptional({
+    type: [Number],
+    description:
+      'User ids of assessors, comma-separated: rows whose "Assessed by" holds at least one of them',
+  })
+  @IsOptional()
+  @Transform(toIntList)
+  @IsArray()
+  @ArrayMaxSize(MAX_CSV_VALUES)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(UNSIGNED_INT_MAX, { each: true })
+  assessedBy?: number[];
+
   @ApiPropertyOptional({
     type: [String],
     description: 'Result type keys, comma-separated',
@@ -86,6 +102,31 @@ export class ListWorklistQuery {
   @IsString({ each: true })
   @MaxLength(255, { each: true, context: { max: 255 } })
   resultTypeKey?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: MAX_CSV_VALUES,
+    description:
+      'Knowledge product type keys, comma-separated, each 1 to 64 characters. Lists only KP rows of those types: non-KP rows and KPs with an unknown type never match',
+  })
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(MAX_CSV_VALUES)
+  @IsString({ each: true })
+  @MinLength(1, { each: true })
+  @MaxLength(64, { each: true, context: { max: 64 } })
+  kpType?: string[];
+
+  @ApiPropertyOptional({
+    type: String,
+    enum: ['true'],
+    description:
+      'Only `true` is accepted: lists only the KP rows whose MELIA flag is true. Any other value is a 400',
+  })
+  @IsOptional()
+  @IsIn(['true'])
+  melia?: 'true';
 
   @ApiPropertyOptional({
     type: [String],
