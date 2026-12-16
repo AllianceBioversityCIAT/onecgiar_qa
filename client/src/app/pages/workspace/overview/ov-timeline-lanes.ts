@@ -26,7 +26,7 @@ export interface TimelineLaneVm {
   readonly whenText: string;
   /** Progress of the open step, or null when no step is open yet. */
   readonly progress: { readonly done: string; readonly of: string; readonly pct: number } | null;
-  /** Shown instead of "Not started" when there is no progress to count (e.g. "Lead assessor step open"). */
+  /** Shown instead of "Not started" when there is no progress to count ("Lead assessor step open", "Next: Programs correct", "Completed"). */
   readonly note?: string;
 }
 
@@ -76,7 +76,7 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
             <button
               type="button"
               (click)="viewStages.emit(l.id)"
-              [attr.aria-label]="l.name + (l.step ? ', step ' + l.step + ' of ' + l.steps.length + ', ' + (l.progress?.pct ?? 0) + '% done' : ', not started') + ', ' + l.whenText + ': view stages'"
+              [attr.aria-label]="l.name + (l.step ? ', step ' + l.step + ' of ' + l.steps.length + ', ' + (l.progress?.pct ?? 0) + '% done' : ', ' + (l.note ?? 'not started').toLowerCase()) + ', ' + l.whenText + ': view stages'"
               class="grid w-full cursor-pointer grid-cols-1 items-center gap-3 border-0 bg-transparent px-5 py-3.5 text-left hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @3xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_12.5rem] @3xl:gap-7"
             >
               <span class="flex min-w-0 flex-col gap-1">

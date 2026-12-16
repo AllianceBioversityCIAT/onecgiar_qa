@@ -269,6 +269,20 @@ export function whenText(t: OvTimeline, today?: string): string {
   return last ? `Closed ${shortDay(last.closesAt, today)}` : 'No steps';
 }
 
+/**
+ * What the "Progress by timeline" row says when it has no progress to count. Derived from every step, not only the open one
+ * (a timeline whose steps are all closed has no open step and used to read "Not started"). `undefined` = truly not started.
+ */
+export function laneNote(t: OvTimeline): string | undefined {
+  if (t.status === 'waiting_for_load') return undefined;
+  const name = (s: OvStep) => (s.audience ? AUDIENCE_SHORT[s.audience] : s.name);
+  const now = currentStep(t);
+  if (now) return `${name(now)} step open`;
+  if (!t.steps.length || !t.steps.some((s) => s.state === 'closed')) return undefined;
+  const next = t.steps.find((s) => s.state === 'upcoming');
+  return next ? `Next: ${name(next)}` : 'Completed';
+}
+
 /** Rows still in QA (Auto-validated knowledge products are not assessed). */
 export const inQa = (rows: readonly OvRow[]) => rows.filter((r) => r.status !== 'auto_validated');
 
