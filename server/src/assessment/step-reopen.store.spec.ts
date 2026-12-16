@@ -136,6 +136,11 @@ describe('the selection (design 7 *Selection*)', () => {
     expect(params).toContain(4);
   });
 
+  // @akili-spec changes/reopen-step-one P-24
+  it('reads moved_to_step_two_at so the rules can exclude a result moved early (P-24)', () => {
+    expect(text).toContain('`timeline_results`.`moved_to_step_two_at`');
+  });
+
   it('joins the LIVE release only: not cancelled, not superseded (DD-7)', () => {
     expect(text).toContain('`assessment_releases`.`superseded_at` is null');
     expect(text).toContain('`assessment_releases`.`status` <> ?');

@@ -119,6 +119,8 @@ class Fixture {
     status?: FakeMembership['status'];
     ended?: 'returned' | 'released_qaed';
     marked?: boolean;
+    /** Moved early to step 2 (`moved_to_step_two_at` set, P-24). */
+    movedEarly?: boolean;
     assessment?: {
       status: FakeAssessment['status'];
       by: 'system' | 'admin' | 'person';
@@ -149,6 +151,9 @@ class Fixture {
         ? new Date('2026-03-21T00:00:00Z')
         : null,
       roundOneUnreviewedKeys: spec.marked ? ['f.a', 'f.b'] : null,
+      ...(spec.movedEarly === true
+        ? { movedToStepTwoAt: new Date('2026-03-20T00:00:00Z') }
+        : {}),
     };
     this.world.memberships.push(membership);
     if (!this.byCode.has(code)) this.byCode.set(code, membership);
@@ -686,6 +691,60 @@ describe('the preview and the numbers that changed (FR-2)', () => {
     });
     expect(fixture.snapshot()).toEqual(before);
     expect(fixture.world.transactions).toBe(0);
+  });
+
+  // @akili-spec changes/reopen-step-one P-24
+  it('P-24: results moved early to step 2 fall in no bucket that moves back, and the reopen leaves them as they are', async () => {
+    const fixture = new Fixture();
+    fixture.add({
+      id: 1,
+      movedEarly: true,
+      ended: 'returned',
+      assessment: { status: 'returned', by: 'system' },
+      release: { outcome: 'not_qaed', status: 'sent' },
+    });
+    fixture.add({
+      id: 2,
+      movedEarly: true,
+      assessment: { status: 'quality_assessed', by: 'system' },
+      release: { outcome: 'qaed', status: 'pending' },
+    });
+    fixture.add({
+      id: 3,
+      assessment: { status: 'returned', by: 'system' },
+      release: { outcome: 'not_qaed', status: 'pending' },
+    });
+    const before = fixture.snapshot();
+    const service = fixture.service();
+
+    const preview = await service.preview(1);
+
+    expect(preview).toEqual({
+      eligible: true,
+      counts: {
+        back: 1,
+        notFinished: 0,
+        cancelled: 1,
+        relockQueued: 0,
+        keptQaed: 0,
+        activeElsewhere: 0,
+      },
+      timelineVersion: 1,
+    });
+    expect(fixture.snapshot()).toEqual(before);
+
+    await service.reopen(ctx(), 1, request());
+
+    for (const code of [1, 2]) {
+      expect(fixture.byCode.get(code)).toEqual(
+        before.memberships.find((m) => m.id === code),
+      );
+      expect(fixture.assessmentOf(code)).toEqual(
+        before.assessments.find((a) => a.membershipId === code),
+      );
+    }
+    // The moved result's pending `qaed` release is not cancelled either.
+    expect(fixture.releaseOf(2).status).toBe('pending');
   });
 
   it('Numbers changed: 5 releases sent after the preview are 85 re-locks and 25 cancelled at save time', async () => {

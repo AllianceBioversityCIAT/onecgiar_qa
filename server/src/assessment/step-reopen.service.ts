@@ -106,6 +106,7 @@ interface ReopenPlan {
 function toCandidate(row: ReopenMembershipRow): ReopenCandidate {
   return {
     roundOneUnfinishedAt: row.roundOneUnfinishedAt,
+    movedToStepTwoAt: row.movedToStepTwoAt,
     status: row.assessment?.status ?? null,
     finishedAt: row.assessment?.finishedAt ?? null,
     endedBySystem: row.assessment?.endedBySystem ?? false,

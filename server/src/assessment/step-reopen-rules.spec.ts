@@ -391,7 +391,9 @@ describe('classifyCandidate (FR-3, DD-3, DD-11)', () => {
     endedBySystem: false,
     finishedAsAdmin: false,
     qaedReleaseSent: false,
+    movedToStepTwoAt: null,
   };
+  const movedAt = new Date('2026-11-03T10:00:00Z');
   const inClosingMinute = new Date('2026-11-06T22:59:30Z');
   const oneMinuteLater = new Date('2026-11-06T23:00:00Z');
   const beforeClose = new Date('2026-11-05T14:00:00Z');
@@ -496,6 +498,43 @@ describe('classifyCandidate (FR-3, DD-3, DD-11)', () => {
         qaedReleaseSent: true,
       },
       want: 'excluded',
+    },
+    // @akili-spec changes/reopen-step-one P-24
+    {
+      name: 'a system-ended returned membership moved early to step 2 is excluded (P-24)',
+      row: {
+        status: 'returned',
+        finishedAt: movedAt,
+        endedBySystem: true,
+        movedToStepTwoAt: movedAt,
+      },
+      want: 'excluded',
+    },
+    {
+      name: 'a system-ended qaed with an unsent release moved early to step 2 is excluded (P-24)',
+      row: {
+        status: 'quality_assessed',
+        finishedAt: movedAt,
+        endedBySystem: true,
+        qaedReleaseSent: false,
+        movedToStepTwoAt: movedAt,
+      },
+      want: 'excluded',
+    },
+    {
+      name: 'a system-ended returned membership not moved early still goes back (P-24 control)',
+      row: { status: 'returned', finishedAt: movedAt, endedBySystem: true },
+      want: 'back',
+    },
+    {
+      name: 'a system-ended qaed with an unsent release not moved early still goes back (P-24 control)',
+      row: {
+        status: 'quality_assessed',
+        finishedAt: movedAt,
+        endedBySystem: true,
+        qaedReleaseSent: false,
+      },
+      want: 'back',
     },
   ];
   it.each(table)('$name -> $want', ({ row, want }) => {

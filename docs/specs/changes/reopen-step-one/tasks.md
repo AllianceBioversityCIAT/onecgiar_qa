@@ -349,9 +349,9 @@ T-2…T-8 and T-10's server part touch `server/src/assessment` and `server/src/d
 - **Skills:** nestjs-testing, angular-developer
 
 ## T-11: Exclude results moved early to step 2 from the reopen (P-24)
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
-- **Depends on:** `move-ahead-early-step-two` (migration 0025, column `timeline_results.moved_to_step_two_at`) on `staging`; done in the same step that merges `staging` into this branch and renumbers this spec's migration 0022 → **0026**.
+- **Depends on:** `move-ahead-early-step-two` (migration 0025, column `timeline_results.moved_to_step_two_at`) on `staging`; done in the same step that merges `staging` into this branch (cbeeae67). **Amended 2026-12-15 (coordination decision, HANDOVER item 5):** the migration is NOT renumbered here — this branch keeps `0022_reopen_step_one` (TEST applied it); it is regenerated at the staging-merge moment with the next free number then and `when` = that moment, idempotent SQL.
 - **Decision:** Santi, 2026-12-15: "apruebo P-24: excluir del reopen los resultados movidos temprano al step 2" (raised by the coordination session; staging order QA-11 0024 → step-two 0025 → reopen 0026; no runtime guard for a missing column).
 - **Why:** step-two ends a moved membership with the system actor and stamps `moved_to_step_two_at`. Without this task, `classifyCandidate` would take that system-ended membership and move the result back to step 1 while its program is already answering in step 2 (`returned`, or `quality_assessed` with an unsent `qaed`).
 - **Scope:**

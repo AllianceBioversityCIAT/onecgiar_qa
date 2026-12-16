@@ -169,6 +169,8 @@ export interface ReopenCandidate {
   finishedAsAdmin: boolean;
   /** Whether its `qaed` release was acknowledged by Reporting (`sent`). */
   qaedReleaseSent: boolean;
+  /** `moved_to_step_two_at`: the result was moved early to step 2 (P-24). */
+  movedToStepTwoAt: Date | null;
 }
 
 export type ReopenSelection = 'back' | 'keptQaed' | 'excluded';
@@ -179,12 +181,15 @@ export type ReopenSelection = 'back' | 'keptQaed' | 'excluded';
  * Of the selected, a `quality_assessed` end whose `qaed` release was sent stays
  * (`keptQaed`); an unsent one goes back like the others. Everything else is
  * `excluded`: a person's end inside the step (the old first Finish), and a
- * membership with neither assessment nor mark.
+ * membership with neither assessment nor mark. A membership moved early to
+ * step 2 (`movedToStepTwoAt` set) is `excluded` first: its program is already
+ * answering in step 2, and the move ended it with the system actor (P-24).
  */
 export function classifyCandidate(
   row: ReopenCandidate,
   oldClosesAt: RomeMinute,
 ): ReopenSelection {
+  if (row.movedToStepTwoAt !== null) return 'excluded';
   const notFinished = row.roundOneUnfinishedAt !== null;
   const bySystem = row.endedBySystem;
   const byAdminAfterClose =
