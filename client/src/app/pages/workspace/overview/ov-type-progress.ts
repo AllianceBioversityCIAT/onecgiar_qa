@@ -1,5 +1,6 @@
-import { Component, input } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { QaTooltip } from '../../../ui/tooltip/qa-tooltip';
 
 export interface TypeProgressVm {
   /** Result type key for the Results link (`?type=`); the label when absent (prototype data). */
@@ -25,15 +26,23 @@ const BUCKETS = [
   { key: 'qa', label: 'Quality assessed', cls: 'bg-(--chart-3)' },
 ] as const;
 
-/** "Progress by result type": one 100% bar per type, so types of any size compare at a glance. */
+/** "Results by type" ("Your results by type" for an assessor): one 100% bar per type, so types of any size compare at a glance. */
 @Component({
   selector: 'qa-ov-type-progress',
-  imports: [RouterLink],
+  imports: [RouterLink, QaTooltip],
   host: { class: 'block @container' },
   template: `
     <section aria-labelledby="overview-types-title" class="flex h-full flex-col rounded-xl border border-(--border) bg-(--surface) pt-5 shadow-(--shadow-card)">
       <div class="flex flex-col gap-0.5 px-5 pb-3">
-        <h3 id="overview-types-title" class="m-0 text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">Progress by result type</h3>
+        <div class="flex items-center gap-1.5">
+          <h3 id="overview-types-title" class="m-0 min-w-0 text-(length:--fs-16) font-bold tracking-[-0.01em] text-(--text)">{{ title() }}</h3>
+          <button
+            type="button"
+            [qaTooltip]="help()"
+            aria-label="More about this block"
+            class="flex size-4 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-(--text-muted) outline-none hover:text-(--primary) focus-visible:shadow-(--focus-ring)"
+          ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg></button>
+        </div>
         <p class="m-0 text-(length:--fs-13) text-(--text-3)">Where each result type is in QA, least advanced first. Click a row to open its results.</p>
       </div>
 
@@ -43,7 +52,7 @@ const BUCKETS = [
             <a
               routerLink="/results"
               [queryParams]="link(r.key ?? r.type)"
-              [attr.aria-label]="r.type + ': ' + r.r1PendingText + ' pending in Round 1, ' + r.r1 + ' in Round 1, ' + r.r2 + ' in Round 2, ' + r.qaText + ' quality assessed'"
+              [attr.aria-label]="r.type + ': ' + waitingText(r) + ', ' + r.r1 + ' in Round 1, ' + r.r2 + ' in Round 2, ' + r.qaText + ' quality assessed'"
               class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-5 py-2 no-underline hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @max-[15rem]:grid-cols-1 @xl:grid-cols-[13rem_minmax(0,1fr)_10.5rem]"
             >
               <span class="min-w-0 truncate text-(length:--fs-13) text-(--text-2) @max-xl:whitespace-normal">{{ r.type }}</span>
@@ -58,9 +67,13 @@ const BUCKETS = [
               <!-- F-056: what is still waiting in Round 1 first (MG asked for it per type), the share QA'd below it. -->
               <span class="flex flex-col items-end text-right text-(length:--fs-12) whitespace-nowrap text-(--text-3) @max-[15rem]:items-start @max-[15rem]:text-left @max-[15rem]:whitespace-normal">
                 <!-- What "pending" counts here (FR-13): nobody signed it off, so pending or not finished. -->
-                <span title="Round 1 results nobody has signed off yet: pending or not finished"
-                  ><b class="text-(length:--fs-13) tabular-nums text-(--text)">{{ r.r1PendingText }}</b> pending in Round 1</span
-                >
+                <span title="Round 1 results nobody has signed off yet: pending or not finished">
+                  @if (r.r1Pending > 0) {
+                    <b class="text-(length:--fs-13) tabular-nums text-(--text)">{{ r.r1PendingText }}</b> {{ waitingPhrase() }}
+                  } @else {
+                    Nothing {{ waitingPhrase() }}
+                  }
+                </span>
                 <span class="tabular-nums">{{ r.pct }}% · {{ r.qaText }} of {{ r.total }} QA'd</span>
               </span>
             </a>
@@ -82,7 +95,20 @@ export class OvTypeProgress {
   readonly rows = input.required<readonly TypeProgressVm[]>();
   /** The Overview's filters as Results query params; a row sets its own type. */
   readonly query = input<Readonly<Record<string, string | null>>>({});
+  /** "mine": the signed-in assessor's own results ("Your results", "for you"); "all": everything in view (the Admin's figures). */
+  readonly scope = input<'mine' | 'all'>('all');
   protected readonly buckets = BUCKETS;
+  protected readonly title = computed(() => (this.scope() === 'mine' ? 'Your results by type' : 'Results by type'));
+  protected readonly waitingPhrase = computed(() => (this.scope() === 'mine' ? 'waiting for you in Round 1' : 'waiting in Round 1'));
+  protected readonly help = computed(() =>
+    this.scope() === 'mine'
+      ? 'Your results grouped by type. Each bar splits them by stage; "waiting for you" counts the ones you have not signed off in Round 1.'
+      : 'The results in view grouped by type. Each bar splits them by stage; "waiting" counts the Round 1 results nobody has signed off yet.',
+  );
+
+  protected waitingText(r: TypeProgressVm): string {
+    return (r.r1Pending > 0 ? r.r1PendingText + ' ' : 'nothing ') + this.waitingPhrase();
+  }
 
   protected link(type: string): Record<string, string | null> {
     return { ...this.query(), type };

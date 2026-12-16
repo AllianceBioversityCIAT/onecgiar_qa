@@ -61,7 +61,7 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
       <!-- "Open Cycle" stays beside the title: wrapped onto its own row it read as a second heading (390 px, 2x text). -->
       <div data-testid="lanes-header" class="flex items-start justify-between gap-x-3 px-5 pt-5 pb-4">
         <h3 id="overview-lanes-title" class="m-0 min-w-0 flex-1 text-(length:--fs-16) font-bold tracking-[-0.01em] text-balance text-(--text)">
-          Progress by timeline
+          Where each timeline stands
         </h3>
         <!-- Cycle is an admin screen: the other roles see the timelines without the link. -->
         @if (cycleLink()) {

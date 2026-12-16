@@ -74,7 +74,7 @@
           }
           <!-- Where are my results? Each assessor works on a few result types, so the block needs the full width only. -->
           @if (myTypes().length) {
-            <qa-ov-type-progress class="xl:col-span-12" [rows]="myTypes()" [query]="myQuery()" />
+            <qa-ov-type-progress class="xl:col-span-12" scope="mine" [rows]="myTypes()" [query]="myQuery()" />
           }
           <!-- Do the programs take my comments? · Where do I comment most? (Ángel, 2026-11-17) -->
           @if (showSamples) {
