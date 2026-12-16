@@ -385,6 +385,26 @@ export const ERROR_CATALOG = {
     status: 409,
     message: 'This result is not waiting as not finished in round 1.',
   },
+  // @akili-spec changes/reopen-step-one (FR-1, design 6, P-18)
+  REOPEN_NOT_CLOSED: {
+    status: 409,
+    message: 'Step 1 of this timeline is not closed, so it cannot be reopened.',
+  },
+  REOPEN_STEP_TWO_STARTED: {
+    status: 409,
+    message:
+      'Step 2 of this timeline has closed, or a later step has started, so step 1 cannot be reopened.',
+  },
+  REOPEN_PROGRAMS_RESPONDED: {
+    status: 409,
+    message:
+      'A science program has already responded on this timeline, so step 1 cannot be reopened.',
+  },
+  REOPEN_ROUND_TWO_STARTED: {
+    status: 409,
+    message:
+      'Round 2 has already started for this timeline, so step 1 cannot be reopened.',
+  },
   ASSESSMENT_NOT_COMMENT_AUTHOR: {
     status: 403,
     message: 'Only the author of a comment can withdraw it.',

@@ -13,10 +13,14 @@ import {
   InMemoryAssessmentUnitOfWork,
   InMemoryAssessmentWorld,
   InMemoryReleaseStore,
+  type FakeAuditEvent,
   type FakeMembership,
 } from '../../test/support/in-memory-assessment.js';
+import type { AssessmentAuditAction } from '../database/drizzle/schema/assessment-audit-events.js';
 import { FakeResultsFeed } from '../../test/support/fake-results-feed.js';
 import { ReleaseSweeper } from './release-sweeper.js';
+import type { RelockService } from './relock.service.js';
+
 import type { ReleaseStore } from './release.store.js';
 import {
   RELEASE_LEASE_MS,
@@ -27,6 +31,11 @@ import {
   releaseBackoffMs,
   type ReleasePause,
 } from './release.service.js';
+
+/** The re-lock half of a sweep (changes/reopen-step-one T-6): nothing queued in these release tests. */
+const idleRelocks = {
+  dispatch: () => Promise.resolve({}),
+} as unknown as RelockService;
 
 // The release outbox (T-12; FR-18, NFR-3, design 7.6) over the fake unit of
 // work. Expected values come from the scenarios of requirements.md and are
@@ -499,6 +508,417 @@ describe('ReleaseService.dispatch (design 7.6)', () => {
       });
       expect(membership.ended).toBeUndefined();
       expect(world.audits).toEqual([]);
+    });
+  });
+
+  // @akili-spec changes/reopen-step-one
+  describe('a late ack on a row a reopen cancelled (reopen-step-one FR-4, FR-5, DD-6, DD-14, N-1)', () => {
+    const REOPEN = 7;
+    const SETTLED_AT = new Date('2026-11-12T08:00:00Z');
+    const SETTLED_COUNTS = { relocked: 1, notRelocked: 0, relockSuperseded: 0 };
+    type Scenario = ReturnType<typeof setup>;
+    /** The reopen row, already settled: its counts sum to the re-locks it had. */
+    const settledReopen = (world: Scenario['world']) =>
+      world.reopens.push({
+        id: REOPEN,
+        settledAt: SETTLED_AT,
+        settledCounts: SETTLED_COUNTS,
+      });
+    /** A reopen cancels the row while the send is in flight; Reporting still answers `answer`. */
+    const cancelDuringSend = (
+      s: Scenario,
+      membership: FakeMembership,
+      answer: (q: FeedReleaseQuery) => FeedRelease = releasedAll,
+      /** What else the reopen's transaction commits at that moment. */
+      alsoQueued?: () => void,
+    ) =>
+      s.feed.script('release', (q: FeedReleaseQuery) => {
+        const cancelled = s.row(membership);
+        cancelled.status = 'cancelled';
+        cancelled.reopenId = REOPEN;
+        alsoQueued?.();
+        return answer(q);
+      });
+
+    /**
+     * What the reopen leaves on the assessment (design 5): `finished_by` and
+     * `ended_by_system` cleared, plus the audit history: the end (`end`, or none)
+     * and the reopen's own row, by another person, which the lookup must skip.
+     */
+    const reopened = (
+      s: Scenario,
+      membership: FakeMembership,
+      end: { action: AssessmentAuditAction; actorId: number | null } | null,
+    ) => {
+      const assessment = s.world.assessments.find(
+        (a) => a.membershipId === membership.id,
+      )!;
+      assessment.finishedBy = null;
+      assessment.endedBySystem = false;
+      const audit = (
+        action: AssessmentAuditAction,
+        actorId: number | null,
+      ): FakeAuditEvent => ({
+        assessmentId: assessment.id,
+        actorId,
+        action,
+        fieldKeys: null,
+        commentId: null,
+        requestId: null,
+        at: new Date('2026-11-10T08:00:00Z'),
+      });
+      if (end !== null) s.world.audits.push(audit(end.action, end.actorId));
+      s.world.audits.push(audit('reopen', 4444));
+    };
+    const releaseAudits = (s: Scenario) =>
+      s.world.audits.filter((a) => a.action === 'release_sent');
+
+    it('a cancelled not_qaed row acked released becomes sent and superseded, queues ONE re-lock and does not end the membership', async () => {
+      const s = setup();
+      const membership = s.queue('not_qaed');
+      settledReopen(s.world);
+      reopened(s, membership, { action: 'end_returned', actorId: 77 });
+      cancelDuringSend(s, membership);
+
+      const result = await s.service.dispatch();
+
+      expect(result).toMatchObject({ attempted: 1, sent: 1, refused: 0 });
+      expect(s.row(membership).status).toBe('sent');
+      expect(s.row(membership).supersededAt).toEqual(START);
+      expect(s.world.metaOf(s.row(membership)).sentAt).toEqual(START);
+      expect(membership.ended).toBeUndefined();
+      expect(s.world.relocks).toEqual([
+        {
+          reopenId: REOPEN,
+          timelineResultId: membership.id,
+          resultId: membership.resultId,
+          phaseYear: 2026,
+          status: 'pending',
+          reason: null,
+          createdAt: START,
+          answeredAt: null,
+        },
+      ]);
+      // The audit row is the release's own and names the person who ended the assessment (an Admin, after the close), read from the end audit row: the reopen cleared `finished_by`.
+      expect(releaseAudits(s)).toEqual([
+        {
+          assessmentId: 101,
+          actorId: 77,
+          action: 'release_sent',
+          fieldKeys: null,
+          commentId: null,
+          requestId: `release-${s.world.metaOf(s.row(membership)).id}`,
+          at: START,
+        },
+      ]);
+    });
+
+    it('a late ack whose assessment was last ended by the system writes a release_sent row with a NULL actor', async () => {
+      const s = setup();
+      const membership = s.queue('not_qaed');
+      settledReopen(s.world);
+      // An Admin's end came earlier; the latest end is the system's close.
+      reopened(s, membership, { action: 'end_returned', actorId: 77 });
+      reopened(s, membership, { action: 'close_returned', actorId: null });
+      cancelDuringSend(s, membership);
+
+      await s.service.dispatch();
+
+      expect(releaseAudits(s)).toHaveLength(1);
+      expect(releaseAudits(s)[0]).toMatchObject({ actorId: null });
+    });
+
+    it('a late ack with no end audit row and no system flag writes no audit row and names no_actor (as the normal ack does)', async () => {
+      const lines: Array<Record<string, unknown>> = [];
+      vi.spyOn(Logger.prototype, 'log').mockImplementation((line: unknown) => {
+        lines.push(JSON.parse(String(line)) as Record<string, unknown>);
+      });
+      try {
+        const s = setup();
+        const membership = s.queue('not_qaed');
+        settledReopen(s.world);
+        reopened(s, membership, null);
+        cancelDuringSend(s, membership);
+
+        const result = await s.service.dispatch();
+
+        expect(result).toMatchObject({ sent: 1 });
+        expect(s.row(membership).status).toBe('sent');
+        expect(releaseAudits(s)).toEqual([]);
+        expect(lines).toMatchObject([
+          { outcome: 'sent', note: 'relock_queued no_actor' },
+        ]);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('a cancelled row with no reopen is dropped with ONE warn line (late_ack_dropped) and writes nothing', async () => {
+      const warns: Array<Record<string, unknown>> = [];
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation((line: unknown) => {
+        warns.push(JSON.parse(String(line)) as Record<string, unknown>);
+      });
+      try {
+        const s = setup();
+        const membership = s.queue('not_qaed');
+        settledReopen(s.world);
+        s.feed.script('release', (q: FeedReleaseQuery) => {
+          s.row(membership).status = 'cancelled';
+          return releasedAll(q);
+        });
+
+        const result = await s.service.dispatch();
+
+        expect(result).toMatchObject({ sent: 0 });
+        expect(s.row(membership).status).toBe('cancelled');
+        expect(s.world.relocks).toEqual([]);
+        expect(s.world.audits).toEqual([]);
+        expect(warns).toEqual([
+          {
+            event: 'assessment_release',
+            outcome: 'late_ack_dropped',
+            releaseId: s.world.metaOf(s.row(membership)).id,
+            assessmentId: 101,
+          },
+        ]);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('the late ack clears the reopen counts BEFORE it queues the re-lock (no S-to-X upgrade on the reopen row)', async () => {
+      const s = setup();
+      const membership = s.queue('not_qaed');
+      settledReopen(s.world);
+      reopened(s, membership, { action: 'end_returned', actorId: 77 });
+      cancelDuringSend(s, membership);
+
+      await s.service.dispatch();
+
+      const log = s.world.writeLog;
+      expect(log.indexOf('clearSettled')).toBeGreaterThan(-1);
+      expect(log.indexOf('clearSettled')).toBeLessThan(
+        log.indexOf('queueRelock'),
+      );
+    });
+
+    it('a cancelled qaed row acked released queues a not_taken re-lock with qaed_in_reporting and tries no intake', async () => {
+      const s = setup();
+      const membership = s.queue('qaed');
+      settledReopen(s.world);
+      reopened(s, membership, { action: 'end_quality_assessed', actorId: 88 });
+      cancelDuringSend(s, membership);
+
+      await s.service.dispatch();
+
+      // The qaed late ack names the ender by the same rule.
+      expect(releaseAudits(s)).toMatchObject([{ actorId: 88 }]);
+
+      expect(s.row(membership).status).toBe('sent');
+      expect(s.row(membership).supersededAt).toEqual(START);
+      expect(membership.ended).toBeUndefined();
+      expect(s.world.relocks).toEqual([
+        {
+          reopenId: REOPEN,
+          timelineResultId: membership.id,
+          resultId: membership.resultId,
+          phaseYear: 2026,
+          status: 'not_taken',
+          reason: 'qaed_in_reporting',
+          createdAt: START,
+          answeredAt: START,
+        },
+      ]);
+      // No `pending` re-lock exists, so nothing sends an intake call for it.
+      expect(s.world.relocks.some((r) => r.status === 'pending')).toBe(false);
+    });
+
+    it('not_in_qa counts as released: the row is sent, superseded and locked again', async () => {
+      const s = setup();
+      const membership = s.queue('not_qaed');
+      settledReopen(s.world);
+      cancelDuringSend(s, membership, notReleasedAll('not_in_qa'));
+
+      await s.service.dispatch();
+
+      expect(s.row(membership).status).toBe('sent');
+      expect(s.world.metaOf(s.row(membership)).reason).toBe('not_in_qa');
+      expect(s.world.relocks.map((r) => r.status)).toEqual(['pending']);
+    });
+
+    /** The re-lock the reopen queued itself for a release it cancelled while it was attempted (design 7, option A-prime). */
+    const queuedByReopen = (
+      s: Scenario,
+      membership: FakeMembership,
+      status: 'pending' | 'taken' = 'pending',
+    ) =>
+      s.world.relocks.push({
+        reopenId: REOPEN,
+        timelineResultId: membership.id,
+        resultId: membership.resultId!,
+        phaseYear: 2026,
+        status,
+        reason: null,
+        createdAt: new Date('2026-11-10T08:00:00Z'),
+        answeredAt: status === 'pending' ? null : START,
+      });
+
+    it('a late not_qaed ack finds the re-lock the reopen already queued: no second row, the release is still settled (option A-prime)', async () => {
+      const s = setup();
+      const membership = s.queue('not_qaed');
+      settledReopen(s.world);
+      reopened(s, membership, { action: 'end_returned', actorId: 77 });
+      cancelDuringSend(s, membership, releasedAll, () =>
+        queuedByReopen(s, membership),
+      );
+
+      await s.service.dispatch();
+
+      expect(s.row(membership).status).toBe('sent');
+      expect(s.row(membership).supersededAt).toEqual(START);
+      expect(s.world.relocks).toHaveLength(1);
+      expect(s.world.relocks[0]).toMatchObject({
+        status: 'pending',
+        reason: null,
+        answeredAt: null,
+      });
+    });
+
+    it('a late qaed ack turns the still-pending queued re-lock into not_taken with qaed_in_reporting, and leaves an answered one alone', async () => {
+      const pending = setup();
+      const first = pending.queue('qaed');
+      settledReopen(pending.world);
+      cancelDuringSend(pending, first, releasedAll, () =>
+        queuedByReopen(pending, first),
+      );
+
+      await pending.service.dispatch();
+
+      expect(pending.world.relocks).toHaveLength(1);
+      expect(pending.world.relocks[0]).toMatchObject({
+        status: 'not_taken',
+        reason: 'qaed_in_reporting',
+        answeredAt: START,
+      });
+
+      const answered = setup();
+      const second = answered.queue('qaed');
+      settledReopen(answered.world);
+      cancelDuringSend(answered, second, releasedAll, () =>
+        queuedByReopen(answered, second, 'taken'),
+      );
+
+      await answered.service.dispatch();
+
+      expect(answered.world.relocks).toHaveLength(1);
+      expect(answered.world.relocks[0]).toMatchObject({
+        status: 'taken',
+        reason: null,
+      });
+    });
+
+    it('a refusal on a cancelled row writes nothing: Reporting did not release it', async () => {
+      const s = setup();
+      const membership = s.queue('not_qaed');
+      settledReopen(s.world);
+      cancelDuringSend(s, membership, notReleasedAll('result_not_found'));
+
+      await s.service.dispatch();
+
+      expect(s.row(membership).status).toBe('cancelled');
+      expect(s.row(membership).supersededAt).toBeUndefined();
+      expect(s.world.relocks).toEqual([]);
+      expect(s.world.audits).toEqual([]);
+    });
+
+    it('a row another dispatcher already sent writes nothing: no re-lock, no audit row, no change to the reopen', async () => {
+      const s = setup();
+      const membership = s.queue('not_qaed');
+      settledReopen(s.world);
+      s.feed.script('release', (q: FeedReleaseQuery) => {
+        s.row(membership).status = 'sent';
+        return releasedAll(q);
+      });
+
+      await s.service.dispatch();
+
+      expect(s.world.relocks).toEqual([]);
+      expect(s.world.audits).toEqual([]);
+      expect(s.row(membership).supersededAt).toBeUndefined();
+      expect(s.world.reopens[0]).toMatchObject({ settledAt: SETTLED_AT });
+    });
+
+    it('a late ack clears settled_at and settled_counts of ITS reopen, and leaves another reopen alone (N-1)', async () => {
+      const s = setup();
+      const membership = s.queue('not_qaed');
+      settledReopen(s.world);
+      s.world.reopens.push({
+        id: 8,
+        settledAt: SETTLED_AT,
+        settledCounts: SETTLED_COUNTS,
+      });
+      cancelDuringSend(s, membership);
+
+      await s.service.dispatch();
+
+      expect(s.world.reopens).toEqual([
+        { id: REOPEN, settledAt: null, settledCounts: null },
+        { id: 8, settledAt: SETTLED_AT, settledCounts: SETTLED_COUNTS },
+      ]);
+    });
+
+    it('a release whose result has a pending re-lock is not claimed; the other result is, and the held one goes once the re-lock is answered (DD-14, S-1)', async () => {
+      const s = setup();
+      const held = s.queue('not_qaed');
+      const free = s.queue('not_qaed');
+      s.world.relocks.push({
+        reopenId: REOPEN,
+        timelineResultId: held.id,
+        resultId: held.resultId!,
+        phaseYear: 2026,
+        status: 'pending',
+        reason: null,
+        createdAt: START,
+        answeredAt: null,
+      });
+      s.feed.script('release', releasedAll);
+
+      const first = await s.service.dispatch();
+
+      expect(first).toMatchObject({ attempted: 1, sent: 1 });
+      expect(s.feed.callsOf('release')).toEqual([
+        {
+          phaseYear: 2026,
+          items: [{ resultId: free.resultId, outcome: 'not_qaed' }],
+        },
+      ]);
+      expect(s.row(held).status).toBe('pending');
+
+      s.world.relocks[0]!.status = 'taken';
+      const second = await s.service.dispatch();
+
+      expect(second).toMatchObject({ attempted: 1, sent: 1 });
+      expect(s.row(held).status).toBe('sent');
+    });
+
+    it('a cancelled row is never claimed', async () => {
+      const s = setup();
+      const cancelled = s.queue('not_qaed');
+      const due = s.queue('not_qaed');
+      s.row(cancelled).status = 'cancelled';
+      s.row(cancelled).reopenId = REOPEN;
+      s.feed.script('release', releasedAll);
+
+      const result = await s.service.dispatch();
+
+      expect(result).toMatchObject({ attempted: 1, sent: 1 });
+      expect(s.feed.callsOf('release')).toEqual([
+        {
+          phaseYear: 2026,
+          items: [{ resultId: due.resultId, outcome: 'not_qaed' }],
+        },
+      ]);
+      expect(s.row(cancelled).status).toBe('cancelled');
     });
   });
 
@@ -1346,7 +1766,7 @@ describe('send pacing and the stop signal (FR-8, design 7.8; DD-6, judgment C-1,
   describe('every path is paced (judgment C-1)', () => {
     it('paces the sweeper path: its back-to-back dispatch({ maxRounds: 1 }) calls are separated by the gap, and none follows the short batch', async () => {
       const { feed, service, queue, events } = paced();
-      const sweeper = new ReleaseSweeper(service, {
+      const sweeper = new ReleaseSweeper(service, idleRelocks, {
         sweepIntervalMs: 60_000,
         batchPauseMs: GAP,
       });
@@ -1689,7 +2109,7 @@ describe('send pacing and the stop signal (FR-8, design 7.8; DD-6, judgment C-1,
     it('the shutdown waits for at most one send: ReleaseSweeper.beforeApplicationShutdown stops the round queued behind it', async () => {
       const deferred = deferredFeed();
       const { service, queue, sent } = paced({ feed: deferred.feed });
-      const sweeper = new ReleaseSweeper(service, {
+      const sweeper = new ReleaseSweeper(service, idleRelocks, {
         sweepIntervalMs: 60_000,
         batchPauseMs: GAP,
       });

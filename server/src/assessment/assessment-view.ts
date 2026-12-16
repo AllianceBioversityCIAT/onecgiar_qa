@@ -822,6 +822,18 @@ export function annotateForRound(
       ? isActionable(configured(field.key), scope)
       : assessed;
     const updated = changed.has(field.key);
+    // The tag of a field Reporting changed (FR-6, FR-7); the value is absent unless this request read it.
+    const changedAt = input.reportingChanges?.get(field.key);
+    const tag =
+      changedAt === undefined
+        ? {}
+        : {
+            changedInReporting: {
+              detectedAt: changedAt,
+              // @akili-spec bugfix/round-2-review-labels (FR-7): absent unless this request read it.
+              ...input.reportingNow?.get(field.key),
+            },
+          };
     // F-064: only a round-2 field marked updated carries the previous value.
     const before =
       roundTwo && updated ? input.previousValues?.get(field.key) : undefined;
@@ -836,6 +848,8 @@ export function annotateForRound(
         effectiveValidated: field.validated,
         carried: false,
         thread: [],
+        // reopen-step-one FR-6: a round-1 view carries it; round 2 keeps the tag on actionable fields only.
+        ...(roundTwo ? {} : tag),
         ...withBefore,
       };
     }
@@ -853,7 +867,6 @@ export function annotateForRound(
         : (stored ??
           input.tpbStored?.get(field.key) ??
           input.leadStored.get(field.key));
-    const changedAt = input.reportingChanges?.get(field.key);
     return {
       ...field,
       comments: withOwn(field),
@@ -864,15 +877,7 @@ export function annotateForRound(
       effectiveValidated: effectiveGreen(below, facts),
       carried: isCarriedGreen(below, facts),
       thread: threads.get(field.key) ?? [],
-      ...(changedAt === undefined
-        ? {}
-        : {
-            changedInReporting: {
-              detectedAt: changedAt,
-              // @akili-spec bugfix/round-2-review-labels (FR-7): absent unless this request read it.
-              ...input.reportingNow?.get(field.key),
-            },
-          }),
+      ...tag,
       ...withBefore,
     };
   };

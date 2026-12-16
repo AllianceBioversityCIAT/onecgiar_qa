@@ -24,6 +24,8 @@ import { presenceConfig } from '../../src/config/presence.config.js';
 import { releaseConfig } from '../../src/config/release.config.js';
 import { RELEASE_PAUSE } from '../../src/assessment/release.service.js';
 import { RELEASE_STORE } from '../../src/assessment/release.store.js';
+import { RELOCK_STORE } from '../../src/assessment/relock.store.js';
+import { InMemoryRelockStore } from './in-memory-relock.js';
 import { STEP_TWO_MOVE_STORE } from '../../src/assessment/step-two-move.store.js';
 import { STEP_TWO_MOVE_TRANSACTIONS } from '../../src/assessment/step-two-move.unit-of-work.js';
 import { StepCloseService } from '../../src/assessment/step-close.service.js';
@@ -284,6 +286,8 @@ export async function buildAssessmentApp(
     .useValue(feed)
     .overrideProvider(RELEASE_STORE)
     .useValue(new InMemoryReleaseStore(world))
+    .overrideProvider(RELOCK_STORE)
+    .useValue(new InMemoryRelockStore(world))
     .overrideProvider(RELEASE_PAUSE)
     .useValue(() => Promise.resolve())
     .overrideProvider(FIELD_CONFIG_EFFECTIVE)

@@ -78,13 +78,19 @@ import type {
   AssessmentUnitOfWork,
 } from '../../src/assessment/assessment.unit-of-work.js';
 import type { ReleaseDispatcher } from '../../src/assessment/release.service.js';
-import { IN_FLIGHT_TOLERANCE_MS } from '../../src/assessment/release.store.js';
+import { InMemoryRelockWriteStore } from './in-memory-relock.js';
+import {
+  END_AUDIT_ACTIONS,
+  IN_FLIGHT_TOLERANCE_MS,
+} from '../../src/assessment/release.store.js';
 import type {
   ClaimOptions,
   DueRelease,
+  LateRelock,
   LockedReleaseAssessment,
   ReleaseListItem,
   ReleaseListStatus,
+  ReleaseRowState,
   ReleaseSettle,
   ReleaseStore,
   ReleaseWriteStore,
@@ -253,7 +259,40 @@ export interface FakeCommentDecision {
 
 /** One `assessment_releases` row, as the write side queued it. */
 export interface FakeRelease extends NewReleaseRow {
-  status: 'pending' | 'sent' | 'refused';
+  status: 'pending' | 'sent' | 'refused' | 'cancelled';
+  /** reopen-step-one (migration 0029): the reopen that cancelled or superseded the row. */
+  reopenId?: number | null;
+  /** reopen-step-one: set when a reopen superseded a sent row; it is then no longer live. */
+  supersededAt?: Date | null;
+}
+
+/** One `assessment_relocks` row (reopen-step-one FR-5): the columns the release ack writes. */
+export interface FakeRelock {
+  reopenId: number;
+  timelineResultId: number;
+  resultId: number;
+  phaseYear: number;
+  status: 'pending' | 'taken' | 'not_taken' | 'superseded';
+  reason: string | null;
+  createdAt: Date;
+  answeredAt: Date | null;
+}
+
+/** The outbox columns of a re-lock row that `FakeRelock` does not carry (T-6), kept beside it so a spec that compares a queued row whole is unchanged. */
+export interface FakeRelockMeta {
+  id: number;
+  attempts: number;
+  leaseUntil: Date | null;
+  changesCheckedAt: Date | null;
+}
+
+/** One `timeline_reopens` row, reduced to what the late ack and the re-lock service rewrite (N-1). */
+export interface FakeReopen {
+  id: number;
+  /** The reopen's timeline (default 1); the re-lock settle takes its lock. */
+  timelineId?: number;
+  settledAt: Date | null;
+  settledCounts: Record<string, number> | null;
 }
 
 /**
@@ -461,6 +500,11 @@ export class InMemoryAssessmentWorld {
   /** The outbox columns of each release, by assessment id (T-12). */
   releaseMeta = new Map<number, FakeReleaseMeta>();
   nextReleaseId = 500;
+  /** The re-lock rows (reopen-step-one) and the reopens they belong to. */
+  relocks: FakeRelock[] = [];
+  relockMeta = new Map<FakeRelock, FakeRelockMeta>();
+  nextRelockId = 800;
+  reopens: FakeReopen[] = [];
   /** Release ids (outbox ids) another dispatcher holds `FOR UPDATE`: `SKIP LOCKED` leaves them out of a claim. */
   lockedReleaseIds = new Set<number>();
   /** The saved quick comments of every role. */
@@ -543,6 +587,21 @@ export class InMemoryAssessmentWorld {
         sentAt: null,
       };
       this.releaseMeta.set(release.assessmentId, meta);
+    }
+    return meta;
+  }
+
+  /** The outbox columns of a re-lock row, created on first use. */
+  relockMetaOf(relock: FakeRelock): FakeRelockMeta {
+    let meta = this.relockMeta.get(relock);
+    if (meta === undefined) {
+      meta = {
+        id: this.nextRelockId++,
+        attempts: 0,
+        leaseUntil: null,
+        changesCheckedAt: null,
+      };
+      this.relockMeta.set(relock, meta);
     }
     return meta;
   }
@@ -2166,6 +2225,12 @@ export class InMemoryReleaseStore implements ReleaseStore {
         const meta = this.world.metaOf(release);
         return (
           release.status === 'pending' &&
+          // reopen-step-one (DD-14): a result with a `pending` re-lock waits, as in the real claim.
+          !this.world.relocks.some(
+            (relock) =>
+              relock.timelineResultId === release.timelineResultId &&
+              relock.status === 'pending',
+          ) &&
           !(options.skipIds ?? []).includes(meta.id) &&
           (meta.leaseUntil === null ||
             meta.leaseUntil < now ||
@@ -2284,6 +2349,110 @@ export class InMemoryReleaseWriteStore implements ReleaseWriteStore {
     });
     return Promise.resolve(true);
   }
+
+  lastEndActor(
+    assessmentId: number,
+  ): Promise<{ actorId: number | null } | undefined> {
+    this.world.writeLog.push('lastEndActor');
+    const ends = this.world.audits.filter(
+      (a) =>
+        a.assessmentId === assessmentId && END_AUDIT_ACTIONS.includes(a.action),
+    );
+    const last = ends[ends.length - 1];
+    return Promise.resolve(
+      last === undefined ? undefined : { actorId: last.actorId },
+    );
+  }
+
+  readState(id: number): Promise<ReleaseRowState | undefined> {
+    this.world.writeLog.push('readReleaseState');
+    const release = this.world.releases.find(
+      (r) => this.world.metaOf(r).id === id,
+    );
+    return Promise.resolve(
+      release === undefined
+        ? undefined
+        : { status: release.status, reopenId: release.reopenId ?? null },
+    );
+  }
+
+  settleCancelled(settle: {
+    id: number;
+    reason: string | null;
+    at: Date;
+  }): Promise<boolean> {
+    this.world.writeLog.push('settleCancelledRelease');
+    const release = this.world.releases.find(
+      (r) => this.world.metaOf(r).id === settle.id,
+    );
+    // The conditional UPDATE: it matches the row only while it is `cancelled`.
+    if (release === undefined || release.status !== 'cancelled') {
+      return Promise.resolve(false);
+    }
+    const meta = this.world.metaOf(release);
+    release.status = 'sent';
+    release.supersededAt = settle.at;
+    meta.reason = settle.reason;
+    meta.sentAt = settle.at;
+    this.undo.push(() => {
+      release.status = 'cancelled';
+      delete release.supersededAt;
+      meta.reason = null;
+      meta.sentAt = null;
+    });
+    return Promise.resolve(true);
+  }
+
+  queueRelock(relock: LateRelock): Promise<void> {
+    this.world.writeLog.push('queueRelock');
+    // The unique key (reopen, membership): a re-lock the reopen queued earlier stays; a `qaed` ack turns a still-`pending` one into `not_taken`.
+    const queued = this.world.relocks.find(
+      (r) =>
+        r.reopenId === relock.reopenId &&
+        r.timelineResultId === relock.timelineResultId,
+    );
+    if (queued !== undefined) {
+      if (relock.status === 'not_taken' && queued.status === 'pending') {
+        const before = { ...queued };
+        Object.assign(queued, {
+          status: 'not_taken',
+          reason: relock.reason,
+          answeredAt: relock.at,
+        });
+        this.undo.push(() => Object.assign(queued, before));
+      }
+      return Promise.resolve();
+    }
+    const row: FakeRelock = {
+      reopenId: relock.reopenId,
+      timelineResultId: relock.timelineResultId,
+      resultId: relock.resultId,
+      phaseYear: relock.phaseYear,
+      status: relock.status,
+      reason: relock.reason,
+      createdAt: relock.at,
+      answeredAt: relock.status === 'pending' ? null : relock.at,
+    };
+    this.world.relocks.push(row);
+    this.undo.push(() => {
+      this.world.relocks = this.world.relocks.filter((r) => r !== row);
+    });
+    return Promise.resolve();
+  }
+
+  clearSettled(reopenId: number): Promise<void> {
+    this.world.writeLog.push('clearSettled');
+    const reopen = this.world.reopens.find((r) => r.id === reopenId);
+    if (reopen === undefined) return Promise.resolve();
+    const { settledAt, settledCounts } = reopen;
+    reopen.settledAt = null;
+    reopen.settledCounts = null;
+    this.undo.push(() => {
+      reopen.settledAt = settledAt;
+      reopen.settledCounts = settledCounts;
+    });
+    return Promise.resolve();
+  }
 }
 
 /** The membership ends of an ack, over the world's memberships, with the same conditions as the Drizzle store. */
@@ -2295,7 +2464,10 @@ export class InMemoryMembershipEnds {
 
   endAsReleasedQaed(id: number, at: Date): Promise<EndAsReleasedQaedOutcome> {
     this.world.writeLog.push('endAsReleasedQaed');
-    return Promise.resolve(this.end(id, at, 'released_qaed', false));
+    // roundOneOnly = false: `end` never answers `not_round_1` here, as the Drizzle store.
+    return Promise.resolve(
+      this.end(id, at, 'released_qaed', false) as EndAsReleasedQaedOutcome,
+    );
   }
 
   endAsReturned(id: number, at: Date): Promise<EndAsReturnedOutcome> {
@@ -2346,6 +2518,7 @@ export class InMemoryAssessmentUnitOfWork implements AssessmentUnitOfWork {
       return await work({
         assessments: new InMemoryAssessmentWriteStore(this.world, undo),
         releases: new InMemoryReleaseWriteStore(this.world, undo),
+        relocks: new InMemoryRelockWriteStore(this.world, undo),
         loads: new InMemoryMembershipEnds(this.world, undo),
         idempotency: {
           markExecuted: async (reservation: Reservation, targetId: number) => {
