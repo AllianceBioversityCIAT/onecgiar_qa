@@ -47,6 +47,10 @@
                           <button type="button" [qaTooltip]="card.tip" aria-label="Field guidance" class="flex size-4 flex-none items-center justify-center rounded-full p-0 text-(--text-muted) hover:text-(--primary) focus-visible:shadow-(--focus-ring) focus-visible:outline-none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg></button>
             }
             <qa-review-state-chips [states]="card.states" [answeredDate]="card.answeredDate" [attention]="!!card.pending" />
+            @if (card.actions; as actions) {
+              <!-- Léa 2.4: the comments button reads next to "Commented N", not on the right. -->
+              <qa-review-card-actions only="comments" [actions]="actions" [label]="card.eyebrow" (act)="act.emit({ id: card.id, action: $event })" />
+            }
             @if (card.isNew) {
               <!-- F-064: the previous load had no entry matching this contribution. Same tag as "Updated". -->
               <span data-testid="toc-new" class="qa-tag qa-tag--cyan px-2 py-0.5 whitespace-normal wrap-anywhere"><span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--qa-dot)"></span>New contribution</span>
@@ -54,6 +58,7 @@
           </div>
           @if (card.actions; as actions) {
             <qa-review-card-actions
+              only="rest"
               class="justify-end max-sm:justify-start"
               [actions]="actions"
               [label]="card.eyebrow"

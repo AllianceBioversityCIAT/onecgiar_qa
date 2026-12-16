@@ -2239,10 +2239,11 @@ describe('ReviewView on the assessment API', () => {
       const el = await open();
       const section = el.querySelector('section[aria-labelledby="review-section-title"]')!;
       expect(buttons(section).map((b) => b.getAttribute('aria-label') ?? text(b))).toEqual([
-        'Undo approval of Title of Result',
+        // Léa 2.4: the comments button comes right after the state chips, before the card's other buttons.
         'Add comment for Title of Result',
-        'Approve Description of Result',
+        'Undo approval of Title of Result',
         'View comments1 for Description of Result',
+        'Approve Description of Result',
       ]);
       for (const b of buttons(section)) expect(b.tabIndex).toBeGreaterThanOrEqual(0);
 
@@ -2255,10 +2256,10 @@ describe('ReviewView on the assessment API', () => {
       harness.detectChanges();
       expect(text(el.querySelector('#review-section-title')!)).toBe('Geographic location');
       expect(buttons(el.querySelector('section')!).map((b) => b.getAttribute('aria-label') ?? text(b))).toEqual([
-        'Approve Countries',
         'Add comment for Countries',
-        'Approve Regions',
+        'Approve Countries',
         'Add comment for Regions',
+        'Approve Regions',
       ]);
     });
 
