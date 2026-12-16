@@ -85,3 +85,26 @@
 - **Requirements covered:** LNI-R-1 (all); LNI-R-2 (green cleared on mark); LNI-R-8 (decide, clear).
 - **Running totals vs budget:** tasks 3/8 · diff T1–T3 ≈ +776/−54 plus 3 new files · review rounds 3/15.
 - **Final verification:** VERIFIED + Reviewer PASS.
+
+### T4 — Lead end routing
+
+- **Status:** PASS · 2026-12-16 · attempts: 1 · gate auto-approved (Santi's run-to-end instruction)
+- **Skills / effort:** nestjs-data, nestjs-testing · high (deviation from default medium: writes a new row inside the end transaction)
+- **Attempt 1**
+  - Files changed: `server/src/assessment/{assessment.service,assessment.store,worklist.store,assessment.errors,assessment.controller,assessment-round-two-end.service.spec,assessment.store-ppu.spec,assessment.store.spec}.ts`, `server/src/common/{error-codes,error-codes.spec}.ts`, `server/test/support/in-memory-assessment.ts`, `server/test/openapi.e2e-spec.ts` (+376/−13)
+  - `applyLeadDecisions` maps explicitly (escalate → escalated, not_implemented → not_implemented, agree_program → lead_sided_program; no fallback). New pure `hasLiveEscalate`. In `applyEnd` (Lead end transaction): when `escalated`, round ≠ 1, role Lead and `!hasLiveEscalate`, the PPU step is resolved before any write (missing → new `AssessmentPpuStepMissingError`, `ASSESSMENT_PPU_STEP_MISSING` 409, catalog + `finish` OpenAPI list); after `applyEndCore`, `ensureAssessment` (role PPU, `created_by` Lead, version `context.version`), `lockAssessment`, one audit row (`end_escalated` on the PPU assessment, fieldKeys = live NI keys). `MembershipRecord.ppuAssessment` via new `ppuStepSql()` LEFT JOIN + in-memory twin. Re-end callers pass only `quality_assessed` → never create the row.
+  - Red run (pre-T4): 5 failed — `AssertionError: expected 'accepted' to be 'not_implemented'`; `expected [ 'accepted', 'escalated' ] to deeply equal [ 'not_implemented', 'escalated' ]`; `expected { status: 200, … } to match object { status: 409, … }`; `expected [] to have a length of 1 but got +0`; `TypeError: hasLiveEscalate is not a function`.
+  - Falsifiers executed: no `hasLiveEscalate` → "NI plus escalate … no step-5 row" fails (`expected [ { id: 1001, membershipId: 2, …(5) } ] to deeply equal []`); default fallback → comment stays `accepted` (2 failures).
+  - Implementer gate: lint 0 errors; tsc 55 (baseline); build OK; IMPORT OK. Full unit/e2e not re-run by the Implementer after its last spec fixes.
+  - Evidence re-run (Leader inline): **VERIFIED** — full unit 7 failed (exact baseline set) | 6608 passed; full e2e 65 files / 1907 passed.
+  - Reviewer: **PASS** — every `applyEnd`/`applyEndCore` caller checked; "nothing written" proven by before/after serialization; audit row ruled conforming to LNI-R-8 / §7.2 (only action reader `buildLastEndActor` always sees a newer end row first).
+- **spawns:** implementer 98 calls, 230572 tokens, ended complete (ran past the persona's 60-call checkpoint bound without a checkpoint — noted); reviewer reported on completion
+- **ADVISORY (4R, not gating):** step-5 `ensureAssessment`/`lockAssessment` run after the Lead row's children (documented lock order puts assessment rows first; no inversion possible today, 1213 retry covers it) — comment overstates; `end_escalated` on the PPU row reads as "ended" though only opened (dedicated action needs an enum migration — follow-up candidate); a Lead step reopen after a straight end leaves the step-5 row and a later escalate re-end would leave both routes (reopen spec / `ppuStraight`, not T4); `findDecisions` read twice; in-memory twin `fieldConfigVersion ?? 1` drift.
+- **Not Done / Assumptions (verbatim summary):** no new audit action enum value (uses `end_escalated`); NI + escalate on a timeline without a PPU step is not refused at the Lead end (T3 blocks offering NI there); Prettier collapsed T3's `timelineHasPpuStep` signature to one line (harmless); no MySQL — the LEFT JOIN and insert are checked through the qatest walk.
+- **Decisions:** execute-time spec edit — `design.md` §7.1 row `applyLeadDecisions` and `tasks.md` T4 Falsifier / Red run: "the fallback would write `lead_sided_program`" → "the fallback targets `lead_sided_program`, which the transition table refuses from an accepted state, so the comment stays `accepted`". Reason: observed red. Meaning of every requirement unchanged; `requirements.md:50` (today's behaviour for `agree_program`) and P-3 stay accurate. Carried to the T4 Reviewer (conforms) and to the T5 Reviewer brief.
+- **Requirements covered:** LNI-R-2 "Lead finishes" (incl. not `core_undecided`); LNI-R-3 (step-5 row); LNI-R-8 (end).
+- **Running totals vs budget:** tasks 4/8 · diff T1–T4 ≈ +1,152/−67 plus 3 new files (prod share well under the ~1,800 tripwire) · review rounds 4/15.
+- **Final verification:** VERIFIED + Reviewer PASS.
+
+#### Forward pointers
+- T5 `[advisory-grade]`: `ppuStraight` is defined by row existence (no step-4 row AND a step-5 row); note in the T5 report how a reopened Lead step followed by an escalate re-end would read (both rows) — record, do not widen.

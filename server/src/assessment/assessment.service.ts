@@ -47,6 +47,7 @@ import {
   AssessmentCoreUncommentedError,
   AssessmentFieldsUnreviewedError,
   AssessmentNotUnfinishedError,
+  AssessmentPpuStepMissingError,
   AssessmentCoreUndecidedError,
   AssessmentDecisionInvalidError,
   AssessmentCoreCommentUndecidedError,
@@ -421,12 +422,20 @@ function escalatedFieldKeys(
 }
 
 /**
+ * changes/lead-not-implemented-highlight (DD-5, C-3): whether any live decision
+ * is an `escalate`. It routes the Lead's end: with one the result goes to the
+ * TPB first; with none (only `not_implemented`) it goes straight to the PPU.
+ * `escalatedFieldKeys` cannot tell the two apart, so it does not serve here.
+ */
+export function hasLiveEscalate(decisions: readonly DecisionRecord[]): boolean {
+  return decisions.some((d) => d.decision === 'escalate' && isLiveDecision(d));
+}
+
+/**
  * LNI-R-1, DD-6: the timeline configures a PPU step. Read with the role-step
  * table's own lookup (`stepOfRole` on the PPU row, by audience), the rule the PPU's write path uses.
  */
-function timelineHasPpuStep(
-  steps: readonly TimelineViewStep[],
-): boolean {
+function timelineHasPpuStep(steps: readonly TimelineViewStep[]): boolean {
   return stepOfRole(findRoleStep(RoleCode.PPU)!, steps) !== undefined;
 }
 
@@ -1510,6 +1519,25 @@ export class AssessmentService {
   ): Promise<AssessmentSummary> {
     const { membership, user, at } = context;
     const asAdmin = actsAsAdmin(context.access);
+    // changes/lead-not-implemented-highlight (LNI-R-3, DD-3, DD-6): the Lead's end that
+    // escalates nothing to the TPB (only `not_implemented` decisions) goes straight to
+    // the PPU, so it needs a step-5 row. The step is judged BEFORE any write: a
+    // timeline with no PPU step refuses the end and nothing is written.
+    const leadEscalates =
+      status === 'escalated' &&
+      membership.round !== 1 &&
+      context.roleCode === RoleCode.LEAD_ASSESSOR;
+    const leadDecisions = leadEscalates
+      ? (decisions ?? (await assessments.findDecisions(locked.id)))
+      : undefined;
+    const straightToPpu =
+      leadDecisions !== undefined && !hasLiveEscalate(leadDecisions);
+    const ppuStep = straightToPpu
+      ? stepOfRole(findRoleStep(RoleCode.PPU)!, context.timeline.steps)
+      : undefined;
+    if (straightToPpu && ppuStep === undefined) {
+      throw new AssessmentPpuStepMissingError();
+    }
     const { finishedAt } = await applyEndCore(assessments, {
       assessmentId: locked.id,
       timelineResultId: membership.membershipId,
@@ -1532,6 +1560,45 @@ export class AssessmentService {
         }
       },
     });
+    if (ppuStep !== undefined) {
+      // DD-3: created here, not at the PPU's first write, so the status reads
+      // "Pending PPU" from the end. Idempotent (`ON DUPLICATE KEY`, P-9); the row
+      // is created after the Lead's own (ascending step order, the lock order).
+      await assessments.ensureAssessment({
+        timelineResultId: membership.membershipId,
+        stepPosition: ppuStep.position,
+        roleCode: RoleCode.PPU,
+        fieldConfigVersion: context.version,
+        createdBy: user.id,
+        at,
+      });
+      const ppuRow = await assessments.lockAssessment(
+        membership.membershipId,
+        ppuStep.position,
+      );
+      // Created a statement ago and never deleted: a miss is a defect, not a user error.
+      if (ppuRow === undefined) throw new Error('assessment_row_missing');
+      // W-3: the one audit row of the creation. The audit catalog has no value of its
+      // own for it (the enum is not widened here); the row is the Lead's end, seen from
+      // the PPU row it opened, with the not-implemented field keys.
+      await assessments.insertAudit({
+        assessmentId: ppuRow.id,
+        actorId: user.id,
+        action: END_AUDIT_ACTION.escalated,
+        fieldKeys: [
+          ...new Set(
+            (leadDecisions ?? [])
+              .filter(
+                (d) => d.decision === 'not_implemented' && isLiveDecision(d),
+              )
+              .map((d) => d.fieldKey),
+          ),
+        ].sort(),
+        commentId: null,
+        requestId,
+        at,
+      });
+    }
     return {
       status,
       assessedBy: [reviewerAuthor(user.id, user.nickname, asAdmin)],
@@ -1542,9 +1609,11 @@ export class AssessmentService {
   /**
    * The end of a round-2 review writes the Lead's decisions as comment states
    * (DD-7): `agree_program` closes the comment as `lead_sided_program` and
-   * `escalate` moves it to `escalated`, with one `comment_events` row each. An
-   * `escalate` cannot exist on a green field, so a Quality Assessed end has
-   * none. A decision on a withdrawn or deleted comment moves nothing.
+   * `escalate` moves it to `escalated`, `not_implemented` moves an accepted
+   * comment to `not_implemented` (the PPU's case), with one `comment_events`
+   * row each. An `escalate` or `not_implemented` cannot exist on a green
+   * field, so a Quality Assessed end has none. A decision on a withdrawn or
+   * deleted comment moves nothing.
    */
   private async applyLeadDecisions(
     assessments: AssessmentWriteStore,
@@ -1553,8 +1622,17 @@ export class AssessmentService {
   ): Promise<void> {
     for (const d of decisions) {
       if (!isLiveDecision(d)) continue;
-      const to: CommentState =
-        d.decision === 'escalate' ? 'escalated' : 'lead_sided_program';
+      // changes/lead-not-implemented-highlight (LNI-R-1, P-3): each Lead decision names its
+      // state; there is no fallback, so a new decision never lands on `lead_sided_program`.
+      const to: CommentState | null =
+        d.decision === 'escalate'
+          ? 'escalated'
+          : d.decision === 'not_implemented'
+            ? 'not_implemented'
+            : d.decision === 'agree_program'
+              ? 'lead_sided_program'
+              : null;
+      if (to === null) continue;
       // ADR-006: the move must be in the transition table. A comment that left a
       // decidable state since the decision (nothing does today) is not moved.
       if (!isTransitionAllowed(d.commentState, to, 'lead')) continue;

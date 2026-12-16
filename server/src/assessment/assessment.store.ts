@@ -59,6 +59,7 @@ import type { WorklistAccess } from './scope.js';
 import {
   currentStepSql,
   leadStepSql,
+  ppuStepSql,
   scopeCondition,
   signedOffSql,
   tpbStepSql,
@@ -215,6 +216,19 @@ export interface MembershipRecord {
    * the TPB's greens through it.
    */
   tpbAssessment: MembershipRecord['leadAssessment'];
+  /**
+   * changes/lead-not-implemented-highlight (P-11, DD-3): the membership's
+   * assessment at its timeline's `ppu` step (step 5), whatever the current
+   * step is; `null` when there is none. With no TPB row it is the "straight to
+   * the PPU" fact (`ppuStraight`); the Lead's end creates it.
+   */
+  ppuAssessment: {
+    id: number;
+    status: ResultAssessmentStatus;
+    stepPosition: number;
+    /** The version NUMBER the row pinned (the Lead's, at creation). */
+    fieldConfigVersion: number;
+  } | null;
   assessment: {
     id: number;
     status: ResultAssessmentStatus;
@@ -759,6 +773,8 @@ const contextDecision = alias(commentDecisions, 'context_decision');
 const tpbA = alias(resultAssessments, 'tpb_assessment');
 const tpbFcv = alias(fieldConfigVersions, 'tpb_fcv');
 const tpbUser = alias(users, 'tpb_finisher');
+/** changes/lead-not-implemented-highlight (P-11): the membership's step-5 (PPU) row. */
+const ppuA = alias(resultAssessments, 'ppu_assessment');
 /** P2-3917 (DD-P7): the TPB's decision, read beside the reading role's in the escalation thread. */
 const tpbDecision = alias(commentDecisions, 'tpb_decision');
 const MEMBERSHIP_TABLE = sql.identifier('timeline_results');
@@ -837,6 +853,10 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           tpbFinishedById: tpbUser.id,
           tpbFinishedByNickname: tpbUser.nickname,
           tpbFinishedAsAdmin: tpbA.finishedAsAdmin,
+          ppuAssessmentId: ppuA.id,
+          ppuAssessmentStatus: ppuA.status,
+          ppuStepPosition: ppuA.stepPosition,
+          ppuFieldConfigVersion: ppuA.fieldConfigVersion,
           assessmentId: a.id,
           assessmentStatus: a.status,
           assessmentStepPosition: a.stepPosition,
@@ -895,6 +915,14 @@ export class DrizzleAssessmentStore implements AssessmentStore {
           ),
         )
         .leftJoin(tpbUser, eq(tpbUser.id, tpbA.finishedBy))
+        // changes/lead-not-implemented-highlight (P-11): the step-5 row, by the timeline's `ppu` step (unique per timeline).
+        .leftJoin(
+          ppuA,
+          and(
+            eq(ppuA.timelineResultId, t.id),
+            eq(ppuA.stepPosition, ppuStepSql()),
+          ),
+        )
         .leftJoin(users, eq(users.id, a.finishedBy))
         // The pinned NUMBER is the version of the membership's cycle: its row id, with no extra statement.
         .leftJoin(
@@ -996,6 +1024,18 @@ export class DrizzleAssessmentStore implements AssessmentStore {
               finishedById: row.tpbFinishedById,
               finishedByNickname: row.tpbFinishedByNickname,
               finishedAsAdmin: row.tpbFinishedAsAdmin ?? false,
+            },
+      ppuAssessment:
+        row.ppuAssessmentId === null ||
+        row.ppuAssessmentStatus === null ||
+        row.ppuStepPosition === null ||
+        row.ppuFieldConfigVersion === null
+          ? null
+          : {
+              id: row.ppuAssessmentId,
+              status: row.ppuAssessmentStatus,
+              stepPosition: row.ppuStepPosition,
+              fieldConfigVersion: row.ppuFieldConfigVersion,
             },
       assessment:
         row.assessmentId === null ||

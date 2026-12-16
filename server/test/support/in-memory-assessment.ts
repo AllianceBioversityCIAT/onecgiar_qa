@@ -412,6 +412,17 @@ export class InMemoryAssessmentWorld {
     );
   }
 
+  /** changes/lead-not-implemented-highlight (P-11): the membership's assessment at its timeline's `ppu` step (`ppuStepSql`). */
+  ppuAssessment(membership: FakeMembership): FakeAssessment | undefined {
+    const position = this.timelines
+      .find((t) => t.id === membership.timelineId)
+      ?.steps.find((step) => step.audience === 'ppu')?.position;
+    if (position === undefined) return undefined;
+    return this.assessments.find(
+      (a) => a.membershipId === membership.id && a.stepPosition === position,
+    );
+  }
+
   /** P2-3917 (DD-P4): the TPB's step-4 assessment ended `escalated` (`tpbEscalatedSql`). */
   tpbEscalated(membership: FakeMembership): boolean {
     return this.tpbAssessment(membership)?.status === 'escalated';
@@ -1099,6 +1110,7 @@ export class InMemoryAssessmentStore implements AssessmentStore {
             (x) => x.id === found.previousMembershipId,
           );
     const tpbRow = this.world.tpbAssessment(found);
+    const ppuRow = this.world.ppuAssessment(found);
     const tpbFinisher =
       tpbRow?.finishedBy === undefined || tpbRow.finishedBy === null
         ? undefined
@@ -1188,6 +1200,15 @@ export class InMemoryAssessmentStore implements AssessmentStore {
               finishedById: tpbFinisher?.id ?? null,
               finishedByNickname: tpbFinisher?.nickname ?? null,
               finishedAsAdmin: tpbRow.finishedAsAdmin ?? false,
+            },
+      ppuAssessment:
+        ppuRow === undefined
+          ? null
+          : {
+              id: ppuRow.id,
+              status: ppuRow.status,
+              stepPosition: ppuRow.stepPosition,
+              fieldConfigVersion: ppuRow.fieldConfigVersion ?? 1,
             },
       assessment:
         assessment === undefined
