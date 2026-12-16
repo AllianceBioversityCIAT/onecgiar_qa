@@ -282,7 +282,7 @@ T-1 → T-2 → T-3 → T-4 → T-5 → T-6
 
 | Field | Value |
 |---|---|
-| Status | [~] (pushed and handed off; qatest walk pending the dev deploy) |
+| Status | [x] (walked 2026-12-15; the xlsx waits for the front button) |
 | Size | S (docs) |
 | Depends on | T-5 |
 | Requirements | P-5 final check (real snapshot), SVF-NFR-5; front contract for SVF-R-1..R-3, R-7..R-9 |
