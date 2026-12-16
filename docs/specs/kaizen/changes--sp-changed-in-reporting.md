@@ -38,7 +38,7 @@
 | Evidence | execution.md, boot fix and walk (`ReferenceError: Cannot access 'AssessmentReportingChangeModel' before initialization`, reproduced on `310338ed`+`417cf78e` and gone after `3594263a`). requirements.md § 8 (no boot row) |
 | Severity | High |
 | Target | Product + Methodology |
-| Standardized In | pending (P1, P2) |
+| Standardized In | AGENTS.md (Verification commands → server (boot order)); upstream-2026-12-16.md |
 
 ## Noted, not a lesson
 
@@ -55,7 +55,7 @@
 | Target | `AGENTS.md` (Verification commands) |
 | Edit | Add after the server build line: `node -e "import('./dist/app.module.js').then(()=>console.log('IMPORT OK')).catch(e=>{console.error(e);process.exit(1)})"`, then the comment "boot-order check: a decorated-class import cycle passes Vitest but crashes the ESM boot (an env-validation error after IMPORT OK is expected locally)". |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-16) |
 
 ### P2
 
@@ -65,7 +65,7 @@
 | Target | AKILI `docs/specs/general-setup/requirements.md` (defect-class gate table) |
 | Edit | For a NestJS/ESM server, add a standing defect class, "the app does not boot (module evaluation order, DI wiring)", gated by loading the built app module. It is not gated by the test runner. |
 | Severity | High |
-| Status | pending |
+| Status | upstreamed (2026-12-16, docs/specs/kaizen/upstream-2026-12-16.md) |
 
 ### P3
 
@@ -75,4 +75,4 @@
 | Target | `server/src/assessment/AGENTS.md` (AC6 row: "This GET writes that one table (an exception to 'a read never writes')") |
 | Edit | Append: "The SP result read (`SpViewService.result`, `changes/sp-changed-in-reporting`) is the second such GET. It writes the same table, insert-ignore, on the round-1 membership, for accepted fields, only while the result is writable." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-16) |

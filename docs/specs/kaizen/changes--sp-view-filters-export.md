@@ -47,4 +47,4 @@ None new. The budget overrun is a recurrence of an existing digest lesson (P1).
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `changes/sp-view-filters-export`: ~470 prod LOC planned, ~815 actual (×1.7). T-2 ×1.8 (template copy plus the `failed` path), T-3 ×1.7 (`results()` body moved into `listed()`), T-4 ×2.1 (comments, types, formatting). The budget was raised twice at task gates. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-16) |
