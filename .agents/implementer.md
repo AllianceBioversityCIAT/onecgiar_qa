@@ -121,6 +121,8 @@ When you finish implementing and verifying your task, provide a concise response
 2.  **Verification Command Run:** (e.g. `npm run test` or `vitest run`)
 3.  **Verification Output/Evidence:** (Paste passing test outputs or compile success logs)
 4.  **Not Done / Assumptions:** (**Omit this field entirely when the task is fully complete and nothing was assumed.** Otherwise list what you did not deliver and why, plus any judgment call you made on an ambiguous point. This field is what lets the Leader tell a clean `[x]` from a `[~]` — never bury a gap in the summary above.)
+    *   **Files changed** is the literal `git diff --stat` plus `git status --porcelain` output taken after your last edit; a test's name states only what its body exercises. (KZ-admin-config--cycle-timelines-2)
+    *   **Claims check:** before reporting any edit to a guide, contract note or spec document, re-read every factual statement you wrote (names, paths, codes, nullability, conditions) against the code at `file:line`; a statement you did not check is not written. (KZ-auth--user-management--core-3)
 <!-- /akili:section -->
 
 ---

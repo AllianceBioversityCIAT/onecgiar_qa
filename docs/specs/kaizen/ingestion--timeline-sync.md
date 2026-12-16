@@ -58,7 +58,7 @@
 | Target | `server/src/ingestion/AGENTS.md` — rules section |
 | Edit | "A key that one module stores (e.g. `timeline_results.snapshot_sk`, `'SNAP#' + suffix`) and another reads back is tested with the stored value passed through the reader, never only with keys the test builds itself. (KZ-ingestion--timeline-sync-1)" |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -68,7 +68,8 @@
 | Target | `docs/specs/general-setup/tasks.md` — task Scope / Consumers guidance |
 | Edit | "A task that changes a behavior owns rewriting every existing test that pins the old behavior, whatever file it lives in. List them in its Scope (`git grep` the old value), and never leave them to the task that owns the file." |
 | Severity | Medium |
-| Status | pending |
+| Status | deferred |
+| Apply note | Target `general-setup/tasks.md` does not exist; the template is `task.md` — re-target at next pass. |
 
 ### P3
 
@@ -78,7 +79,7 @@
 | Target | methodology |
 | Edit | `/akili-specify` tasks step: cut tasks by behavior, not by file. For each changed behavior, `git grep` the tests that pin its current value and assign them to the task that changes it. A Done-when that requires a suite to be green must be reachable inside that task's scope. (Source: KZ-ingestion--timeline-sync-2.) |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P4
 
@@ -88,7 +89,7 @@
 | Target | KZ-admin-config--cycle-timelines-3 |
 | Edit | Add source `ingestion/timeline-sync`: the admin token was pasted in chat at T-9. The Leader declined it and asked for `~/.qa-admin-token`; the back lead told the Leader to use the pasted token and waived the disqualifier. This is the fifth occurrence. Keep Medium and raise the standardization priority: the HITL plan's token-file step should be a precondition the Leader checks before the first live call, not a disqualifier found afterwards. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -98,7 +99,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `ingestion/timeline-sync`: review rounds ≈ 12 → 18 (tripwire at T-7). Causes: parallel lens reviewers count one round per lens (T-4: 2), plus an owner-approved follow-up review and four rework rounds. The budget's review-round line should be derived from each task's `Review` mode (full / lenses / checklist), not from the task count. Recurrence across ingestion specs (step-1: 14 → 20). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P6
 

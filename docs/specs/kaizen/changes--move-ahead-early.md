@@ -49,7 +49,7 @@
 | Target | `docs/specs/general-setup/design.md` (§ 11 Premise Ledger guidance, append) |
 | Edit | `When an open question is decided after requirements are approved, the edit that folds it into the design lists every requirement BUT / AND IT MUST clause and DD on the same window or state, and states that the new text does not contradict them. (changes/move-ahead-early)` |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -59,7 +59,7 @@
 | Target | methodology |
 | Edit | In the design template, require a contradiction check when a late-decided open question is folded into the design: cite each requirement BUT / AND IT MUST clause and design decision on the same window or state, and confirm the new text agrees with them. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -69,7 +69,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `changes/move-ahead-early`: ~800 LOC planned (≈ 480 tests); raised to ~5,000 at T-2 and ~7,000 at T-5; final ≈ 6,630. T-2 cause named in the log: the OpenAPI model, the in-memory fake and one suite per defect-class gate were not sized. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -79,7 +79,7 @@
 | Target | KZ-auth--user-management--core-3 |
 | Edit | Add source `changes/move-ahead-early`: the T-7 front contract said the readiness read is "Always 200" and left 404 / 409 / 503 / 400 out of the POST error table, against `loads.controller.ts:167-205`. Reviewer FAIL, one rework. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -89,7 +89,7 @@
 | Target | KZ-bugfix--lead-round-one-delete-1 |
 | Edit | Add source `changes/move-ahead-early`: MAE-NFR-1 / MAE-R-8 ("no test edited") were approved while T-1's new columns forced schema-shape pin edits (`schema.spec.ts`, `loads.unit-of-work.spec.ts`) and DD-9 forced a pinned-predicate edit (`loads.store.reporting-state.spec.ts:87`). Amended twice at gates. |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P6
 
@@ -99,7 +99,7 @@
 | Target | `server/src/ingestion/AGENTS.md` (`loads.controller.ts` row, ~line 14; add an *Early step-3 move* section) |
 | Edit | Add `GET /timelines/:id/loads/early-readiness` (ADMIN) to the route list, and: `POST …/loads` with `earlyCells` runs an early load that takes only the chosen cells' candidates, stamps `timeline_results.moved_early_at`, records `timeline_loads.early_cells`, and skips the Reporting check and the not-submitted sweep (changes/move-ahead-early). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P7
 
@@ -109,7 +109,7 @@
 | Target | `server/src/assessment/AGENTS.md` (Round 2 table, after the *Withdraw* row, ~line 76) |
 | Edit | Add: a membership with `moved_early_at` opens the Lead (and TPB) write window while its step is `upcoming` (`RoleStepRow.earlyOpen`); the Lead withdraw window never reopens after step 3 closes (changes/move-ahead-early DD-7). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P8
 
@@ -119,4 +119,4 @@
 | Target | `docs/trd/trd.md` § 5.1 MySQL (TRD content; no ADR superseded, so not `trd-adr`) |
 | Edit | Add `timeline_loads.early_cells` (json, nullable) and `timeline_results.moved_early_at` (datetime, nullable), migration `0023_move_ahead_early` (changes/move-ahead-early). |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |

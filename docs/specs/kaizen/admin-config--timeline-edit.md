@@ -50,7 +50,7 @@
 | Target | `docs/specs/general-setup/task.md` — Disqualifier guidance |
 | Edit | `- A Disqualifier of the form "every X also Y" names the sweep that enumerates every X (a grep or a test-name list) and asks the Implementer to report it as a table the Leader can re-run.` |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -60,7 +60,7 @@
 | Target | methodology |
 | Edit | Task template: a universal ("every X also Y") Disqualifier must ship with its enumeration command and a sweep-table report requirement in the first brief, not after a Reviewer FAIL. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -70,7 +70,7 @@
 | Target | KZ-admin-config--cycle-timelines-2 |
 | Edit | Add source spec `admin-config/timeline-edit`: T-7 attempt 2 reported the NFR-7 case as reworked while the tree held no read-back (execution.md — T-7 "Leader note"). Recurrence 2. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -80,7 +80,7 @@
 | Target | `docs/trd/trd.md` § 5.1 — `timelines` row (line 175) and a new row after it |
 | Edit | `timelines` adds `version` (unsigned int, starts at 1, +1 per applied edit), `updated_at`, `updated_by` (both set or both null). New row `timeline_audit_events`: id, timeline_id, actor_id, action, changes (json `{ field: { before, after } }`), request_id, created_at. Append-only (migration `0004_timeline_edit`). Full text: archived `execution.md` — T-8 "Pending (TRD…)". |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -90,7 +90,7 @@
 | Target | `docs/trd/trd.md` § 6 — "Initial resource map" (line 217) |
 | Edit | Name `PATCH /timelines/:id` (ADMIN, idempotent, version-checked partial edit; 409 `TIMELINES_VERSION_STALE`, `TIMELINES_IN_PROGRESS_UNCONFIRMED`) and the timeline status `waiting_for_load`. |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### Archive Step 3 (constitution sync)
 

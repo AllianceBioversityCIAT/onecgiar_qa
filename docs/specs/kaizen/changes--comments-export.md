@@ -37,7 +37,7 @@ No lesson: outside the flow there is no task or review record to find a root cau
 | Target | `docs/trd/trd.md` § 1 — "Back" stack row |
 | Edit | Add `exceljs` (streamed `.xlsx` for the comments export, `server/src/assessment/comments-export/`) to the Back stack list. |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### Archive Step 3 (constitution sync)
 

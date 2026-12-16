@@ -44,7 +44,7 @@ None. Both signals repeat root causes that already have lessons; they are record
 | Target | KZ-auth--user-management--core-3 |
 | Edit | Add source `changes/lead-review-mg-feedback`: the T5 front-contract sentence said TPB / PPU items have `decidable: false` and `choices: []`; the code (`assessment-view.ts:585-600`) keeps their choices and forces only `decisionRequired` false. Reviewer FAIL, one rework. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -54,7 +54,7 @@ None. Both signals repeat root causes that already have lessons; they are record
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `changes/lead-review-mg-feedback`: ~300 LOC planned, T1 alone +389 (≈ 348 tests); tripwire raised 450 → ~900; final +855 (≈ 95 production). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P3
 
@@ -64,7 +64,7 @@ None. Both signals repeat root causes that already have lessons; they are record
 | Target | `server/src/assessment/AGENTS.md` (Round 2 table, *Decisions* row, ~line 69) |
 | Edit | Add: an **accepted** core comment (`accepted`, `accepted_with_comment`) is decidable with `escalate` only and never required (changes/lead-review-mg-feedback LRM-R-1/R-2); each thread item carries `decisionRequired`, false for TPB / PPU. `agree_program` takes an optional body: stored `''`, read as `null` through `NULLIF` (no migration). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -74,4 +74,4 @@ None. Both signals repeat root causes that already have lessons; they are record
 | Target | `server/src/assessment/AGENTS.md` (SP view section, `sp-response.service.ts` row, ~line 45) |
 | Edit | Add: the program sends only `accept`, `accept_with_comment`, `disagree`; a new `request_clarification` is 400 (changes/lead-review-mg-feedback LRM-R-5). Stored clarifications and the clarification-answer route are unchanged. |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |

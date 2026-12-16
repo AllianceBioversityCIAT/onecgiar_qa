@@ -45,7 +45,7 @@ No new lesson. Both signals are recurrences of existing lessons (P3, P4).
 | Target | `server/src/admin-config/AGENTS.md:15` — `admin-config.context.ts` row |
 | Edit | Replace `(the ten logged writes)` with `(the eleven logged writes)` — `cycle_reporting_ipsr_phase_update` is the eleventh `AdminConfigAction`. |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -55,7 +55,7 @@ No new lesson. Both signals are recurrences of existing lessons (P3, P4).
 | Target | `server/src/database/AGENTS.md:25` — `cycles` bullet, after the `reporting_phase_id` sentence |
 | Edit | `` `reporting_ipsr_phase_id` (`INT UNSIGNED`, nullable; the PRMS IPSR phase an Innovation Package's Open in Reporting link opens) is set per cycle by an admin; migration `0020_cycle_reporting_ipsr_phase.sql` is additive (one nullable column), with the manual down script `drizzle/rollback/0020_cycle_reporting_ipsr_phase.down.sql`. `` |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P3
 
@@ -65,7 +65,7 @@ No new lesson. Both signals are recurrences of existing lessons (P3, P4).
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `bugfix/open-in-reporting-ipsr` — recurrence (×2.65): production stayed small (~200), tests drove it — the T-2 e2e and the T-4 `cycle-view.spec.ts` mirrored every case of their PRMS-phase twins. Note: when a feature mirrors an existing twin (endpoint or field), size its tests from the twin's own test LOC. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -75,7 +75,8 @@ No new lesson. Both signals are recurrences of existing lessons (P3, P4).
 | Target | KZ-admin-config--timeline-step-times-2 |
 | Edit | Add source `bugfix/open-in-reporting-ipsr` — recurrence: T-2 Verification demanded `tsc --noEmit` and `pnpm test` green, but HEAD already had 29 tsc errors and 6 unit failures, and T-1's red-first cases stayed red until T-3. Two execute-time Pass-rule amendments were needed (execution.md — T-2 / T-3 pre-start). Note: a task after a red-first task, or on a tree with known failures, states its Pass rule against a captured baseline. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
+| Apply note | Recurrence recorded in the lesson; the lesson is outside the top-10 digest cut (Santi, 2026-12-15), so no row. |
 
 ### Archive Step 3 (constitution sync)
 

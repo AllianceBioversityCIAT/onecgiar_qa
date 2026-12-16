@@ -45,7 +45,7 @@ No new lesson. The budget overrun and the open HITL are recurrences (→ P1, P2)
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `escalation/round-2-live-result-list`: ~650 LOC planned, final ≈3,310 (×5) after three re-baselines, still just over the last ~3,300 tripwire; test-world code (fakes, e2e worlds, SQL pins) was about 60–70 % of each task. Recurrence noted; raise to High if the next spec also re-baselines more than once. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -55,4 +55,4 @@ No new lesson. The budget overrun and the open HITL are recurrences (→ P1, P2)
 | Target | KZ-assessment--step-1-assessment-1 |
 | Edit | Add source `escalation/round-2-live-result-list`: T6 code PASS, qatest HITL never recorded (owed: `0016` up/down/up, no MySQL 1093 in `lot_failed`, timeline-50 walk); code in `main` via `2caabc0c`. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |

@@ -50,7 +50,7 @@
 | Target | `docs/specs/general-setup/design.md` (Conventions → Tokens) |
 | Edit | When the design bans a token or sets a contrast floor for the feature, grep each reused component from `client/src/app/ui/` and `client/src/app/spartan/` for it; a hit is a scope decision made before approval. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -60,7 +60,7 @@
 | Target | methodology |
 | Edit | Design: a feature-wide constraint (banned token, contrast floor, forbidden import) must be checked against every shared component the design reuses before approval; a conflict becomes an explicit scope decision. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -70,7 +70,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `notifications/review-updates` — recurrence (×2.1, tests ~55 % of ~2,300 lines: 11-entry mock checks, per-state view tests, T-4 / T-6 rework). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P4
 
@@ -80,7 +80,7 @@
 | Target | `AGENTS.md` — spec domain table, after the `dashboards` row |
 | Edit | `` \| `notifications` \| In-app updates for people (bell, Notifications page); mock data today \| `` |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P5
 
@@ -90,7 +90,7 @@
 | Target | `docs/ux-ui/design.md:67` — Notifications row |
 | Edit | Replace ``Spec `docs/specs/notifications/review-updates/` `` with ``Spec (archived) `docs/specs/archive/2026-12-15-notifications--review-updates/` ``. |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### Archive Step 3 (constitution sync)
 

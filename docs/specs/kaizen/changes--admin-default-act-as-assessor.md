@@ -45,7 +45,7 @@ None. A small client spec; its one rework was caught by review.
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `changes/admin-default-act-as-assessor`: ~60 LOC planned, 153 actual (×2.5), all test-side (existing describe rewritten for the new default, a read log for the no-flash gate). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -55,4 +55,5 @@ None. A small client spec; its one rework was caught by review.
 | Target | `.agents/` (personas) |
 | Edit | Run `akili doctor --agents --fix` on `staging`: leader `primary-instructions`, `test-harness`; reviewer `audit-checklist`; tester `context-alignment`, `prove-behavior` reported OUTDATED (akili-specs v2.47.0). |
 | Severity | Low |
-| Status | pending |
+| Status | deferred |
+| Apply note | Persona drift needs an `akili doctor --agents` run, not a verbatim edit. |

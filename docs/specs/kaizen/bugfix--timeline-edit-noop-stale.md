@@ -47,4 +47,4 @@ Clean run: no rework, pivot, HALT or waiver. No lesson is distilled.
 | Target | `server/src/admin-config/AGENTS.md` — "Edit flow" bullet, after "…no-op 200, then the write." |
 | Edit | `The 400, the in-progress 409 and the no-op confirm the version before answering (one pool \`findById\`; the no-op checks its own answer's read), so a stale edit judged on a mixed \`findBundle\` read answers stale 409 (bugfix/timeline-edit-noop-stale DD-1).` |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
