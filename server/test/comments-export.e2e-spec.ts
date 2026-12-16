@@ -191,9 +191,10 @@ describe('Comments export (F-061, e2e)', () => {
     const res = await download('/timelines/1/comments.xlsx');
     expect(res.status).toBe(200);
     const rows = await sheetOf(res.body as Buffer);
-    const of101 = rows.filter((r) => r[0] === 101);
-    expect(of101.map((r) => r[3])).toEqual([2, 2]);
-    expect(of101.map((r) => r[13])).toEqual([
+    // The real worklist lists only the latest round (`latestInScope`); this fake
+    // also lists the round-1 row, so read the round-2 row of 101 only.
+    const roundTwo = rows.filter((r) => r[0] === 101 && r[3] === 2);
+    expect(roundTwo.map((r) => r[13])).toEqual([
       'El título no coincide',
       'Lead round-2 comment',
     ]);
