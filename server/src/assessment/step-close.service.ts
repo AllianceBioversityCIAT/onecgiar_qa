@@ -17,7 +17,11 @@ import {
 } from '../admin-config/timelines/timeline-loads.js';
 import { notificationsConfig } from '../config/notifications.config.js';
 import { EmailClient } from '../notifications/email.client.js';
-import { closeOutcome, unreviewedKeys } from './assessment-rules.js';
+import {
+  closeOutcome,
+  unreviewedKeys,
+  type CloseOutcome,
+} from './assessment-rules.js';
 import { AssessmentFinishedError } from './assessment.errors.js';
 import { applyEndCore } from './assessment.service.js';
 import {
@@ -37,6 +41,7 @@ import {
   type DueTimeline,
   type OpenMembership,
   type ReminderTimeline,
+  type StepCloseRepositories,
   type StepCloseStore,
   type StepCloseUnitOfWork,
 } from './step-close.store.js';
@@ -45,8 +50,131 @@ import {
 const wholeSecond = (at: Date): Date =>
   new Date(Math.floor(at.getTime() / 1000) * 1000);
 
-/** What the close did to one membership. */
-type CloseResult = 'returned' | 'quality_assessed' | 'not_finished' | 'skipped';
+/** What the shared end needs of one membership. */
+export interface MembershipEndInput {
+  /** The locked assessment; `undefined` when the result was never opened (never finished). */
+  assessmentId: number | undefined;
+  membership: Pick<OpenMembership, 'membershipId' | 'resultId' | 'phaseYear'>;
+  /** Field key to validated, from the locked assessment. */
+  validations: ReadonlyMap<string, boolean>;
+  /** Live (not withdrawn, not deleted) commented field keys of the locked assessment. */
+  liveCommentedKeys: readonly string[];
+  /** The Assessed field keys of the version in force. */
+  assessedKeys: readonly string[];
+  /** The end instant as the caller read it. */
+  at: Date;
+  requestId: string;
+}
+
+/**
+ * The close's per-membership end, shared (design 7.2, DD-2, DD-7). Under the
+ * caller's locks: computes the FR-6 outcome from the inputs and, for `returned`
+ * and `quality_assessed`, keeps the unreviewed keys (FR-12) and ends the
+ * assessment with the SYSTEM actor (`close_*` audit, `ended_by_system`). A
+ * `not_finished` outcome writes nothing: the caller marks it. A 0-row end
+ * throws `AssessmentFinishedError`; the caller decides what that means.
+ */
+export async function endMembershipByOutcome(
+  { assessments, closing }: StepCloseRepositories,
+  input: MembershipEndInput,
+): Promise<{ outcome: CloseOutcome; unreviewed: string[] }> {
+  const unreviewed = unreviewedKeys(
+    input.assessedKeys,
+    input.validations,
+    input.liveCommentedKeys,
+  );
+  const outcome = closeOutcome(
+    input.liveCommentedKeys.length > 0,
+    unreviewed,
+    input.assessmentId !== undefined,
+  );
+  if (input.assessmentId === undefined || outcome === 'not_finished') {
+    return { outcome: 'not_finished', unreviewed };
+  }
+  // FR-12: the gaps are kept at the end, with the end, never recomputed.
+  await closing.keepUnreviewedKeys(input.membership.membershipId, unreviewed);
+  await applyEndCore(assessments, {
+    assessmentId: input.assessmentId,
+    timelineResultId: input.membership.membershipId,
+    resultId: input.membership.resultId,
+    phaseYear: input.membership.phaseYear,
+    // The close ends round-1 assessments only (T-2 forward pointer).
+    round: 1,
+    status: outcome,
+    actor: { kind: 'system' },
+    at: input.at,
+    requestId: input.requestId,
+  });
+  return { outcome, unreviewed };
+}
+
+/**
+ * The Assessed fields of the version in force for a membership (design 7.2):
+ * the PINNED version when the assessment row exists, the cycle's latest when
+ * nobody opened the result. A type the timeline does not cover, or a cycle
+ * with no version, holds no Assessed field to review. Shared with the step-two
+ * readiness (changes/move-ahead-early-step-two) so both read the same keys.
+ */
+export async function assessedKeysOf(
+  fieldConfig: FieldConfigEffective,
+  timeline: Pick<DueTimeline, 'cycleId' | 'timelineId'>,
+  membership: Pick<OpenMembership, 'resultTypeKey' | 'assessment'>,
+  cache: Map<string, readonly string[]>,
+): Promise<readonly string[]> {
+  const type = membership.resultTypeKey;
+  const pinned = membership.assessment;
+  const key =
+    pinned === null
+      ? `latest:${type}`
+      : `version:${pinned.fieldConfigVersionId}:${type}`;
+  const held = cache.get(key);
+  if (held !== undefined) return held;
+  let items: readonly ConfigItem[];
+  if (pinned !== null) {
+    // The pinned number has no row in its cycle: a defect, counted as a failed row.
+    if (pinned.fieldConfigVersionId === null) {
+      throw new Error('field_config_version_missing');
+    }
+    items = await fieldConfig.versionItems(pinned.fieldConfigVersionId, type);
+  } else {
+    try {
+      items = (
+        await fieldConfig.currentFor(
+          timeline.cycleId,
+          timeline.timelineId,
+          type,
+        )
+      ).items;
+    } catch (error) {
+      if (
+        !(error instanceof FieldConfigNoVersionError) &&
+        !(error instanceof FieldConfigTypeNotInTimelineError)
+      ) {
+        throw error;
+      }
+      items = [];
+    }
+  }
+  const keys = items
+    .filter(
+      (item) => item.resultTypeKey === type && item.visibility === 'assessed',
+    )
+    .map((item) => item.fieldKey);
+  cache.set(key, keys);
+  return keys;
+}
+
+/**
+ * What the close did to one membership. `step_open` (changes/reopen-step-one,
+ * DD-13) is not an outcome of the row: a reopen committed and step 1 is no
+ * longer closed, so the walk stops. It is never counted.
+ */
+type CloseResult =
+  | 'returned'
+  | 'quality_assessed'
+  | 'not_finished'
+  | 'skipped'
+  | 'step_open';
 
 /** The counts of one timeline in one sweep (the `step_close` line, NFR-5). */
 export interface StepCloseCounts {
@@ -312,6 +440,9 @@ export class StepCloseService {
             `step-close-${timeline.timelineId}-${runId}`,
             assessedCache,
           );
+          // @akili-spec changes/reopen-step-one
+          // A reopen committed while the walk ran: stop like a shutdown, with no marker. The rest waits for the new closing moment.
+          if (result === 'step_open') break walk;
           counts[result] += 1;
         } catch (error) {
           counts.failed += 1;
@@ -379,10 +510,20 @@ export class StepCloseService {
     );
     try {
       return await this.unitOfWork.run(async ({ assessments, closing }) => {
+        const steps = await assessments.lockTimelineShared(timeline.timelineId);
+        if (steps === null) return 'skipped';
+        // @akili-spec changes/reopen-step-one
+        // Judged again under the share lock: a reopen takes the timeline FOR UPDATE, so step 1 cannot reopen until this transaction ends (P-4, DD-13).
+        const stepOne = steps.find(
+          (step) =>
+            step.position === CLOSE_STEP_POSITION &&
+            step.audience === 'assessors',
+        );
         if (
-          (await assessments.lockTimelineShared(timeline.timelineId)) === null
+          stepOne === undefined ||
+          compareMinutes(nowInRome(at), stepOne.closesAt) <= 0
         ) {
-          return 'skipped';
+          return 'step_open';
         }
         let locked =
           membership.assessment === null
@@ -426,14 +567,20 @@ export class StepCloseService {
           locked === undefined
             ? []
             : await assessments.findLiveCommentedFieldKeys(locked.id);
-        const unreviewed = unreviewedKeys(assessed, validations, live);
         // A result with no assessment row was never opened: not finished, every Assessed field unreviewed.
-        const outcome = closeOutcome(
-          live.length > 0,
-          unreviewed,
-          locked !== undefined,
+        const { outcome, unreviewed } = await endMembershipByOutcome(
+          { assessments, closing },
+          {
+            assessmentId: locked?.id,
+            membership,
+            validations,
+            liveCommentedKeys: live,
+            assessedKeys: assessed,
+            at,
+            requestId,
+          },
         );
-        if (locked === undefined || outcome === 'not_finished') {
+        if (outcome === 'not_finished') {
           const marked = await closing.markUnfinished(
             membership.membershipId,
             unreviewed,
@@ -441,20 +588,6 @@ export class StepCloseService {
           );
           return marked ? 'not_finished' : 'skipped';
         }
-        // FR-12: the gaps are kept at the end, with the end, never recomputed.
-        await closing.keepUnreviewedKeys(membership.membershipId, unreviewed);
-        await applyEndCore(assessments, {
-          assessmentId: locked.id,
-          timelineResultId: membership.membershipId,
-          resultId: membership.resultId,
-          phaseYear: membership.phaseYear,
-          // The close ends round-1 assessments only (T-2 forward pointer).
-          round: 1,
-          status: outcome,
-          actor: { kind: 'system' },
-          at,
-          requestId,
-        });
         return outcome;
       });
     } catch (error) {
@@ -464,61 +597,13 @@ export class StepCloseService {
     }
   }
 
-  /**
-   * The Assessed fields of the version in force for a membership (design 7.2):
-   * the PINNED version when the assessment row exists, the cycle's latest when
-   * nobody opened the result. A type the timeline does not cover, or a cycle
-   * with no version, holds no Assessed field to review.
-   */
-  private async assessedKeys(
+  /** The Assessed fields of the version in force for a membership; see `assessedKeysOf`. */
+  private assessedKeys(
     timeline: DueTimeline,
     membership: OpenMembership,
     cache: Map<string, readonly string[]>,
   ): Promise<readonly string[]> {
-    const type = membership.resultTypeKey;
-    const pinned = membership.assessment;
-    const key =
-      pinned === null
-        ? `latest:${type}`
-        : `version:${pinned.fieldConfigVersionId}:${type}`;
-    const held = cache.get(key);
-    if (held !== undefined) return held;
-    let items: readonly ConfigItem[];
-    if (pinned !== null) {
-      // The pinned number has no row in its cycle: a defect, counted as a failed row.
-      if (pinned.fieldConfigVersionId === null) {
-        throw new Error('field_config_version_missing');
-      }
-      items = await this.fieldConfig.versionItems(
-        pinned.fieldConfigVersionId,
-        type,
-      );
-    } else {
-      try {
-        items = (
-          await this.fieldConfig.currentFor(
-            timeline.cycleId,
-            timeline.timelineId,
-            type,
-          )
-        ).items;
-      } catch (error) {
-        if (
-          !(error instanceof FieldConfigNoVersionError) &&
-          !(error instanceof FieldConfigTypeNotInTimelineError)
-        ) {
-          throw error;
-        }
-        items = [];
-      }
-    }
-    const keys = items
-      .filter(
-        (item) => item.resultTypeKey === type && item.visibility === 'assessed',
-      )
-      .map((item) => item.fieldKey);
-    cache.set(key, keys);
-    return keys;
+    return assessedKeysOf(this.fieldConfig, timeline, membership, cache);
   }
 
   /** NFR-6: the release is sent after the ends commit and is never awaited. */

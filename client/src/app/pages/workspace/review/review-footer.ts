@@ -10,7 +10,8 @@ export type FooterMode = 'normal' | 'warn' | 'confirm';
   templateUrl: './review-footer.html',
   host: {
     class:
-      '@container flex min-h-[72px] flex-none flex-wrap items-center gap-y-2.5 border-t border-(--border) bg-(--surface) px-6 py-3 max-sm:px-4',
+      // Padding and row gap in px: with large text they do not grow, so the bar stays as short as it can (same look at 100 %).
+      '@container flex min-h-[72px] flex-none flex-wrap items-center gap-y-[10px] border-t border-(--border) bg-(--surface) px-6 py-[12px] max-sm:px-4',
     // UX-20: Escape leaves the confirm step like "Keep working". On the document: the button that opened the step
     // ("Finish anyway") is gone by then, so the focus is usually not inside the footer.
     '(document:keydown.escape)': 'onEscape($event)',
@@ -53,10 +54,21 @@ export class ReviewFooter {
   /** The fields named by `finishBlocked` or `finishError`, each a link to its card (P2-4138, round 2 tramo 5). */
   readonly blockedFields = input<readonly { readonly key: string; readonly label: string }[]>([]);
   /**
-   * F-067: how far the reviewer is ("12 of 16 reviewed · 4 to go", a bar, "Next to validate"), from the same count as
+   * F-067: how far the reviewer is ("12 of 16 approved · 4 to go", a bar, "Next to approve"), from the same count as
    * `openCount`. Null = not shown (read only, the TPB, the PPU, nothing to assess): the footer reads as before.
    */
-  readonly progress = input<{ readonly resolved: number; readonly total: number } | null>(null);
+  readonly progress = input<{
+    /** Approved: the number the text shows. */
+    readonly approved: number;
+    /** Handled (approved, commented or escalated): drives the bar and "K to go", as the Finish rules do. */
+    readonly resolved: number;
+    readonly total: number;
+    /** Handled but not approved, and what to call them. */
+    readonly extra: number;
+    readonly extraLabel: string;
+  } | null>(null);
+  /** The word of the confirm count: "approved" for who approves, "reviewed" for the judges (Santi, 15-Dec). */
+  readonly countWord = input<'approved' | 'reviewed'>('approved');
 
   readonly back = output();
   readonly next = output();
@@ -67,11 +79,11 @@ export class ReviewFooter {
   readonly confirmFinish = output();
   /** Go to the card of a field named in the reason (its key). */
   readonly goField = output<string>();
-  /** F-067: "Next to validate": to the next field that still needs the reviewer. */
+  /** F-067: "Next to approve": to the next field that still needs the reviewer. */
   readonly nextPending = output();
 
-  /** What a screen reader says for the bar: "12 of 16 fields reviewed", not a percentage. */
-  protected readonly progressLabel = (value: number, max: number): string => `${value} of ${max} fields reviewed`;
+  /** What a screen reader says for the bar: "12 of 16 fields approved", not a percentage. */
+  protected readonly progressLabel = (approved: number) => (_value: number, max: number): string => `${approved} of ${max} fields approved`;
 
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);

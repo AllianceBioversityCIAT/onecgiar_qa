@@ -1087,3 +1087,207 @@ describe('one log line per timeline and sweep (NFR-5)', () => {
     ).toEqual(['recorded', 'existing']);
   });
 });
+
+// @akili-spec changes/reopen-step-one
+// The close walk against a reopen (T-7; design 7 "Close walk re-check", DD-13;
+// FR-7, FR-9; judgment N-3). The fake timeline lock reads the steps at EACH call
+// (`beforeLockTimeline` runs inside it), so a reopen that commits while the walk
+// is running is visible to the next membership and not to the one before it.
+describe('reopen-step-one: the close walk against a reopen', () => {
+  const NEW_CLOSE = '2026-04-10T23:59' as RomeMinute;
+  /** 23:59:30 Rome on the new closing day: step 1 is still open. */
+  const NEW_STILL_OPEN = new Date('2026-04-10T21:59:30Z');
+  /** 00:00:07 Rome the day after the new close: step 1 is closed. */
+  const NEW_CLOSED_AT = new Date('2026-04-10T22:00:07.700Z');
+  const SECOND_CLOSE = '2026-04-20T23:59' as RomeMinute;
+  const SECOND_CLOSED_AT = new Date('2026-04-20T22:00:07.700Z');
+
+  const moveStepOne = (s: ReturnType<typeof setup>, closesAt: RomeMinute) => {
+    s.world.timelines[0]!.steps.find((x) => x.position === 1)!.closesAt =
+      closesAt;
+  };
+
+  /** A reopen as the QA side sees it: step 1 moves out, the marker goes, results come back, their live releases are cancelled. */
+  function reopener(s: ReturnType<typeof setup>) {
+    return (newClose: RomeMinute) => {
+      moveStepOne(s, newClose);
+      s.store.markers.length = 0;
+      // The in-memory release table keeps its pre-reopen UNIQUE per assessment, so a cancelled row is taken out of the live table.
+      for (const row of s.world.releases) row.status = 'cancelled';
+      s.world.releases = [];
+      for (const row of s.world.assessments) {
+        row.status = 'pending';
+        row.finishedBy = null;
+        row.finishedAt = null;
+        row.endedBySystem = undefined;
+      }
+      for (const row of s.world.memberships) {
+        row.roundOneUnfinishedAt = null;
+        row.roundOneUnreviewedKeys = [];
+      }
+    };
+  }
+
+  it('FR-9 "Close and reopen at the same time": a reopen that commits mid-walk stops it at the next membership, ends nothing more, records no marker and does not count the stop', async () => {
+    const s = setup();
+    for (const id of [1, 2, 3]) {
+      s.membership(id);
+      s.assessment(id);
+      s.green(100 + id, ...ASSESSED);
+    }
+    // The reopen commits after the first membership's transaction: the 2nd timeline lock reads step 1 as closing later.
+    let locks = 0;
+    s.world.beforeLockTimeline = () => {
+      locks += 1;
+      if (locks === 2) moveStepOne(s, NEW_CLOSE);
+    };
+
+    const { timelines } = await s.run();
+
+    // One result ended, two left exactly as they were.
+    expect(s.world.assessments.map((a) => a.status)).toEqual([
+      'quality_assessed',
+      'pending',
+      'pending',
+    ]);
+    expect(s.world.releases.map((r) => r.timelineResultId)).toEqual([1]);
+    expect(s.world.audits.map((a) => a.assessmentId)).toEqual([101]);
+    // The walk stopped: no marker, the stop is not a `skipped`, and `step_open` is never a count.
+    expect(timelines).toHaveLength(1);
+    expect(timelines[0]!.marker).toBe('not_reached');
+    expect(timelines[0]!.counts).toEqual({
+      returned: 0,
+      quality_assessed: 1,
+      not_finished: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    expect(Object.keys(timelines[0]!.counts)).not.toContain('step_open');
+    expect(s.store.markers).toEqual([]);
+    // The walk did not go on to the third row once the second said the step was open.
+    expect(locks).toBe(2);
+  });
+
+  it('FR-7 "Second close": after a reopen nothing runs before the new closing moment, then every result is ended once and no cancelled release comes back', async () => {
+    const s = setup();
+    const reopen = reopener(s);
+    s.membership(1);
+    s.assessment(1);
+    s.comment(101, 'f.a');
+    s.green(101, 'f.b', 'f.c');
+    s.membership(2);
+    s.assessment(2);
+    s.green(102, ...ASSESSED);
+    await s.run();
+    const firstReleases = [...s.world.releases];
+    expect(firstReleases.map((r) => r.outcome)).toEqual(['not_qaed', 'qaed']);
+    reopen(NEW_CLOSE);
+
+    // Before the new moment: the due list is empty, nothing is ended, no marker.
+    const early = await s.run(NEW_STILL_OPEN);
+    expect(early.timelines).toEqual([]);
+    expect(s.world.assessments.map((a) => a.status)).toEqual([
+      'pending',
+      'pending',
+    ]);
+    expect(s.store.markers).toEqual([]);
+
+    // After it: each result is ended once, with ONE new live release each.
+    const second = await s.run(NEW_CLOSED_AT);
+    expect(second.timelines).toMatchObject([
+      { marker: 'recorded', counts: { returned: 1, quality_assessed: 1 } },
+    ]);
+    expect(s.world.assessments.map((a) => a.status)).toEqual([
+      'returned',
+      'quality_assessed',
+    ]);
+    expect(
+      s.world.audits.filter((a) => a.action.startsWith('close_')),
+    ).toHaveLength(4);
+    expect(s.world.releases).toHaveLength(2);
+    expect(s.world.releases.every((r) => r.status === 'pending')).toBe(true);
+    // The rows the reopen cancelled are not among the live ones, and stay cancelled.
+    expect(s.world.releases.some((r) => firstReleases.includes(r))).toBe(false);
+    expect(firstReleases.map((r) => r.status)).toEqual([
+      'cancelled',
+      'cancelled',
+    ]);
+    expect(s.store.markers).toHaveLength(1);
+  });
+
+  it('FR-7 "Reopened twice": reopen, close, reopen, close applies each reopen and each close once, with the same rules', async () => {
+    const s = setup();
+    const reopen = reopener(s);
+    s.membership(1);
+    s.assessment(1);
+    s.comment(101, 'f.a');
+    s.green(101, 'f.b', 'f.c');
+    s.membership(2);
+    s.assessment(2);
+    s.green(102, ...ASSESSED);
+    s.membership(3);
+    s.assessment(3);
+    s.grey(103, 'f.a', 'f.b', 'f.c');
+
+    const closeOnce = async (at: Date) => {
+      const { timelines } = await s.run(at);
+      expect(timelines).toMatchObject([
+        {
+          marker: 'recorded',
+          counts: {
+            returned: 1,
+            quality_assessed: 1,
+            not_finished: 1,
+            skipped: 0,
+            failed: 0,
+          },
+        },
+      ]);
+      // The same outcomes by the same rules, and one marker per close.
+      expect(s.world.assessments.map((a) => a.status)).toEqual([
+        'returned',
+        'quality_assessed',
+        'pending',
+      ]);
+      expect(
+        s.world.memberships.map((m) => (m.roundOneUnfinishedAt ?? null) !== null),
+      ).toEqual([false, false, true]);
+      expect(s.store.markers).toHaveLength(1);
+      expect(
+        s.world.releases.map((r) => [r.timelineResultId, r.outcome]),
+      ).toEqual([
+        [1, 'not_qaed'],
+        [2, 'qaed'],
+      ]);
+    };
+
+    await closeOnce(CLOSED_AT);
+    reopen(NEW_CLOSE);
+    await closeOnce(NEW_CLOSED_AT);
+    reopen(SECOND_CLOSE);
+    await closeOnce(SECOND_CLOSED_AT);
+
+    // Three closes, two results ended each time: six close audit rows, never a double end inside one close.
+    expect(
+      s.world.audits.filter((a) => a.action.startsWith('close_')),
+    ).toHaveLength(6);
+  });
+
+  it('DD-13: the marker is written only while step 1 is closed: a reopen that commits after the last membership and before the marker leaves none', async () => {
+    const s = setup();
+    s.membership(1);
+    s.assessment(1);
+    s.green(101, ...ASSESSED);
+    const record = s.store.recordClose.bind(s.store);
+    s.store.recordClose = (marker) => {
+      moveStepOne(s, NEW_CLOSE);
+      return record(marker);
+    };
+
+    const { timelines } = await s.run();
+
+    expect(s.world.assessments[0]!.status).toBe('quality_assessed');
+    expect(timelines[0]!.marker).not.toBe('recorded');
+    expect(s.store.markers).toEqual([]);
+  });
+});

@@ -286,6 +286,8 @@ describe('Step-1 loads routes (e2e)', () => {
         status: 'pending',
         kpGroup: null,
         awaitsStep: null,
+        movedToStepTwoAt: null,
+        stepTwoMoveId: null,
         snapshotSk: 'SNAP#',
         snapshotHash: 'b'.repeat(64),
         catalogVersion: '1.29',
@@ -415,6 +417,33 @@ describe('Step-1 loads routes (e2e)', () => {
       expect(done).toMatchObject({ id: 1, status: 'completed' });
       expect(w.loadsWorld.results).toHaveLength(5);
       expect(w.snapshots.size).toBe(5);
+    });
+
+    it('KPM-R-1: a load stores the KP type, its key and MELIA on each KP membership and null on the others', async () => {
+      scriptFeed(w.feed, { total: 5, kps: 2 });
+
+      const res = await w.send('post', '/timelines/11/loads');
+      expect(res.status).toBe(202);
+      const [done] = await w.settled(11);
+
+      expect(done).toMatchObject({ status: 'completed' });
+      const byCode = (code: number) =>
+        w.loadsWorld.results.find((r) => r.resultCode === code)!;
+      // The fake feed's KPs are books that are not MELIA; the rest are policy changes.
+      for (const code of [1001, 1002]) {
+        expect([
+          byCode(code).kpType,
+          byCode(code).kpTypeKey,
+          byCode(code).kpIsMelia,
+        ]).toEqual(['Book', 'book', false]);
+      }
+      for (const code of [1003, 1004, 1005]) {
+        expect([
+          byCode(code).kpType,
+          byCode(code).kpTypeKey,
+          byCode(code).kpIsMelia,
+        ]).toEqual([null, null, null]);
+      }
     });
 
     it('a repeat with the same Idempotency-Key returns the same load id and only one load exists (safe retry)', async () => {
@@ -618,6 +647,45 @@ describe('Step-1 loads routes (e2e)', () => {
 
       expectError(res, 400, 'MALFORMED_JSON');
       expect(w.loadsWorld.loads).toHaveLength(0);
+    });
+  });
+
+  // @akili-spec changes/result-origin-new-updated (ROU-R-2, ROU-NFR-1)
+  describe('ROU-R-2: a round-1 load keeps the replicated flag of each list item', () => {
+    it('stores true, false and null (field absent) as read, and the counts are the same as without the field', async () => {
+      scriptFeed(w.feed, { total: 3 });
+      const listed = w.feed.list.bind(w.feed);
+      // 1001 is updated (true), 1002 is new (false), 1003 has no `isReplicated` key at all.
+      w.feed.list = async (query) => {
+        const page = await listed(query);
+        const flag: Record<number, boolean> = { 1001: true, 1002: false };
+        return {
+          ...page,
+          items: page.items.map((item) =>
+            item.resultCode in flag
+              ? { ...item, isReplicated: flag[item.resultCode]! }
+              : item,
+          ),
+        };
+      };
+
+      const started = await w.send('post', '/timelines/11/loads');
+      await w.settled(11);
+      const detail = await w.send('get', '/timelines/11/loads/1');
+
+      expect(started.status).toBe(202);
+      expect(detail.body.data).toMatchObject({
+        status: 'completed',
+        total: 3,
+        summary: { loaded: 3, skipped: [] },
+      });
+      expect(
+        w.loadsWorld.results.map((r) => [r.resultCode, r.isReplicated]),
+      ).toEqual([
+        [1001, true],
+        [1002, false],
+        [1003, null],
+      ]);
     });
   });
 
@@ -923,6 +991,51 @@ describe('Step-1 loads routes (e2e)', () => {
         JSON.stringify([list.body, detail.body]).toLowerCase(),
       ).not.toContain('changedfields');
     });
+
+    // @akili-spec changes/result-origin-new-updated (ROU-R-2)
+    it('ROU-R-2: the round-2 memberships keep the flag of their item: 1003 true, 1004 false', async () => {
+      await prepareRoundTwo();
+      const listed = w.feed.list.bind(w.feed);
+      // Both returned results are re-submitted this time; 1005 stays as it was.
+      w.feed.list = async (query) => {
+        const page = await listed(query);
+        const flag: Record<number, boolean> = { 1003: true, 1004: false };
+        return {
+          ...page,
+          items: page.items.map((item) =>
+            item.resultCode in flag
+              ? {
+                  ...item,
+                  submittedAt: '2026-11-12T09:00:00.000Z',
+                  isReplicated: flag[item.resultCode]!,
+                }
+              : item,
+          ),
+        };
+      };
+
+      const started = await w.send('post', '/timelines/11/loads');
+      await w.settled(11);
+      const detail = await w.send('get', '/timelines/11/loads/2');
+
+      expect(started.status).toBe(202);
+      expect(detail.body.data).toMatchObject({
+        status: 'completed',
+        summary: {
+          loaded: 2,
+          loadedResubmitted: 2,
+          skipped: [{ reason: 'ALREADY_IN_THIS_TIMELINE', count: 3 }],
+        },
+      });
+      expect(
+        w.loadsWorld.results
+          .filter((r) => r.entryRound === 2)
+          .map((r) => [r.resultCode, r.isReplicated]),
+      ).toEqual([
+        [1003, true],
+        [1004, false],
+      ]);
+    });
   });
 
   // @akili-spec changes/round-one-shared-assessment (FR-11, design 7.7, T-8)
@@ -946,7 +1059,9 @@ describe('Step-1 loads routes (e2e)', () => {
       w.clock.advance(ROUND_2_CLOCK - NOW.getTime());
       return roundOne;
     };
-    const runTheClose = (roundOne: Map<number, { roundOneUnfinishedAt?: Date | null }>) => {
+    const runTheClose = (
+      roundOne: Map<number, { roundOneUnfinishedAt?: Date | null }>,
+    ) => {
       for (const code of [1003, 1004]) {
         roundOne.get(code)!.roundOneUnfinishedAt = MARKED_AT;
       }

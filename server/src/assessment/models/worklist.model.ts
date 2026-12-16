@@ -1,5 +1,8 @@
 // @akili-spec assessment/step-1-assessment
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { stepAudiences } from '../../database/drizzle/schema/timeline-steps.js';
+import type { StepAudience } from '../../admin-config/timelines/default-steps.js';
+import type { TimelineStepState } from '../../admin-config/timelines/timeline-view.js';
 import { QA_STATUSES, type QaStatus } from '../qa-status.js';
 
 /** OpenAPI models of the worklist routes (design 6). The service's views are what they describe. */
@@ -35,6 +38,37 @@ export class WorklistRoleStepModel extends WorklistStepModel {
   role!: string;
 }
 
+// @akili-spec changes/worklist-timeline-steps
+export class WorklistTimelineStepModel {
+  @ApiProperty({ type: Number, example: 1 })
+  position!: number;
+
+  @ApiProperty({ type: String, example: 'QA Platform open for assessors' })
+  name!: string;
+
+  @ApiProperty({ type: String, enum: stepAudiences, example: 'assessors' })
+  audience!: StepAudience;
+
+  @ApiProperty({
+    type: String,
+    example: '2026-03-01T00:00',
+    description: 'Rome wall-clock minute, `YYYY-MM-DDTHH:mm`, no offset',
+  })
+  opensAt!: string;
+
+  @ApiProperty({ type: String, example: '2026-03-31T23:59' })
+  closesAt!: string;
+
+  @ApiProperty({
+    type: String,
+    enum: ['closed', 'in_progress', 'upcoming'],
+    example: 'in_progress',
+    description:
+      'The timeline date state of the step at the server clock, not the caller own step. A timeline on hold (step 1 opened and no load yet) reads every step `upcoming`',
+  })
+  status!: TimelineStepState;
+}
+
 export class WorklistTimelineModel {
   @ApiProperty({ type: Number, example: 4 })
   id!: number;
@@ -67,6 +101,13 @@ export class WorklistTimelineModel {
       'The step of each reviewer role of the caller, in step order (F-036: a Lead assessor reads `ASSESSOR` step 1 and `LEAD_ASSESSOR` step 3). Empty for an Admin with no reviewer role',
   })
   roleSteps!: WorklistRoleStepModel[];
+
+  @ApiProperty({
+    type: [WorklistTimelineStepModel],
+    description:
+      'Every step of the timeline, by position, the same for every caller (it does not depend on the caller roles, unlike `step` and `roleSteps`). `status` is the timeline date state of the step, with the hold rule: step 1 opened and no load reads every step `upcoming`. Empty when the timeline has no steps',
+  })
+  steps!: WorklistTimelineStepModel[];
 }
 
 export class WorklistTimelinesModel {
@@ -106,6 +147,53 @@ export class WorklistResultTypeModel {
   key!: string;
 
   @ApiProperty({ type: String, example: 'Knowledge product' })
+  label!: string;
+}
+
+export class WorklistKpModel {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'Journal Article',
+    description: 'The KP type as stored; null when unknown',
+  })
+  type!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'journal_article',
+    description:
+      'The KP type key (the `kpType` filter value); null when unknown',
+  })
+  typeKey!: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description: 'The MELIA flag; null when unknown',
+  })
+  isMelia!: boolean | null;
+
+  @ApiProperty({
+    type: String,
+    enum: ['not_in_qa', 'auto_checked', 'review'],
+    nullable: true,
+    example: 'review',
+  })
+  group!: string | null;
+}
+
+export class WorklistKpTypeOptionModel {
+  @ApiProperty({ type: String, example: 'journal_article' })
+  key!: string;
+
+  @ApiProperty({
+    type: String,
+    example: 'Journal Article',
+    description:
+      'The most frequent stored spelling of the type among the listed memberships',
+  })
   label!: string;
 }
 
@@ -151,11 +239,27 @@ export class WorklistRowModel {
   })
   updated!: boolean;
 
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description:
+      'From Reporting at load: true = updated from an earlier phase, false = new, null = unknown. Not the `updated` flag',
+  })
+  isReplicated!: boolean | null;
+
   @ApiProperty({ type: WorklistProgramModel })
   program!: WorklistProgramModel;
 
   @ApiProperty({ type: WorklistResultTypeModel })
   resultType!: WorklistResultTypeModel;
+
+  @ApiProperty({
+    type: WorklistKpModel,
+    nullable: true,
+    description:
+      'The knowledge product facts of a KP row (each value null when unknown); null on any other row. Always present',
+  })
+  kp!: WorklistKpModel | null;
 
   @ApiProperty({ type: Number, example: 2, description: 'Open comments' })
   comments!: number;
@@ -187,6 +291,32 @@ export class WorklistRowModel {
     description: 'Why the caller cannot write on it; null when they can',
   })
   readOnlyReason!: string | null;
+}
+
+export class WorklistRoundTwoLeadModel {
+  @ApiProperty({
+    type: Number,
+    example: 4,
+    description:
+      'Round-2 memberships whose Lead row ended `quality_assessed`. Stays counted when the membership later ends',
+  })
+  validated!: number;
+
+  @ApiProperty({
+    type: Number,
+    example: 2,
+    description:
+      'Round-2 memberships whose Lead row ended `escalated`. A result stays escalated after the TPB and the PPU act on it; it never moves to `validated`',
+  })
+  escalated!: number;
+
+  @ApiProperty({
+    type: Number,
+    example: 5,
+    description:
+      'Round-2 memberships not ended and not Auto-validated with no finished Lead row (no row, or still `pending`)',
+  })
+  notYetAssessed!: number;
 }
 
 export class WorklistCountersModel {
@@ -237,6 +367,13 @@ export class WorklistCountersModel {
     },
   })
   byStatus!: Record<QaStatus, number>;
+
+  @ApiProperty({
+    type: WorklistRoundTwoLeadModel,
+    description:
+      'The Lead round-2 work by result state. Same scope as `total`: filters and the page do not change it. The three numbers may add up to less than the round-2 memberships: one ended (`released_qaed`) or Auto-validated without a Lead finish counts in none. For a TPB-only or PPU-only caller, `validated` and `notYetAssessed` are always 0 (that scope holds only Lead-escalated memberships)',
+  })
+  roundTwoLead!: WorklistRoundTwoLeadModel;
 }
 
 export class WorklistPageModel {
@@ -269,6 +406,15 @@ export class WorklistStatusOptionModel {
   label!: string;
 }
 
+/** @akili-spec changes/worklist-assessor-filter (WAF-R-2, DD-3): a person as a row shows them, without an email. */
+export class WorklistAssessorModel {
+  @ApiProperty({ type: Number, example: 7 })
+  id!: number;
+
+  @ApiProperty({ type: String, nullable: true, example: 'Ana' })
+  nickname!: string | null;
+}
+
 export class WorklistOptionsModel {
   @ApiProperty({ type: [WorklistProgramModel] })
   programs!: WorklistProgramModel[];
@@ -278,4 +424,18 @@ export class WorklistOptionsModel {
 
   @ApiProperty({ type: [WorklistStatusOptionModel] })
   statuses!: WorklistStatusOptionModel[];
+
+  @ApiProperty({
+    type: [WorklistKpTypeOptionModel],
+    description:
+      'The KP types of the memberships the caller lists in the timeline, sorted by label; empty when there are none',
+  })
+  kpTypes!: WorklistKpTypeOptionModel[];
+
+  @ApiProperty({
+    type: [WorklistAssessorModel],
+    description:
+      'Users who appear in "Assessed by" of a row inside the caller scope (Auto-validated included), once each, by nickname (none last), then id',
+  })
+  assessors!: WorklistAssessorModel[];
 }

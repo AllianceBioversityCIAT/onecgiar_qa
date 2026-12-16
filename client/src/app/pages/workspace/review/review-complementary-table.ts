@@ -182,7 +182,11 @@ export class ReviewComplementarySide {
         </div>
         @for (row of rows; track row.n) {
           <div role="row" data-testid="complementary-row" class="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 px-3 py-3 @2xl:grid-cols-[2.25rem_1fr_1fr] [&:not(:last-child)]:border-b [&:not(:last-child)]:border-(--border)">
-            <span role="rowheader" class="font-(family-name:--qa-mono) text-(length:--fs-13) font-semibold tabular-nums text-(--text-3)">{{ pad(row.n) }}</span>
+            <span role="rowheader" class="font-(family-name:--qa-mono) text-(length:--fs-13) font-semibold tabular-nums text-(--text-3)" [class.@2xl:row-span-2]="row.element !== null">{{ pad(row.n) }}@if (row.element; as element) {<span class="sr-only"> {{ element }}</span>}</span>
+            @if (row.element; as element) {
+              <!-- The name is read inside the rowheader (3 column headers = 1 rowheader + 2 cells); this copy is only for the eye. -->
+              <span aria-hidden="true" data-testid="complementary-name" class="min-w-0 text-(length:--fs-14) leading-[1.4] font-semibold text-pretty wrap-anywhere text-(--text) @2xl:col-span-2">{{ element }}</span>
+            }
             <qa-review-complementary-side [side]="row.readiness" kind="readiness" title="Readiness level & evidence" />
             <qa-review-complementary-side [side]="row.use" kind="use" title="Use level & evidence" />
           </div>

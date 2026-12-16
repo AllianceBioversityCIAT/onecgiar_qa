@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReleaseSweeper } from './release-sweeper.js';
 import type { ReleaseService } from './release.service.js';
+import type { RelockService } from './relock.service.js';
 
 // The sweeper's timer (P2-3910 bug) over a fake `ReleaseService` and fake
 // timers: no clock, no feed, no store. What it dispatches is the service's own
@@ -14,17 +15,22 @@ function setup(
   options: {
     dispatch?: () => Promise<unknown>;
     reportStuck?: () => Promise<unknown>;
+    relockDispatch?: () => Promise<unknown>;
     intervalMs?: number;
   } = {},
 ) {
   const dispatch = vi.fn(options.dispatch ?? (() => Promise.resolve({})));
   const reportStuck = vi.fn(options.reportStuck ?? (() => Promise.resolve(0)));
   const stop = vi.fn();
+  const relockDispatch = vi.fn(
+    options.relockDispatch ?? (() => Promise.resolve({})),
+  );
   const sweeper = new ReleaseSweeper(
     { dispatch, reportStuck, stop } as unknown as ReleaseService,
+    { dispatch: relockDispatch } as unknown as RelockService,
     { sweepIntervalMs: options.intervalMs ?? INTERVAL, batchPauseMs: 3000 },
   );
-  return { sweeper, dispatch, reportStuck, stop };
+  return { sweeper, dispatch, reportStuck, stop, relockDispatch };
 }
 
 describe('ReleaseSweeper', () => {
@@ -266,6 +272,52 @@ describe('ReleaseSweeper', () => {
     await vi.advanceTimersByTimeAsync(5 * INTERVAL);
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
+  // @akili-spec changes/reopen-step-one
+  it('sends the re-locks once per sweep, after the releases and before the stuck report, ten rounds at most (DD-5, S-2)', async () => {
+    const order: string[] = [];
+    const { sweeper, relockDispatch } = setup({
+      dispatch: () => {
+        order.push('releases');
+        return Promise.resolve({ attempted: 0 });
+      },
+      relockDispatch: () => {
+        order.push('relocks');
+        return Promise.resolve({});
+      },
+      reportStuck: () => {
+        order.push('stuck');
+        return Promise.resolve(0);
+      },
+    });
+    sweeper.onApplicationBootstrap();
+
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+
+    expect(order).toEqual(['releases', 'relocks', 'stuck']);
+    expect(relockDispatch).toHaveBeenCalledWith({ maxRounds: 10 });
+    await sweeper.beforeApplicationShutdown();
+  });
+
+  // @akili-spec changes/reopen-step-one
+  it('a shutdown that began during the release drain sends no re-lock call, and still reports the stuck rows', async () => {
+    const releases: Array<() => void> = [];
+    const { sweeper, relockDispatch, reportStuck } = setup({
+      dispatch: () =>
+        new Promise((resolve) => {
+          releases.push(() => resolve({ attempted: 50 }));
+        }),
+    });
+    sweeper.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+
+    const shutdown = sweeper.beforeApplicationShutdown();
+    releases[0]!();
+    await shutdown;
+
+    expect(relockDispatch).not.toHaveBeenCalled();
+    expect(reportStuck).toHaveBeenCalledTimes(1);
+  });
+
   it('shutdown signals the release service first, while the sweep is still waiting on a send (design 7.8)', async () => {
     const releases: Array<() => void> = [];
     const { sweeper, stop } = setup({

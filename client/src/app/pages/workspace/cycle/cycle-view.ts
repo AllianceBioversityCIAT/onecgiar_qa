@@ -1,6 +1,8 @@
-import { Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, DOCUMENT, ElementRef, Injector, OnInit, afterNextRender, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { HlmField, HlmFieldDescription } from '@spartan/field';
 import { HlmInput } from '@spartan/input';
+import { EarlyCellRef } from '../../../core/api/loads.models';
+import { Timeline as ApiTimeline } from '../../../core/api/cycles.models';
 import { Toasts } from '../../../core/http/toasts';
 import { QaButtonImports, QaReveal, QaTabsImports, QaStateCard } from '../../../ui';
 import { CycleSkeleton } from './cycle-skeleton';
@@ -8,8 +10,9 @@ import { CycleStore, TimelineSaveOutcome } from './cycle-store';
 import { CycleLoads } from './cycle-loads';
 import { EarlyMove } from './early-move';
 import { EarlyMoveDrawer } from './early-move-drawer';
+import { StepTwoMove } from './step-two-move';
 import { Timeline } from './cycle.mock';
-import { MenuAction, formatNumber, isStepInForce, loadTargets, stepRow, stepState, timelineStart, timelineVM } from './cycle.logic';
+import { MenuAction, formatNumber, isStepInForce, loadTargets, stepRow, stepState, timelineNow, timelineStart, timelineVM } from './cycle.logic';
 import { RomeClock } from '../../../core/domain/rome-clock';
 import { nowInRome } from '../../../core/domain/rome-date';
 import { LoadDrawer, LoadDrawerNames, RunRequest } from './load-drawer';
@@ -19,7 +22,7 @@ import { ExportCommentsDrawer, ExportCommentsPreset } from '../export/export-com
 import { ProgressDrawer, StepProgress } from './progress-drawer';
 import { StepClearEvent, StepDrawer, StepRequest, StepSaveEvent } from './step-drawer';
 import { TimelineActions } from './timeline-actions';
-import { TimelineCard } from './timeline-card';
+import { NOW_TONE, TimelineCard } from './timeline-card';
 import { TimelineDrawer, TimelineRequest, TimelineSaveEvent, TimelineSaveFeedback } from './timeline-drawer';
 import { TimelineSteps } from './timeline-steps';
 
@@ -42,7 +45,7 @@ const EMPTY_TIMELINE: Timeline = { id: '', name: '', kind: 'Sub-timeline', statu
 @Component({
   selector: 'qa-cycle-view',
   imports: [QaButtonImports, HlmField, HlmFieldDescription, HlmInput, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer, EarlyMoveDrawer],
-  providers: [CycleStore, CycleLoads, EarlyMove],
+  providers: [CycleStore, CycleLoads, EarlyMove, StepTwoMove],
   templateUrl: './cycle-view.html',
 })
 export class CycleView implements OnInit {
@@ -54,6 +57,12 @@ export class CycleView implements OnInit {
   protected readonly earlyState = computed(() => {
     const id = this.early.timeline()?.apiId;
     return id != null ? this.early.stateOf(id) : null;
+  });
+  /** Move ready groups ahead from the assessors to their program early (move-ahead-early-step-two): the step-1 strip and its drawer. */
+  protected readonly stepTwo = inject(StepTwoMove);
+  protected readonly stepTwoState = computed(() => {
+    const id = this.stepTwo.timeline()?.apiId;
+    return id != null ? this.stepTwo.stateOf(id) : null;
   });
   private readonly toasts = inject(Toasts);
   private readonly injector = inject(Injector);
@@ -73,13 +82,13 @@ export class CycleView implements OnInit {
   protected readonly officialVM = computed(() => {
     const t = this.official();
     this.clock.minute(); // timelineVM reads the clock inside (step states, "Opens today", round in force)
-    return t ? timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t)) : null;
+    return t ? timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t), this.isStepTwoMoved(t)) : null;
   });
   /** The Sub-timelines section lists sub-timelines only; the official timeline has its own card. */
   private readonly subs = computed(() => this.timelines().filter((t) => t.kind === 'Sub-timeline'));
   private readonly liveList = computed(() => this.subs().filter((t) => t.status !== 'Closed').sort(byStartDesc));
   private readonly closedList = computed(() => this.subs().filter((t) => t.status === 'Closed').sort(byStartDesc));
-  protected readonly liveVMs = computed(() => (this.clock.minute(), this.liveList().map((t) => timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t)))));
+  protected readonly liveVMs = computed(() => (this.clock.minute(), this.liveList().map((t) => timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t), this.isStepTwoMoved(t)))));
   /** Timelines holding an early move: an `early` load in GET loads, or a readiness read that counts moved results. */
   private readonly earlyOpenIds = computed(() => new Set([...this.loads.earlyTimelines(), ...this.early.movedTimelines()]));
   protected readonly closedVMs = computed(() => (this.clock.minute(), this.closedList().map((t) => timelineVM(t))));
@@ -93,6 +102,21 @@ export class CycleView implements OnInit {
     return this.loadable().has(r.timeline.id) && isStepInForce(r.timeline, r.index, this.clock.minute());
   });
   protected readonly closedTotal = computed(() => this.closedList().length);
+  /** The main batch folds its steps only while it is Scheduled (not started); folded by default. UI state only. */
+  protected readonly mainFoldable = computed(() => {
+    // The server status only changes on a reload; the steps move with the clock (officialVM reads it).
+    const ot = this.officialVM();
+    return ot?.status === 'Scheduled' && ot.steps.length > 0 && ot.steps.every((s) => s.state === 'future' && !s.waiting);
+  });
+  protected readonly mainOpen = signal(false);
+  protected readonly mainStepsShown = computed(() => !this.mainFoldable() || this.mainOpen());
+  protected readonly mainNow = timelineNow;
+  protected readonly mainTone = NOW_TONE;
+  private readonly document = inject(DOCUMENT);
+  private readonly mainTitle = viewChild<ElementRef<HTMLElement>>('mainTitle');
+  private readonly mainToggle = viewChild<ElementRef<HTMLButtonElement>>('mainToggle');
+  /** The fold button had focus when the batch stopped folding (a step opened): the title takes it, so it is never lost. */
+  private focusMainTitle = false;
 
   // ---- Drawers ----
   protected readonly peopleOpen = signal(false);
@@ -128,6 +152,18 @@ export class CycleView implements OnInit {
   constructor() {
     // Read after the first render, in the browser only: the server render and hydration both start closed.
     afterNextRender(() => this.openBatches.set(readOpenBatches()));
+    // Runs before the template drops the button: note whether it holds the focus…
+    effect(() => {
+      if (this.mainFoldable()) return;
+      const btn = untracked(() => this.mainToggle()?.nativeElement);
+      if (btn && btn === this.document.activeElement) this.focusMainTitle = true;
+    });
+    // …and once it is gone, hand the focus to the title.
+    afterRenderEffect(() => {
+      if (this.mainToggle() || !this.focusMainTitle) return;
+      this.focusMainTitle = false;
+      this.mainTitle()?.nativeElement.focus();
+    });
   }
 
   protected setBatchOpen(id: string, open: boolean): void {
@@ -145,6 +181,11 @@ export class CycleView implements OnInit {
 
   private isEarlyOpen(t: Timeline): boolean {
     return t.apiId != null && this.earlyOpenIds().has(t.apiId);
+  }
+
+  /** The timeline's step 1 → 2 matrix counts results already moved to the programs step. */
+  private isStepTwoMoved(t: Timeline): boolean {
+    return t.apiId != null && this.stepTwo.movedTimelines().has(t.apiId);
   }
 
   // ---- Lookups ----
@@ -179,6 +220,21 @@ export class CycleView implements OnInit {
   protected retryEarly(): void {
     const id = this.early.timeline()?.apiId;
     if (id != null) void this.early.read(id);
+  }
+
+  protected retryStepTwo(): void {
+    const id = this.stepTwo.timeline()?.apiId;
+    if (id != null) void this.stepTwo.read(id);
+  }
+
+  /**
+   * A move to step 2 that went through changes what can go on to step 3 (front contract § 5, `inStepTwo`): when the
+   * timeline's step 2 → 3 matrix is already on screen it is read again. Never read just for this (it reads Reporting).
+   */
+  protected async moveToStepTwo(cells: EarlyCellRef[]): Promise<void> {
+    const id = this.stepTwo.timeline()?.apiId;
+    const moved = await this.stepTwo.move(cells);
+    if (moved && id != null && this.early.stateOf(id)) void this.early.read(id);
   }
 
   protected closeSummary(open: boolean): void {
@@ -229,6 +285,15 @@ export class CycleView implements OnInit {
     this.timelineRequest.set({ timeline, handoff: { step: e.step, row: e.row, clear: e.clear, shift: e.shift } });
     this.timelineFeedback.set(null);
     this.timelineOpen.set(true);
+  }
+
+  /**
+   * Step 1 was reopened (reopen-step-one T-9): the server answered the whole timeline. Its card is replaced, and the
+   * open step editor follows it (step 1 now reads open) while the reopen summary stays on top.
+   */
+  protected stepReopened(saved: ApiTimeline): void {
+    const view = this.store.applySaved(saved);
+    this.stepRequest.update((r) => (r.timeline.apiId === saved.id ? { ...r, timeline: view } : r));
   }
 
   protected loadIntoStep(): void {

@@ -59,7 +59,7 @@
   <!-- Body of a reviewing role: what needs them first, then where the timelines are, then their own figures. -->
   <div class="flex flex-col items-stretch gap-6 px-4 pt-6 pb-8 sm:px-6 lg:px-8">
     @if (loading()) {
-      <qa-loading label="Loading your work" class="block"><qa-skeleton class="block h-[220px] rounded-xl" /></qa-loading>
+      <qa-loading label="Loading your work" class="flex flex-col gap-6"><qa-skeleton class="block h-[220px] rounded-xl" /><div class="flex flex-col gap-4 rounded-xl border border-(--border) bg-(--surface) p-5"><qa-skeleton class="block h-5 w-32 rounded-md" /><div class="grid grid-cols-2 gap-3 sm:grid-cols-5"><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg max-sm:hidden" /><qa-skeleton class="block h-28 rounded-lg max-sm:hidden" /></div></div></qa-loading>
     } @else if (!loadError() && yourWork(); as w) {
       <qa-ov-your-work [data]="w" />
     }
@@ -115,6 +115,10 @@
     @if (!loading() && lanes().length) {
       <qa-ov-timeline-lanes [lanes]="lanes()" [cycleLink]="false" (viewStages)="openStages($event)" />
     }
+    <!-- F-096: every step with its dates, read-only. -->
+    @if (!loading() && !loadError()) {
+      <qa-ov-timeline-dates [data]="timelineDates()" />
+    }
   </div>
 } @else {
 <!-- Body -->
@@ -123,7 +127,8 @@
        The timeline is in the title; program and type are the toolbar under it, as in Results (Juanpa, 2026-11-25).
        It scrolls away with the page (docs/ux-ui/design.md § 6, "Filter bar"). -->
   <qa-scope-card regionLabel="Filters">
-    <div class="flex flex-wrap items-center gap-2 lg:gap-3">
+    <!-- Phones: one row that scrolls sideways; with large text each filter took a row of its own (UX sweep 15-Dec). -->
+    <div data-testid="overview-filters" class="flex flex-wrap items-center gap-2 max-sm:-mx-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-1 max-sm:py-1 lg:gap-3 [&>*]:flex-none">
       <qa-multi-select [value]="programs()" (valueChange)="setPrograms($event)" [options]="programOptions()" label="Science program" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
       <qa-multi-select [value]="types()" (valueChange)="setTypes($event)" [options]="typeOptions()" label="Result type" [searchable]="false" panelWidth="320px" listMaxHeight="none" />
     </div>
@@ -149,10 +154,14 @@
   @if (loading()) {
     <qa-loading label="Loading the QA data" class="flex flex-col gap-6">
       <qa-skeleton class="block h-[260px] rounded-xl" />
+      <div class="flex flex-col gap-4 rounded-xl border border-(--border) bg-(--surface) p-5"><qa-skeleton class="block h-5 w-32 rounded-md" /><div class="grid grid-cols-2 gap-3 sm:grid-cols-5"><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg" /><qa-skeleton class="block h-28 rounded-lg max-sm:hidden" /><qa-skeleton class="block h-28 rounded-lg max-sm:hidden" /></div></div>
       <qa-skeleton class="block h-[420px] rounded-xl" />
     </qa-loading>
   } @else if (!loadError()) {
     <qa-ov-timeline-lanes [lanes]="lanes()" (viewStages)="openStages($event)" />
+
+    <!-- F-096: every step with its dates, read-only (the editable timeline is in Cycle). -->
+    <qa-ov-timeline-dates [data]="timelineDates()" />
 
     <!-- How is the cycle going? -->
     <qa-ov-cycle-hero [data]="hero()" />

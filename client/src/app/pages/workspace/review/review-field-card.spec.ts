@@ -296,4 +296,15 @@ describe('ReviewFieldCard: Before / Now (F-064)', () => {
       expect(span.classList).toContain('whitespace-pre-line');
     }
   });
+
+  // Large text: the block clips with overflow-hidden + rounded-lg, and with px-0 the view-only text sits on the rounded corner;
+  // the radius grows with the root font, so the first letter of Before and the last of Now were cut. View only has no fill to clip.
+  it('does not clip a view-only Before / Now at the rounded corner (large text)', () => {
+    const el = render(
+      field({ key: 'general.x', label: 'X', value: 8, labels: { initiatives: { '8': 'SP08' } }, updated: true, previous: { value: 7, labels: null, notApplicable: false } }),
+    );
+    const block = el.querySelector('[data-testid="before-value"]')!.parentElement!.parentElement!;
+    expect(block.classList).toContain('group-data-[view=true]/field:overflow-visible');
+    expect(block.classList).toContain('group-data-[view=true]/field:rounded-none');
+  });
 });

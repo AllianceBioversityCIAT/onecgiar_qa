@@ -13,6 +13,7 @@ import {
 } from '../src/ingestion/results-feed.port.js';
 import { ReleaseSweeper } from '../src/assessment/release-sweeper.js';
 import { ReleaseService } from '../src/assessment/release.service.js';
+import { RelockService } from '../src/assessment/relock.service.js';
 import {
   bearer,
   buildAssessmentApp,
@@ -359,10 +360,11 @@ describe('the release outbox (e2e)', () => {
       };
       // The end's own dispatch sends and acknowledges the row once; then the row is made due again for the race.
       const first = a.app.get(ReleaseSweeper);
-      const second = new ReleaseSweeper(a.app.get(ReleaseService), {
-        sweepIntervalMs: 0,
-        batchPauseMs: 0,
-      });
+      const second = new ReleaseSweeper(
+        a.app.get(ReleaseService),
+        a.app.get(RelockService),
+        { sweepIntervalMs: 0, batchPauseMs: 0 },
+      );
       await endIt();
       await vi.waitFor(() => expect(calls).toBe(1));
       answer();

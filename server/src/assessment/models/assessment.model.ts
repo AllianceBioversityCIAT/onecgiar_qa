@@ -8,15 +8,19 @@ import {
 } from '@nestjs/swagger';
 import { commentStates } from '../../database/drizzle/schema/assessment-comments.js';
 import {
+  MovedToStepTwoModel,
   SpClarificationModel,
   SpResponseModel,
 } from '../sp-view/models/sp-view.model.js';
 import { QA_STATUSES, type QaStatus } from '../qa-status.js';
+import { AssessmentReportingChangeModel } from './reporting-change.model.js';
 import {
   WorklistAssessedByModel,
   WorklistProgramModel,
   WorklistResultTypeModel,
 } from './worklist.model.js';
+
+export { AssessmentReportingChangeModel };
 
 /** OpenAPI models of the assessment view (design 6, FR-8, FR-9). The service's view is what they describe. */
 
@@ -299,35 +303,6 @@ export class AssessmentThreadItemModel {
   choices!: string[];
 }
 
-/** P2-3917 AC6: when a field's Reporting value was first seen changed. */
-export class AssessmentReportingChangeModel {
-  @ApiProperty({
-    type: String,
-    format: 'date-time',
-    description:
-      'The first time the PPU view saw the Reporting value differ from the value the Lead and the TPB judged (the round-2 snapshot)',
-  })
-  detectedAt!: string;
-
-  @ApiProperty({
-    required: false,
-    description:
-      "The field's current Reporting value, raw (the client formats it with the field's labels). Present only when this request read it from Reporting (the PPU, on a pending result); absent otherwise",
-  })
-  value?: unknown;
-
-  @ApiPropertyOptional({
-    type: 'object',
-    additionalProperties: {
-      type: 'object',
-      additionalProperties: { type: 'string', nullable: true },
-    },
-    description:
-      "The Reporting labels of the same read as `value`, as `{ control list: { id: label } }`, cut to the lists the field names (the field's own `labels` hold only what the snapshot had). Present only next to `value` and only when Reporting sent labels for those lists; the client merges them over the field's `labels` to format `value`",
-  })
-  labels?: Record<string, Record<string, string | null>>;
-}
-
 /** F-064: the value the previous load held for an updated round-2 field. */
 export class AssessmentPreviousValueModel {
   @ApiProperty({
@@ -478,6 +453,22 @@ export class AssessmentFieldModel {
       'Only on the AI level fields (IRL, IUL): the PRMS level number (0-9) of the snapshot, or null when it has none (loaded before the number was captured). `value` is an option id, never the level',
   })
   reportedLevel?: number | null;
+
+  // @akili-spec changes/review-evidence-per-entry
+  @ApiPropertyOptional({
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        resultId: { type: 'number', example: 101 },
+        label: { type: 'string', nullable: true, example: 'P-101 - Seed kit' },
+      },
+      required: ['resultId', 'label'],
+    },
+    description:
+      'Only on the complementary field (`ipsr_step_3.complementary_components`): the element behind each entry, aligned with `value` (same length and order). Absent when the pairing with the bundle field cannot be trusted',
+  })
+  entryElements?: Array<{ resultId: number; label: string | null }>;
 
   @ApiProperty({
     type: Boolean,
@@ -667,6 +658,13 @@ export class AssessmentViewModel {
       "Round 2: how far the Lead's review reaches. `all` when the result was not finished in round 1 (every Assessed field takes a validation and a comment), `core` otherwise (core fields only). Absent in round 1 and for a TPB or PPU reader, who stay core-only",
   })
   leadScope?: 'core' | 'all';
+
+  @ApiPropertyOptional({
+    type: MovedToStepTwoModel,
+    description:
+      'Present only when the result was moved to step 2 before it opened by date (when and by which move); absent otherwise',
+  })
+  movedToStepTwo?: MovedToStepTwoModel;
 
   @ApiProperty({
     type: [AssessmentSectionModel],

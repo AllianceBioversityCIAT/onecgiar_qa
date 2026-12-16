@@ -1,11 +1,14 @@
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Cycle } from '../../../core/api/cycles.models';
 import { Toasts } from '../../../core/http/toasts';
 import { CycleLoads } from './cycle-loads';
 import { CycleStore, TimelineSaveOutcome } from './cycle-store';
 import { CycleView } from './cycle-view';
 import { EarlyMove } from './early-move';
+import { EarlyMoveDrawer } from './early-move-drawer';
+import { StepTwoMove } from './step-two-move';
 
 // @akili-spec changes/cycle-reporting-phase
 /** Only what the view reads; the PRMS phase call is the one the tests steer. */
@@ -92,7 +95,7 @@ describe('CycleView PRMS phase', () => {
     store = new FakeStore();
     toast = { error: vi.fn() };
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }, { provide: StepTwoMove, useClass: FakeEarly }] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: toast }] });
   });
@@ -246,7 +249,7 @@ describe('CycleView PRMS IPSR phase', () => {
     store = new FakeStore();
     toast = { error: vi.fn() };
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }, { provide: StepTwoMove, useClass: FakeEarly }] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: toast }] });
   });
@@ -372,5 +375,75 @@ describe('CycleView PRMS IPSR phase', () => {
   it('shows no IPSR row without an active cycle', async () => {
     await mount(null);
     expect(q('cycle-reporting-ipsr-phase')).toBeNull();
+  });
+});
+
+// @akili-spec changes/move-ahead-early-step-two (front contract § 1-2: the step-1 strip's drawer; § 5: the chain)
+describe('CycleView: the two early moves', () => {
+  let store: FakeStore;
+  let early: FakeEarly;
+  let stepTwo: FakeEarly;
+  let fixture: ComponentFixture<CycleView>;
+  const T58 = { id: 't58', apiId: 58, name: 'December batch' };
+  const CELLS = [{ programId: 3, resultTypeKey: 'policy_change' }];
+  const drawers = () => fixture.debugElement.queryAll(By.directive(EarlyMoveDrawer)).map((d) => d.componentInstance as EarlyMoveDrawer);
+  const drawerOf = (kind: string) => drawers().find((d) => d.kind() === kind)!;
+  const settle = async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+
+  beforeEach(async () => {
+    store = new FakeStore();
+    early = new FakeEarly();
+    stepTwo = new FakeEarly();
+    stepTwo.timeline.set(T58 as never);
+    stepTwo.move.mockResolvedValue(true);
+    TestBed.overrideComponent(CycleView, {
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: stepTwo }] },
+    });
+    TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: { error: vi.fn() } }] });
+    store.cycle.set(cycle(null));
+    fixture = TestBed.createComponent(CycleView);
+    await settle();
+  });
+
+  it('has one drawer per move: step 2 → 3 and step 1 → 2, each on its own service', () => {
+    expect(drawers().map((d) => d.kind()).sort()).toEqual(['step-three', 'step-two']);
+    expect(drawerOf('step-two').timeline()).toEqual(T58);
+    expect(drawerOf('step-three').timeline()).toBeNull();
+  });
+
+  it('the step 1 → 2 drawer moves through StepTwoMove, never through the load of step 3', async () => {
+    drawerOf('step-two').move.emit(CELLS);
+    await settle();
+    expect(stepTwo.move).toHaveBeenCalledWith(CELLS);
+    expect(early.move).not.toHaveBeenCalled();
+  });
+
+  it('a move to step 2 that went through reads the step 2 → 3 matrix again when that timeline already showed it', async () => {
+    early.stateOf.mockReturnValue({ status: 'ready' } as never);
+    drawerOf('step-two').move.emit(CELLS);
+    await settle();
+    expect(early.read).toHaveBeenCalledWith(58);
+  });
+
+  it('it reads nothing of step 2 → 3 when that matrix was never read, nor when the move was refused', async () => {
+    drawerOf('step-two').move.emit(CELLS);
+    await settle();
+    expect(early.read).not.toHaveBeenCalled();
+    early.stateOf.mockReturnValue({ status: 'ready' } as never);
+    stepTwo.move.mockResolvedValue(false);
+    drawerOf('step-two').move.emit(CELLS);
+    await settle();
+    expect(early.read).not.toHaveBeenCalled();
+  });
+
+  it('"Try again" in the step 1 → 2 drawer reads its own matrix', async () => {
+    drawerOf('step-two').retry.emit();
+    await settle();
+    expect(stepTwo.read).toHaveBeenCalledWith(58);
+    expect(early.read).not.toHaveBeenCalled();
   });
 });

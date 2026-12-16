@@ -22,10 +22,12 @@ import {
   type MembershipFacts,
 } from '../../src/assessment/scope.js';
 import type {
+  WorklistAssessor,
   WorklistPageCriteria,
   WorklistRecord,
   WorklistScope,
   WorklistStatusCount,
+  WorklistKpTypeCount,
   WorklistStep,
   WorklistStore,
   WorklistTimeline,
@@ -76,13 +78,19 @@ import type {
   AssessmentUnitOfWork,
 } from '../../src/assessment/assessment.unit-of-work.js';
 import type { ReleaseDispatcher } from '../../src/assessment/release.service.js';
-import { IN_FLIGHT_TOLERANCE_MS } from '../../src/assessment/release.store.js';
+import { InMemoryRelockWriteStore } from './in-memory-relock.js';
+import {
+  END_AUDIT_ACTIONS,
+  IN_FLIGHT_TOLERANCE_MS,
+} from '../../src/assessment/release.store.js';
 import type {
   ClaimOptions,
   DueRelease,
+  LateRelock,
   LockedReleaseAssessment,
   ReleaseListItem,
   ReleaseListStatus,
+  ReleaseRowState,
   ReleaseSettle,
   ReleaseStore,
   ReleaseWriteStore,
@@ -126,6 +134,17 @@ export interface FakeTimeline {
   programIds?: number[];
 }
 
+/** `step_two_moves` row (changes/move-ahead-early-step-two). */
+export interface FakeStepTwoMove {
+  id: number;
+  timelineId: number;
+  cells: Array<{ programId: number; resultTypeKey: string }>;
+  counts: { returned: number; qualityAssessed: number };
+  movedBy: number;
+  movedAt: Date;
+  requestId: string | null;
+}
+
 export interface FakeTimelineUser {
   timelineId: number;
   userId: number;
@@ -150,6 +169,17 @@ export interface FakeMembership {
   roundOneUnfinishedAt?: Date | null;
   /** `timeline_results.moved_early_at` (changes/move-ahead-early, DD-6): set = moved early; absent = NULL. */
   movedEarlyAt?: Date | null;
+  /** `timeline_results.kp_type`, `kp_type_key`, `kp_is_melia`, `kp_group` (changes/worklist-kp-type-melia); absent = NULL. */
+  kpType?: string | null;
+  kpTypeKey?: string | null;
+  kpIsMelia?: boolean | null;
+  kpGroup?: string | null;
+  /** `timeline_results.is_replicated` (changes/result-origin-new-updated): true = updated, false = new; null or absent = unknown. */
+  isReplicated?: boolean | null;
+  /** `timeline_results.moved_to_step_two_at` (changes/move-ahead-early-step-two): set = ended by an early move to step 2; absent = NULL. */
+  movedToStepTwoAt?: Date | null;
+  /** `timeline_results.step_two_move_id`: the move that ended it; absent = NULL. */
+  stepTwoMoveId?: number | null;
   /** `timeline_results.round_one_unreviewed_keys` (FR-12), kept by the step-1 close; absent = NULL. */
   roundOneUnreviewedKeys?: string[] | null;
   changedFields?: string[] | null;
@@ -160,6 +190,10 @@ export interface FakeMembership {
   /** The phase's result id (default: the result code) and year (default: the cycle's year, 2026). */
   resultId?: number;
   phaseYear?: number;
+  /** `timeline_results.lead_center_id`, `lead_center_label`, `lead_center_read_at` (sp-view-filters-export); absent = NULL. */
+  leadCenterId?: string | null;
+  leadCenterLabel?: string | null;
+  leadCenterReadAt?: Date | null;
 }
 
 export interface FakeAssessment {
@@ -225,7 +259,40 @@ export interface FakeCommentDecision {
 
 /** One `assessment_releases` row, as the write side queued it. */
 export interface FakeRelease extends NewReleaseRow {
-  status: 'pending' | 'sent' | 'refused';
+  status: 'pending' | 'sent' | 'refused' | 'cancelled';
+  /** reopen-step-one (migration 0029): the reopen that cancelled or superseded the row. */
+  reopenId?: number | null;
+  /** reopen-step-one: set when a reopen superseded a sent row; it is then no longer live. */
+  supersededAt?: Date | null;
+}
+
+/** One `assessment_relocks` row (reopen-step-one FR-5): the columns the release ack writes. */
+export interface FakeRelock {
+  reopenId: number;
+  timelineResultId: number;
+  resultId: number;
+  phaseYear: number;
+  status: 'pending' | 'taken' | 'not_taken' | 'superseded';
+  reason: string | null;
+  createdAt: Date;
+  answeredAt: Date | null;
+}
+
+/** The outbox columns of a re-lock row that `FakeRelock` does not carry (T-6), kept beside it so a spec that compares a queued row whole is unchanged. */
+export interface FakeRelockMeta {
+  id: number;
+  attempts: number;
+  leaseUntil: Date | null;
+  changesCheckedAt: Date | null;
+}
+
+/** One `timeline_reopens` row, reduced to what the late ack and the re-lock service rewrite (N-1). */
+export interface FakeReopen {
+  id: number;
+  /** The reopen's timeline (default 1); the re-lock settle takes its lock. */
+  timelineId?: number;
+  settledAt: Date | null;
+  settledCounts: Record<string, number> | null;
 }
 
 /**
@@ -406,6 +473,9 @@ export class InMemoryAssessmentWorld {
     detectedAt: Date;
   }> = [];
   timelines: FakeTimeline[] = [];
+  /** `step_two_moves` rows, append-only. */
+  stepTwoMoves: FakeStepTwoMove[] = [];
+  nextStepTwoMoveId = 1;
   timelineUsers: FakeTimelineUser[] = [];
   memberships: FakeMembership[] = [];
   assessments: FakeAssessment[] = [];
@@ -430,6 +500,11 @@ export class InMemoryAssessmentWorld {
   /** The outbox columns of each release, by assessment id (T-12). */
   releaseMeta = new Map<number, FakeReleaseMeta>();
   nextReleaseId = 500;
+  /** The re-lock rows (reopen-step-one) and the reopens they belong to. */
+  relocks: FakeRelock[] = [];
+  relockMeta = new Map<FakeRelock, FakeRelockMeta>();
+  nextRelockId = 800;
+  reopens: FakeReopen[] = [];
   /** Release ids (outbox ids) another dispatcher holds `FOR UPDATE`: `SKIP LOCKED` leaves them out of a claim. */
   lockedReleaseIds = new Set<number>();
   /** The saved quick comments of every role. */
@@ -512,6 +587,21 @@ export class InMemoryAssessmentWorld {
         sentAt: null,
       };
       this.releaseMeta.set(release.assessmentId, meta);
+    }
+    return meta;
+  }
+
+  /** The outbox columns of a re-lock row, created on first use. */
+  relockMetaOf(relock: FakeRelock): FakeRelockMeta {
+    let meta = this.relockMeta.get(relock);
+    if (meta === undefined) {
+      meta = {
+        id: this.nextRelockId++,
+        attempts: 0,
+        leaseUntil: null,
+        changesCheckedAt: null,
+      };
+      this.relockMeta.set(relock, meta);
     }
     return meta;
   }
@@ -600,6 +690,34 @@ export class InMemoryWorklistStore implements WorklistStore {
         ) {
           return false;
         }
+        if (
+          filters.kpTypeKeys.length > 0 &&
+          (r.kpTypeKey === null ||
+            r.kpTypeKey === undefined ||
+            !filters.kpTypeKeys.includes(r.kpTypeKey))
+        ) {
+          return false;
+        }
+        if (filters.meliaOnly && r.kpIsMelia !== true) return false;
+        // @akili-spec changes/worklist-assessor-filter (WAF-R-1): the row's own `assessedBy`, same rule as the SQL predicate.
+        if (
+          filters.assessorIds.length > 0 &&
+          !r.assessedBy.some((u) => filters.assessorIds.includes(u.userId))
+        ) {
+          return false;
+        }
+        // changes/result-origin-new-updated (DD-3): same semantics as the SQL; an unknown row matches no origin.
+        if (filters.origins.length > 0) {
+          const wanted = (origin: 'new' | 'updated') =>
+            filters.origins.includes(origin);
+          const keep =
+            r.isReplicated === true
+              ? wanted('updated')
+              : r.isReplicated === false
+                ? wanted('new')
+                : false;
+          if (!keep) return false;
+        }
         if (q !== null) {
           const byCode = String(r.resultCode).startsWith(q);
           const byTitle = (r.title ?? '').toLowerCase().includes(q);
@@ -641,18 +759,82 @@ export class InMemoryWorklistStore implements WorklistStore {
     const groups = new Map<string, WorklistStatusCount>();
     for (const r of this.listed(scope)) {
       const key = `${r.status}|${r.assessmentStatus}`;
-      const held = groups.get(key);
+      let held = groups.get(key);
       if (held === undefined) {
-        groups.set(key, {
+        held = {
           status: r.status,
           assessmentStatus: r.assessmentStatus,
-          count: 1,
-        });
+          count: 0,
+          leadValidated: 0,
+          leadEscalated: 0,
+          leadNotYet: 0,
+        };
+        groups.set(key, held);
+      }
+      held.count += 1;
+      // changes/lead-round-two-counts (DD-1): the bucket from the Lead row, never the current step.
+      const bucket = this.leadBucket(r);
+      if (bucket === 'validated') held.leadValidated! += 1;
+      else if (bucket === 'escalated') held.leadEscalated! += 1;
+      else if (bucket === 'not_yet') held.leadNotYet! += 1;
+    }
+    return Promise.resolve([...groups.values()]);
+  }
+
+  kpTypes(scope: WorklistScope): Promise<WorklistKpTypeCount[]> {
+    this.world.statements += 1;
+    // Grouped like the SQL: by key and stored label, case-exact (the `utf8mb4_bin` columns).
+    const groups = new Map<string, WorklistKpTypeCount>();
+    for (const r of this.listed(scope)) {
+      if (r.kpTypeKey === null || r.kpTypeKey === undefined) continue;
+      if (r.kpType === null || r.kpType === undefined) continue;
+      const id = JSON.stringify([r.kpTypeKey, r.kpType]);
+      const held = groups.get(id);
+      if (held === undefined) {
+        groups.set(id, { typeKey: r.kpTypeKey, type: r.kpType, count: 1 });
       } else {
         held.count += 1;
       }
     }
     return Promise.resolve([...groups.values()]);
+  }
+
+  /** @akili-spec changes/worklist-assessor-filter (WAF-R-2): the users of `assessedBy` over the scope, once each. */
+  findAssessors(scope: WorklistScope): Promise<WorklistAssessor[]> {
+    // The Drizzle adapter runs two reads (round 1 reviewers, round 2 finishers).
+    this.world.statements += 2;
+    const byId = new Map<number, WorklistAssessor>();
+    for (const r of this.listed(scope)) {
+      for (const u of r.assessedBy) {
+        byId.set(u.userId, { id: u.userId, nickname: u.nickname });
+      }
+    }
+    return Promise.resolve([...byId.values()]);
+  }
+
+  /**
+   * changes/lead-round-two-counts (DD-1), the TS twin of `leadBucketSumSql`:
+   * round 2 only; the membership's own row at the `lead_assessors` step wins
+   * (`quality_assessed` validated, `escalated` escalated); otherwise not yet
+   * only while the membership is open and pending.
+   */
+  private leadBucket(record: {
+    membershipId: number;
+    round: number;
+    ended: boolean;
+    membershipStatus: TimelineResultStatus;
+  }): 'validated' | 'escalated' | 'not_yet' | null {
+    if (record.round !== 2) return null;
+    const membership = this.world.memberships.find(
+      (m) => m.id === record.membershipId,
+    );
+    if (membership === undefined) return null;
+    const lead = this.world.leadAssessment(membership)?.status;
+    if (lead === 'quality_assessed') return 'validated';
+    if (lead === 'escalated') return 'escalated';
+    return !record.ended && record.membershipStatus === 'pending'
+      ? 'not_yet'
+      : null;
   }
 
   /** Memberships the scope lists (T-3 predicate), joined and with the auto-validated hiding. */
@@ -661,15 +843,19 @@ export class InMemoryWorklistStore implements WorklistStore {
       assessmentStatus: ResultAssessmentStatus | null;
     }
   > {
+    // The clock reads 2026-01-01: `open` = in progress, `early` (changes/move-ahead-early-step-two) = upcoming, else closed.
+    const step2 = scope.clarificationWindowOpen
+      ? { opensAt: '2000-01-01T00:00', closesAt: '2999-01-01T00:00' }
+      : scope.clarificationWindowEarly === true
+        ? { opensAt: '2999-01-01T00:00', closesAt: '2999-02-01T00:00' }
+        : { opensAt: '2000-01-01T00:00', closesAt: '2000-01-02T00:00' };
     const timing = {
       steps: [
         {
           position: 2,
           audience: 'programs' as const,
-          opensAt: '2000-01-01T00:00' as RomeMinute,
-          closesAt: (scope.clarificationWindowOpen
-            ? '2999-01-01T00:00'
-            : '2000-01-02T00:00') as RomeMinute,
+          opensAt: step2.opensAt as RomeMinute,
+          closesAt: step2.closesAt as RomeMinute,
         },
       ],
       now: '2026-01-01T00:00' as RomeMinute,
@@ -696,6 +882,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         leadEscalated: this.world.leadEscalated(m),
         tpbEscalated: this.world.tpbEscalated(m),
         movedEarly: (m.movedEarlyAt ?? null) !== null,
+        movedToStepTwo: (m.movedToStepTwoAt ?? null) !== null,
       };
       const authoredClarification = this.world.comments.some(
         (c) =>
@@ -712,7 +899,12 @@ export class InMemoryWorklistStore implements WorklistStore {
         assessmentStatus: assessment?.status ?? null,
         currentStep: this.world.stepAudienceOf(m, assessment),
         ppuStepClosed: scope.ppuStepClosed === true,
-        programsStepStarted: scope.programsStepStarted,
+        // P-12, as the SQL: the timeline flag OR the row's own stamp (left out stays left out).
+        programsStepStarted:
+          scope.programsStepStarted === undefined
+            ? undefined
+            : scope.programsStepStarted ||
+              (m.movedToStepTwoAt ?? null) !== null,
         // The two inputs of design 7.6, as the SQL reads them.
         roundOneUnfinished: (m.roundOneUnfinishedAt ?? null) !== null,
         signedOff: this.world.signedOff(assessment?.id),
@@ -743,6 +935,11 @@ export class InMemoryWorklistStore implements WorklistStore {
         leadEscalated: facts.leadEscalated === true,
         tpbEscalated: facts.tpbEscalated === true,
         movedEarly: facts.movedEarly === true,
+        kpType: m.kpType ?? null,
+        kpTypeKey: m.kpTypeKey ?? null,
+        kpIsMelia: m.kpIsMelia ?? null,
+        kpGroup: m.kpGroup ?? null,
+        isReplicated: m.isReplicated ?? null,
         comments:
           assessment === undefined
             ? 0
@@ -925,6 +1122,15 @@ export class InMemoryAssessmentStore implements AssessmentStore {
       reportingState: found.reportingState ?? null,
       roundOneUnfinished: (found.roundOneUnfinishedAt ?? null) !== null,
       movedEarly: (found.movedEarlyAt ?? null) !== null,
+      movedToStepTwo: (found.movedToStepTwoAt ?? null) !== null,
+      // As the Drizzle store: the instant and the move id only on a stamped membership.
+      ...((found.movedToStepTwoAt ?? null) !== null &&
+      (found.stepTwoMoveId ?? null) !== null
+        ? {
+            movedToStepTwoAt: found.movedToStepTwoAt,
+            stepTwoMoveId: found.stepTwoMoveId,
+          }
+        : {}),
       signedOff: this.world.signedOff(assessment?.id),
       snapshotSk: found.snapshotSk ?? `SNAP#${found.resultCode}`,
       cycleYear: timeline?.cycleYear ?? 2026,
@@ -1419,6 +1625,9 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
           membershipEnded:
             this.world.memberships.find((m) => m.id === timelineResultId)
               ?.ended ?? false,
+          membershipMovedToStepTwo:
+            (this.world.memberships.find((m) => m.id === timelineResultId)
+              ?.movedToStepTwoAt ?? null) !== null,
         };
   }
 
@@ -2016,6 +2225,12 @@ export class InMemoryReleaseStore implements ReleaseStore {
         const meta = this.world.metaOf(release);
         return (
           release.status === 'pending' &&
+          // reopen-step-one (DD-14): a result with a `pending` re-lock waits, as in the real claim.
+          !this.world.relocks.some(
+            (relock) =>
+              relock.timelineResultId === release.timelineResultId &&
+              relock.status === 'pending',
+          ) &&
           !(options.skipIds ?? []).includes(meta.id) &&
           (meta.leaseUntil === null ||
             meta.leaseUntil < now ||
@@ -2134,6 +2349,110 @@ export class InMemoryReleaseWriteStore implements ReleaseWriteStore {
     });
     return Promise.resolve(true);
   }
+
+  lastEndActor(
+    assessmentId: number,
+  ): Promise<{ actorId: number | null } | undefined> {
+    this.world.writeLog.push('lastEndActor');
+    const ends = this.world.audits.filter(
+      (a) =>
+        a.assessmentId === assessmentId && END_AUDIT_ACTIONS.includes(a.action),
+    );
+    const last = ends[ends.length - 1];
+    return Promise.resolve(
+      last === undefined ? undefined : { actorId: last.actorId },
+    );
+  }
+
+  readState(id: number): Promise<ReleaseRowState | undefined> {
+    this.world.writeLog.push('readReleaseState');
+    const release = this.world.releases.find(
+      (r) => this.world.metaOf(r).id === id,
+    );
+    return Promise.resolve(
+      release === undefined
+        ? undefined
+        : { status: release.status, reopenId: release.reopenId ?? null },
+    );
+  }
+
+  settleCancelled(settle: {
+    id: number;
+    reason: string | null;
+    at: Date;
+  }): Promise<boolean> {
+    this.world.writeLog.push('settleCancelledRelease');
+    const release = this.world.releases.find(
+      (r) => this.world.metaOf(r).id === settle.id,
+    );
+    // The conditional UPDATE: it matches the row only while it is `cancelled`.
+    if (release === undefined || release.status !== 'cancelled') {
+      return Promise.resolve(false);
+    }
+    const meta = this.world.metaOf(release);
+    release.status = 'sent';
+    release.supersededAt = settle.at;
+    meta.reason = settle.reason;
+    meta.sentAt = settle.at;
+    this.undo.push(() => {
+      release.status = 'cancelled';
+      delete release.supersededAt;
+      meta.reason = null;
+      meta.sentAt = null;
+    });
+    return Promise.resolve(true);
+  }
+
+  queueRelock(relock: LateRelock): Promise<void> {
+    this.world.writeLog.push('queueRelock');
+    // The unique key (reopen, membership): a re-lock the reopen queued earlier stays; a `qaed` ack turns a still-`pending` one into `not_taken`.
+    const queued = this.world.relocks.find(
+      (r) =>
+        r.reopenId === relock.reopenId &&
+        r.timelineResultId === relock.timelineResultId,
+    );
+    if (queued !== undefined) {
+      if (relock.status === 'not_taken' && queued.status === 'pending') {
+        const before = { ...queued };
+        Object.assign(queued, {
+          status: 'not_taken',
+          reason: relock.reason,
+          answeredAt: relock.at,
+        });
+        this.undo.push(() => Object.assign(queued, before));
+      }
+      return Promise.resolve();
+    }
+    const row: FakeRelock = {
+      reopenId: relock.reopenId,
+      timelineResultId: relock.timelineResultId,
+      resultId: relock.resultId,
+      phaseYear: relock.phaseYear,
+      status: relock.status,
+      reason: relock.reason,
+      createdAt: relock.at,
+      answeredAt: relock.status === 'pending' ? null : relock.at,
+    };
+    this.world.relocks.push(row);
+    this.undo.push(() => {
+      this.world.relocks = this.world.relocks.filter((r) => r !== row);
+    });
+    return Promise.resolve();
+  }
+
+  clearSettled(reopenId: number): Promise<void> {
+    this.world.writeLog.push('clearSettled');
+    const reopen = this.world.reopens.find((r) => r.id === reopenId);
+    if (reopen === undefined) return Promise.resolve();
+    const { settledAt, settledCounts } = reopen;
+    reopen.settledAt = null;
+    reopen.settledCounts = null;
+    this.undo.push(() => {
+      reopen.settledAt = settledAt;
+      reopen.settledCounts = settledCounts;
+    });
+    return Promise.resolve();
+  }
 }
 
 /** The membership ends of an ack, over the world's memberships, with the same conditions as the Drizzle store. */
@@ -2145,7 +2464,10 @@ export class InMemoryMembershipEnds {
 
   endAsReleasedQaed(id: number, at: Date): Promise<EndAsReleasedQaedOutcome> {
     this.world.writeLog.push('endAsReleasedQaed');
-    return Promise.resolve(this.end(id, at, 'released_qaed', false));
+    // roundOneOnly = false: `end` never answers `not_round_1` here, as the Drizzle store.
+    return Promise.resolve(
+      this.end(id, at, 'released_qaed', false) as EndAsReleasedQaedOutcome,
+    );
   }
 
   endAsReturned(id: number, at: Date): Promise<EndAsReturnedOutcome> {
@@ -2196,6 +2518,7 @@ export class InMemoryAssessmentUnitOfWork implements AssessmentUnitOfWork {
       return await work({
         assessments: new InMemoryAssessmentWriteStore(this.world, undo),
         releases: new InMemoryReleaseWriteStore(this.world, undo),
+        relocks: new InMemoryRelockWriteStore(this.world, undo),
         loads: new InMemoryMembershipEnds(this.world, undo),
         idempotency: {
           markExecuted: async (reservation: Reservation, targetId: number) => {

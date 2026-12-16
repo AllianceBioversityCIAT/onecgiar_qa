@@ -388,3 +388,46 @@ export function titleOf(values: Record<string, unknown>): string | null {
   if (title.length <= TITLE_MAX_CHARACTERS) return title;
   return Array.from(title).slice(0, TITLE_MAX_CHARACTERS).join('');
 }
+
+/** The longest code and label the `timeline_results` lead center columns hold, in characters. */
+export const LEAD_CENTER_ID_MAX_CHARACTERS = 32;
+export const LEAD_CENTER_LABEL_MAX_CHARACTERS = 255;
+
+export interface LeadCenter {
+  leadCenterId: string | null;
+  leadCenterLabel: string | null;
+}
+
+/**
+ * SVF-R-4, design 7.1: the lead center a load copies onto the membership, from
+ * `values['contributors.lead_center']` and `labels.centers`. A non-empty trimmed
+ * string is the code, a finite number becomes its text (P-5); anything else, or a
+ * code longer than 32 characters (it would not fit the column), is no center.
+ * The label is `labels.centers[code]` when that is a string, cut to 255
+ * characters on a code point boundary like the title; otherwise null. The load
+ * and the startup backfill share this one rule.
+ */
+export function leadCenterOf(
+  values: Record<string, unknown>,
+  labels?: Record<string, Record<string, string | null>> | null,
+): LeadCenter {
+  const none: LeadCenter = { leadCenterId: null, leadCenterLabel: null };
+  const raw = values['contributors.lead_center'];
+  let code: string;
+  if (typeof raw === 'string') code = raw.trim();
+  else if (typeof raw === 'number' && Number.isFinite(raw)) code = String(raw);
+  else return none;
+  if (code === '' || code.length > LEAD_CENTER_ID_MAX_CHARACTERS) return none;
+  const label = labels?.centers?.[code];
+  return {
+    leadCenterId: code,
+    leadCenterLabel:
+      typeof label === 'string'
+        ? label.length <= LEAD_CENTER_LABEL_MAX_CHARACTERS
+          ? label
+          : Array.from(label)
+              .slice(0, LEAD_CENTER_LABEL_MAX_CHARACTERS)
+              .join('')
+        : null,
+  };
+}

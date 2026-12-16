@@ -18,7 +18,7 @@ import { SpCsvDownload } from './sp-csv-download';
 import { STEP_STATE_LABEL, statusLabel, statusTone, stepTone, stepWindow } from './sp-format';
 import { SpResultsRowsSkeleton, SpResultsSkeleton } from './sp-results-skeleton';
 import { SpResultsSummary, SpResultsSummarySkeleton } from './sp-results-summary';
-import { toggleSlice } from './sp-summary';
+import { inStatusOrder, toggleSlice } from './sp-summary';
 
 interface LoadedResults {
   readonly timelineId: number | null;
@@ -436,8 +436,9 @@ export class SpResultsPage {
     return this.timelines.hasValue() ? (this.timelines.value().timelines.find((t) => t.id === id)?.step ?? null) : null;
   });
 
+  /** In the ring's order (Quality Assessed, Returned, …, Pending, Auto-validated), not the server's (UX sweep 15-Dec). */
   protected readonly statusOptions = computed<readonly QaMultiSelectOption[]>(() =>
-    (this.current()?.options.statuses ?? []).map((o) => ({ value: o.key, label: o.label })),
+    inStatusOrder(this.current()?.options.statuses ?? [], (o) => o.key).map((o) => ({ value: o.key, label: o.label })),
   );
   /** The QA status keys the status filter offers: the overview can pick only these. */
   protected readonly statusKeys = computed(() => this.statusOptions().map((o) => o.value));

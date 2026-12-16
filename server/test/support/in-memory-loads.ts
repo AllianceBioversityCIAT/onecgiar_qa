@@ -6,7 +6,11 @@ import type {
   NewTimelineAuditEvent,
   TimelineAuditEvent,
 } from '../../src/database/drizzle/schema/timeline-audit-events.js';
-import type { TimelineLoad } from '../../src/database/drizzle/schema/timeline-loads.js';
+import type {
+  TimelineLoad,
+  TimelineLoadEarlyCell,
+} from '../../src/database/drizzle/schema/timeline-loads.js';
+import type { RoundOneCellStamps } from '../../src/ingestion/early-readiness.js';
 import type { TimelineProgram } from '../../src/database/drizzle/schema/timeline-programs.js';
 import type { TimelineResultType } from '../../src/database/drizzle/schema/timeline-result-types.js';
 import type {
@@ -224,7 +228,10 @@ export class InMemoryLoadsStore implements LoadsStore {
   }
 
   /** Design 7.7: pending, not ended, round 1, not marked, and its step-1 assessment open or absent. */
-  async countOpenRoundOne(timelineId: number): Promise<number> {
+  async countOpenRoundOne(
+    timelineId: number,
+    cells?: readonly TimelineLoadEarlyCell[],
+  ): Promise<number> {
     return this.t.results.filter(
       (r) =>
         r.timelineId === timelineId &&
@@ -232,8 +239,41 @@ export class InMemoryLoadsStore implements LoadsStore {
         r.endedAt === null &&
         (r.entryRound ?? 1) === 1 &&
         (r.roundOneUnfinishedAt ?? null) === null &&
-        !assessmentEnded(r),
+        !assessmentEnded(r) &&
+        (!cells ||
+          cells.some(
+            (cell) =>
+              cell.programId === r.programClarisaId &&
+              cell.resultTypeKey === r.resultTypeKey,
+          )),
     ).length;
+  }
+
+  /** Move-ahead-early-step-two 7.5: per cell, the pending round-1 rows and how many carry the move stamp. */
+  async findRoundOneStampsByCell(
+    timelineId: number,
+  ): Promise<RoundOneCellStamps[]> {
+    const cells = new Map<string, RoundOneCellStamps>();
+    for (const r of this.t.results) {
+      if (
+        r.timelineId !== timelineId ||
+        (r.entryRound ?? 1) !== 1 ||
+        r.status !== 'pending'
+      ) {
+        continue;
+      }
+      const key = JSON.stringify([r.programClarisaId, r.resultTypeKey]);
+      const cell = cells.get(key) ?? {
+        programClarisaId: r.programClarisaId,
+        resultTypeKey: r.resultTypeKey,
+        total: 0,
+        stamped: 0,
+      };
+      cell.total++;
+      if (r.movedToStepTwoAt != null) cell.stamped++;
+      cells.set(key, cell);
+    }
+    return [...cells.values()];
   }
 
   /** Move-ahead-early 7.1 step 1: round-1 rows ended `returned` with no round-2 row of the code here, or open and marked; distinct codes. */
@@ -518,8 +558,20 @@ export class InMemoryLoadsStore implements LoadsStore {
       changedFields: values.changedFields && [...values.changedFields],
       // The column is nullable: a membership written without a title reads null.
       title: values.title ?? null,
+      // Result-origin ROU-R-2: kept as read; absent reads null (unknown), never false.
+      isReplicated: values.isReplicated ?? null,
+      // SVF-R-4: nullable columns; a membership written without them reads null (never read).
+      leadCenterId: values.leadCenterId ?? null,
+      leadCenterLabel: values.leadCenterLabel ?? null,
+      leadCenterReadAt: values.leadCenterReadAt ?? null,
       // Move-ahead-early: only an early move's run stamps a row; left out otherwise, as before.
       ...(values.movedEarlyAt ? { movedEarlyAt: values.movedEarlyAt } : {}),
+      movedToStepTwoAt: null,
+      stepTwoMoveId: null,
+      // KPM-R-1: the KP fields as written; a membership without them reads null.
+      kpType: values.kpType ?? null,
+      kpTypeKey: values.kpTypeKey ?? null,
+      kpIsMelia: values.kpIsMelia ?? null,
     };
     this.world.history.push(
       `result:insert:${values.resultCode}@${values.timelineId}`,
@@ -767,8 +819,15 @@ export class TransactionalLoadsStore extends InMemoryLoadsStore {
     );
   }
 
-  override countOpenRoundOne(timelineId: number) {
-    return this.statement({}, () => super.countOpenRoundOne(timelineId));
+  override countOpenRoundOne(
+    timelineId: number,
+    cells?: readonly TimelineLoadEarlyCell[],
+  ) {
+    return this.statement({}, () => super.countOpenRoundOne(timelineId, cells));
+  }
+
+  override findRoundOneStampsByCell(timelineId: number) {
+    return this.statement({}, () => super.findRoundOneStampsByCell(timelineId));
   }
 
   override listByTimeline(timelineId: number) {

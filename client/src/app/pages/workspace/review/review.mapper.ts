@@ -133,7 +133,10 @@ const NO_READER: ThreadReader = { me: null, canWithdraw: false };
  * A comment can be taken back while the caller writes on the assessment, and also after it ended (the server allows
  * it while step 1 or 2 is open, FR-13). Any other read-only reason (admin, step closed, no step) offers nothing.
  */
-export function withdrawOpen(view: Pick<AssessmentView, 'writable' | 'readOnlyReason'> & Pick<Partial<AssessmentView>, 'round'>): boolean {
+export function withdrawOpen(view: Pick<AssessmentView, 'writable' | 'readOnlyReason'> & Pick<Partial<AssessmentView>, 'round' | 'movedToStepTwo'>): boolean {
+  // Moved to step 2 early: the server refuses the round-1 withdraw (409 ASSESSMENT_STEP_CLOSED), for an acting Admin too
+  // (move-ahead-early-step-two, front contract § 6).
+  if (view.movedToStepTwo && view.round !== 2) return false;
   // Round 2: after the Lead's end the server refuses it (an escalated comment is no longer open; contract § 4.5).
   return view.writable || (view.readOnlyReason === 'finished' && view.round !== 2);
 }
@@ -162,6 +165,10 @@ export interface TocVm {
   readonly programs: number;
   /** Assessed ToC fields handled: green, or (round 1, F-009) carrying a comment that still stands. */
   readonly reviewed: number;
+  /** Of those, the ones that are green ("N approved"; the rest of `reviewed` carry a comment or an escalation). */
+  readonly approved: number;
+  /** Assessed ToC fields with a live `escalate` (the Lead's round 2: they stay grey, so they are not in `reviewed`). */
+  readonly escalated: number;
   /** ToC fields the configuration marks as Assessed (0 = the whole section is shown for context only). */
   readonly assessed: number;
   /**
@@ -200,6 +207,12 @@ export interface ReviewVm {
   readonly total: number;
   /** Assessed fields with at least one open comment. */
   readonly commented: number;
+  /** Counted fields that are green (`isGreen`): the number every "N approved" text shows (Santi, 15-Dec). `resolved` still drives K to go and Finish. */
+  readonly approved: number;
+  /** Handled in another way than green: a comment (round 1), or the Lead's escalation (round 2; equals `escalated`). */
+  readonly otherHandled: number;
+  /** What `otherHandled` is called: "with comments", or "escalated" for the Lead's round 2. */
+  readonly otherLabel: 'with comments' | 'escalated';
   /** Round 2, Lead: core fields the Lead escalated (the confirm text says how many go to the TPB). Null anywhere else. */
   readonly escalated: number | null;
   /** Assessed fields that are green. */
@@ -244,8 +257,13 @@ export interface ReviewVm {
   readonly signoffsInBanner: boolean;
 }
 
+/** Santi, 15-Dec: the Lead's round 2 reads what the program answered, so it gets its own text (round 1 keeps the assessor's). */
+const LEAD_ROUND_TWO_INSTRUCTIONS =
+  'Review what the program answered: agree with it, or escalate it with a comment.';
+const LOCKED_NOTE = 'Your comments are not visible to the program yet.';
+const LEAD_ROUND_TWO_LOCKED_NOTE = 'Your comments and decisions go to the Third-Party Broker, not to the program.';
 const ASSESSOR_INSTRUCTIONS =
-  'Review each field against the assessor guidance. Mark it as validated, or leave a comment explaining what needs to change.';
+  'Review each field against the assessor guidance. Approve it, or leave a comment explaining what needs to change.';
 const READ_ONLY_INSTRUCTIONS =
   'This assessment is read only for you. You can read every field and its comments.';
 /** P2-3916: the TPB decides the escalated comments only. */
@@ -500,7 +518,8 @@ const emptyAndOptional = (f: AssessmentField): boolean =>
  * F-033 (QA Lead, 2-dic: "as before"): an empty field Reporting does not require for this result (`required: false`
  * from the server's catalog read, `required_when` included) is not shown. Never hidden: a field with a value, a
  * required one, one the server does not say about (`required` absent: `other`, an older server), a core Assessed field
- * (Finish needs it reachable), one with any comment or round-1 thread, and one with a Before to show in round 2
+ * (Finish needs it reachable), one with any comment or round-1 thread, one Reporting changed (`changedInReporting`:
+ * reopen-step-one FR-6, the tag and its current value must be seen), and one with a Before to show in round 2
  * (F-064). The ToC section is not filtered by this rule (OQ-7): only by the answer of its Yes/No (`isHiddenByPlannedResult`).
  */
 const quietlyEmpty = (f: AssessmentField): boolean =>
@@ -530,7 +549,9 @@ export const NOT_REVIEWED_LABEL = 'Not reviewed in round 1';
  */
 function chips(f: AssessmentField): StateChip[] {
   const updated: StateChip[] = f.updated ? [{ kind: 'changes', label: UPDATED_LABEL, count: 0 }] : [];
-  // P2-3917: the Reporting value moved after the Lead and the TPB judged it. TODO(design): Juanpa — borrows "changes".
+  // P2-3917: the Reporting value moved after the Lead and the TPB judged it. reopen-step-one FR-6: in round 1, the program
+  // changed the field before Reporting locked the result again; there the tag can sit on any field, View only included
+  // (no mark: it is returned alone below). TODO(design): Juanpa — borrows "changes".
   if (f.changedInReporting) updated.push({ kind: 'changes', label: `Changed in Reporting Tool on ${romeDay(f.changedInReporting.detectedAt)}`, count: 0 });
   // FR-12: nobody reviewed the field in round 1. The server sends it on an actionable field only.
   if (f.notReviewedInRoundOne) updated.unshift({ kind: 'gap', label: NOT_REVIEWED_LABEL, count: 0 });
@@ -542,7 +563,7 @@ function chips(f: AssessmentField): StateChip[] {
     mark === 'commented'
       ? []
       : [
-          mark === 'validated' ? { kind: 'ok', label: 'Validated', count: 0 } : { kind: 'not', label: 'Not validated', count: 0 },
+          mark === 'validated' ? { kind: 'ok', label: 'Approved', count: 0 } : { kind: 'not', label: 'Not approved', count: 0 },
           ...(isCarried(f) ? [{ kind: 'agreed' as const, label: CARRIED_LABEL, count: 0 }] : []),
         ];
   states.push(...updated);
@@ -585,7 +606,8 @@ function cardStatus(f: AssessmentField, writable: boolean, id: string = f.key): 
     instruction: '',
     ppuNote: '',
     // FR-7 (DD-5): the raw current value goes through the same formatter and labels as the field's main value;
-    // the snapshot's Not applicable flag is not the current value's.
+    // the snapshot's Not applicable flag is not the current value's. Round 1 (reopen-step-one FR-6) reads the same
+    // member; with `{ detectedAt }` alone (Reporting down) there is no line, only the tag.
     nowInReporting:
       f.changedInReporting && 'value' in f.changedInReporting
         ? formatValue({
@@ -943,7 +965,7 @@ export function toFieldVm(
     useNumbersEvidence: useNumbersEvidenceOf(f, ev.lists),
     linkRows: linkRowsOf(f),
     evidenceRows: f.key === EVIDENCE_KEY ? evidenceRowsOf(f) : null,
-    complementary: f.key === COMPLEMENTARY_KEY && !f.notApplicable ? complementaryEntries(f.value, f.labels) : null,
+    complementary: f.key === COMPLEMENTARY_KEY && !f.notApplicable ? complementaryEntries(f.value, f.labels, f.entryElements) : null,
     carried: isCarried(f),
     updated: f.updated === true,
     leadThread,
@@ -1140,6 +1162,7 @@ export function toTocVm(
   writable: boolean,
   lead?: (f: AssessmentField) => LeadContext,
   reviewed: (f: AssessmentField) => boolean = isGreen,
+  approved: (f: AssessmentField) => boolean = isGreen,
 ): TocVm {
   const main: TocCardVm[] = [];
   const programGroups: TocGroupVm[] = [];
@@ -1219,6 +1242,8 @@ export function toTocVm(
     count,
     programs: Math.max(programGroups.length, count > 0 ? 1 : 0),
     reviewed: fields.filter((f) => isAssessed(f) && reviewed(f)).length,
+    approved: fields.filter((f) => isAssessed(f) && approved(f)).length,
+    escalated: fields.filter((f) => isAssessed(f) && isEscalated(f)).length,
     assessed: fields.filter(isAssessed).length,
     removed,
   };
@@ -1271,6 +1296,8 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
   const assessor = reviewersLabel(a?.assessedBy);
   const programName = `${h.program.code} ${h.program.name}`.trim();
   const step = h.step ? `Step ${h.step.position} · ${h.step.name}` : null;
+  const locked = canAct && !ended && !isJudge(mode);
+  const leadRoundTwo = mode === 'lead' && viewRound(view) === 2;
   return {
     code: String(h.resultCode),
     title: h.title ?? 'Untitled result',
@@ -1292,12 +1319,15 @@ export function toHeaderVm(view: AssessmentView, canAct: boolean = view.writable
         : canAct && mode === 'ppu'
           ? PPU_INSTRUCTIONS
       : canAct
-        ? ASSESSOR_INSTRUCTIONS
+        ? leadRoundTwo
+          ? LEAD_ROUND_TWO_INSTRUCTIONS
+          : ASSESSOR_INSTRUCTIONS
         : view.writable
           ? READING_INSTRUCTIONS
           : READ_ONLY_INSTRUCTIONS,
     // Comments become visible to the program only when the assessment ends (FR-14, FR-15).
-    locked: canAct && !ended && !isJudge(mode),
+    locked,
+    lockedNote: locked ? (leadRoundTwo ? LEAD_ROUND_TWO_LOCKED_NOTE : LOCKED_NOTE) : '',
     reportingUrl: h.reportingUrl ?? null,
     details: [
       { label: 'Science program', value: programName },
@@ -1403,7 +1433,7 @@ export function toReviewVm(
       isToc,
       fields: isToc ? [] : fields.map((f) => toFieldVm(f, cardAct, lead(f), evidence, values)),
       // F-009: in round 1 the ToC "N reviewed" counts a commented field too, like `open` and the footer.
-      toc: isToc ? toTocVm(fields, cardAct, lead, (f) => stateOf(f).tocReviewed) : null,
+      toc: isToc ? toTocVm(fields, cardAct, lead, (f) => stateOf(f).tocReviewed, (f) => stateOf(f).green) : null,
       open: fields.filter((f) => isAssessed(f) && !resolved(f)).length,
     };
   });
@@ -1437,6 +1467,11 @@ export function toReviewVm(
     banner: auto ? AUTO_VALIDATED_BANNER : readOnlyBanner(view.readOnlyReason, view, mode),
     resolved: counted.filter(resolved).length,
     total: counted.length,
+    approved: counted.filter((f) => stateOf(f).green).length,
+    // Round 1: handled without being green (a comment). Lead round 2: the escalated ones, the same count the Finish
+    // confirmation says; never a subtraction, so a green field with the Lead's own comment is not "escalated".
+    otherHandled: roundTwo && mode === 'lead' ? assessed.filter((f) => f.core && isEscalated(f)).length : counted.filter((f) => resolved(f) && !stateOf(f).green).length,
+    otherLabel: roundTwo && mode === 'lead' ? 'escalated' : 'with comments',
     commented: judge ? counted.length : assessed.filter((f) => stateOf(f).openComments > 0).length,
     validated: assessed.filter(isGreen).length,
     canFinish: canAct && pending && mode !== 'ppu',
@@ -1539,7 +1574,7 @@ export function fieldsUndecidedMessage(names: readonly string[]): string {
 }
 
 export function coreUndecidedMessage(names: readonly string[]): string {
-  return names.length ? `Validate or escalate ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
+  return names.length ? `Approve or escalate ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
 }
 
 /** FR-10: the Admin's Finish after the close, refused while Assessed fields are still grey and uncommented. */
@@ -1550,7 +1585,7 @@ export function fieldsUnreviewedMessage(names: readonly string[]): string {
 }
 
 export function coreUncommentedMessage(names: readonly string[]): string {
-  return names.length ? `Validate or comment ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
+  return names.length ? `Approve or comment ${names.length === 1 ? 'this core field' : 'these core fields'} first: ${names.join(', ')}.` : '';
 }
 
 /** A round of the result as the finder names it: 1, or 2 for the later one. */

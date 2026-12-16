@@ -26,6 +26,16 @@ import {
 } from '../admin-config/timelines/timeline-loads.js';
 import { UsersModule } from '../users/users.module.js';
 import {
+  DrizzleLeadCenterBackfillStore,
+  LEAD_CENTER_BACKFILL_STORE,
+  LeadCenterBackfill,
+} from './lead-center-backfill.js';
+import {
+  DrizzleKpBackfillStore,
+  KP_BACKFILL_STORE,
+  KpBackfill,
+} from './kp-backfill.js';
+import {
   DrizzleTitleBackfillStore,
   TITLE_BACKFILL_STORE,
   TitleBackfill,
@@ -62,6 +72,8 @@ import {
   defaultReleasePause,
 } from './release.service.js';
 import { DrizzleReleaseStore, RELEASE_STORE } from './release.store.js';
+import { DrizzleRelockStore, RELOCK_STORE } from './relock.store.js';
+import { RelockService } from './relock.service.js';
 import { ReleasesController } from './releases.controller.js';
 import { QuickCommentsService } from './quick-comments.service.js';
 import { WorklistController } from './worklist.controller.js';
@@ -81,6 +93,17 @@ import {
   STEP_CLOSE_STORE,
   STEP_CLOSE_UNIT_OF_WORK,
 } from './step-close.store.js';
+import { StepTwoMoveController } from './step-two-move.controller.js';
+import { StepTwoMoveService } from './step-two-move.service.js';
+import {
+  DrizzleStepTwoMoveTransactions,
+  STEP_TWO_MOVE_TRANSACTIONS,
+  StepTwoMoveUnitOfWork,
+} from './step-two-move.unit-of-work.js';
+import {
+  DrizzleStepTwoMoveStore,
+  STEP_TWO_MOVE_STORE,
+} from './step-two-move.store.js';
 import { AuthThrottlerModule } from '../auth/auth-throttle.js';
 import { SpAccessController } from './sp-view/sp-access.controller.js';
 import { SpAccessService } from './sp-view/sp-access.service.js';
@@ -91,6 +114,7 @@ import {
 import { SpApiKeyGuard } from './sp-view/sp-api-key.guard.js';
 import { SpSessionGuard } from './sp-view/sp-session.guard.js';
 import { SpViewController } from './sp-view/sp-view.controller.js';
+import { SpCommentsExportService } from './sp-view/sp-export.service.js';
 import { SpViewService } from './sp-view/sp-view.service.js';
 import { SpAssessorController } from './sp-view/sp-assessor.controller.js';
 import { SpResponseService } from './sp-view/sp-response.service.js';
@@ -136,6 +160,8 @@ import {
     PresenceController,
     // F-061: the Admin's .xlsx of a timeline's comments.
     CommentsExportController,
+    // The early move of step-1 results to step 2 (changes/move-ahead-early-step-two): readiness first.
+    StepTwoMoveController,
   ],
   imports: [
     DrizzleModule,
@@ -195,6 +221,9 @@ import {
     { provide: RELEASE_PAUSE, useValue: defaultReleasePause },
     ReleaseService,
     { provide: RELEASE_DISPATCHER, useExisting: ReleaseService },
+    // The re-lock outbox of a step-1 reopen (changes/reopen-step-one T-6): the claim on the pool and the service, sent by the sweeper below through the release service's send gate.
+    { provide: RELOCK_STORE, useClass: DrizzleRelockStore },
+    RelockService,
     // The periodic sweep of the outbox (P2-3910 bug): the safety net when a post-end dispatch failed; `RELEASE_SWEEP_INTERVAL_MS=0` turns it off.
     ReleaseSweeper,
     // The step-1 close (changes/round-one-shared-assessment T-5, DD-4, DD-5): its pool reads and run-once marker, one transaction per membership, the service and the timer; `STEP_CLOSE_SWEEP_INTERVAL_MS=0` turns the timer off.
@@ -205,9 +234,27 @@ import {
     },
     StepCloseService,
     StepCloseSweeper,
+    // The early move to step 2 (changes/move-ahead-early-step-two T-3): its readiness reads and the service.
+    { provide: STEP_TWO_MOVE_STORE, useClass: DrizzleStepTwoMoveStore },
+    // The move itself (T-4): one transaction under the timeline lock, and the service that gates, reads the keys and dispatches the release.
+    {
+      provide: STEP_TWO_MOVE_TRANSACTIONS,
+      useClass: DrizzleStepTwoMoveTransactions,
+    },
+    StepTwoMoveUnitOfWork,
+    StepTwoMoveService,
     // The title backfill (T-13, FR-24): a bootstrap hook that is not awaited.
     { provide: TITLE_BACKFILL_STORE, useClass: DrizzleTitleBackfillStore },
     TitleBackfill,
+    // The lead center backfill (changes/sp-view-filters-export T-2, SVF-R-5): a bootstrap hook that is not awaited.
+    {
+      provide: LEAD_CENTER_BACKFILL_STORE,
+      useClass: DrizzleLeadCenterBackfillStore,
+    },
+    LeadCenterBackfill,
+    // The KP backfill (worklist-kp-type-melia T-4, KPM-R-2): same shape, also not awaited.
+    { provide: KP_BACKFILL_STORE, useClass: DrizzleKpBackfillStore },
+    KpBackfill,
     // AI suggestions (ai-suggestions T-5, T-8): the worker's items in DynamoDB, the usage rows in MySQL.
     { provide: AI_SUGGESTION_STORE, useClass: DynamoAiSuggestionStore },
     { provide: AI_USAGE_STORE, useClass: DrizzleAiUsageStore },
@@ -222,6 +269,7 @@ import {
     // The SP reads: their port and service (over the assessment stores and AssessmentService.viewInputsFor).
     { provide: SP_VIEW_STORE, useClass: DrizzleSpViewStore },
     SpViewService,
+    SpCommentsExportService,
     // The SP writes (a program response, an assessor's clarification answer): one transaction each, in the module's lock order.
     {
       provide: SP_RESPONSE_UNIT_OF_WORK,

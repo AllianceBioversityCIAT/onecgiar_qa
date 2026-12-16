@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import request from 'supertest';
 import { ADMIN_CONFIG_CLOCK } from '../../src/admin-config/admin-config.clock.js';
 import { CYCLES_STORE } from '../../src/admin-config/cycles/cycles.store.js';
@@ -71,7 +71,10 @@ export const bearer = (sub: string) =>
 
 export type AdminConfigApp = Awaited<ReturnType<typeof buildAdminConfigApp>>;
 
-export async function buildAdminConfigApp() {
+export async function buildAdminConfigApp(
+  /** Extra provider overrides of a suite whose routes live in another module (changes/reopen-step-one T-8). */
+  extend: (builder: TestingModuleBuilder) => TestingModuleBuilder = (b) => b,
+) {
   const w = adminWorld();
   const world = new InMemoryAdminConfigDatabase(w.db);
   const unitOfWork = new InMemoryCyclesUnitOfWork(world);
@@ -135,7 +138,7 @@ export async function buildAdminConfigApp() {
   await actor('sub-ppu', [['PPU']]);
   await actor('sub-guest', []);
 
-  const moduleRef = await withoutTitleBackfill(
+  const builder = withoutTitleBackfill(
     Test.createTestingModule({ imports: [AppModule] }),
   )
     .overrideProvider(USERS_STORE)
@@ -191,8 +194,8 @@ export async function buildAdminConfigApp() {
     .overrideProvider(ADMIN_CONFIG_CLOCK)
     .useValue(adminClock.now)
     .overrideProvider(JWKS_CACHE)
-    .useValue(localJwksCache(signer))
-    .compile();
+    .useValue(localJwksCache(signer));
+  const moduleRef = await extend(builder).compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   configureApp(app);
   await app.init();

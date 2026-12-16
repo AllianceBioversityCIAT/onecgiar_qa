@@ -282,6 +282,13 @@ export interface StatusSqlColumns {
   reportingState?: SQLWrapper;
   /** 1 or 0: the timeline's `programs` step has started (F-034). Left out: no row that names it matches. */
   programsStepStarted?: SQLWrapper;
+  /**
+   * @akili-spec changes/move-ahead-early-step-two (P-12): 1 or 0, the row is
+   * stamped `moved_to_step_two_at`. A stamped row reads as "step 2 started"
+   * whatever the timeline's flag says, so it is also what the rule's
+   * `programsStepStarted` is judged against. Left out: the timeline flag alone.
+   */
+  programsStepMoved?: SQLWrapper;
   /** 1 or 0: `round_one_unfinished_at IS NOT NULL` (FR-9). Left out: no row that names it matches. */
   roundOneUnfinished?: SQLWrapper;
   /** 1 or 0: an `EXISTS` over the assessment's reviewers with `signed_at` (FR-2). Left out: no row that names it matches. */
@@ -344,11 +351,21 @@ function ruleCondition(rule: StatusRule, columns: StatusSqlColumns): SQL {
     );
   }
   if (rule.programsStepStarted !== undefined) {
-    conditions.push(
-      columns.programsStepStarted === undefined
-        ? sql.raw('1 = 0')
-        : sql`${columns.programsStepStarted} = ${sql.raw(rule.programsStepStarted ? '1' : '0')}`,
-    );
+    const moved = columns.programsStepMoved;
+    if (columns.programsStepStarted === undefined) {
+      conditions.push(sql.raw('1 = 0'));
+    } else if (moved !== undefined && rule.programsStepStarted) {
+      // Started = the timeline's flag OR the row's own stamp (P-12).
+      conditions.push(
+        sql`(${columns.programsStepStarted} = 1 OR ${moved} = 1)`,
+      );
+    } else {
+      // Not started = the flag is 0 AND the row is not stamped.
+      if (moved !== undefined) conditions.push(sql`${moved} = 0`);
+      conditions.push(
+        sql`${columns.programsStepStarted} = ${sql.raw(rule.programsStepStarted ? '1' : '0')}`,
+      );
+    }
   }
   if (rule.roundOneUnfinished !== undefined) {
     conditions.push(

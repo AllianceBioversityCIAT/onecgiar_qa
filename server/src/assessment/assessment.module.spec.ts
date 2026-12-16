@@ -25,9 +25,19 @@ import {
   DrizzleTimelineLoads,
   TIMELINE_LOADS,
 } from '../admin-config/timelines/timeline-loads.js';
+import {
+  DrizzleKpBackfillStore,
+  KP_BACKFILL_STORE,
+  KpBackfill,
+} from './kp-backfill.js';
 import { WorklistService } from './worklist.service.js';
 import { DrizzleWorklistStore, WORKLIST_STORE } from './worklist.store.js';
 import { AssessmentModule } from './assessment.module.js';
+import {
+  DrizzleLeadCenterBackfillStore,
+  LEAD_CENTER_BACKFILL_STORE,
+  LeadCenterBackfill,
+} from './lead-center-backfill.js';
 
 describe('AssessmentModule wiring (DD-1, P-24)', () => {
   it('resolves every binding without overriding any of them, taking the catalog source and authorization from its imports', async () => {
@@ -72,6 +82,10 @@ describe('AssessmentModule wiring (DD-1, P-24)', () => {
     expect(own.get(WorklistService, { strict: true })).toBeInstanceOf(
       WorklistService,
     );
+    expect(own.get(KP_BACKFILL_STORE, { strict: true })).toBeInstanceOf(
+      DrizzleKpBackfillStore,
+    );
+    expect(own.get(KpBackfill, { strict: true })).toBeInstanceOf(KpBackfill);
     expect(
       (own.get(ADMIN_CONFIG_CLOCK, { strict: true }) as () => Date)(),
     ).toBeInstanceOf(Date);
@@ -108,6 +122,26 @@ describe('AssessmentModule wiring (DD-1, P-24)', () => {
     const probe = moduleRef.get(Probe, { strict: false });
     expect(probe.catalog).toBeInstanceOf(ReportingQaCatalogClient);
     expect(probe.authorization).toBeInstanceOf(AuthorizationService);
+    await moduleRef.close();
+  });
+
+  it('resolves the lead center backfill and its store (SVF-R-5)', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AssessmentModule],
+    })
+      .overrideProvider(MYSQL_POOL)
+      .useValue({ end: async () => undefined })
+      .overrideProvider(DRIZZLE)
+      .useValue({})
+      .compile();
+    const own = moduleRef.select(AssessmentModule);
+
+    expect(own.get(LeadCenterBackfill, { strict: true })).toBeInstanceOf(
+      LeadCenterBackfill,
+    );
+    expect(
+      own.get(LEAD_CENTER_BACKFILL_STORE, { strict: true }),
+    ).toBeInstanceOf(DrizzleLeadCenterBackfillStore);
     await moduleRef.close();
   });
 

@@ -16,7 +16,7 @@
 | Part | Path | Stack (as of 2026-10-13) |
 |---|---|---|
 | Front | `client/` | Angular 22 (standalone, signals, zoneless-ready), SSR (`@angular/ssr` + Express), Tailwind 4, spartan/ui, Vitest — **npm** |
-| Back | `server/` | NestJS 12 (ESM), TypeScript 6 strict, `@nestjs/config`, Drizzle ORM + `mysql2`, ElectroDB + `@aws-sdk/client-dynamodb`, Vitest + Supertest, oxlint, Prettier — **pnpm** |
+| Back | `server/` | NestJS 12 (ESM), TypeScript 6 strict, `@nestjs/config`, Drizzle ORM + `mysql2`, ElectroDB + `@aws-sdk/client-dynamodb`, `exceljs` (streamed `.xlsx` for the comments export, `server/src/assessment/comments-export/`), Vitest + Supertest, oxlint, Prettier — **pnpm** |
 | Relational DB | — | MySQL 8.0 (dev: shared `qadb` on the internal network) |
 | NoSQL | — | DynamoDB, single table `cgiar-qa-{env}`, us-east-1 |
 | Identity | — | AWS Cognito (user pool + Hosted UI), called directly with QA's own app client |
@@ -74,11 +74,14 @@ Legend: rectangles = deployable containers owned by this repo · cylinders = dat
 | ADR-002 | MySQL for workflow state, DynamoDB for snapshots | Accepted |
 | ADR-003 | Cognito-native auth, local JWKS verification, refresh token in httpOnly cookie | Accepted (pending infra: pool, domains) |
 | ADR-004 | Reporting only through its HTTP API, behind an anti-corruption layer | Accepted |
-| ADR-005 | Ingestion as in-process background runs, recorded in DynamoDB | Accepted — revisit at threshold |
+| ADR-005 | Ingestion as in-process background runs, recorded in DynamoDB | Superseded by ADR-012 |
 | ADR-006 | Explicit comment state machine in the domain layer | Accepted |
 | ADR-007 | Monorepo with per-package package managers (client npm, server pnpm) | Accepted — revisit |
 | ADR-008 | Where SSR runs in PROD | **Open** |
 | ADR-009 | LLM provider for AI suggestions | **Open** |
+| ADR-010 | An active ADMIN is never blocked by a conflict-of-interest exclusion | Accepted |
+| ADR-011 | Admin mutations: one READ COMMITTED transaction with a fixed lock order | Accepted |
+| ADR-012 | Step-1 loads: manual, in-process, run record in MySQL (supersedes ADR-005) | Accepted |
 
 #### ADR-001 — Modular monolith (LITE tier)
 - **Issue:** one small team (front lead, back lead, designer, business owner); one product; no module with a divergent availability or scaling target.
@@ -121,6 +124,16 @@ Legend: rectangles = deployable containers owned by this repo · cylinders = dat
 #### ADR-009 — LLM provider (open)
 - Needed by `ai-assist`. Constraint: suggestions are stored per snapshot and field with model id and prompt version.
 
+#### ADR-010 — An active ADMIN is never blocked by a conflict-of-interest exclusion
+- **Decision:** `canReview` skips program scope and exclusions for a live ADMIN grant; exclusions stay stored and apply again if ADMIN is revoked. Source: user-management/core DD-13 (back lead, 2026-10-19).
+
+#### ADR-011 — Admin mutations: one READ COMMITTED transaction with a fixed lock order
+- **Decision:** lock the target `users` row, then the ADMIN `roles` row when admins can decrease, then a plain-read admin count (a locking count deadlocks); uniqueness pre-checks are plain reads with the unique index catching races. Source: user-management/core DD-14, DD-15 (3).
+
+#### ADR-012 — Step-1 loads: manual, in-process, run record in MySQL
+- **Decision:** step-1 loads are manual, per timeline step, and run in-process in the background. The run record is `timeline_loads` in MySQL (one running load per cycle by a unique key, heartbeat lease of 5 min), not an `IngestionRun` item in DynamoDB. DynamoDB keeps only `ResultSnapshot` (pk `RESULT#{result_code}`, sk `SNAP#{phase_year}#{cycle:06}#{timeline:08}#{load:010}`, no GSI). No automatic load when a batch opens. At most one active membership per `(cycle, result_code)` (D-2).
+- **Supersedes:** ADR-005. **Evidence:** step-1-loads design DD-1, § 5.
+
 ## 3. Quality Attribute Scenarios (NFRs)
 
 | ID | Attribute | Source → Stimulus | Artifact / Environment | Response | Measure | Tactics |
@@ -146,9 +159,9 @@ One NestJS module per row under `server/src/<module>/`; spec folders under `docs
 |---|---|---|---|
 | `auth` | Token verification guard, current user, Cognito client (login, new-password, SSO code exchange, refresh, revoke), session cookies, Origin check | — | users |
 | `users` | Users, roles and role assignments with scope (result type / program) | MySQL | — |
-| `admin-config` | Cycles (one active at a time), timelines (one official + additional per cycle) with scope, dated steps and assigned users; field configuration per cycle: a draft with a revision, immutable published versions (one row per applicable field, the catalog version stored) and one audit record per publication (spec `admin-config/field-configuration`). Admin only; dates are `Europe/Rome` calendar days | MySQL | users (permissions, catalogs → reporting, CLARISA) |
+| `admin-config` | Cycles (one active at a time), timelines (one official + additional per cycle) with scope, dated steps and assigned users; field configuration per cycle: a draft with a revision, immutable published versions (one row per applicable field, the catalog version stored) and one audit record per publication (spec `admin-config/field-configuration`). Admin only; step boundaries are `Europe/Rome` wall-clock minutes (`QA_TIME_ZONE`); cycle spans stay calendar days (spec `admin-config/timeline-step-times`) | MySQL | users (permissions, catalogs → reporting, CLARISA) |
 | `reporting` | Anti-corruption client for the Reporting QA API (catalog, results, control lists, QA passed) | — | — |
-| `ingestion` | Ingestion runs, validation against catalog, snapshot writing, sync | DynamoDB (`Snapshot`, `IngestionRun`), MySQL (`results`) | reporting, admin-config |
+| `ingestion` | Ingestion runs, validation against catalog, snapshot writing, sync | DynamoDB (`ResultSnapshot`), MySQL (`timeline_loads`, `timeline_results`) | reporting, admin-config |
 | `evaluation` | Field reviews (approve / comment) per result and batch | MySQL | ingestion, admin-config |
 | `comments` | Comment threads and the state machine | MySQL | evaluation |
 | `escalation` | Lead escalation, TPB decisions, PPU done | MySQL | comments |
@@ -171,18 +184,23 @@ Patterns, each bound to a problem:
 | `users` | id, cognito_sub (unique, null until first login), cognito_username (set at login; needed for refresh), email (unique, lowercase), first_name, last_name, auth_source (`sso`, `custom`), is_active, last_login_at, created_by |
 | `roles` | id, code (ADMIN, ASSESSOR, LEAD_ASSESSOR, TPB, PPU, PROGRAM; unique), name, scope_type (global, result_type, program), is_active |
 | `role_assignments` | id, user_id, role_id, result_type_key, program_id (at most one set, matching the role's scope_type), is_active, created_at/by, revoked_at/by (active or revoked, history kept; no duplicate active assignment per user, role and scope) |
+| `users` additions · `user_programs` · `user_program_exclusions` · `user_audit_events` | `users` gains `nickname` (nullable, unique, case-insensitive by collation), `invitation` (NOT NULL, default `none`), `invited_at`; new tables `user_programs` (no rows = all programs), `user_program_exclusions` (origin/status/history, stored `active_key`, CHECKs; `ended_by` NULL = system end of a reporting exclusion), `user_audit_events` (append-only); `role_assignments.result_type_key = '*'` = all result types. Migration `0001_user_management` |
 | `cycles` | id, year (unique, 2020-2100), status (`draft`, `active`, `closed`), active_key (generated: 1 while `active`, unique → at most one active cycle), created_at/by, activated_at/by, closed_at/by (lifecycle CHECK: draft has none set, active has activated set, closed has closed set) |
-| `timelines` | id, cycle_id, name (varchar 120, case-insensitive collation, unique per cycle), kind (`official`, `additional`), official_key (generated: cycle_id while `official`, unique → one official per cycle), all_programs, all_result_types, created_at/by |
+| `timelines` | id, cycle_id, name (varchar 120, case-insensitive collation, unique per cycle), kind (`official`, `additional`), official_key (generated: cycle_id while `official`, unique → one official per cycle), all_programs, all_result_types, created_at/by, version (unsigned int, starts at 1, +1 per applied edit), updated_at, updated_by (both set or both null) |
+| `timeline_audit_events` | id, timeline_id, actor_id, action (`update`, `load_start`, `load_end`), changes (json `{ field: { before, after } }`), request_id, created_at. Append-only (migration `0004_timeline_edit`) |
 | `timeline_programs` | timeline_id, program_id (CLARISA id); PK (timeline_id, program_id). Rows only while `all_programs` is false |
 | `timeline_result_types` | timeline_id, result_type_key; PK (timeline_id, result_type_key). Rows only while `all_result_types` is false |
-| `timeline_steps` | id, timeline_id, position (1-5), name, audience (`assessors`, `programs`, `lead_assessors`, `tpb`, `ppu`), opens_on, closes_on (`date`, Rome calendar days), round (≥ 1), requires_load; unique (timeline_id, position) and (timeline_id, audience); CHECKs: closes_on ≥ opens_on, first step requires a load |
+| `timeline_steps` | id, timeline_id, position (1-5), name, audience (`assessors`, `programs`, `lead_assessors`, `tpb`, `ppu`), opens_at, closes_at (`datetime`, Rome wall-clock minute, migration `0006`), round (≥ 1), requires_load; unique (timeline_id, position) and (timeline_id, audience); CHECKs: closes_at > opens_at, first step requires a load |
 | `timeline_users` | id, timeline_id, user_id, role_id, assigned_at/by, removed_at/by (both set or both null; history kept), active_key (generated `timeline:user:role` while not removed, unique → no second active row) |
-| `timeline_loads` · `timeline_results` | **Reserved, not created** (P2-3905 / P2-3906): the loads per timeline step and the results each timeline holds. Migration `0003` leaves room for them without changing the six tables above |
+| `timeline_loads` · `timeline_results` | Created by `0007` (step-1 loads, ADR-012): one `timeline_loads` row per load (one running load per cycle by a unique key, heartbeat lease of 5 min) and one `timeline_results` membership per timeline and result (at most one active per `(cycle, result_code)`) |
 | `field_config_drafts` | cycle_id (PK), revision (optimistic guard), updated_at/by (both set or both null). One draft per cycle, created by the first draft write (field-configuration) |
 | `field_config_draft_items` | cycle_id, result_type_key, field_key (PK), visibility (`hidden`, `view_only`, `assessed`), is_core, is_ai_input; CHECK: core or AI input only on `assessed` |
 | `field_config_versions` | id, cycle_id, number (unique per cycle: the backstop for two concurrent publications), catalog_version, published_at/by, request_id. Append-only |
 | `field_config_version_items` | version_id, result_type_key, field_key (PK), visibility, is_core, is_ai_input (same CHECK). One row per applicable field at publish; unclassified stored `hidden`. Append-only |
 | `field_config_audit_events` | id, cycle_id, version_id (unique: one record per publication), actor_id, action (`publish`), changes, timelines (`{ receive, keep }`), request_id, created_at. Append-only |
+| `idempotency_keys` | Migration `0002_idempotency_keys`, `idem_key` binary collation: one row per admin and key, request fingerprint, stored answer, lease owner token, `expires_at` (24 h) |
+| `result_assessments` · `assessment_field_validations` · `assessment_comments` · `comment_events` · `quick_comments` · `assessment_audit_events` · `assessment_releases` | Migration `0009_assessment`; `assessment_releases` is the release outbox (unique `assessment_id`). `timeline_results` adds `title` and the end reason `released_qaed` |
+| `timeline_loads.early_cells` · `timeline_results.moved_early_at` | `early_cells` (json, nullable) and `moved_early_at` (datetime, nullable), migration `0023_move_ahead_early` (changes/move-ahead-early) |
 | `results` | id, reporting_result_id, code, result_type, program_id, batch_id, entry_snapshot_id, latest_snapshot_id, exit_snapshot_id, status, quality_assessed_at |
 | `field_reviews` | id, result_id, batch_id, field_key, assessor_id, decision (APPROVED, COMMENTED), snapshot_id |
 | `comments` | id, field_review_id, author_id, body, state, is_core |
@@ -197,7 +215,7 @@ Patterns, each bound to a problem:
 |---|---|---|---|
 | `Snapshot` | `RESULT#<reportingResultId>` | `SNAP#<capturedAt>#<hash>` | Full Reporting payload, catalog version, batch id, source (ENTRY, SYNC, EXIT). Conditional put on hash → no duplicates. Immutable. |
 | `Prediction` | `SNAP#<snapshotId>` | `FIELD#<fieldKey>` | Suggestion text, model id, prompt version, created_at |
-| `IngestionRun` | `BATCH#<batchId>` | `RUN#<startedAt>` | Status, cursor, counts, rejected results with reasons |
+| `ResultSnapshot` | `RESULT#{result_code}` | `SNAP#{phase_year}#{cycle:06}#{timeline:08}#{load:010}` | No GSI. Replaces the planned `IngestionRun`: the run record is MySQL `timeline_loads` (ADR-012) |
 
 GSI candidates (decided in the ingestion spec): runs by status; snapshots by batch.
 
@@ -205,21 +223,25 @@ GSI candidates (decided in the ingestion spec): runs by status; snapshots by bat
 
 - REST, JSON, prefix `/api`, URI versioning `/api/v1/...`.
 - Every route authenticated by default; public routes opt out explicitly (`GET /api/v1/health`, login, complete-new-password, provider-url, callback, session refresh and logout).
-- **Response standard (every endpoint):** success `{ success: true, data, meta }`; error `{ success: false, error: { status, code, message, fields?, retryAfter? }, meta }`; `meta = { requestId, timestamp }` (the request id is also the `x-request-id` header; pagination will add `meta.page`). A 204 has no body.
+- **Response standard (every endpoint):** success `{ success: true, data, meta }`; error `{ success: false, error: { status, code, message, fields?, count?, retryAfter? }, meta }`; `meta = { requestId, timestamp }` (the request id is also the `x-request-id` header; pagination will add `meta.page`). A 204 has no body.
 - Error `code` comes from one closed catalog (`server/src/common/error-codes.ts`) with its status and a user-facing English message; the front branches on `code` and may show `message` as is. Only catalog text reaches the client: never an exception's own message, a validation or database text, or an upstream body. Validation errors list `fields: [{ field, code, message }]` in our words (`REQUIRED`, `INVALID_TYPE`, `INVALID_EMAIL`, `TOO_LONG`, `UNKNOWN_FIELD`, `INVALID`). A failed login never says whether the email exists.
 - Pagination: cursor-based (`?cursor=&limit=`) for lists that can grow (results, history).
 - Contract types are owned by `server/` DTOs; the front mirrors them until a shared package exists (ADR-007).
 
 Auth routes (`/api/v1/auth/*`): `POST login`, `POST complete-new-password`, `GET provider-url`, `POST callback` (public, throttled), `POST session/refresh` and `POST session/logout` (public, **Origin-checked**, cookie-only: no body, no bearer token), `GET me` (authenticated). Every POST under `/auth/*` requires `application/json`. `GET /api/v1/health` is public and returns 200 `{ "status": "ok" }`.
 
+Users admin: 12 `/users` and 3 `/catalogs` routes behind `ADMIN_ACCESS`, `USERS_*` error codes, field-error paths with brackets for array items (`roles[0].role`), list paging in `meta.page.nextCursor`.
+
+Idempotency: writes marked `@Idempotent()` accept `Idempotency-Key`; a replay answers with the first response and the `Idempotency-Replayed` header; 409 `IDEMPOTENCY_IN_PROGRESS` (120 s lease) is transient; 422 `IDEMPOTENCY_KEY_REUSED` for a different request; `PUT /users/:id` is the aggregate edit.
+
 API documentation: an OpenAPI 3 document generated from the controllers (`@nestjs/swagger`) is the single reference for every endpoint. Swagger UI at `/api/v1/docs`, JSON at `/api/v1/docs/openapi.json` (YAML at `/api/v1/docs/openapi.yaml`); served outside the auth guards, on by default outside production and toggled with `OPENAPI_ENABLED` (off in PROD unless enabled on purpose). Every route declares its summary, success and error responses (shared error-envelope schema) and its security scheme (`access-token` bearer, or `session-cookie` for `/auth/session/*`); an e2e test keeps the document in step with the router.
 
-Initial resource map: `/auth/*`, `/users`, `/role-assignments`, `/cycles`, `/cycles/:id/activate`, `/cycles/:id/timelines`, `/timeline-defaults`, `/timelines/:id`, `/timelines/:id/users`, `/timelines/:id/users/:assignmentId`, `/batches/:id/ingestion-runs` (to be rebound to timeline loads), `/cycles/:id/field-config` (`GET`; `PATCH` and `DELETE …/draft`; `GET …/publish-preview`; `POST …/publish`), `/results`, `/results/:id/fields`, `/field-reviews`, `/comments`, `/comments/:id/events`, `/results/:id/history`, `/dashboards/*`.
+Initial resource map: `/auth/*`, `/users`, `/role-assignments`, `/cycles`, `/cycles/:id/activate`, `/cycles/:id/timelines`, `/timeline-defaults`, `/timelines/:id` (`PATCH`: ADMIN, idempotent, version-checked partial edit; 409 `TIMELINES_VERSION_STALE`, `TIMELINES_IN_PROGRESS_UNCONFIRMED`; timeline status `waiting_for_load`), `/timelines/:id/users`, `/timelines/:id/users/:assignmentId`, `/batches/:id/ingestion-runs` (to be rebound to timeline loads), `/cycles/:id/field-config` (`GET`; `PATCH` and `DELETE …/draft`; `GET …/publish-preview`; `POST …/publish`), `/results`, `/results/:id/fields`, `/field-reviews`, `/comments`, `/comments/:id/events`, `/results/:id/history`, `/dashboards/*`.
 
 ## 7. Backend Workflows & Business Rules
 
 ### 7.1 Batch open → ingestion
-1. Admin opens batch → `IngestionRun` (RUNNING).
+1. Admin starts a step-1 load for a timeline step → `timeline_loads` row, running (ADR-012). No automatic load when a batch opens.
 2. Page Reporting results list (eligible for the cycle/batch) → fetch details in lots.
 3. Validate each payload against the catalog version (types, control lists, `required_when`/`visible_when`, `$result_type`).
 4. Hash payload → conditional put `Snapshot` (ENTRY) → upsert `results` row.
@@ -234,13 +256,14 @@ Scheduled per open batch: re-fetch details; new hash → new `Snapshot` (SYNC) a
 OPEN ──program──▶ ACCEPTED | ACCEPTED_WITH_COMMENT        (closed)
 OPEN ──program──▶ CLARIFICATION_REQUESTED ──assessor──▶ OPEN
 OPEN ──program──▶ DISAGREED
+OPEN ──author, no SP answer, step 1 or 2 open──▶ WITHDRAWN
 DISAGREED ──lead, core field only──▶ ESCALATED
 ESCALATED ──TPB──▶ TPB_SIDED_PROGRAM                       (closed)
 ESCALATED ──TPB──▶ TPB_SIDED_ASSESSOR ──PPU──▶ DONE        (closed)
 ```
 
 ### 7.4 Closure
-A result is **Quality Assessed** when it has field reviews for all shown fields and no comment in a non-closed state; then `exit_snapshot_id` is set and Reporting is notified (endpoint TBD, PRD OQ-2). Notification is retried until acknowledged.
+A result is **Quality Assessed** when it has field reviews for all shown fields and no comment in a non-closed state; then `exit_snapshot_id` is set and Reporting is notified through `POST /api/qa/results/release` by an after-commit outbox (`assessment_releases`) retried with leases; `not_in_qa` counts as released; `not_found` / `other_phase` / `not_submitted` are final.
 
 ### 7.5 AI
 Predictions are generated per snapshot and AI-input field (async after ingestion). AI output is never written to `field_reviews` or `comments`; only a user's explicit copy creates content, recorded in `ai_suggestion_usage`.
@@ -278,6 +301,7 @@ Predictions are generated per snapshot and AI-input field (async after ingestion
 - Domain errors as typed exceptions that declare a catalog code, mapped by one global exception filter to the response standard (§ 6); any other error → its status's generic code (5xx → `INTERNAL_ERROR`) without internals.
 - Async jobs (ingestion, sync, AI, Reporting notify) never swallow errors: status on the run record + structured log.
 - Structured JSON logs with `requestId`, `userId`, `runId`; health endpoint for the host's checks.
+- Request log lines carry an `idempotency` field; the interceptor writes `event:idempotency` lines with ids only, never the stored body.
 - Graceful shutdown closes the MySQL pool and DynamoDB client (already wired in `server/`).
 
 ## 12. Testing Strategy

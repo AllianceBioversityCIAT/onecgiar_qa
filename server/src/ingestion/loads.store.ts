@@ -58,6 +58,7 @@ import type {
   LoadSummary,
   ReturnedNotResubmitted,
 } from './load-rules.js';
+import type { RoundOneCellStamps } from './early-readiness.js';
 
 export const LOADS_STORE = Symbol('LOADS_STORE');
 
@@ -216,8 +217,18 @@ export interface NewMembershipValues {
    * the column default, filled later by the backfill.
    */
   title?: string | null;
+  /** SVF-R-4: the lead center code and label of the snapshot, and when they were read; absent = NULL. */
+  leadCenterId?: string | null;
+  leadCenterLabel?: string | null;
+  leadCenterReadAt?: Date;
   /** Move-ahead-early MAE-NFR-4: when an early move created this round-2 row; absent = NULL (a normal load). */
   movedEarlyAt?: Date;
+  /** Result-origin ROU-R-2: Reporting's `is_replicated` read at load; absent or null = unknown (NULL). */
+  isReplicated?: boolean | null;
+  /** KPM-R-1: the KP type, its filter key and MELIA, read at load; absent = NULL (a non-KP). */
+  kpType?: string | null;
+  kpTypeKey?: string | null;
+  kpIsMelia?: boolean | null;
 }
 
 /** Which unique key refused a membership: the cycle-wide active one, or this timeline's own per round. */
@@ -261,7 +272,15 @@ export interface LoadsStore {
    * preview shows it. One statement; the `close` marker is NOT read, because it
    * can be missing while the close is done (T-5).
    */
-  countOpenRoundOne(timelineId: number): Promise<number>;
+  countOpenRoundOne(
+    timelineId: number,
+    cells?: readonly TimelineLoadEarlyCell[],
+  ): Promise<number>;
+  /**
+   * Move-ahead-early-step-two design 7.5: per cell, the round-1 memberships under
+   * assessment and how many of them are stamped as moved to step 2. One statement.
+   */
+  findRoundOneStampsByCell(timelineId: number): Promise<RoundOneCellStamps[]>;
   /**
    * Move-ahead-early design 7.1 step 1: the result codes an early move could
    * take from the timeline. One scoped read over the timeline's round-1 rows:
@@ -621,8 +640,20 @@ export class DrizzleLoadsStore implements LoadsStore {
       });
   }
 
-  async countOpenRoundOne(timelineId: number): Promise<number> {
-    const [row] = await this.db
+  async countOpenRoundOne(
+    timelineId: number,
+    cells?: readonly TimelineLoadEarlyCell[],
+  ): Promise<number> {
+    const [row] = await this.buildOpenRoundOne(timelineId, cells);
+    return Number(row?.open ?? 0);
+  }
+
+  /** The open round-1 count; with `cells` (a start by move, MAS-R-6) only those cells' memberships are counted. */
+  buildOpenRoundOne(
+    timelineId: number,
+    cells?: readonly TimelineLoadEarlyCell[],
+  ) {
+    return this.db
       .select({ open: sql<number>`count(*)` })
       .from(timelineResults)
       .leftJoin(
@@ -643,9 +674,54 @@ export class DrizzleLoadsStore implements LoadsStore {
             isNull(resultAssessments.id),
             eq(resultAssessments.status, 'pending'),
           ),
+          ...(cells
+            ? [
+                or(
+                  ...cells.map((cell) =>
+                    and(
+                      eq(timelineResults.programClarisaId, cell.programId),
+                      eq(timelineResults.resultTypeKey, cell.resultTypeKey),
+                    ),
+                  ),
+                ),
+              ]
+            : []),
         ),
       );
-    return Number(row?.open ?? 0);
+  }
+
+  /**
+   * Move-ahead-early-step-two design 7.5: per cell of the timeline's round-1
+   * memberships under assessment (`pending`: never auto-validated or not-in-QA),
+   * how many there are and how many carry `moved_to_step_two_at`. The rule that
+   * reads "in step 2 by move" is `cellsInStepTwoByMove`. One statement.
+   */
+  buildRoundOneStampsByCell(timelineId: number) {
+    return this.db
+      .select({
+        programClarisaId: timelineResults.programClarisaId,
+        resultTypeKey: timelineResults.resultTypeKey,
+        total: sql<number>`count(*)`.mapWith(Number),
+        stamped:
+          sql<number>`count(${timelineResults.movedToStepTwoAt})`.mapWith(
+            Number,
+          ),
+      })
+      .from(timelineResults)
+      .where(
+        and(
+          eq(timelineResults.timelineId, timelineId),
+          eq(timelineResults.entryRound, 1),
+          eq(timelineResults.status, 'pending'),
+        ),
+      )
+      .groupBy(timelineResults.programClarisaId, timelineResults.resultTypeKey);
+  }
+
+  async findRoundOneStampsByCell(
+    timelineId: number,
+  ): Promise<RoundOneCellStamps[]> {
+    return this.buildRoundOneStampsByCell(timelineId).execute();
   }
 
   buildEarlyCandidateCodes(timelineId: number) {

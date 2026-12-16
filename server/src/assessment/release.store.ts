@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
   asc,
+  desc,
   eq,
   gt,
   gte,
@@ -18,10 +19,16 @@ import type { AdminConfigClock } from '../admin-config/admin-config.clock.js';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import {
+  assessmentAuditEvents,
+  type AssessmentAuditAction,
+} from '../database/drizzle/schema/assessment-audit-events.js';
+import { assessmentRelocks } from '../database/drizzle/schema/assessment-relocks.js';
+import {
   assessmentReleases,
   type AssessmentRelease,
 } from '../database/drizzle/schema/assessment-releases.js';
 import { resultAssessments } from '../database/drizzle/schema/result-assessments.js';
+import { timelineReopens } from '../database/drizzle/schema/timeline-reopens.js';
 import { timelineResults } from '../database/drizzle/schema/timeline-results.js';
 import { timelines } from '../database/drizzle/schema/timelines.js';
 
@@ -158,6 +165,37 @@ export interface ReleaseSettle {
   at: Date;
 }
 
+/** What a 0-row settle reads once to tell a late ack from another dispatcher's (reopen-step-one design 7). */
+export interface ReleaseRowState {
+  status: AssessmentRelease['status'];
+  reopenId: number | null;
+}
+
+/** The re-lock a late ack queues: `pending` for a `not_qaed` release, `not_taken` with a reason for a `qaed` one (DD-11). */
+export interface LateRelock {
+  reopenId: number;
+  timelineResultId: number;
+  resultId: number;
+  phaseYear: number;
+  status: 'pending' | 'not_taken';
+  reason: string | null;
+  at: Date;
+}
+
+/**
+ * The audit actions that end an assessment, every one but `reopen` (a reopen
+ * moves a result back; it ends nothing). The late ack reads the latest of them
+ * to recover who ended the assessment after the reopen cleared `finished_by`.
+ */
+export const END_AUDIT_ACTIONS: readonly AssessmentAuditAction[] = [
+  'end_quality_assessed',
+  'end_returned',
+  'end_escalated',
+  'close_quality_assessed',
+  'close_returned',
+  'release_as_is',
+];
+
 /** The statements of one ack, bound to ONE transaction (design 5: timeline `FOR SHARE`, then the assessment `FOR UPDATE`, then the rows under it). */
 export interface ReleaseWriteStore {
   /** One statement: the assessment row `FOR UPDATE`. */
@@ -170,6 +208,35 @@ export interface ReleaseWriteStore {
    * nothing (another dispatcher settled it): the database decides.
    */
   settle(settle: ReleaseSettle): Promise<boolean>;
+  /**
+   * One statement under the assessment lock: the actor of the assessment's
+   * latest end audit row (`END_AUDIT_ACTIONS`). `actorId` NULL is a system end;
+   * `undefined` when no end row exists.
+   */
+  lastEndActor(
+    assessmentId: number,
+  ): Promise<{ actorId: number | null } | undefined>;
+  /** One statement: the row's status and reopen, read once when `settle` matched nothing. */
+  readState(id: number): Promise<ReleaseRowState | undefined>;
+  /**
+   * One conditional statement for the late ack of a row a reopen cancelled:
+   * `status = 'sent'`, `sent_at` and `superseded_at` set, `WHERE id = ? AND
+   * status = 'cancelled'`. `false` when it matched nothing.
+   */
+  settleCancelled(settle: {
+    id: number;
+    reason: string | null;
+    at: Date;
+  }): Promise<boolean>;
+  /**
+   * One INSERT into `assessment_relocks` that tolerates the row already being
+   * there (the reopen queued it for a release it cancelled in flight, option A'):
+   * no second row. A `not_taken` request also turns a still-`pending` row into
+   * `not_taken` with the reason (a `qaed` ack); an answered row is left alone.
+   */
+  queueRelock(relock: LateRelock): Promise<void>;
+  /** One UPDATE: `settled_counts` and `settled_at` of the reopen back to NULL, because a re-lock row was added after they were written (N-1). */
+  clearSettled(reopenId: number): Promise<void>;
 }
 
 // ---- Drizzle adapters --------------------------------------------------------
@@ -207,6 +274,10 @@ const dueCondition = (now: Date, beyond?: Date) =>
     ),
   );
 
+// @akili-spec changes/reopen-step-one
+/** A release waits while its result has a `pending` re-lock, so Reporting sees the intake before a later release (DD-14, S-1). Only the reads carry it: the lease UPDATE targets ids those reads locked. */
+const noPendingRelock = sql`not exists (select 1 from ${assessmentRelocks} where ${assessmentRelocks.timelineResultId} = ${r.timelineResultId} and ${assessmentRelocks.status} = 'pending')`;
+
 const notSkipped = (skipIds: readonly number[] | undefined) =>
   skipIds === undefined || skipIds.length === 0
     ? undefined
@@ -224,7 +295,9 @@ export class DrizzleReleaseStore implements ReleaseStore {
     return this.db
       .select({ phaseYear: r.phaseYear })
       .from(r)
-      .where(and(dueCondition(now, beyond), notSkipped(skipIds)))
+      .where(
+        and(dueCondition(now, beyond), noPendingRelock, notSkipped(skipIds)),
+      )
       .groupBy(r.phaseYear)
       .orderBy(asc(min(r.id)))
       .limit(DUE_YEARS_MAX);
@@ -244,6 +317,7 @@ export class DrizzleReleaseStore implements ReleaseStore {
       .where(
         and(
           dueCondition(now, beyond),
+          noPendingRelock,
           eq(r.phaseYear, phaseYear),
           notSkipped(skipIds),
         ),
@@ -416,7 +490,7 @@ export class DrizzleReleaseStore implements ReleaseStore {
   }
 }
 
-type ReleaseWriteDb = Pick<DrizzleDB, 'select' | 'update'>;
+type ReleaseWriteDb = Pick<DrizzleDB, 'select' | 'update' | 'insert'>;
 
 /** Drizzle adapter of `ReleaseWriteStore`, built ON a transaction by the unit of work. */
 export class DrizzleReleaseWriteStore implements ReleaseWriteStore {
@@ -467,5 +541,114 @@ export class DrizzleReleaseWriteStore implements ReleaseWriteStore {
   async settle(settle: ReleaseSettle): Promise<boolean> {
     const [header] = await this.buildSettle(settle);
     return header.affectedRows > 0;
+  }
+
+  // @akili-spec changes/reopen-step-one
+  buildState(id: number) {
+    return this.db
+      .select({ status: r.status, reopenId: r.reopenId })
+      .from(r)
+      .where(eq(r.id, id))
+      .limit(1);
+  }
+
+  buildSettleCancelled(id: number, reason: string | null, at: Date) {
+    return this.db
+      .update(r)
+      .set({ status: 'sent', reason, sentAt: at, supersededAt: at })
+      .where(and(eq(r.id, id), eq(r.status, 'cancelled')));
+  }
+
+  /** One INSERT; a duplicate (the reopen queued this re-lock for a release it cancelled while it was in flight, option A') changes nothing. */
+  buildRelockInsert(relock: LateRelock) {
+    return this.db
+      .insert(assessmentRelocks)
+      .values({
+        reopenId: relock.reopenId,
+        timelineResultId: relock.timelineResultId,
+        resultId: relock.resultId,
+        phaseYear: relock.phaseYear,
+        status: relock.status,
+        reason: relock.reason,
+        createdAt: relock.at,
+        answeredAt: relock.status === 'pending' ? null : relock.at,
+      })
+      .onDuplicateKeyUpdate({ set: { id: sql`${sql.identifier('id')}` } });
+  }
+
+  /** A `qaed` ack on a re-lock queued earlier and still `pending`: it is not locked again (DD-11). An answered one stays as it is. */
+  buildRelockQaed(relock: LateRelock) {
+    return this.db
+      .update(assessmentRelocks)
+      .set({
+        status: 'not_taken',
+        reason: relock.reason,
+        answeredAt: relock.at,
+      })
+      .where(
+        and(
+          eq(assessmentRelocks.reopenId, relock.reopenId),
+          eq(assessmentRelocks.timelineResultId, relock.timelineResultId),
+          eq(assessmentRelocks.status, 'pending'),
+        ),
+      );
+  }
+
+  buildLastEndActor(assessmentId: number) {
+    return this.db
+      .select({ actorId: assessmentAuditEvents.actorId })
+      .from(assessmentAuditEvents)
+      .where(
+        and(
+          eq(assessmentAuditEvents.assessmentId, assessmentId),
+          inArray(assessmentAuditEvents.action, [...END_AUDIT_ACTIONS]),
+        ),
+      )
+      .orderBy(
+        desc(assessmentAuditEvents.createdAt),
+        desc(assessmentAuditEvents.id),
+      )
+      .limit(1);
+  }
+
+  buildClearSettled(reopenId: number) {
+    return this.db
+      .update(timelineReopens)
+      .set({ settledCounts: null, settledAt: null })
+      .where(eq(timelineReopens.id, reopenId));
+  }
+
+  async lastEndActor(
+    assessmentId: number,
+  ): Promise<{ actorId: number | null } | undefined> {
+    const [row] = await this.buildLastEndActor(assessmentId);
+    return row;
+  }
+
+  async readState(id: number): Promise<ReleaseRowState | undefined> {
+    const [row] = await this.buildState(id);
+    return row;
+  }
+
+  async settleCancelled(settle: {
+    id: number;
+    reason: string | null;
+    at: Date;
+  }): Promise<boolean> {
+    const [header] = await this.buildSettleCancelled(
+      settle.id,
+      settle.reason,
+      settle.at,
+    );
+    return header.affectedRows > 0;
+  }
+
+  async queueRelock(relock: LateRelock): Promise<void> {
+    await this.buildRelockInsert(relock);
+    if (relock.status === 'not_taken') await this.buildRelockQaed(relock);
+  }
+
+  async clearSettled(reopenId: number): Promise<void> {
+    await this.buildClearSettled(reopenId);
   }
 }

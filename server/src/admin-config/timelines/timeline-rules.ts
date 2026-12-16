@@ -158,13 +158,13 @@ export function validateTimelineCreate(
 }
 
 /** A scope as the merged-state rules judge it. `known` null skips the catalog check. */
-interface MergedScope<T> {
+export interface MergedScope<T> {
   all: boolean;
   ids: readonly T[];
   known: ReadonlySet<T> | null;
 }
 
-interface MergedStateInput {
+export interface MergedStateInput {
   programs: MergedScope<number>;
   resultTypes: MergedScope<string>;
   /** In position order; `path` is the field path of the step (`steps[i]`). */
@@ -176,7 +176,7 @@ interface MergedStateInput {
 }
 
 /** What a caller adds between the shared checks, by step index (create only). */
-interface MergedStateHooks {
+export interface MergedStateHooks {
   /** After both scopes, before the first step. */
   afterScope?: () => void;
   /** Before a step's date checks. */
@@ -196,7 +196,7 @@ interface MergedStateHooks {
  * closing moment, closes-before-opens). A problem is reported on the key the
  * boundary was sent with (DD-5).
  */
-function checkMergedState(
+export function checkMergedState(
   state: MergedStateInput,
   issues: FieldIssue[],
   hooks: MergedStateHooks = {},
@@ -292,7 +292,7 @@ type Family = 'At' | 'On';
 export type BoundaryKey = 'opensAt' | 'opensOn' | 'closesAt' | 'closesOn';
 
 /** What the reader decided for one boundary of one step (design 7.2). */
-interface Boundary {
+export interface Boundary {
   /** The key every rule problem of this boundary is reported on (DD-5). */
   key: BoundaryKey;
   /** The real Rome minute; absent whenever `problem` is set. */
@@ -308,7 +308,7 @@ interface Boundary {
 }
 
 /** A boundary the rules accepted. */
-interface ReadBoundary extends Boundary {
+export interface ReadBoundary extends Boundary {
   moment: RomeMinute;
 }
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { classifyResult, DEFAULT_KP_RULES, KP_RULES } from './kp-classifier.js';
+import {
+  classifyResult,
+  DEFAULT_KP_RULES,
+  KP_RULES,
+  kpFieldsOf,
+} from './kp-classifier.js';
 
 // Expected groups are literals from proposal 12.1 and FR-7.
 const K = 'knowledge_product.';
@@ -184,5 +189,92 @@ describe('classifyResult: non-KP and wiring', () => {
         values: passing(),
       }),
     ).toEqual(AUTO);
+  });
+});
+
+// KPM-R-1: expected values are literals from the requirements scenarios.
+describe('kpFieldsOf: KPM-R-1 reading rule', () => {
+  const T = K + 'type';
+  const M = K + 'is_melia';
+  const read = (values: Record<string, unknown>) =>
+    kpFieldsOf('knowledge_product', values);
+  const NONE = { kpType: null, kpTypeKey: null, kpIsMelia: null };
+
+  it.each([
+    [
+      'a KP with both values (trim + slug)',
+      { [T]: '  Journal Article ', [M]: true },
+      {
+        kpType: 'Journal Article',
+        kpTypeKey: 'journal_article',
+        kpIsMelia: true,
+      },
+    ],
+    [
+      'padded single word',
+      { [T]: '  Report ' },
+      { kpType: 'Report', kpTypeKey: 'report', kpIsMelia: null },
+    ],
+    [
+      'punctuation run becomes one separator',
+      { [T]: 'Book / Chapter' },
+      { kpType: 'Book / Chapter', kpTypeKey: 'book_chapter', kpIsMelia: null },
+    ],
+    [
+      'Cyrillic: type kept, key null',
+      { [T]: 'Статья' },
+      { kpType: 'Статья', kpTypeKey: null, kpIsMelia: null },
+    ],
+    ['only spaces', { [T]: '   ' }, NONE],
+    ['type absent', {}, NONE],
+    ['type null', { [T]: null }, NONE],
+    ['type is an object', { [T]: {} }, NONE],
+    ['type is a number', { [T]: 2 }, NONE],
+  ])('type: %s', (_name, values, expected) => {
+    expect(read(values)).toEqual(expected);
+  });
+
+  it.each([
+    ['true', true, true],
+    ['1', 1, true],
+    ['false', false, false],
+    ['0', 0, false],
+    ['null', null, null],
+    ['"true"', 'true', null],
+    ['"yes"', 'yes', null],
+    ['2', 2, null],
+  ])('MELIA %s', (_name, raw, expected) => {
+    expect(read({ [M]: raw }).kpIsMelia).toBe(expected);
+  });
+
+  it('MELIA absent reads null', () => {
+    expect(read({ [T]: 'Report' }).kpIsMelia).toBeNull();
+  });
+
+  it('cuts a 300-character type to 255 code points, not UTF-16 units', () => {
+    const plain = read({ [T]: 'a'.repeat(300) });
+    expect(plain.kpType).toBe('a'.repeat(255));
+    expect(plain.kpTypeKey).toBe('a'.repeat(64));
+    // 300 astral characters are 600 UTF-16 units; 255 code points are kept.
+    const astral = read({ [T]: '\u{1F600}'.repeat(300) });
+    expect(Array.from(astral.kpType as string)).toHaveLength(255);
+    expect(astral.kpTypeKey).toBeNull();
+  });
+
+  it('strips the trailing separator when the 64-character cut lands on it', () => {
+    // slug = 63 x "a" + "_" + "b": the 64th character is the separator.
+    const fields = read({ [T]: 'a'.repeat(63) + ' b' });
+    expect(fields.kpTypeKey).toBe('a'.repeat(63));
+    expect(fields.kpType).toBe('a'.repeat(63) + ' b');
+  });
+
+  it('slugs the uncut type: leading punctuation never shifts the cut', () => {
+    expect(read({ [T]: '--Working Paper--' }).kpTypeKey).toBe('working_paper');
+  });
+
+  it('a non-KP result stores null for everything, whatever its values hold', () => {
+    expect(
+      kpFieldsOf('innovation_development', { [T]: 'Report', [M]: true }),
+    ).toEqual(NONE);
   });
 });

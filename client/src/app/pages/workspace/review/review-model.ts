@@ -342,6 +342,8 @@ export interface ResultHeaderVm {
   readonly showAssessedBy: boolean;
   readonly instructions: string;
   readonly locked: boolean;
+  /** What the lock says under the aside (Santi, 15-Dec): who sees the reviewer's comments. Empty when nothing is locked. */
+  readonly lockedNote: string;
   /** Link to the result in Reporting; `null` when not configured or the server did not send it. */
   readonly reportingUrl: string | null;
   readonly details: readonly { readonly label: string; readonly value: string }[];

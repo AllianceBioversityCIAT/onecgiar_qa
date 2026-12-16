@@ -29,6 +29,8 @@ import {
 @Module({
   imports: [DrizzleModule, UsersModule],
   controllers: [TimelinesController],
+  // The step-1 reopen answers with the timeline as the edit reads it (changes/reopen-step-one T-8).
+  exports: [TimelinesService],
   providers: [
     { provide: TIMELINES_STORE, useClass: DrizzleTimelinesStore },
     { provide: TIMELINES_UNIT_OF_WORK, useClass: DrizzleTimelinesUnitOfWork },

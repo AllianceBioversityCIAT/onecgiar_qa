@@ -129,6 +129,32 @@ describe('Worklist routes (e2e)', () => {
                 state: 'in_progress',
               },
             ],
+            steps: [
+              {
+                position: 1,
+                name: 'Step 1',
+                audience: 'assessors',
+                opensAt: '2026-03-01T00:00',
+                closesAt: '2026-03-31T23:59',
+                status: 'in_progress',
+              },
+              {
+                position: 2,
+                name: 'Step 2',
+                audience: 'programs',
+                opensAt: '2026-04-01T00:00',
+                closesAt: '2026-04-30T23:59',
+                status: 'upcoming',
+              },
+              {
+                position: 3,
+                name: 'Step 3',
+                audience: 'lead_assessors',
+                opensAt: '2026-05-01T00:00',
+                closesAt: '2026-05-31T23:59',
+                status: 'upcoming',
+              },
+            ],
           },
         ],
         defaultTimelineId: 1,
@@ -150,6 +176,27 @@ describe('Worklist routes (e2e)', () => {
         [1, ['ADMIN']],
         [2, ['ADMIN']],
       ]);
+    });
+
+    // @akili-spec changes/worklist-timeline-steps (FR-1)
+    it('two different callers read equal steps on the same timeline', async () => {
+      a.world.memberships.push(membership(101));
+      const stepsOf = async (token?: string) => {
+        const res = await a.send(
+          'get',
+          '/worklist/timelines',
+          token === undefined ? {} : { token },
+        );
+        expect(res.status).toBe(200);
+        return res.body.data.timelines.find((t: { id: number }) => t.id === 1)
+          .steps;
+      };
+
+      const asAssessor = await stepsOf();
+      const asAdmin = await stepsOf(bearer('sub-admin'));
+
+      expect(asAssessor).toHaveLength(3);
+      expect(asAdmin).toEqual(asAssessor);
     });
 
     it('a caller with no assignment gets an empty list, not an error', async () => {
@@ -203,6 +250,7 @@ describe('Worklist routes (e2e)', () => {
           removed_not_submitted: 0,
           not_finished: 0,
         },
+        roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
       });
       expect(res.body.data.writable).toBe(true);
       expect(res.body.data.noActiveRole).toBe(false);
@@ -215,8 +263,10 @@ describe('Worklist routes (e2e)', () => {
         title: 'Result 101',
         round: 1,
         updated: false,
+        isReplicated: null,
         program: { id: 1, code: 'SP01', name: 'Breeding' },
         resultType: { key: 'KP', label: 'Knowledge product' },
+        kp: null,
         comments: 0,
         answeredBySp: 0,
         assessedBy: [],
@@ -341,6 +391,208 @@ describe('Worklist routes (e2e)', () => {
       expect(search.status).toBe(200);
     });
 
+    describe('changes/worklist-kp-type-melia: kp, kpType and melia', () => {
+      const kpRow = (code: number, extra: Partial<FakeMembership> = {}) =>
+        membership(code, {
+          resultTypeKey: 'knowledge_product',
+          kpType: 'Journal Article',
+          kpTypeKey: 'journal_article',
+          kpIsMelia: true,
+          kpGroup: 'review',
+          ...extra,
+        });
+      const asAdmin = () => ({ token: bearer('sub-admin') });
+      const resultCodes = (res: request.Response) =>
+        res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
+
+      it.each([
+        ['kpType=', 'kpType'],
+        [
+          `kpType=${Array.from({ length: 51 }, (_, i) => `k${i}`).join(',')}`,
+          'kpType',
+        ],
+        [`kpType=${'a'.repeat(65)}`, 'kpType'],
+        ['kpType=ok,', 'kpType'],
+        ['melia=false', 'melia'],
+        ['melia=1', 'melia'],
+        ['melia=', 'melia'],
+        ['melia=yes', 'melia'],
+      ])(
+        '%s: 400 VALIDATION_FAILED on the %s field only',
+        async (query, field) => {
+          const res = await a.send('get', `/timelines/1/worklist?${query}`);
+          expectError(res, 400, 'VALIDATION_FAILED');
+          expect(res.body.error.fields).toEqual([
+            expect.objectContaining({ field }),
+          ]);
+        },
+      );
+
+      it('a 65-character key is TOO_LONG, a 64-character key is a well-formed empty page', async () => {
+        const tooLong = await a.send(
+          'get',
+          `/timelines/1/worklist?kpType=${'a'.repeat(65)}`,
+        );
+        expect(tooLong.body.error.fields).toEqual([
+          expect.objectContaining({ field: 'kpType', code: 'TOO_LONG' }),
+        ]);
+        const ok = await a.send(
+          'get',
+          `/timelines/1/worklist?kpType=${'a'.repeat(64)}`,
+        );
+        expect(ok.status).toBe(200);
+        expect(ok.body.data.rows).toEqual([]);
+      });
+
+      it('kpType and melia=true filter KP rows, and every row carries kp', async () => {
+        a.world.memberships.push(
+          kpRow(101),
+          kpRow(102, {
+            kpType: 'Working Paper',
+            kpTypeKey: 'working_paper',
+            kpIsMelia: false,
+          }),
+          kpRow(103, { kpIsMelia: false }),
+          membership(104, { resultTypeKey: 'policy_change' }),
+        );
+        const all = await a.send('get', '/timelines/1/worklist', asAdmin());
+        expect(all.status).toBe(200);
+        const byCode = (code: number) =>
+          all.body.data.rows.find(
+            (r: { resultCode: number }) => r.resultCode === code,
+          );
+        expect(byCode(101).kp).toEqual({
+          type: 'Journal Article',
+          typeKey: 'journal_article',
+          isMelia: true,
+          group: 'review',
+        });
+        expect(byCode(104).kp).toBeNull();
+        const byType = await a.send(
+          'get',
+          '/timelines/1/worklist?kpType=journal_article',
+          asAdmin(),
+        );
+        expect(resultCodes(byType)).toEqual([101, 103]);
+        const melia = await a.send(
+          'get',
+          '/timelines/1/worklist?melia=true',
+          asAdmin(),
+        );
+        expect(melia.status).toBe(200);
+        expect(resultCodes(melia)).toEqual([101]);
+        const both = await a.send(
+          'get',
+          '/timelines/1/worklist?kpType=journal_article,working_paper&melia=true',
+          asAdmin(),
+        );
+        expect(resultCodes(both)).toEqual([101]);
+      });
+    });
+
+    describe('result origin (changes/result-origin-new-updated, ROU-R-3, ROU-R-4)', () => {
+      const codesOf = (res: request.Response) =>
+        res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
+
+      beforeEach(() => {
+        a.world.memberships.push(
+          membership(101, { isReplicated: true }),
+          membership(102, { isReplicated: false, programId: 1 }),
+          membership(103, { isReplicated: null }),
+          membership(104),
+          membership(105, { isReplicated: false, programId: 2 }),
+          // programId 2 rows that `origin=new` must remove: the AND test below needs them.
+          membership(106, { isReplicated: true, programId: 2 }),
+          membership(107, { isReplicated: null, programId: 2 }),
+        );
+      });
+
+      it('rows read true, false, null and null, and the key is present on every row', async () => {
+        const res = await a.send('get', '/timelines/1/worklist');
+        expect(res.status).toBe(200);
+        const rows = res.body.data.rows as Array<Record<string, unknown>>;
+        expect(rows.map((r) => r.isReplicated)).toEqual([
+          true,
+          false,
+          null,
+          null,
+          false,
+          true,
+          null,
+        ]);
+        expect(rows.every((r) => Object.hasOwn(r, 'isReplicated'))).toBe(true);
+        // The `updated` flag is not the origin.
+        expect(rows.every((r) => r.updated === false)).toBe(true);
+      });
+
+      it('no origin: the same rows as before, the null ones included', async () => {
+        const res = await a.send('get', '/timelines/1/worklist');
+        expect(codesOf(res)).toEqual([101, 102, 103, 104, 105, 106, 107]);
+      });
+
+      it.each([
+        ['origin=new', [102, 105]],
+        ['origin=updated', [101, 106]],
+        ['origin=new,updated', [101, 102, 105, 106]],
+        ['origin=new,updated,new', [101, 102, 105, 106]],
+        ['origin=new,new', [102, 105]],
+        ['origin=updated&origin=new', [101, 102, 105, 106]],
+      ])('%s lists %j', async (query, expected) => {
+        const res = await a.send('get', `/timelines/1/worklist?${query}`);
+        expect(res.status).toBe(200);
+        expect(codesOf(res)).toEqual(expected);
+      });
+
+      it('combines with another filter by AND', async () => {
+        // programId=2 alone returns 105, 106 and 107; origin=new alone returns 102 and 105.
+        const res = await a.send(
+          'get',
+          '/timelines/1/worklist?origin=new&programId=2',
+        );
+        expect(res.status).toBe(200);
+        expect(codesOf(res)).toEqual([105]);
+      });
+
+      it('the counters ignore origin', async () => {
+        const plain = await a.send('get', '/timelines/1/worklist');
+        const filtered = await a.send(
+          'get',
+          '/timelines/1/worklist?origin=updated',
+        );
+        expect(filtered.body.data.counters).toEqual(plain.body.data.counters);
+        expect(filtered.body.data.counters.total).toBe(7);
+      });
+
+      it('pages through the false rows only with meta.page.nextCursor', async () => {
+        const first = await a.send(
+          'get',
+          '/timelines/1/worklist?limit=1&origin=new',
+        );
+        expect(codesOf(first)).toEqual([102]);
+        const cursor = first.body.meta.page.nextCursor as string;
+        expect(typeof cursor).toBe('string');
+        const second = await a.send(
+          'get',
+          `/timelines/1/worklist?limit=1&origin=new&cursor=${encodeURIComponent(cursor)}`,
+        );
+        expect(codesOf(second)).toEqual([105]);
+        expect(second.body.meta.page.nextCursor).toBeNull();
+      });
+
+      it.each([
+        ['origin=old'],
+        ['origin='],
+        ['origin=new,old'],
+        [`origin=${Array.from({ length: 51 }, () => 'new').join(',')}`],
+      ])('%s: 400 VALIDATION_FAILED on origin', async (query) => {
+        const res = await a.send('get', `/timelines/1/worklist?${query}`);
+        expectError(res, 400, 'VALIDATION_FAILED');
+        expect(res.body.error.fields).toEqual([
+          expect.objectContaining({ field: 'origin' }),
+        ]);
+      });
+    });
+
     it('an unassigned timeline is a 404 TIMELINES_NOT_FOUND, byte-equal to a missing one', async () => {
       a.world.memberships.push(membership(301, { timelineId: 2 }));
       const unassigned = await a.send('get', '/timelines/2/worklist');
@@ -381,6 +633,157 @@ describe('Worklist routes (e2e)', () => {
     });
   });
 
+  // @akili-spec changes/lead-round-two-counts (RTL-R-1, RTL-R-2, RTL-R-3): the Lead's round-2 work by result state.
+  describe('counters.roundTwoLead', () => {
+    const LEAD_STEP = 3;
+    const TPB_STEP = 4;
+    const PPU_STEP = 5;
+    const admin = () => bearer('sub-admin');
+    const zeros = { validated: 0, escalated: 0, notYetAssessed: 0 };
+
+    beforeEach(() => {
+      // Timeline 4: the five steps of a round-2 timeline (assessors, programs, lead, tpb, ppu).
+      a.world.timelines.push({
+        id: 4,
+        name: 'Round two',
+        kind: 'official',
+        steps: [
+          ...defaultFakeSteps(),
+          {
+            position: TPB_STEP,
+            name: 'Step 4',
+            audience: 'tpb',
+            opensAt: '2026-06-01T00:00' as never,
+            closesAt: '2026-06-30T23:59' as never,
+          },
+          {
+            position: PPU_STEP,
+            name: 'Step 5',
+            audience: 'ppu',
+            opensAt: '2026-07-01T00:00' as never,
+            closesAt: '2026-07-31T23:59' as never,
+          },
+        ],
+      });
+    });
+
+    /** A membership of timeline 4, with its Lead row when `lead` is given. */
+    function seed(
+      resultCode: number,
+      extra: Partial<FakeMembership>,
+      lead?: 'pending' | 'quality_assessed' | 'escalated',
+    ): FakeMembership {
+      const m = membership(resultCode, { timelineId: 4, round: 2, ...extra });
+      a.world.memberships.push(m);
+      if (lead !== undefined) {
+        a.world.assessments.push({
+          id: m.id,
+          membershipId: m.id,
+          stepPosition: LEAD_STEP,
+          status: lead,
+        });
+      }
+      return m;
+    }
+
+    const counters = async (query = '') => {
+      const res = await a.send('get', `/timelines/4/worklist${query}`, {
+        token: admin(),
+      });
+      expect(res.status).toBe(200);
+      return res.body.data.counters;
+    };
+
+    it('counts a validated, an escalated and two not-yet-assessed round-2 results (a pending Lead row, and none)', async () => {
+      seed(201, {}, 'quality_assessed');
+      seed(202, {}, 'escalated');
+      seed(203, {}, 'pending');
+      seed(204, {});
+      const c = await counters();
+      expect(c.roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 1,
+        notYetAssessed: 2,
+      });
+      // The other counters are what they were: the four memberships by their own status.
+      expect(c.total).toBe(4);
+    });
+
+    it('an escalated result stays escalated after the TPB and the PPU finish it, and validated does not move', async () => {
+      seed(201, {}, 'quality_assessed');
+      const escalated = seed(202, {}, 'escalated');
+      expect((await counters()).roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 1,
+        notYetAssessed: 0,
+      });
+      a.world.assessments.push(
+        {
+          id: 9001,
+          membershipId: escalated.id,
+          stepPosition: TPB_STEP,
+          status: 'escalated',
+        },
+        {
+          id: 9002,
+          membershipId: escalated.id,
+          stepPosition: PPU_STEP,
+          status: 'quality_assessed',
+        },
+      );
+      const after = await counters();
+      expect(after.roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 1,
+        notYetAssessed: 0,
+      });
+      // The current step did move: the QA status is no longer the Lead's.
+      expect(after.byStatus.quality_assessed).toBe(2);
+    });
+
+    it('a round-2 result ended released_qaed with a pending Lead row, and an Auto-validated one with no Lead row, count in none', async () => {
+      seed(201, { ended: true, endReason: 'released_qaed' }, 'pending');
+      seed(202, { status: 'auto_validated' });
+      expect((await counters()).roundTwoLead).toEqual(zeros);
+    });
+
+    it('a Lead row finished before the result ended released_qaed keeps its bucket', async () => {
+      seed(
+        201,
+        { ended: true, endReason: 'released_qaed' },
+        'quality_assessed',
+      );
+      expect((await counters()).roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 0,
+        notYetAssessed: 0,
+      });
+    });
+
+    it('round-1 results count in none, and a timeline with no round 2 answers zeros', async () => {
+      seed(201, { round: 1 });
+      seed(202, { round: 1 });
+      a.world.assessments.push({
+        id: 9100,
+        membershipId: 1,
+        stepPosition: 1,
+        status: 'pending',
+      });
+      expect((await counters()).roundTwoLead).toEqual(zeros);
+    });
+
+    it('the programId and status filters and a one-row page give the same block', async () => {
+      seed(201, { programId: 1 }, 'quality_assessed');
+      seed(202, { programId: 2 }, 'escalated');
+      seed(203, { programId: 1 }, 'pending');
+      const whole = (await counters()).roundTwoLead;
+      expect(whole).toEqual({ validated: 1, escalated: 1, notYetAssessed: 1 });
+      expect((await counters('?programId=2')).roundTwoLead).toEqual(whole);
+      expect((await counters('?status=pending')).roundTwoLead).toEqual(whole);
+      expect((await counters('?limit=1')).roundTwoLead).toEqual(whole);
+    });
+  });
+
   describe('GET /timelines/:timelineId/worklist/options', () => {
     it('lists the programs, result types and statuses inside the caller scope', async () => {
       const res = await a.send('get', '/timelines/1/worklist/options');
@@ -403,6 +806,34 @@ describe('Worklist routes (e2e)', () => {
       );
     });
 
+    it('offers the KP types of the caller scope, sorted by label', async () => {
+      a.world.memberships.push(
+        membership(101, {
+          resultTypeKey: 'knowledge_product',
+          kpType: 'Working Paper',
+          kpTypeKey: 'working_paper',
+        }),
+        membership(102, {
+          resultTypeKey: 'knowledge_product',
+          kpType: 'Book',
+          kpTypeKey: 'book',
+        }),
+      );
+      const res = await a.send('get', '/timelines/1/worklist/options', {
+        token: bearer('sub-admin'),
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.data.kpTypes).toEqual([
+        { key: 'book', label: 'Book' },
+        { key: 'working_paper', label: 'Working Paper' },
+      ]);
+    });
+
+    it('kpTypes is an empty list when the scope has no typed KP', async () => {
+      const res = await a.send('get', '/timelines/1/worklist/options');
+      expect(res.body.data.kpTypes).toEqual([]);
+    });
+
     it('a program outside the caller program scope is not listed', async () => {
       await a.programScope(a.users.assessor.id, [2]);
       const res = await a.send('get', '/timelines/1/worklist/options');
@@ -414,6 +845,150 @@ describe('Worklist routes (e2e)', () => {
     it('an unassigned timeline is a 404 TIMELINES_NOT_FOUND', async () => {
       const res = await a.send('get', '/timelines/2/worklist/options');
       expectError(res, 404, 'TIMELINES_NOT_FOUND');
+    });
+  });
+
+  // @akili-spec changes/worklist-assessor-filter (WAF-R-1, WAF-R-2)
+  describe('assessedBy filter and assessors option (changes/worklist-assessor-filter)', () => {
+    const admin = () => bearer('sub-admin');
+    const LEAD_STEP = 3;
+    const codesOf = (res: request.Response) =>
+      res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
+    const reviewer = (assessmentId: number, userId: number, minute: number) => ({
+      assessmentId,
+      userId,
+      asAdmin: false,
+      firstAt: new Date(Date.UTC(2026, 2, 10, 10, minute)),
+      lastAt: new Date(Date.UTC(2026, 2, 10, 10, minute)),
+      lastChangeAt: new Date(Date.UTC(2026, 2, 10, 10, minute)),
+      signedAt: null,
+    });
+
+    beforeEach(() => {
+      a.world.users.push(
+        { id: 7, nickname: 'Zed' },
+        { id: 9, nickname: 'Amy' },
+        { id: 11, nickname: null },
+      );
+      // A: round 1 by 7 and 9; B: round 1 by 9; C: round 2 finished by 7; D: nobody.
+      const rowA = membership(101, { programId: 1 });
+      const rowB = membership(102, { programId: 2 });
+      const rowC = membership(103, { programId: 2, round: 2 });
+      const rowD = membership(104, { programId: 1 });
+      a.world.memberships.push(rowA, rowB, rowC, rowD);
+      a.world.assessments.push(
+        {
+          id: 501,
+          membershipId: rowA.id,
+          stepPosition: 1,
+          status: 'pending',
+        },
+        {
+          id: 502,
+          membershipId: rowB.id,
+          stepPosition: 1,
+          status: 'pending',
+        },
+        {
+          id: 503,
+          membershipId: rowC.id,
+          stepPosition: LEAD_STEP,
+          status: 'quality_assessed',
+          finishedBy: 7,
+        },
+      );
+      a.world.reviewers.push(
+        reviewer(501, 7, 1),
+        reviewer(501, 9, 2),
+        reviewer(502, 9, 3),
+        // A reviewer row on the round-2 assessment: a round-2 row reads its finisher only.
+        reviewer(503, 11, 4),
+      );
+    });
+
+    it.each([
+      ['assessedBy=7', [101, 103]],
+      ['assessedBy=7,9', [101, 102, 103]],
+      ['assessedBy=9', [101, 102]],
+      ['assessedBy=11', []],
+      ['assessedBy=7&assessedBy=7,7', [101, 103]],
+    ])('%s lists %j (an unassessed row never)', async (query, expected) => {
+      const res = await a.send('get', `/timelines/1/worklist?${query}`, {
+        token: admin(),
+      });
+      expect(res.status).toBe(200);
+      expect(codesOf(res)).toEqual(expected);
+    });
+
+    it('combines with programId by AND', async () => {
+      const res = await a.send(
+        'get',
+        '/timelines/1/worklist?assessedBy=7,9&programId=2',
+        { token: admin() },
+      );
+      expect(codesOf(res)).toEqual([102, 103]);
+    });
+
+    it('the counters ignore the filter', async () => {
+      const plain = await a.send('get', '/timelines/1/worklist', {
+        token: admin(),
+      });
+      const filtered = await a.send(
+        'get',
+        '/timelines/1/worklist?assessedBy=7',
+        { token: admin() },
+      );
+      expect(filtered.body.data.counters).toEqual(plain.body.data.counters);
+      expect(filtered.body.data.counters.total).toBe(4);
+    });
+
+    it.each(['abc', '0', '-1', '1.5', '7,x'])(
+      'assessedBy=%s is a 400 VALIDATION_FAILED',
+      async (value) => {
+        const res = await a.send(
+          'get',
+          `/timelines/1/worklist?assessedBy=${value}`,
+          { token: admin() },
+        );
+        expectError(res, 400, 'VALIDATION_FAILED');
+      },
+    );
+
+    it('more than 50 ids is a 400 VALIDATION_FAILED', async () => {
+      const ids = Array.from({ length: 51 }, (_, i) => i + 1).join(',');
+      const res = await a.send(
+        'get',
+        `/timelines/1/worklist?assessedBy=${ids}`,
+        { token: admin() },
+      );
+      expectError(res, 400, 'VALIDATION_FAILED');
+    });
+
+    it('options list each assessor of the rows in scope once, by nickname (none last), id and nickname only', async () => {
+      const res = await a.send('get', '/timelines/1/worklist/options', {
+        token: admin(),
+      });
+      expect(res.status).toBe(200);
+      // 11 is a reviewer row of the round-2 assessment only: not an assessor of any row.
+      expect(res.body.data.assessors).toEqual([
+        { id: 9, nickname: 'Amy' },
+        { id: 7, nickname: 'Zed' },
+      ]);
+      expect(JSON.stringify(res.body.data.assessors)).not.toContain('@');
+    });
+
+    it('options of a reviewer scoped to one program list only the assessors of that program', async () => {
+      await a.programScope(a.users.assessor.id, [2]);
+      // Program 2 holds B (reviewed by 9) and C (round 2, outside an assessor scope).
+      const res = await a.send('get', '/timelines/1/worklist/options');
+      expect(res.status).toBe(200);
+      expect(res.body.data.assessors).toEqual([{ id: 9, nickname: 'Amy' }]);
+    });
+
+    it('the filter never widens a scoped reviewer: a row outside the scope is not listed', async () => {
+      await a.programScope(a.users.assessor.id, [2]);
+      const res = await a.send('get', '/timelines/1/worklist?assessedBy=7,9');
+      expect(codesOf(res)).toEqual([102]);
     });
   });
 
@@ -451,9 +1026,13 @@ describe('Worklist routes (e2e)', () => {
         .map((p: { name: string }) => p.name)
         .sort();
       expect(queryNames).toEqual([
+        'assessedBy',
         'cursor',
         'dir',
+        'kpType',
         'limit',
+        'melia',
+        'origin',
         'programId',
         'q',
         'resultTypeKey',

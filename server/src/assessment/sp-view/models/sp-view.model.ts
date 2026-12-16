@@ -1,8 +1,28 @@
 // P2-3911: OpenAPI models of the /sp read routes. No model has an assessor
 // field: the SP view never names who wrote a comment.
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { AssessmentReportingChangeModel } from '../../models/reporting-change.model.js';
 import { SP_QA_STATUSES } from '../../qa-status.js';
 import { SpProgramModel } from './sp-access.model.js';
+
+/** changes/move-ahead-early-step-two (MAS-NFR-3): the mark of a result moved to step 2, on the SP and the assessor detail. */
+export class MovedToStepTwoModel {
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    example: '2026-12-14T10:30:00.000Z',
+    description: 'When the move stamped the result',
+  })
+  at!: string;
+
+  @ApiProperty({
+    type: Number,
+    example: 7,
+    description:
+      'The move (`GET /timelines/:id/step-two-moves` id) that carried it; the move names who',
+  })
+  moveId!: number;
+}
 
 export class SpStepModel {
   @ApiProperty({ type: Number, example: 2 })
@@ -101,6 +121,12 @@ export class SpResultOptionsModel {
 
   @ApiProperty({ type: [SpKeyLabelModel] })
   resultTypes!: SpKeyLabelModel[];
+
+  @ApiPropertyOptional({
+    type: [SpKeyLabelModel],
+    description: 'Lead centers of the listed results; left out when none has one',
+  })
+  centers?: SpKeyLabelModel[];
 }
 
 export class SpResultsModel {
@@ -245,6 +271,13 @@ export class SpFieldModel {
 
   @ApiProperty({ type: Boolean })
   notApplicable!: boolean;
+
+  @ApiPropertyOptional({
+    type: AssessmentReportingChangeModel,
+    description:
+      'Present only on an accepted field whose Reporting value changed after the Lead and the TPB judged it. Show "Changed in Reporting Tool on <detectedAt>"; the value appears only while the programs step is open',
+  })
+  changedInReporting?: AssessmentReportingChangeModel;
 }
 
 export class SpSectionModel {
@@ -330,6 +363,13 @@ export class SpResultModel {
 
   @ApiProperty({ type: SpCountsModel })
   counts!: SpCountsModel;
+
+  @ApiPropertyOptional({
+    type: MovedToStepTwoModel,
+    description:
+      'Present only when the result was moved to step 2 before it opened by date; absent otherwise',
+  })
+  movedToStepTwo?: MovedToStepTwoModel;
 }
 
 export class SpRespondAnswerModel {

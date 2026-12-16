@@ -508,4 +508,43 @@ describe('LoginPage', () => {
       expect(text('#reset-new-password-error')).toBe('Enter a new password.');
     });
   });
+  // Large system text (root font 32px on a 320-390 px phone): the layout is not measurable in jsdom,
+  // so this guards the containment classes that keep every box inside the screen (measured in a real
+  // browser when the fix landed). Each view of the page: SSO, email form, recovery.
+  describe('large system text: nothing leaves the screen', () => {
+    const expectContained = (host: HTMLElement, view: string) => {
+      const main = host.querySelector('main')!;
+      const section = main.querySelector('section')!;
+      const panel = section.lastElementChild as HTMLElement;
+      const column = host.querySelector('[data-testid="notice"]')!.parentElement!;
+      const brand = panel.firstElementChild as HTMLElement;
+      // An implicit grid column is `auto`: it grows to the widest unbreakable content.
+      expect(section.classList, `${view}: one shrinkable column`).toContain('grid-cols-1');
+      expect(panel.classList, `${view}: panel may shrink`).toContain('min-w-0');
+      expect(column.classList, `${view}: long words break`).toContain('wrap-anywhere');
+      expect(brand.classList, `${view}: logo row wraps`).toContain('flex-wrap');
+      // Side gutters in px: rem gutters double with the font and eat the phone width.
+      expect(main.classList, `${view}: page gutter`).toContain('px-[16px]');
+      expect(panel.classList, `${view}: panel gutter`).toContain('px-[24px]');
+      const buttons = [...main.querySelectorAll<HTMLElement>('button[data-slot="button"]')];
+      expect(buttons.length, `${view}: buttons found`).toBeGreaterThan(0);
+      for (const b of buttons) {
+        const label = b.textContent?.trim();
+        expect(b.classList, `${view}: "${label}" wraps`).toContain('whitespace-normal');
+        expect(b.classList, `${view}: "${label}" grows`).not.toContain('h-11');
+        expect(b.classList, `${view}: "${label}" keeps 44px`).toContain('min-h-11');
+      }
+    };
+
+    it('SSO, email form and recovery views', async () => {
+      const { fixture, host, openPasswordSignIn, click } = await setup();
+      expectContained(host, 'sso');
+      openPasswordSignIn();
+      await fixture.whenStable();
+      expectContained(host, 'password');
+      click('[data-testid="forgot-password"]');
+      await fixture.whenStable();
+      expectContained(host, 'recovery');
+    });
+  });
 });

@@ -10,7 +10,7 @@ import { fieldLabel } from '../../../core/domain/field-label';
 import { awaitsLeadDecision, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
-import { QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, skeletonRows } from '../../../ui';
+import { QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, QaTooltipImports, skeletonRows } from '../../../ui';
 import { AdminRolePicker } from './admin-role-picker';
 import { ReviewPresence } from './review-presence';
 import { ReviewPresenceStrip } from './review-presence-strip';
@@ -83,6 +83,7 @@ function sectionFromUrl(raw: string | null): number {
     QaMenuImports,
     QaReveal,
     QaSkeleton,
+    QaTooltipImports,
     RouterLink,
     ReviewAside,
     ReviewCodeInfo,
@@ -202,11 +203,25 @@ export class ReviewView {
   );
   protected readonly resolvedCount = computed(() => this.vm()?.resolved ?? 0);
   protected readonly totalCount = computed(() => this.vm()?.total ?? 0);
+  /**
+   * Santi, 15-Dec: "approved" counts the approved fields only; the ones handled another way are named apart ("· 1 with
+   * comments", the Lead's round 2: "· 2 escalated"). The TPB and the PPU approve nothing: their count stays "resolved".
+   */
+  protected readonly tally = computed(() => {
+    const page = this.vm();
+    const judge = page?.mode === 'tpb' || page?.mode === 'ppu';
+    const count = judge ? (page?.resolved ?? 0) : (page?.approved ?? 0);
+    const extra = judge ? 0 : (page?.otherHandled ?? 0);
+    const extraLabel = page?.otherLabel ?? 'with comments';
+    const verb: 'approved' | 'resolved' = judge ? 'resolved' : 'approved';
+    const text = `${count} of ${page?.total ?? 0} fields ${verb}${extra > 0 ? ` · ${extra} ${extraLabel}` : ''}`;
+    return { count, extra, extraLabel, verb, text };
+  });
   protected readonly openCount = computed(() => this.totalCount() - this.resolvedCount());
   /** F-067: the footer's progress, only for the reader who validates and when there is something to review. */
   protected readonly progress = computed(() => {
     const page = this.vm();
-    return page?.canValidate && page.total > 0 ? { resolved: page.resolved, total: page.total } : null;
+    return page?.canValidate && page.total > 0 ? { approved: page.approved, resolved: page.resolved, total: page.total, extra: page.otherHandled, extraLabel: page.otherLabel } : null;
   });
 
   // ---- Footer ----
@@ -530,10 +545,10 @@ export class ReviewView {
     const section = this.idx();
     const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(true) : this.store.setValidated(key, true));
     if (saved && route === this.routeKey()) {
-      this.announce(key, 'validated');
+      this.announce(key, 'approved');
       if (key !== ALL_FIELDS && this.stillWhereApproved(section)) this.goOnFrom(key);
     }
-    if (saved && noteLost) this.toasts.info('Validated. Your note about the AI could not be saved.');
+    if (saved && noteLost) this.toasts.info('Approved. Your note about the AI could not be saved.');
     return saved;
   }
 
@@ -572,21 +587,23 @@ export class ReviewView {
   private async writeGrey(key: string): Promise<void> {
     const route = this.routeKey();
     const saved = await (key === ALL_FIELDS ? this.store.setAllValidated(false) : this.store.setValidated(key, false));
-    if (saved && route === this.routeKey()) this.announce(key, 'no longer validated');
+    if (saved && route === this.routeKey()) this.announce(key, 'no longer approved');
   }
 
   /**
    * F-067: says what a saved validation did and how many fields are left, with the footer's own count. Only for the
    * reader who validates; a write that did not go through says nothing here (its card shows why).
    */
-  private announce(key: string, did: 'validated' | 'no longer validated'): void {
+  private announce(key: string, did: 'approved' | 'no longer approved'): void {
     const view = this.store.view();
     if (!view || !this.vm()?.canValidate) return;
     const left = this.openCount();
-    const rest = left > 0 ? `${left} to go` : 'all fields reviewed';
+    // Nothing to go but some fields only carry a comment (or an escalation): "all fields approved" would be false.
+    const allApproved = (this.vm()?.otherHandled ?? 0) === 0;
+    const rest = left > 0 ? `${left} to go` : allApproved ? 'all fields approved' : 'ready to finish';
     if (key === ALL_FIELDS) {
       // Check all / Uncheck all.
-      this.announcement.set(did === 'validated' ? (left > 0 ? `Fields validated · ${rest}` : 'All fields validated') : `All validations removed · ${rest}`);
+      this.announcement.set(did === 'approved' ? (left > 0 || !allApproved ? `Fields approved · ${rest}` : 'All fields approved') : `All approvals removed · ${rest}`);
       return;
     }
     const field = findField(view, key)?.field;

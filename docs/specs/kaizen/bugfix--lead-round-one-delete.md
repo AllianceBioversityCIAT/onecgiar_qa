@@ -56,7 +56,7 @@
 | Target | `docs/specs/general-setup/design.md` (Reversion challenge / Step 2.3 block) |
 | Edit | "A clause that keeps existing tests 'unchanged' while a behavior is reverted MUST cite a grep for the tests whose fixtures reach the reverted path (not only the tests named for it), and list every hit as kept or updated." |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P2
 
@@ -66,7 +66,7 @@
 | Target | methodology |
 | Edit | `/akili-specify` Reversion challenge: when a requirement keeps existing tests unchanged across a reverted behavior, require a fixture-reach grep (tests that exercise the reverted path, whatever their name or round) with each hit classified kept/updated. Field case: bugfix/lead-round-one-delete T-2 Pivot. |
 | Severity | High |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P3
 
@@ -76,7 +76,8 @@
 | Target | `docs/specs/general-setup/tasks.md` (Disqualifier guidance) |
 | Edit | "Every refusal test that asserts a 404 must first show the same caller in scope (a positive read or write on the same fixture), so the 404 cannot come from a fixture scope miss." |
 | Severity | Medium |
-| Status | pending |
+| Status | deferred |
+| Apply note | Target `general-setup/tasks.md` does not exist; the template is `task.md` — re-target at next pass. |
 
 ### P4
 
@@ -86,7 +87,7 @@
 | Target | methodology |
 | Edit | Tasks template, Disqualifier: a 404/403 refusal test must carry a positive in-scope pre-check on the same fixture; otherwise the refusal can pass on setup. Field case: bugfix/lead-round-one-delete T-2 attempt 2. |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-15, docs/specs/kaizen/upstream-2026-12-15.md) |
 
 ### P5
 
@@ -96,7 +97,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `bugfix/lead-round-one-delete` (tests ~887 vs ~260, ×3.4; the T-2 refusal matrix plus the program-view release path, sized by ratio not by gates). Recurrence 5; severity Medium → High. |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P6
 
@@ -106,7 +107,7 @@
 | Target | KZ-admin-config--cycle-timelines-2 |
 | Edit | Add source `bugfix/lead-round-one-delete`: T-1 attempt 1 carried an unreported whitespace edit (`scope.ts:261`), and T-3 carried an unrelated Prettier reflow (`assessment.service.spec.ts` ~:407) that the report did not name. Recurrence noted; severity stays Medium. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P7
 
@@ -116,7 +117,7 @@
 | Target | `server/src/assessment/AGENTS.md` (near the Round 2 / Lead section) |
 | Edit | "F-036 (`bugfix/lead-round-one-delete` T-0): a `LEAD_ASSESSOR` works step 1 as an `ASSESSOR` on the types they lead (`roleCovers`/`IMPLIED_ROLES`, `server/src/users/permissions.ts`); the worklist `step` is the step of the caller's role in force, and `roleSteps` lists the step of each of the caller's reviewer roles." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P8
 
@@ -126,7 +127,7 @@
 | Target | `server/src/users/AGENTS.md` |
 | Edit | "`IMPLIED_ROLES`: `LEAD_ASSESSOR` implies `ASSESSOR` (one way; an Assessor never stands for a Lead). Read it through `roleCovers(held, wanted)` only (F-036, `bugfix/lead-round-one-delete`)." |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-15) |
 
 ### P9
 
@@ -136,4 +137,4 @@
 | Target | `docs/specs/assessment/step-1-assessment/front-contract.md` (worklist section) |
 | Edit | "Worklist `step` = the step of the caller's role in force (in progress, else next to open, else last closed); `roleSteps[]` = the step of each reviewer role of the caller (F-036). For a plain Assessor nothing changes." |
 | Severity | Low |
-| Status | pending |
+| Status | rejected (archived specs are frozen history) |

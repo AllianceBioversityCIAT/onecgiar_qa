@@ -109,6 +109,13 @@ export interface WorklistScope {
   roundTwoStepPositions: readonly number[];
   /** FR-19: step 2 is open, so a clarification the user wrote keeps an ended membership listed. */
   clarificationWindowOpen: boolean;
+  /**
+   * @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): step 2 is
+   * `upcoming` or in progress, so the clarification window is open for the rows
+   * stamped `moved_to_step_two_at` (per row, in SQL). Absent = false = today's
+   * rule (only `clarificationWindowOpen` lifts).
+   */
+  clarificationWindowEarly?: boolean;
   /** FR-4 (amended by F-010): true when a status filter is set and does not name Auto-validated; the counters always pass false. */
   hideAutoValidated: boolean;
   /** P2-3917 (DD-P5): the timeline's `ppu` step is closed (Unresolved); judged in TS once per request. Absent = false. */
@@ -121,6 +128,18 @@ export interface WorklistFilters {
   statuses: readonly QaStatus[];
   programIds: readonly number[];
   resultTypeKeys: readonly string[];
+  /** changes/worklist-kp-type-melia (KPM-R-4): KP type keys; empty = no filter. A row without a key (non-KP, unknown type) never matches. */
+  kpTypeKeys: readonly string[];
+  /** changes/worklist-kp-type-melia (KPM-R-5): only KP rows whose MELIA flag is true. */
+  meliaOnly: boolean;
+  /** changes/result-origin-new-updated (DD-2, DD-3): `new` = `is_replicated` 0, `updated` = 1; empty = no predicate. Required so a missed caller fails the build. */
+  origins: readonly ('new' | 'updated')[];
+  /**
+   * @akili-spec changes/worklist-assessor-filter (WAF-R-1, DD-1): user ids; a row
+   * matches when its `assessedBy` holds one of them. Deduplicated; empty = no
+   * predicate. Required so a missed caller fails the build.
+   */
+  assessorIds: readonly number[];
   /** Trimmed, never empty: result code prefix or title substring. */
   q: string | null;
 }
@@ -154,6 +173,12 @@ export interface WorklistReviewer {
   asAdmin: boolean;
 }
 
+/** @akili-spec changes/worklist-assessor-filter (WAF-R-2): one user who appears in `assessedBy` of a row in scope. */
+export interface WorklistAssessor {
+  id: number;
+  nickname: string | null;
+}
+
 /** One membership as the list shows it. `updated` is a boolean on purpose: the changed keys never leave the store (DD-11). */
 export interface WorklistRecord {
   membershipId: number;
@@ -172,6 +197,13 @@ export interface WorklistRecord {
   tpbEscalated: boolean;
   /** changes/move-ahead-early (DD-6): the membership's `moved_early_at` is set; absent reads `false`. */
   movedEarly?: boolean;
+  /** changes/worklist-kp-type-melia (KPM-R-3): the stored KP facts; absent reads `null` (non-KP, or not stored). */
+  kpType?: string | null;
+  kpTypeKey?: string | null;
+  kpIsMelia?: boolean | null;
+  kpGroup?: string | null;
+  /** changes/result-origin-new-updated (DD-2): `timeline_results.is_replicated`; absent or `null` = unknown. */
+  isReplicated?: boolean | null;
   /** Non-withdrawn comments of the assessment. */
   comments: number;
   /** P2-3911: non-withdrawn comments in `accepted`, `accepted_with_comment` or `disagreed`. */
@@ -187,6 +219,18 @@ export interface WorklistRecord {
   sortValue: string | number;
 }
 
+/**
+ * changes/worklist-kp-type-melia (KPM-R-6, design 7.4): one raw group of the
+ * KP types in scope: a key with one stored spelling of its label and how many
+ * listed memberships carry that exact spelling (case-exact). The service picks
+ * the label (most frequent, then code order) and sorts.
+ */
+export interface WorklistKpTypeCount {
+  typeKey: string;
+  type: string;
+  count: number;
+}
+
 export interface WorklistStatusCount {
   status: QaStatus | null;
   /**
@@ -196,6 +240,15 @@ export interface WorklistStatusCount {
    */
   assessmentStatus?: ResultAssessmentStatus | null;
   count: number;
+  /**
+   * @akili-spec changes/lead-round-two-counts (DD-1, design 7): of the group's
+   * memberships, those whose Lead row ended `quality_assessed` / `escalated`,
+   * and those still waiting for the Lead (round 2, open, pending, no finished
+   * Lead row). Absent = 0.
+   */
+  leadValidated?: number;
+  leadEscalated?: number;
+  leadNotYet?: number;
 }
 
 export interface WorklistStore {
@@ -211,11 +264,23 @@ export interface WorklistStore {
   findPage(criteria: WorklistPageCriteria): Promise<WorklistRecord[]>;
   /** One statement: memberships of the scope grouped by QA status, filters ignored. */
   countByStatus(scope: WorklistScope): Promise<WorklistStatusCount[]>;
+  /**
+   * changes/worklist-kp-type-melia (KPM-R-6): one statement: the KP types of the
+   * memberships the scope lists (filters ignored), grouped by key and stored
+   * label. Rows without a type key are never grouped.
+   */
+  kpTypes(scope: WorklistScope): Promise<WorklistKpTypeCount[]>;
+  /**
+   * @akili-spec changes/worklist-assessor-filter (WAF-R-2): the users in
+   * `assessedBy` of the rows of the scope, once each, in no particular order.
+   * Two statements (round-1 reviewers, round-2 finishers).
+   */
+  findAssessors(scope: WorklistScope): Promise<WorklistAssessor[]>;
 }
 
 // ---- Drizzle adapter -------------------------------------------------------
 
-type WorklistDb = Pick<DrizzleDB, 'select'>;
+type WorklistDb = Pick<DrizzleDB, 'select' | 'selectDistinct'>;
 
 const t = timelineResults;
 const a = resultAssessments;
@@ -225,6 +290,20 @@ const later = alias(timelineResults, 'later');
 type MembershipTable = typeof t | typeof later;
 /** @akili-spec escalation/round-2-live-result-list (LRL-R-2): the assessments of a row's chain, inside the count sub-selects. */
 const chainAssessments = alias(resultAssessments, 'chain_a');
+
+/**
+ * changes/result-origin-new-updated (DD-3): the predicate over the SET of origins.
+ * `new` = `is_replicated` 0, `updated` = 1, both = known (0 or 1); an unknown
+ * (NULL) row matches no origin, and an empty set adds nothing.
+ */
+function originWhere(origins: readonly ('new' | 'updated')[]): SQL | undefined {
+  const wantsNew = origins.includes('new');
+  const wantsUpdated = origins.includes('updated');
+  if (wantsNew && wantsUpdated) return sql`${t.isReplicated} in (0, 1)`;
+  if (wantsNew) return sql`${t.isReplicated} = 0`;
+  if (wantsUpdated) return sql`${t.isReplicated} = 1`;
+  return undefined;
+}
 
 /** `%`, `_` and `\` are LIKE metacharacters (MySQL's default escape is `\`). */
 function escapeLike(text: string): string {
@@ -318,6 +397,37 @@ function stepEscalatedSql(
 export function leadStepSql(): SQL {
   const ls = id('lead_step');
   return sql`(SELECT ${ls}.${id('position')} FROM ${id('timeline_steps')} ${ls} WHERE ${ls}.${id('timeline_id')} = ${t.timelineId} AND ${ls}.${id('audience')} = ${sql.raw("'lead_assessors'")})`;
+}
+
+/**
+ * @akili-spec changes/lead-round-two-counts (DD-1, design 7): the status of the
+ * membership's own row at its timeline's `lead_assessors` step, whatever the
+ * current step (NULL = no row). One row at most (unique per membership and step).
+ * Literals only: nothing is bound.
+ */
+function leadRowStatusSql(): SQL {
+  const lr = id('lead_row');
+  return sql`(SELECT ${lr}.${id('status')} FROM ${id('result_assessments')} ${lr} WHERE ${lr}.${id('timeline_result_id')} = ${t.id} AND ${lr}.${id('step_position')} = ${leadStepSql()})`;
+}
+
+/**
+ * @akili-spec changes/lead-round-two-counts (DD-1, DD-5): 1 when the membership
+ * falls in the Lead `bucket`, else 0, for a `SUM` over the counters groups.
+ * Round 1 gives none; a finished Lead row keeps its bucket whatever happened
+ * later; no finished Lead row is `not_yet` only while the membership is open
+ * and pending (never worded as a `<>` on Auto-validated, P-13).
+ */
+function leadBucketSumSql(bucket: 'validated' | 'escalated' | 'not_yet'): SQL {
+  const row = leadRowStatusSql();
+  const round2 = sql`${t.entryRound} = 2`;
+  const raw = (text: string) => sql.raw(`'${text}'`);
+  const matches =
+    bucket === 'validated'
+      ? sql`${row} = ${raw('quality_assessed')}`
+      : bucket === 'escalated'
+        ? sql`${row} = ${raw('escalated')}`
+        : sql`(${row} IS NULL OR ${row} NOT IN (${raw('quality_assessed')}, ${raw('escalated')})) AND ${t.endedAt} IS NULL AND ${t.status} = ${raw('pending')}`;
+  return sql`SUM(CASE WHEN ${round2} AND ${matches} THEN 1 ELSE 0 END)`;
 }
 
 /** P2-3917: the position of the membership's timeline `tpb` step (unique per timeline), NULL when it has none. */
@@ -490,6 +600,8 @@ export class DrizzleWorklistStore implements WorklistStore {
         scope.programsStepStarted === undefined
           ? undefined
           : sql.raw(scope.programsStepStarted ? '1' : '0'),
+      // @akili-spec changes/move-ahead-early-step-two (P-12): the row's own stamp also reads as started.
+      programsStepMoved: sql`(${t.movedToStepTwoAt} IS NOT NULL)`,
       hasClarificationThread: exists(
         this.db
           .select({ one: sql`1` })
@@ -510,10 +622,18 @@ export class DrizzleWorklistStore implements WorklistStore {
     const covering = scope.access.reviewerRows
       .map((row) => reviewerRowCondition(row))
       .filter((condition): condition is SQL => condition !== undefined);
+    // changes/move-ahead-early-step-two (DD-5): the window is the timeline's
+    // (every row) or, while step 2 is upcoming, only the rows stamped moved.
+    const windowOpen: SQL | undefined | null = scope.clarificationWindowOpen
+      ? undefined
+      : scope.clarificationWindowEarly === true
+        ? isNotNull(t.movedToStepTwoAt)
+        : null;
     const lift =
-      scope.clarificationWindowOpen && covering.length > 0
+      windowOpen !== null && covering.length > 0
         ? and(
             or(...covering),
+            windowOpen,
             exists(
               this.db
                 .select({ one: sql`1` })
@@ -642,6 +762,26 @@ export class DrizzleWorklistStore implements WorklistStore {
     }
   }
 
+  /**
+   * @akili-spec changes/worklist-assessor-filter (WAF-R-1, DD-1): the row's
+   * `assessedBy` in SQL, on the assessment joined at the current step: round 1 =
+   * a reviewer row of it, round 2 = its finisher. No assessment matches nothing.
+   */
+  private assessorWhere(ids: readonly number[]): SQL | undefined {
+    if (ids.length === 0) return undefined;
+    const list = [...ids];
+    const reviewed = this.db
+      .select({ one: sql`1` })
+      .from(assessmentReviewers)
+      .where(
+        and(
+          eq(assessmentReviewers.assessmentId, a.id),
+          inArray(assessmentReviewers.userId, list),
+        ),
+      );
+    return sql`CASE WHEN ${t.entryRound} <= 1 THEN EXISTS (${reviewed}) ELSE ${inArray(a.finishedBy, list)} END`;
+  }
+
   private filterWhere(criteria: WorklistPageCriteria): Array<SQL | undefined> {
     const { filters } = criteria;
     const q = filters.q;
@@ -655,6 +795,12 @@ export class DrizzleWorklistStore implements WorklistStore {
       filters.resultTypeKeys.length > 0
         ? inArray(t.resultTypeKey, [...filters.resultTypeKeys])
         : undefined,
+      filters.kpTypeKeys.length > 0
+        ? inArray(t.kpTypeKey, [...filters.kpTypeKeys])
+        : undefined,
+      filters.meliaOnly ? eq(t.kpIsMelia, true) : undefined,
+      originWhere(filters.origins),
+      this.assessorWhere(filters.assessorIds),
       q === null
         ? undefined
         : or(
@@ -707,6 +853,13 @@ export class DrizzleWorklistStore implements WorklistStore {
         tpbEscalated: sql<number>`${tpbEscalatedSql()}`,
         // changes/move-ahead-early (DD-6)
         movedEarly: sql<number>`(${t.movedEarlyAt} IS NOT NULL)`,
+        // changes/worklist-kp-type-melia (KPM-R-3)
+        kpType: t.kpType,
+        kpTypeKey: t.kpTypeKey,
+        kpIsMelia: t.kpIsMelia,
+        kpGroup: t.kpGroup,
+        // changes/result-origin-new-updated (DD-7): the boolean column itself, so NULL stays NULL.
+        isReplicated: t.isReplicated,
         comments: this.commentCount(),
         answeredBySp: this.answeredCount(),
         assessmentId: a.id,
@@ -769,6 +922,16 @@ export class DrizzleWorklistStore implements WorklistStore {
         ),
         assessmentStatus: a.status,
         count: sql<number>`COUNT(*)`,
+        // changes/lead-round-two-counts: the Lead's round-2 buckets, summed per group (DD-5: no group column).
+        leadValidated: sql<
+          string | number
+        >`${leadBucketSumSql('validated')}`.as('leadValidated'),
+        leadEscalated: sql<
+          string | number
+        >`${leadBucketSumSql('escalated')}`.as('leadEscalated'),
+        leadNotYet: sql<string | number>`${leadBucketSumSql('not_yet')}`.as(
+          'leadNotYet',
+        ),
       })
       .from(t)
       .leftJoin(
@@ -780,6 +943,72 @@ export class DrizzleWorklistStore implements WorklistStore {
       )
       .where(this.scopeWhere(scope))
       .groupBy(sql`status_key`, a.status);
+  }
+
+  /** The KP types statement (design 7.4); public so a spec can read its SQL. */
+  buildKpTypesQuery(scope: WorklistScope) {
+    return this.db
+      .select({
+        typeKey: t.kpTypeKey,
+        type: t.kpType,
+        count: sql<number>`COUNT(*)`,
+      })
+      .from(t)
+      .leftJoin(
+        a,
+        and(
+          eq(a.timelineResultId, t.id),
+          eq(a.stepPosition, currentStepSql(scope)),
+        ),
+      )
+      .where(and(this.scopeWhere(scope), isNotNull(t.kpTypeKey)))
+      .groupBy(t.kpTypeKey, t.kpType);
+  }
+
+  /**
+   * @akili-spec changes/worklist-assessor-filter (WAF-R-2): the round-1 reviewers
+   * of the scope's rows, on the assessment joined at the current step.
+   */
+  buildRoundOneAssessorsQuery(scope: WorklistScope) {
+    return this.db
+      .selectDistinct({ id: users.id, nickname: users.nickname })
+      .from(t)
+      .innerJoin(
+        a,
+        and(
+          eq(a.timelineResultId, t.id),
+          eq(a.stepPosition, currentStepSql(scope)),
+        ),
+      )
+      .innerJoin(assessmentReviewers, eq(assessmentReviewers.assessmentId, a.id))
+      .innerJoin(users, eq(users.id, assessmentReviewers.userId))
+      .where(and(this.scopeWhere(scope), sql`${t.entryRound} <= 1`));
+  }
+
+  /** @akili-spec changes/worklist-assessor-filter (WAF-R-2): the round-2 finishers of the scope's rows. */
+  buildRoundTwoAssessorsQuery(scope: WorklistScope) {
+    return this.db
+      .selectDistinct({ id: users.id, nickname: users.nickname })
+      .from(t)
+      .innerJoin(
+        a,
+        and(
+          eq(a.timelineResultId, t.id),
+          eq(a.stepPosition, currentStepSql(scope)),
+        ),
+      )
+      .innerJoin(users, eq(users.id, a.finishedBy))
+      .where(and(this.scopeWhere(scope), sql`${t.entryRound} > 1`));
+  }
+
+  async findAssessors(scope: WorklistScope): Promise<WorklistAssessor[]> {
+    const [roundOne, roundTwo] = await Promise.all([
+      this.buildRoundOneAssessorsQuery(scope),
+      this.buildRoundTwoAssessorsQuery(scope),
+    ]);
+    const byId = new Map<number, WorklistAssessor>();
+    for (const user of [...roundOne, ...roundTwo]) byId.set(user.id, user);
+    return [...byId.values()];
   }
 
   async findPage(criteria: WorklistPageCriteria): Promise<WorklistRecord[]> {
@@ -815,6 +1044,14 @@ export class DrizzleWorklistStore implements WorklistStore {
       leadEscalated: Number(row.leadEscalated) === 1,
       tpbEscalated: Number(row.tpbEscalated) === 1,
       movedEarly: Number(row.movedEarly) === 1,
+      kpType: row.kpType,
+      kpTypeKey: row.kpTypeKey,
+      kpIsMelia: row.kpIsMelia === null ? null : Boolean(row.kpIsMelia),
+      kpGroup: row.kpGroup,
+      isReplicated:
+        row.isReplicated === null || row.isReplicated === undefined
+          ? null
+          : Boolean(row.isReplicated),
       comments: Number(row.comments),
       answeredBySp: Number(row.answeredBySp),
       assessedBy:
@@ -840,6 +1077,18 @@ export class DrizzleWorklistStore implements WorklistStore {
       status: row.status,
       assessmentStatus: row.assessmentStatus,
       count: Number(row.count),
+      leadValidated: Number(row.leadValidated),
+      leadEscalated: Number(row.leadEscalated),
+      leadNotYet: Number(row.leadNotYet),
     }));
+  }
+
+  async kpTypes(scope: WorklistScope): Promise<WorklistKpTypeCount[]> {
+    const rows = await this.buildKpTypesQuery(scope);
+    return rows.flatMap((row) =>
+      row.typeKey === null || row.type === null
+        ? []
+        : [{ typeKey: row.typeKey, type: row.type, count: Number(row.count) }],
+    );
   }
 }

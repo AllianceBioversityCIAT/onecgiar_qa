@@ -1,6 +1,8 @@
 // @akili-spec assessment/step-1-assessment
 import { describe, expect, it } from 'vitest';
 import { TimelineNotFoundError } from '../admin-config/admin-config.errors.js';
+import type { RomeMinute } from '../admin-config/rome-date.js';
+import { viewTimeline } from '../admin-config/timelines/timeline-view.js';
 import { AuthorizationService } from '../users/authorization.service.js';
 import type { AssignmentView } from '../users/authorization.service.js';
 import { CatalogService } from '../users/catalogs/catalog.service.js';
@@ -17,6 +19,7 @@ import { WorklistService, type WorklistQuery } from './worklist.service.js';
 import type {
   WorklistScope,
   WorklistSortKey,
+  WorklistStep,
   WorklistStatusCount,
 } from './worklist.store.js';
 
@@ -299,6 +302,7 @@ describe('FR-1: scope by role row', () => {
       total: 0,
       autoValidated: 0,
       byStatus: NO_STATUS,
+      roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
     });
   });
 });
@@ -539,6 +543,7 @@ describe('FR-4: filters and search', () => {
       total: 13,
       autoValidated: 3,
       byStatus: { ...NO_STATUS, pending: 10, auto_validated: 3 },
+      roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
     };
 
     const page = await service.list(assessorA(), 1);
@@ -733,6 +738,8 @@ describe('FR-6: columns', () => {
         'assessedBy',
         'canOpen',
         'comments',
+        'isReplicated',
+        'kp',
         'membershipId',
         'program',
         'readOnlyReason',
@@ -1162,6 +1169,72 @@ describe('FR-19: clarification predicate', () => {
   });
 });
 
+// @akili-spec changes/worklist-assessor-filter (WAF-R-1, WAF-R-2)
+describe('assessor filter and assessors option (changes/worklist-assessor-filter)', () => {
+  const assigned = (world: ReturnType<typeof setup>['world']) =>
+    world.timelineUsers.push({ timelineId: 1, userId: 10, roleCode: 'ASSESSOR' });
+
+  it('passes the ids deduplicated into the page filters', async () => {
+    const { world, service } = setup();
+    assigned(world);
+    const seen: number[][] = [];
+    const store = (service as unknown as { store: InMemoryWorklistStore }).store;
+    const findPage = store.findPage.bind(store);
+    store.findPage = (criteria) => {
+      seen.push([...criteria.filters.assessorIds]);
+      return findPage(criteria);
+    };
+    await service.list(assessorA(), 1, { assessorIds: [7, 9, 7] });
+    await service.list(assessorA(), 1);
+    expect(seen).toEqual([[7, 9], []]);
+  });
+
+  it('options return the assessors sorted by nickname (case-insensitive, none last), then id', async () => {
+    const { world, service } = setup();
+    assigned(world);
+    world.users.push(
+      { id: 21, nickname: 'zoe' },
+      { id: 22, nickname: 'Amy' },
+      { id: 23, nickname: null },
+      { id: 20, nickname: null },
+      { id: 24, nickname: 'amy' },
+    );
+    const m = membership({ resultCode: 1 });
+    world.memberships.push(m);
+    world.assessments.push({
+      id: 900,
+      membershipId: m.id,
+      stepPosition: 1,
+      status: 'pending',
+    });
+    world.reviewers.push(
+      reviewerRow(900, 21, '2026-03-10T10:01:00Z'),
+      reviewerRow(900, 22, '2026-03-10T10:02:00Z'),
+      reviewerRow(900, 23, '2026-03-10T10:03:00Z'),
+      reviewerRow(900, 20, '2026-03-10T10:04:00Z'),
+      reviewerRow(900, 24, '2026-03-10T10:05:00Z'),
+    );
+    const options = await service.options(assessorA(), 1);
+    expect(options.assessors).toEqual([
+      { id: 22, nickname: 'Amy' },
+      { id: 24, nickname: 'amy' },
+      { id: 21, nickname: 'zoe' },
+      { id: 20, nickname: null },
+      { id: 23, nickname: null },
+    ]);
+  });
+
+  it('a caller with no enabled role gets no assessors and no statement is read', async () => {
+    const { world, service } = setup();
+    world.timelineUsers.push({ timelineId: 1, userId: 10, roleCode: 'PPU' });
+    const before = world.statements;
+    const options = await service.options(userOf(10, []), 1);
+    expect(options.assessors).toEqual([]);
+    // The timeline lookup only: findAssessors is not called.
+    expect(world.statements - before).toBe(1);
+  });
+});
+
 describe('options (FR-4: filter options inside the scope)', () => {
   const excluding = (
     user: AuthenticatedUser,
@@ -1227,6 +1300,8 @@ describe('options (FR-4: filter options inside the scope)', () => {
       programs: [],
       resultTypes: [],
       statuses: [],
+      kpTypes: [],
+      assessors: [],
     });
   });
 
@@ -1243,6 +1318,8 @@ describe('options (FR-4: filter options inside the scope)', () => {
       programs: [],
       resultTypes: [],
       statuses: [],
+      kpTypes: [],
+      assessors: [],
     });
   });
 
@@ -1445,6 +1522,7 @@ describe('Round 2: the Lead worklist and the current step', () => {
         pending_tpb_review: 1,
         assessed: 1,
       },
+      roundTwoLead: { validated: 0, escalated: 1, notYetAssessed: 1 },
     });
   });
 
@@ -1755,5 +1833,558 @@ describe('round 1 shared assessment: "Assessed by", sign-offs and the new status
       const page = await service.list(admin(), 1);
       expect(page.counters.byStatus.not_finished).toBe(3);
     });
+  });
+});
+
+// changes/worklist-kp-type-melia (KPM-R-3..R-6, KPM-NFR-1, KPM-NFR-2)
+describe('KP type and MELIA on the worklist', () => {
+  const kpUser = () => userOf(10, [assignment('ASSESSOR', '*')]);
+  const kp = (
+    resultCode: number,
+    extra: Partial<FakeMembership> = {},
+  ): FakeMembership =>
+    membership({
+      resultCode,
+      resultTypeKey: 'knowledge_product',
+      kpType: 'Journal Article',
+      kpTypeKey: 'journal_article',
+      kpIsMelia: false,
+      kpGroup: 'review',
+      ...extra,
+    });
+
+  function kpWorld(memberships: FakeMembership[]) {
+    const ctx = setup();
+    ctx.world.timelineUsers.push({
+      timelineId: 1,
+      userId: 10,
+      roleCode: 'ASSESSOR',
+    });
+    ctx.world.memberships.push(...memberships);
+    return ctx;
+  }
+
+  describe('KPM-R-3: the kp object on a row', () => {
+    it('a KP row carries its stored facts; unknown KP and non-KP rows read as specified; every other field is as before', async () => {
+      const { service } = kpWorld([
+        kp(1, { kpIsMelia: true }),
+        kp(2, {
+          kpType: null,
+          kpTypeKey: null,
+          kpIsMelia: null,
+          kpGroup: null,
+        }),
+        membership({ resultCode: 3 }),
+      ]);
+      const page = await service.list(kpUser(), 1);
+      const byCode = (code: number) =>
+        page.rows.find((row) => row.resultCode === code)!;
+      expect(byCode(1).kp).toEqual({
+        type: 'Journal Article',
+        typeKey: 'journal_article',
+        isMelia: true,
+        group: 'review',
+      });
+      expect(byCode(2).kp).toEqual({
+        type: null,
+        typeKey: null,
+        isMelia: null,
+        group: null,
+      });
+      expect(byCode(3).kp).toBeNull();
+      expect(Object.keys(byCode(3))).toContain('kp');
+      expect(byCode(3)).toMatchObject({
+        resultCode: 3,
+        resultType: { key: 'policy_change', label: 'Policy change' },
+        status: 'pending',
+        canOpen: true,
+      });
+    });
+  });
+
+  describe('KPM-R-4 and KPM-R-5: filters', () => {
+    const mixed = () =>
+      kpWorld([
+        kp(1, { kpIsMelia: true }),
+        kp(2, {
+          kpType: 'Working Paper',
+          kpTypeKey: 'working_paper',
+          kpIsMelia: false,
+        }),
+        kp(3, {
+          kpType: 'Working Paper',
+          kpTypeKey: 'working_paper',
+          kpIsMelia: true,
+          programId: 2,
+        }),
+        kp(4, {
+          kpType: null,
+          kpTypeKey: null,
+          kpIsMelia: null,
+          kpGroup: null,
+        }),
+        membership({ resultCode: 5 }),
+      ]);
+
+    it('kpType keeps only KP rows of those keys: one key, two keys, repeated keys; non-KP and unknown are never listed', async () => {
+      const { service } = mixed();
+      expect(
+        codes(
+          await service.list(kpUser(), 1, { kpTypeKeys: ['journal_article'] }),
+        ),
+      ).toEqual([1]);
+      expect(
+        codes(
+          await service.list(kpUser(), 1, {
+            kpTypeKeys: ['journal_article', 'working_paper', 'journal_article'],
+          }),
+        ),
+      ).toEqual([1, 2, 3]);
+      expect(
+        codes(await service.list(kpUser(), 1, { kpTypeKeys: ['nothing'] })),
+      ).toEqual([]);
+    });
+
+    it('melia lists only KP rows whose flag is true; false, null and non-KP are out', async () => {
+      const { service } = mixed();
+      expect(codes(await service.list(kpUser(), 1, { melia: true }))).toEqual([
+        1, 3,
+      ]);
+      expect(codes(await service.list(kpUser(), 1, { melia: false }))).toEqual([
+        1, 2, 3, 4, 5,
+      ]);
+    });
+
+    it('combines with each other and with programId (AND)', async () => {
+      const { service } = mixed();
+      expect(
+        codes(
+          await service.list(kpUser(), 1, {
+            kpTypeKeys: ['working_paper'],
+            melia: true,
+          }),
+        ),
+      ).toEqual([3]);
+      expect(
+        codes(
+          await service.list(kpUser(), 1, {
+            kpTypeKeys: ['working_paper'],
+            programIds: [2],
+          }),
+        ),
+      ).toEqual([3]);
+    });
+
+    it('pages with a cursor under the filter, every row once', async () => {
+      const { service } = kpWorld(
+        Array.from({ length: 7 }, (_, i) => kp(i + 1)),
+      );
+      const seen: number[] = [];
+      let cursor: string | undefined;
+      for (let guard = 0; guard < 10; guard += 1) {
+        const page = await service.list(kpUser(), 1, {
+          kpTypeKeys: ['journal_article'],
+          limit: 3,
+          cursor,
+        });
+        seen.push(...codes(page));
+        if (page.nextCursor === null) break;
+        cursor = page.nextCursor;
+      }
+      expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    });
+
+    it('the counters are the same with and without the filters (KPM-R-5)', async () => {
+      const { service } = mixed();
+      const plain = await service.list(kpUser(), 1);
+      const filtered = await service.list(kpUser(), 1, {
+        kpTypeKeys: ['journal_article'],
+        melia: true,
+      });
+      expect(filtered.counters).toEqual(plain.counters);
+      expect(filtered.counters.total).toBe(5);
+    });
+  });
+
+  describe('KPM-R-6: options kpTypes', () => {
+    const spelled = (
+      from: number,
+      count: number,
+      type: string,
+      key = 'journal_article',
+    ) =>
+      Array.from({ length: count }, (_, i) =>
+        kp(from + i, { kpType: type, kpTypeKey: key }),
+      );
+
+    it('the label is the most frequent stored spelling and the list is sorted by label', async () => {
+      const { service } = kpWorld([
+        ...spelled(1, 3, 'Journal Article'),
+        ...spelled(10, 1, 'Journal article'),
+        ...spelled(20, 2, 'Working Paper', 'working_paper'),
+        ...spelled(30, 1, 'Book', 'book'),
+      ]);
+      const options = await service.options(kpUser(), 1);
+      expect(options.kpTypes).toEqual([
+        { key: 'book', label: 'Book' },
+        { key: 'journal_article', label: 'Journal Article' },
+        { key: 'working_paper', label: 'Working Paper' },
+      ]);
+    });
+
+    it('a tie goes to the first spelling by character code, not by locale', async () => {
+      const { service } = kpWorld([
+        ...spelled(1, 2, 'Journal article'),
+        ...spelled(10, 2, 'Journal Article'),
+      ]);
+      const options = await service.options(kpUser(), 1);
+      expect(options.kpTypes).toEqual([
+        { key: 'journal_article', label: 'Journal Article' },
+      ]);
+    });
+
+    it('leaves out a KP the caller does not list, and a KP without a type', async () => {
+      const { service } = kpWorld([
+        ...spelled(1, 1, 'Journal Article'),
+        kp(5, { kpType: 'Book', kpTypeKey: 'book', programId: 2 }),
+        kp(6, { kpType: null, kpTypeKey: null }),
+        membership({ resultCode: 7 }),
+      ]);
+      const scoped = userOf(
+        10,
+        [assignment('ASSESSOR', 'knowledge_product')],
+        [1],
+      );
+      expect((await service.options(scoped, 1)).kpTypes).toEqual([
+        { key: 'journal_article', label: 'Journal Article' },
+      ]);
+    });
+
+    it('no enabled role: kpTypes is empty', async () => {
+      const { world, service } = kpWorld([kp(1)]);
+      world.timelineUsers.length = 0;
+      world.timelineUsers.push({
+        timelineId: 1,
+        userId: 10,
+        roleCode: 'PPU',
+      });
+      expect((await service.options(userOf(10, []), 1)).kpTypes).toEqual([]);
+    });
+
+    it('programs, resultTypes and statuses are what they were', async () => {
+      const { service } = kpWorld([kp(1)]);
+      const options = await service.options(kpUser(), 1);
+      expect(options.programs.map((p) => p.id)).toEqual([1, 2, 3, 4, 5]);
+      expect(options.resultTypes.map((t) => t.key)).toEqual([
+        'policy_change',
+        'innovation_use',
+      ]);
+      expect(options.statuses).toHaveLength(12);
+    });
+
+    it('options is four statements: the timelines, the KP types and the two assessor reads (KPM-NFR-2, WAF-NFR-2)', async () => {
+      const { world, service } = kpWorld([...spelled(1, 3, 'Journal Article')]);
+      world.resetStatements();
+      await service.options(kpUser(), 1);
+      expect(world.statements).toBe(4);
+    });
+
+    it('the page keeps its four statements with both filters on (KPM-NFR-1)', async () => {
+      const { world, service } = kpWorld([kp(1, { kpIsMelia: true })]);
+      world.resetStatements();
+      await service.list(kpUser(), 1, {
+        kpTypeKeys: ['journal_article'],
+        melia: true,
+      });
+      expect(world.statements).toBe(4);
+    });
+  });
+});
+
+// @akili-spec changes/lead-round-two-counts (RTL-R-1, RTL-R-3, DD-3, DD-4)
+describe('counters.roundTwoLead', () => {
+  /** The store's grouped count, with the Lead buckets the SQL sums per group. */
+  function withGroups(groups: WorklistStatusCount[], roles?: 'TPB' | 'PPU') {
+    const ctx = setup();
+    const store = new InMemoryWorklistStore(ctx.world);
+    const asked: WorklistScope[] = [];
+    store.countByStatus = (scope) => {
+      asked.push(scope);
+      return Promise.resolve(groups);
+    };
+    const catalog = {
+      listSciencePrograms: () => Promise.resolve(PROGRAMS),
+      listResultTypes: () => Promise.resolve(RESULT_TYPES),
+    } as unknown as CatalogService;
+    const service = new WorklistService(
+      store,
+      new InMemoryTimelineLoads(ctx.world),
+      catalog,
+      new AuthorizationService(),
+      () => MARCH,
+    );
+    if (roles !== undefined) {
+      ctx.world.timelineUsers.push({
+        timelineId: 1,
+        userId: 12,
+        roleCode: roles,
+      });
+    }
+    return { service, asked };
+  }
+
+  const GROUPS: WorklistStatusCount[] = [
+    { status: 'pending', count: 4, leadNotYet: 3 },
+    {
+      status: 'pending_tpb_review',
+      count: 2,
+      leadEscalated: 2,
+    },
+    {
+      status: 'quality_assessed',
+      count: 3,
+      leadValidated: 2,
+      leadEscalated: 1,
+    },
+    { status: 'pending_ppu', count: 1, leadEscalated: 1 },
+    { status: 'auto_validated', count: 5 },
+  ];
+
+  it('sums each bucket over every group, an absent field reading 0', async () => {
+    const { service } = withGroups(GROUPS);
+    const page = await service.list(admin(), 1);
+    expect(page.counters.roundTwoLead).toEqual({
+      validated: 2,
+      escalated: 4,
+      notYetAssessed: 3,
+    });
+  });
+
+  it('is the block of every caller kind, TPB-only and PPU-only included', async () => {
+    const tpb = withGroups(GROUPS, 'TPB');
+    const tpbPage = await tpb.service.list(
+      userOf(12, [assignment('TPB', null)]),
+      1,
+    );
+    expect(tpbPage.counters.roundTwoLead).toEqual({
+      validated: 2,
+      escalated: 4,
+      notYetAssessed: 3,
+    });
+    const ppu = withGroups(GROUPS, 'PPU');
+    const ppuPage = await ppu.service.list(
+      userOf(12, [assignment('PPU', null)]),
+      1,
+    );
+    expect(ppuPage.counters.roundTwoLead).toEqual({
+      validated: 2,
+      escalated: 4,
+      notYetAssessed: 3,
+    });
+  });
+
+  it('answers zeros when there is no round-2 membership at all', async () => {
+    const { service } = withGroups([{ status: 'pending', count: 4 }]);
+    const page = await service.list(admin(), 1);
+    expect(page.counters.roundTwoLead).toEqual({
+      validated: 0,
+      escalated: 0,
+      notYetAssessed: 0,
+    });
+  });
+
+  it('the no-active-role answer carries zeros', async () => {
+    const { world, service } = setup();
+    world.timelineUsers.push({ timelineId: 1, userId: 11, roleCode: 'PPU' });
+    const page = await service.list(userOf(11, []), 1);
+    expect(page.noActiveRole).toBe(true);
+    expect(page.counters.roundTwoLead).toEqual({
+      validated: 0,
+      escalated: 0,
+      notYetAssessed: 0,
+    });
+  });
+
+  it('ignores the filters: the same block, from the one unfiltered read', async () => {
+    const { service, asked } = withGroups(GROUPS);
+    const page = await service.list(admin(), 1, {
+      statuses: ['pending_ppu'],
+      programIds: [1],
+      q: 'nothing',
+    });
+    expect(page.counters.roundTwoLead).toEqual({
+      validated: 2,
+      escalated: 4,
+      notYetAssessed: 3,
+    });
+    expect(asked).toHaveLength(1);
+  });
+});
+
+// @akili-spec changes/worklist-timeline-steps
+describe('F-096 steps', () => {
+  const MAY = new Date('2026-05-10T10:00:00Z'); // inside step 3 (Rome 12:00)
+  const ROME_MAY = '2026-05-10T12:00';
+
+  /** Five steps: with MAY, two closed, one in progress, two upcoming. */
+  const fiveSteps = () => {
+    const step = (
+      position: number,
+      audience: WorklistStep['audience'],
+      opensAt: string,
+      closesAt: string,
+    ): WorklistStep => ({
+      position,
+      name: `Stored name ${position}`,
+      audience,
+      opensAt: opensAt as RomeMinute,
+      closesAt: closesAt as RomeMinute,
+    });
+    return [
+      step(1, 'assessors', '2026-03-01T00:00', '2026-03-31T23:59'),
+      step(2, 'programs', '2026-04-01T00:00', '2026-04-30T23:59'),
+      step(3, 'lead_assessors', '2026-05-01T00:00', '2026-05-31T23:59'),
+      step(4, 'tpb', '2026-06-01T00:00', '2026-06-30T23:59'),
+      step(5, 'ppu', '2026-07-01T00:00', '2026-07-31T23:59'),
+    ];
+  };
+
+  function loadedSetup(now: Date = MAY) {
+    const ctx = setup(now);
+    ctx.world.timelines[0].steps = fiveSteps();
+    ctx.world.memberships.push(membership({ resultCode: 1 }));
+    return ctx;
+  }
+
+  const optionOf = (
+    answer: Awaited<ReturnType<WorklistService['timelines']>>,
+  ) => answer.timelines.find((t) => t.id === 1)!;
+
+  it('a 5-step timeline with a load inside step 3 returns all steps in order with their states', async () => {
+    const { service } = loadedSetup();
+
+    const { steps } = optionOf(await service.timelines(admin()));
+
+    expect(steps).toEqual([
+      {
+        position: 1,
+        name: 'Stored name 1',
+        audience: 'assessors',
+        opensAt: '2026-03-01T00:00',
+        closesAt: '2026-03-31T23:59',
+        status: 'closed',
+      },
+      {
+        position: 2,
+        name: 'Stored name 2',
+        audience: 'programs',
+        opensAt: '2026-04-01T00:00',
+        closesAt: '2026-04-30T23:59',
+        status: 'closed',
+      },
+      {
+        position: 3,
+        name: 'Stored name 3',
+        audience: 'lead_assessors',
+        opensAt: '2026-05-01T00:00',
+        closesAt: '2026-05-31T23:59',
+        status: 'in_progress',
+      },
+      {
+        position: 4,
+        name: 'Stored name 4',
+        audience: 'tpb',
+        opensAt: '2026-06-01T00:00',
+        closesAt: '2026-06-30T23:59',
+        status: 'upcoming',
+      },
+      {
+        position: 5,
+        name: 'Stored name 5',
+        audience: 'ppu',
+        opensAt: '2026-07-01T00:00',
+        closesAt: '2026-07-31T23:59',
+        status: 'upcoming',
+      },
+    ]);
+  });
+
+  it('each status equals the timeline view state of the same steps, minute and load', async () => {
+    const { service } = loadedSetup();
+    const view = viewTimeline({
+      steps: fiveSteps(),
+      assignedRoles: [],
+      now: ROME_MAY as RomeMinute,
+      hasLoad: true,
+    });
+
+    const { steps } = optionOf(await service.timelines(admin()));
+
+    expect(steps.map((s) => s.status)).toEqual(
+      steps.map((s) => view.stepStates[s.position]),
+    );
+    expect(new Set(steps.map((s) => s.status)).size).toBe(3);
+  });
+
+  it('a timeline on hold (step 1 opened, no load) reads every step upcoming', async () => {
+    const { world, service } = setup(MAY);
+    world.timelines[0].steps = fiveSteps();
+
+    const { steps } = optionOf(await service.timelines(admin()));
+
+    expect(steps).toHaveLength(5);
+    expect(steps.map((s) => s.status)).toEqual(Array(5).fill('upcoming'));
+  });
+
+  it('an Assessor, a Lead and an Admin with no reviewer role get equal steps', async () => {
+    const { world, service } = loadedSetup();
+    world.timelineUsers.push(
+      { timelineId: 1, userId: 10, roleCode: 'ASSESSOR' },
+      { timelineId: 1, userId: 11, roleCode: 'LEAD_ASSESSOR' },
+    );
+    const lead = userOf(
+      11,
+      [assignment('LEAD_ASSESSOR', 'innovation_development')],
+      [1],
+    );
+
+    const forAdmin = optionOf(await service.timelines(admin())).steps;
+    const forAssessor = optionOf(await service.timelines(assessorA())).steps;
+    const forLead = optionOf(await service.timelines(lead)).steps;
+
+    expect(forAdmin).toHaveLength(5);
+    expect(forAssessor).toEqual(forAdmin);
+    expect(forLead).toEqual(forAdmin);
+  });
+
+  it('every step carries exactly the six keys and no role or person field', async () => {
+    const { world, service } = loadedSetup();
+    // A stored step with extra columns: none of them may reach the response.
+    world.timelines[0].steps = fiveSteps().map(
+      (step) => ({ ...step, round: 1, assigneeEmail: 'x@example.org' }) as never,
+    );
+
+    const { steps } = optionOf(await service.timelines(admin()));
+
+    for (const step of steps) {
+      expect(Object.keys(step).sort()).toEqual([
+        'audience',
+        'closesAt',
+        'name',
+        'opensAt',
+        'position',
+        'status',
+      ]);
+    }
+  });
+
+  it('a timeline with no steps keeps the key as an empty list', async () => {
+    const { world, service } = setup(MAY);
+    world.timelines[0].steps = [];
+
+    const option = optionOf(await service.timelines(admin()));
+
+    expect(Object.hasOwn(option, 'steps')).toBe(true);
+    expect(option.steps).toEqual([]);
   });
 });

@@ -17,6 +17,7 @@ Environment validation and typed configuration. This is the **only** place in th
 | `sp-access.config.ts` | `spAccessConfig`: optional `SP_ACCESS_API_KEY` (secret; the `x-api-key` of `POST /sp-access/codes`), `SP_REPORTING_RESULT_URL` (the "Open in Reporting" template) and `SP_REPORTING_IPSR_RESULT_URL` (the same, for Innovation Packages) of the Science Program view (P2-3911) |
 | `release.config.ts` | `releaseConfig`: `sweepIntervalMs` from `RELEASE_SWEEP_INTERVAL_MS` (default 60000; `0` = sweeper off) of the release outbox sweep (P2-3910 bug) |
 | `presence.config.ts` | `presenceConfig`: `sweepIntervalMs` from `PRESENCE_SWEEP_INTERVAL_MS` (default 300000; `0` = sweeper off) of the review-page presence sweep (spec changes/review-live-presence, H-2) |
+| `step-close.config.ts` | `STEP_CLOSE_SWEEP_INTERVAL_MS` (close / reminder sweep) and `RELEASE_BATCH_PAUSE_MS` (gap between release sends, no jitter) |
 | `reporting-state.config.ts` | `reportingStateConfig`: `sweepIntervalMs` from `REPORTING_STATE_SWEEP_INTERVAL_MS` (default 3600000; `0` = sweeper off) of the Reporting-state sweep (spec escalation/round-2-live-result-list) |
 | `dynamodb.config.ts` | `dynamoDbConfig`: `AWS_REGION`, `DYNAMODB_TABLE_NAME`, optional `DYNAMODB_ENDPOINT`, and `credentials` only when both `DYNAMODB_*` keys are set (else the SDK default chain) |
 

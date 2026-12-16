@@ -1,5 +1,6 @@
 // @akili-spec assessment/step-1-assessment
 // @akili-spec admin/acts-as-reviewer
+// @akili-spec changes/review-evidence-per-entry
 import {
   AI_LEVEL_FIELDS,
   reportedLevelFrom,
@@ -9,6 +10,11 @@ import {
   type CatalogField,
   type FieldCatalog,
 } from '../admin-config/field-config/field-config-catalog.js';
+import {
+  COMPLEMENTARY_KEY,
+  complementaryElementsOf,
+  type EntryElement,
+} from './complementary-elements.js';
 import type { ConfigItem } from '../admin-config/field-config/field-config-diff.js';
 import { isVisible } from '../admin-config/field-config/visible-when.js';
 import type { CommentState } from '../database/drizzle/schema/assessment-comments.js';
@@ -208,6 +214,12 @@ export interface ViewField {
    * snapshot, or null when it has none. `value` is an option id, not the level.
    */
   reportedLevel?: number | null;
+  /**
+   * Only on the complementary field, when its entries pair with the bundle
+   * field of the snapshot (review-evidence-per-entry): same length and order as
+   * `value`. Absent whenever the pairing cannot be trusted.
+   */
+  entryElements?: EntryElement[];
 }
 
 export interface ViewSection {
@@ -299,9 +311,17 @@ export function buildAssessmentView(
     mode: FieldMode,
     core: boolean,
     required?: boolean,
+    // Catalog fields only: the `other` fields (no catalog row) never pair (design 7, J-8).
+    pairEntries = false,
   ): ViewField => {
     const present = Object.hasOwn(values, field.key);
     const assessed = mode === 'assessed';
+    // @akili-spec changes/review-evidence-per-entry: read from the snapshot
+    // values, never from the view's fields (a Hidden bundle still pairs).
+    const entryElements =
+      pairEntries && present && field.key === COMPLEMENTARY_KEY
+        ? complementaryElementsOf(values, input.labels)
+        : null;
     return {
       key: field.key,
       label: field.label,
@@ -322,6 +342,7 @@ export function buildAssessmentView(
       ...(AI_LEVEL_FIELDS.includes(field.key)
         ? { reportedLevel: reportedLevelFrom(field.key, values) }
         : {}),
+      ...(entryElements === null ? {} : { entryElements }),
     };
   };
 
@@ -338,7 +359,13 @@ export function buildAssessmentView(
     if (conditional && !isVisible(field.visibleWhen, resultType, values)) {
       return null;
     }
-    return shape(field, mode, core, isRequired(field, resultType, values));
+    return shape(
+      field,
+      mode,
+      core,
+      isRequired(field, resultType, values),
+      true,
+    );
   };
 
   const applicable = applicableFields(catalog, resultType);
@@ -795,6 +822,18 @@ export function annotateForRound(
       ? isActionable(configured(field.key), scope)
       : assessed;
     const updated = changed.has(field.key);
+    // The tag of a field Reporting changed (FR-6, FR-7); the value is absent unless this request read it.
+    const changedAt = input.reportingChanges?.get(field.key);
+    const tag =
+      changedAt === undefined
+        ? {}
+        : {
+            changedInReporting: {
+              detectedAt: changedAt,
+              // @akili-spec bugfix/round-2-review-labels (FR-7): absent unless this request read it.
+              ...input.reportingNow?.get(field.key),
+            },
+          };
     // F-064: only a round-2 field marked updated carries the previous value.
     const before =
       roundTwo && updated ? input.previousValues?.get(field.key) : undefined;
@@ -809,6 +848,8 @@ export function annotateForRound(
         effectiveValidated: field.validated,
         carried: false,
         thread: [],
+        // reopen-step-one FR-6: a round-1 view carries it; round 2 keeps the tag on actionable fields only.
+        ...(roundTwo ? {} : tag),
         ...withBefore,
       };
     }
@@ -826,7 +867,6 @@ export function annotateForRound(
         : (stored ??
           input.tpbStored?.get(field.key) ??
           input.leadStored.get(field.key));
-    const changedAt = input.reportingChanges?.get(field.key);
     return {
       ...field,
       comments: withOwn(field),
@@ -837,15 +877,7 @@ export function annotateForRound(
       effectiveValidated: effectiveGreen(below, facts),
       carried: isCarriedGreen(below, facts),
       thread: threads.get(field.key) ?? [],
-      ...(changedAt === undefined
-        ? {}
-        : {
-            changedInReporting: {
-              detectedAt: changedAt,
-              // @akili-spec bugfix/round-2-review-labels (FR-7): absent unless this request read it.
-              ...input.reportingNow?.get(field.key),
-            },
-          }),
+      ...tag,
       ...withBefore,
     };
   };
