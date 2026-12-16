@@ -537,7 +537,7 @@ describe('OverviewView (real data + Sample blocks)', () => {
       const el = await render('assessor', [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]);
       const types = el.querySelector('qa-ov-type-progress')!;
       expect(types.querySelector('[title^="In Round 2"]')).toBeNull();
-      expect(types.textContent).toMatch(/0\s*of\s*1\s*QA'd/);
+      expect(types.textContent).toMatch(/0\s*of\s*1\s*quality assessed/);
     });
 
     it('the per-type pending says what it counts (pending or not finished), on hover', async () => {

@@ -407,7 +407,8 @@ export class ResultsView {
   // ---------- Table ----------
   protected readonly rows = computed(() => {
     const writable = this.store.writable();
-    const assignments = this.access.assignments();
+    // The grant is global; the server also needs a Lead assignment on the timeline (scope.ts): only then is a row led.
+    const assignments = this.store.timeline()?.roles.includes('LEAD_ASSESSOR') ? this.access.assignments() : [];
     return this.store.rows().map((row) => toRowVm(row, writable, assignments));
   });
   protected readonly readOnly = computed(() => readOnlyText(this.store.readOnlyReason()));
