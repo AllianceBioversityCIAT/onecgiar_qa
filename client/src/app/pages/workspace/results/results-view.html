@@ -25,7 +25,7 @@
 <div class="flex flex-col items-stretch gap-5 px-4 pt-5 pb-8 sm:px-6 lg:px-8">
   <ng-template #loadError>
     <qa-state-card alert heading="We couldn't load the results" [message]="'The results could not load. ' + (store.error() ?? '')">
-      <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="store.load()">Try again</button>
+      <button hlmBtn qaBtn tone="secondary" size="sm" type="button" (click)="retry()">Try again</button>
       @if (hasFilters()) {
         <button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="clearAll()">Clear filters</button>
       }

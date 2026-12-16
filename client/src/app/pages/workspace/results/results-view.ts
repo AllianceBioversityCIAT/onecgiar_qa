@@ -293,6 +293,16 @@ export class ResultsView {
     });
   }
 
+  /** "Try again": the full load, then whatever the server refused (or does not offer) leaves the menus and the URL, as after any other load. */
+  protected retry(): void {
+    void this.store.load().then(() => {
+      // The load itself already asked without what the server refused: no second request, only the menus and the URL.
+      this.dropUnofferedAssessors(false);
+      this.dropUnofferedKp(false);
+      this.syncUrl();
+    });
+  }
+
   /** After a timeline switch: a program or a result type the new timeline does not offer leaves the menus and the query. */
   private dropUnoffered(): void {
     if (this.store.state() !== 'ready') return;
@@ -308,23 +318,23 @@ export class ResultsView {
    * F-095: an assessor the server does not offer (a link from before, another timeline, an older server without the
    * filter) leaves the menu, the URL and the query, once the options are known.
    */
-  private dropUnofferedAssessors(): void {
+  private dropUnofferedAssessors(refetch = true): void {
     if (this.store.state() !== 'ready' || !this.assessors().length) return;
-    const offered = this.assessors().filter((v) => this.assessorOptions().some((o) => o.value === v));
+    const offered = this.store.assessorsRefused() ? [] : this.assessors().filter((v) => this.assessorOptions().some((o) => o.value === v));
     if (offered.length === this.assessors().length) return;
     this.assessors.set(offered);
-    this.refetch();
+    if (refetch) this.refetch();
   }
 
   /** The KP filters stay only if the server offers them: a type it does not list (a link, another timeline), or any KP filter on an older server, leaves the menus, the URL and the query. */
-  private dropUnofferedKp(): void {
+  private dropUnofferedKp(refetch = true): void {
     if (this.store.state() !== 'ready' || !(this.kpTypes().length || this.melia())) return;
     const types = this.kpTypes().filter((v) => this.kpTypeOptions().some((o) => o.value === v));
     const melia = this.melia() && this.store.kpSupported();
     if (types.length === this.kpTypes().length && melia === this.melia()) return;
     this.kpTypes.set(types);
     this.melia.set(melia);
-    this.refetch();
+    if (refetch) this.refetch();
   }
 
   // ---------- Menus (options from the server, limited to the caller's scope) ----------
@@ -471,7 +481,7 @@ export class ResultsView {
       type: labelOf(this.typeOptions(), this.types()),
       origin: labelOf(this.originOptions, this.activeOrigins()),
       assessor: this.store.assessorsRefused() ? [] : labelOf(this.assessorOptions(), this.assessors()),
-      kpType: labelOf(this.kpTypeOptions(), this.kpTypes()),
+      kpType: this.store.kpSupported() ? labelOf(this.kpTypeOptions(), this.kpTypes()) : [],
       melia: this.melia() && this.store.kpSupported() ? ['Only MELIA'] : [],
     };
     return (Object.keys(FILTER_LABELS) as FilterKey[])

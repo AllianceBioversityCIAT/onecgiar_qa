@@ -1663,5 +1663,35 @@ describe('ResultsView on the worklist API', () => {
       expect(chip(harness, 'KP type')).not.toBeNull();
       expect(chip(harness, 'Assessor')).toBeNull();
     });
+
+    it('after a 400 and "Try again", a refused KP filter leaves the chip and the URL', async () => {
+      withBoth();
+      let refuse = false;
+      api.pageAnswer = (_id, q) => (refuse && (q.kpType || q.melia) ? refuse400('kpType') : of(page([row('9890')])));
+      const harness = await open('/results?kpType=book');
+      expect(chip(harness, 'KP type')).not.toBeNull();
+      refuse = true;
+      harness.routeNativeElement!.querySelector<HTMLElement>('[data-testid="melia-filter"] [role="switch"]')!.click();
+      await retry(harness);
+      expect(codes(harness)).toEqual(['9890']);
+      expect(chip(harness, 'KP type')).toBeNull();
+      expect(chip(harness, 'MELIA')).toBeNull();
+      await settle(harness); // the URL write is a router navigation
+      expect(router.url).not.toMatch(/kpType|melia/);
+    });
+
+    it('a later 400 that is not about the filters (the options call) does not refuse the assessors', async () => {
+      withBoth();
+      api.optionsAnswer = (id) => (id === 30 ? refuse400('anything') : of({ ...OPTIONS, assessors: [{ id: 1060, nickname: 'Assessor MC' }] } as WorklistOptions));
+      const harness = await open('/results?assessedBy=1060');
+      expect(chip(harness, 'Assessor')).not.toBeNull();
+      (harness.routeDebugElement!.componentInstance as { onTimeline(v: string | null): void }).onTimeline('30');
+      await settle(harness);
+      expect(text(harness)).toContain('The results could not load.');
+      api.optionsAnswer = () => of({ ...OPTIONS, assessors: [{ id: 1060, nickname: 'Assessor MC' }] } as WorklistOptions);
+      await retry(harness);
+      expect(api.last().query.assessedBy).toEqual([1060]);
+      expect(chip(harness, 'Assessor')).not.toBeNull();
+    });
   });
 });
