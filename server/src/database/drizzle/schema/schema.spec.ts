@@ -585,7 +585,7 @@ describe('committed migrations', () => {
 
     it('rolls back by dropping the foreign key and the columns, then the table', () => {
       const lines = down
-        .split('\n')
+        .split(/\r?\n/)
         .filter((l) => !l.startsWith('--') && l.trim() !== '');
       expect(lines).toEqual([
         'ALTER TABLE `timeline_results` DROP FOREIGN KEY `timeline_results_step_two_move_id_step_two_moves_id_fk`;',
