@@ -123,7 +123,10 @@ export function isCarriedGreen(
   return stored === undefined && effectiveGreen(stored, roundOne);
 }
 
-export type DecisionChoice = 'agree_program' | 'escalate';
+export type DecisionChoice =
+  | 'agree_program'
+  | 'escalate'
+  | 'not_implemented';
 
 /** The comment a Lead may decide on: a round-1 comment, or the Lead's own round-2 one. */
 export interface DecidableComment {

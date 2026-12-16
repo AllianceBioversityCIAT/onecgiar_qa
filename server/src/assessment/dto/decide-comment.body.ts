@@ -11,7 +11,12 @@ import {
 import { COMMENT_BODY_MAX } from './create-comment.body.js';
 
 /** The decisions a Lead sets on a round-1 comment (round-2 FR-8). */
-export const LEAD_DECISIONS = ['agree_program', 'escalate'] as const;
+export const LEAD_DECISIONS = [
+  'agree_program',
+  'escalate',
+  // changes/lead-not-implemented-highlight (LNI-R-1): the body is required (not in OPTIONAL_BODY_DECISIONS).
+  'not_implemented',
+] as const;
 
 /** The decisions a TPB sets on an escalated comment (P2-3916 AC5). */
 export const TPB_DECISIONS = ['tpb_agree_program', 'tpb_agree_assessor'] as const;
@@ -54,7 +59,7 @@ export class DecideCommentBody {
     enum: DECISION_VALUES,
     example: 'agree_program',
     description:
-      'Lead Assessor: `agree_program` turns the field green; `escalate` keeps it grey and refuses its validation. Third-Party Broker (escalated comments only): `tpb_agree_program` validates the field once every escalated comment on it sides with the program; `tpb_agree_assessor` keeps it grey and opens a PPU case at the end. PPU (cases only): `ppu_done` marks the case Done and validates the field; the last Done ends the result Quality Assessed. A value of another role is 409 `ASSESSMENT_DECISION_INVALID`',
+      'Lead Assessor: `agree_program` turns the field green; `escalate` keeps it grey and refuses its validation; `not_implemented` (an accepted comment, with a text) highlights the field and sends it to the PPU. Third-Party Broker (escalated comments only): `tpb_agree_program` validates the field once every escalated comment on it sides with the program; `tpb_agree_assessor` keeps it grey and opens a PPU case at the end. PPU (cases only): `ppu_done` marks the case Done and validates the field; the last Done ends the result Quality Assessed. A value of another role is 409 `ASSESSMENT_DECISION_INVALID`',
   })
   @IsIn(DECISION_VALUES)
   decision!: (typeof DECISION_VALUES)[number];

@@ -103,6 +103,7 @@ export const COMMENT_STATE_LABELS: Readonly<Record<CommentState, string>> = {
   tpb_sided_assessor: 'TPB sided with the assessor',
   done: 'Done',
   lead_sided_program: 'Lead sided with the program',
+  not_implemented: 'Not implemented',
 };
 
 /** The same words the review page shows once a decision is taken (`review.mapper.ts` DECISION_LABELS). */
@@ -112,6 +113,7 @@ export const DECISION_LABELS: Readonly<Record<CommentDecisionKind, string>> = {
   tpb_agree_program: 'Agreed with the program',
   tpb_agree_assessor: 'Agreed with the assessor',
   ppu_done: 'Done',
+  not_implemented: 'Not implemented (to PPU)',
 };
 
 /** No nickname set: a dash, never the email or the name. */

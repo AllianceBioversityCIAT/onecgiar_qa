@@ -33,7 +33,7 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (≈60 prod LOC + migration files, ≈80 test LOC) |
 | Depends on | — |
 | Requirements | LNI-NFR-1 (all), LNI-R-1 "AND IT MUST refuse without a text" (DTO part), LNI-R-8 (event columns accept the value) |

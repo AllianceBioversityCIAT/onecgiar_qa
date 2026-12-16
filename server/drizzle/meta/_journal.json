@@ -197,6 +197,13 @@
       "when": 1797389480792,
       "tag": "0029_reopen_step_one",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "5",
+      "when": 1797440907842,
+      "tag": "0030_lead_not_implemented",
+      "breakpoints": true
     }
   ]
 }

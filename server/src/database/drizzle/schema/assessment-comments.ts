@@ -35,6 +35,8 @@ export const commentStates = [
   'done',
   // Round 2 (escalation/round-2 FR-8, DD-6): the Lead agrees with the program; closed.
   'lead_sided_program',
+  // changes/lead-not-implemented-highlight (LNI-R-8, DD-1): the Lead flags an accepted comment as not implemented; the PPU closes it. Appended last so stored ordinals do not move.
+  'not_implemented',
 ] as const;
 export type CommentState = (typeof commentStates)[number];
 
