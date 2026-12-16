@@ -87,7 +87,7 @@ The system SHALL offer the Lead assessor, on a round-1 **accepted** comment of a
 - GIVEN a comment the program **disagreed** with, an **open** comment, a comment on a **non-core** field, the Lead's **own round-2** comment, or a **deleted** comment
 - WHEN the Lead reads it, or posts *Not implemented* on it
 - THEN *Not implemented* is not among its choices
-- BUT it must NOT be stored: the post is refused (`ASSESSMENT_DECISION_NOT_ALLOWED`, as an undecidable choice is today)
+- BUT it must NOT be stored: the post is refused (`ASSESSMENT_DECISION_INVALID`, as an undecidable choice is today)
 - AND a TPB, PPU, assessor or admin not acting as Lead can never post it
 
 #### Scenario: Changed before the end

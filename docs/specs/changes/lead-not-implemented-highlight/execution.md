@@ -65,3 +65,23 @@
 #### Forward pointers
 - T3: replace the `false` placeholders at `assessment-view.ts` ~634/~810 and `assessment.service.ts:2624` with the real `timelineHasPpuStep`.
 - T6: replace the `false` at `assessment.service.ts:2055` with the **per-field** live-NI flag.
+
+### T3 — Lead decide path and view
+
+- **Status:** PASS · 2026-12-16 · attempts: 1 · gate auto-approved (Santi, 2026-12-16: "continua hasta que termines todas las tareas" — routine gates only; HALT, Pivot, tripwire, FATAL_FAIL, destructive actions and the T8 HITL still stop)
+- **Skills / effort:** nestjs-feature, nestjs-testing · medium (as listed)
+- **Attempt 1**
+  - Files changed: `server/src/assessment/{assessment.service,assessment-view,assessment-decisions.service.spec,assessment-view.spec}.ts`, `server/test/assessment-round-two-decisions.e2e-spec.ts` (+377/−11)
+  - `escalatedFieldKeys` counts live `not_implemented` (6 callers untouched). New `timelineHasPpuStep(steps)` = `stepOfRole(findRoleStep(RoleCode.PPU)!, timeline.steps) !== undefined` (helpers the PPU write path already uses); wired at view `:638`, `:819`, `toThreadItems` `:792`, decide `:2645`, `annotateForRound` input `:3490`. `addEscalator` fed by live NI (thread rows and own decisions). Green clearing: the existing `else if (green(...))` branch already greys on any non-agree decision (comment only). Audit: existing `decision_set` / `decision_clear`.
+  - Red run (post-T2, pre-T3): 5/10 new service tests failed `AssessmentDecisionInvalidError: This decision cannot be set on this comment. ❯ src/assessment/assessment.service.ts:2627:17` (positive, green-clear, agree-beside-NI, Check all, NI→escalate→clear); the 5 refusal tests already passed via T2.
+  - Falsifiers executed: `escalatedFieldKeys` escalate-only → `Error: expected a refusal` on "agree_program beside NI → 409 ASSESSMENT_FIELD_ESCALATED" and "Check all refused"; green clearing disabled → "marking it greys a field the Lead had validated" fails (`validated` stayed true).
+  - Implementer gate: lint clean; tsc 55 (baseline count); unit 7 failed (baseline set) | 6599 passed; e2e 65 files / 1907 pass; build OK; IMPORT OK.
+  - Evidence re-run (Leader inline): **VERIFIED** — `assessment-decisions.service.spec.ts` + `assessment-view.spec.ts` 175 passed; e2e `assessment-round-two-decisions`, `-view`, `-effective-role`, `assessment-admin-acting` 75 passed.
+  - Reviewer: **PASS** — LNI-R-1 scenario by scenario, LNI-R-2, LNI-R-8; disqualifier passes (core field + PPU-step timeline in every positive fixture); amended LNI-R-1 line conforms.
+- **spawns:** implementer 52 calls, 185609 tokens, ended partial (assumptions only, no owed item); reviewer reported on completion
+- **ADVISORY (4R, not gating):** non-core service refusal test asserts only `409` (could pin `ASSESSMENT_DECISION_INVALID`); `findRoleStep(RoleCode.PPU)!` non-null assertion on a static table; until T4 lands an NI-only Lead end goes to the TPB step — **do not deploy this branch to qatest before T4**.
+- **Not Done / Assumptions (verbatim summary):** tests placed in `assessment-decisions.service.spec.ts` (the writes spec named by the task has no decide harness); NI-without-body 400 is an e2e (DTO); role refusals are TPB/PPU/assessor → 404 (Lead-only route), non-acting admin → 403, nothing stored; view-spec non-core half is vacuous (non-core has no thread) — non-core refusal proven at service level.
+- **Decisions:** execute-time spec edit — `requirements.md` LNI-R-1 "Not offered elsewhere", "BUT it must NOT be stored": `ASSESSMENT_DECISION_NOT_ALLOWED` → `ASSESSMENT_DECISION_INVALID`. Reason: the former code does not exist in `server/src`; the clause's parenthetical ("as an undecidable choice is today") names the existing `AssessmentDecisionInvalidError` (`assessment.errors.ts:253`). Meaning unchanged; correction sweep: no other occurrence in the spec folder. Carried to the T3 Reviewer (conforms) and to the T4 Reviewer brief. T2 forward pointer (`timelineHasPpuStep` placeholders) closed.
+- **Requirements covered:** LNI-R-1 (all); LNI-R-2 (green cleared on mark); LNI-R-8 (decide, clear).
+- **Running totals vs budget:** tasks 3/8 · diff T1–T3 ≈ +776/−54 plus 3 new files · review rounds 3/15.
+- **Final verification:** VERIFIED + Reviewer PASS.

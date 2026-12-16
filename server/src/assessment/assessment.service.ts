@@ -129,7 +129,10 @@ import {
   type StepTiming,
 } from './role-steps.js';
 import type { StepAudience } from '../admin-config/timelines/default-steps.js';
-import type { TimelineStepState } from '../admin-config/timelines/timeline-view.js';
+import type {
+  TimelineStepState,
+  TimelineViewStep,
+} from '../admin-config/timelines/timeline-view.js';
 import {
   effectiveGreen,
   endRoundTwoAfterWrite,
@@ -398,15 +401,33 @@ function isLiveDecision(decision: DecisionRecord): boolean {
   return decision.commentState !== 'withdrawn' && !decision.commentDeleted;
 }
 
-/** The core fields that carry a live `escalate` decision (FR-11). */
+/**
+ * The core fields that carry a live `escalate` decision (FR-11) or a live
+ * `not_implemented` one (LNI-R-1, DD-5): both highlight the field, so neither
+ * allows an Agree beside it nor Check all.
+ */
 function escalatedFieldKeys(
   decisions: readonly DecisionRecord[],
 ): ReadonlySet<string> {
   return new Set(
     decisions
-      .filter((d) => d.decision === 'escalate' && isLiveDecision(d))
+      .filter(
+        (d) =>
+          (d.decision === 'escalate' || d.decision === 'not_implemented') &&
+          isLiveDecision(d),
+      )
       .map((d) => d.fieldKey),
   );
+}
+
+/**
+ * LNI-R-1, DD-6: the timeline configures a PPU step. Read with the role-step
+ * table's own lookup (`stepOfRole` on the PPU row, by audience), the rule the PPU's write path uses.
+ */
+function timelineHasPpuStep(
+  steps: readonly TimelineViewStep[],
+): boolean {
+  return stepOfRole(findRoleStep(RoleCode.PPU)!, steps) !== undefined;
 }
 
 /** The end an in-transaction write applied. */
@@ -2621,7 +2642,7 @@ export class AssessmentService {
           },
           RoleCode.LEAD_ASSESSOR,
           leadScopeFor(membership),
-          false, // the PPU-step flag is wired later; false keeps today's escalate-only offer
+          timelineHasPpuStep(timeline.steps),
         );
         if (!(choices as readonly string[]).includes(input.decision)) {
           throw new AssessmentDecisionInvalidError();
@@ -2675,7 +2696,7 @@ export class AssessmentService {
             ).length > 0;
           if (!stillUndecided && !green(target.fieldKey)) await setGreen(true);
         } else if (green(target.fieldKey)) {
-          // `escalate` keeps the field grey; an agree on another comment of it no longer holds.
+          // `escalate` and `not_implemented` keep the field grey; an agree on another comment of it no longer holds.
           await setGreen(false);
           decisions = await this.dropAgreeDecisions(
             assessments,
@@ -3466,6 +3487,7 @@ export class AssessmentService {
                   ?.controlLists ?? [],
             ),
           }),
+      timelineHasPpuStep: timelineHasPpuStep(timeline.steps),
       userId: user.id,
       // T-17: whatever makes the view read-only (ended review, closed step) is a refusal of every decision.
       ended: !decision.writable || finished,
