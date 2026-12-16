@@ -225,5 +225,11 @@ describe('ReviewStore, QA-02 (a): the Lead marks a comment "Not implemented"', (
       await loadWith(leadView([acceptedItem({ decision: NI })]));
       expect(store.roundTwoStraightToPpu()).toBe(false);
     });
+
+    it('the server says Pending for TPB review (the Lead escalated an own comment the Admin reads without its decision): not said', async () => {
+      const ended = endedStraightToPpu();
+      await loadWith({ ...ended, header: { ...ended.header, status: 'pending_tpb_review' } });
+      expect(store.roundTwoStraightToPpu()).toBe(false);
+    });
   });
 });

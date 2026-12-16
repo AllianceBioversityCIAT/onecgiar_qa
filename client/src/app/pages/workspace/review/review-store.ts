@@ -286,9 +286,13 @@ export class ReviewStore implements OnDestroy {
       const result = `${view.header.timeline.id}:${view.header.resultCode}`;
       const same = before?.value.result === result;
       const kept = same ? before.value.rounds : {};
+      // The server's status wins: an Admin reads the Lead's own round-2 comments without their decision, so an own
+      // escalate is invisible to `leadSentStraightToPpu`; a result at Pending for TPB review never went straight.
       const straightToPpu =
         view.round === 2
-          ? view.assessment?.status === 'escalated' && leadSentStraightToPpu([...view.sections.flatMap((s) => s.fields), ...view.other])
+          ? view.assessment?.status === 'escalated' &&
+            view.header.status !== 'pending_tpb_review' &&
+            leadSentStraightToPpu([...view.sections.flatMap((s) => s.fields), ...view.other])
           : same && before.value.straightToPpu;
       return { result, rounds: { ...kept, [view.round === 2 ? 2 : 1]: view.assessment }, straightToPpu };
     },
