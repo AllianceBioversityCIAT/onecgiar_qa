@@ -104,11 +104,11 @@ Unit + e2e cover every requirement (§6). Falsifiers observed red per task (`exe
 | 5 | *Fixed at load* has no test on the earlier membership | Extend the round-2 runner test to assert the round-1 row kept its values | test, small |
 | 6 | Case-exact grouping on real MySQL not exercised | Accept (pinned by collation test; no data with two spellings on TEST) or check on qatest when such data exists | accept / walk |
 
-Fixes 1–5 go on a new branch from staging (the spec branch is merged) and travel branch → dev → staging as usual.
+**Decision (Santi, 2026-12-16, on the coordinator's recommendation):** no follow-up branch now. Fixes 1–2 (docs) and 3 (the two OpenAPI assertions) are done in the `/akili-archive` branch after PR #24 is in `main`. WARN 4–6 are **accepted**: the scope exclusion is covered by the unit and SQL tests, *Fixed at load* holds by structure, and case-exact grouping is pinned by the collation test until TEST has data with two spellings.
 
 ## 12. Archive Readiness Recommendation
 
-**Ready to archive after PR #24 is in `main`**, with fixes 1–2 (docs) recommended before archiving and 3–6 accepted or done as a small follow-up. No FAIL blocks PROD.
+**Ready to archive after PR #24 is in `main`.** The archive branch carries fixes 1–3 (docs + two OpenAPI assertions); WARN 4–6 are accepted (§11). No FAIL blocks PROD.
 
 ```text
 /akili-archive changes/worklist-kp-type-melia
