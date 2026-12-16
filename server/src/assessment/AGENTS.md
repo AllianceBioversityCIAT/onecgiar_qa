@@ -11,7 +11,7 @@ An assessor (or an ADMIN, read only unless it acts as a role with `X-Acting-Role
 | Path | Role |
 |---|---|
 | `assessment.module.ts` | Wires the module (see *Bindings*) |
-| `worklist.controller.ts`, `worklist.service.ts`, `worklist.store.ts`, `worklist-cursor.ts` | 3 reads (`/worklist/timelines`, `/timelines/:id/worklist`, `…/worklist/options`); a fixed number of statements per read (timelines 2, page 4, options 4: `findTimelines`, `kpTypes`, the two `findAssessors` reads), none per row; the opaque cursor is valid only with the same `sort` and `dir` |
+| `worklist.controller.ts`, `worklist.service.ts`, `worklist.store.ts`, `worklist-cursor.ts` | 3 reads (`/worklist/timelines`, `/timelines/:id/worklist`, `…/worklist/options`); a fixed number of statements per read (timelines 2, page 4, options 4: `findTimelines`, `kpTypes`, the two `findAssessors` reads), none per row; the opaque cursor is valid only with the same `sort` and `dir`. `/worklist/timelines` also returns `steps` (F-096, spec `changes/worklist-timeline-steps`): every step of the timeline, position order, `status` from `viewTimeline` (timeline rule, hold included), the same for every caller, no person data; built in memory, no extra statement |
 | `assessment.controller.ts`, `assessment.service.ts` | 5 routes (view, validations, comments `@Idempotent()`, finish, withdraw). The service owns scope, the 404 that tells nothing, and the removal of Hidden fields; nothing is filtered in the controller |
 | `assessment-view.ts`, `comment-value-copy.ts` | Pure: the view over catalog + snapshot + configuration; the 64 KiB value copy (labels dropped first, then the value cut) |
 | `assessment.store.ts`, `assessment.unit-of-work.ts` | Read and write ports with their Drizzle adapters; one READ COMMITTED transaction per write |
@@ -25,6 +25,10 @@ An assessor (or an ADMIN, read only unless it acts as a role with `X-Acting-Role
 | `assessment-log.ts` | The one decision log line of a write (*Logging*) |
 | `assessment.errors.ts`, `dto/`, `models/` | The 14 `ASSESSMENT_*` codes (all in the step-1 front contract § 9; the round-2 contract § 7 adds the 6 round-2 ones), pipe shapes, OpenAPI models |
 | `comments-export/` | F-061: `GET /timelines/:timelineId/comments.xlsx` (ADMIN only, guard + service). Walks `WorklistService.list` page by page (100, `sort=code`) so the rows and filters (`status`, `programId`, `resultTypeKey`) are the ones Results shows, plus ONE comments statement per page (`comments-export.store.ts`: latest response, the clarification answer to that response (by `response_id`), Lead/TPB/PPU decisions, field validation; never an email). `step` 1..5 = a step position (the Programs step, found by audience and never assumed at 2, = the assessors-step comments the program saw), `includeDeleted`. Pure rows in `comments-export.rows.ts` (28 columns, a result with no matching comment = one row); streamed .xlsx in `xlsx-writer.ts` (exceljs `WorkbookWriter`, text cells only, header frozen and filtered). Errors before the first byte keep the envelope; a failure after it cuts the connection |
+
+## Worklist origin (QA-11, spec `changes/result-origin-new-updated`)
+
+Each worklist row carries `isReplicated` (`true` updated from an earlier report, `false` new, `null` unknown; key never omitted). It is NOT `updated` (round-2 changed fields). `origin=new|updated` (CSV, de-duplicated, max 50) filters `is_replicated = 0 / 1`; `null` rows never match; counters ignore `origin`. Map with `?? null`, never `Number(x) === 1`.
 
 ## AI suggestions (spec `assessment/ai-suggestions`)
 
@@ -213,4 +217,5 @@ Order of every write: **timeline row `FOR SHARE`** (`lockTimelineShared`; the lo
 - HTTP suites in `server/test/assessment-*.e2e-spec.ts` and `quick-comments.e2e-spec.ts`, over the world in `server/test/support/in-memory-assessment.ts` built by `assessment-app.ts`. See `server/test/AGENTS.md`.
 - **Never hand-build a `SNAP#…` key.** `snapshot_sk` is written by the loader; use `real-load-writer.ts` (`runRealLoad`), which runs a real `LoadRunner` over the in-memory loads world. A literal key without the prefix is the blindness that suite closes.
 - Every builder that loads `AppModule` and calls `init()` wraps the builder in `withoutTitleBackfill` (the title and KP backfills would otherwise reach for a database the e2e apps do not have).
+- `worklist.store.spec.ts` pins the worklist count statement's SQL text: the group-by anchor (`group by status_key, …`) and no `<> 'auto_validated'` when `hideAutoValidated` is false. A design that changes that statement lists these pins first. Add aggregates (`SUM(CASE …)`), not group columns. (KZ-changes--lead-round-two-counts-1)
 - The HTTP concurrency suites use the fake's `holdLockUntil` barrier, so only the conditional UPDATEs decide there. **Real row-lock order, `SKIP LOCKED`, `buildDueYears` under `ONLY_FULL_GROUP_BY` and the clock read after a pool wait are checks against real MySQL** (the API HITL, T-16).

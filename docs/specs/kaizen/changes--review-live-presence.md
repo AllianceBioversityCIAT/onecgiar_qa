@@ -71,8 +71,8 @@
 | Target | `docs/specs/kaizen-log.md` — Active Lessons row of KZ-ingestion--timeline-sync-1 |
 | Edit | Recurrence +1 (KZ-changes--review-live-presence-2): widen the lesson from "stored keys" to "fixtures carry the shape the store returns (same nulls, same set fields)"; raise severity to High. |
 | Severity | Medium |
-| Status | deferred |
-| Apply note | Irregular Target (a file path, not a KZ-id) — re-target to KZ-ingestion--timeline-sync-1 at next pass. |
+| Status | applied (2026-12-16) |
+| Apply note | Re-targeted to KZ-ingestion--timeline-sync-1 (new digest row, High). |
 
 ### P3
 

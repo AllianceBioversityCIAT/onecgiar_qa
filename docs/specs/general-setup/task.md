@@ -53,4 +53,6 @@ T-1 → T-3 → T-4
 - The Leader records each attempt in `execution.md` (same folder) before flipping a checkbox.
 - Shared boundaries (`server/src/database/**`, `server/src/config/**`, `client/src/app/{spartan,ui,theme}/**`) change only in tasks that name them.
 - A Disqualifier of the form "every X also Y" names the sweep that enumerates every X (a grep or a test-name list) and asks the Implementer to report it as a table the Leader can re-run.
+- Every refusal test that asserts a 404 must first show the same caller in scope (a positive read or write on the same fixture), so the 404 cannot come from a fixture scope miss.
+- A task that changes a behavior owns rewriting every existing test that pins the old behavior, whatever file it lives in. List them in its Scope (`git grep` the old value), and never leave them to the task that owns the file.
 - A task owned by someone outside the spec's run names the `[SPEC:<path>]` tag its commit must carry; the spec owner closes it from that commit (sha in execution.md) before archive.

@@ -76,8 +76,8 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `.agents/` (personas) |
 | Edit | Run `akili doctor --agents --fix` on `staging`: leader `primary-instructions`, `test-harness`; reviewer `audit-checklist`; tester `context-alignment`, `prove-behavior` reported OUTDATED (akili-specs v2.47.0). |
 | Severity | Low |
-| Status | deferred |
-| Apply note | Persona drift needs an `akili doctor --agents` run, not a verbatim edit. |
+| Status | applied (2026-12-16) |
+| Apply note | Deduped with changes--admin-default-act-as-assessor#P2 (one `doctor --fix` run). |
 
 ### P5
 
@@ -87,8 +87,8 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `server/src/database/AGENTS.md` |
 | Edit | Add migration `0019_round_one_shared_assessment`: tables `assessment_reviewers` (PK `assessment_id`, `user_id`; `as_admin`, sign-off, `last_change_at` — copy the column names from the 0019 SQL) and `timeline_step_jobs` (one `reminder` / `close` marker per step); columns `result_assessments.ended_by_system`, `timeline_results.round_one_unfinished_at`, `round_one_unreviewed_keys`. |
 | Severity | Medium |
-| Status | deferred |
-| Apply note | No verbatim edit (VAGUE): column names must be copied from the 0019 SQL. |
+| Status | applied (2026-12-16) |
+| Apply note | Composed from the 0019 SQL. |
 
 ### P6
 

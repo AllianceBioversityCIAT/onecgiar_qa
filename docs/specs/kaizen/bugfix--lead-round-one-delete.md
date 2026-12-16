@@ -76,8 +76,8 @@
 | Target | `docs/specs/general-setup/tasks.md` (Disqualifier guidance) |
 | Edit | "Every refusal test that asserts a 404 must first show the same caller in scope (a positive read or write on the same fixture), so the 404 cannot come from a fixture scope miss." |
 | Severity | Medium |
-| Status | deferred |
-| Apply note | Target `general-setup/tasks.md` does not exist; the template is `task.md` — re-target at next pass. |
+| Status | applied (2026-12-16) |
+| Apply note | Re-targeted to `docs/specs/general-setup/task.md` (Execution conventions), 2026-12-16. |
 
 ### P4
 

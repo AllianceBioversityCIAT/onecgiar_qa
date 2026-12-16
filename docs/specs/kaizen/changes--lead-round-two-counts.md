@@ -51,7 +51,8 @@
 | Target | `server/src/assessment/AGENTS.md` — Testing section |
 | Edit | "`worklist.store.spec.ts` pins the worklist count statement's SQL text: the group-by anchor (`group by status_key, …`, `:323`) and no `<> 'auto_validated'` when `hideAutoValidated` is false (`:175-179`). A design that changes that statement lists these pins first. Add aggregates (`SUM(CASE …)`), not group columns. (KZ-changes--lead-round-two-counts-1)" |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-16) |
+| Apply note | Line numbers dropped (the pins moved: `:336`, `:184`); the anchors are named instead. |
 
 ### P2
 
@@ -61,4 +62,5 @@
 | Target | KZ-ingestion--timeline-sync-2 |
 | Edit | Recurrence +1 (KZ-changes--lead-round-two-counts-1, `changes/lead-round-two-counts`): SQL-text pins on a shared statement are "tests that pin what the change touches" too; list them at design time. Add this spec as a source. Merge with the P2 of `changes--result-origin-new-updated.md` (same target). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-16) |
+| Apply note | Merged with changes--result-origin-new-updated#P2 into the new digest row KZ-ingestion--timeline-sync-2. |
