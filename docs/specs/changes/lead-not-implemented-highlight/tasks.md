@@ -234,7 +234,7 @@ Backend route: data `nestjs-data`; suites `nestjs-testing`.
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (≈40 prod LOC, ≈120 test LOC) |
 | Depends on | T5 |
 | Requirements | LNI-R-4 (both scenarios, incl. "BUT must NOT end QA" and "TPB must NOT be offered a decision on the NI case"); LNI-R-2 (grey at step 4) |
@@ -258,7 +258,7 @@ Backend route: service `none — project conventions`; suites `nestjs-testing`.
 
 | Verification field | Value |
 |---|---|
-| Falsifier | Drop `ni.has(key)` from the end flag → case (b) gets 409 `ASSESSMENT_CORE_UNDECIDED`. Drop the NI input to `tpbFieldGreen` → case (a) ends `quality_assessed` |
+| Falsifier | Drop `ni.has(key)` from the end flag → case (b) gets 409 `ASSESSMENT_CORE_UNDECIDED`. Drop the NI input to `tpbFieldGreen` → case (a) writes a step-4 green on F (the end flag and `tpbEffectiveOf` still carry the NI set, so the end stays `escalated`; corrected at execute T6, 2026-12-16) |
 | Red run | Execute case (b) on the pre-T6 code; quote the 409 (judges A and B, round 1, `assessment.service.ts:1203-1216`) |
 | Disqualifier | A mixed fixture where the NI field also carries an escalate item cannot tell cases (a) and (b) apart; both are required |
 | Consumers | `assessment-view-tpb.spec.ts`, `assessment.store-tpb.spec.ts`, `round-two-tpb-rules.spec.ts`, TPB e2e |
