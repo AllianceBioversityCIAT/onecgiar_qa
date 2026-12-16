@@ -92,3 +92,20 @@ The total is ~355 LOC against a tripwire of ~350. Production code is on estimate
 - **Budget:** 2/2 tasks · ~36 prod + ~320 test LOC (over the ~350 line by test code; accepted by Santi) · 2 Reviewer verdicts.
 - **No migration, no DB change.** Nothing to walk on qatest beyond: `GET /worklist/timelines` returns `steps` on every timeline, and Yeck's Overview shows all dates.
 - **Not pushed:** push needs Santi's OK; `onecgiar-qa-a1` merges to dev.
+
+## dev / qatest (2026-12-15)
+
+- **dev:** `e87f4cfe` (`--no-ff` on `8fcb96ec`, no conflict). Merged tree:
+  - `nest build` green; `import('./dist/app.module.js')` → `import ok [ 'AppModule' ]` (past decorators; then stops only at env validation, no `.env` locally)
+  - e2e 1897/1897
+  - unit 8 failed / 6209 passed: the 7 known environmental failures plus `schema.spec.ts > … 0025 move_ahead_early_step_two > rolls back …`. That one fails on `8fcb96ec` without F-096 too, so it predates this merge; reported to `onecgiar-qa-a1`.
+- **CI:** `qa-dev-cicd` run 49699482956 success.
+- **qatest walk** (read-only; Santi's Chrome, signed in as QA Admin; the app's own `GET /worklist/timelines` response, captured by hooking the page's request; nothing written):
+
+| Check | Result |
+|---|---|
+| Every timeline carries `steps` | ✅ 11/11 timelines, key order `id,name,kind,roles,step,roleSteps,steps` (+ `earlyOpen` last on 57, 58) |
+| 5 steps, position order, six keys each | ✅ every timeline: positions 1..5, audiences assessors→ppu, 6 keys per step |
+| `status` per timeline | ✅ 57: step 1 `in_progress` (to 16-Dec 23:59), 2–5 `upcoming`. 58: 1–2 `closed`, 3 `in_progress` (16–17 Dec), 4–5 `upcoming`. 55: 1 `closed`, 2 `in_progress`, 3–5 `upcoming`. Main Batch (49): all `upcoming` (2027). Past test timelines: all `closed` |
+| Yeck's Overview "Timeline" card | ✅ as Admin: "When each step opens and closes. Times are CET (Rome)." with all 5 steps per timeline (Main Batch: Step 1..5 with dates and "Upcoming") |
+| The same card for a non-admin role | **Not walked:** the qatest user menu offers no Act as, and this session cannot sign in as a reviewer. `steps` is caller-independent by construction (DD-2) and by test (service d, e2e caller equality) |
