@@ -9,6 +9,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  or,
   sql,
   type SQLWrapper,
 } from 'drizzle-orm';
@@ -22,6 +23,7 @@ import { commentDecisions } from '../../database/drizzle/schema/comment-decision
 import { cycles } from '../../database/drizzle/schema/cycles.js';
 import { resultAssessments } from '../../database/drizzle/schema/result-assessments.js';
 import { spCommentResponses } from '../../database/drizzle/schema/sp-comment-responses.js';
+import { timelineResults } from '../../database/drizzle/schema/timeline-results.js';
 import { timelines } from '../../database/drizzle/schema/timelines.js';
 import { users } from '../../database/drizzle/schema/users.js';
 import { RoleCode } from '../../users/permissions.js';
@@ -52,7 +54,7 @@ export interface CommentsExportFilter {
 export interface CommentsExportStore {
   /** The year of the timeline's cycle (the catalog year), `null` when the timeline is gone. */
   findCycleYear(timelineId: number): Promise<number | null>;
-  /** Every comment of these memberships that passes the filter, with its latest response, that response's clarification answer, decisions and field validation. */
+  /** Every comment of these memberships' chains (the membership and its `previous_membership_id`, as the worklist counts them) that passes the filter, keyed by the listed membership, with its latest response, that response's clarification answer, decisions and field validation. */
   findRows(
     membershipIds: readonly number[],
     filter: CommentsExportFilter,
@@ -87,6 +89,7 @@ export class DrizzleCommentsExportStore implements CommentsExportStore {
     const lead = alias(commentDecisions, 'lead_decision');
     const tpb = alias(commentDecisions, 'tpb_decision');
     const ppu = alias(commentDecisions, 'ppu_decision');
+    const listed = alias(timelineResults, 'listed_row');
     const decisionOf = (
       table: { commentId: SQLWrapper; roleCode: SQLWrapper },
       role: string,
@@ -104,81 +107,96 @@ export class DrizzleCommentsExportStore implements CommentsExportStore {
             )
           : eq(assessmentComments.stepPosition, step);
 
-    return this.db
-      .select({
-        commentId: assessmentComments.id,
-        membershipId: resultAssessments.timelineResultId,
-        fieldKey: assessmentComments.fieldKey,
-        stepPosition: assessmentComments.stepPosition,
-        body: assessmentComments.body,
-        state: assessmentComments.state,
-        authorNickname: users.nickname,
-        authorAsAdmin: assessmentComments.actedAsAdmin,
-        createdAt: assessmentComments.createdAt,
-        withdrawnAt: assessmentComments.withdrawnAt,
-        deletedAt: assessmentComments.deletedAt,
-        validated: assessmentFieldValidations.validated,
-        responseKind: spCommentResponses.kind,
-        responseBody: spCommentResponses.body,
-        responderName: spCommentResponses.responderName,
-        respondedAt: spCommentResponses.createdAt,
-        clarificationAnswer: commentClarificationAnswers.body,
-        leadDecision: lead.decision,
-        leadBody: nullIfEmpty(lead.body),
-        tpbDecision: tpb.decision,
-        tpbBody: nullIfEmpty(tpb.body),
-        ppuDecision: ppu.decision,
-      })
-      .from(assessmentComments)
-      .innerJoin(
-        resultAssessments,
-        eq(resultAssessments.id, assessmentComments.assessmentId),
-      )
-      .innerJoin(users, eq(users.id, assessmentComments.authorId))
-      .leftJoin(
-        assessmentFieldValidations,
-        and(
-          eq(
-            assessmentFieldValidations.assessmentId,
-            assessmentComments.assessmentId,
+    return (
+      this.db
+        .select({
+          commentId: assessmentComments.id,
+          // The LISTED row the comment belongs to: a round-2 row also carries its round-1 comments.
+          membershipId: listed.id,
+          fieldKey: assessmentComments.fieldKey,
+          stepPosition: assessmentComments.stepPosition,
+          body: assessmentComments.body,
+          state: assessmentComments.state,
+          authorNickname: users.nickname,
+          authorAsAdmin: assessmentComments.actedAsAdmin,
+          createdAt: assessmentComments.createdAt,
+          withdrawnAt: assessmentComments.withdrawnAt,
+          deletedAt: assessmentComments.deletedAt,
+          validated: assessmentFieldValidations.validated,
+          responseKind: spCommentResponses.kind,
+          responseBody: spCommentResponses.body,
+          responderName: spCommentResponses.responderName,
+          respondedAt: spCommentResponses.createdAt,
+          clarificationAnswer: commentClarificationAnswers.body,
+          leadDecision: lead.decision,
+          leadBody: nullIfEmpty(lead.body),
+          tpbDecision: tpb.decision,
+          tpbBody: nullIfEmpty(tpb.body),
+          ppuDecision: ppu.decision,
+        })
+        .from(assessmentComments)
+        .innerJoin(
+          resultAssessments,
+          eq(resultAssessments.id, assessmentComments.assessmentId),
+        )
+        // LRL-R-2 (design 7.2): a row's chain is its own membership and its
+        // `previous_membership_id`, the same rule as the worklist's comment count.
+        .innerJoin(
+          listed,
+          or(
+            eq(listed.id, resultAssessments.timelineResultId),
+            eq(listed.previousMembershipId, resultAssessments.timelineResultId),
           ),
-          eq(assessmentFieldValidations.fieldKey, assessmentComments.fieldKey),
-        ),
-      )
-      .leftJoin(
-        spCommentResponses,
-        and(
-          eq(spCommentResponses.commentId, assessmentComments.id),
-          eq(spCommentResponses.id, latestResponseId),
-        ),
-      )
-      // The answer to THAT response (one per request, `response_id` unique):
-      // a newer response after an answered request shows no stale answer.
-      .leftJoin(
-        commentClarificationAnswers,
-        eq(commentClarificationAnswers.responseId, spCommentResponses.id),
-      )
-      .leftJoin(lead, decisionOf(lead, RoleCode.LEAD_ASSESSOR))
-      .leftJoin(tpb, decisionOf(tpb, RoleCode.TPB))
-      .leftJoin(ppu, decisionOf(ppu, RoleCode.PPU))
-      .where(
-        and(
-          inArray(resultAssessments.timelineResultId, [...membershipIds]),
-          filter.includeDeleted === true
-            ? undefined
-            : and(
-                isNull(assessmentComments.withdrawnAt),
-                isNull(assessmentComments.deletedAt),
-              ),
-          stepCondition,
-        ),
-      )
-      .orderBy(
-        asc(resultAssessments.timelineResultId),
-        asc(assessmentComments.stepPosition),
-        asc(assessmentComments.createdAt),
-        asc(assessmentComments.id),
-      );
+        )
+        .innerJoin(users, eq(users.id, assessmentComments.authorId))
+        .leftJoin(
+          assessmentFieldValidations,
+          and(
+            eq(
+              assessmentFieldValidations.assessmentId,
+              assessmentComments.assessmentId,
+            ),
+            eq(
+              assessmentFieldValidations.fieldKey,
+              assessmentComments.fieldKey,
+            ),
+          ),
+        )
+        .leftJoin(
+          spCommentResponses,
+          and(
+            eq(spCommentResponses.commentId, assessmentComments.id),
+            eq(spCommentResponses.id, latestResponseId),
+          ),
+        )
+        // The answer to THAT response (one per request, `response_id` unique):
+        // a newer response after an answered request shows no stale answer.
+        .leftJoin(
+          commentClarificationAnswers,
+          eq(commentClarificationAnswers.responseId, spCommentResponses.id),
+        )
+        .leftJoin(lead, decisionOf(lead, RoleCode.LEAD_ASSESSOR))
+        .leftJoin(tpb, decisionOf(tpb, RoleCode.TPB))
+        .leftJoin(ppu, decisionOf(ppu, RoleCode.PPU))
+        .where(
+          and(
+            inArray(listed.id, [...membershipIds]),
+            filter.includeDeleted === true
+              ? undefined
+              : and(
+                  isNull(assessmentComments.withdrawnAt),
+                  isNull(assessmentComments.deletedAt),
+                ),
+            stepCondition,
+          ),
+        )
+        .orderBy(
+          asc(listed.id),
+          asc(assessmentComments.stepPosition),
+          asc(assessmentComments.createdAt),
+          asc(assessmentComments.id),
+        )
+    );
   }
 
   async findRows(
