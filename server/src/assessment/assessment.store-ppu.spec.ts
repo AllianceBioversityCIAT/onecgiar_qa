@@ -52,6 +52,20 @@ describe('membership read (P2-3917)', () => {
     );
   });
 
+  it("joins the step-5 row at the timeline's ppu step and selects its id, status, step and version (changes/lead-not-implemented-highlight P-11)", () => {
+    expect(text).toContain(
+      "left join `result_assessments` `ppu_assessment` on (`ppu_assessment`.`timeline_result_id` = `timeline_results`.`id` and `ppu_assessment`.`step_position` = (SELECT `ppu_step`.`position` FROM `timeline_steps` `ppu_step` WHERE `ppu_step`.`timeline_id` = `timeline_results`.`timeline_id` AND `ppu_step`.`audience` = 'ppu'))",
+    );
+    for (const column of [
+      'id',
+      'status',
+      'step_position',
+      'field_config_version',
+    ]) {
+      expect(text).toContain(`\`ppu_assessment\`.\`${column}\``);
+    }
+  });
+
   it('scopes the PPU with the TPB-escalated EXISTS', () => {
     expect(text).toContain("`tpb_esc`.`status` = 'escalated'");
   });

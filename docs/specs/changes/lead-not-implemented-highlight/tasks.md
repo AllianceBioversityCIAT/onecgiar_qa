@@ -152,7 +152,7 @@ Backend route: service `nestjs-feature`; suites `nestjs-testing`.
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | M (≈70 prod LOC, ≈140 test LOC) |
 | Depends on | T3 |
 | Requirements | LNI-R-2 "Lead finishes" (incl. "AND IT MUST NOT be refused as `core_undecided`"); LNI-R-3 (step-5 row, status side in T5); LNI-R-8 (events at the end) |
@@ -180,8 +180,8 @@ Store spec: the select carries the step-5 row.
 
 | Verification field | Value |
 |---|---|
-| Falsifier | Remove the `hasLiveEscalate` check → the "NI plus escalate → no step-5 row" case fails. Use the default fallback in `applyLeadDecisions` → the comment reads `lead_sided_program` |
-| Red run | Execute on the pre-T4 code: the Lead end writes `lead_sided_program` (`assessment.service.ts:1535-1536`) and no step-5 row. Quote it |
+| Falsifier | Remove the `hasLiveEscalate` check → the "NI plus escalate → no step-5 row" case fails. Use the default fallback in `applyLeadDecisions` → the comment stays `accepted` (the fallback targets `lead_sided_program`, refused from an accepted state by the transition table) |
+| Red run | Execute on the pre-T4 code: the Lead end leaves the NI comment `accepted` (the fallback at `assessment.service.ts:1535-1536` targets `lead_sided_program`, which the transition table refuses) and no step-5 row. Quote it |
 | Disqualifier | An end test without a PPU step in the timeline fixture cannot see the creation |
 | Consumers | `assessment-round-two-end.service.spec.ts`, `assessment.store*.spec.ts`, `test/support/in-memory-assessment.ts`, round-2 flow e2e |
 

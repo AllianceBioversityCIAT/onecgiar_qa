@@ -34,6 +34,17 @@ export class AssessmentStepClosedError extends ConflictException {
   }
 }
 
+/**
+ * changes/lead-not-implemented-highlight (DD-6, W-4): the Lead's end would send
+ * the result straight to the PPU, and the timeline has no PPU step (removed
+ * after the decision was made). Nothing is written.
+ */
+export class AssessmentPpuStepMissingError extends ConflictException {
+  constructor() {
+    super(errorBody('ASSESSMENT_PPU_STEP_MISSING'));
+  }
+}
+
 /** The assessment already ended; its status is no longer pending. */
 export class AssessmentFinishedError extends ConflictException {
   constructor() {

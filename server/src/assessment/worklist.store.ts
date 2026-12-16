@@ -436,6 +436,12 @@ export function tpbStepSql(): SQL {
   return sql`(SELECT ${ls}.${id('position')} FROM ${id('timeline_steps')} ${ls} WHERE ${ls}.${id('timeline_id')} = ${t.timelineId} AND ${ls}.${id('audience')} = ${sql.raw("'tpb'")})`;
 }
 
+/** changes/lead-not-implemented-highlight (P-11): the position of the membership's timeline `ppu` step (unique per timeline), NULL when it has none. */
+export function ppuStepSql(): SQL {
+  const ls = id('ppu_step');
+  return sql`(SELECT ${ls}.${id('position')} FROM ${id('timeline_steps')} ${ls} WHERE ${ls}.${id('timeline_id')} = ${t.timelineId} AND ${ls}.${id('audience')} = ${sql.raw("'ppu'")})`;
+}
+
 /**
  * P2-3916 (DD-T3): the audience of the step the joined assessment row belongs
  * to, NULL when there is no row: the fifth input of `statusSqlCase`.
