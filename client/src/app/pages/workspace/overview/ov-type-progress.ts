@@ -74,7 +74,7 @@ const BUCKETS = [
                     Nothing {{ waitingPhrase() }}
                   }
                 </span>
-                <span class="tabular-nums">{{ r.pct }}% · {{ r.qaText }} of {{ r.total }} QA'd</span>
+                <span class="tabular-nums">{{ r.pct }}% · {{ r.qaText }} of {{ r.total }} quality assessed</span>
               </span>
             </a>
           </li>

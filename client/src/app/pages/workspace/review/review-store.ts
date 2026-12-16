@@ -353,14 +353,11 @@ export class ReviewStore implements OnDestroy {
     return reviewerModeOf(view, this.actingRole(), holdsLead(this.session.user()?.assignments ?? [], type));
   });
   /**
-   * The "Lead" chip of the header (Léa, 16-Dec): the caller leads this result type, or reads the page as the Lead (an
-   * Admin acting as Lead, `header.reviewerRole`). A Lead's round-1 page is the assessor's, so the type decides, not the mode.
+   * The "Lead" chip of the header (Léa, 16-Dec): the caller reads the page as the Lead (`header.reviewerRole`, or the Admin's
+   * acting role). The view does not say which roles the caller holds on its timeline, and the Lead grant is global, so the
+   * grant alone never shows it (a Lead of the type assigned to this timeline only as Assessor must not read "Lead").
    */
-  readonly leadOfResult = computed(() => {
-    const view = this.view();
-    if (!view) return false;
-    return this.mode() === 'lead' || holdsLead(this.session.user()?.assignments ?? [], view.header.resultType.key);
-  });
+  readonly leadOfResult = computed(() => this.view() !== null && this.mode() === 'lead');
 
   /** Only the newest load writes its answer (a quick switch of result never shows an older one). */
   private seq = 0;

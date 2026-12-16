@@ -150,9 +150,27 @@ describe('ResultsView on the worklist API', () => {
     api.pageAnswer = () =>
       of(page([row('9890'), row('9891', { resultType: { key: 'policy_change', label: 'Policy change' } })]));
     assignments.set([{ role: 'LEAD_ASSESSOR', resultTypeKey: 'innovation_development' }]);
+    api.timelinesAnswer = () => of({ ...TIMELINES, timelines: [{ ...TIMELINES.timelines[0], roles: ['ASSESSOR', 'LEAD_ASSESSOR'] }, TIMELINES.timelines[1]] });
     const harness = await open('/results');
     const chips = [...harness.routeNativeElement!.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('[data-lead]')?.textContent?.trim() ?? null);
     expect(chips).toEqual(['Lead', null]);
+  });
+
+  it('Léa 2.7: a Lead of the type, assigned to this timeline only as Assessor, gets no chip ', async () => {
+    api.pageAnswer = () => of(page([row('9890')]));
+    assignments.set([{ role: 'LEAD_ASSESSOR', resultTypeKey: 'innovation_development' }]);
+    // TIMELINES roles = ['ASSESSOR'] only: the global grant is not Lead of THIS timeline.
+    const only = await open('/results');
+    expect(only.routeNativeElement!.querySelector('[data-lead]')).toBeNull();
+    TestBed.resetTestingModule();
+  });
+
+  it('Léa 2.7: "*" (all types) + Lead on the timeline shows the chip', async () => {
+    api.pageAnswer = () => of(page([row('9890')]));
+    assignments.set([{ role: 'LEAD_ASSESSOR', resultTypeKey: '*' }]);
+    api.timelinesAnswer = () => of({ ...TIMELINES, timelines: [{ ...TIMELINES.timelines[0], roles: ['ASSESSOR', 'LEAD_ASSESSOR'] }, TIMELINES.timelines[1]] });
+    const harness = await open('/results');
+    expect(harness.routeNativeElement!.querySelector('[data-lead]')?.textContent?.trim()).toBe('Lead');
   });
 
   it('Léa 2.7: no chip without a Lead assignment', async () => {
