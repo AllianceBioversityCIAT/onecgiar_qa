@@ -132,6 +132,84 @@ describe('OverviewView (real data + Sample blocks)', () => {
     expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/3\s*results in QA/);
   });
 
+  describe('"Progress by timeline" wording when no step is open', () => {
+    const lane = (el: HTMLElement) => el.querySelector('qa-ov-timeline-lanes button')!;
+    const closed = (over: object) => ({ ...TIMELINE.steps[0], state: 'closed' as const, ...over });
+
+    it('says Completed (not "Not started") when every step is closed', async () => {
+      timeline = { ...TIMELINE, currentStep: null, nextStep: null, steps: [closed({ closesAt: '2026-11-30T23:59' }), closed({ position: 2, audience: 'programs', closesAt: '2026-12-02T23:59' })] };
+      const el = await render();
+      const text = lane(el).textContent ?? '';
+      expect(text).toContain('Completed');
+      expect(text).toContain('Closed 02 Dec');
+      expect(text).not.toContain('Not started');
+      expect(lane(el).getAttribute('aria-label')).toContain('Completed');
+      expect(lane(el).getAttribute('aria-label')).not.toContain('Not started');
+    });
+
+    it('says which step comes next, and when it starts, between two steps', async () => {
+      timeline = { ...TIMELINE, currentStep: null, steps: [closed({}), { ...TIMELINE.steps[1], opensAt: '2099-12-03T00:00' }] };
+      const el = await render();
+      const text = lane(el).textContent ?? '';
+      expect(text).toContain('Next: Programs correct');
+      expect(text).toContain('Starts 03 Dec');
+      expect(text).not.toContain('Not started');
+      expect(lane(el).getAttribute('aria-label')).toContain('Next: Programs correct');
+    });
+
+    describe('a reviewer (non-admin) whose own step is closed', () => {
+      const ownClosed = { position: 1, name: 'Assessors', opensAt: '2026-11-23T14:40', closesAt: '2026-11-30T23:59', state: 'closed' as const };
+      const full = (states: readonly ('closed' | 'in_progress' | 'upcoming')[]) =>
+        states.map((status, i) => ({
+          position: i + 1,
+          audience: (['assessors', 'programs', 'lead_assessors'] as const)[i],
+          name: `Step name ${i + 1}`,
+          opensAt: `2099-12-0${i + 1}T00:00`,
+          closesAt: `2099-12-0${i + 1}T23:59`,
+          status,
+        }));
+      const as = async (over: object) => {
+        mine = { ...WORKLIST_TIMELINES, timelines: [{ ...WORKLIST_TIMELINES.timelines[0], step: ownClosed, ...over }] };
+        return lane(await render('assessor'));
+      };
+
+      it('with `steps`: names the step that is open, never "Completed" or "Closed"', async () => {
+        const b = await as({ steps: full(['closed', 'in_progress', 'upcoming']) });
+        expect(b.textContent).toContain('Programs correct step open');
+        expect(b.textContent).toContain('Closes ');
+        expect(b.textContent).not.toContain('Completed');
+        expect(b.textContent).not.toContain('Closed 30 Nov');
+        expect(b.getAttribute('aria-label')).not.toContain('ompleted');
+      });
+
+      it('with `steps`: between steps says what comes next', async () => {
+        const b = await as({ steps: full(['closed', 'upcoming', 'upcoming']) });
+        expect(b.textContent).toContain('Next: Programs correct');
+        expect(b.textContent).toContain('Starts ');
+        expect(b.textContent).not.toContain('Completed');
+      });
+
+      it('with `steps`: Completed only when the whole timeline is closed', async () => {
+        const b = await as({ steps: full(['closed', 'closed', 'closed']) });
+        expect(b.textContent).toContain('Completed');
+      });
+
+      it('without `steps` (old back): only says that their step closed, never "Completed"', async () => {
+        const b = await as({});
+        expect(b.textContent).toContain('Your step closed');
+        expect(b.textContent).not.toContain('Completed');
+        expect(b.getAttribute('aria-label')).toContain('Your step closed');
+      });
+    });
+
+    it('keeps "Not started" for a scheduled timeline', async () => {
+      timeline = { ...TIMELINE, status: 'scheduled', currentStep: null, steps: TIMELINE.steps.map((s) => ({ ...s, state: 'upcoming' as const })) };
+      const el = await render();
+      expect(lane(el).textContent).toContain('Not started');
+      expect(lane(el).getAttribute('aria-label')).toContain('Not started');
+    });
+  });
+
   it('F-096: the Admin gets the read-only Timeline card with every step and its dates', async () => {
     const el = await render();
     const card = el.querySelector('qa-ov-timeline-dates')!;
