@@ -125,7 +125,8 @@ export class ResultsView {
   private readonly router = inject(Router);
   private readonly memory = inject(ResultsFiltersMemory);
   /** FR-9: "Release as is" is the Admin's only. */
-  protected readonly canRelease = inject(AccessControl).isAdmin;
+  private readonly access = inject(AccessControl);
+  protected readonly canRelease = this.access.isAdmin;
   protected readonly store = inject(ResultsStore);
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
   private readonly injector = inject(Injector);
@@ -406,7 +407,8 @@ export class ResultsView {
   // ---------- Table ----------
   protected readonly rows = computed(() => {
     const writable = this.store.writable();
-    return this.store.rows().map((row) => toRowVm(row, writable));
+    const assignments = this.access.assignments();
+    return this.store.rows().map((row) => toRowVm(row, writable, assignments));
   });
   protected readonly readOnly = computed(() => readOnlyText(this.store.readOnlyReason()));
   /** The Admin's line is a tip (where to look only), not a lock: an info icon instead of the padlock. */
