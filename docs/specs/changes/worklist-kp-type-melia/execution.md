@@ -270,3 +270,14 @@
 - runtime events: none in this merge.
 - **Staging-order risk (Reviewer advisory, carry to the staging merge):** 0027's `when` is above 0025 and 0028. If 0027 reaches PROD before them, PROD skips them. At the staging merge, re-chain 0027 after staging's last migration with `when` = now, keeping staging's journal; 0028 / 0026 must take later `when`s if they land after.
 - Next: qatest walk after the deploy (P-12 and the KPM-R-3..6 checks), then the staging merge with Yeck's OK.
+
+## qatest walk — 2026-12-16 (after the dev deploy; 0027 applied on TEST)
+- Context: qatest returned 503 from ~21:40Z; root cause a circular import in QA-21 (fixed in 3594263a, dev 8fcb96ec), not this spec (coordinator `onecgiar-qa-a1`). Walk run after health 200.
+- How: Claude in Chrome on Santi's admin session, API read with the page's own token (never shown), timeline 57 (and options of 55, 56, 58, 59).
+- **P-12 verified:** real Reporting values arrive — timeline 57's six KPs (8793 SP01, 9792 SP02, 10164/10166/10167/10168 SP09) read `kp: { type: "Journal Article", typeKey: "journal_article", isMelia: false, group: "review" }`. They were loaded before 0027, so the **backfill filled them on TEST** (KPM-R-2).
+- KPM-R-3: `kp` present on all 100 rows of the first page; 0 non-KP rows with a non-null `kp`.
+- KPM-R-4: `kpType=journal_article` → 6 rows, all `journal_article`; `kpType=working_paper` → 200 with 0 rows; `kpType=journal_article&programId=449` (SP09) → 4 rows, all SP09 (AND). `kpType=` and a 65-char key → 400 `VALIDATION_FAILED` on `kpType`.
+- KPM-R-5: `melia=true` → 200, 0 rows (no MELIA KP on TEST timelines 55–59 today; the positive case rests on the unit and e2e tests); `melia=false` / `melia=1` → 400 on `melia`; counters with `melia=true` equal the unfiltered counters.
+- KPM-R-6: options → `kpTypes: [{ key: "journal_article", label: "Journal Article" }]` next to `programs`, `resultTypes`, `statuses` (and dev's `assessors`); timeline 58 also offers "Journal Article", timelines without KPs offer `[]`.
+- Not checked here: the front display (Yeck's part, `front-contract.md`); a scoped assessor's `kpTypes` (admin session only).
+- Result: **PASS** on the API. Next: staging merge (Santi confirmed, Yeck's OK relayed by the coordinator).
