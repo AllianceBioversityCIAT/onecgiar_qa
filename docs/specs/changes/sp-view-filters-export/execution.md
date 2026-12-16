@@ -121,3 +121,16 @@
 | Contract check | The error codes in `front-contract.md` were verified at source: admin without `programId` → `SpProgramRequiredError` = 400 `VALIDATION_FAILED` (`sp-view.errors.ts:77-81`) |
 | Review | `checklist`, docs only. The Reviewer runs after the walk is recorded (review rounds are already 7/7, so this one is logged as an overrun) |
 | Pending | The qatest walk: real `options.centers`, one center filter, the xlsx opened with no assessor column, the backfill log counts, and the clarification → answer → disagree export with an empty answer cell |
+
+### T-6: qatest walk · 2026-12-15
+
+| Field | Value |
+|---|---|
+| Setup | Santi's Chrome on prtest (Quality Assurance, entity SP06), embedded SP view `qatest.ciat.cgiar.org/sp`, dev `8fcb96ec` |
+| Incident before the walk | QA TEST answered 503 after dev `7df80dd8`: the import cycle of spec 2 (`changes/sp-changed-in-reporting`, fixed in `3594263a`). Spec 1 was not involved |
+| `options.centers` (P-5 final check) | **Pass.** "AI flow validation 2026-12-10": the Center filter lists AfricaRice, CIAT (Alliance), IFPRI and IWMI with CLARISA labels, sorted by label. So the lead center came from real snapshots, and the backfill ran |
+| Filter one center | **Pass.** IWMI → 1 result (10189). The overview stays at 10 results ("Filters do not change these numbers") |
+| No result | **Pass.** Timelines with no SP06 results show no Center filter (the key is left out) |
+| Program xlsx | **Not walked.** The front has no timeline-wide export button yet (only the per-result CSV). The server route is covered by `test/sp-export.e2e-spec.ts`, which parses the file with ExcelJS: 14 columns, no assessor or email |
+| Backfill log counts | Not read (no access to the TEST logs). The real centers in the options are indirect evidence |
+| Outcome | Walk PASS for the list. The xlsx waits for the front button. Approved for staging by Santi (2026-12-15) |
