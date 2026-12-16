@@ -91,9 +91,10 @@ Response (trimmed to the new part; `data` and `meta` as in every worklist answer
 { "data": { "kpTypes": [ { "key": "book", "label": "Book" }, { "key": "journal_article", "label": "Journal Article" } ] } }
 ```
 
-## Not verified yet
+## Real data on TEST
 
-- **Real data on TEST is UNVERIFIED.** The values come from Reporting's `knowledge_product.type` and `knowledge_product.is_melia` (design P-12). Until the first load on TEST confirms Reporting sends them, expect `kp.type`, `kp.typeKey` and `isMelia` to be `null` and `kpTypes` to be `[]`.
+- **Verified on qatest (2026-12-16, design P-12):** Reporting sends `knowledge_product.type` and `knowledge_product.is_melia`. Timeline 57's KPs show `kp.type` "Journal Article", `kp.typeKey` `journal_article` and `isMelia` `false`, and `kpTypes` lists Journal Article.
+- No MELIA KP exists on TEST yet, so the MELIA pill and the `melia=true` filter have no real positive case there.
 - Existing KP rows are filled by a one-time backfill at server start (it does not block the start), so a few rows can be `null` right after a deploy.
 
 ## Checklist
