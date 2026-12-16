@@ -32,10 +32,14 @@ export interface ResultsFilters {
   readonly origins: readonly WorklistOrigin[];
   /** F-095: user ids of the assessors to filter by (`?assessedBy=`). */
   readonly assessorIds: readonly number[];
+  /** Knowledge Product type keys (`?kpType=`). */
+  readonly kpTypeKeys: readonly string[];
+  /** MELIA only (`?melia=true`). */
+  readonly melia: boolean;
   readonly q: string;
 }
 
-export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], origins: [], assessorIds: [], q: '' };
+export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], origins: [], assessorIds: [], kpTypeKeys: [], melia: false, q: '' };
 
 /** Rows per request ("Load more" asks for the next ones). */
 export const PAGE_LIMIT = 25;
@@ -101,6 +105,14 @@ export class ResultsStore {
   readonly assessorsRefused = signal(false);
   /** The last query built carried `assessedBy`. */
   private sentAssessors = false;
+  /** The server answered 400 to a query with `kpType` or `melia` (an older one): both filters are hidden and no longer sent. */
+  readonly kpRefused = signal(false);
+  /** The last query built carried a KP filter. */
+  private sentKp = false;
+  /** A 400 to a query that carried both groups: the assessors were hidden as a guess; set until the next answer settles who it was. */
+  private assessorsGuess = false;
+  /** The server knows the KP filters: its options carry `kpTypes` (even empty) and it did not refuse them. */
+  readonly kpSupported = computed(() => !this.kpRefused() && this.options().kpTypes !== undefined);
 
   private filters: ResultsFilters = NO_FILTERS;
   private sort: ResultsSort | null = null;
@@ -139,13 +151,13 @@ export class ResultsStore {
         this.clearPage();
         this.options.set(NO_OPTIONS);
         this.state.set('ready');
+      this.assessorsGuess = false;
         return;
       }
-      // An assessor filter (a shared link) is sent only to ids the options offer, so the options come first then.
+      // An assessor or KP filter (a shared link) is sent only to what the options offer, so the options come first then.
       const optionsCall = firstValueFrom(this.api.worklistOptions(id));
-      let early: WorklistOptions | null = null;
-      if (filters.assessorIds.length) {
-        early = await optionsCall;
+      if (filters.assessorIds.length || filters.kpTypeKeys.length || filters.melia) {
+        const early = await optionsCall;
         if (gen !== this.generation) return;
         this.options.set(early);
       }
@@ -155,6 +167,7 @@ export class ResultsStore {
       if (gen !== this.generation) return;
       this.options.set(menus);
       this.state.set('ready');
+      this.assessorsGuess = false;
     } catch (error) {
       if (gen !== this.generation) return;
       this.fail(error);
@@ -242,6 +255,7 @@ export class ResultsStore {
       if (wanted > MAX_PAGE_LIMIT) await this.fillRows(gen, wanted); // one request holds fewer
       if (gen !== this.generation) return;
       this.state.set('ready');
+      this.assessorsGuess = false;
     } catch (error) {
       if (gen !== this.generation) return;
       this.fail(error);
@@ -287,12 +301,19 @@ export class ResultsStore {
     const offered = new Set((this.options().assessors ?? []).map((p) => p.id));
     const assessors = this.assessorsRefused() ? [] : f.assessorIds.filter((id) => offered.has(id));
     this.sentAssessors = assessors.length > 0;
+    // Only to a server that offers the KP filters, only the type keys it offers, `melia` only as `true`; one that refused them (400) is not asked again.
+    const offeredKp = new Set((this.options().kpTypes ?? []).map((t) => t.key));
+    const kpTypes = this.kpSupported() ? f.kpTypeKeys.filter((k) => offeredKp.has(k)).slice(0, 50) : [];
+    const melia = this.kpSupported() && f.melia;
+    this.sentKp = kpTypes.length > 0 || melia;
     return {
       status: f.statuses,
       programId: f.programIds,
       resultTypeKey: f.typeKeys,
       ...(this.originSupported() && f.origins.length ? { origin: f.origins } : {}),
       ...(assessors.length ? { assessedBy: assessors } : {}),
+      ...(kpTypes.length ? { kpType: kpTypes } : {}),
+      ...(melia ? { melia: true as const } : {}),
       // Inner runs of spaces (a pasted title) become one, like the text the server matches against (UX-27).
       q: f.q.trim().replace(/\s+/g, ' ').slice(0, 200),
       ...(this.sort ? { sort: this.sort.key, dir: this.sort.dir } : {}),
@@ -334,7 +355,19 @@ export class ResultsStore {
   private fail(error: unknown): void {
     // A server rolled back refuses `origin` (400): "Try again" asks without it; a server that knows it says so again.
     this.knowOrigin(false);
-    if (this.sentAssessors && toApiError(error).status === 400) this.assessorsRefused.set(true);
+    if (toApiError(error).status === 400) {
+      if (this.assessorsGuess) {
+        // The retry without assessors failed again: they were not the cause. Give them back; the KP filters are.
+        this.assessorsGuess = false;
+        this.assessorsRefused.set(false);
+        if (this.sentKp) this.kpRefused.set(true);
+      } else if (this.sentAssessors && this.sentKp) {
+        // Both were sent and the server said 400: which one it refused is unknown. Drop the assessors first and see.
+        this.assessorsRefused.set(true);
+        this.assessorsGuess = true;
+      } else if (this.sentAssessors) this.assessorsRefused.set(true);
+      else if (this.sentKp) this.kpRefused.set(true);
+    } else this.assessorsGuess = false;
     this.error.set(toApiError(error).message);
     this.loadingMore.set(false);
     this.state.set('error');

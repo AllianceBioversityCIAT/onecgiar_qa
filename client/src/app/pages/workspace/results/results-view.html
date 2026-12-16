@@ -60,6 +60,16 @@
           @if (store.originSupported()) {
             <qa-multi-select [value]="origins()" (valueChange)="setOrigins($event)" [options]="originOptions" label="Origin" [searchable]="false" [bulkActions]="false" panelWidth="280px" listMaxHeight="none" />
           }
+          <!-- Knowledge Product type and MELIA: only when the server offers them (an older one answers 400). -->
+          @if (kpTypeOptions().length) {
+            <qa-multi-select [value]="kpTypes()" (valueChange)="setKpTypes($event)" [options]="kpTypeOptions()" label="KP type" searchPlaceholder="Search KP types" emptyText="Nothing matches that search." panelWidth="320px" />
+          }
+          @if (store.kpSupported()) {
+            <label data-testid="melia-filter" class="flex h-9 cursor-pointer items-center gap-2 text-(length:--fs-13) text-(--text-3)">
+              <qa-switch [checked]="melia()" (checkedChange)="setMelia($event)" />
+              Only MELIA
+            </label>
+          }
         </div>
 
         @if (applied().length) {
