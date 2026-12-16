@@ -260,7 +260,7 @@ export interface FakeCommentDecision {
 /** One `assessment_releases` row, as the write side queued it. */
 export interface FakeRelease extends NewReleaseRow {
   status: 'pending' | 'sent' | 'refused' | 'cancelled';
-  /** reopen-step-one (migration 0022): the reopen that cancelled or superseded the row. */
+  /** reopen-step-one (migration 0029): the reopen that cancelled or superseded the row. */
   reopenId?: number | null;
   /** reopen-step-one: set when a reopen superseded a sent row; it is then no longer live. */
   supersededAt?: Date | null;

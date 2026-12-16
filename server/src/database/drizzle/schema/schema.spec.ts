@@ -3234,7 +3234,7 @@ describe('round two schema (escalation/round-2 design 5)', () => {
   });
 
   it('appends the four audit actions', () => {
-    // Migration 0019 appends eight more after these (round-one-shared-assessment); 0022 appends reopen.
+    // Migration 0019 appends eight more after these (round-one-shared-assessment); 0029 appends reopen.
     expect(schema.assessmentAuditActions.slice(11, 15)).toEqual([
       'decision_set',
       'decision_clear',
@@ -3692,10 +3692,10 @@ describe('committed migration 0019 (round-one shared assessment)', () => {
     expect(entry.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
   });
 
-  it('puts the last journal entry (0028) at the greatest when, strictly above the superseded 0019', () => {
+  it('puts the last journal entry (0029) at the greatest when, strictly above the superseded 0019', () => {
     const last = journal.entries[journal.entries.length - 1]!;
-    expect(last.tag).toBe('0028_sp_lead_center');
-    expect(last.idx).toBe(28);
+    expect(last.tag).toBe('0029_reopen_step_one');
+    expect(last.idx).toBe(29);
     expect(last.when).toBe(Math.max(...journal.entries.map((e) => e.when)));
     // drizzle skips an equal value too: strictly greater.
     expect(last.when).toBeGreaterThan(SUPERSEDED_0019_WHEN);
@@ -4111,17 +4111,22 @@ describe('committed migration 0021 (review presence)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// @akili-spec changes/reopen-step-one (NFR-6, design 5, DD-7): migration 0022.
+// @akili-spec changes/reopen-step-one (NFR-6, design 5, DD-7): migration 0029.
 // Everything below reads the COMMITTED SQL, journal and snapshot, never a table
 // built by the spec. The `live_key` expression is lifted out of the SQL file and
 // evaluated, and the unique key over it is simulated in process (no MySQL exists
 // in this org: the real engine is only reached by the qatest walk).
+// 0029 is the regenerated 0022: same end effect, but a newer journal timestamp
+// than staging's 0023-0028 and safe to run twice (TEST already has the objects).
+// `upStatements` below is the EFFECTIVE DDL: each information_schema guard
+// wrapper is unwrapped to the statement it runs, so the step-order and content
+// assertions read the DDL itself. The wrapper has its own tests further down.
 // ---------------------------------------------------------------------------
 
-describe('committed migration 0022 (reopen step one)', () => {
+describe('committed migration 0029 (reopen step one)', () => {
   const read = (path: string) => readFileSync(path, 'utf8');
-  const up = read(`${migrationsDir}0022_reopen_step_one.sql`);
-  const down = read(`${migrationsDir}rollback/0022_reopen_step_one.down.sql`);
+  const up = read(`${migrationsDir}0029_reopen_step_one.sql`);
+  const down = read(`${migrationsDir}rollback/0029_reopen_step_one.down.sql`);
   const statementsOf = (text: string) =>
     text
       .split('--> statement-breakpoint')
@@ -4133,8 +4138,46 @@ describe('committed migration 0022 (reopen step one)', () => {
           .trim(),
       )
       .filter(Boolean);
-  const upStatements = statementsOf(up);
   const downStatements = statementsOf(down);
+  // Every breakpoint chunk, comments stripped, empty ones kept (drizzle sends an
+  // empty chunk as an empty query, which MySQL refuses).
+  const upChunks = up
+    .split('--> statement-breakpoint')
+    .map((x) =>
+      x
+        .split('\n')
+        .filter((line) => !line.trimStart().startsWith('--'))
+        .join('\n')
+        .trim(),
+    );
+  type Guard = {
+    condition: string;
+    ddl: string;
+    // 'absent': the DDL runs when the object is missing; 'present': only when it exists.
+    runsWhen: 'absent' | 'present';
+  };
+  const unquote = (s: string) => s.replace(/''/g, "'");
+  const guardPattern =
+    /^SET @ddl := \(SELECT IF\(EXISTS\((.*?)\), '((?:[^']|'')*)', '((?:[^']|'')*)'\)\);$/s;
+  const parseGuard = (chunk: string): Guard | null => {
+    const m = guardPattern.exec(chunk);
+    if (!m) return null;
+    const [, condition, first, second] = m;
+    return first === 'DO 0'
+      ? { condition: condition!, ddl: unquote(second!), runsWhen: 'absent' }
+      : { condition: condition!, ddl: unquote(first!), runsWhen: 'present' };
+  };
+  const isRunner = (chunk: string) =>
+    /^(PREPARE ddl_stmt FROM @ddl|EXECUTE ddl_stmt|DEALLOCATE PREPARE ddl_stmt);$/.test(
+      chunk,
+    );
+  const guards = upChunks.flatMap((c) => parseGuard(c) ?? []);
+  const upStatements = upChunks
+    .filter((c) => c !== '' && !isRunner(c))
+    .map((c) => {
+      const guard = parseGuard(c);
+      return guard ? `${guard.ddl};` : c.replace('IF NOT EXISTS ', '');
+    });
   const at = (list: string[], prefix: string) =>
     list.findIndex((s) => s.startsWith(prefix));
   const journal = JSON.parse(read(`${migrationsDir}meta/_journal.json`)) as {
@@ -4425,15 +4468,159 @@ describe('committed migration 0022 (reopen step one)', () => {
     expect(identifiers.filter((i) => i.length > 64)).toEqual([]);
   });
 
-  it('puts 0022 at idx 22 in the journal and chains its snapshot to the 0021 one', () => {
-    const last = journal.entries[22]!;
-    expect(last.tag).toBe('0022_reopen_step_one');
+  it('ends the journal on 0029 at idx 29, newer than every entry before it, and chains its snapshot to the 0028 one', () => {
+    const last = journal.entries[journal.entries.length - 1]!;
+    expect(last.idx).toBe(29);
+    expect(last.tag).toBe('0029_reopen_step_one');
+    // Drizzle runs a migration only when its `when` is above the last applied
+    // one: 0029 must be the strict maximum, or staging and PROD would skip it.
+    for (const e of journal.entries.slice(0, -1)) {
+      expect(last.when, e.tag).toBeGreaterThan(e.when);
+    }
+    // The first version, 0022, is gone from the chain.
+    expect(journal.entries.map((e) => e.tag)).not.toContain(
+      ['0022', 'reopen_step_one'].join('_'),
+    );
     const snapshot = (n: string) =>
       JSON.parse(read(`${migrationsDir}meta/${n}_snapshot.json`)) as {
         id: string;
         prevId: string;
       };
-    expect(snapshot('0022').prevId).toBe(snapshot('0021').id);
+    expect(snapshot('0029').prevId).toBe(snapshot('0028').id);
+  });
+
+  // The migration must be safe to run twice (TEST applied it as 0022 already).
+  // Drizzle's migrator sends each breakpoint chunk as one query on one
+  // connection, with no multipleStatements: one statement per chunk.
+  describe('is safe to run twice', () => {
+    const literalsAndIdentifiers = (chunk: string) =>
+      chunk.replace(/'(?:[^']|'')*'/g, "''").replace(/`[^`]*`/g, '``');
+
+    it('has no empty chunk and exactly one statement in every chunk', () => {
+      expect(upChunks.filter((c) => c === '')).toEqual([]);
+      for (const chunk of upChunks) {
+        const bare = literalsAndIdentifiers(chunk);
+        expect(bare.match(/;/g)?.length, chunk.slice(0, 80)).toBe(1);
+        expect(bare.endsWith(';'), chunk.slice(0, 80)).toBe(true);
+      }
+    });
+
+    it('creates the two tables with CREATE TABLE IF NOT EXISTS', () => {
+      const creates = upChunks.filter((c) => c.startsWith('CREATE TABLE'));
+      expect(creates).toHaveLength(2);
+      for (const c of creates) {
+        expect(c).toMatch(/^CREATE TABLE IF NOT EXISTS `\w+` \(/);
+      }
+    });
+
+    it('guards every other DDL with an information_schema check, run by PREPARE / EXECUTE / DEALLOCATE', () => {
+      const unguarded = upChunks.filter(
+        (c) =>
+          !c.startsWith('CREATE TABLE IF NOT EXISTS ') &&
+          parseGuard(c) === null &&
+          !isRunner(c),
+      );
+      expect(unguarded).toEqual([]);
+      // Each guard is followed by its three runner chunks, in order.
+      const kinds = upChunks.map((c) =>
+        parseGuard(c)
+          ? 'guard'
+          : c.startsWith('CREATE TABLE')
+            ? 'table'
+            : c.split(' ')[0],
+      );
+      const runner = ['PREPARE', 'EXECUTE', 'DEALLOCATE'];
+      kinds.forEach((kind, i) => {
+        if (kind === 'guard') {
+          expect(kinds.slice(i + 1, i + 4)).toEqual(runner);
+        }
+      });
+      expect(kinds.filter((k) => k === 'guard')).toHaveLength(15);
+      for (const g of guards) {
+        expect(g.condition).toMatch(
+          /^SELECT 1 FROM information_schema\.(COLUMNS|STATISTICS|TABLE_CONSTRAINTS) WHERE TABLE_SCHEMA = DATABASE\(\) AND TABLE_NAME = '\w+' AND /,
+        );
+      }
+    });
+
+    // The object a statement creates (or drops) and the object its guard looks for.
+    const objectOfDdl = (ddl: string): string => {
+      let m: RegExpExecArray | null;
+      if ((m = /^ALTER TABLE `(\w+)` ADD `(\w+)` /.exec(ddl)))
+        return `COLUMNS:${m[1]}:${m[2]}`;
+      if ((m = /^CREATE INDEX `(\w+)` ON `(\w+)`/.exec(ddl)))
+        return `STATISTICS:${m[2]}:${m[1]}`;
+      if ((m = /^ALTER TABLE `(\w+)` ADD CONSTRAINT `(\w+)` FOREIGN KEY/.exec(ddl)))
+        return `TABLE_CONSTRAINTS:${m[1]}:${m[2]}`;
+      if ((m = /^ALTER TABLE `(\w+)` ADD CONSTRAINT `(\w+)` UNIQUE/.exec(ddl)))
+        return `STATISTICS:${m[1]}:${m[2]}`;
+      if ((m = /^ALTER TABLE `(\w+)` DROP INDEX `(\w+)`$/.exec(ddl)))
+        return `STATISTICS:${m[1]}:${m[2]}`;
+      if (
+        (m = /^ALTER TABLE `(\w+)` MODIFY COLUMN `(\w+)` enum\(.*,'(\w+)'\)/.exec(
+          ddl,
+        ))
+      )
+        return `ENUM:${m[1]}.${m[2]}:${m[3]}`;
+      throw new Error(`unrecognised DDL ${ddl}`);
+    };
+    const objectOfCondition = (condition: string): string => {
+      const table = /TABLE_NAME = '(\w+)'/.exec(condition)![1]!;
+      const source = /information_schema\.(\w+)/.exec(condition)![1]!;
+      let m: RegExpExecArray | null;
+      if ((m = /COLUMN_NAME = '(\w+)' AND COLUMN_TYPE LIKE '%''(\w+)''%'$/.exec(condition)))
+        return `ENUM:${table}.${m[1]}:${m[2]}`;
+      if ((m = /COLUMN_NAME = '(\w+)'$/.exec(condition)))
+        return `${source}:${table}:${m[1]}`;
+      if ((m = /INDEX_NAME = '(\w+)'$/.exec(condition)))
+        return `${source}:${table}:${m[1]}`;
+      if (
+        (m = /CONSTRAINT_NAME = '(\w+)' AND CONSTRAINT_TYPE = 'FOREIGN KEY'$/.exec(
+          condition,
+        ))
+      )
+        return `${source}:${table}:${m[1]}`;
+      throw new Error(`unrecognised guard ${condition}`);
+    };
+
+    it('makes every guard look for exactly the object its statement creates', () => {
+      for (const g of guards) {
+        expect(objectOfCondition(g.condition), g.ddl).toBe(objectOfDdl(g.ddl));
+      }
+    });
+
+    it('drops the old unique key only when it exists, and every other statement only when its object is missing', () => {
+      const runsOnlyWhenPresent = guards.filter((g) => g.runsWhen === 'present');
+      expect(runsOnlyWhenPresent.map((g) => g.ddl)).toEqual([
+        'ALTER TABLE `assessment_releases` DROP INDEX `uq_assessment_releases_assessment`',
+      ]);
+    });
+
+    it('changes nothing on a second run and on a TEST that already has the objects, and runs all 15 statements on a fresh database', () => {
+      const run = (catalog: Set<string>): number => {
+        let executed = 0;
+        for (const g of guards) {
+          const found = catalog.has(objectOfCondition(g.condition));
+          if (found === (g.runsWhen === 'present')) {
+            executed += 1;
+            const key = objectOfDdl(g.ddl);
+            if (g.runsWhen === 'present') catalog.delete(key);
+            else catalog.add(key);
+          }
+        }
+        return executed;
+      };
+      const oldUnique =
+        'STATISTICS:assessment_releases:uq_assessment_releases_assessment';
+      // PROD / staging: only the old unique key exists.
+      const prod = new Set([oldUnique]);
+      expect(run(prod)).toBe(15);
+      expect(prod.has(oldUnique)).toBe(false);
+      expect(run(prod)).toBe(0);
+      // TEST: the whole 0022 result is already there.
+      const test = new Set(prod);
+      expect(run(test)).toBe(0);
+    });
   });
 
   it('has a down script that lists the seven reverse steps, flagged safe only before the first reopen', () => {

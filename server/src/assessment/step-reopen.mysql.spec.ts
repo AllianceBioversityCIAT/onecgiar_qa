@@ -1,6 +1,6 @@
 // @akili-spec changes/reopen-step-one
 // Opt-in: runs only when `ASSESSMENT_IT_DATABASE_URL` names a SCRATCH MySQL
-// schema (migrations through 0022 applied, no active cycle). Never in the
+// schema (migrations through 0029 applied, no active cycle). Never in the
 // default run, never against `qadb`, TEST or PROD. Every row it writes is
 // deleted in `afterAll` (and any leftover of a crashed run at the start). The
 // guards are those of `step-close.mysql.spec.ts` (`refuseScratchDatabase`), all

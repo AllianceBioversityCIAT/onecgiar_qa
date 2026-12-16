@@ -1,8 +1,8 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "ba926670-fd1e-4cbf-9a65-8b8c6a6234f7",
-  "prevId": "b89fe66b-267b-4180-9a60-3f9e87697de7",
+  "id": "b145d1b7-4437-4428-b045-2415623a141a",
+  "prevId": "1572acb4-e50c-4c96-9c44-b6898302ff52",
   "tables": {
     "users": {
       "name": "users",
@@ -1836,6 +1836,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": 1
+        },
+        "early_cells": {
+          "name": "early_cells",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -2126,6 +2133,76 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "moved_early_at": {
+          "name": "moved_early_at",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "is_replicated": {
+          "name": "is_replicated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "moved_to_step_two_at": {
+          "name": "moved_to_step_two_at",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "step_two_move_id": {
+          "name": "step_two_move_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kp_type": {
+          "name": "kp_type",
+          "type": "varchar(255) COLLATE utf8mb4_bin",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kp_type_key": {
+          "name": "kp_type_key",
+          "type": "varchar(64) COLLATE utf8mb4_bin",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kp_is_melia": {
+          "name": "kp_is_melia",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lead_center_id": {
+          "name": "lead_center_id",
+          "type": "varchar(32) COLLATE utf8mb4_0900_ai_ci",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lead_center_label": {
+          "name": "lead_center_label",
+          "type": "varchar(255) COLLATE utf8mb4_0900_ai_ci",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lead_center_read_at": {
+          "name": "lead_center_read_at",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -2190,6 +2267,19 @@
           "tableTo": "timeline_results",
           "columnsFrom": [
             "previous_membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "timeline_results_step_two_move_id_step_two_moves_id_fk": {
+          "name": "timeline_results_step_two_move_id_step_two_moves_id_fk",
+          "tableFrom": "timeline_results",
+          "tableTo": "step_two_moves",
+          "columnsFrom": [
+            "step_two_move_id"
           ],
           "columnsTo": [
             "id"
@@ -4617,6 +4707,94 @@
       },
       "checkConstraint": {}
     },
+    "review_presence": {
+      "name": "review_presence",
+      "columns": {
+        "membership_id": {
+          "name": "membership_id",
+          "type": "bigint unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "as_admin": {
+          "name": "as_admin",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "arrived_at": {
+          "name": "arrived_at",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_review_presence_seen": {
+          "name": "idx_review_presence_seen",
+          "columns": [
+            "seen_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "review_presence_membership_id_timeline_results_id_fk": {
+          "name": "review_presence_membership_id_timeline_results_id_fk",
+          "tableFrom": "review_presence",
+          "tableTo": "timeline_results",
+          "columnsFrom": [
+            "membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "review_presence_user_id_users_id_fk": {
+          "name": "review_presence_user_id_users_id_fk",
+          "tableFrom": "review_presence",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "review_presence_membership_id_user_id_pk": {
+          "name": "review_presence_membership_id_user_id_pk",
+          "columns": [
+            "membership_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
     "timeline_reopens": {
       "name": "timeline_reopens",
       "columns": {
@@ -4890,61 +5068,77 @@
       },
       "checkConstraint": {}
     },
-    "review_presence": {
-      "name": "review_presence",
+    "step_two_moves": {
+      "name": "step_two_moves",
       "columns": {
-        "membership_id": {
-          "name": "membership_id",
-          "type": "bigint unsigned",
+        "id": {
+          "name": "id",
+          "type": "int unsigned",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": true
         },
-        "user_id": {
-          "name": "user_id",
+        "timeline_id": {
+          "name": "timeline_id",
           "type": "int unsigned",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "as_admin": {
-          "name": "as_admin",
-          "type": "boolean",
+        "cells": {
+          "name": "cells",
+          "type": "json",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "arrived_at": {
-          "name": "arrived_at",
-          "type": "datetime",
+        "counts": {
+          "name": "counts",
+          "type": "json",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "seen_at": {
-          "name": "seen_at",
+        "moved_by": {
+          "name": "moved_by",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "moved_at": {
+          "name": "moved_at",
           "type": "datetime",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },
       "indexes": {
-        "idx_review_presence_seen": {
-          "name": "idx_review_presence_seen",
+        "idx_step_two_moves_timeline_moved": {
+          "name": "idx_step_two_moves_timeline_moved",
           "columns": [
-            "seen_at"
+            "timeline_id",
+            "moved_at"
           ],
           "isUnique": false
         }
       },
       "foreignKeys": {
-        "review_presence_membership_id_timeline_results_id_fk": {
-          "name": "review_presence_membership_id_timeline_results_id_fk",
-          "tableFrom": "review_presence",
-          "tableTo": "timeline_results",
+        "step_two_moves_timeline_id_timelines_id_fk": {
+          "name": "step_two_moves_timeline_id_timelines_id_fk",
+          "tableFrom": "step_two_moves",
+          "tableTo": "timelines",
           "columnsFrom": [
-            "membership_id"
+            "timeline_id"
           ],
           "columnsTo": [
             "id"
@@ -4952,12 +5146,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "review_presence_user_id_users_id_fk": {
-          "name": "review_presence_user_id_users_id_fk",
-          "tableFrom": "review_presence",
+        "step_two_moves_moved_by_users_id_fk": {
+          "name": "step_two_moves_moved_by_users_id_fk",
+          "tableFrom": "step_two_moves",
           "tableTo": "users",
           "columnsFrom": [
-            "user_id"
+            "moved_by"
           ],
           "columnsTo": [
             "id"
@@ -4967,11 +5161,10 @@
         }
       },
       "compositePrimaryKeys": {
-        "review_presence_membership_id_user_id_pk": {
-          "name": "review_presence_membership_id_user_id_pk",
+        "step_two_moves_id": {
+          "name": "step_two_moves_id",
           "columns": [
-            "membership_id",
-            "user_id"
+            "id"
           ]
         }
       },

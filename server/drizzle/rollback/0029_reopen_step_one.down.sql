@@ -1,6 +1,6 @@
--- Manual down script for 0022_reopen_step_one (changes/reopen-step-one NFR-6, design 5).
+-- Manual down script for 0029_reopen_step_one (changes/reopen-step-one NFR-6, design 5).
 -- Applied by a human, never by drizzle-kit or by an agent. Run it only on a
--- database where 0022 was applied, take a backup first, and run it WITHOUT
+-- database where 0029 was applied, take a backup first, and run it WITHOUT
 -- `--force` so the first failing statement stops the script.
 --
 -- SAFE ONLY BEFORE THE FIRST REOPEN. After a reopen, the release history holds
@@ -22,8 +22,10 @@
 --
 -- The seven steps are the reverse of the up script (design 5).
 --
--- AFTER a rollback, delete the `0022_reopen_step_one` row from drizzle's
--- `__drizzle_migrations` table, or drizzle will not re-apply it.
+-- AFTER a rollback, delete the `0029_reopen_step_one` row from drizzle's
+-- `__drizzle_migrations` table, or drizzle will not re-apply it. On TEST the same
+-- change was first applied under the number 0022 (regenerated as 0029
+-- on top of staging's chain): delete that row too, if the table still has it.
 -- 1. Restore the one-release-per-assessment unique key.
 ALTER TABLE `assessment_releases` ADD CONSTRAINT `uq_assessment_releases_assessment` UNIQUE(`assessment_id`);--> statement-breakpoint
 -- 2. Drop the live unique key and the generated column.
