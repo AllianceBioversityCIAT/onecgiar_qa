@@ -63,7 +63,7 @@ describe('DrizzleSpViewStore SQL (P2-3911)', () => {
       'ELSE `assessment_comments`.`state` END) IN (?, ?, ?)',
     );
     expect(sql).toContain(
-      'CASE WHEN `assessment_comments`.`state` IN (?, ?, ?, ?, ?) THEN COALESCE(CASE (SELECT `sp_comment_responses`.`kind`',
+      'CASE WHEN `assessment_comments`.`state` IN (?, ?, ?, ?, ?, ?) THEN COALESCE(CASE (SELECT `sp_comment_responses`.`kind`',
     );
     expect(params).toEqual(
       expect.arrayContaining([
@@ -72,6 +72,8 @@ describe('DrizzleSpViewStore SQL (P2-3911)', () => {
         'disagreed',
       ]),
     );
+    // LNI-R-6: a not-implemented comment is a review state too, so it counts by the program's latest response.
+    expect(params).toContain('not_implemented');
     expect(sql).toContain(
       '`round_two`.`timeline_id` = `timeline_results`.`timeline_id` AND `round_two`.`result_code` = `timeline_results`.`result_code` AND `round_two`.`entry_round` = 2',
     );

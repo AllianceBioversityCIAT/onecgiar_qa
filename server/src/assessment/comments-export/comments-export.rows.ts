@@ -37,6 +37,7 @@ export const EXPORT_HEADER = [
   'Clarification answer',
   'Lead assessor decision',
   'Lead assessor comment',
+  'Highlight',
   'TPB decision',
   'TPB comment',
   'PPU',
@@ -114,6 +115,12 @@ export const DECISION_LABELS: Readonly<Record<CommentDecisionKind, string>> = {
   tpb_agree_assessor: 'Agreed with the assessor',
   ppu_done: 'Done',
   not_implemented: 'Not implemented (to PPU)',
+};
+
+/** LNI-R-9: the Highlight column, keyed by the Lead decision that sets it; any other decision leaves it empty. */
+const HIGHLIGHT_LABELS: Readonly<Partial<Record<string, string>>> = {
+  escalate: 'Escalated to TPB',
+  not_implemented: 'Not implemented (PPU)',
 };
 
 /** No nickname set: a dash, never the email or the name. */
@@ -201,6 +208,7 @@ export function rowsFor(
       textCell(c.clarificationAnswer),
       c.leadDecision === null ? '' : DECISION_LABELS[c.leadDecision],
       textCell(c.leadBody),
+      HIGHLIGHT_LABELS[c.leadDecision ?? ''] ?? '',
       c.tpbDecision === null ? '' : DECISION_LABELS[c.tpbDecision],
       textCell(c.tpbBody),
       c.ppuDecision === 'ppu_done' ? 'Done' : '',
