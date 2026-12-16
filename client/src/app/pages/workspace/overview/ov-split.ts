@@ -33,7 +33,7 @@ export interface SplitVm {
             <i aria-hidden="true" class="inline-block size-2.5 flex-none rounded-[3px]" [class]="s.cls"></i>
             <span class="min-w-0 flex-1 text-(length:--fs-14) text-(--text-2)">{{ s.label }}</span>
             <span class="text-(length:--fs-12) text-(--text-3) tabular-nums">{{ s.pct }}%</span>
-            <span class="w-10 flex-none text-right text-(length:--fs-16) font-bold tabular-nums text-(--text)">{{ s.n }}</span>
+            <span class="min-w-6 flex-none text-right text-(length:--fs-16) font-bold tabular-nums text-(--text)">{{ s.n }}</span>
           </li>
         }
       </ul>
