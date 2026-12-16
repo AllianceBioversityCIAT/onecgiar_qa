@@ -2052,6 +2052,7 @@ export class AssessmentService {
       );
       const wanted = tpbFieldGreen(
         items.filter((item) => item.fieldKey === target.fieldKey),
+        false, // the live-not-implemented flag is wired later; false keeps today's result
       );
       const green = await this.tpbEffectiveOf(assessments, membership, lead);
       if (
@@ -2620,6 +2621,7 @@ export class AssessmentService {
           },
           RoleCode.LEAD_ASSESSOR,
           leadScopeFor(membership),
+          false, // the PPU-step flag is wired later; false keeps today's escalate-only offer
         );
         if (!(choices as readonly string[]).includes(input.decision)) {
           throw new AssessmentDecisionInvalidError();
