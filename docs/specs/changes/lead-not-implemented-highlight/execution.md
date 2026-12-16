@@ -187,3 +187,35 @@
 - **Requirements covered:** LNI-R-3 (PPU opens); LNI-R-5 (all); LNI-R-8 (PPU Done).
 - **Running totals vs budget:** tasks 7/8 · diff T1–T7 ≈ +1,450/−92 plus 7 new files · review rounds 8/15.
 - **Final verification:** VERIFIED + Reviewer PASS (attempt 2).
+
+### T8 — Exports, program side, contract, docs, qatest walk
+
+- **Review intensity:** task field `checklist`; Leader applied overrides (b) export shape and (c) derived evidence (contract + walk plan) → full conformance review.
+- **Attempt 1 — Reviewer FAIL** (2026-12-16). Code and tests conformant (Highlight index 25, header literal, SP label only, no reviewer data); ~20 contract file:line claims spot-checked and hold. Issues: (1) `front-contract.md` choices row "Non-core field … → `[]`" is false when the Lead scope is `all` (`round-two-rules.ts:34-35, 46, 184-186`: disagreed/open/clarification on an assessed non-core field get `['agree_program']`; only accepted non-core → `[]`, `:181`) — violates LNI-R-10, KZ-auth--user-management--core-3. (2) `qatest-walk.md` rows 5, 7, 8, the mixed round and §2 paraphrase or cite no clause; row 8's un-Done check cannot run on a one-case result — violates `.agents/leader.md:31` (walk scripts quote the clause verbatim). Evidence re-run attempt 1: VERIFIED (full e2e 68 / 1922 clean; consumers 193 passed). Retry at effort high.
+- **Status:** code and docs PASS · 2026-12-16 · attempts: 2 · task stays `[~]`: its Done requires the qatest walk recorded here (HITL, KZ-assessment--step-1-assessment-1)
+- **Skills / effort:** nestjs-testing, cognitive-doc-design · attempt 1 medium, attempt 2 high (rework bump)
+- **Attempt 1** (FAIL above)
+  - Files changed: `server/src/assessment/sp-view/{sp-state,sp-state.spec,sp-export.rows.spec,sp-view.store.spec}.ts`, `server/src/assessment/comments-export/comments-export.rows{,.spec}.ts`, `server/src/assessment/worklist.store.spec.ts`, `server/test/comments-export.e2e-spec.ts`, `docs/qa-context.md`, `front-contract.md` (new), `qatest-walk.md` (new)
+  - `REVIEW_STATES` + `not_implemented`; admin export *Highlight* column after *Lead assessor comment* (28 → 29; `Escalated to TPB` / `Not implemented (PPU)` / empty); labels kept at the T1 values (`Not implemented` / `Not implemented (to PPU)`); SP export label only; `program-side-state.sql.ts` unchanged. Store specs' review-state placeholder count 5 → 6 (mechanical).
+  - Red run: `sp-state.spec.ts` `AssertionError: expected 'not_implemented' to be 'accepted'`.
+  - Falsifiers executed: `REVIEW_STATES` unchanged → sp-state, sp-export.rows (`expected [ 'Not implemented', 'Accepted' ] to deeply equal [ 'Accepted', 'Accepted' ]`) and the sp-view.store SQL twin red; Highlight after *TPB comment* → header spec red (29-column header written literally).
+  - Implementer gate: lint 0 errors; tsc 55; unit 7 failed (baseline) | 6627 passed; e2e flaky timeouts in untouched files (`admin-config-timelines`, `users-admin-idempotency`).
+  - Evidence re-run (Leader inline, no agent active): **VERIFIED** — full e2e 68 files / 1922 passed (clean); sp-view + comments-export + worklist.store specs 193 passed.
+- **Attempt 2**
+  - Files changed: `front-contract.md`, `qatest-walk.md`, `docs/qa-context.md` (docs only; server unchanged).
+  - Contract choices table split per Reviewer with code citations; walk rows quote the clause verbatim (20 quotes, each found in `requirements.md`); un-Done check moved to a two-case mixed copy (B2); admin export check tied to copy B; new walk row 10 (SP answered count, code-derived, MySQL); qa-context SP-export line sourced to SVF-R-8 / `feat/sp-export-all-rounds`; `assessment.model.ts:263-275` citation fixed.
+  - Evidence re-run (Leader inline): **VERIFIED** — comments-export + sp-view specs 145 passed; 4 walk quotes spot-checked (one hit each in requirements and walk).
+  - Reviewer: **PASS** — both attempt-1 issues closed; every quote verbatim; contract rows match `round-two-rules.ts`; named checks (T3–T7 edits) not contradicted; no credentials.
+- **spawns:** implementer A1 89 calls, 209362 tokens, ended complete (past the 60-call bound without a checkpoint — noted); reviewer A1 31 calls, 92412 tokens, ended fail; implementer A2 24 calls, 114193 tokens, ended complete; reviewer A2 25 calls, 78004 tokens, ended complete
+- **ADVISORY (4R, not gating):** contract "Review ended" row should cite `assessment-view.ts:614-615` (thread items), not `:807-808`; "Any reader other than the Lead → `[]`" row reads better as "Any other reader during the Lead's review"; a mixed Finish on a timeline with no PPU step is not refused at the Lead end (settled in T4). Earlier, out of scope: `assessment.controller.ts:193` decide-route prose still names only `agree_program` / `escalate`.
+- **Not Done / Assumptions (verbatim summary):** qatest walk not executed (human step); walk row 10 expectation is code-derived, labelled; mixed copies A/B optional unless waived; no new qa-context entries beyond the NI rule and the SP-export source fix.
+- **Decisions:** Review intensity raised from the task's `checklist` to a full conformance review (overrides b, c). `docs/qa-context.md` stale SP-export line corrected in the same change (root `CLAUDE.md` §5).
+- **Requirements covered:** LNI-R-6; LNI-R-9; LNI-R-10; LNI-NFR-5. HITL walk owed.
+- **Running totals vs budget — TRIPWIRE EXCEEDED:** tasks 8/8 (tripwire 10) · review rounds 10 (tripwire 15) · LOC measured `git diff --shortstat 2ced737b`: production `server/src` non-spec 17 files +389/−46; tests (`*.spec.ts` + `server/test`) 28 files +1,775/−44 → ≈2,164 inserted lines against the ~1,800 tripwire (design budget ~550 prod + ~900 test). Production is under budget (≈389 vs ~550); tests are ≈2× budget (≈1,775 vs ~900). Earlier per-task running totals in this log undercounted (they excluded new files). Cause: per-task red-run + falsifier suites, the 160-row rules table (T2), new e2e files for the straight route, TPB-NI, straight decide + chained case (T5–T7), and agreement specs. Escalated to Santi — not auto-approved.
+- **Final verification:** VERIFIED + Reviewer PASS (attempt 2); HITL pending.
+
+## Budget tripwire: 2026-12-16 (after T8)
+- The design budget (`design.md` §10): 8 tasks · ~550 production LOC + ~900 test LOC · 12 review rounds; the tripwire is 10 tasks / ~1,800 LOC / 15 rounds.
+- Actual: 8 tasks · ≈389 production + ≈1,775 test inserted lines (≈2,164) · 10 review rounds.
+- Delta: LOC +~360 over the tripwire, entirely in tests; production and rounds within budget.
+- Status: execution stopped for Santi's decision; no push, no deploy.

@@ -192,6 +192,30 @@ describe('spExportRows', () => {
     ]);
   });
 
+  // LNI-R-9 / LNI-R-6 / LNI-NFR-5: the decision word, the state the program reads, and no reviewer.
+  it('labels a not-implemented Lead decision, reads the comment as Accepted, and names no reviewer', () => {
+    const cells = spExportRows(
+      row,
+      [
+        withAuthor({
+          state: 'not_implemented',
+          responseKind: 'accept',
+          leadDecision: 'not_implemented',
+          leadBody: 'Still missing in the report',
+        }),
+      ],
+      fields,
+      audiences,
+    )[0]!;
+    expect(cells.slice(10, 12)).toEqual(['Accepted', 'Accepted']);
+    expect(cells.slice(16, 18)).toEqual([
+      'Not implemented (to PPU)',
+      'Still missing in the report',
+    ]);
+    expect(cells).not.toContain('Not implemented');
+    expect(JSON.stringify(cells)).not.toContain(MARK);
+  });
+
   it('never writes an assessor name, nickname or email', () => {
     const cells = spExportRows(
       row,

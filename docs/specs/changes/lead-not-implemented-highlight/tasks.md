@@ -311,7 +311,7 @@ Backend route: service `none — project conventions`; suites `nestjs-testing`.
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [~] |
 | Size | M (≈40 prod LOC, ≈80 test LOC, docs) |
 | Depends on | T7; the SP export part also depends on `feat/sp-export-all-rounds` being in `staging` (DD-7) |
 | Requirements | LNI-R-6 (program reads Accepted); LNI-R-9 (all, incl. "BUT the SP export must NOT name any reviewer"); LNI-R-10; LNI-NFR-5 |

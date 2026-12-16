@@ -144,7 +144,7 @@ describe('Comments export (F-061, e2e)', () => {
     );
     expect(res.headers['cache-control']).toBe('no-store');
     const rows = await sheetOf(res.body as Buffer);
-    expect(rows[0]).toHaveLength(28);
+    expect(rows[0]).toHaveLength(29);
     expect(rows[0].slice(0, 3)).toEqual(['Result code', 'Title', 'Timeline']);
     // Header + result 101 (its live comment; the deleted one hidden) + result 102 (no comments).
     expect(rows).toHaveLength(3);
