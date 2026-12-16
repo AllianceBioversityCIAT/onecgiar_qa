@@ -71,6 +71,7 @@ A green run should print one summary line; failures always print in full.
 |---|---|
 | server | `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot && npx tsc --noEmit -p tsconfig.json` |
 | server (HTTP surface) | `cd server && pnpm test:e2e --reporter=dot` |
+| server (boot order) | after `pnpm build`: `cd server && node -e "import('./dist/app.module.js').then(()=>console.log('IMPORT OK')).catch(e=>{console.error(e);process.exit(1)})"`. A decorated-class import cycle passes Vitest but crashes the ESM boot. An env-validation error after `IMPORT OK` is expected locally (KZ-changes--sp-changed-in-reporting-1) |
 | client | `cd client && npx ng build && npx ng test --watch=false` |
 
 `tsc -p tsconfig.json` type-checks spec files, which vitest and `pnpm build` skip; record any pre-existing errors as the baseline.
