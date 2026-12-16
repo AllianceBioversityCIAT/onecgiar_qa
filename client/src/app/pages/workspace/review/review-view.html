@@ -45,7 +45,7 @@
               @let h = page.header;
               @if (store.canSwitchRound()) {
                 <!-- LRL-R-4: the round tabs head the result (every element below is that round), above the Admin's quiet "Act as" row. -->
-                <qa-review-round-switch class="mb-5 max-sm:mb-4" [round]="store.shownRound()" [busy]="store.switchingRound()" [summaries]="store.roundSummaries()" (roundChange)="store.selectRound($event)" />
+                <qa-review-round-switch class="mb-5 max-sm:mb-4" [round]="store.shownRound()" [busy]="store.switchingRound()" [summaries]="store.roundSummaries()" [straightToPpu]="store.roundTwoStraightToPpu()" (roundChange)="store.selectRound($event)" />
               }
               @if (store.actingRoles().length && !store.readOnly()) {
                 <!-- admin/acts-as-reviewer: the Admin picks the role it acts as on this result (top of the page). A quiet tool row, not a
@@ -262,7 +262,7 @@
                       [count]="toc.count"
                       [programs]="toc.programs"
                       [approved]="toc.approved"
-                      [extra]="page.otherLabel === 'escalated' ? toc.escalated : toc.reviewed - toc.approved"
+                      [extra]="page.escalated !== null ? toc.highlighted : toc.reviewed - toc.approved"
                       [extraLabel]="page.otherLabel"
                       [removed]="toc.removed"
                       [title]="sec.name"
@@ -339,6 +339,7 @@
               [countWord]="tally().verb === 'approved' ? 'approved' : 'reviewed'"
               [commentedCount]="tally().verb === 'approved' ? page.otherHandled : page.commented"
               [escalated]="page.escalated"
+              [notImplemented]="page.notImplemented"
               [skipped]="skippedCount()"
               [finishTo]="page.finishTo"
               [signoff]="signoffMode()"

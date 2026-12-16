@@ -29,6 +29,24 @@ describe('ReviewFooter confirm text (UAT D1)', () => {
   it('every other reader keeps "N with comments"', () => {
     expect(confirmText({ commentedCount: 3 })).toContain('9 fields approved, 3 with comments.');
   });
+
+  describe('QA-02 (a): fields marked not implemented go to the PPU, and the confirm says so', () => {
+    it('only not implemented: "9 fields approved, 1 not implemented (to the PPU)." and the result becomes Pending PPU', () => {
+      const t = confirmText({ escalated: 0, notImplemented: 1, finishTo: 'Pending PPU' });
+      expect(t).toContain('9 fields approved, 1 not implemented (to the PPU). The result becomes Pending PPU.');
+      expect(t).not.toContain('escalated');
+    });
+
+    it('both kinds: each count with where it goes', () => {
+      const t = confirmText({ escalated: 2, notImplemented: 1 });
+      expect(t).toContain('9 fields approved, 2 escalated to the TPB, 1 not implemented (to the PPU). The result becomes Pending for TPB review.');
+    });
+
+    it('none of either, or not the Lead\'s round 2 (null): nothing about it', () => {
+      expect(confirmText({ escalated: 0, notImplemented: 0 })).toContain('9 fields approved. The result');
+      expect(confirmText({ commentedCount: 3, notImplemented: null })).not.toContain('not implemented');
+    });
+  });
 });
 
 describe('ReviewFooter progress (F-067)', () => {
