@@ -258,29 +258,39 @@ export const daysLeftText = (days: number) => (days <= 0 ? 'today' : days === 1 
 
 export const currentStep = (t: OvTimeline) => t.steps.find((s) => s.state === 'in_progress') ?? null;
 
+/**
+ * The steps of the whole timeline when known: a reviewer's `steps` holds only their own step, the full list is `allSteps`
+ * (an older back sends none: `onlyYourStep`). Labels about the timeline must read this, never the reviewer's own step alone.
+ */
+const knownSteps = (t: OvTimeline) => t.allSteps ?? t.steps;
+
 /** "Closes 23 Jul (4 days left)" · "Starts 01 Sep" · "Waiting for results to be loaded" · "Closed 30 Nov". */
 export function whenText(t: OvTimeline, today?: string): string {
   if (t.status === 'waiting_for_load') return 'Waiting for results to be loaded';
-  const now = currentStep(t);
+  const steps = knownSteps(t);
+  const now = steps.find((s) => s.state === 'in_progress');
   if (now) return `Closes ${shortDay(now.closesAt, today)} (${daysLeftText(daysUntil(now.closesAt, today))})`;
-  const next = t.steps.find((s) => s.state === 'upcoming');
+  const next = steps.find((s) => s.state === 'upcoming');
   if (next) return `Starts ${shortDay(next.opensAt, today)}`;
-  const last = t.steps.at(-1);
+  const last = steps.at(-1);
   return last ? `Closed ${shortDay(last.closesAt, today)}` : 'No steps';
 }
 
 /**
- * What the "Progress by timeline" row says when it has no progress to count. Derived from every step, not only the open one
- * (a timeline whose steps are all closed has no open step and used to read "Not started"). `undefined` = truly not started.
+ * What the "Progress by timeline" row says when it has no progress to count. Derived from every known step, not only the open
+ * one (a timeline whose steps are all closed has no open step and used to read "Not started"). `undefined` = truly not started.
+ * When only the reviewer's own step is known, a closed step says "Your step closed", never "Completed" (the timeline may go on).
  */
 export function laneNote(t: OvTimeline): string | undefined {
   if (t.status === 'waiting_for_load') return undefined;
+  const steps = knownSteps(t);
   const name = (s: OvStep) => (s.audience ? AUDIENCE_SHORT[s.audience] : s.name);
-  const now = currentStep(t);
+  const now = steps.find((s) => s.state === 'in_progress');
   if (now) return `${name(now)} step open`;
-  if (!t.steps.length || !t.steps.some((s) => s.state === 'closed')) return undefined;
-  const next = t.steps.find((s) => s.state === 'upcoming');
-  return next ? `Next: ${name(next)}` : 'Completed';
+  if (!steps.some((s) => s.state === 'closed')) return undefined;
+  const next = steps.find((s) => s.state === 'upcoming');
+  if (next) return `Next: ${name(next)}`;
+  return t.onlyYourStep ? 'Your step closed' : 'Completed';
 }
 
 /** Rows still in QA (Auto-validated knowledge products are not assessed). */
