@@ -86,6 +86,19 @@ export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
     field: core({ core: false, required: false, value: null, comments: [withdrawn] }),
     expect: base,
   },
+  // reopen-step-one FR-6 (T-10): the program changed the field in Reporting before the re-lock.
+  {
+    name: 'R1 empty optional field marked "Changed in Reporting Tool": never hidden (the tag and the current value must be seen)',
+    reader: R1,
+    field: core({ core: false, required: false, value: null, changedInReporting: { detectedAt: at, value: 'Filled in after the release' } }),
+    expect: base,
+  },
+  {
+    name: 'R1 empty optional view field marked "Changed in Reporting Tool", Reporting down (no value): never hidden',
+    reader: R1,
+    field: core({ mode: 'view', core: false, required: false, value: null, changedInReporting: { detectedAt: at } }),
+    expect: { ...base, counted: false, mark: null },
+  },
   // ---- Round 2, the Lead (step 3) ----
   {
     name: 'R2 Lead, green carried from round 1: handled',

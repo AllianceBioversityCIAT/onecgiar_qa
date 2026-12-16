@@ -518,7 +518,8 @@ const emptyAndOptional = (f: AssessmentField): boolean =>
  * F-033 (QA Lead, 2-dic: "as before"): an empty field Reporting does not require for this result (`required: false`
  * from the server's catalog read, `required_when` included) is not shown. Never hidden: a field with a value, a
  * required one, one the server does not say about (`required` absent: `other`, an older server), a core Assessed field
- * (Finish needs it reachable), one with any comment or round-1 thread, and one with a Before to show in round 2
+ * (Finish needs it reachable), one with any comment or round-1 thread, one Reporting changed (`changedInReporting`:
+ * reopen-step-one FR-6, the tag and its current value must be seen), and one with a Before to show in round 2
  * (F-064). The ToC section is not filtered by this rule (OQ-7): only by the answer of its Yes/No (`isHiddenByPlannedResult`).
  */
 const quietlyEmpty = (f: AssessmentField): boolean =>
@@ -548,7 +549,9 @@ export const NOT_REVIEWED_LABEL = 'Not reviewed in round 1';
  */
 function chips(f: AssessmentField): StateChip[] {
   const updated: StateChip[] = f.updated ? [{ kind: 'changes', label: UPDATED_LABEL, count: 0 }] : [];
-  // P2-3917: the Reporting value moved after the Lead and the TPB judged it. TODO(design): Juanpa — borrows "changes".
+  // P2-3917: the Reporting value moved after the Lead and the TPB judged it. reopen-step-one FR-6: in round 1, the program
+  // changed the field before Reporting locked the result again; there the tag can sit on any field, View only included
+  // (no mark: it is returned alone below). TODO(design): Juanpa — borrows "changes".
   if (f.changedInReporting) updated.push({ kind: 'changes', label: `Changed in Reporting Tool on ${romeDay(f.changedInReporting.detectedAt)}`, count: 0 });
   // FR-12: nobody reviewed the field in round 1. The server sends it on an actionable field only.
   if (f.notReviewedInRoundOne) updated.unshift({ kind: 'gap', label: NOT_REVIEWED_LABEL, count: 0 });
@@ -603,7 +606,8 @@ function cardStatus(f: AssessmentField, writable: boolean, id: string = f.key): 
     instruction: '',
     ppuNote: '',
     // FR-7 (DD-5): the raw current value goes through the same formatter and labels as the field's main value;
-    // the snapshot's Not applicable flag is not the current value's.
+    // the snapshot's Not applicable flag is not the current value's. Round 1 (reopen-step-one FR-6) reads the same
+    // member; with `{ detectedAt }` alone (Reporting down) there is no line, only the tag.
     nowInReporting:
       f.changedInReporting && 'value' in f.changedInReporting
         ? formatValue({

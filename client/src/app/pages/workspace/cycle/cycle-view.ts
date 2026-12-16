@@ -2,6 +2,7 @@ import { Component, DOCUMENT, ElementRef, Injector, OnInit, afterNextRender, aft
 import { HlmField, HlmFieldDescription } from '@spartan/field';
 import { HlmInput } from '@spartan/input';
 import { EarlyCellRef } from '../../../core/api/loads.models';
+import { Timeline as ApiTimeline } from '../../../core/api/cycles.models';
 import { Toasts } from '../../../core/http/toasts';
 import { QaButtonImports, QaReveal, QaTabsImports, QaStateCard } from '../../../ui';
 import { CycleSkeleton } from './cycle-skeleton';
@@ -284,6 +285,15 @@ export class CycleView implements OnInit {
     this.timelineRequest.set({ timeline, handoff: { step: e.step, row: e.row, clear: e.clear, shift: e.shift } });
     this.timelineFeedback.set(null);
     this.timelineOpen.set(true);
+  }
+
+  /**
+   * Step 1 was reopened (reopen-step-one T-9): the server answered the whole timeline. Its card is replaced, and the
+   * open step editor follows it (step 1 now reads open) while the reopen summary stays on top.
+   */
+  protected stepReopened(saved: ApiTimeline): void {
+    const view = this.store.applySaved(saved);
+    this.stepRequest.update((r) => (r.timeline.apiId === saved.id ? { ...r, timeline: view } : r));
   }
 
   protected loadIntoStep(): void {

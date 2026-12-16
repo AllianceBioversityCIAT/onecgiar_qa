@@ -15,6 +15,7 @@ import {
   TimelineUpdate,
 } from '../../../core/api/cycles.models';
 import { ResultTypeOption, ScienceProgramOption } from '../../../core/api/users.models';
+import { ApiFieldError } from '../../../core/http/api-envelope';
 import {
   DEFAULT_CLOSES_TIME,
   DEFAULT_OPENS_TIME,
@@ -279,4 +280,34 @@ export function stepDateIssues(
     if (!issue.end) delete issue.end;
     return issue;
   });
+}
+
+/**
+ * A server refusal on a step's date (`steps[i].opensAt` / `.closesAt`), told like the live checks: the step, the
+ * field, why and what to do. Codes from `ApiFieldError.code`; any other field or code keeps the server's text.
+ */
+export function serverRowMessage(f: ApiFieldError, i: number): string {
+  const side = /\.(opens|closes)/.exec(f.field)?.[1];
+  if (!side) return f.message;
+  const n = i + 1;
+  const which = side === 'opens' ? 'opening' : 'closing';
+  switch (f.code) {
+    case 'BEFORE_TODAY':
+      return `Step ${n} can't ${side === 'opens' ? 'open' : 'close'} in the past. Choose ${side === 'opens' ? 'an opening' : 'a closing'} date and time from now on (Rome time).`;
+    case 'CLOSES_BEFORE_OPENS':
+      return `Step ${n} must close after it opens. Choose a later closing date or time.`;
+    case 'OVERLAPS_PREVIOUS_STEP':
+      return `Step ${n} must open after step ${i} closes. Choose a later opening date or time.`;
+    case 'DST_HOUR':
+      return `Step ${n} ${which} time falls in the hour Rome changes its clocks (02:00 to 02:59 on that day), so it doesn't exist or happens twice. Choose a time outside that hour.`;
+    case 'LOCKED':
+      return `Step ${n} ${which} can't change any more because the step has already started. Set it back to its saved value.`;
+    case 'REQUIRED':
+      return `Step ${n} ${which} date and time are missing. Every step needs both to save.`;
+    case 'INVALID':
+    case 'INVALID_TYPE':
+      return `Step ${n} ${which} isn't a real date and time. Use a date like 06 Jul 2026 and a 24-hour time.`;
+    default:
+      return f.message;
+  }
 }
