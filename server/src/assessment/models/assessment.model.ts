@@ -299,7 +299,7 @@ export class AssessmentThreadItemModel {
       'not_implemented',
     ],
     description:
-      'The decisions the caller may set; empty for ADMIN, for a comment that is not decidable and always once the review ended (`decision` is kept). Lead: `agree_program` / `escalate` on a `disagreed`, `open` or `clarification_requested` comment (`agree_program` is left out while another live comment on the same field carries an `escalate`); `escalate` or `not_implemented` only on an accepted core comment (`accepted`, `accepted_with_comment`). TPB, on an escalated comment: `tpb_agree_program` / `tpb_agree_assessor`. PPU, on a case: `ppu_done`',
+      'The decisions the caller may set; empty for ADMIN, for a comment that is not decidable and always once the review ended (`decision` is kept). Lead: `agree_program` / `escalate` on a `disagreed`, `open` or `clarification_requested` comment (`agree_program` is left out while another live comment on the same field carries an `escalate`); `escalate` on an accepted core comment (`accepted`, `accepted_with_comment`), plus `not_implemented` when the timeline has a PPU step. TPB, on an escalated comment: `tpb_agree_program` / `tpb_agree_assessor`. PPU, on a case: `ppu_done`',
   })
   choices!: string[];
 }

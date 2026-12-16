@@ -73,7 +73,7 @@ Backend route: data `nestjs-data`; DTO/OpenAPI `nestjs-feature`; suites `nestjs-
 
 | Field | Value |
 |---|---|
-| Status | [ ] |
+| Status | [x] |
 | Size | S (≈30 prod LOC, ≈90 test LOC) |
 | Depends on | T1 |
 | Requirements | LNI-R-1 "Offered", "Not offered" (rule side); LNI-R-2 (green false); LNI-R-4 "the TPB must NOT be offered a decision on the NI case"; LNI-R-5 (PPU decidable) |

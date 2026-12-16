@@ -631,6 +631,7 @@ export function toThreadItems(
               fieldOf(head.fieldKey),
               role,
               scope,
+              false, // the PPU-step flag is wired later; false keeps today's escalate-only offer
             ),
           ].filter((choice) => !(blocked && choice === 'agree_program'));
     const item: ThreadItem = {
@@ -806,6 +807,7 @@ export function annotateForRound(
               configured(field.key),
               input.role,
               scope,
+              false, // the PPU-step flag is wired later; false keeps today's escalate-only offer
             ),
           ];
       return {

@@ -41,3 +41,27 @@
 - T2/T3: add the DD-6 PPU-step clause to the `choices` prose at `assessment.model.ts:302` `[advisory-grade]`.
 - T8: `front-contract.md` states `not_implemented` never appears in own-comment `choices`.
 - Before push to `dev`/`staging`: re-check migration 0030 `when` against any branch that landed a migration first.
+
+### T2 — Pure rules
+
+- **Status:** PASS · 2026-12-16 · attempts: 1
+- **Skills / effort:** nestjs-testing, tdd · medium (as listed)
+- **Attempt 1**
+  - Files changed: `server/src/assessment/{round-two-rules,round-two-rules.spec,round-two-tpb-rules.spec,round-two-ppu-rules.spec,assessment-lead-scope.service.spec,assessment-view,assessment.service}.ts`, `server/src/assessment/models/assessment.model.ts` (+171/−21)
+  - `isDecidable` gains a required 5th parameter `timelineHasPpuStep`; accepted-core round-1 → `['escalate','not_implemented']` / `['escalate']`. `isPpuDecidable` accepts `not_implemented`. `tpbFieldGreen(items, hasLiveNi)` returns `false` before the empty-items check. `isTpbDecidable` untouched.
+  - Placeholder call-site values (behavior-preserving; real values wired later): `assessment-view.ts` ~634 and ~810 → `false` (T3); `assessment.service.ts:2624` decide → `false` (T3); `assessment.service.ts:2055` `tpbFieldGreen` → `false` (T6); `undecidedCommentFields` → `'core', false` (required states only, flag never matters).
+  - Red run (pre-change): 6 failed — `AssertionError: expected [ 'escalate' ] to deeply equal [ 'escalate', 'not_implemented' ]` (×3); `expected [] to deeply equal [ 'ppu_done' ]`; `expected null to be false`; `expected true to be false`.
+  - Falsifiers executed: flag ignored → `expected [ 'escalate', 'not_implemented' ] to deeply equal [ 'escalate' ]`; disagreed gets NI → `expected [ 'agree_program', 'escalate', …(1) ] to deeply equal [ 'agree_program', 'escalate' ]`; `hasLiveNi` ignored → `expected null to be false`.
+  - Implementer gate: lint clean (pre-existing warning `schema.spec.ts:4052`); tsc 55 errors before / 55 after, none in touched files; unit 7 failed (baseline set) | 6584 passed; e2e 65 files / 1899 pass; build OK; IMPORT OK.
+  - Evidence re-run (Leader inline): **VERIFIED** — `vitest run src/assessment`: 112 files, 2749 passed, 0 failed.
+  - Reviewer: **PASS** — only the accepted-core branch changed; disqualifier satisfied (flag looped true/false); placeholders correct for T2 scope; every direct caller updated.
+- **spawns:** implementer 37 calls, 144782 tokens, ended complete; reviewer reported on completion
+- **ADVISORY (4R, not gating):** `scope: LeadScope = 'core'` default now precedes a required parameter (dead default); a few spec lines exceed Prettier width; `tpbFieldGreen`'s `hasLiveNi` must be the **per-field** flag (T6), not per-result, or every core field of a mixed result reads grey.
+- **Decisions:** `round-two-ppu-rules.spec.ts` "offers nothing on a not_implemented comment" narrowed — it encoded the behavior LNI-R-5 replaces (deliberate edit under LNI-NFR-2). T1 forward pointer (DD-6 clause in `assessment.model.ts:302` prose) closed here.
+- **Requirements covered:** LNI-R-1 Offered / Not offered (rule side); LNI-R-2 (green false); LNI-R-4 (TPB not offered); LNI-R-5 (PPU decidable).
+- **Running totals vs budget:** tasks 2/8 · diff T1+T2 ≈ +399/−43 plus 3 new files · review rounds 2/15.
+- **Final verification:** VERIFIED + Reviewer PASS.
+
+#### Forward pointers
+- T3: replace the `false` placeholders at `assessment-view.ts` ~634/~810 and `assessment.service.ts:2624` with the real `timelineHasPpuStep`.
+- T6: replace the `false` at `assessment.service.ts:2055` with the **per-field** live-NI flag.
