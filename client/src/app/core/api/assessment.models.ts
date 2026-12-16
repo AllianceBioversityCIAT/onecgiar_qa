@@ -142,6 +142,10 @@ export interface WorklistQuery {
   readonly origin?: readonly WorklistOrigin[];
   /** F-095: user ids of the assessors (same criterion as the "Assessed by" column). Counters do not follow it. */
   readonly assessedBy?: readonly number[];
+  /** Knowledge Product type keys (`kpType`, at most 50). Send only keys `WorklistOptions.kpTypes` offers. Counters do not follow it. */
+  readonly kpType?: readonly string[];
+  /** MELIA Knowledge Products only. `true` or absent: the server answers 400 to anything else. */
+  readonly melia?: true;
   /** Result code (exact or prefix) or title (contains), at most 200 characters. */
   readonly q?: string;
   readonly sort?: WorklistSort;
@@ -156,6 +160,8 @@ export interface WorklistQuery {
 export interface WorklistKp {
   /** As Reporting names it: "Journal Article", "Working Paper"… */
   readonly type: string | null;
+  /** The value `kpType` filters by; `null` = not filterable. Absent on an older server. */
+  readonly typeKey?: string | null;
   readonly isMelia: boolean | null;
   /** Sent by the server, not shown yet. */
   readonly group: string | null;
@@ -269,6 +275,8 @@ export interface WorklistOptions {
   readonly statuses: readonly KeyLabel<QaStatus>[];
   /** F-095: the people the "Assessor" filter offers. Absent (an older server) or empty = no filter. */
   readonly assessors?: readonly Person[];
+  /** The Knowledge Product types the "KP type" filter offers (sorted). Absent = an older server: no KP filters. */
+  readonly kpTypes?: readonly KeyLabel[];
 }
 
 // ── Assessment view (§ 5) ───────────────────────────────────────────────────

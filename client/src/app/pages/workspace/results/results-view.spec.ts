@@ -1497,4 +1497,171 @@ describe('ResultsView on the worklist API', () => {
       expect(before).toBeTruthy();
     });
   });
+
+  describe('Knowledge Product type and MELIA filters, only when the server offers `kpTypes`', () => {
+    interface Comp { setKpTypes(v: readonly string[]): void; setMelia(on: boolean): void }
+    const comp = (harness: RouterTestingHarness) => harness.routeDebugElement!.componentInstance as Comp;
+    const KP_TYPES = [
+      { key: 'book', label: 'Book' },
+      { key: 'journal_article', label: 'Journal Article' },
+    ];
+    const withKp = () => (api.optionsAnswer = () => of({ ...OPTIONS, kpTypes: KP_TYPES } as WorklistOptions));
+    const typeFilter = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('qa-multi-select button[aria-label="KP type"], qa-multi-select button[aria-label^="KP type, "]');
+    const meliaSwitch = (harness: RouterTestingHarness) =>
+      harness.routeNativeElement!.querySelector<HTMLElement>('[data-testid="melia-filter"] [role="switch"]');
+    const chip = (harness: RouterTestingHarness, name: string) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>(`button[aria-label="Remove ${name} filter"]`);
+    const sentKp = () => api.calls.filter((c) => 'kpType' in c.query || 'melia' in c.query);
+
+    it('an older server (no `kpTypes`): no filters, nothing sent even with the params in the URL', async () => {
+      const harness = await open('/results?kpType=book&melia=true');
+      expect(typeFilter(harness)).toBeNull();
+      expect(meliaSwitch(harness)).toBeNull();
+      expect(sentKp()).toHaveLength(0);
+      expect(router.url).not.toContain('kpType');
+      expect(router.url).not.toContain('melia');
+    });
+
+    it('empty `kpTypes`: no type filter, but the MELIA switch shows', async () => {
+      api.optionsAnswer = () => of({ ...OPTIONS, kpTypes: [] } as WorklistOptions);
+      const harness = await open('/results');
+      expect(typeFilter(harness)).toBeNull();
+      expect(meliaSwitch(harness)).not.toBeNull();
+    });
+
+    it('picking types sends `kpType` as csv, writes it to the URL with a chip; removing the chip drops both', async () => {
+      withKp();
+      const harness = await open('/results');
+      expect(typeFilter(harness)).not.toBeNull();
+      comp(harness).setKpTypes(['journal_article', 'book']);
+      await settle(harness);
+      expect(api.last().query.kpType).toEqual(['journal_article', 'book']);
+      expect(router.url).toContain('kpType=journal_article,book');
+      expect(chip(harness, 'KP type')!.parentElement!.textContent).toContain('Journal Article, Book');
+      chip(harness, 'KP type')!.click();
+      await settle(harness);
+      expect('kpType' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('kpType');
+    });
+
+    it('the MELIA switch sends `melia: true` and never `false`', async () => {
+      withKp();
+      const harness = await open('/results');
+      expect(sentKp()).toHaveLength(0);
+      meliaSwitch(harness)!.click();
+      await settle(harness);
+      expect(api.last().query.melia).toBe(true);
+      expect(router.url).toContain('melia=true');
+      expect(chip(harness, 'MELIA')).not.toBeNull();
+      meliaSwitch(harness)!.click();
+      await settle(harness);
+      expect('melia' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('melia');
+    });
+
+    it('a shared link waits for the options: only offered keys are sent, the others leave the URL', async () => {
+      withKp();
+      const harness = await open('/results?kpType=book,ghost&melia=true');
+      expect(sentKp().every((c) => (c.query.kpType ?? []).join() === 'book' && c.query.melia === true)).toBe(true);
+      expect(api.calls.some((c) => (c.query.kpType ?? []).includes('ghost'))).toBe(false);
+      expect(api.calls[0].query.kpType).toEqual(['book']); // the first request already carries only the offered key
+      expect(router.url).toContain('kpType=book');
+      expect(router.url).not.toContain('ghost');
+      expect(typeFilter(harness)).not.toBeNull();
+    });
+
+    it.each(['false', '1', 'TRUE'])('`melia=%s` in the URL is ignored, never sent', async (value) => {
+      withKp();
+      const harness = await open(`/results?melia=${value}`);
+      expect(api.calls.some((c) => 'melia' in c.query)).toBe(false);
+      expect(meliaSwitch(harness)!.getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('a 400 on a query with a KP filter hides both filters and "Try again" asks without them', async () => {
+      withKp();
+      let refuse = false;
+      api.pageAnswer = (_id, q) =>
+        refuse && (q.kpType || q.melia)
+          ? throwError(() => new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'property kpType should not exist' }))
+          : of(page([row('9890')]));
+      const harness = await open('/results');
+      refuse = true;
+      meliaSwitch(harness)!.click();
+      await settle(harness);
+      expect(text(harness)).toContain('The results could not load.');
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Try again'))!.click();
+      await settle(harness);
+      expect('melia' in api.last().query).toBe(false);
+      expect(codes(harness)).toEqual(['9890']);
+      expect(typeFilter(harness)).toBeNull();
+      expect(meliaSwitch(harness)).toBeNull();
+    });
+
+    it('Clear all drops the KP filters too', async () => {
+      withKp();
+      const harness = await open('/results?kpType=book&melia=true');
+      expect(chip(harness, 'KP type')).not.toBeNull();
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Clear all'))!.click();
+      await settle(harness);
+      expect('kpType' in api.last().query || 'melia' in api.last().query).toBe(false);
+      expect(chip(harness, 'MELIA')).toBeNull();
+    });
+  });
+
+  describe('Assessor, KP type and MELIA together (F-095 + QA-16/17)', () => {
+    const withBoth = () => {
+      api.optionsAnswer = () =>
+        of({ ...OPTIONS, assessors: [{ id: 1060, nickname: 'Assessor MC' }], kpTypes: [{ key: 'book', label: 'Book' }] } as WorklistOptions);
+    };
+    const chip = (harness: RouterTestingHarness, name: string) =>
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>(`button[aria-label="Remove ${name} filter"]`);
+    const refuse400 = (field: string) =>
+      throwError(() => new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: `property ${field} should not exist` }));
+    const retry = async (harness: RouterTestingHarness) => {
+      await settle(harness);
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Try again'))!.click();
+      await settle(harness);
+    };
+
+    it('the three travel together from the URL, show a chip each and Clear all drops all of them', async () => {
+      withBoth();
+      const harness = await open('/results?assessedBy=1060&kpType=book&melia=true');
+      const q = api.calls[0].query;
+      expect(q.assessedBy).toEqual([1060]);
+      expect(q.kpType).toEqual(['book']);
+      expect(q.melia).toBe(true);
+      expect(chip(harness, 'Assessor')).not.toBeNull();
+      expect(chip(harness, 'KP type')).not.toBeNull();
+      expect(chip(harness, 'MELIA')).not.toBeNull();
+      [...harness.routeNativeElement!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Clear all'))!.click();
+      await settle(harness);
+      const last = api.last().query;
+      expect('assessedBy' in last || 'kpType' in last || 'melia' in last).toBe(false);
+      expect(router.url).not.toMatch(/assessedBy|kpType|melia/);
+    });
+
+    it('a 400 that only melia causes does not hide the assessor filter', async () => {
+      withBoth();
+      api.pageAnswer = (_id, q) => (q.melia ? refuse400('melia') : of(page([row('9890')])));
+      const harness = await open('/results?assessedBy=1060&melia=true');
+      await retry(harness); // 1st 400: both groups were sent, the assessors are dropped as a guess
+      await retry(harness); // still 400: the assessors were not the cause, they come back and the KP filters go
+      expect(api.last().query.assessedBy).toEqual([1060]);
+      expect('melia' in api.last().query).toBe(false);
+      expect(chip(harness, 'Assessor')).not.toBeNull();
+      expect(chip(harness, 'MELIA')).toBeNull();
+    });
+
+    it('a 400 that only assessedBy causes does not hide the KP filters', async () => {
+      withBoth();
+      api.pageAnswer = (_id, q) => (q.assessedBy ? refuse400('assessedBy') : of(page([row('9890')])));
+      const harness = await open('/results?assessedBy=1060&kpType=book');
+      await retry(harness);
+      expect('assessedBy' in api.last().query).toBe(false);
+      expect(api.last().query.kpType).toEqual(['book']);
+      expect(chip(harness, 'KP type')).not.toBeNull();
+      expect(chip(harness, 'Assessor')).toBeNull();
+    });
+  });
 });

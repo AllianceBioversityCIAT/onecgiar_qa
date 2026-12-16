@@ -8,7 +8,7 @@ import { AccessControl } from '../../../core/access/access-control';
 import { QA_STATUSES, QaStatus, WorklistOrigin } from '../../../core/api/assessment.models';
 import { reviewerLabel } from '../../../core/api/acting-role';
 import { SortState, TableSort } from '../../../core/list/table-sort';
-import { QaButtonImports, QaDialogImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard } from '../../../ui';
+import { QaButtonImports, QaDialogImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaSwitch } from '../../../ui';
 import { ResultsSkeleton } from './results-skeleton';
 import { ResultsFiltersMemory, ResultsListPlace } from './results-filters-memory';
 import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
@@ -25,7 +25,7 @@ const TABLE_SKELETON_BELOW = 10;
 /** Milliseconds the search box waits after the last key before asking the server. */
 const SEARCH_DEBOUNCE_MS = 300;
 
-type FilterKey = 'status' | 'program' | 'type' | 'origin' | 'assessor';
+type FilterKey = 'status' | 'program' | 'type' | 'origin' | 'assessor' | 'kpType' | 'melia';
 
 const FILTER_LABELS: Readonly<Record<FilterKey, string>> = {
   status: 'Status',
@@ -33,6 +33,8 @@ const FILTER_LABELS: Readonly<Record<FilterKey, string>> = {
   type: 'Result type',
   origin: 'Origin',
   assessor: 'Assessor',
+  kpType: 'KP type',
+  melia: 'MELIA',
 };
 
 const ORIGINS: readonly WorklistOrigin[] = ['new', 'updated'];
@@ -74,6 +76,8 @@ export function readFilters(params: ParamMap): ResultsFilters {
     assessorIds: listParam(params.get('assessedBy'))
       .map(positiveInt)
       .filter((n): n is number => n !== null),
+    kpTypeKeys: listParam(params.get('kpType')).filter((k) => k.length <= 64),
+    melia: params.get('melia') === 'true',
     q: (params.get('q') ?? '').slice(0, 200),
   };
 }
@@ -103,7 +107,7 @@ const urlKey = (f: ResultsFilters, sort: ListSort | null): string => `${JSON.str
 
 /** Identity of a list for its remembered place: filters and order, without the timeline (compared apart). */
 function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): string {
-  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.origins, f.assessorIds, f.q.trim(), sortParam(sort)]);
+  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.origins, f.assessorIds, f.kpTypeKeys, f.melia, f.q.trim(), sortParam(sort)]);
 }
 
 /**
@@ -114,7 +118,7 @@ function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): 
 @Component({
   selector: 'qa-results-view',
   templateUrl: './results-view.html',
-  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaDialogImports, ResultsTable, ResultsSkeleton, RoundTwoLeadSummaryCard],
+  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaSwitch, QaDialogImports, ResultsTable, ResultsSkeleton, RoundTwoLeadSummaryCard],
   providers: [ResultsStore],
 })
 export class ResultsView {
@@ -135,6 +139,8 @@ export class ResultsView {
   protected readonly types = signal<readonly string[]>([]);
   protected readonly origins = signal<readonly string[]>([]);
   protected readonly assessors = signal<readonly string[]>([]);
+  protected readonly kpTypes = signal<readonly string[]>([]);
+  protected readonly melia = signal(false);
   protected readonly search = signal('');
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -282,6 +288,7 @@ export class ResultsView {
     void this.store.selectTimeline(id, this.current()).then(() => {
       this.dropUnoffered();
       this.dropUnofferedAssessors();
+      this.dropUnofferedKp();
       this.syncUrl();
     });
   }
@@ -309,6 +316,17 @@ export class ResultsView {
     this.refetch();
   }
 
+  /** The KP filters stay only if the server offers them: a type it does not list (a link, another timeline), or any KP filter on an older server, leaves the menus, the URL and the query. */
+  private dropUnofferedKp(): void {
+    if (this.store.state() !== 'ready' || !(this.kpTypes().length || this.melia())) return;
+    const types = this.kpTypes().filter((v) => this.kpTypeOptions().some((o) => o.value === v));
+    const melia = this.melia() && this.store.kpSupported();
+    if (types.length === this.kpTypes().length && melia === this.melia()) return;
+    this.kpTypes.set(types);
+    this.melia.set(melia);
+    this.refetch();
+  }
+
   // ---------- Menus (options from the server, limited to the caller's scope) ----------
   protected readonly statusOptions = computed(() => {
     const fromServer = this.store.options().statuses;
@@ -321,6 +339,10 @@ export class ResultsView {
   /** F-095: the assessors the server offers; none (an older server, or nobody has assessed) = no filter. */
   protected readonly assessorOptions = computed(() =>
     (this.store.assessorsRefused() ? [] : this.store.options().assessors ?? []).map((p) => ({ value: String(p.id), label: reviewerLabel(p) })),
+  );
+  /** The Knowledge Product types the server offers; none (an older server, or no typed KP in scope) = no filter. */
+  protected readonly kpTypeOptions = computed(() =>
+    this.store.kpSupported() ? (this.store.options().kpTypes ?? []).map((t) => ({ value: t.key, label: t.label })) : [],
   );
   protected readonly typeOptions = computed(() =>
     this.store.options().resultTypes.map((t) => ({ value: t.key, label: t.label })),
@@ -338,6 +360,16 @@ export class ResultsView {
 
   protected setAssessors(value: readonly string[]): void {
     this.assessors.set(value);
+    this.refetch();
+  }
+
+  protected setKpTypes(value: readonly string[]): void {
+    this.kpTypes.set(value);
+    this.refetch();
+  }
+
+  protected setMelia(on: boolean): void {
+    this.melia.set(on);
     this.refetch();
   }
 
@@ -385,7 +417,7 @@ export class ResultsView {
   protected readonly earlyOpen = computed(() => earlyOpenText(this.store.timeline(), this.store.writable(), this.store.rows()));
   protected readonly isAdmin = computed(() => this.store.timelines().some((t) => t.roles.includes('ADMIN')));
   protected readonly hasFilters = computed(
-    () => !!(this.statuses().length || this.programs().length || this.types().length || this.activeOrigins().length || this.assessors().length || this.search().trim()),
+    () => !!(this.statuses().length || this.programs().length || this.types().length || this.activeOrigins().length || this.assessors().length || this.kpTypes().length || this.melia() || this.search().trim()),
   );
 
   // ---------- Release as is (FR-10) ----------
@@ -438,7 +470,9 @@ export class ResultsView {
       program: labelOf(this.programOptions(), this.programs()),
       type: labelOf(this.typeOptions(), this.types()),
       origin: labelOf(this.originOptions, this.activeOrigins()),
-      assessor: labelOf(this.assessorOptions(), this.assessors()),
+      assessor: this.store.assessorsRefused() ? [] : labelOf(this.assessorOptions(), this.assessors()),
+      kpType: labelOf(this.kpTypeOptions(), this.kpTypes()),
+      melia: this.melia() && this.store.kpSupported() ? ['Only MELIA'] : [],
     };
     return (Object.keys(FILTER_LABELS) as FilterKey[])
       .filter((k) => values[k].length > 0)
@@ -450,6 +484,8 @@ export class ResultsView {
     else if (key === 'program') this.programs.set([]);
     else if (key === 'origin') this.origins.set([]);
     else if (key === 'assessor') this.assessors.set([]);
+    else if (key === 'kpType') this.kpTypes.set([]);
+    else if (key === 'melia') this.melia.set(false);
     else this.types.set([]);
     this.refetch();
   }
@@ -462,6 +498,8 @@ export class ResultsView {
     this.types.set([]);
     this.origins.set([]);
     this.assessors.set([]);
+    this.kpTypes.set([]);
+    this.melia.set(false);
     this.search.set('');
     this.refetch();
   }
@@ -477,12 +515,17 @@ export class ResultsView {
     this.types.set(f.typeKeys);
     this.origins.set(f.origins);
     this.assessors.set(f.assessorIds.map(String));
+    this.kpTypes.set(f.kpTypeKeys);
+    this.melia.set(f.melia);
     this.search.set(f.q);
     this.sort.set(sort);
     this.pendingScroll.set(null);
     this.memory.last = f;
     this.memory.sort = sort;
-    const load = this.store.load(f, { sort, rows: place?.rows }).then(() => this.dropUnofferedAssessors());
+    const load = this.store.load(f, { sort, rows: place?.rows }).then(() => {
+      this.dropUnofferedAssessors();
+      this.dropUnofferedKp();
+    });
     if (!place) return;
     void load.then(() => {
       // Only if it is still that list: a filter, search or sort changed meanwhile starts at the top.
@@ -517,6 +560,8 @@ export class ResultsView {
       type: f.typeKeys.length ? f.typeKeys.join(',') : null,
       origin: f.origins.length ? f.origins.join(',') : null,
       assessedBy: f.assessorIds.length ? f.assessorIds.join(',') : null,
+      kpType: f.kpTypeKeys.length ? f.kpTypeKeys.join(',') : null,
+      melia: f.melia ? 'true' : null,
       q: f.q.trim() ? f.q : null,
       sort: sortParam(sort),
     };
@@ -532,6 +577,8 @@ export class ResultsView {
     if (f.typeKeys.length) p.set('type', f.typeKeys.join(','));
     if (f.origins.length) p.set('origin', f.origins.join(','));
     if (f.assessorIds.length) p.set('assessedBy', f.assessorIds.join(','));
+    if (f.kpTypeKeys.length) p.set('kpType', f.kpTypeKeys.join(','));
+    if (f.melia) p.set('melia', 'true');
     if (f.q.trim()) p.set('q', f.q);
     return convertToParamMap(Object.fromEntries(p));
   }
@@ -544,6 +591,8 @@ export class ResultsView {
       typeKeys: this.types(),
       origins: this.origins().filter(isOrigin),
       assessorIds: this.assessors().map(Number).filter((n) => Number.isInteger(n) && n > 0),
+      kpTypeKeys: this.kpTypes(),
+      melia: this.melia(),
       q: this.search(),
     };
   }
