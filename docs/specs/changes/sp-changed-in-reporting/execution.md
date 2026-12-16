@@ -54,3 +54,14 @@
 | Dev merge | Santi approved doing it here. Branch `dev-merge/sp-changed-in-reporting` from `origin/dev`, merge commit → `origin/dev` `7df80dd8` (fast-forward from `7a62800b`). 3 conflicts, all in sp-view. In the service, dev's `programsAnswerableFor` (move-ahead-early-step-two) now drives `writable = open && !answersClosed`, which feeds both the live check and the response. The model import was added. The spec keeps both of the appended describe blocks. Gate on the merge: lint 0, build 0, unit 6129 passed / 7 known env failures, e2e 1866 passed |
 | Hand-off | SendMessage to `onecgiar-qa-a1` with the SHA and the resolution |
 | Pending | The qatest walk: accept a comment, edit that field in Reporting TEST, open the result (the tag, value and labels show), open it again (same date). Also check a field that Reporting no longer sends (T-1 advisory) |
+
+### Boot fix and qatest walk · 2026-12-15
+
+| Field | Value |
+|---|---|
+| Incident | Dev deploys 196-199 failed at server start (found by Yeck in Jenkins): `ReferenceError: Cannot access 'AssessmentReportingChangeModel' before initialization`. Cause: T-2 made `sp-view.model.ts` import that model from `assessment.model.ts`, which imports `sp-view.model.ts` (an ESM cycle; decorators evaluated during the TDZ). Neither the unit nor the e2e harness reproduces the boot order |
+| Fix | `3594263a`: the model moves to `models/reporting-change.model.ts` (re-exported by `assessment.model.ts`), plus a static guard `models/models-import-cycle.spec.ts`. Reproduced: `import('./dist/app.module.js')` threw the ReferenceError before the fix and passed after it. The guard is red without the fix and green with it. Gate: unit 5518 passed / 7 known env failures, e2e 1701 passed. On dev as `8fcb96ec` (merged by the coordinator), and QA TEST was back at 200 |
+| Lesson | A model file must not import a module that imports it back. The guard pins this pair. Check `import('./dist/app.module.js')` after `pnpm build` when model imports change |
+| Walk | SP06 from prtest. **Live detection not walkable with data**: no SP06 timeline has the programs step in progress ("AI flow validation" is Upcoming, the others are Closed), and 10185 is in round 2 (`answersClosed`), so by design (CIR-R-2) there is no Reporting read. Verified: the SP view opens without errors after the fix |
+| Pending | The data walk when a programs step is open: accept a comment, edit that field in Reporting TEST, open the result (the tag and value show), open it again (same date) |
+| Outcome | Approved for staging by Santi (2026-12-15), covered by the unit and e2e tests |
