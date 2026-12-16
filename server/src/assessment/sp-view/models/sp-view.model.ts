@@ -1,7 +1,7 @@
 // P2-3911: OpenAPI models of the /sp read routes. No model has an assessor
 // field: the SP view never names who wrote a comment.
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { AssessmentReportingChangeModel } from '../../models/assessment.model.js';
+import { AssessmentReportingChangeModel } from '../../models/reporting-change.model.js';
 import { SP_QA_STATUSES } from '../../qa-status.js';
 import { SpProgramModel } from './sp-access.model.js';
 

@@ -12,11 +12,14 @@ import {
   SpResponseModel,
 } from '../sp-view/models/sp-view.model.js';
 import { QA_STATUSES, type QaStatus } from '../qa-status.js';
+import { AssessmentReportingChangeModel } from './reporting-change.model.js';
 import {
   WorklistAssessedByModel,
   WorklistProgramModel,
   WorklistResultTypeModel,
 } from './worklist.model.js';
+
+export { AssessmentReportingChangeModel };
 
 /** OpenAPI models of the assessment view (design 6, FR-8, FR-9). The service's view is what they describe. */
 
@@ -297,35 +300,6 @@ export class AssessmentThreadItemModel {
       'The decisions the caller may set; empty for ADMIN, for a comment that is not decidable and always once the review ended (`decision` is kept). Lead: `agree_program` / `escalate` on a `disagreed`, `open` or `clarification_requested` comment (`agree_program` is left out while another live comment on the same field carries an `escalate`); `escalate` only on an accepted core comment (`accepted`, `accepted_with_comment`). TPB, on an escalated comment: `tpb_agree_program` / `tpb_agree_assessor`. PPU, on a case: `ppu_done`',
   })
   choices!: string[];
-}
-
-/** P2-3917 AC6: when a field's Reporting value was first seen changed. */
-export class AssessmentReportingChangeModel {
-  @ApiProperty({
-    type: String,
-    format: 'date-time',
-    description:
-      'The first time the PPU view saw the Reporting value differ from the value the Lead and the TPB judged (the round-2 snapshot)',
-  })
-  detectedAt!: string;
-
-  @ApiProperty({
-    required: false,
-    description:
-      "The field's current Reporting value, raw (the client formats it with the field's labels). Present only when this request read it from Reporting (the PPU, on a pending result); absent otherwise",
-  })
-  value?: unknown;
-
-  @ApiPropertyOptional({
-    type: 'object',
-    additionalProperties: {
-      type: 'object',
-      additionalProperties: { type: 'string', nullable: true },
-    },
-    description:
-      "The Reporting labels of the same read as `value`, as `{ control list: { id: label } }`, cut to the lists the field names (the field's own `labels` hold only what the snapshot had). Present only next to `value` and only when Reporting sent labels for those lists; the client merges them over the field's `labels` to format `value`",
-  })
-  labels?: Record<string, Record<string, string | null>>;
 }
 
 /** F-064: the value the previous load held for an updated round-2 field. */
