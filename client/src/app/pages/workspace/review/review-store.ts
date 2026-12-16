@@ -21,6 +21,7 @@ import {
   ValidationsBody,
 } from '../../../core/api/assessment.models';
 import { AccessControl } from '../../../core/access/access-control';
+import { holdsLead } from '../../../core/access/holds-lead';
 import { awaitsLeadDecision, hasOpenComment, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
 import { formatDay, splitMoment } from '../../../core/domain/rome-date';
 import { AuthSession } from '../../../core/auth/auth-session';
@@ -349,10 +350,16 @@ export class ReviewStore implements OnDestroy {
     const view = this.view();
     if (!view) return 'assessor';
     const type = view.header.resultType.key;
-    const holdsLead = (this.session.user()?.assignments ?? []).some(
-      (a) => a.role === 'LEAD_ASSESSOR' && (a.resultTypeKey === undefined || a.resultTypeKey === 'all' || a.resultTypeKey === type),
-    );
-    return reviewerModeOf(view, this.actingRole(), holdsLead);
+    return reviewerModeOf(view, this.actingRole(), holdsLead(this.session.user()?.assignments ?? [], type));
+  });
+  /**
+   * The "Lead" chip of the header (Léa, 16-Dec): the caller leads this result type, or reads the page as the Lead (an
+   * Admin acting as Lead, `header.reviewerRole`). A Lead's round-1 page is the assessor's, so the type decides, not the mode.
+   */
+  readonly leadOfResult = computed(() => {
+    const view = this.view();
+    if (!view) return false;
+    return this.mode() === 'lead' || holdsLead(this.session.user()?.assignments ?? [], view.header.resultType.key);
   });
 
   /** Only the newest load writes its answer (a quick switch of result never shows an older one). */

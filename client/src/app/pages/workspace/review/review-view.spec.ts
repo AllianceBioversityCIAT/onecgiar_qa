@@ -230,6 +230,24 @@ describe('ReviewView on the assessment API', () => {
       expect(context.getAttribute('title')).toBe('Official timeline 2026 · Step 1 · Assessment');
     });
 
+    it('Léa 2.7: a Lead of the result type sees a "Lead" chip in the header; an assessor does not', async () => {
+      TestBed.overrideProvider(AuthSession, { useValue: { user: signal({ id: 77, assignments: [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }] }) } });
+      const lead = await open();
+      expect(lead.querySelector('[data-testid="review-header-meta"] [data-lead]')?.textContent?.trim()).toBe('Lead');
+    });
+
+    it('Léa 2.7: no "Lead" chip for an assessor or for a Lead of another type', async () => {
+      TestBed.overrideProvider(AuthSession, { useValue: { user: signal({ id: 78, assignments: [{ role: 'ASSESSOR', resultTypeKey: 'policy_change' }, { role: 'LEAD_ASSESSOR', resultTypeKey: 'KP' }] }) } });
+      const el = await open();
+      expect(el.querySelector('[data-lead]')).toBeNull();
+    });
+
+    it('Léa 2.7: an Admin acting as Lead (reviewerRole LEAD_ASSESSOR) sees the chip', async () => {
+      api.view.mockReturnValue(of({ ...viewFixture(), header: { ...viewFixture().header, reviewerRole: 'LEAD_ASSESSOR' as const } }));
+      const el = await open();
+      expect(el.querySelector('[data-testid="review-header-meta"] [data-lead]')?.textContent?.trim()).toBe('Lead');
+    });
+
     it('reads the timeline of the URL; without one it opens the default timeline', async () => {
       await open();
       expect(api.view).toHaveBeenLastCalledWith(29, 9890);

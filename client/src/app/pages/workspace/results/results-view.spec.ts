@@ -4,6 +4,7 @@ import { NavigationStart, Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { AccessControl } from '../../../core/access/access-control';
+import type { Assignment } from '../../../core/auth/auth.models';
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import { QA_STATUSES, WorklistOptions, WorklistPage, WorklistQuery, WorklistRow, WorklistTimelines } from '../../../core/api/assessment.models';
 import { HttpContext } from '@angular/common/http';
@@ -99,6 +100,7 @@ describe('ResultsView on the worklist API', () => {
   let router: Router;
   let started: string[];
   let admin: ReturnType<typeof signal<boolean>>;
+  let assignments: ReturnType<typeof signal<readonly Assignment[]>>;
   let toasts: { error: ReturnType<typeof vi.fn>; success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn> };
 
   const open = async (url: string) => {
@@ -121,12 +123,13 @@ describe('ResultsView on the worklist API', () => {
   beforeEach(() => {
     api = new FakeApi();
     admin = signal(false);
+    assignments = signal<readonly Assignment[]>([]);
     toasts = { error: vi.fn(), success: vi.fn(), info: vi.fn() };
     TestBed.configureTestingModule({
       providers: [provideRouter([
           { path: 'results', component: ResultsView },
           { path: 'results/:code', component: ReviewStub },
-        ]), { provide: AssessmentApi, useValue: api }, { provide: AccessControl, useValue: { isAdmin: admin } }, { provide: Toasts, useValue: toasts }],
+        ]), { provide: AssessmentApi, useValue: api }, { provide: AccessControl, useValue: { isAdmin: admin, assignments } }, { provide: Toasts, useValue: toasts }],
     });
     router = TestBed.inject(Router);
     started = [];
@@ -141,6 +144,21 @@ describe('ResultsView on the worklist API', () => {
     expect(api.last().id).toBe(29);
     expect(api.last().query.status).toEqual([]);
     expect(codes(harness)).toEqual(['9890', '9891']);
+  });
+
+  it('Léa 2.7: a Lead of the result type sees a "Lead" chip on its rows (and a plain assessor does not)', async () => {
+    api.pageAnswer = () =>
+      of(page([row('9890'), row('9891', { resultType: { key: 'policy_change', label: 'Policy change' } })]));
+    assignments.set([{ role: 'LEAD_ASSESSOR', resultTypeKey: 'innovation_development' }]);
+    const harness = await open('/results');
+    const chips = [...harness.routeNativeElement!.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('[data-lead]')?.textContent?.trim() ?? null);
+    expect(chips).toEqual(['Lead', null]);
+  });
+
+  it('Léa 2.7: no chip without a Lead assignment', async () => {
+    assignments.set([{ role: 'ASSESSOR', resultTypeKey: 'innovation_development' }]);
+    const harness = await open('/results');
+    expect(harness.routeNativeElement!.querySelector('[data-lead]')).toBeNull();
   });
 
   it('F-036: a Lead lists both memberships of one result (round 1 as Assessor, round 2 as Lead), one row each, each opening its own round', async () => {
