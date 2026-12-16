@@ -50,6 +50,7 @@ import {
   isPendingFor,
   ReviewRole,
   currentStep,
+  laneNote,
   daysLeftText,
   daysUntil,
   heroCounts,
@@ -559,7 +560,7 @@ export class OverviewView {
         step: now ? t.steps.indexOf(now) + 1 : null,
         whenText: whenText(t),
         progress: p && { done: fmt(p.done), of: fmt(p.of), pct: p.pct },
-        note: now ? `${now.audience ? AUDIENCE_SHORT[now.audience] : now.name} step open` : undefined,
+        note: laneNote(t),
       };
     }),
   );

@@ -132,6 +132,39 @@ describe('OverviewView (real data + Sample blocks)', () => {
     expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/3\s*results in QA/);
   });
 
+  describe('"Progress by timeline" wording when no step is open', () => {
+    const lane = (el: HTMLElement) => el.querySelector('qa-ov-timeline-lanes button')!;
+    const closed = (over: object) => ({ ...TIMELINE.steps[0], state: 'closed' as const, ...over });
+
+    it('says Completed (not "Not started") when every step is closed', async () => {
+      timeline = { ...TIMELINE, currentStep: null, nextStep: null, steps: [closed({ closesAt: '2026-11-30T23:59' }), closed({ position: 2, audience: 'programs', closesAt: '2026-12-02T23:59' })] };
+      const el = await render();
+      const text = lane(el).textContent ?? '';
+      expect(text).toContain('Completed');
+      expect(text).toContain('Closed 02 Dec');
+      expect(text).not.toContain('Not started');
+      expect(lane(el).getAttribute('aria-label')).toContain('completed');
+      expect(lane(el).getAttribute('aria-label')).not.toContain('not started');
+    });
+
+    it('says which step comes next, and when it starts, between two steps', async () => {
+      timeline = { ...TIMELINE, currentStep: null, steps: [closed({}), { ...TIMELINE.steps[1], opensAt: '2099-12-03T00:00' }] };
+      const el = await render();
+      const text = lane(el).textContent ?? '';
+      expect(text).toContain('Next: Programs correct');
+      expect(text).toContain('Starts 03 Dec');
+      expect(text).not.toContain('Not started');
+      expect(lane(el).getAttribute('aria-label')).toContain('next: programs correct');
+    });
+
+    it('keeps "Not started" for a scheduled timeline', async () => {
+      timeline = { ...TIMELINE, status: 'scheduled', currentStep: null, steps: TIMELINE.steps.map((s) => ({ ...s, state: 'upcoming' as const })) };
+      const el = await render();
+      expect(lane(el).textContent).toContain('Not started');
+      expect(lane(el).getAttribute('aria-label')).toContain('not started');
+    });
+  });
+
   it('F-096: the Admin gets the read-only Timeline card with every step and its dates', async () => {
     const el = await render();
     const card = el.querySelector('qa-ov-timeline-dates')!;
