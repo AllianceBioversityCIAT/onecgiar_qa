@@ -135,6 +135,7 @@ export class ResultsStore {
     const wanted = Math.max(PAGE_LIMIT, options.rows ?? PAGE_LIMIT);
     const gen = ++this.generation;
     this.fullLoad = true;
+    this.resetSent();
     // A refresh this load overtakes never clears its own flag (its answer is dropped).
     this.refreshing.set(false);
     this.refreshingQuery.set(false);
@@ -245,6 +246,7 @@ export class ResultsStore {
     if (this.fullLoad || this.state() === 'error') return this.load();
     if (this.timelineId() === null) return;
     const gen = ++this.generation;
+    this.resetSent();
     this.refreshing.set(true);
     this.refreshingQuery.set(newQuery);
     // Keeping the rows = read back as many as were on screen (a list loaded past one request included).
@@ -293,6 +295,12 @@ export class ResultsStore {
     this.nextCursor.set(page.nextCursor);
     this.loadingMore.set(false);
     this.moreError.set('');
+  }
+
+  /** A new request cycle: `fail()` blames the assessor or KP filters only if the request that failed sent them. */
+  private resetSent(): void {
+    this.sentAssessors = false;
+    this.sentKp = false;
   }
 
   private query(): WorklistQuery {
