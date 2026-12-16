@@ -33,11 +33,15 @@ export class InMemoryCommentsExportStore implements CommentsExportStore {
     const out: CommentExportRecord[] = [];
     for (const c of w.comments) {
       const assessment = w.assessments.find((a) => a.id === c.assessmentId);
-      if (
-        assessment === undefined ||
-        !membershipIds.includes(assessment.membershipId)
-      )
-        continue;
+      if (assessment === undefined) continue;
+      // LRL-R-2: a listed row's chain is itself and its previous membership.
+      const owners = membershipIds.filter(
+        (id) =>
+          id === assessment.membershipId ||
+          (w.memberships.find((m) => m.id === id)?.previousMembershipId ??
+            null) === assessment.membershipId,
+      );
+      if (owners.length === 0) continue;
       const withdrawn = c.withdrawnAt != null;
       const deleted = c.deletedAt != null;
       if (filter.includeDeleted !== true && (withdrawn || deleted)) continue;
@@ -61,31 +65,32 @@ export class InMemoryCommentsExportStore implements CommentsExportStore {
       const validation = w.validations.find(
         (v) => v.assessmentId === c.assessmentId && v.fieldKey === c.fieldKey,
       );
-      out.push({
-        commentId: id,
-        membershipId: assessment.membershipId,
-        fieldKey: c.fieldKey ?? '',
-        stepPosition: step,
-        body: c.body ?? '',
-        state: c.state,
-        authorNickname:
-          w.users.find((u) => u.id === c.authorId)?.nickname ?? null,
-        authorAsAdmin: c.actedAsAdmin ?? false,
-        createdAt: c.createdAt ?? new Date(0),
-        withdrawn,
-        deleted,
-        validated: validation?.validated ?? null,
-        responseKind: response?.kind ?? null,
-        responseBody: response?.body ?? null,
-        responderName: response?.responderName ?? null,
-        respondedAt: response?.createdAt ?? null,
-        clarificationAnswer: answer?.body ?? null,
-        leadDecision: decision('LEAD_ASSESSOR')?.decision ?? null,
-        leadBody: decision('LEAD_ASSESSOR')?.body ?? null,
-        tpbDecision: decision('TPB')?.decision ?? null,
-        tpbBody: decision('TPB')?.body ?? null,
-        ppuDecision: decision('PPU')?.decision ?? null,
-      });
+      for (const owner of owners)
+        out.push({
+          commentId: id,
+          membershipId: owner,
+          fieldKey: c.fieldKey ?? '',
+          stepPosition: step,
+          body: c.body ?? '',
+          state: c.state,
+          authorNickname:
+            w.users.find((u) => u.id === c.authorId)?.nickname ?? null,
+          authorAsAdmin: c.actedAsAdmin ?? false,
+          createdAt: c.createdAt ?? new Date(0),
+          withdrawn,
+          deleted,
+          validated: validation?.validated ?? null,
+          responseKind: response?.kind ?? null,
+          responseBody: response?.body ?? null,
+          responderName: response?.responderName ?? null,
+          respondedAt: response?.createdAt ?? null,
+          clarificationAnswer: answer?.body ?? null,
+          leadDecision: decision('LEAD_ASSESSOR')?.decision ?? null,
+          leadBody: decision('LEAD_ASSESSOR')?.body ?? null,
+          tpbDecision: decision('TPB')?.decision ?? null,
+          tpbBody: decision('TPB')?.body ?? null,
+          ppuDecision: decision('PPU')?.decision ?? null,
+        });
     }
     return Promise.resolve(out);
   }
