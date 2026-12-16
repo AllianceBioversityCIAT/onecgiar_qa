@@ -3,7 +3,7 @@
  * hand. If the server and this file disagree, the server wins: fix this file. No shape here carries an
  * assessor: the SP view never names who wrote a comment.
  */
-import type { QaStatus, StepState } from './assessment.models';
+import type { AssessmentField, QaStatus, StepState } from './assessment.models';
 import type { MovedToStepTwo } from './step-two-moves.models';
 
 export interface SpProgram {
@@ -75,7 +75,7 @@ export interface SpResultRow {
 }
 
 /**
- * QA-24 filters (Ángel's list, 14-Dec) that need the server: none of them is sent yet. Each key, once `options`
+ * QA-24 filters (Ángel's list, 14-Dec) that need the server: only `centers` is sent today. Each key, once `options`
  * carries it, shows its filter and lets the page send its query param (`SP_EXTRA_FILTER_PARAM`); a server
  * without the key never receives the param, since it refuses unknown query params with 400.
  */
@@ -98,7 +98,7 @@ export interface SpResults {
     readonly resultTypes: readonly SpKeyLabel[];
     /** QA-24, not sent yet: the session user's own results, e.g. `created` "Created by me", `submitted` "Submitted by me". */
     readonly mine?: readonly SpKeyLabel[];
-    /** QA-24, not sent yet: the centers of the listed results. */
+    /** QA-24: the centers of the listed results (the back already sends it). */
     readonly centers?: readonly SpKeyLabel[];
     /** QA-24, not sent yet: who submitted the listed results in Reporting. */
     readonly submitters?: readonly SpKeyLabel[];
@@ -170,6 +170,12 @@ export interface SpField {
   readonly notApplicable: boolean;
   /** QA-15, only on the complementary field: the element behind each entry of `value`, same index; absent when the back cannot pair them. */
   readonly entryElements?: readonly { readonly resultId: number; readonly label: string | null }[];
+  /**
+   * QA-21: the program already changed the field in Reporting after accepting a comment on it. Same shape as the review
+   * page's (`detectedAt` always; `value` + `labels` only when this request read Reporting). Absent on every other field
+   * and on an older server.
+   */
+  readonly changedInReporting?: AssessmentField['changedInReporting'];
 }
 
 export interface SpSection {

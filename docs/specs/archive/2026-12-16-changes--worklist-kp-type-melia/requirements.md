@@ -16,7 +16,7 @@
 | Requirement IDs | `KPM-R-<n>`, `KPM-NFR-<n>` |
 | Extends | `ingestion/step-1-loads` (load, KP rule) · the worklist (`GET /timelines/:timelineId/worklist`, `/worklist/options`) · `assessment/step-1-assessment` (title backfill pattern) |
 | Front | Already on staging (Yeck): reads `row.kp: { type, isMelia, group } \| null`, shows the type and a MELIA pill, hides both when `kp` is absent. Filter UI to follow, on the contract of Slack 2026-12-14 10:27 |
-| Migration | 0027 (assigned; 0024 QA-11, 0025 step-two, 0026 reopen) |
+| Migration | 0027 (assigned; 0024 QA-11, 0025 step-two, 0026 reopen). Landed as 0027; reopen landed as 0029 (2026-12-16) |
 
 ## 2. Executive Summary
 

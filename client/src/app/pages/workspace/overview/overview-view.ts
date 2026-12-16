@@ -28,7 +28,6 @@ import {
   PPU_QUEUE,
   QueueItem,
   TPB_NEXT,
-  TPB_QUEUE,
 } from './overview-roles.mock';
 import { CycleHeroVm, OvCycleHero, RoundStepVm, RoundVm } from './ov-cycle-hero';
 import { OvPace, PaceVm } from './ov-pace';
@@ -50,6 +49,7 @@ import {
   isPendingFor,
   ReviewRole,
   currentStep,
+  laneNote,
   daysLeftText,
   daysUntil,
   heroCounts,
@@ -559,7 +559,7 @@ export class OverviewView {
         step: now ? t.steps.indexOf(now) + 1 : null,
         whenText: whenText(t),
         progress: p && { done: fmt(p.done), of: fmt(p.of), pct: p.pct },
-        note: now ? `${now.audience ? AUDIENCE_SHORT[now.audience] : now.name} step open` : undefined,
+        note: laneNote(t),
       };
     }),
   );
@@ -712,14 +712,29 @@ export class OverviewView {
     rows: LEAD_TOP_FIELDS.map((f) => ({ label: f.label, n: f.n })),
   };
 
-  protected readonly tpbDecisions: SplitVm = {
-    title: 'Your decisions',
-    subtitle: 'How you decided the escalated fields so far.',
-    segments: [
-      { label: 'Agreed with program', n: TPB_QUEUE.agreed, cls: 'bg-(--text-4)' },
-      { label: 'Required changes', n: TPB_QUEUE.changes, cls: 'bg-(--st-editing-fg)' },
-    ],
-  };
+  /**
+   * F-086 (QA-31): the TPB's progress from the worklist it already reads, no new endpoint (Santi, 2026-12-16). One row per
+   * escalated result, never per comment: siding with the assessor on any field sends the whole result to the PPU
+   * (`pending_ppu`), siding with the program on every field ends it `quality_assessed`
+   * (server `qa-status.ts`). Same statuses and words as the TPB's "Your work" rows, so both blocks agree. Null until the
+   * data is in, and when the TPB has no escalated result yet.
+   */
+  protected readonly tpbDecisions = computed<SplitVm | null>(() => {
+    if (this.reviewRole() !== 'TPB' || this.loading() || this.loadError()) return null;
+    const rows = inQa(this.loaded().rows).filter((r) => inRoleRound('TPB', r));
+    const count = (statuses: readonly QaStatus[]) => rows.filter((r) => statuses.includes(r.status)).length;
+    const segments = [
+      { label: 'To decide', n: count(['pending_tpb_review']), cls: 'bg-(--text-4)' },
+      { label: 'Sent to PPU', n: count(['pending_ppu']), cls: 'bg-(--st-editing-fg)' },
+      { label: 'Quality assessed', n: count(['quality_assessed']), cls: 'bg-(--primary)' },
+    ];
+    if (segments.every((s) => s.n === 0)) return null;
+    return {
+      title: 'Your decisions',
+      subtitle: 'Your escalated results by what you decided. Siding with the assessor on any field sends the result to the PPU.',
+      segments,
+    };
+  });
   protected readonly tpbNext: NextItemsVm = {
     title: 'Next to decide',
     subtitle: 'Escalated fields, oldest first. Each one opens with your buttons.',

@@ -105,4 +105,80 @@ describe('SpApi', () => {
     });
     await expect(call).rejects.toMatchObject({ status: 404, code: 'SP_NOT_FOUND', message: 'We could not find this result.' });
   });
+
+  // QA-24: the program's comments of a whole timeline as .xlsx, with the filters of the list.
+  describe('programCommentsXlsx', () => {
+    const xlsx = (r: { url: string }) => r.url === `${SP_API}/sp/timelines/7/comments.xlsx`;
+
+    it('asks the file with the SP bearer and the active filters of the list as csv, empty ones left out', () => {
+      void firstValueFrom(api.programCommentsXlsx(7, { programId: 102, status: ['pending', 'returned'], resultTypeKey: ['knowledge_product'], center: ['CENTER-02', 'CENTER-05'] }));
+      const req = http.expectOne(xlsx);
+      expect(req.request.method).toBe('GET');
+      expect(req.request.responseType).toBe('blob');
+      expect(req.request.headers.get('Authorization')).toBe('Bearer sp-token-1');
+      expect(req.request.params.get('programId')).toBe('102');
+      expect(req.request.params.get('status')).toBe('pending,returned');
+      expect(req.request.params.get('resultTypeKey')).toBe('knowledge_product');
+      expect(req.request.params.get('center')).toBe('CENTER-02,CENTER-05');
+      req.flush(new Blob(['x']));
+    });
+
+    it('a non-admin call carries no programId and no empty filter', () => {
+      void firstValueFrom(api.programCommentsXlsx(7, { programId: null, status: [], resultTypeKey: [], center: [] }));
+      const req = http.expectOne(xlsx);
+      expect(req.request.params.keys()).toEqual([]);
+      req.flush(new Blob(['x']));
+    });
+
+    it('never sends the closed filters (mine, submittedBy, editedBy): the server answers 400 to them', () => {
+      void firstValueFrom(api.programCommentsXlsx(7, { programId: null, mine: ['created'], submittedBy: ['u-1'], editedBy: ['u-2'], center: ['CENTER-02'] }));
+      const req = http.expectOne(xlsx);
+      expect(req.request.params.keys()).toEqual(['center']);
+      req.flush(new Blob(['x']));
+    });
+
+    // The server walks every comment of the timeline before the first byte: the 30 s of the other SP calls would cut a
+    // large program, and every retry would fail the same way.
+    it('gives the server two minutes to build the workbook, not the 30 s of the other SP calls', async () => {
+      vi.useFakeTimers();
+      try {
+        let settled = false;
+        const call = firstValueFrom(api.programCommentsXlsx(7, { programId: null }));
+        call.then(
+          () => (settled = true),
+          () => (settled = true),
+        );
+        const req = http.expectOne(xlsx);
+        await vi.advanceTimersByTimeAsync(31_000);
+        expect(settled).toBe(false);
+        req.flush(new Blob(['x']));
+        await expect(call).resolves.toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('still ends the wait after two minutes: no eternal spinner', async () => {
+      vi.useFakeTimers();
+      try {
+        const call = firstValueFrom(api.programCommentsXlsx(7, { programId: null }));
+        const failed = expect(call).rejects.toBeInstanceOf(ApiError);
+        const req = http.expectOne(xlsx);
+        await vi.advanceTimersByTimeAsync(120_001);
+        await failed;
+        expect(req.cancelled).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps the envelope error of a refused download', async () => {
+      const call = firstValueFrom(api.programCommentsXlsx(7, { programId: null }));
+      http.expectOne(xlsx).flush(new Blob([JSON.stringify(spErr(404, 'SP_NOT_FOUND', 'We could not find this timeline.'))], { type: 'application/json' }), {
+        status: 404,
+        statusText: 'Not Found',
+      });
+      await expect(call).rejects.toMatchObject({ status: 404, code: 'SP_NOT_FOUND' });
+    });
+  });
 });

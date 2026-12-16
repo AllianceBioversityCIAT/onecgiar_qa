@@ -2,6 +2,10 @@
 
 ## HANDOVER — 2026-12-15 (current state and open items)
 
+**State (2026-12-16): on staging** — origin/staging bf09391a (reopen back 0029 + Yeck's front); the coordination session added the 0025 CRLF test fix on top (ae8fdb7f). Production goes through PR #24 (staging → main); the PROD backup note is in its description for Cris.
+
+**Rule for any future reopen → dev merge:** do NOT drop dev's `0022_reopen_step_one` journal row. Keep every row TEST already applied with dev's exact `when`, and add `0029_reopen_step_one` after dev's last entry with a `when` above it; on TEST it runs as idempotent no-ops.
+
 **State (updated 2026-12-15 night): ready for the staging push.** Yeck gave the OK; Santi asked to push reopen to staging (last in the coordination order). `origin/staging` 2120b010 (0027 worklist KP, 0028 SP lead center) is merged into the branch (8025a606), and the reopen migration is regenerated as **`0029_reopen_step_one`** (3e95bfce, see item 5). The staging merge (this branch + Yeck's `origin/feat/cycle-reopen-step-one`) is prepared in the temporary worktree `D:\PRMS\onecgiar_qa-stg-reopen`, branch `tmp/staging-reopen`; the coordination session reviews and pushes it. Server tasks T-2…T-8, T-10 (server part), T-11 and T-12 are done. `dev` still carries the old `0022_reopen_step_one` (TEST applied it); when this branch next goes to `dev`, dev's journal drops the 0022 row and gains 0029, which runs on TEST as a no-op.
 
 **Rule in force (T-12, Santi 2026-12-15, supersedes MG's Q-5 answer):** an Admin can reopen a closed step 1 while step 2 is upcoming **or in progress**, as long as no science program has responded on the timeline. Refusals, first match wins: `REOPEN_NOT_CLOSED` · `REOPEN_STEP_TWO_STARTED` (step 2 closed or a later step started) · `REOPEN_PROGRAMS_RESPONDED` (409, new) · `REOPEN_ROUND_TWO_STARTED`. With step 2 in progress, `step2OpensAt` must come after the new close; step 2 goes back to upcoming.

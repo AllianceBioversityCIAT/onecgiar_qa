@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 #
 # OneCGIAR QA front: Angular 22 SSR (Express) image (docs/infrastructure.md § 1: Docker in TEST).
 # Build context: client/
@@ -10,10 +9,11 @@
 # NG_ALLOWED_HOSTS is required at run time: Angular answers 400 on every rendered
 # route whose Host is not listed (angular.json security.allowedHosts is empty).
 
+# Official Node image from the ECR Public mirror of Docker Hub (same digests, no Docker Hub login or rate limit).
 ARG NODE_VERSION=24-alpine
 
 # ---- build: ng build → dist/onecgiar-qa/{browser,server} ----
-FROM node:${NODE_VERSION} AS build
+FROM public.ecr.aws/docker/library/node:${NODE_VERSION} AS build
 # Angular configuration per environment (angular.json): selects src/environments/*.ts,
 # e.g. `--build-arg NG_CONFIGURATION=test` for TEST. Not a secret: it ships to the browser.
 ARG NG_CONFIGURATION=production
@@ -25,7 +25,7 @@ COPY . .
 RUN npx ng build --configuration ${NG_CONFIGURATION}
 
 # ---- runtime: Node SSR server (default target, keep it last) ----
-FROM node:${NODE_VERSION} AS runtime
+FROM public.ecr.aws/docker/library/node:${NODE_VERSION} AS runtime
 # server.ts registers no SIGTERM handler; tini forwards signals so `docker stop` is immediate.
 RUN apk add --no-cache tini
 ENV NODE_ENV=production \

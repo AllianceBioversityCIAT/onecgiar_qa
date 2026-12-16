@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, linkedSignal, signal } from '@angu
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { SpApi } from '../../core/api/sp-api';
-import { SP_EXTRA_FILTER_PARAM, SpExtraFilter, SpResults, SpResultRow, SpResultsQuery } from '../../core/api/sp.models';
+import { SP_ERROR, SP_EXTRA_FILTER_PARAM, SpExtraFilter, SpResults, SpResultRow, SpResultsQuery } from '../../core/api/sp.models';
 import { toApiError } from '../../core/http/api-envelope';
 import {
   QaBadge,
@@ -15,6 +15,7 @@ import {
 } from '../../ui';
 import { SpContext } from './sp-context';
 import { SpCsvDownload } from './sp-csv-download';
+import { SpXlsxDownload } from './sp-xlsx-download';
 import { STEP_STATE_LABEL, statusLabel, statusTone, stepTone, stepWindow } from './sp-format';
 import { SpResultsRowsSkeleton, SpResultsSkeleton } from './sp-results-skeleton';
 import { SpResultsSummary, SpResultsSummarySkeleton } from './sp-results-summary';
@@ -173,10 +174,25 @@ const EXTRA_FILTERS: readonly { readonly key: SpExtraFilter; readonly label: str
             @if (filtersOn()) {
               <button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="clearFilters()">Clear filters</button>
             }
+            <button
+              hlmBtn
+              qaBtn
+              tone="secondary"
+              size="sm"
+              type="button"
+              class="ml-auto max-sm:w-full"
+              data-testid="sp-export-all"
+              [loading]="exportingAll()"
+              [disabled]="rows().length === 0"
+              (click)="exportAll()"
+            >Export all comments</button>
           </div>
         }
 
         <p class="sr-only" aria-live="polite">{{ exportNotice() }}</p>
+        @if (exportAllError(); as message) {
+          <p data-testid="sp-export-all-error" class="m-0 rounded-lg border border-(--danger-soft) bg-(--danger-bg) px-3 py-2 text-(length:--fs-13) text-(--danger-strong)" role="alert">{{ message }}</p>
+        }
         @if (exportError(); as message) {
           <p class="m-0 rounded-lg border border-(--danger-soft) bg-(--danger-bg) px-3 py-2 text-(length:--fs-13) text-(--danger-strong)" role="alert">
             {{ message }}
@@ -290,6 +306,7 @@ export class SpResultsPage {
   protected readonly ctx = inject(SpContext);
   private readonly api = inject(SpApi);
   private readonly csv = inject(SpCsvDownload);
+  private readonly xlsx = inject(SpXlsxDownload);
 
   protected readonly headers = ['Code', 'Title', 'Type', 'Assessor comments', 'Answered by SP', 'QA status', 'Actions'];
   protected readonly stepStateLabel = STEP_STATE_LABEL;
@@ -477,13 +494,17 @@ export class SpResultsPage {
     // so a server that stops offering one hides it first, then the page asks again without its pick.
     effect(() => {
       const answer = this.current();
-      if (answer) this.ctx.learnFilters(answer.options);
+      if (!answer) return;
+      this.ctx.learnFilters(answer.options);
+      this.ctx.pruneExtraPicks(answer.options);
     });
   }
 
   protected readonly exporting = signal<number | null>(null);
   protected readonly exportError = signal<string | null>(null);
   protected readonly exportNotice = signal('');
+  protected readonly exportingAll = signal(false);
+  protected readonly exportAllError = signal<string | null>(null);
 
   protected onTimeline(value: string | null): void {
     if (!value) return;
@@ -518,6 +539,33 @@ export class SpResultsPage {
       this.exportError.set(`We could not export the comments of result ${row.resultCode}. ${toApiError(error).message}`);
     } finally {
       this.exporting.set(null);
+    }
+  }
+
+  /** QA-24: one file with every comment of the timeline, for the results the list shows (same filters, same program). */
+  protected async exportAll(): Promise<void> {
+    const timelineId = this.activeTimelineId();
+    if (timelineId === null || this.exportingAll()) return;
+    this.exportingAll.set(true);
+    this.exportAllError.set(null);
+    this.exportNotice.set('');
+    try {
+      await this.xlsx.download(timelineId, {
+        programId: this.ctx.programParam(),
+        status: this.ctx.statuses(),
+        resultTypeKey: this.ctx.resultTypes(),
+        ...this.extraQuery(),
+      });
+      this.exportNotice.set('Comments exported.');
+    } catch (error) {
+      // H4: a back without the route answers 404 without the SP envelope (an older back); retrying never fixes that.
+      // Any other cause (server error, network cut after the file started, an SP 404 for the timeline) is worth a retry.
+      const missing = toApiError(error);
+      this.exportAllError.set(
+        missing.status === 404 && missing.code !== SP_ERROR.NOT_FOUND ? 'Export is not available yet' : 'Download failed, try again',
+      );
+    } finally {
+      this.exportingAll.set(false);
     }
   }
 }

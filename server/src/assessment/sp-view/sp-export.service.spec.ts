@@ -125,7 +125,31 @@ describe('SpCommentsExportService.prepare', () => {
     );
     expect(spy).not.toHaveBeenCalled();
     expect(rows).toHaveLength(3);
-    expect(rows[0]!.slice(4)).toEqual(Array(10).fill(''));
+    expect(rows[0]!.slice(4)).toEqual(Array(16).fill(''));
+  });
+
+  it('reads the comments of a result moved ahead early while the programs step is upcoming', async () => {
+    const { world, service, spy } = build(3, {
+      at: new Date('2026-11-05T10:00:00Z'),
+    });
+    world.memberships[0]!.movedToStepTwoAt = new Date('2026-11-04T10:00:00Z');
+    world.comments.push({
+      assessmentId: 2,
+      authorId: 9,
+      state: 'open',
+      id: 2,
+      fieldKey: 'general.title',
+      body: 'Not moved yet',
+      visibleToProgramAt: new Date('2026-11-04T12:00:00Z'),
+    });
+    const rows = await drain(
+      (await service.prepare(session, 1, undefined, NONE)).rows,
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![1]).toEqual([1001]);
+    const byCode = (code: number) => rows.filter((r) => r[0] === code);
+    expect(byCode(1001).map((r) => r[8])).toEqual(['Check this']);
+    expect(byCode(1002).map((r) => r[8])).toEqual(['']);
   });
 
   it('runs no statement when the timeline has no assessors step', async () => {
@@ -144,9 +168,17 @@ describe('SpCommentsExportService.prepare', () => {
     const rows = await drain(
       (await service.prepare(session, 1, undefined, NONE)).rows,
     );
-    expect(spy.mock.calls.map(([ids]) => ids.length)).toEqual([200, 200, 50]);
+    expect(spy.mock.calls.map(([, codes]) => codes.length)).toEqual([
+      200, 200, 50,
+    ]);
     expect(rows).toHaveLength(450);
-    expect(rows[0]![6]).toBe('Check this');
+    expect(rows[0]!.slice(4, 9)).toEqual([
+      1,
+      'Assessor',
+      'General',
+      'Title',
+      'Check this',
+    ]);
   });
 
   it('passes the scope 404 and the admin 400 through', async () => {
@@ -201,7 +233,58 @@ describe('SpCommentsExportService: the answer column (JD-7)', () => {
     const rows = await drain(
       (await service.prepare(session, 1, undefined, NONE)).rows,
     );
-    expect(rows[0]![9]).toBe('Disagreed');
-    expect(rows[0]![13]).toBe('');
+    expect(rows[0]![11]).toBe('Disagreed');
+    expect(rows[0]![15]).toBe('');
+  });
+});
+
+describe('SpCommentsExportService: every round (Santi, 2026-12-16)', () => {
+  it('adds the round-2 comments of a listed result with their role and the Lead decision, never the author', async () => {
+    const { world, service } = build(1);
+    world.memberships.push({
+      id: 50,
+      timelineId: 1,
+      resultCode: 1001,
+      title: 'Result 1',
+      programId: 1,
+      resultTypeKey: 'CI',
+      round: 2,
+    });
+    world.assessments.push({
+      id: 50,
+      membershipId: 50,
+      stepPosition: 3,
+      status: 'pending',
+    });
+    world.comments.push({
+      assessmentId: 50,
+      authorId: 77,
+      state: 'open',
+      id: 2,
+      fieldKey: 'general.title',
+      body: 'Lead: add the DOI',
+      stepPosition: 3,
+      createdAt: new Date('2026-11-14T09:00:00Z'),
+    });
+    world.commentDecisions.push({
+      commentId: 1,
+      roleCode: 'LEAD_ASSESSOR',
+      decision: 'escalate',
+      body: 'Escalating',
+    });
+    const rows = await drain(
+      (await service.prepare(session, 1, undefined, NONE)).rows,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.slice(4, 6)).toEqual([1, 'Assessor']);
+    expect(rows[0]!.slice(16, 18)).toEqual(['Escalated to TPB', 'Escalating']);
+    expect(rows[1]!.slice(4, 9)).toEqual([
+      2,
+      'Lead assessor',
+      'General',
+      'Title',
+      'Lead: add the DOI',
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/77|author/);
   });
 });

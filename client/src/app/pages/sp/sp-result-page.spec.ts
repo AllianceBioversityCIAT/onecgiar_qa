@@ -12,6 +12,7 @@ import {
   startSpSession,
   until,
 } from '../../core/sp/sp-testing';
+import type { SpField } from '../../core/api/sp.models';
 import { SpContext } from './sp-context';
 import { spComment, spResult } from './sp-fixtures';
 import { SpResultPage } from './sp-result-page';
@@ -653,6 +654,60 @@ describe('SpResultPage', () => {
       await open(spResult());
       expect(reminders().length).toBe(0);
       expect(banner()).toBeNull();
+    });
+
+    describe('changed in Reporting (QA-21)', () => {
+      const text = (n: Element | null | undefined) => n?.textContent?.replace(/\s+/g, ' ').trim();
+      const openWith = async (changedInReporting?: SpField['changedInReporting'], extra: Partial<SpField> = {}) => {
+        const r = spResult({ counts: { comments: 1, answered: 1 } }, [answered(501, 'title', title.value)]);
+        const fields = r.sections[0].fields.map((f, i) => (i === 0 ? { ...f, ...extra, ...(changedInReporting ? { changedInReporting } : {}) } : f));
+        await open({ ...r, sections: [{ ...r.sections[0], fields }, ...r.sections.slice(1)] });
+      };
+
+      it('without the key it is the same as before: the reminder, no "Now in Reporting"', async () => {
+        await openWith();
+        expect(reminders().length).toBe(1);
+        expect(el().querySelector('[data-testid=sp-now-in-reporting]')).toBeNull();
+        expect(el().querySelector('[data-testid=sp-changed-in-reporting]')).toBeNull();
+      });
+
+      it('with the key and a value: no reminder, no notice, "Now in Reporting:" with the value and its labels', async () => {
+        await openWith(
+          { detectedAt: '2026-12-16T14:02:11.000Z', value: ['CENTER-05'], labels: { centers: { 'CENTER-05': 'CIAT' } } },
+          { value: ['CENTER-01'], labels: { centers: { 'CENTER-01': 'IITA' } }, comments: [answered(501, 'title', ['CENTER-01'])] },
+        );
+        expect(reminders().length).toBe(0);
+        expect(banner()).toBeNull();
+        const now = card('Title').querySelector('[data-testid=sp-now-in-reporting]');
+        expect(text(now)).toContain('Now in Reporting:');
+        expect(text(now)).toContain('CIAT');
+        expect(text(now)).not.toContain('CENTER-05');
+        expect(text(now)).toContain('16 Dec 2026, 15:02');
+      });
+
+      it('the current value never borrows the element names paired with the OLD entries (same length, other entries)', async () => {
+        await openWith(
+          { detectedAt: '2026-12-16T14:02:11.000Z', value: [{ readiness_name: 'Replaced entry' }, { readiness_name: 'Second new entry' }] },
+          {
+            value: [{ readiness_name: 'Old entry' }, { readiness_name: 'Second old entry' }],
+            entryElements: [{ resultId: 11, label: '11 - Old element A' }, { resultId: 12, label: '12 - Old element B' }],
+            comments: [answered(501, 'title', [{ readiness_name: 'Old entry' }, { readiness_name: 'Second old entry' }])],
+          },
+        );
+        const now = text(card('Title').querySelector('[data-testid=sp-now-in-reporting]'));
+        expect(now).toContain('Replaced entry');
+        expect(now).not.toContain('Old element');
+        // The field's own value keeps its names: they do belong to it.
+        expect(text(card('Title'))).toContain('Old element A');
+      });
+
+      it('with the key and no value (read only, Reporting down): no reminder, an honest "Updated in Reporting" with the date', async () => {
+        await openWith({ detectedAt: '2026-12-16T14:02:11.000Z' });
+        expect(reminders().length).toBe(0);
+        expect(banner()).toBeNull();
+        expect(el().querySelector('[data-testid=sp-now-in-reporting]')).toBeNull();
+        expect(text(card('Title').querySelector('[data-testid=sp-changed-in-reporting]'))).toBe('Updated in Reporting on 16 Dec 2026, 15:02 (Rome time)');
+      });
     });
 
     it('accepting a comment shows the reminder and the notice at once', async () => {

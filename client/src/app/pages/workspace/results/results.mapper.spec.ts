@@ -182,6 +182,42 @@ describe('results.mapper', () => {
     });
   });
 
+  describe('timeline picker for an admin: the timeline\'s live step, not the next reviewer row (Cami, 16-Dec)', () => {
+    const steps = [
+      { position: 1, audience: 'ASSESSOR', name: 'Assessment', opensAt: '2026-12-01T09:00', closesAt: '2026-12-10T18:00', status: 'closed' },
+      { position: 2, audience: 'SP', name: 'Programs', opensAt: '2026-12-11T09:00', closesAt: '2026-12-16T17:59', status: 'in_progress' },
+      { position: 3, audience: 'LEAD_ASSESSOR', name: 'Lead', opensAt: '2026-12-17T00:00', closesAt: '2026-12-20T18:00', status: 'upcoming' },
+    ] as unknown as WorklistTimeline['steps'];
+    const step3 = { position: 3, name: 'Lead', opensAt: '2026-12-17T00:00', closesAt: '2026-12-20T18:00', state: 'upcoming' as const };
+
+    it('admin: step 3 upcoming from the back, steps[] with step 2 open: the picker says step 2 is open', () => {
+      const [o] = timelineOptions([timeline({ roles: ['ADMIN'], step: step3, steps })]);
+      expect(o.tag).toBe('Open');
+      expect(o.description).toBe('Open · closes 16 Dec 2026, 17:59 CET (Rome)');
+    });
+
+    it('admin, nothing open: the first upcoming step; all closed: the last', () => {
+      const up = steps!.map((s) => (s.position === 2 ? { ...s, status: 'closed' as const } : s));
+      expect(timelineOptions([timeline({ roles: ['ADMIN'], step: step3, steps: up })])[0]).toMatchObject({ tag: 'Upcoming', description: 'Opens 17 Dec 2026, 00:00 CET (Rome)' });
+      const done = steps!.map((s) => ({ ...s, status: 'closed' as const }));
+      expect(timelineOptions([timeline({ roles: ['ADMIN'], step: step3, steps: done })])[0]).toMatchObject({ tag: 'Closed', description: 'Closed 20 Dec 2026, 18:00 CET (Rome)' });
+    });
+
+    it('admin without steps[] (older server): keeps the step it was sent', () => {
+      expect(timelineOptions([timeline({ roles: ['ADMIN'], step: step3 })])[0].tag).toBe('Upcoming');
+    });
+
+    it('a reviewer (not admin) keeps their own step', () => {
+      const [o] = timelineOptions([timeline({ roles: ['LEAD_ASSESSOR'], step: step3, steps })]);
+      expect(o.tag).toBe('Upcoming');
+      expect(o.description).toBe('Opens 17 Dec 2026, 00:00 CET (Rome)');
+    });
+
+    it('an admin who is also a reviewer keeps their reviewer step', () => {
+      expect(timelineOptions([timeline({ roles: ['ADMIN', 'LEAD_ASSESSOR'], step: step3, steps })])[0].tag).toBe('Upcoming');
+    });
+  });
+
   it('read-only reason from the timeline: admin only, no step, upcoming, closed; none when writable', () => {
     expect(readOnlyReasonOf(timeline(), true)).toBeNull();
     expect(readOnlyReasonOf(timeline({ roles: ['ADMIN'] }), false)).toBe('admin_read_only');

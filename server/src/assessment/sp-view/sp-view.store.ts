@@ -25,6 +25,10 @@ import {
   type CommentValueCopy,
 } from '../../database/drizzle/schema/assessment-comments.js';
 import { commentClarificationAnswers } from '../../database/drizzle/schema/comment-clarification-answers.js';
+import {
+  commentDecisions,
+  type CommentDecisionKind,
+} from '../../database/drizzle/schema/comment-decisions.js';
 import { cycles } from '../../database/drizzle/schema/cycles.js';
 import {
   resultAssessments,
@@ -46,6 +50,7 @@ import {
   timelines,
   type TimelineKind,
 } from '../../database/drizzle/schema/timelines.js';
+import { RoleCode } from '../../users/permissions.js';
 import type { WorklistStep } from '../worklist.store.js';
 import { programStateSql } from '../program-side-state.sql.js';
 
@@ -162,6 +167,14 @@ export interface SpCommentScope {
 export interface SpExportCommentRecord {
   commentId: number;
   membershipId: number;
+  /** The result the comment belongs to (its round-1 or round-2 membership). */
+  resultCode: number;
+  /** `timeline_results.entry_round` of the comment's membership. */
+  round: number;
+  /** The step the comment was written in: its audience is the role shown. */
+  stepPosition: number;
+  /** A QA Admin acting as the step's role wrote it. */
+  actedAsAdmin: boolean;
   fieldKey: string;
   body: string;
   state: CommentState;
@@ -171,6 +184,11 @@ export interface SpExportCommentRecord {
   responderName: string | null;
   respondedAt: Date | null;
   clarificationAnswer: string | null;
+  /** The Lead assessor's and the TPB's decision on the comment, with their text (SP export, all rounds). */
+  leadDecision: CommentDecisionKind | null;
+  leadBody: string | null;
+  tpbDecision: CommentDecisionKind | null;
+  tpbBody: string | null;
 }
 
 export interface SpOwnerRecord {
@@ -203,10 +221,16 @@ export interface SpViewStore {
   findClarificationAnswers(
     commentIds: readonly number[],
   ): Promise<ClarificationAnswerRecord[]>;
-  /** One statement (none for no id): the visible comments of these memberships (at most 200) at the assessors' step, each with its latest response and the answer to that response. */
+  /**
+   * One statement (none for no code): every live comment of these results (at most 200) in the
+   * timeline, over all their memberships (round 1 and round 2) and steps, each with its latest
+   * response, the answer to that response, and the Lead's and TPB's decisions. A comment of the
+   * assessors' step counts only once visible to the program. Never an author.
+   */
   findExportComments(
-    membershipIds: readonly number[],
-    stepPosition: number,
+    timelineId: number,
+    resultCodes: readonly number[],
+    assessorsStepPosition: number,
   ): Promise<SpExportCommentRecord[]>;
   /** One statement: a comment with its assessment and membership; null when there is none. */
   findCommentScope(commentId: number): Promise<SpCommentScope | null>;
@@ -527,10 +551,13 @@ export class DrizzleSpViewStore implements SpViewStore {
   }
 
   buildExportCommentsQuery(
-    membershipIds: readonly number[],
-    stepPosition: number,
+    timelineId: number,
+    resultCodes: readonly number[],
+    assessorsStepPosition: number,
   ) {
     const r = spCommentResponses;
+    const lead = alias(commentDecisions, 'lead_decision');
+    const tpb = alias(commentDecisions, 'tpb_decision');
     // The latest response of the comment, as one scalar (the admin export's pattern).
     const latestResponseId = sql`(SELECT MAX(${id('latest_response')}.${id('id')}) FROM ${id('sp_comment_responses')} ${id('latest_response')} WHERE ${id('latest_response')}.${id('comment_id')} = ${c.id})`;
     return (
@@ -538,6 +565,10 @@ export class DrizzleSpViewStore implements SpViewStore {
         .select({
           commentId: c.id,
           membershipId: a.timelineResultId,
+          resultCode: t.resultCode,
+          round: t.entryRound,
+          stepPosition: c.stepPosition,
+          actedAsAdmin: c.actedAsAdmin,
           fieldKey: c.fieldKey,
           body: c.body,
           state: c.state,
@@ -547,34 +578,65 @@ export class DrizzleSpViewStore implements SpViewStore {
           responderName: r.responderName,
           respondedAt: r.createdAt,
           clarificationAnswer: commentClarificationAnswers.body,
+          leadDecision: lead.decision,
+          leadBody: sql<string | null>`nullif(${lead.body}, '')`,
+          tpbDecision: tpb.decision,
+          tpbBody: sql<string | null>`nullif(${tpb.body}, '')`,
         })
         .from(c)
         .innerJoin(a, eq(a.id, c.assessmentId))
+        .innerJoin(t, eq(t.id, a.timelineResultId))
         .leftJoin(r, and(eq(r.commentId, c.id), eq(r.id, latestResponseId)))
         // The answer to THAT response only (JD-7): an older response's answer never shows.
         .leftJoin(
           commentClarificationAnswers,
           eq(commentClarificationAnswers.responseId, r.id),
         )
+        .leftJoin(
+          lead,
+          and(
+            eq(lead.commentId, c.id),
+            eq(lead.roleCode, RoleCode.LEAD_ASSESSOR),
+          ),
+        )
+        .leftJoin(
+          tpb,
+          and(eq(tpb.commentId, c.id), eq(tpb.roleCode, RoleCode.TPB)),
+        )
         .where(
           and(
-            inArray(a.timelineResultId, [...membershipIds]),
-            eq(a.stepPosition, stepPosition),
-            isNotNull(c.visibleToProgramAt),
+            eq(t.timelineId, timelineId),
+            inArray(t.resultCode, [...resultCodes]),
+            // An assessors' comment the program has not been shown yet stays out.
+            or(
+              ne(c.stepPosition, assessorsStepPosition),
+              isNotNull(c.visibleToProgramAt),
+            ),
             isNull(c.deletedAt),
             ne(c.state, 'withdrawn'),
           ),
         )
-        .orderBy(asc(a.timelineResultId), asc(c.createdAt), asc(c.id))
+        .orderBy(
+          asc(t.resultCode),
+          asc(t.entryRound),
+          asc(c.stepPosition),
+          asc(c.createdAt),
+          asc(c.id),
+        )
     );
   }
 
   async findExportComments(
-    membershipIds: readonly number[],
-    stepPosition: number,
+    timelineId: number,
+    resultCodes: readonly number[],
+    assessorsStepPosition: number,
   ): Promise<SpExportCommentRecord[]> {
-    if (membershipIds.length === 0) return [];
-    return await this.buildExportCommentsQuery(membershipIds, stepPosition);
+    if (resultCodes.length === 0) return [];
+    return await this.buildExportCommentsQuery(
+      timelineId,
+      resultCodes,
+      assessorsStepPosition,
+    );
   }
 
   buildCommentScopeQuery(commentId: number) {

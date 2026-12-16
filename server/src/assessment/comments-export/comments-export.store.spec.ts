@@ -16,8 +16,10 @@ describe('DrizzleCommentsExportStore (F-061)', () => {
     const { sql, params } = store.buildRowsQuery([11, 12], {}).toSQL();
     const text = normalized(sql);
     expect(text.match(/\bselect\b/gi)).toHaveLength(2); // the statement + the latest-response MAX(id) subquery
+    expect(text).toContain('`listed_row`.`id` in (?, ?)');
+    // LRL-R-2: a round-2 row also reads its round-1 membership's comments.
     expect(text).toContain(
-      '`result_assessments`.`timeline_result_id` in (?, ?)',
+      'inner join `timeline_results` `listed_row` on (`listed_row`.`id` = `result_assessments`.`timeline_result_id` or `listed_row`.`previous_membership_id` = `result_assessments`.`timeline_result_id`)',
     );
     expect(params).toEqual(expect.arrayContaining([11, 12]));
     expect(text).not.toMatch(/email/i);

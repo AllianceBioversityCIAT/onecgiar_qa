@@ -91,28 +91,48 @@ export class SpCommentsExportService {
     const started = Date.now();
     const position = context.assessmentStepPosition;
     // JD-6: no statement before the programs step starts or without an assessors' step.
-    const read = commentsVisibleIn(context.stepState) && position !== null;
+    const visible = commentsVisibleIn(context.stepState);
+    // @akili-spec changes/move-ahead-early-step-two (MAS-R-4, DD-5): while the programs
+    // step is `upcoming`, a result moved ahead early already shows its comments in the
+    // list and the detail, so the export reads them too, for those rows only. The list
+    // counts comments of a row only under that same rule, so a count above 0 marks it.
+    const movedVisible = !visible && commentsVisibleIn(context.stepState, true);
+    const audiences = new Map(
+      context.timeline.steps.map((s) => [s.position, s.audience]),
+    );
     let count = 0;
     for (let i = 0; i < items.length; i += SP_EXPORT_PAGE_SIZE) {
       const page = items.slice(i, i + SP_EXPORT_PAGE_SIZE);
-      const records = read
-        ? await this.store.findExportComments(
-            page.map((x) => x.record.membershipId),
-            position,
-          )
-        : [];
-      const byMembership = new Map<number, SpExportCommentRecord[]>();
+      // Every round of each listed result: its round-1 and round-2 memberships (Santi, 2026-12-16).
+      const codes =
+        position === null
+          ? []
+          : visible
+            ? page.map((x) => x.row.resultCode)
+            : movedVisible
+              ? page.filter((x) => x.record.comments > 0).map((x) => x.row.resultCode)
+              : [];
+      const records =
+        position !== null && codes.length > 0
+          ? await this.store.findExportComments(
+              context.timeline.id,
+              codes,
+              position,
+            )
+          : [];
+      const byResult = new Map<number, SpExportCommentRecord[]>();
       for (const record of records) {
-        byMembership.set(record.membershipId, [
-          ...(byMembership.get(record.membershipId) ?? []),
+        byResult.set(record.resultCode, [
+          ...(byResult.get(record.resultCode) ?? []),
           record,
         ]);
       }
-      for (const { record, row } of page) {
+      for (const { row } of page) {
         for (const cells of spExportRows(
           row,
-          byMembership.get(record.membershipId) ?? [],
+          byResult.get(row.resultCode) ?? [],
           fields,
+          audiences,
         )) {
           count++;
           yield cells;
