@@ -126,12 +126,12 @@ describe('TimelineDrawer', () => {
     drawer['removeRow'](0);
     await settle(fixture);
     expect(drawer['draft']().steps[0].batch).toBe(true);
-    expect(drawer['stepsError']()).not.toBe('Step 1 must load results.');
+    expect(drawer['stepsError']()).not.toBe('Step 1 must have "Results enter here" on.');
   });
 
   it('an existing timeline (steps fixed, the edit sends no round) is never blocked by the rounds rule', async () => {
     const fixture = TestBed.createComponent(Host);
-    // A timeline saved before the 2-round cap, with 3 "Loads results" steps: it must still be editable (name, dates).
+    // A timeline saved before the 2-round cap, with 3 "Results enter here" steps: it must still be editable (name, dates).
     fixture.componentInstance.request.set({ timeline: { ...SUB, steps: SUB.steps.map((p, i) => ({ ...p, batch: true, round: i + 1 })) } });
     await settle(fixture);
 
