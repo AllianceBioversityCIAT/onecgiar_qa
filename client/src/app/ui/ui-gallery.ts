@@ -115,8 +115,8 @@ const BTN_PRIMARY =
         <h2 id="g-controls" class="m-0 text-(length:--fs-16) font-bold text-(--text)">qa-switch · qa-segmented</h2>
         <div class="flex flex-wrap items-center gap-6">
           <label class="flex items-center gap-2.5 text-(length:--fs-13) text-(--text-2)">
-            <qa-switch [(checked)]="switchOn" aria-label="Step 1 loads results" />
-            Step 1 loads results ({{ switchOn() ? 'on' : 'off' }})
+            <qa-switch [(checked)]="switchOn" aria-label="Results enter QA at step 1" />
+            Results enter QA at step 1 ({{ switchOn() ? 'on' : 'off' }})
           </label>
           <span class="flex items-center gap-2.5 text-(length:--fs-13) text-(--text-4)">
             <qa-switch [checked]="false" disabled aria-label="Core field (locked)" /> Disabled
