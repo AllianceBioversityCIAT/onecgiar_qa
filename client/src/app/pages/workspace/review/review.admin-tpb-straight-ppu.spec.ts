@@ -68,7 +68,10 @@ describe('Admin acting as TPB on a result sent straight to the PPU', () => {
   it('the header does not present the TPB step as the one in progress', () => {
     const view = adminTpbStraightToPpu();
     expect(toHeaderVm(view).step).not.toMatch(/Third-Party Broker|TPB/);
-    expect(readOnlyBanner('step_closed', view, 'tpb')).not.toMatch(/Third-Party Broker|TPB/);
+    // The banner says why there is nothing to do, never "<TPB step> is closed" nor "Sent to PPU is closed".
+    expect(readOnlyBanner('step_closed', view, 'tpb')).toBe('This result went straight to the PPU, so the TPB does not review it. The assessment is read only.');
+    expect(readOnlyBanner('step_upcoming', view, 'tpb')).toBe('This result went straight to the PPU, so the TPB does not review it. The assessment is read only.');
+    expect(readOnlyBanner('step_closed', view, 'tpb')).not.toMatch(/Third-Party Broker review|is closed/);
   });
 
   it('a mixed result (escalated, Pending for TPB review) and the TPB who really finished keep the TPB step and "In review"', async () => {
