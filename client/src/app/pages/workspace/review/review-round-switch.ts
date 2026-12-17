@@ -51,6 +51,8 @@ function finishDay(iso: string | null): string | null {
 function stateOf(round: ReviewRound, read: boolean, summary: AssessmentSummary | null | undefined, straightToPpu: boolean): Omit<RoundTab, 'round' | 'name'> {
   if (!read) return { state: round === 1 ? 'Earlier round, opens read only' : 'Latest round', day: null, dot: null };
   const status: string = summary?.status ?? 'pending';
+  // An Admin acting as TPB reads the TPB's own assessment (pending): the result went to the PPU, nobody reviews it for the TPB.
+  if (round === 2 && status === 'pending' && straightToPpu) return { state: SENT_TO_PPU, day: null, dot: ENDED.escalated.dot };
   if (status !== 'pending') {
     // A status a newer server adds shows as sent, in the neutral tint (as `qaStatusPill` does), never as "In review".
     const ended = Object.hasOwn(ENDED, status) ? ENDED[status as keyof typeof ENDED] : { label: status, dot: 'var(--st-pending-fg)' };
