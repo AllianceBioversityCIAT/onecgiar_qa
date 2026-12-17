@@ -67,12 +67,12 @@ The comment state changes at the end: an accepted comment with a live `not_imple
 | **TPB** | **Never a result with only not-implemented cases**: not in its list, not in its counts, not in the Overview lane; opening it by URL is the usual 404 (`worklist.store.ts:502-505`, TPB covers only when `leadEscalated && !ppuStraight`; `test/assessment-round-two-straight-ppu.e2e-spec.ts:88-96`). In a **mixed** result the TPB decides only the escalated comments. The not-implemented comment is **listed in the thread as context only**, `decidable: false`, `choices: []`, `state: 'not_implemented'`; deciding it is 409 `ASSESSMENT_DECISION_INVALID` (`round-two-rules.ts:243`; `test/assessment-round-two-tpb-ni.e2e-spec.ts:110-123`). Its field stays grey for the TPB, whatever the TPB marks on the escalated comments |
 | **PPU** | Gets the result straight (*Pending PPU*), or after the TPB's *Finish* in a mixed result. A case is a comment in state `tpb_sided_assessor` **or** `not_implemented`. For a not-implemented case `choices` is `['ppu_done']` (`round-two-rules.ts:299-301`). *Done* turns the field green; clearing a Done never ends the result; the result ends Quality Assessed, with one release, on the Done that leaves no case open while every core field is green. A mixed result shows both kinds: tell them apart by `leadDecision.decision` (`not_implemented` vs `escalate`) and by the presence of `tpbDecision` (`models/assessment.model.ts:263-275`) |
 | **Admin** | Reads *Pending PPU* / *Unresolved* in lists and counts, never *Pending for TPB review* for the straight route. Highlight column in the export (section 5) |
-| **Program (SP view and SP export)** | Reads the comment as its **own latest response**: *Accepted* or *Accepted with comment*, never *Not implemented* (`sp-view/sp-state.ts:14-21`). |
+| **Program (SP view and SP export)** | Reads the comment as its **own latest response**: *Accepted* or *Accepted with comment*, never *Not implemented* (`sp-view/sp-state.ts:14-21`). The SP view screen shows no Lead decision at all. The one exception is the SP export's *Lead assessor decision* column, which already names the Lead's decision (*Escalated to TPB*) and so reads *Not implemented (to PPU)* (section 5). |
 
 ## 4. Rules the front must not infer
 
 - Do not derive a TPB route from `status` alone: a *Pending PPU* result may have had no TPB step at all.
-- Do not show *Not implemented* to the program, anywhere.
+- Do not show *Not implemented* as a comment state on the program's screens: the SP view keeps *Accepted*. Only the SP export's *Lead assessor decision* cell names it.
 - Do not offer *Done* on a not-implemented comment to anyone but the PPU (or an Admin acting as PPU): only that reader gets `choices: ['ppu_done']`.
 
 ## 5. Export columns
