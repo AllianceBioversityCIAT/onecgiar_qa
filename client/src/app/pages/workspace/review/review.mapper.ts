@@ -44,6 +44,7 @@ import {
   isPendingItem,
   isStanding,
   isTpbKind,
+  leadSentStraightToPpu,
   openComments,
 } from '../../../core/domain/field-state';
 import { fieldLabel } from '../../../core/domain/field-label';
@@ -1309,14 +1310,22 @@ export function toTocVm(
  * QA-02 (a), read from the server status (front contract § 3): an Admin acting as TPB opened a round-2 result that sits at
  * Pending PPU while the TPB's own assessment never ended. A TPB who finished leaves it `escalated`, so this is a result the
  * Lead sent straight to the PPU: the TPB step is not the one in progress and never will be. A real TPB gets a 404 there.
+ * Once the PPU ends it (Quality Assessed, or Unresolved when step 5 closed) the status no longer tells it from a result the
+ * Lead closed itself, so the Lead's rulings decide (`leadSentStraightToPpu`, Santi on 10217 after the PPU's Done).
  */
-export function tpbNeverReviews(view: Pick<AssessmentView, 'round' | 'assessment' | 'header'> & Pick<Partial<AssessmentView>, 'actingRole'>): boolean {
+export function tpbNeverReviews(view: TpbNeverReviewsView): boolean {
   const role = view.header.reviewerRole ?? view.actingRole ?? null;
-  return view.round === 2 && role === 'TPB' && view.header.status === 'pending_ppu' && (view.assessment?.status ?? 'pending') === 'pending';
+  if (view.round !== 2 || role !== 'TPB' || (view.assessment?.status ?? 'pending') !== 'pending') return false;
+  if (view.header.status === 'pending_ppu') return true;
+  return PPU_ENDED.has(view.header.status) && leadSentStraightToPpu([...(view.sections ?? []).flatMap((s) => s.fields), ...(view.other ?? [])]);
 }
 
+type TpbNeverReviewsView = Pick<AssessmentView, 'round' | 'assessment' | 'header'> & Pick<Partial<AssessmentView>, 'actingRole' | 'sections' | 'other'>;
+/** Where a straight-to-PPU result ends after the PPU (qa-status.ts): Done on every case, or step 5 closed first. */
+const PPU_ENDED: ReadonlySet<string> = new Set(['quality_assessed', 'unresolved']);
+
 /** "Step 4 · name" of the step the view was built for; a result that never goes through the TPB names no TPB step. */
-function stepLabel(view: Pick<AssessmentView, 'round' | 'assessment' | 'header'> & Pick<Partial<AssessmentView>, 'actingRole'>): string | null {
+function stepLabel(view: TpbNeverReviewsView): string | null {
   if (tpbNeverReviews(view)) return 'Sent to PPU';
   return view.header.step ? `Step ${view.header.step.position} · ${view.header.step.name}` : null;
 }
@@ -1324,12 +1333,13 @@ function stepLabel(view: Pick<AssessmentView, 'round' | 'assessment' | 'header'>
 /** The read-only banner (FR-23). `stepName` is the role's step of the timeline. */
 export function readOnlyBanner(
   reason: AssessmentReadOnlyReason | null,
-  view: Pick<AssessmentView, 'assessment' | 'header'> & Pick<Partial<AssessmentView>, 'actingRoles' | 'actingRole' | 'round'>,
+  view: Pick<AssessmentView, 'assessment' | 'header'> & Pick<Partial<AssessmentView>, 'actingRoles' | 'actingRole' | 'round' | 'sections' | 'other'>,
   mode: ReviewerMode = 'assessor',
 ): string | null {
   const step = stepLabel({ ...view, round: view.round ?? 1 }) ?? 'Your step';
-  // QA-02 (a): no TPB step to name as open or closed; the result skipped it.
-  const skippedTpb = (reason === 'step_upcoming' || reason === 'step_closed') && tpbNeverReviews({ ...view, round: view.round ?? 1 });
+  // QA-02 (a): no TPB step to name as open or closed, and no role to pick to act on it; the result skipped it.
+  const skippedTpb =
+    (reason === 'step_upcoming' || reason === 'step_closed' || reason === 'admin_read_only') && tpbNeverReviews({ ...view, round: view.round ?? 1 });
   if (skippedTpb) return 'This result went straight to the PPU, so the TPB does not review it. The assessment is read only.';
   switch (reason) {
     case null:
