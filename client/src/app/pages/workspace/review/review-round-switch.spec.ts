@@ -86,6 +86,7 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
       fixture.detectChanges();
       expect(stateOf(tab(el, 2))).toBe('Sent to PPU on 01 Dec');
       // Only that end: an open round 2, or round 1, never takes the words.
+      fixture.componentRef.setInput('straightToPpu', false);
       fixture.componentRef.setInput('summaries', { 1: returned, 2: { status: 'pending', assessedBy: [], finishedAt: null } });
       fixture.detectChanges();
       expect(stateOf(tab(el, 2))).toBe('In review');
