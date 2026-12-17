@@ -32,9 +32,14 @@
       <span title="This field is shown for context and is not assessed." class="qa-tag qa-tag--view px-1.5 py-px">View only</span>
     }
     <qa-review-state-chips [states]="f.states" [answeredDate]="f.answeredDate" [attention]="!!f.pending" [landed]="settled()" />
+    @if (f.actions; as actions) {
+      <!-- Léa 2.4: the comments button reads next to "Commented N", not on the right over the description. -->
+      <qa-review-card-actions only="comments" [actions]="actions" [label]="f.label" (act)="act.emit($event)" />
+    }
   </div>
   @if (f.actions; as actions) {
     <qa-review-card-actions
+      only="rest"
       class="justify-end max-sm:justify-start"
       [actions]="actions"
       [label]="f.label"

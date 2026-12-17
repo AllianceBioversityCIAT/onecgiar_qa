@@ -3,7 +3,7 @@ import { Component, DestroyRef, computed, ElementRef, afterNextRender, inject, i
 import { RouterLink } from '@angular/router';
 import type { QaStatus } from '../../../core/api/assessment.models';
 import type { SortDir } from '../../../core/list/table-sort';
-import { QaLoadingImports, QaMenuImports, QaSelectImports, QaSelectOption } from '../../../ui';
+import { QaBadge, QaLoadingImports, QaMenuImports, QaSelectImports, QaSelectOption } from '../../../ui';
 
 /** Sorted on the server (worklist `sort`); the API keys of the visible columns. */
 export type SortKey = 'code' | 'title' | 'resultType' | 'comments' | 'answered' | 'status';
@@ -34,6 +34,8 @@ export interface ResultRowVm {
   readonly status: QaStatus;
   readonly statusLabel: string;
   readonly statusClass: string;
+  /** The caller leads this row's result type: a "Lead" chip beside the code (Léa, 16-Dec). */
+  readonly lead: boolean;
   /** move-ahead-early (§ 4): an unmoved row on a page the caller can write early; `null` = workable or page read only. */
   readonly lockedNote: string | null;
 }
@@ -128,7 +130,7 @@ const CELL = {
 /** Results table: sticky sortable headers, rows that open the review page, and a ⋯ menu on the rows that have an action. */
 @Component({
   selector: 'qa-results-table',
-  imports: [NgTemplateOutlet, RouterLink, QaLoadingImports, QaMenuImports, QaSelectImports],
+  imports: [NgTemplateOutlet, RouterLink, QaBadge, QaLoadingImports, QaMenuImports, QaSelectImports],
   // No own overflow: the sticky header row sticks to the scrolling <main> of the shell.
   host: { class: '@container relative block rounded-xl border border-(--border) bg-(--surface)' },
   template: `
@@ -204,6 +206,9 @@ const CELL = {
                 class="font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) font-semibold whitespace-nowrap text-(--accent) outline-none after:absolute after:inset-0 focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-(--primary)"
                 [class]="last && !footer() ? 'after:rounded-b-[11px]' : ''"
               >{{ r.code }}</a>
+              @if (r.lead) {
+                <qa-badge data-lead status="indigo" size="sm" title="You are the Lead assessor of this result type">Lead</qa-badge>
+              }
               @if (r.origin; as origin) {
                 <!-- Under the row link like the rest of the row, so a click on it opens the result too (the words say it all; the
                      hint is for screen readers). One line on cards; from 640px it wraps (large text) rather than overflow the 96px column. -->

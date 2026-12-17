@@ -21,6 +21,7 @@ import {
   ValidationsBody,
 } from '../../../core/api/assessment.models';
 import { AccessControl } from '../../../core/access/access-control';
+import { holdsLead } from '../../../core/access/holds-lead';
 import { awaitsLeadDecision, hasOpenComment, highlightOf, inScope, isAssessed, isGreen, isHighlighted, leadSentStraightToPpu } from '../../../core/domain/field-state';
 import { formatDay, splitMoment } from '../../../core/domain/rome-date';
 import { AuthSession } from '../../../core/auth/auth-session';
@@ -383,11 +384,14 @@ export class ReviewStore implements OnDestroy {
     const view = this.view();
     if (!view) return 'assessor';
     const type = view.header.resultType.key;
-    const holdsLead = (this.session.user()?.assignments ?? []).some(
-      (a) => a.role === 'LEAD_ASSESSOR' && (a.resultTypeKey === undefined || a.resultTypeKey === 'all' || a.resultTypeKey === type),
-    );
-    return reviewerModeOf(view, this.actingRole(), holdsLead);
+    return reviewerModeOf(view, this.actingRole(), holdsLead(this.session.user()?.assignments ?? [], type));
   });
+  /**
+   * The "Lead" chip of the header (Léa, 16-Dec): the caller reads the page as the Lead (`header.reviewerRole`, or the Admin's
+   * acting role). The view does not say which roles the caller holds on its timeline, and the Lead grant is global, so the
+   * grant alone never shows it (a Lead of the type assigned to this timeline only as Assessor must not read "Lead").
+   */
+  readonly leadOfResult = computed(() => this.view() !== null && this.mode() === 'lead');
 
   /** Only the newest load writes its answer (a quick switch of result never shows an older one). */
   private seq = 0;

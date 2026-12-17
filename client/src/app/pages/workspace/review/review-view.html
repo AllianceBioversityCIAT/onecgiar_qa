@@ -122,6 +122,9 @@
                     <!-- Status and its info button stay together, so the icon never wraps alone onto a line (phones). -->
                     <span class="inline-flex items-center gap-2">
                       <span class="inline-flex items-center gap-[5px] rounded-md px-2.5 py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap" [class]="h.statusClass">{{ h.status }}</span>
+                      @if (store.leadOfResult()) {
+                        <qa-badge data-lead status="indigo" size="sm" title="You are the Lead assessor of this result type">Lead</qa-badge>
+                      }
                       <qa-review-code-info [details]="h.details" />
                     </span>
                   </div>

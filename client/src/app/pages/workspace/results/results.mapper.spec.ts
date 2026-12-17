@@ -27,6 +27,14 @@ const timeline = (patch: Partial<WorklistTimeline> = {}): WorklistTimeline => ({
 });
 
 describe('results.mapper', () => {
+  it('Léa 2.7: the row says "lead" only when the caller holds a Lead assignment on its result type', () => {
+    const lead = [{ role: 'LEAD_ASSESSOR' as const, resultTypeKey: 'innovation_development' }];
+    expect(toRowVm(row(), false, lead).lead).toBe(true);
+    expect(toRowVm(row(), false, [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]).lead).toBe(false);
+    expect(toRowVm(row(), false, [{ role: 'ASSESSOR', resultTypeKey: 'innovation_development' }]).lead).toBe(false);
+    expect(toRowVm(row()).lead).toBe(false);
+  });
+
   it('not_finished: label "Not finished in round 1" and its own red pill (FR-9)', () => {
     expect(STATUS_LABELS.not_finished).toBe('Not finished in round 1');
     expect(toRowVm(row({ status: 'not_finished' }))).toMatchObject({ statusLabel: 'Not finished in round 1', statusClass: STATUS_CLASSES.not_finished });
