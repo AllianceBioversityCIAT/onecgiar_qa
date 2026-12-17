@@ -571,6 +571,7 @@ describe('OpenAPI document (e2e)', () => {
             'ASSESSMENT_FIELDS_UNREVIEWED',
             'ASSESSMENT_FINISHED',
             'ASSESSMENT_NO_FIELD_CONFIG',
+            'ASSESSMENT_PPU_STEP_MISSING',
             'ASSESSMENT_STEP_CLOSED',
           ],
         },

@@ -49,7 +49,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Recurrence +1 (KZ-changes--review-evidence-per-entry-1): a pure fail-closed function needed one case per branch (35); ~260 → ~507 LOC. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P2
 
@@ -59,4 +59,4 @@
 | Target | `docs/qa-context.md` — confirmed rules |
 | Edit | "- **Evidence per complementary entry (QA-15).** Each entry of an innovation package's complementary components names its innovation / enabler / solution (`entryElements`), paired by position with the bundle list; when the two lists do not match, no names are shown. *(Santi, 2026-12-15; spec `changes/review-evidence-per-entry`)*" |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-17) |

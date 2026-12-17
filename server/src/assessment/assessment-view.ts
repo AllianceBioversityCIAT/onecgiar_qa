@@ -569,6 +569,8 @@ export interface RoundViewInput {
    * the keys in `changed_fields`. Absent when that snapshot was not read.
    */
   previousValues?: ReadonlyMap<string, PreviousValue>;
+  /** @akili-spec changes/lead-not-implemented-highlight (LNI-R-1, DD-6): the timeline has a PPU step, so a Lead may be offered `not_implemented`. Absent = no. */
+  timelineHasPpuStep?: boolean;
 }
 
 /**
@@ -586,6 +588,8 @@ export function toThreadItems(
   escalatedOn: (key: string) => ReadonlySet<number> = () => new Set(),
   /** FR-11: the Lead's scope; the TPB and the PPU branches stay core-only. */
   scope: LeadScope = 'core',
+  /** LNI-R-1, DD-6: the timeline has a PPU step (the Lead's `not_implemented` is offered only then). */
+  timelineHasPpuStep = false,
 ): Map<string, ThreadItem[]> {
   const byComment = new Map<number, ThreadRow[]>();
   for (const row of rows) {
@@ -631,6 +635,7 @@ export function toThreadItems(
               fieldOf(head.fieldKey),
               role,
               scope,
+              timelineHasPpuStep,
             ),
           ].filter((choice) => !(blocked && choice === 'agree_program'));
     const item: ThreadItem = {
@@ -763,11 +768,15 @@ export function annotateForRound(
   const addEscalator = (key: string, id: number) =>
     escalators.set(key, (escalators.get(key) ?? new Set<number>()).add(id));
   for (const row of input.thread) {
-    if (row.decision === 'escalate') addEscalator(row.fieldKey, row.commentId);
+    // LNI-R-1 (C-3): a live `not_implemented` highlights the field like an escalate, so `agree_program` is hidden beside it.
+    if (row.decision === 'escalate' || row.decision === 'not_implemented') {
+      addEscalator(row.fieldKey, row.commentId);
+    }
   }
   for (const [key, field] of fieldsByKey) {
     for (const comment of field.comments) {
-      if (input.ownDecisions.get(comment.id)?.decision === 'escalate') {
+      const own = input.ownDecisions.get(comment.id)?.decision;
+      if (own === 'escalate' || own === 'not_implemented') {
         addEscalator(key, comment.id);
       }
     }
@@ -780,6 +789,7 @@ export function annotateForRound(
         input.ended,
         (key) => escalators.get(key) ?? new Set<number>(),
         scope,
+        input.timelineHasPpuStep === true,
       )
     : new Map<string, ThreadItem[]>();
 
@@ -806,6 +816,7 @@ export function annotateForRound(
               configured(field.key),
               input.role,
               scope,
+              input.timelineHasPpuStep === true,
             ),
           ];
       return {

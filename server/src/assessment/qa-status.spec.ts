@@ -416,6 +416,17 @@ describe('status in step 5 (P2-3917 FR-8, DD-P5)', () => {
       },
       'quality_assessed',
     ],
+    // @akili-spec changes/lead-not-implemented-highlight (LNI-R-3, LNI-R-7, P-6): no TPB row exists, the current step is the PPU row.
+    [
+      'straight route (no TPB row), step 5 open: Pending PPU, never Pending for TPB review',
+      { assessmentStatus: 'pending', currentStep: 'ppu', ppuStepClosed: false },
+      'pending_ppu',
+    ],
+    [
+      'straight route (no TPB row), step 5 closed: Unresolved',
+      { assessmentStatus: 'pending', currentStep: 'ppu', ppuStepClosed: true },
+      'unresolved',
+    ],
     [
       'a reader that leaves the closed step out never reads Unresolved',
       { assessmentStatus: 'escalated', currentStep: 'tpb' },

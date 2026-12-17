@@ -90,6 +90,13 @@ export interface CardStatusVm {
    * the PPU, an assessor, round 1, a field that is not core, or an older server that does not send `updated`).
    */
   readonly acceptedUnchanged?: boolean;
+  /**
+   * QA-02 (a): the field carries a not-implemented case still open (the Lead's live decision, or the case the PPU has
+   * not marked Done): the card head shows the same alert icon, with its own words, for every reviewer who reads the
+   * round-2 thread (Lead, TPB, PPU, Admin). False once the PPU's Done turned the field green. It wins over
+   * `acceptedUnchanged` (one icon).
+   */
+  readonly notImplemented?: boolean;
 }
 
 export interface ScaleCell {
@@ -204,6 +211,17 @@ export interface DecisionNoteVm {
   readonly date: string;
 }
 
+/**
+ * QA-02 (a): what kind of item a TPB or a PPU is reading, said in a short tag on the comment. The PPU gets both kinds
+ * of case in a mixed result; the TPB gets the not-implemented comment as context only.
+ */
+export interface CaseTagVm {
+  readonly kind: 'not_implemented' | 'tpb_sided_assessor';
+  readonly label: string;
+  /** One short line under the tag ('' = none). */
+  readonly hint: string;
+}
+
 /** How the program's answer reads: agreed (green), disagreed (red), or neither (a clarification). */
 export type ResponseTone = 'agreed' | 'disagreed' | 'neutral';
 
@@ -261,6 +279,8 @@ export interface ThreadItemVm {
   readonly lead: DecisionNoteVm | null;
   /** PPU: the TPB's decision and its justification, or null. */
   readonly tpb: DecisionNoteVm | null;
+  /** TPB and PPU (QA-02 a): the kind of item, or null (the Lead's page, and any item that is neither kind). */
+  readonly caseTag: CaseTagVm | null;
   /** PPU: the comment of a Done is optional (Lead and TPB decisions need one). */
   readonly noteOptional: boolean;
   /** The Lead may delete it (another reviewer's comment the program never answered, while the Lead writes). */

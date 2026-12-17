@@ -11,6 +11,7 @@ import {
   IN_TPB_STEP,
   plantProgramResponse,
   plantRoundOneComment,
+  ppuStep,
   seedRoundTwoWorld,
   tpbStep,
 } from './support/round-two-fixture.js';
@@ -427,6 +428,111 @@ describe('Round-2 decisions of the Lead (e2e)', () => {
   it('accepts exactly 2,000 characters', async () => {
     const res = await decide(7001, 'escalate', 'x'.repeat(2000));
     expect(res.status).toBe(200);
+  });
+
+  // @akili-spec changes/lead-not-implemented-highlight (LNI-R-1, LNI-R-2, LNI-R-8; DD-5, DD-6)
+  describe('LNI-R-1 not_implemented on an accepted core comment', () => {
+    const fieldOf = (view: any, key: string) =>
+      view.body.data.sections
+        .flatMap((s: { fields: Array<{ key: string; thread: any[] }> }) => s.fields)
+        .find((f: { key: string }) => f.key === key);
+    const itemOf = (view: any, id: number) =>
+      fieldOf(view, FIRST).thread.find(
+        (i: { commentId: number }) => i.commentId === id,
+      );
+
+    beforeEach(() => {
+      plantRoundOneComment(a, roundOneId, 7003, {
+        state: 'accepted',
+        fieldKey: FIRST,
+      });
+      plantProgramResponse(a, 1, 7003, 'accept', null, 22);
+    });
+
+    it('with a PPU step: offered beside escalate, stored with 200, the field grey, agree_program hidden and refused beside it', async () => {
+      a.world.timelines[0]!.steps.push(tpbStep(), ppuStep());
+
+      const before = await a.send('get', resultPath('', code), { token: lead() });
+      expect(itemOf(before, 7003)).toMatchObject({
+        decidable: true,
+        choices: ['escalate', 'not_implemented'],
+      });
+      expect(itemOf(before, 7001)).toMatchObject({
+        choices: ['agree_program', 'escalate'],
+      });
+
+      const res = await decide(7003, 'not_implemented', 'Not done in the new version');
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({
+        status: 'pending',
+        validations: [],
+        decision: { decision: 'not_implemented' },
+      });
+      expect(
+        a.world.audits.filter((x) => x.action === 'decision_set'),
+      ).toHaveLength(1);
+
+      const after = await a.send('get', resultPath('', code), { token: lead() });
+      expect(itemOf(after, 7001)).toMatchObject({ choices: ['escalate'] });
+      const refused = await decide(7001, 'agree_program');
+      expect(refused.status).toBe(409);
+      expect(refused.body.error).toMatchObject({
+        code: 'ASSESSMENT_FIELD_ESCALATED',
+        fields: [FIRST],
+      });
+    });
+
+    it('without a body: 400 VALIDATION_FAILED, nothing stored', async () => {
+      a.world.timelines[0]!.steps.push(tpbStep(), ppuStep());
+
+      const res = await a.send('put', decisionPath(code, 7003), {
+        token: lead(),
+        body: { decision: 'not_implemented' },
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_FAILED');
+      expect(a.world.commentDecisions).toEqual([]);
+    });
+
+    it('on a disagreed comment: 409 ASSESSMENT_DECISION_INVALID, nothing stored', async () => {
+      a.world.timelines[0]!.steps.push(tpbStep(), ppuStep());
+
+      const res = await decide(7001, 'not_implemented');
+
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('ASSESSMENT_DECISION_INVALID');
+      expect(a.world.commentDecisions).toEqual([]);
+    });
+
+    it('DD-6: on a timeline with no PPU step it is not offered and is 409 ASSESSMENT_DECISION_INVALID', async () => {
+      const view = await a.send('get', resultPath('', code), { token: lead() });
+      expect(itemOf(view, 7003)).toMatchObject({ choices: ['escalate'] });
+
+      const res = await decide(7003, 'not_implemented');
+
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('ASSESSMENT_DECISION_INVALID');
+      expect(a.world.commentDecisions).toEqual([]);
+    });
+
+    // The decide route is the Lead's only: a TPB, PPU or assessor finds no route (404), an admin not acting as Lead is read only (403).
+    it.each([
+      ['TPB', 'sub-tpb', 404],
+      ['PPU', 'sub-ppu', 404],
+      ['assessor', 'sub-assessor', 404],
+      ['admin not acting as Lead', 'sub-admin', 403],
+    ])('%s posting it is refused and nothing is stored', async (_role, sub, status) => {
+      a.world.timelines[0]!.steps.push(tpbStep(), ppuStep());
+
+      const res = await a.send('put', decisionPath(code, 7003), {
+        token: bearer(sub),
+        body: { decision: 'not_implemented', body: 'Not done' },
+      });
+
+      expect(res.status).toBe(status);
+      expect(a.world.commentDecisions).toEqual([]);
+    });
   });
 
   describe('FR-12 Last agree turns it green', () => {

@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import type { AssessmentField } from '../../../core/api/assessment.models';
 import { ReviewFieldCard } from './review-field-card';
 import { toFieldVm, toReviewVm } from './review.mapper';
-import { field, viewFixture } from './review.api-fixture';
+import { comment, field, viewFixture } from './review.api-fixture';
 
 describe('ReviewFieldCard: "Now in Reporting" (FR-7)', () => {
   const render = (changedInReporting: { detectedAt: string; value?: unknown }): string => {
@@ -209,7 +209,39 @@ describe('ReviewFieldCard: actions on the label line (F-011)', () => {
     // the value is below the row, not inside it
     expect(head.textContent).not.toContain('Seed systems');
     expect(el.textContent).toContain('Seed systems');
-    expect(el.querySelectorAll('qa-review-card-actions')).toHaveLength(1);
+    // Léa 2.4: the comments button is not in this group any more (see the next test).
+    expect(head.lastElementChild!.querySelector('[data-comments-button]')).toBeNull();
+  });
+
+  it('Léa 2.4: "Add comment" / "View comments" sits right after the state chips, on the label side, not on the right with Approve', () => {
+    const el = render(true);
+    const head = el.querySelector('[data-testid="review-card-head"]')!;
+    const labelRow = head.firstElementChild as HTMLElement;
+    const buttons = el.querySelectorAll('[data-comments-button]');
+    expect(buttons).toHaveLength(1);
+    expect(labelRow.contains(buttons[0])).toBe(true);
+    expect(buttons[0].textContent).toContain('Add comment');
+    // After the chips in the same row, so it reads next to "Not reviewed" / "Commented N".
+    const chips = labelRow.querySelector('qa-review-state-chips')!;
+    expect(chips.compareDocumentPosition(buttons[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The right group keeps Approve and nothing else.
+    const right = head.lastElementChild as HTMLElement;
+    expect(right.textContent).toContain('Approve');
+    expect(right.textContent).not.toContain('comment');
+  });
+
+  it('Léa 2.4: a read-only card with comments still offers "View comments" (label side), with no right group', () => {
+    const fixture = TestBed.createComponent(ReviewFieldCard);
+    const f = field({ key: 'general.title', label: 'Title of Result', actionable: true, core: true, value: 'Seed systems', comments: [comment()] });
+    fixture.componentRef.setInput('field', toFieldVm(f, false));
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const head = el.querySelector('[data-testid="review-card-head"]')!;
+    const button = el.querySelector('[data-comments-button]')!;
+    expect(button.textContent).toContain('View comments');
+    expect((head.firstElementChild as HTMLElement).contains(button)).toBe(true);
+    expect(head.children).toHaveLength(2);
+    expect((head.lastElementChild as HTMLElement).classList).toContain('hidden');
   });
 
   it('wraps instead of squeezing (phone and 200% text): the row wraps, the label row yields the full width on a phone, no fixed heights', () => {
@@ -219,11 +251,11 @@ describe('ReviewFieldCard: actions on the label line (F-011)', () => {
     const labelRow = head.firstElementChild as HTMLElement;
     expect(labelRow.classList).toContain('max-sm:basis-full');
     expect(labelRow.classList).toContain('min-w-0');
-    for (const el of [head, labelRow, head.querySelector('qa-review-card-actions')!]) {
+    for (const el of [head, labelRow, head.lastElementChild!]) {
       expect([...el.classList].filter((c) => /^(max-sm:)?h-(\d|\[)/.test(c))).toEqual([]);
       expect(el.classList).not.toContain('whitespace-nowrap');
     }
-    expect(head.querySelector('qa-review-card-actions')!.classList).toContain('max-sm:justify-start');
+    expect(head.lastElementChild!.classList).toContain('max-sm:justify-start');
   });
 
   it('a read-only card has no actions in the row', () => {

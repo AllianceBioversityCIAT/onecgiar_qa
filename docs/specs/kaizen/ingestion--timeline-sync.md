@@ -68,7 +68,7 @@
 | Target | `docs/specs/general-setup/tasks.md` — task Scope / Consumers guidance |
 | Edit | "A task that changes a behavior owns rewriting every existing test that pins the old behavior, whatever file it lives in. List them in its Scope (`git grep` the old value), and never leave them to the task that owns the file." |
 | Severity | Medium |
-| Status | deferred |
+| Status | applied (2026-12-17) — re-targeted to `docs/specs/general-setup/task.md` (Consumers row) |
 | Apply note | Target `general-setup/tasks.md` does not exist; the template is `task.md` — re-target at next pass. |
 
 ### P3

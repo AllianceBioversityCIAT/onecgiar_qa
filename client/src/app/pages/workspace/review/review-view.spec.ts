@@ -230,6 +230,32 @@ describe('ReviewView on the assessment API', () => {
       expect(context.getAttribute('title')).toBe('Official timeline 2026 · Step 1 · Assessment');
     });
 
+    it('Léa 2.7: a Lead reading round 2 as Lead (reviewerRole LEAD_ASSESSOR) sees the "Lead" chip', async () => {
+      TestBed.overrideProvider(AuthSession, { useValue: { user: signal({ id: 77, assignments: [{ role: 'LEAD_ASSESSOR', resultTypeKey: '*' }] }) } });
+      api.view.mockReturnValue(of({ ...viewFixture(), header: { ...viewFixture().header, reviewerRole: 'LEAD_ASSESSOR' as const } }));
+      const lead = await open();
+      expect(lead.querySelector('[data-testid="review-header-meta"] [data-lead]')?.textContent?.trim()).toBe('Lead');
+    });
+
+    it('Léa 2.7: a Lead grant alone (reading as Assessor, the server cannot say it leads THIS timeline) shows no chip', async () => {
+      TestBed.overrideProvider(AuthSession, { useValue: { user: signal({ id: 78, assignments: [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }] }) } });
+      api.view.mockReturnValue(of({ ...viewFixture(), header: { ...viewFixture().header, reviewerRole: 'ASSESSOR' as const } }));
+      const el = await open();
+      expect(el.querySelector('[data-lead]')).toBeNull();
+    });
+
+    it('Léa 2.7: no "Lead" chip for a plain assessor', async () => {
+      TestBed.overrideProvider(AuthSession, { useValue: { user: signal({ id: 79, assignments: [{ role: 'ASSESSOR', resultTypeKey: 'policy_change' }] }) } });
+      const el = await open();
+      expect(el.querySelector('[data-lead]')).toBeNull();
+    });
+
+    it('Léa 2.7: an Admin acting as Lead (reviewerRole LEAD_ASSESSOR) sees the chip', async () => {
+      api.view.mockReturnValue(of({ ...viewFixture(), header: { ...viewFixture().header, reviewerRole: 'LEAD_ASSESSOR' as const } }));
+      const el = await open();
+      expect(el.querySelector('[data-testid="review-header-meta"] [data-lead]')?.textContent?.trim()).toBe('Lead');
+    });
+
     it('reads the timeline of the URL; without one it opens the default timeline', async () => {
       await open();
       expect(api.view).toHaveBeenLastCalledWith(29, 9890);
@@ -2221,10 +2247,11 @@ describe('ReviewView on the assessment API', () => {
       const el = await open();
       const section = el.querySelector('section[aria-labelledby="review-section-title"]')!;
       expect(buttons(section).map((b) => b.getAttribute('aria-label') ?? text(b))).toEqual([
-        'Undo approval of Title of Result',
+        // Léa 2.4: the comments button comes right after the state chips, before the card's other buttons.
         'Add comment for Title of Result',
-        'Approve Description of Result',
+        'Undo approval of Title of Result',
         'View comments1 for Description of Result',
+        'Approve Description of Result',
       ]);
       for (const b of buttons(section)) expect(b.tabIndex).toBeGreaterThanOrEqual(0);
 
@@ -2237,10 +2264,10 @@ describe('ReviewView on the assessment API', () => {
       harness.detectChanges();
       expect(text(el.querySelector('#review-section-title')!)).toBe('Geographic location');
       expect(buttons(el.querySelector('section')!).map((b) => b.getAttribute('aria-label') ?? text(b))).toEqual([
-        'Approve Countries',
         'Add comment for Countries',
-        'Approve Regions',
+        'Approve Countries',
         'Add comment for Regions',
+        'Approve Regions',
       ]);
     });
 

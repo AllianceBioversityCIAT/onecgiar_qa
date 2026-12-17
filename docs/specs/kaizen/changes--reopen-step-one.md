@@ -51,7 +51,7 @@
 | Target | `server/src/database/AGENTS.md` § Migrations and seeds |
 | Edit | "A migration on a feature branch that goes to `dev` before `staging` is written safe to run twice (`CREATE TABLE IF NOT EXISTS`; an `information_schema` guard + PREPARE per DDL). At the staging merge it is regenerated with the next free number and a `when` above staging's last entry. `dev` keeps every journal row TEST already applied." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P2
 
@@ -61,7 +61,7 @@
 | Target | `docs/specs/general-setup/requirements.md` (requirements checklist) |
 | Edit | "A rule that depends on a step window ('before step N opens', 'while step N is open') cites the real gap between the steps on an existing timeline (qatest or PROD) before the requirement is approved." |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P3
 
@@ -71,7 +71,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add `changes/reopen-step-one` to the source specs; recurrence 24 → 25 (three budget raises; test LOC 1,800 → 7,300). |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P4
 
@@ -81,7 +81,7 @@
 | Target | `server/src/assessment/AGENTS.md` (file table) |
 | Edit | Add rows: "`step-reopen-rules.ts`, `step-reopen.service.ts`, `step-reopen.store.ts`, `step-reopen.controller.ts` — Admin reopen of a closed step 1 (preview, reopen, latest; F-060)" and "`relock.service.ts`, `relock.store.ts` — the re-lock outbox to Reporting intake, dispatched by `release-sweeper.ts`". |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P5
 
@@ -91,4 +91,4 @@
 | Target | `docs/trd/trd.md` § 5 Data Model (row of `assessment_releases`) |
 | Edit | Replace "`assessment_releases` is the release outbox (unique `assessment_id`)" with "`assessment_releases` is the release outbox (one live release per assessment through the stored `live_key`; `cancelled` and superseded rows allowed, migration 0029). `assessment_relocks` (re-lock outbox) and `timeline_reopens` (reopen record) come with 0029". |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-17) |

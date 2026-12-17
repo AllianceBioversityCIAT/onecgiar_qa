@@ -45,7 +45,7 @@
               @let h = page.header;
               @if (store.canSwitchRound()) {
                 <!-- LRL-R-4: the round tabs head the result (every element below is that round), above the Admin's quiet "Act as" row. -->
-                <qa-review-round-switch class="mb-5 max-sm:mb-4" [round]="store.shownRound()" [busy]="store.switchingRound()" [summaries]="store.roundSummaries()" (roundChange)="store.selectRound($event)" />
+                <qa-review-round-switch class="mb-5 max-sm:mb-4" [round]="store.shownRound()" [busy]="store.switchingRound()" [summaries]="store.roundSummaries()" [straightToPpu]="store.roundTwoStraightToPpu()" (roundChange)="store.selectRound($event)" />
               }
               @if (store.actingRoles().length && !store.readOnly()) {
                 <!-- admin/acts-as-reviewer: the Admin picks the role it acts as on this result (top of the page). A quiet tool row, not a
@@ -122,6 +122,9 @@
                     <!-- Status and its info button stay together, so the icon never wraps alone onto a line (phones). -->
                     <span class="inline-flex items-center gap-2">
                       <span class="inline-flex items-center gap-[5px] rounded-md px-2.5 py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap" [class]="h.statusClass">{{ h.status }}</span>
+                      @if (store.leadOfResult()) {
+                        <qa-badge data-lead status="indigo" size="sm" title="You are the Lead assessor of this result type">Lead</qa-badge>
+                      }
                       <qa-review-code-info [details]="h.details" />
                     </span>
                   </div>
@@ -262,7 +265,7 @@
                       [count]="toc.count"
                       [programs]="toc.programs"
                       [approved]="toc.approved"
-                      [extra]="page.otherLabel === 'escalated' ? toc.escalated : toc.reviewed - toc.approved"
+                      [extra]="page.escalated !== null ? toc.highlighted : toc.reviewed - toc.approved"
                       [extraLabel]="page.otherLabel"
                       [removed]="toc.removed"
                       [title]="sec.name"
@@ -339,6 +342,7 @@
               [countWord]="tally().verb === 'approved' ? 'approved' : 'reviewed'"
               [commentedCount]="tally().verb === 'approved' ? page.otherHandled : page.commented"
               [escalated]="page.escalated"
+              [notImplemented]="page.notImplemented"
               [skipped]="skippedCount()"
               [finishTo]="page.finishTo"
               [signoff]="signoffMode()"

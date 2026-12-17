@@ -21,6 +21,12 @@ const ENDED: Readonly<Record<Exclude<AssessmentStatus, 'pending'>, { readonly la
   quality_assessed: { label: 'Quality Assessed', dot: 'var(--st-approved-fg)' },
 };
 
+/**
+ * QA-02 (a): round 2 ended `escalated` with not-implemented decisions and no escalate: the result went straight to the
+ * PPU (front contract § 4: never a TPB route from the status alone). The words of the Overview's Lead row.
+ */
+const SENT_TO_PPU = 'Sent to PPU';
+
 interface RoundTab {
   readonly round: ReviewRound;
   readonly name: string;
@@ -42,13 +48,17 @@ function finishDay(iso: string | null): string | null {
  * What a round's tab says under its name, only from a view of that round the page read. Round 1 is behind a round 2 (the
  * switch exists only then), so an assessment of round 1 still pending ended unfinished (FR-11); round 2 is still open.
  */
-function stateOf(round: ReviewRound, read: boolean, summary: AssessmentSummary | null | undefined): Omit<RoundTab, 'round' | 'name'> {
+function stateOf(round: ReviewRound, read: boolean, summary: AssessmentSummary | null | undefined, straightToPpu: boolean): Omit<RoundTab, 'round' | 'name'> {
   if (!read) return { state: round === 1 ? 'Earlier round, opens read only' : 'Latest round', day: null, dot: null };
   const status: string = summary?.status ?? 'pending';
+  // An Admin acting as TPB reads the TPB's own assessment (pending): the result went to the PPU, nobody reviews it for the TPB.
+  if (round === 2 && status === 'pending' && straightToPpu) return { state: SENT_TO_PPU, day: null, dot: ENDED.escalated.dot };
   if (status !== 'pending') {
     // A status a newer server adds shows as sent, in the neutral tint (as `qaStatusPill` does), never as "In review".
     const ended = Object.hasOwn(ENDED, status) ? ENDED[status as keyof typeof ENDED] : { label: status, dot: 'var(--st-pending-fg)' };
-    return { state: ended.label, day: finishDay(summary?.finishedAt ?? null), dot: ended.dot };
+    // QA-02 (a): an `escalated` end with only not-implemented decisions never went to the TPB.
+    const label = round === 2 && status === 'escalated' && straightToPpu ? SENT_TO_PPU : ended.label;
+    return { state: label, day: finishDay(summary?.finishedAt ?? null), dot: ended.dot };
   }
   return round === 1
     ? { state: 'Not finished', day: null, dot: 'var(--st-pending-fg)' }
@@ -145,6 +155,8 @@ export class ReviewRoundSwitch {
   readonly busy = input(false);
   /** How each round stands, from the views the page read (`ReviewStore.roundSummaries`). */
   readonly summaries = input<RoundSummaries>({});
+  /** QA-02 (a): round 2's `escalated` end went straight to the PPU (`ReviewStore.roundTwoStraightToPpu`). */
+  readonly straightToPpu = input(false);
   readonly roundChange = output<ReviewRound>();
 
   private readonly injector = inject(Injector);
@@ -152,7 +164,8 @@ export class ReviewRoundSwitch {
 
   protected readonly tabs = computed<readonly RoundTab[]>(() => {
     const summaries = this.summaries();
-    return ROUNDS.map((round) => ({ round, name: `Round ${round}`, ...stateOf(round, Object.hasOwn(summaries, round), summaries[round]) }));
+    const straightToPpu = this.straightToPpu();
+    return ROUNDS.map((round) => ({ round, name: `Round ${round}`, ...stateOf(round, Object.hasOwn(summaries, round), summaries[round], straightToPpu) }));
   });
 
   /**

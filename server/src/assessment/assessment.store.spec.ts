@@ -203,7 +203,8 @@ describe('DrizzleAssessmentStore.buildMembershipQuery', () => {
     const { sql: text } = membershipSql(criteria());
     expect(text).toContain('`prev_membership`.`snapshot_sk`');
     expect(count(text, ' join `timeline_results` `prev_membership`')).toBe(1);
-    expect(count(text, ' join ')).toBe(12);
+    // 12 + the step-5 row (changes/lead-not-implemented-highlight, P-11): one LEFT JOIN, no extra statement.
+    expect(count(text, ' join ')).toBe(13);
   });
 
   it('is one SELECT, which never writes', () => {

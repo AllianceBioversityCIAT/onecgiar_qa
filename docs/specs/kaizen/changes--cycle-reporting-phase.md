@@ -81,7 +81,7 @@
 | Target | `server/src/admin-config/AGENTS.md:31` (Lock order) |
 | Edit | Add the reporting-phase write to the lock-order list: `PUT /cycles/:id/reporting-phase` locks the cycle row `FOR UPDATE` and nothing else. |
 | Severity | Low |
-| Status | deferred |
+| Status | applied (2026-12-17) |
 | Apply note | No verbatim edit (VAGUE) — compose and re-propose at next pass. |
 
 ### P5
@@ -92,7 +92,7 @@
 | Target | `server/src/database/AGENTS.md:25` (`cycles` row) |
 | Edit | Mark the 0017 down script **lossy** (it drops every set phase id), as the 0006 and 0008 entries are. |
 | Severity | Low |
-| Status | deferred |
+| Status | applied (2026-12-17) |
 | Apply note | No verbatim edit (VAGUE) — compose and re-propose at next pass. |
 
 ### P6
@@ -103,7 +103,7 @@
 | Target | `server/src/database/AGENTS.md:14` (migration list) |
 | Edit | The list stops at `0008`; extend it through `0017_cycle_reporting_phase` (pre-existing staleness, made more visible by this spec). |
 | Severity | Low |
-| Status | deferred |
+| Status | applied (2026-12-17) |
 | Apply note | No verbatim edit (VAGUE): the migration list needs 0009–0025 written out — compose at next pass. |
 
 ### P7

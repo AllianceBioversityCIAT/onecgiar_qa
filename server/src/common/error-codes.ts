@@ -459,6 +459,11 @@ export const ERROR_CATALOG = {
     message:
       'A round-1 comment on these fields has no decision yet. Agree with the program or escalate it before validating the field.',
   },
+  ASSESSMENT_PPU_STEP_MISSING: {
+    status: 409,
+    message:
+      'This timeline has no PPU step, so a not-implemented comment cannot be sent on. Ask an administrator to add the PPU step, or clear the not-implemented decision.',
+  },
   ASSESSMENT_COMMENT_NOT_DELETABLE: {
     status: 409,
     message: 'This comment cannot be deleted.',

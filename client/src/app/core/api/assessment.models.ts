@@ -38,7 +38,10 @@ export type WorklistReadOnlyReason =
 export type AssessmentReadOnlyReason = WorklistReadOnlyReason | 'finished';
 
 export type StepState = 'upcoming' | 'in_progress' | 'closed';
-/** `returned` ends round 1 only; `escalated` ends round 2 only (Pending for TPB review). */
+/**
+ * `returned` ends round 1 only; `escalated` ends round 2 only: Pending for TPB review, or (QA-02 a) straight to Pending
+ * PPU when the Lead's only highlights are not-implemented decisions. Never read a TPB route from this status alone.
+ */
 export type AssessmentStatus = 'pending' | 'quality_assessed' | 'returned' | 'escalated';
 export type FieldMode = 'view' | 'assessed';
 export type CommentState =
@@ -53,7 +56,12 @@ export type CommentState =
   | 'tpb_sided_assessor'
   | 'done'
   /** Round 2: the Lead agreed with the program (set at the end of the Lead's review). */
-  | 'lead_sided_program';
+  | 'lead_sided_program'
+  /**
+   * QA-02 (a): the Lead marked an accepted comment "Not implemented" (set at the end of the Lead's review). A case for
+   * the PPU (`done` once closed); context only for the TPB. The program never reads it (it keeps reading Accepted).
+   */
+  | 'not_implemented';
 export type QuickCommentRole = 'ASSESSOR' | 'LEAD_ASSESSOR' | 'TPB' | 'PPU';
 
 export interface ProgramRef {
@@ -316,8 +324,11 @@ export interface AssessmentComment {
 
 // ── Round 2: the Lead's decisions and the round-1 thread (round-2 contract § 3.1, § 4.1) ──
 
-/** What a Lead decides on a comment (step 3). */
-export type LeadDecisionKind = 'agree_program' | 'escalate';
+/**
+ * What a Lead decides on a comment (step 3). `not_implemented` (QA-02 a): only on an accepted comment of a core field,
+ * on a timeline with a PPU step; the text is required and the case goes to the PPU. Offer it only where `choices` lists it.
+ */
+export type LeadDecisionKind = 'agree_program' | 'escalate' | 'not_implemented';
 /** What a TPB decides on an escalated comment (step 4, P2-3916 contract § 5): the reason is required. */
 export type TpbDecisionKind = 'tpb_agree_program' | 'tpb_agree_assessor';
 /** What a PPU marks on a case (step 5, P2-3917 contract § 5): Done, the comment optional. */
@@ -327,7 +338,7 @@ export type DecisionKind = LeadDecisionKind | TpbDecisionKind | PpuDecisionKind;
 
 /**
  * Body of `PUT …/assessment/decisions/:commentId`. `body` is trimmed by the server, up to 2,000 characters; required
- * for an `escalate` and a TPB decision, optional for `agree_program` (lead-review-mg-feedback item 5) and `ppu_done`
+ * for an `escalate`, a `not_implemented` and a TPB decision, optional for `agree_program` (lead-review-mg-feedback item 5) and `ppu_done`
  * (the page leaves it out when empty).
  */
 export interface DecisionBody {
@@ -382,14 +393,17 @@ export interface ThreadItem {
   readonly choices: readonly DecisionKind[];
   /**
    * The decision is due (lead-review-mg-feedback item 1): `true` for a `disagreed` / `open` / `clarification_requested`
-   * comment, `false` for an accepted one (escalate optional) and when not decidable. Only undecided `decisionRequired`
+   * comment, `false` for an accepted one (escalate and not-implemented optional) and when not decidable. Only undecided `decisionRequired`
    * items block a green write or Finish. Absent on a server before that change: read it as `decidable`
    * (`isPendingItem`).
    */
   readonly decisionRequired?: boolean;
   /** TPB and PPU views only: 1 for an assessor's round-1 comment, 2 for the Lead's own escalated one. */
   readonly round?: 1 | 2;
-  /** TPB and PPU views only: the Lead's ruling; on an escalated item `body` is the Lead's reason. Absent when none. */
+  /**
+   * TPB and PPU views only: the Lead's ruling; on an escalated or a not-implemented item `body` is the Lead's reason.
+   * Absent when none. QA-02 (a): `not_implemented` here (and no `tpbDecision`) tells a PPU the case came straight from the Lead.
+   */
   readonly leadDecision?: LeadDecision;
   /** PPU view only: the TPB's decision and its justification. Absent when none. */
   readonly tpbDecision?: Decision<TpbDecisionKind>;
@@ -697,7 +711,10 @@ export const ASSESSMENT_ERROR = {
   // Round 2 (Lead Assessor), all 409.
   /** A validation or comment on an Assessed field that is not core: context only for the Lead. */
   FIELD_NOT_CORE: 'ASSESSMENT_FIELD_NOT_CORE',
-  /** Validating an escalated field, an agree on a field another comment escalated, or Check all with one escalated. */
+  /**
+   * Validating an escalated field, an agree on a field another comment escalated, or Check all with one escalated.
+   * QA-02 (a): the same code for a field with a live not-implemented decision (one highlight rule on the server).
+   */
   FIELD_ESCALATED: 'ASSESSMENT_FIELD_ESCALATED',
   /** Validating green a core field with an undecided round-1 comment; `ApiError.fieldKeys` names them. */
   CORE_COMMENT_UNDECIDED: 'ASSESSMENT_CORE_COMMENT_UNDECIDED',
@@ -705,6 +722,8 @@ export const ASSESSMENT_ERROR = {
   DECISION_INVALID: 'ASSESSMENT_DECISION_INVALID',
   /** Finish with grey core fields and no `escalate` on them; `ApiError.fieldKeys` names them. */
   CORE_UNDECIDED: 'ASSESSMENT_CORE_UNDECIDED',
+  /** QA-02 (a): Finish with a live not-implemented decision on a timeline whose PPU step was removed (409, nothing written). */
+  PPU_STEP_MISSING: 'ASSESSMENT_PPU_STEP_MISSING',
   /** The Lead's own comment (withdraw it), one already deleted or withdrawn, or one the program answered. */
   COMMENT_NOT_DELETABLE: 'ASSESSMENT_COMMENT_NOT_DELETABLE',
   // Round 1, the Admin after the step-1 close (changes/round-one-shared-assessment), both 409.

@@ -77,3 +77,4 @@ The system SHALL <observable behavior>.
 - [ ] Every state change in the comment/escalation flow names the from-state and to-state (TRD § 7.3).
 - [ ] Numbers from screenshots or pasted tables were confirmed at the source before entering a requirement.
 - [ ] Defect classes are listed and each has a gate, a substitute, or an accepted risk.
+- [ ] A rule that depends on a step window ("before step N opens", "while step N is open") cites the real gap between the steps on an existing timeline (qatest or PROD) before the requirement is approved.

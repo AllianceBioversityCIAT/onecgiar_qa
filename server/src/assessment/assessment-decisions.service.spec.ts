@@ -141,6 +141,8 @@ function setup(
     comments?: FakeComment[];
     greens?: string[];
     changedFields?: string[] | null;
+    /** The timeline configures a PPU step (LNI-R-1, DD-6): the Lead is offered `not_implemented` only then. */
+    ppuStep?: boolean;
   } = {},
 ) {
   const world = new InMemoryAssessmentWorld();
@@ -148,7 +150,19 @@ function setup(
     id: 1,
     name: 'Official',
     kind: 'official',
-    steps: STEPS,
+    steps:
+      options.ppuStep === true
+        ? [
+            ...STEPS,
+            {
+              position: 5,
+              name: 'Step 5',
+              audience: 'ppu',
+              opensAt: minute('2027-03-01T00:00'),
+              closesAt: minute('2027-03-31T23:59'),
+            },
+          ]
+        : STEPS,
   });
   world.timelineUsers.push(
     { timelineId: 1, userId: 10, roleCode: 'ASSESSOR' },
@@ -222,7 +236,7 @@ function setup(
   );
   const decide = (
     commentId: number,
-    decision: 'agree_program' | 'escalate',
+    decision: 'agree_program' | 'escalate' | 'not_implemented',
     body = WHY,
     user = lead(),
   ) => service.decide(user, 1, 5001, commentId, { decision, body }, RID);
@@ -1377,5 +1391,138 @@ describe('LRM-R-1 / LRM-R-2 accepted comments on a core field', () => {
       body: { code: 'ASSESSMENT_FIELD_ESCALATED', fields: [CORE[0]] },
     });
     expect(world.commentDecisions.map((d) => d.commentId)).toEqual([7001]);
+  });
+});
+
+// @akili-spec changes/lead-not-implemented-highlight (LNI-R-1, LNI-R-2, LNI-R-8; DD-5, DD-6)
+describe('LNI-R-1 / LNI-R-2 / LNI-R-8 not_implemented on an accepted core comment', () => {
+  const ppu = { ppuStep: true } as const;
+
+  it('stores the decision on an accepted core comment, the field stays grey, one decision_set audit row', async () => {
+    const { world, decide } = setup({
+      ...ppu,
+      comments: [comment(7001, CORE[0]!, 'accepted')],
+    });
+
+    const result = await decide(7001, 'not_implemented', 'Not done in the new version');
+
+    expect(result.decision).toMatchObject({
+      decision: 'not_implemented',
+      body: 'Not done in the new version',
+    });
+    expect(
+      world.commentDecisions.map((d) => [d.commentId, d.decision]),
+    ).toEqual([[7001, 'not_implemented']]);
+    expect(stored(world).filter((v) => v.validated)).toEqual([]);
+    expect(auditActions(world)).toEqual(['decision_set']);
+  });
+
+  it('LNI-R-2: marking it greys a field the Lead had validated', async () => {
+    const { world, decide, validate } = setup({
+      ...ppu,
+      comments: [comment(7001, CORE[0]!, 'accepted_with_comment')],
+    });
+    await validate(true, [CORE[0]!]);
+
+    await decide(7001, 'not_implemented');
+
+    expect(stored(world)).toEqual([
+      { assessmentId: 1000, fieldKey: CORE[0], validated: false },
+    ]);
+  });
+
+  it.each(['disagreed', 'open', 'clarification_requested'] as const)(
+    'a %s comment is not decidable as not_implemented: 409 ASSESSMENT_DECISION_INVALID, nothing stored',
+    async (state) => {
+      const { world, decide } = setup({
+        ...ppu,
+        comments: [comment(7001, CORE[0]!, state)],
+      });
+
+      expect(await refusal(decide(7001, 'not_implemented'))).toMatchObject({
+        status: 409,
+        body: { code: 'ASSESSMENT_DECISION_INVALID' },
+      });
+      expect(world.commentDecisions).toEqual([]);
+    },
+  );
+
+  it('an accepted comment on a non-core field is refused and nothing is stored', async () => {
+    const { world, decide } = setup({
+      ...ppu,
+      comments: [comment(7001, NON_CORE[0]!, 'accepted')],
+    });
+
+    expect((await refusal(decide(7001, 'not_implemented'))).status).toBe(409);
+    expect(world.commentDecisions).toEqual([]);
+  });
+
+  it('DD-6: a timeline with no PPU step refuses it on an accepted core comment: 409 ASSESSMENT_DECISION_INVALID', async () => {
+    const { world, decide } = setup({
+      comments: [comment(7001, CORE[0]!, 'accepted')],
+    });
+
+    expect(await refusal(decide(7001, 'not_implemented'))).toMatchObject({
+      status: 409,
+      body: { code: 'ASSESSMENT_DECISION_INVALID' },
+    });
+    expect(world.commentDecisions).toEqual([]);
+    expect(auditActions(world)).toEqual([]);
+  });
+
+  it('DD-5: after not_implemented on the accepted A, agree_program on the disagreed D of the same field is 409 ASSESSMENT_FIELD_ESCALATED', async () => {
+    const { world, decide } = setup({
+      ...ppu,
+      comments: [
+        comment(7001, CORE[0]!, 'accepted'),
+        comment(7002, CORE[0]!, 'disagreed'),
+      ],
+    });
+    await decide(7001, 'not_implemented');
+
+    expect(await refusal(decide(7002, 'agree_program'))).toMatchObject({
+      status: 409,
+      body: { code: 'ASSESSMENT_FIELD_ESCALATED', fields: [CORE[0]] },
+    });
+    expect(world.commentDecisions.map((d) => d.commentId)).toEqual([7001]);
+  });
+
+  it('DD-5: Check all is refused whole while a not_implemented field exists', async () => {
+    const { world, decide, service } = setup({
+      ...ppu,
+      comments: [comment(7001, CORE[0]!, 'accepted')],
+    });
+    await decide(7001, 'not_implemented');
+
+    expect(
+      await refusal(
+        service.validate(lead(), 1, 5001, { validated: true, all: true }, RID),
+      ),
+    ).toMatchObject({
+      status: 409,
+      body: { code: 'ASSESSMENT_FIELD_ESCALATED', fields: [CORE[0]] },
+    });
+    expect(stored(world)).toEqual([]);
+  });
+
+  it('LNI-R-1 changed before the end: not_implemented, then escalate, then cleared: only the last counts', async () => {
+    const { world, decide, clear } = setup({
+      ...ppu,
+      comments: [comment(7001, CORE[0]!, 'accepted')],
+    });
+
+    await decide(7001, 'not_implemented');
+    await decide(7001, 'escalate');
+    expect(
+      world.commentDecisions.map((d) => [d.commentId, d.decision]),
+    ).toEqual([[7001, 'escalate']]);
+
+    await clear(7001);
+    expect(world.commentDecisions).toEqual([]);
+    expect(auditActions(world)).toEqual([
+      'decision_set',
+      'decision_set',
+      'decision_clear',
+    ]);
   });
 });

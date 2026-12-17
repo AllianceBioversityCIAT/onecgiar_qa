@@ -6,6 +6,8 @@ import {
   WorklistTimeline,
 } from '../../../core/api/assessment.models';
 import { reviewersLabel } from '../../../core/api/acting-role';
+import { holdsLead } from '../../../core/access/holds-lead';
+import type { Assignment } from '../../../core/auth/auth.models';
 import { formatDay, parseDay, splitMoment, zoneAt } from '../../../core/domain/rome-date';
 import { QaSelectOption } from '../../../ui';
 import { STATUS_CLASSES, STATUS_LABELS } from './qa-status';
@@ -30,8 +32,9 @@ const LOCKED_NOTE = 'Read only until your step opens';
  * API row → table row. Program code always; "· nickname" once someone assessed it ("Assessor #<id>" without one, F-055).
  * `pageWritable`: on a writable page a row still waiting for the caller's step (`step_upcoming`, move-ahead-early § 4) is
  * marked read only; on a read-only page the banner says it once, so no row is marked.
+ * `assignments`: the caller's roles; a Lead of the row's result type gets `lead` (Léa, 16-Dec: she did not see she leads them).
  */
-export function toRowVm(row: WorklistRow, pageWritable = false): ResultRowVm {
+export function toRowVm(row: WorklistRow, pageWritable = false, assignments: readonly Assignment[] = []): ResultRowVm {
   const assessor = row.assessedBy.length ? ` · ${reviewersLabel(row.assessedBy)}` : '';
   return {
     id: row.membershipId,
@@ -52,6 +55,7 @@ export function toRowVm(row: WorklistRow, pageWritable = false): ResultRowVm {
     status: row.status,
     statusLabel: STATUS_LABELS[row.status] ?? row.status,
     statusClass: STATUS_CLASSES[row.status] ?? STATUS_CLASSES.pending,
+    lead: holdsLead(assignments, row.resultType.key),
     lockedNote: pageWritable && row.readOnlyReason === 'step_upcoming' ? LOCKED_NOTE : null,
   };
 }

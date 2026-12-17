@@ -12,6 +12,7 @@ import { ReviewStore, commentOptional } from './review-store';
 const EDITOR_TITLES: Readonly<Record<DecisionKind, string>> = {
   agree_program: 'Why do you agree with the program?',
   escalate: 'Why escalate to TPB?',
+  not_implemented: 'Why is it not implemented?',
   tpb_agree_program: 'Why side with the program?',
   tpb_agree_assessor: 'Why side with the assessor?',
   ppu_done: 'Note (optional)',
@@ -26,7 +27,8 @@ interface Editing {
 /**
  * Round 2 (Lead, P2-3912): the round-1 thread of a core field inside its card, and the Lead's decision on each
  * comment ("Agree with the program", comment optional / "Escalate to TPB", comment required; "Change" and "Clear" once
- * decided).
+ * decided). QA-02 (a): "Not implemented" on an accepted comment, where the server lists it in `choices`, comment
+ * required; the TPB reads such a comment as context and the PPU as a case (`item.caseTag` says which kind).
  * The TPB (P2-3916) reads the escalated comments with the Lead's reason and sides with the program or the assessor
  * (reason required); the PPU (P2-3917) reads the cases with the TPB's decision and marks each Done (note optional,
  * "Undo" while the result is open). Same block, the words follow `item.mode`.
@@ -175,8 +177,11 @@ export class ReviewLeadThread {
     return tone === 'disagreed' ? 'text-(--danger)' : tone === 'agreed' ? 'text-(--st-approved-fg)' : 'text-(--st-editing-fg)';
   }
 
-  /** The decided state reads red when it keeps the field grey (escalated, or the TPB sided with the assessor). */
+  /**
+   * The decided state reads red when it keeps the field grey (escalated, marked not implemented: QA-02 a, or the TPB
+   * sided with the assessor). The same kinds draw their choice as a secondary button.
+   */
   protected againstProgram(kind: DecisionKind): boolean {
-    return kind === 'escalate' || kind === 'tpb_agree_assessor';
+    return kind === 'escalate' || kind === 'not_implemented' || kind === 'tpb_agree_assessor';
   }
 }
