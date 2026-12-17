@@ -47,6 +47,7 @@ import {
   AssessmentCoreUncommentedError,
   AssessmentFieldsUnreviewedError,
   AssessmentNotUnfinishedError,
+  AssessmentPpuStepMissingError,
   AssessmentCoreUndecidedError,
   AssessmentDecisionInvalidError,
   AssessmentCoreCommentUndecidedError,
@@ -129,7 +130,10 @@ import {
   type StepTiming,
 } from './role-steps.js';
 import type { StepAudience } from '../admin-config/timelines/default-steps.js';
-import type { TimelineStepState } from '../admin-config/timelines/timeline-view.js';
+import type {
+  TimelineStepState,
+  TimelineViewStep,
+} from '../admin-config/timelines/timeline-view.js';
 import {
   effectiveGreen,
   endRoundTwoAfterWrite,
@@ -180,6 +184,9 @@ export function membershipFacts(membership: MembershipRecord): MembershipFacts {
     endReason: membership.endReason,
     leadEscalated: membership.leadAssessment?.status === 'escalated',
     tpbEscalated: membership.tpbAssessment?.status === 'escalated',
+    // changes/lead-not-implemented-highlight (design 7.2): no TPB row and a PPU row.
+    ppuStraight:
+      membership.tpbAssessment === null && membership.ppuAssessment !== null,
     // changes/move-ahead-early (DD-6): the stored `moved_early_at` stamp.
     movedEarly: membership.movedEarly === true,
   };
@@ -398,15 +405,41 @@ function isLiveDecision(decision: DecisionRecord): boolean {
   return decision.commentState !== 'withdrawn' && !decision.commentDeleted;
 }
 
-/** The core fields that carry a live `escalate` decision (FR-11). */
+/**
+ * The core fields that carry a live `escalate` decision (FR-11) or a live
+ * `not_implemented` one (LNI-R-1, DD-5): both highlight the field, so neither
+ * allows an Agree beside it nor Check all.
+ */
 function escalatedFieldKeys(
   decisions: readonly DecisionRecord[],
 ): ReadonlySet<string> {
   return new Set(
     decisions
-      .filter((d) => d.decision === 'escalate' && isLiveDecision(d))
+      .filter(
+        (d) =>
+          (d.decision === 'escalate' || d.decision === 'not_implemented') &&
+          isLiveDecision(d),
+      )
       .map((d) => d.fieldKey),
   );
+}
+
+/**
+ * changes/lead-not-implemented-highlight (DD-5, C-3): whether any live decision
+ * is an `escalate`. It routes the Lead's end: with one the result goes to the
+ * TPB first; with none (only `not_implemented`) it goes straight to the PPU.
+ * `escalatedFieldKeys` cannot tell the two apart, so it does not serve here.
+ */
+export function hasLiveEscalate(decisions: readonly DecisionRecord[]): boolean {
+  return decisions.some((d) => d.decision === 'escalate' && isLiveDecision(d));
+}
+
+/**
+ * LNI-R-1, DD-6: the timeline configures a PPU step. Read with the role-step
+ * table's own lookup (`stepOfRole` on the PPU row, by audience), the rule the PPU's write path uses.
+ */
+function timelineHasPpuStep(steps: readonly TimelineViewStep[]): boolean {
+  return stepOfRole(findRoleStep(RoleCode.PPU)!, steps) !== undefined;
 }
 
 /** The end an in-transaction write applied. */
@@ -1199,7 +1232,17 @@ export class AssessmentService {
         if (undecided.length > 0) {
           throw new AssessmentCoreUndecidedError(undecided);
         }
-        const green = await this.tpbEffectiveOf(assessments, membership, lead);
+        const ni = await this.tpbNotImplementedFields(
+          assessments,
+          membership,
+          lead,
+        );
+        const green = await this.tpbEffectiveOf(
+          assessments,
+          membership,
+          lead,
+          ni,
+        );
         const withAssessor = new Set(
           items
             .filter((item) => item.decision === 'tpb_agree_assessor')
@@ -1209,7 +1252,8 @@ export class AssessmentService {
           core.map((key) => ({
             key,
             effectiveGreen: green(key, state.get(key)),
-            escalated: withAssessor.has(key),
+            // @akili-spec changes/lead-not-implemented-highlight (LNI-R-4, round-2 N-1): a field with a live not_implemented case is grey and highlighted, so the TPB end escalates it to the PPU.
+            escalated: withAssessor.has(key) || ni.has(key),
           })),
         );
         if (typeof outcome === 'object') {
@@ -1489,6 +1533,25 @@ export class AssessmentService {
   ): Promise<AssessmentSummary> {
     const { membership, user, at } = context;
     const asAdmin = actsAsAdmin(context.access);
+    // changes/lead-not-implemented-highlight (LNI-R-3, DD-3, DD-6): the Lead's end that
+    // escalates nothing to the TPB (only `not_implemented` decisions) goes straight to
+    // the PPU, so it needs a step-5 row. The step is judged BEFORE any write: a
+    // timeline with no PPU step refuses the end and nothing is written.
+    const leadEscalates =
+      status === 'escalated' &&
+      membership.round !== 1 &&
+      context.roleCode === RoleCode.LEAD_ASSESSOR;
+    const leadDecisions = leadEscalates
+      ? (decisions ?? (await assessments.findDecisions(locked.id)))
+      : undefined;
+    const straightToPpu =
+      leadDecisions !== undefined && !hasLiveEscalate(leadDecisions);
+    const ppuStep = straightToPpu
+      ? stepOfRole(findRoleStep(RoleCode.PPU)!, context.timeline.steps)
+      : undefined;
+    if (straightToPpu && ppuStep === undefined) {
+      throw new AssessmentPpuStepMissingError();
+    }
     const { finishedAt } = await applyEndCore(assessments, {
       assessmentId: locked.id,
       timelineResultId: membership.membershipId,
@@ -1511,6 +1574,45 @@ export class AssessmentService {
         }
       },
     });
+    if (ppuStep !== undefined) {
+      // DD-3: created here, not at the PPU's first write, so the status reads
+      // "Pending PPU" from the end. Idempotent (`ON DUPLICATE KEY`, P-9); the row
+      // is created after the Lead's own (ascending step order, the lock order).
+      await assessments.ensureAssessment({
+        timelineResultId: membership.membershipId,
+        stepPosition: ppuStep.position,
+        roleCode: RoleCode.PPU,
+        fieldConfigVersion: context.version,
+        createdBy: user.id,
+        at,
+      });
+      const ppuRow = await assessments.lockAssessment(
+        membership.membershipId,
+        ppuStep.position,
+      );
+      // Created a statement ago and never deleted: a miss is a defect, not a user error.
+      if (ppuRow === undefined) throw new Error('assessment_row_missing');
+      // W-3: the one audit row of the creation. The audit catalog has no value of its
+      // own for it (the enum is not widened here); the row is the Lead's end, seen from
+      // the PPU row it opened, with the not-implemented field keys.
+      await assessments.insertAudit({
+        assessmentId: ppuRow.id,
+        actorId: user.id,
+        action: END_AUDIT_ACTION.escalated,
+        fieldKeys: [
+          ...new Set(
+            (leadDecisions ?? [])
+              .filter(
+                (d) => d.decision === 'not_implemented' && isLiveDecision(d),
+              )
+              .map((d) => d.fieldKey),
+          ),
+        ].sort(),
+        commentId: null,
+        requestId,
+        at,
+      });
+    }
     return {
       status,
       assessedBy: [reviewerAuthor(user.id, user.nickname, asAdmin)],
@@ -1521,9 +1623,11 @@ export class AssessmentService {
   /**
    * The end of a round-2 review writes the Lead's decisions as comment states
    * (DD-7): `agree_program` closes the comment as `lead_sided_program` and
-   * `escalate` moves it to `escalated`, with one `comment_events` row each. An
-   * `escalate` cannot exist on a green field, so a Quality Assessed end has
-   * none. A decision on a withdrawn or deleted comment moves nothing.
+   * `escalate` moves it to `escalated`, `not_implemented` moves an accepted
+   * comment to `not_implemented` (the PPU's case), with one `comment_events`
+   * row each. An `escalate` or `not_implemented` cannot exist on a green
+   * field, so a Quality Assessed end has none. A decision on a withdrawn or
+   * deleted comment moves nothing.
    */
   private async applyLeadDecisions(
     assessments: AssessmentWriteStore,
@@ -1532,8 +1636,17 @@ export class AssessmentService {
   ): Promise<void> {
     for (const d of decisions) {
       if (!isLiveDecision(d)) continue;
-      const to: CommentState =
-        d.decision === 'escalate' ? 'escalated' : 'lead_sided_program';
+      // changes/lead-not-implemented-highlight (LNI-R-1, P-3): each Lead decision names its
+      // state; there is no fallback, so a new decision never lands on `lead_sided_program`.
+      const to: CommentState | null =
+        d.decision === 'escalate'
+          ? 'escalated'
+          : d.decision === 'not_implemented'
+            ? 'not_implemented'
+            : d.decision === 'agree_program'
+              ? 'lead_sided_program'
+              : null;
+      if (to === null) continue;
       // ADR-006: the move must be in the transition table. A comment that left a
       // decidable state since the decision (nothing does today) is not moved.
       if (!isTransitionAllowed(d.commentState, to, 'lead')) continue;
@@ -1624,12 +1737,22 @@ export class AssessmentService {
     }
   }
 
-  /** P2-3917 (DD-P4): the TPB's step-4 row, which must have ended `escalated` for a PPU to work on the result. */
+  /**
+   * P2-3917 (DD-P4): the TPB's step-4 row, which must have ended `escalated` for a PPU to work on the result.
+   * changes/lead-not-implemented-highlight (LNI-R-3, DD-3): a result the Lead sent straight to the PPU has no
+   * step-4 row, only its step-5 one: `null` then. A TPB row present keeps the strict rule.
+   */
   private escalatedTpb(
     membership: MembershipRecord,
-  ): NonNullable<MembershipRecord['tpbAssessment']> {
+  ): NonNullable<MembershipRecord['tpbAssessment']> | null {
     const tpb = membership.tpbAssessment;
-    if (tpb === null || tpb.status !== 'escalated') {
+    if (tpb === null) {
+      if (membership.ppuAssessment === null) {
+        throw new AssessmentNotFoundError();
+      }
+      return null;
+    }
+    if (tpb.status !== 'escalated') {
       throw new AssessmentNotFoundError();
     }
     return tpb;
@@ -1637,8 +1760,9 @@ export class AssessmentService {
 
   /**
    * P2-3917 (FR-4, FR-6): the PPU's cases under the step-5 lock: the live
-   * `tpb_sided_assessor` comments of the round-1 assessment and of the Lead's
-   * step-3 one, each with the PPU's live decision (`null` = not Done).
+   * `tpb_sided_assessor` or `not_implemented` (LNI-R-3, LNI-R-5) comments of the
+   * round-1 assessment and of the Lead's step-3 one, each with the PPU's live
+   * decision (`null` = not Done).
    */
   private async ppuCases(
     assessments: AssessmentWriteStore,
@@ -1656,7 +1780,11 @@ export class AssessmentService {
       decisions.filter(isLiveDecision).map((d) => [d.commentId, d.decision]),
     );
     return live
-      .filter((comment) => comment.state === 'tpb_sided_assessor')
+      .filter(
+        (comment) =>
+          comment.state === 'tpb_sided_assessor' ||
+          comment.state === 'not_implemented',
+      )
       .map((comment) => ({
         commentId: comment.id,
         fieldKey: comment.fieldKey,
@@ -1672,18 +1800,24 @@ export class AssessmentService {
   private async ppuEffectiveOf(
     assessments: AssessmentWriteStore,
     membership: MembershipRecord,
-    tpb: NonNullable<MembershipRecord['tpbAssessment']>,
+    tpb: NonNullable<MembershipRecord['tpbAssessment']> | null,
   ): Promise<(key: string, stored: boolean | undefined) => boolean> {
     const lead = membership.leadAssessment;
+    // LNI-R-5: a field with a live `not_implemented` case reads green at step 5 only through the PPU's own mark.
     const below =
       lead === null
         ? await this.effectiveOf(assessments, membership)
-        : await this.tpbEffectiveOf(assessments, membership, lead);
+        : await this.tpbEffectiveOf(
+            assessments,
+            membership,
+            lead,
+            await this.tpbNotImplementedFields(assessments, membership, lead),
+          );
+    // No TPB row (a result straight to the PPU): nothing between the Lead's marks and the PPU's.
     const tpbMarks = new Map(
-      (await assessments.findValidations(tpb.id)).map((row) => [
-        row.fieldKey,
-        row.validated,
-      ]),
+      (tpb === null ? [] : await assessments.findValidations(tpb.id)).map(
+        (row) => [row.fieldKey, row.validated],
+      ),
     );
     return (key, stored) => stored ?? below(key, tpbMarks.get(key));
   }
@@ -1735,7 +1869,8 @@ export class AssessmentService {
       timeline,
       membership,
       held,
-      tpb,
+      // DD-3: with no TPB row the Lead row is `pinnedBy`.
+      tpb ?? membership.leadAssessment,
       'core',
     );
     const context: WriteContext = {
@@ -1911,6 +2046,7 @@ export class AssessmentService {
     assessments: AssessmentWriteStore,
     membership: MembershipRecord,
     lead: NonNullable<MembershipRecord['leadAssessment']>,
+    notImplemented: ReadonlySet<string> = new Set(),
   ): Promise<(key: string, stored: boolean | undefined) => boolean> {
     const carried = await this.effectiveOf(assessments, membership);
     const leadMarks = new Map(
@@ -1919,7 +2055,33 @@ export class AssessmentService {
         row.validated,
       ]),
     );
-    return (key, stored) => stored ?? carried(key, leadMarks.get(key));
+    // LNI-R-2, DD-4: a field with a live not_implemented case is grey at step 4, whatever the marks below.
+    return (key, stored) =>
+      !notImplemented.has(key) &&
+      (stored ?? carried(key, leadMarks.get(key)));
+  }
+
+  /**
+   * changes/lead-not-implemented-highlight (LNI-R-4): the fields of the result
+   * that carry a live `not_implemented` comment, over the round-1 assessment
+   * and the Lead's step-3 one. Per field: the TPB never marks these green.
+   */
+  private async tpbNotImplementedFields(
+    assessments: AssessmentWriteStore,
+    membership: MembershipRecord,
+    lead: NonNullable<MembershipRecord['leadAssessment']>,
+  ): Promise<ReadonlySet<string>> {
+    const ids = [membership.previousAssessmentId, lead.id].filter(
+      (id): id is number => id !== null,
+    );
+    const live = (
+      await Promise.all(ids.map((id) => assessments.findLiveCommentStates(id)))
+    ).flat();
+    return new Set(
+      live
+        .filter((comment) => comment.state === 'not_implemented')
+        .map((comment) => comment.fieldKey),
+    );
   }
 
   /**
@@ -2050,10 +2212,21 @@ export class AssessmentService {
         lead,
         await assessments.findDecisions(locked.id),
       );
+      const ni = await this.tpbNotImplementedFields(
+        assessments,
+        membership,
+        lead,
+      );
       const wanted = tpbFieldGreen(
         items.filter((item) => item.fieldKey === target.fieldKey),
+        ni.has(target.fieldKey),
       );
-      const green = await this.tpbEffectiveOf(assessments, membership, lead);
+      const green = await this.tpbEffectiveOf(
+        assessments,
+        membership,
+        lead,
+        ni,
+      );
       if (
         wanted !== null &&
         green(target.fieldKey, state.get(target.fieldKey)) !== wanted
@@ -2620,6 +2793,7 @@ export class AssessmentService {
           },
           RoleCode.LEAD_ASSESSOR,
           leadScopeFor(membership),
+          timelineHasPpuStep(timeline.steps),
         );
         if (!(choices as readonly string[]).includes(input.decision)) {
           throw new AssessmentDecisionInvalidError();
@@ -2673,7 +2847,7 @@ export class AssessmentService {
             ).length > 0;
           if (!stillUndecided && !green(target.fieldKey)) await setGreen(true);
         } else if (green(target.fieldKey)) {
-          // `escalate` keeps the field grey; an agree on another comment of it no longer holds.
+          // `escalate` and `not_implemented` keep the field grey; an agree on another comment of it no longer holds.
           await setGreen(false);
           decisions = await this.dropAgreeDecisions(
             assessments,
@@ -3381,7 +3555,9 @@ export class AssessmentService {
       (await this.relocks?.hasTakenRelock(membership.membershipId)) === true;
     const reportingChanges =
       relockedRoundOne ||
-      (membership.round !== 1 && membership.tpbAssessment !== null)
+      (membership.round !== 1 &&
+        (membership.tpbAssessment !== null ||
+          membership.ppuAssessment !== null))
         ? await this.store.findReportingChanges(membership.membershipId)
         : [];
     const roundOneNow = relockedRoundOne
@@ -3464,6 +3640,7 @@ export class AssessmentService {
                   ?.controlLists ?? [],
             ),
           }),
+      timelineHasPpuStep: timelineHasPpuStep(timeline.steps),
       userId: user.id,
       // T-17: whatever makes the view read-only (ended review, closed step) is a refusal of every decision.
       ended: !decision.writable || finished,
@@ -3667,7 +3844,11 @@ export class AssessmentService {
     const fields = [
       ...new Set(
         thread
-          .filter((row) => row.state === 'tpb_sided_assessor')
+          .filter(
+            (row) =>
+              row.state === 'tpb_sided_assessor' ||
+              row.state === 'not_implemented',
+          )
           .map((row) => row.fieldKey),
       ),
     ].sort();

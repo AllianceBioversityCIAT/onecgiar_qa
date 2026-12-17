@@ -96,7 +96,7 @@ describe('tpbFieldGreen (FR-6, DD-T8)', () => {
       false,
     ],
   ])('%s', (_name, items, expected) => {
-    expect(tpbFieldGreen(items)).toBe(expected);
+    expect(tpbFieldGreen(items, false)).toBe(expected);
   });
 });
 

@@ -195,6 +195,8 @@ export interface WorklistRecord {
   leadEscalated: boolean;
   /** P2-3917 (DD-P4): the TPB's step-4 assessment ended `escalated` (a PPU row covers the membership). */
   tpbEscalated: boolean;
+  /** changes/lead-not-implemented-highlight (LNI-R-3): no step-4 row and a step-5 row (the PPU row covers, the TPB row does not). */
+  ppuStraight: boolean;
   /** changes/move-ahead-early (DD-6): the membership's `moved_early_at` is set; absent reads `false`. */
   movedEarly?: boolean;
   /** changes/worklist-kp-type-melia (KPM-R-3): the stored KP facts; absent reads `null` (non-KP, or not stored). */
@@ -382,6 +384,27 @@ export function tpbEscalatedSql(m: MembershipTable = t): SQL {
   return stepEscalatedSql('tpb', 'tpb_esc', m);
 }
 
+/**
+ * changes/lead-not-implemented-highlight (LNI-R-3, design 7.2), the SQL twin of
+ * `MembershipFacts.ppuStraight`: the membership holds no row at its timeline's
+ * `tpb` step and a row at its `ppu` step. Literals only: nothing is bound.
+ */
+export function ppuStraightSql(m: MembershipTable = t): SQL {
+  return sql`(${stepRowExistsSql('tpb', 'str_tpb', m, true)} AND ${stepRowExistsSql('ppu', 'str_ppu', m, false)})`;
+}
+
+/** The membership holds (or, `negate`, holds no) `result_assessments` row at its timeline's `audience` step, whatever its status. Literals only. */
+function stepRowExistsSql(
+  audience: 'tpb' | 'ppu',
+  alias: string,
+  m: MembershipTable,
+  negate: boolean,
+): SQL {
+  const la = id(alias);
+  const ls = id(`${alias}_step`);
+  return sql`${sql.raw(negate ? 'NOT ' : '')}EXISTS (SELECT 1 FROM ${id('result_assessments')} ${la} INNER JOIN ${id('timeline_steps')} ${ls} ON ${ls}.${id('timeline_id')} = ${m.timelineId} AND ${ls}.${id('position')} = ${la}.${id('step_position')} WHERE ${la}.${id('timeline_result_id')} = ${m.id} AND ${ls}.${id('audience')} = ${sql.raw(`'${audience}'`)})`;
+}
+
 /** The membership holds a row at its timeline's `audience` step, ended `escalated`. Literals only: nothing is bound. */
 function stepEscalatedSql(
   audience: 'lead_assessors' | 'tpb',
@@ -436,6 +459,12 @@ export function tpbStepSql(): SQL {
   return sql`(SELECT ${ls}.${id('position')} FROM ${id('timeline_steps')} ${ls} WHERE ${ls}.${id('timeline_id')} = ${t.timelineId} AND ${ls}.${id('audience')} = ${sql.raw("'tpb'")})`;
 }
 
+/** changes/lead-not-implemented-highlight (P-11): the position of the membership's timeline `ppu` step (unique per timeline), NULL when it has none. */
+export function ppuStepSql(): SQL {
+  const ls = id('ppu_step');
+  return sql`(SELECT ${ls}.${id('position')} FROM ${id('timeline_steps')} ${ls} WHERE ${ls}.${id('timeline_id')} = ${t.timelineId} AND ${ls}.${id('audience')} = ${sql.raw("'ppu'")})`;
+}
+
 /**
  * P2-3916 (DD-T3): the audience of the step the joined assessment row belongs
  * to, NULL when there is no row: the fifth input of `statusSqlCase`.
@@ -469,8 +498,12 @@ function reviewerRowCondition(
     inArray(m.status, ['pending', 'auto_validated']),
     types,
     programs,
-    row.role === RoleCode.TPB ? leadEscalatedSql(m) : undefined,
-    row.role === RoleCode.PPU ? tpbEscalatedSql(m) : undefined,
+    row.role === RoleCode.TPB
+      ? and(leadEscalatedSql(m), sql`NOT ${ppuStraightSql(m)}`)
+      : undefined,
+    row.role === RoleCode.PPU
+      ? or(tpbEscalatedSql(m), ppuStraightSql(m))
+      : undefined,
   );
 }
 
@@ -851,6 +884,7 @@ export class DrizzleWorklistStore implements WorklistStore {
         endReason: t.endReason,
         leadEscalated: sql<number>`${leadEscalatedSql()}`,
         tpbEscalated: sql<number>`${tpbEscalatedSql()}`,
+        ppuStraight: sql<number>`${ppuStraightSql()}`,
         // changes/move-ahead-early (DD-6)
         movedEarly: sql<number>`(${t.movedEarlyAt} IS NOT NULL)`,
         // changes/worklist-kp-type-melia (KPM-R-3)
@@ -1043,6 +1077,7 @@ export class DrizzleWorklistStore implements WorklistStore {
       endReason: row.endReason,
       leadEscalated: Number(row.leadEscalated) === 1,
       tpbEscalated: Number(row.tpbEscalated) === 1,
+      ppuStraight: Number(row.ppuStraight) === 1,
       movedEarly: Number(row.movedEarly) === 1,
       kpType: row.kpType,
       kpTypeKey: row.kpTypeKey,

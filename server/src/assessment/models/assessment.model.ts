@@ -194,7 +194,7 @@ export class AssessmentThreadDecisionModel {
     type: String,
     example: 'escalate',
     description:
-      "A decision: the Lead's `agree_program` / `escalate`, the TPB's `tpb_agree_program` / `tpb_agree_assessor` (P2-3916), or the PPU's `ppu_done` (P2-3917)",
+      "A decision: the Lead's `agree_program` / `escalate` / `not_implemented`, the TPB's `tpb_agree_program` / `tpb_agree_assessor` (P2-3916), or the PPU's `ppu_done` (P2-3917)",
   })
   decision!: string;
 
@@ -296,9 +296,10 @@ export class AssessmentThreadItemModel {
       'tpb_agree_program',
       'tpb_agree_assessor',
       'ppu_done',
+      'not_implemented',
     ],
     description:
-      'The decisions the caller may set; empty for ADMIN, for a comment that is not decidable and always once the review ended (`decision` is kept). Lead: `agree_program` / `escalate` on a `disagreed`, `open` or `clarification_requested` comment (`agree_program` is left out while another live comment on the same field carries an `escalate`); `escalate` only on an accepted core comment (`accepted`, `accepted_with_comment`). TPB, on an escalated comment: `tpb_agree_program` / `tpb_agree_assessor`. PPU, on a case: `ppu_done`',
+      'The decisions the caller may set; empty for ADMIN, for a comment that is not decidable and always once the review ended (`decision` is kept). Lead: `agree_program` / `escalate` on a `disagreed`, `open` or `clarification_requested` comment (`agree_program` is left out while another live comment on the same field carries an `escalate`); `escalate` on an accepted core comment (`accepted`, `accepted_with_comment`), plus `not_implemented` when the timeline has a PPU step. TPB, on an escalated comment: `tpb_agree_program` / `tpb_agree_assessor`. PPU, on a case: `ppu_done`',
   })
   choices!: string[];
 }
@@ -350,7 +351,7 @@ export class AssessmentOwnCommentModel extends AssessmentCommentModel {
 
   @ApiProperty({
     type: [String],
-    enum: ['agree_program', 'escalate'],
+    enum: ['agree_program', 'escalate', 'not_implemented'],
     description:
       "`['escalate']` while decidable (the Lead's own comment takes no `agree_program`); `[]` otherwise",
   })

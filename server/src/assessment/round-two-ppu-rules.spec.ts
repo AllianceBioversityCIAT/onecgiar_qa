@@ -37,7 +37,8 @@ describe('isPpuDecidable (FR-3)', () => {
     expect(PPU_CHOICES).toEqual(['ppu_done']);
   });
 
-  it.each(commentStates.filter((s) => s !== 'tpb_sided_assessor'))(
+  // not_implemented is a PPU case too (LNI-R-5); see round-two-rules.spec.ts
+  it.each(commentStates.filter((s) => s !== 'tpb_sided_assessor' && s !== 'not_implemented'))(
     'offers nothing on a %s comment',
     (state) => {
       expect(

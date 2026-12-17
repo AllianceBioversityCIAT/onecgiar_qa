@@ -17,6 +17,7 @@ export const REVIEW_STATES: readonly CommentState[] = [
   'tpb_sided_program',
   'tpb_sided_assessor',
   'done',
+  'not_implemented',
 ];
 
 /**

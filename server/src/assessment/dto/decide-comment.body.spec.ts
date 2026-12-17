@@ -116,4 +116,28 @@ describe('DecideCommentBody: the body rule per decision (LRM-R-6)', () => {
       });
     },
   );
+
+  // changes/lead-not-implemented-highlight (LNI-R-1): the Lead's not-implemented decision needs its text.
+  describe('not_implemented: the body is required', () => {
+    it('refuses it omitted, null, empty and blank', async () => {
+      for (const raw of [
+        { decision: 'not_implemented' },
+        { decision: 'not_implemented', body: null },
+        { decision: 'not_implemented', body: '' },
+        { decision: 'not_implemented', body: '   ' },
+      ]) {
+        expect((await judge(raw)).fields, JSON.stringify(raw)).toEqual(['body']);
+      }
+    });
+
+    it('accepts a text and refuses 2,001 characters', async () => {
+      expect(
+        (await judge({ decision: 'not_implemented', body: 'Reason' })).fields,
+      ).toEqual([]);
+      expect(
+        (await judge({ decision: 'not_implemented', body: 'x'.repeat(2001) }))
+          .fields,
+      ).toEqual(['body']);
+    });
+  });
 });

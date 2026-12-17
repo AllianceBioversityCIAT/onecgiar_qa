@@ -23,7 +23,8 @@ import {
   InMemoryWorklistStore,
   type FakeComment,
 } from '../../test/support/in-memory-assessment.js';
-import { AssessmentService } from './assessment.service.js';
+import { AssessmentService, hasLiveEscalate } from './assessment.service.js';
+import type { DecisionRecord } from './assessment.store.js';
 import type { WorklistStep } from './worklist.store.js';
 
 // The round-2 end (P2-3912 T-9; requirements FR-11, FR-12, FR-13, FR-15, NFR-3):
@@ -106,6 +107,24 @@ const STEPS: WorklistStep[] = [
     closesAt: minute('2027-02-28T23:59'),
   },
 ];
+/** STEPS plus the TPB (4) and PPU (5) steps: the timeline of a result that can go straight to the PPU. */
+const STEPS_WITH_PPU: WorklistStep[] = [
+  ...STEPS,
+  {
+    position: 4,
+    name: 'Step 4',
+    audience: 'tpb',
+    opensAt: minute('2027-03-01T00:00'),
+    closesAt: minute('2027-03-31T23:59'),
+  },
+  {
+    position: 5,
+    name: 'Step 5',
+    audience: 'ppu',
+    opensAt: minute('2027-04-01T00:00'),
+    closesAt: minute('2027-04-30T23:59'),
+  },
+];
 const STEP_THREE_OPEN = new Date('2027-02-10T10:00:00Z');
 const STEP_ONE_OPEN = new Date('2026-11-15T10:00:00Z');
 const RID = 'req-1';
@@ -138,6 +157,7 @@ function setup(
     now?: Date;
     comments?: FakeComment[];
     greens?: string[];
+    steps?: WorklistStep[];
   } = {},
 ) {
   const world = new InMemoryAssessmentWorld();
@@ -145,7 +165,7 @@ function setup(
     id: 1,
     name: 'Official',
     kind: 'official',
-    steps: STEPS,
+    steps: options.steps ?? STEPS,
   });
   world.timelineUsers.push(
     { timelineId: 1, userId: 10, roleCode: 'ASSESSOR' },
@@ -210,7 +230,7 @@ function setup(
   );
   const decide = (
     commentId: number,
-    decision: 'agree_program' | 'escalate',
+    decision: 'agree_program' | 'escalate' | 'not_implemented',
     body = WHY,
   ) => service.decide(lead(), 1, 5001, commentId, { decision, body }, RID);
   const finish = () => service.finish(lead(), 1, 5001, RID);
@@ -697,5 +717,169 @@ describe('NFR-6 round 1 Finish is a sign-off', () => {
     expect(s.world.releases).toEqual([]);
     expect(s.world.writeLog).not.toContain('markCommentsVisible');
     expect(auditActions(s.world)).toEqual(['signoff']);
+  });
+});
+
+describe('changes/lead-not-implemented-highlight T4: the Lead end routes a not-implemented case straight to the PPU', () => {
+  const stepFive = (world: InMemoryAssessmentWorld) =>
+    world.assessments.filter(
+      (a) => a.membershipId === 2 && a.stepPosition === 5,
+    );
+  /** CORE[0] carries an accepted round-1 comment; the other core fields are carried green. */
+  const niSetup = (extra: FakeComment[] = [], greens?: string[]) =>
+    setup({
+      steps: STEPS_WITH_PPU,
+      comments: [comment(7001, CORE[0]!, 'accepted'), ...extra],
+      greens: greens ?? [CORE[1]!, CORE[2]!, CORE[3]!],
+    });
+
+  it('NI only: ends escalated, the comment reads not_implemented with one event, and the step-5 row is pending, role PPU, on the Lead version', async () => {
+    const s = niSetup();
+    await s.decide(7001, 'not_implemented');
+
+    const result = await s.finish();
+
+    expect(result.status).toBe('escalated');
+    expect(s.world.comments.find((c) => c.id === 7001)!.state).toBe(
+      'not_implemented',
+    );
+    expect(s.world.commentEvents).toEqual([
+      {
+        commentId: 7001,
+        actorId: 20,
+        actorRole: 'LEAD_ASSESSOR',
+        fromState: 'accepted',
+        toState: 'not_implemented',
+        at: STEP_THREE_OPEN,
+      },
+    ]);
+    const lead = roundTwoAssessment(s.world)!;
+    expect(lead).toMatchObject({ status: 'escalated', stepPosition: 3 });
+    expect(stepFive(s.world)).toEqual([
+      expect.objectContaining({
+        status: 'pending',
+        roleCode: 'PPU',
+        createdBy: 20,
+        fieldConfigVersion: lead.fieldConfigVersion,
+      }),
+    ]);
+    // The Lead's own rows, then the one row of the creation, on the PPU row, naming the NI field.
+    expect(s.world.audits.map((a) => [a.assessmentId, a.action])).toEqual([
+      [lead.id, 'decision_set'],
+      [lead.id, 'end_escalated'],
+      [stepFive(s.world)[0]!.id, 'end_escalated'],
+    ]);
+    expect(s.world.audits[2]).toMatchObject({
+      actorId: 20,
+      fieldKeys: [CORE[0]],
+      commentId: null,
+    });
+    // Nothing for Reporting and nothing visible to the program.
+    expect(s.world.releases).toEqual([]);
+    expect(s.world.writeLog).not.toContain('markCommentsVisible');
+  });
+
+  it('NI plus escalate: ends escalated for the TPB, and no step-5 row exists', async () => {
+    const s = niSetup([comment(7002, CORE[1]!)], [CORE[2]!, CORE[3]!]);
+    await s.decide(7001, 'not_implemented');
+    await s.decide(7002, 'escalate');
+
+    const result = await s.finish();
+
+    expect(result.status).toBe('escalated');
+    expect(
+      s.world.comments
+        .filter((c) => c.id === 7001 || c.id === 7002)
+        .map((c) => c.state),
+    ).toEqual(['not_implemented', 'escalated']);
+    expect(stepFive(s.world)).toEqual([]);
+  });
+
+  it('every core field green except the NI one: the result is not Quality Assessed and nothing is released', async () => {
+    const s = niSetup();
+    await s.decide(7001, 'not_implemented');
+
+    const result = await s.finish();
+
+    expect(result.status).not.toBe('quality_assessed');
+    expect(s.world.releases).toEqual([]);
+    expect(auditActions(s.world)).not.toContain('end_quality_assessed');
+  });
+
+  it('a Finish with an NI-only grey field is not refused as core_undecided', async () => {
+    const s = niSetup();
+    await s.decide(7001, 'not_implemented');
+
+    const finished = await answer(s.finish());
+
+    expect(finished.status).toBe(200);
+    expect(finished.body).toMatchObject({ status: 'escalated' });
+  });
+
+  it('the PPU step removed before Finish: 409 ASSESSMENT_PPU_STEP_MISSING and nothing is written', async () => {
+    const s = niSetup();
+    await s.decide(7001, 'not_implemented');
+    // An administrator removes the PPU step after the decision.
+    s.world.timelines[0]!.steps = STEPS;
+    const written = () =>
+      JSON.stringify([
+        s.world.comments,
+        s.world.commentEvents,
+        s.world.audits,
+        s.world.assessments,
+        s.world.releases,
+      ]);
+    const before = written();
+
+    const refused = await answer(s.finish());
+
+    expect(refused).toMatchObject({
+      status: 409,
+      body: { code: 'ASSESSMENT_PPU_STEP_MISSING' },
+    });
+    expect(written()).toBe(before);
+    expect(roundTwoAssessment(s.world)).toMatchObject({ status: 'pending' });
+  });
+
+  it('a second end attempt is refused as finished and creates no second step-5 row', async () => {
+    const s = niSetup();
+    await s.decide(7001, 'not_implemented');
+    await s.finish();
+
+    const again = await answer(s.finish());
+
+    expect(again).toMatchObject({
+      status: 409,
+      body: { code: 'ASSESSMENT_FINISHED' },
+    });
+    expect(stepFive(s.world)).toHaveLength(1);
+  });
+});
+
+describe('hasLiveEscalate (changes/lead-not-implemented-highlight DD-5)', () => {
+  const decision = (over: Partial<DecisionRecord>): DecisionRecord => ({
+    commentId: 1,
+    fieldKey: 'f',
+    decision: 'escalate',
+    body: 'why',
+    decidedAt: STEP_THREE_OPEN,
+    commentState: 'disagreed',
+    commentDeleted: false,
+    ...over,
+  });
+
+  it('is true only for a live escalate', () => {
+    expect(hasLiveEscalate([decision({})])).toBe(true);
+    expect(hasLiveEscalate([decision({ decision: 'not_implemented' })])).toBe(
+      false,
+    );
+    expect(hasLiveEscalate([decision({ decision: 'agree_program' })])).toBe(
+      false,
+    );
+    expect(hasLiveEscalate([decision({ commentState: 'withdrawn' })])).toBe(
+      false,
+    );
+    expect(hasLiveEscalate([decision({ commentDeleted: true })])).toBe(false);
+    expect(hasLiveEscalate([])).toBe(false);
   });
 });

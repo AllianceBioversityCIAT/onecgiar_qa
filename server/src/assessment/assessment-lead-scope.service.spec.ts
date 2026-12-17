@@ -502,16 +502,16 @@ describe('FR-11 escalate: escalation stays core-only, whatever the Lead scope (d
       deleted: false,
     };
     const lead = 'LEAD_ASSESSOR';
-    expect(isDecidable(roundOne, core, lead, 'all')).toEqual([
+    expect(isDecidable(roundOne, core, lead, 'all', false)).toEqual([
       'agree_program',
       'escalate',
     ]);
-    expect(isDecidable(roundOne, other, lead, 'all')).toEqual([
+    expect(isDecidable(roundOne, other, lead, 'all', false)).toEqual([
       'agree_program',
     ]);
-    expect(isDecidable(own, core, lead, 'all')).toEqual(['escalate']);
-    expect(isDecidable(own, other, lead, 'all')).toEqual([]);
-    expect(isDecidable(roundOne, other, lead, 'core')).toEqual([]);
+    expect(isDecidable(own, core, lead, 'all', false)).toEqual(['escalate']);
+    expect(isDecidable(own, other, lead, 'all', false)).toEqual([]);
+    expect(isDecidable(roundOne, other, lead, 'core', false)).toEqual([]);
   });
 });
 
