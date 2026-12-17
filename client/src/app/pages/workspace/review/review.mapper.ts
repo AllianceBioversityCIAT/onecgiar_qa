@@ -1328,6 +1328,9 @@ export function readOnlyBanner(
   mode: ReviewerMode = 'assessor',
 ): string | null {
   const step = stepLabel({ ...view, round: view.round ?? 1 }) ?? 'Your step';
+  // QA-02 (a): no TPB step to name as open or closed; the result skipped it.
+  const skippedTpb = (reason === 'step_upcoming' || reason === 'step_closed') && tpbNeverReviews({ ...view, round: view.round ?? 1 });
+  if (skippedTpb) return 'This result went straight to the PPU, so the TPB does not review it. The assessment is read only.';
   switch (reason) {
     case null:
       return null;
