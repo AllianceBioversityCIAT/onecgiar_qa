@@ -15,7 +15,10 @@
         </ng-template>
       }
     </span>
-    @if (f.acceptedUnchanged) {
+    @if (f.notImplemented) {
+      <!-- QA-02 (a): a not-implemented case still open on the field (it stays grey until the PPU's Done). One icon: it wins over (c). -->
+      <qa-review-accepted-unchanged kind="not_implemented" />
+    } @else if (f.acceptedUnchanged) {
       <!-- QA-02 (c): the program accepted a round-1 comment, yet the field reads as in round 1 (the Lead, round 2). -->
       <qa-review-accepted-unchanged />
     }

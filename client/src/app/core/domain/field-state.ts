@@ -45,6 +45,46 @@ export const isEscalated = (f: Pick<AssessmentField, 'thread' | 'comments'>): bo
   f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate');
 
 /**
+ * QA-02 (a), round 2: a live `not_implemented` on a round-1 comment of the field's thread (the Lead never takes it on
+ * its own comment). It keeps the field grey like an escalate, and the case goes to the PPU, not to the TPB.
+ */
+export const isNotImplemented = (f: Pick<AssessmentField, 'thread'>): boolean =>
+  (f.thread ?? []).some((t) => t.decision?.decision === 'not_implemented');
+
+/**
+ * QA-02 (a): the Lead highlighted the field, by an escalate or a not-implemented. ONE rule for "grey, cannot turn
+ * green, handled, no agree beside it" (the server's `escalatedFieldKeys`): every such check reads this, not
+ * `isEscalated`, which only tells where the case goes (the TPB).
+ */
+export const isHighlighted = (f: Pick<AssessmentField, 'thread' | 'comments'>): boolean => isEscalated(f) || isNotImplemented(f);
+
+/** Which highlight the words of the page name: an escalate wins (the result goes to the TPB first); null = none. */
+export type HighlightKind = 'escalate' | 'not_implemented';
+export const highlightOf = (f: Pick<AssessmentField, 'thread' | 'comments'>): HighlightKind | null =>
+  isEscalated(f) ? 'escalate' : isNotImplemented(f) ? 'not_implemented' : null;
+
+/**
+ * The Lead's ruling on a thread item whoever reads it: `leadDecision` on a TPB's or a PPU's thread, the item's own
+ * `decision` on the Lead's (and on the thread an Admin with no acting role reads). Null = none, or not a highlight.
+ */
+export function leadRulingOf(t: Pick<ThreadItem, 'decision' | 'leadDecision'>): HighlightKind | null {
+  const kind = t.leadDecision?.decision ?? t.decision?.decision;
+  return kind === 'escalate' || kind === 'not_implemented' ? kind : null;
+}
+
+/**
+ * QA-02 (a): the Lead's highlights on these fields are not-implemented decisions and no escalate, so its `escalated`
+ * end sent the result straight to the PPU and the TPB never covers it (front contract § 4: a TPB route is never read
+ * from the status alone). Reads the Lead's ruling whoever the thread was built for (`leadRulingOf`), and the Lead's own
+ * escalated comment.
+ */
+export function leadSentStraightToPpu(fields: readonly Pick<AssessmentField, 'thread' | 'comments'>[]): boolean {
+  const rulings = fields.flatMap((f) => (f.thread ?? []).map(leadRulingOf));
+  const ownEscalate = fields.some((f) => f.comments.some((c) => c.state !== 'withdrawn' && c.decision?.decision === 'escalate'));
+  return rulings.includes('not_implemented') && !rulings.includes('escalate') && !ownEscalate;
+}
+
+/**
  * The ONE mark of a thread item still waiting for the reader's decision (lead-review-mg-feedback item 1): the mapper's
  * `pending` (the "to decide" counter, the thread opening by itself) and, for the Lead, the green that the server
  * refuses (`awaitsLeadDecision`) both read it. An accepted comment is decidable (escalate only) without its decision
@@ -65,18 +105,22 @@ export const awaitsLeadDecision = (f: Pick<AssessmentField, 'thread'>): boolean 
 export const isCarried = (f: Pick<AssessmentField, 'mode' | 'validated' | 'effectiveValidated' | 'carried'>): boolean =>
   isAssessed(f) && isGreen(f) && f.carried === true;
 
+/** The states of a case the PPU still has to close: the TPB sided with the assessor, or (QA-02 a) the Lead marked it not implemented. */
+const isPpuCaseState = (state: ThreadItem['state']): boolean => state === 'tpb_sided_assessor' || state === 'not_implemented';
+
 /**
- * The items a TPB or a PPU judges. TPB: the escalated comments (also once decided or finished). PPU: the cases, the
- * items the TPB sided with the assessor on (also once Done).
+ * The items a TPB or a PPU judges. TPB: the escalated comments (also once decided or finished); a not-implemented
+ * comment is never the TPB's (context only, QA-02 a). PPU: the cases, the items the TPB sided with the assessor on or
+ * the Lead marked not implemented (also once Done).
  */
 export function isCase(t: ThreadItem, mode: ReviewerMode): boolean {
-  if (mode === 'ppu') return t.state === 'tpb_sided_assessor' || t.state === 'done' || t.decision?.decision === 'ppu_done';
+  if (mode === 'ppu') return isPpuCaseState(t.state) || t.state === 'done' || t.decision?.decision === 'ppu_done';
   return t.state === 'escalated' || t.state === 'tpb_sided_program' || t.state === 'tpb_sided_assessor' || (!!t.decision && isTpbKind(t.decision.decision));
 }
 
 /** Still waiting for the caller: an escalated item with no TPB decision; a case not Done. */
 export function isOpenCase(t: ThreadItem, mode: ReviewerMode): boolean {
-  if (mode === 'ppu') return t.state === 'tpb_sided_assessor' && t.decision?.decision !== 'ppu_done';
+  if (mode === 'ppu') return isPpuCaseState(t.state) && t.decision?.decision !== 'ppu_done';
   return t.state === 'escalated' && !t.decision;
 }
 
@@ -119,14 +163,14 @@ export interface FieldState {
   readonly counted: boolean;
   /**
    * Done for the reader ("resolved", the opposite of "pending"): round 1, green or commented (F-009); round 2 (the
-   * Lead), green or escalated; the TPB / PPU, no escalated item or case left undecided on it. Only meaningful when
+   * Lead), green or highlighted (escalated or not implemented); the TPB / PPU, no escalated item or case left undecided on it. Only meaningful when
    * `assessed`.
    */
   readonly handled: boolean;
   /**
    * The Theory of Change "N reviewed": round 1 (the assessor) reads `handled`; round 2 and the TPB / PPU count the
-   * green only (287de34 kept that on purpose). NOT `handled` in round 2: an escalated ToC field is neither reviewed
-   * nor pending there (reported, T1).
+   * green only (287de34 kept that on purpose). NOT `handled` in round 2: an escalated (or not-implemented) ToC field
+   * is neither reviewed nor pending there (reported, T1).
    */
   readonly tocReviewed: boolean;
   /**
@@ -147,7 +191,7 @@ export interface FieldState {
 /** Done for the reader (see `FieldState.handled`). */
 export function isHandled(f: AssessmentField, reader: FieldReader): boolean {
   if (isJudge(reader.mode)) return !(f.thread ?? []).some((t) => isOpenCase(t, reader.mode));
-  if (reader.round === 2) return isGreen(f) || isEscalated(f);
+  if (reader.round === 2) return isGreen(f) || isHighlighted(f);
   return isGreen(f) || hasOpenComment(f);
 }
 
