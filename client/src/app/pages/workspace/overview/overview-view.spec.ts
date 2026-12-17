@@ -433,12 +433,14 @@ describe('OverviewView (real data + Sample blocks)', () => {
   describe('F-056: progress by round, not by status alone (a round-2 pending waits for the Lead)', () => {
     const LEAD_STEP = { position: 3, name: 'Lead assessors review', audience: 'lead_assessors', round: 2, requiresLoad: false, opensAt: '2099-12-10T00:00', closesAt: '2099-12-14T23:59', state: 'upcoming' } as const;
 
-    it('the Admin reads "N pending in Round 1" per type, and a round-2 pending sits in Round 2', async () => {
+    it('the Admin reads "N waiting in Round 1" per type, and a round-2 pending sits in Round 2', async () => {
       timeline = { ...TIMELINE, steps: [...TIMELINE.steps, LEAD_STEP] };
       rows = [row(1, 'pending', { round: 1 }), row(2, 'not_finished', { round: 1 }), row(3, 'assessed', { round: 1 }), row(4, 'pending', { round: 2 })];
       const el = await render();
       const types = el.querySelector('qa-ov-type-progress')!;
-      expect(types.textContent).toMatch(/2\s*pending in Round 1/);
+      expect(types.textContent).toMatch(/2\s*waiting in Round 1/);
+      expect(types.textContent).not.toContain('for you');
+      expect(types.querySelector('h3')?.textContent?.trim()).toBe('Results by type');
       expect(types.querySelector('[title="In Round 2: 1"]')).not.toBeNull();
       expect(types.querySelector('[title="In Round 1: 3"]')).not.toBeNull();
     });
@@ -455,7 +457,10 @@ describe('OverviewView (real data + Sample blocks)', () => {
     it('an assessor reads their own round-1 pending per type', async () => {
       rows = [row(1, 'pending', { round: 1 }), row(2, 'pending', { round: 1 }), row(3, 'quality_assessed', { round: 1 })];
       const el = await render('assessor');
-      expect(el.querySelector('qa-ov-type-progress')?.textContent).toMatch(/2\s*pending in Round 1/);
+      const types = el.querySelector('qa-ov-type-progress')!;
+      expect(types.textContent).toMatch(/2\s*waiting for you in Round 1/);
+      expect(types.querySelector('h3')?.textContent?.trim()).toBe('Your results by type');
+      expect(types.querySelector('button[aria-label^="More about"]')).not.toBeNull();
     });
 
     it('a Lead\'s "Your work" counts each role in its own round (F-036 lists both)', async () => {
@@ -509,7 +514,7 @@ describe('OverviewView (real data + Sample blocks)', () => {
       expect(el.querySelector('qa-ov-cycle-hero')?.textContent).toMatch(/Pending\s*2\s*Assessed/);
       expect(heroLink(el, 'Assessors, Pending')).not.toBeNull();
       expect(el.querySelector('qa-ov-type-progress [title^="In Round 2"]')).toBeNull();
-      expect(el.querySelector('qa-ov-type-progress')?.textContent).toMatch(/3\s*pending in Round 1/);
+      expect(el.querySelector('qa-ov-type-progress')?.textContent).toMatch(/3\s*waiting in Round 1/);
     });
 
     it('a Lead\'s "Your work": a row whose status the other round also holds is not a link; the others are', async () => {
@@ -532,13 +537,29 @@ describe('OverviewView (real data + Sample blocks)', () => {
       const el = await render('assessor', [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]);
       const types = el.querySelector('qa-ov-type-progress')!;
       expect(types.querySelector('[title^="In Round 2"]')).toBeNull();
-      expect(types.textContent).toMatch(/0\s*of\s*1\s*QA'd/);
+      expect(types.textContent).toMatch(/0\s*of\s*1\s*quality assessed/);
     });
 
     it('the per-type pending says what it counts (pending or not finished), on hover', async () => {
       rows = [row(1, 'pending', { round: 1 }), row(2, 'not_finished', { round: 1 })];
       const el = await render();
-      expect(el.querySelector('qa-ov-type-progress [title*="not finished"]')?.textContent).toMatch(/2\s*pending in Round 1/);
+      expect(el.querySelector('qa-ov-type-progress [title*="not finished"]')?.textContent).toMatch(/2\s*waiting in Round 1/);
+    });
+
+    it('says "Nothing waiting" at 0 and "1 waiting" at 1, never "0 pending"', async () => {
+      rows = [row(1, 'pending', { round: 1 })];
+      const one = (await render('assessor')).querySelector('qa-ov-type-progress')!.textContent ?? '';
+      expect(one).toMatch(/1\s*waiting for you in Round 1/);
+      TestBed.resetTestingModule();
+      rows = [row(1, 'quality_assessed', { round: 1 })];
+      const none = (await render('assessor')).querySelector('qa-ov-type-progress')!.textContent ?? '';
+      expect(none).toContain('Nothing waiting for you in Round 1');
+      expect(none).not.toMatch(/0\s*(waiting|pending)/);
+    });
+
+    it('"Progress by timeline" is titled "Where each timeline stands"', async () => {
+      const el = await render();
+      expect(el.querySelector('qa-ov-timeline-lanes h3')?.textContent?.trim()).toBe('Where each timeline stands');
     });
   });
 

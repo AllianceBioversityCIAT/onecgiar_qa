@@ -10,7 +10,7 @@ import { fieldLabel } from '../../../core/domain/field-label';
 import { awaitsLeadDecision, inScope, isAssessed, isGreen, isHighlighted } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
-import { QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, QaTooltipImports, skeletonRows } from '../../../ui';
+import { QaBadge, QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, QaTooltipImports, skeletonRows } from '../../../ui';
 import { AdminRolePicker } from './admin-role-picker';
 import { ReviewPresence } from './review-presence';
 import { ReviewPresenceStrip } from './review-presence-strip';
@@ -81,6 +81,7 @@ function sectionFromUrl(raw: string | null): number {
     QaDialogImports,
     QaDrawerImports,
     QaMenuImports,
+    QaBadge,
     QaReveal,
     QaSkeleton,
     QaTooltipImports,

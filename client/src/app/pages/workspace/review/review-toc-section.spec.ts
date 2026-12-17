@@ -116,9 +116,19 @@ describe('ReviewTocSection: actions on the title row (F-068)', () => {
     expect(head.textContent).toContain('Approve');
     // The chain is below the row, not inside it, and the actions are not repeated under it.
     expect(head.querySelector('[data-testid="toc-link"]')).toBeNull();
-    expect(card.querySelectorAll('qa-review-card-actions')).toHaveLength(1);
+    expect(card.querySelectorAll('[data-comments-button]')).toHaveLength(1);
     const chain = card.querySelector('[data-testid="toc-link"]')!;
     expect(head.compareDocumentPosition(chain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('Léa 2.4: the comments button sits on the name side, after the state chips; Approve stays on the right', () => {
+    const head = renderWritable().querySelector<HTMLElement>('[data-testid="toc-card-head"]')!;
+    const nameRow = head.firstElementChild as HTMLElement;
+    const button = head.querySelector('[data-comments-button]')!;
+    expect(nameRow.contains(button)).toBe(true);
+    const right = head.lastElementChild as HTMLElement;
+    expect(right.textContent).toContain('Approve');
+    expect(right.querySelector('[data-comments-button]')).toBeNull();
   });
 
   it('wraps like the field card: on a phone the actions drop under the name, no fixed heights', () => {
@@ -127,7 +137,7 @@ describe('ReviewTocSection: actions on the title row (F-068)', () => {
     expect(head.classList).toContain('justify-between');
     const nameRow = head.firstElementChild as HTMLElement;
     expect(nameRow.classList).toContain('max-sm:basis-full');
-    expect(head.querySelector('qa-review-card-actions')!.classList).toContain('max-sm:justify-start');
+    expect(head.lastElementChild!.classList).toContain('max-sm:justify-start');
   });
 
   it('read only: no actions anywhere on the card', () => {
