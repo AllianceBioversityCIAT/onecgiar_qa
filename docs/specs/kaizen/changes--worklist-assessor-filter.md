@@ -48,7 +48,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Recurrence +1 (KZ-changes--worklist-assessor-filter-1): SQL-shape + in-memory + e2e suites; ~350 → ~545 LOC. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P2
 
@@ -58,4 +58,4 @@
 | Target | `docs/qa-context.md` — confirmed rules |
 | Edit | "- **Filter results by assessor (F-095).** Results filters by who appears in **Assessed by**: round 1 = anyone who validated, commented or signed off on the current-step assessment; round 2 = who finished it. Counters ignore the filter. *(Santi, 2026-12-15; spec `changes/worklist-assessor-filter`)*" |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-17) |

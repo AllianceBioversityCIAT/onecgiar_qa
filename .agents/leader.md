@@ -55,6 +55,8 @@ Your sole responsibility is to coordinate execution of an approved spec by orche
 | `client/src/app/auth/` | Front auth (token in memory, refresh) | npm |
 
 A task that changes an API contract between `server/` and `client/` is serial with every task consuming that contract.
+
+**Budget running totals** count inserted lines of new files too (`git diff --stat <base>` on the committed task, not the working-tree diff); "plus N new files" is not a total. (KZ-changes--lead-not-implemented-highlight-2)
 <!-- /akili:project -->
 
 ---

@@ -53,7 +53,7 @@
 | Target | `server/src/database/AGENTS.md` — Rules (after "Change the schema in `drizzle/schema/*.ts`, then generate a new migration") |
 | Edit | "A new migration also updates `drizzle/schema/schema.spec.ts`: it pins the migration count, each table's column map and the last journal tag. List it in the task's Consumers and run `npx vitest run src/database` with the task. (KZ-changes--result-origin-new-updated-1)" |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P2
 
@@ -63,7 +63,7 @@
 | Target | KZ-ingestion--timeline-sync-2 |
 | Edit | Recurrence +1 (KZ-changes--result-origin-new-updated-1, `changes/result-origin-new-updated`): the tests that pin what a task changes include structural pins (migration count, column map, journal tag), not only behaviour pins. Add this spec as a source. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P3
 
@@ -73,7 +73,7 @@
 | Target | `server/src/assessment/AGENTS.md` — new row in the round-2 / worklist rules table, or a short section after "Worklist counters" |
 | Edit | "Origin (QA-11, spec `changes/result-origin-new-updated`): each worklist row carries `isReplicated` (`true` updated from an earlier report, `false` new, `null` unknown; key never omitted). It is NOT `updated` (round-2 changed fields). `origin=new\|updated` (CSV, de-duplicated, max 50) filters `is_replicated = 0 / 1`; `null` rows never match; counters ignore `origin`. Map with `?? null`, never `Number(x) === 1`." |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P4
 
@@ -83,7 +83,7 @@
 | Target | `server/src/database/AGENTS.md` — `../../drizzle/` row |
 | Edit | "**`0024` (`result_origin`, QA-11)** is additive: one nullable `timeline_results.is_replicated` boolean, no default, no back-fill (old memberships read `NULL`). It is set once, when a load creates the membership. Manual down script: `drizzle/rollback/0024_result_origin.down.sql` (lossy)." |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P5
 
@@ -93,4 +93,4 @@
 | Target | `server/src/ingestion/AGENTS.md` — Rules |
 | Edit | "`FeedListItem.isReplicated` comes from the list item's `is_replicated` through `boolOrNull`: only a JSON boolean is kept, and anything else is `null`. Every load kind copies it once onto the new membership (`load-runner.ts` literal); it is never updated afterwards and is not part of the snapshot or hash." |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-17) |

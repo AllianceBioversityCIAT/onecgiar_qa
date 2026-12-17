@@ -51,7 +51,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Recurrence +1 (KZ-changes--worklist-timeline-steps-1, `changes/worklist-timeline-steps`, ×2.1 test LOC): add this spec as a source; the overrun happens even at Lite depth with one build task. Raise the severity to Medium only if the apply pass merges it with today's QA-11/QA-03 notes. |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P2
 
@@ -61,4 +61,4 @@
 | Target | `server/src/assessment/AGENTS.md` — Files table, `worklist.*` row |
 | Edit | "`/worklist/timelines` also returns `steps` (F-096, spec `changes/worklist-timeline-steps`): every step of the timeline, position order, `status` from `viewTimeline` (timeline rule, hold included), the same for every caller, no person data; built in memory, no extra statement." |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-17) |
