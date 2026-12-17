@@ -30,6 +30,15 @@ describe('programSideState (DD-11)', () => {
     }
   });
 
+  // LNI-R-6: the program keeps reading Accepted for a case the Lead marked not implemented.
+  it('reads a not-implemented comment as the state of its latest response', () => {
+    expect(programSideState('not_implemented', 'accept')).toBe('accepted');
+    expect(programSideState('not_implemented', 'accept_with_comment')).toBe(
+      'accepted_with_comment',
+    );
+    expect(programSideState('not_implemented', null)).toBe('open');
+  });
+
   it('leaves every other state as it is, whatever the response', () => {
     for (const state of commentStates) {
       if (REVIEW_STATES.includes(state)) continue;

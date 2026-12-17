@@ -412,9 +412,28 @@ export class InMemoryAssessmentWorld {
     );
   }
 
+  /** changes/lead-not-implemented-highlight (P-11): the membership's assessment at its timeline's `ppu` step (`ppuStepSql`). */
+  ppuAssessment(membership: FakeMembership): FakeAssessment | undefined {
+    const position = this.timelines
+      .find((t) => t.id === membership.timelineId)
+      ?.steps.find((step) => step.audience === 'ppu')?.position;
+    if (position === undefined) return undefined;
+    return this.assessments.find(
+      (a) => a.membershipId === membership.id && a.stepPosition === position,
+    );
+  }
+
   /** P2-3917 (DD-P4): the TPB's step-4 assessment ended `escalated` (`tpbEscalatedSql`). */
   tpbEscalated(membership: FakeMembership): boolean {
     return this.tpbAssessment(membership)?.status === 'escalated';
+  }
+
+  /** changes/lead-not-implemented-highlight (LNI-R-3): no step-4 row and a step-5 row (`ppuStraightSql`). */
+  ppuStraight(membership: FakeMembership): boolean {
+    return (
+      this.tpbAssessment(membership) === undefined &&
+      this.ppuAssessment(membership) !== undefined
+    );
   }
 
   /** P2-3916 (DD-T2): the Lead's step-3 assessment ended `escalated` (`leadEscalatedSql`). */
@@ -881,6 +900,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         endReason: m.endReason ?? null,
         leadEscalated: this.world.leadEscalated(m),
         tpbEscalated: this.world.tpbEscalated(m),
+        ppuStraight: this.world.ppuStraight(m),
         movedEarly: (m.movedEarlyAt ?? null) !== null,
         movedToStepTwo: (m.movedToStepTwoAt ?? null) !== null,
       };
@@ -934,6 +954,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         endReason: facts.endReason,
         leadEscalated: facts.leadEscalated === true,
         tpbEscalated: facts.tpbEscalated === true,
+        ppuStraight: facts.ppuStraight === true,
         movedEarly: facts.movedEarly === true,
         kpType: m.kpType ?? null,
         kpTypeKey: m.kpTypeKey ?? null,
@@ -1066,6 +1087,7 @@ export class InMemoryAssessmentStore implements AssessmentStore {
           endReason: m.endReason ?? null,
           leadEscalated: this.world.leadEscalated(m),
           tpbEscalated: this.world.tpbEscalated(m),
+          ppuStraight: this.world.ppuStraight(m),
         };
         return (
           inScope(criteria.access, facts) &&
@@ -1099,6 +1121,7 @@ export class InMemoryAssessmentStore implements AssessmentStore {
             (x) => x.id === found.previousMembershipId,
           );
     const tpbRow = this.world.tpbAssessment(found);
+    const ppuRow = this.world.ppuAssessment(found);
     const tpbFinisher =
       tpbRow?.finishedBy === undefined || tpbRow.finishedBy === null
         ? undefined
@@ -1188,6 +1211,15 @@ export class InMemoryAssessmentStore implements AssessmentStore {
               finishedById: tpbFinisher?.id ?? null,
               finishedByNickname: tpbFinisher?.nickname ?? null,
               finishedAsAdmin: tpbRow.finishedAsAdmin ?? false,
+            },
+      ppuAssessment:
+        ppuRow === undefined
+          ? null
+          : {
+              id: ppuRow.id,
+              status: ppuRow.status,
+              stepPosition: ppuRow.stepPosition,
+              fieldConfigVersion: ppuRow.fieldConfigVersion ?? 1,
             },
       assessment:
         assessment === undefined

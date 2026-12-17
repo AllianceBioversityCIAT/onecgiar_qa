@@ -85,7 +85,7 @@ const col = (cells: readonly unknown[], name: string) =>
   cells[(EXPORT_HEADER as readonly string[]).indexOf(name)];
 
 describe('comments export rows (F-061)', () => {
-  it('has the 28 columns of the design, in order', () => {
+  it('has the 29 columns of the design, in order', () => {
     expect([...EXPORT_HEADER]).toEqual([
       'Result code',
       'Title',
@@ -112,6 +112,7 @@ describe('comments export rows (F-061)', () => {
       'Clarification answer',
       'Lead assessor decision',
       'Lead assessor comment',
+      'Highlight',
       'TPB decision',
       'TPB comment',
       'PPU',
@@ -121,7 +122,7 @@ describe('comments export rows (F-061)', () => {
   it('a result with no comments is one row: result columns filled, comment columns empty', () => {
     const rows = rowsFor(row(), [], context);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveLength(28);
+    expect(rows[0]).toHaveLength(29);
     expect(rows[0].slice(0, 9)).toEqual([
       4512,
       'Improved maize varieties',
@@ -204,6 +205,7 @@ describe('comments export rows (F-061)', () => {
       'Ver página 3',
       'Escalated to TPB',
       'Necesita al TPB',
+      'Escalated to TPB',
       'Agreed with the assessor',
       'De acuerdo con el evaluador',
       'Done',
@@ -230,6 +232,57 @@ describe('comments export rows (F-061)', () => {
       ['Deleted', '—'],
       ['Withdrawn', 'Ana'],
     ]);
+  });
+
+  // LNI-R-9: the two Lead highlights apart, and the not-implemented state and decision words.
+  it('names the Lead highlight apart: Escalated to TPB, Not implemented (PPU), or empty', () => {
+    const rows = rowsFor(
+      row(),
+      [
+        comment({ commentId: 1, state: 'escalated', leadDecision: 'escalate' }),
+        comment({
+          commentId: 2,
+          state: 'not_implemented',
+          leadDecision: 'not_implemented',
+          leadBody: 'The DOI is still missing',
+        }),
+        comment({ commentId: 3, state: 'accepted', leadDecision: 'agree_program' }),
+        comment({ commentId: 4, state: 'open' }),
+      ],
+      context,
+    );
+    expect(rows.map((r) => col(r, 'Highlight'))).toEqual([
+      'Escalated to TPB',
+      'Not implemented (PPU)',
+      '',
+      '',
+    ]);
+    expect(
+      rows.map((r) => [
+        col(r, 'Comment state'),
+        col(r, 'Lead assessor decision'),
+      ]),
+    ).toEqual([
+      ['Escalated', 'Escalated to TPB'],
+      ['Not implemented', 'Not implemented (to PPU)'],
+      ['Accepted', 'Agreed with the program'],
+      ['Open', ''],
+    ]);
+    expect(col(rows[1], 'Lead assessor comment')).toBe(
+      'The DOI is still missing',
+    );
+    // The Highlight sits right after the Lead comment, before the TPB columns.
+    expect(rows[1].slice(23, 27)).toEqual([
+      'Not implemented (to PPU)',
+      'The DOI is still missing',
+      'Not implemented (PPU)',
+      '',
+    ]);
+  });
+
+  it('a result with no comments keeps the Highlight cell empty', () => {
+    const [cells] = rowsFor(row(), [], context);
+    expect(col(cells, 'Highlight')).toBe('');
   });
 
   it('a field outside the catalog keeps its key; a step without a name keeps its number; no validation row is a dash', () => {

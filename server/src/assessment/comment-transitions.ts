@@ -99,6 +99,14 @@ export const COMMENT_TRANSITIONS: readonly CommentTransition[] = [
   { from: 'escalated', to: 'tpb_sided_assessor', by: 'tpb', reachable: true },
   // Round 2, step 5 (escalation/round-2-ppu, DD-7): the PPU's Done closes the case when the result ends.
   { from: 'tpb_sided_assessor', to: 'done', by: 'ppu', reachable: true },
+  // @akili-spec changes/lead-not-implemented-highlight (LNI-R-8, DD-1): the Lead flags an accepted comment as not implemented; it goes to the PPU, never back to the program or the TPB.
+  ...OPTIONAL_LEAD_FROM_STATES.map((from): CommentTransition => ({
+    from,
+    to: 'not_implemented',
+    by: 'lead',
+    reachable: true,
+  })),
+  { from: 'not_implemented', to: 'done', by: 'ppu', reachable: true },
 ];
 
 /** The declared transition, reachable or not; `undefined` when the table has none. */

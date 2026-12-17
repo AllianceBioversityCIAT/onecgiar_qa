@@ -374,7 +374,7 @@ describe('DrizzleWorklistStore current-step join (DD-3)', () => {
 describe('DrizzleWorklistStore answeredBySp (P2-3911)', () => {
   // @akili-spec escalation/round-2-live-result-list (LRL-R-2): the count reads the row's chain.
   const ANSWERED =
-    "(select COUNT(*) from `assessment_comments` inner join `result_assessments` `chain_a` on `chain_a`.`id` = `assessment_comments`.`assessment_id` where ((`chain_a`.`timeline_result_id` = `timeline_results`.`id` or `chain_a`.`timeline_result_id` = `timeline_results`.`previous_membership_id`) and `assessment_comments`.`deleted_at` is null and (CASE WHEN `assessment_comments`.`state` IN (?, ?, ?, ?, ?) THEN COALESCE(CASE (SELECT `sp_comment_responses`.`kind` FROM `sp_comment_responses` WHERE `sp_comment_responses`.`comment_id` = `assessment_comments`.`id` ORDER BY `sp_comment_responses`.`id` DESC LIMIT 1) WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN CASE WHEN EXISTS (SELECT 1 FROM `comment_clarification_answers` WHERE `comment_clarification_answers`.`response_id` = (SELECT `sp_comment_responses`.`id` FROM `sp_comment_responses` WHERE `sp_comment_responses`.`comment_id` = `assessment_comments`.`id` ORDER BY `sp_comment_responses`.`id` DESC LIMIT 1)) THEN 'open' ELSE ? END END, 'open') ELSE `assessment_comments`.`state` END) IN (?, ?, ?)))";
+    "(select COUNT(*) from `assessment_comments` inner join `result_assessments` `chain_a` on `chain_a`.`id` = `assessment_comments`.`assessment_id` where ((`chain_a`.`timeline_result_id` = `timeline_results`.`id` or `chain_a`.`timeline_result_id` = `timeline_results`.`previous_membership_id`) and `assessment_comments`.`deleted_at` is null and (CASE WHEN `assessment_comments`.`state` IN (?, ?, ?, ?, ?, ?) THEN COALESCE(CASE (SELECT `sp_comment_responses`.`kind` FROM `sp_comment_responses` WHERE `sp_comment_responses`.`comment_id` = `assessment_comments`.`id` ORDER BY `sp_comment_responses`.`id` DESC LIMIT 1) WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN CASE WHEN EXISTS (SELECT 1 FROM `comment_clarification_answers` WHERE `comment_clarification_answers`.`response_id` = (SELECT `sp_comment_responses`.`id` FROM `sp_comment_responses` WHERE `sp_comment_responses`.`comment_id` = `assessment_comments`.`id` ORDER BY `sp_comment_responses`.`id` DESC LIMIT 1)) THEN 'open' ELSE ? END END, 'open') ELSE `assessment_comments`.`state` END) IN (?, ?, ?)))";
 
   it('counts accepted, accepted-with-comment and disagreed comments of the row', () => {
     const { sql: text, params } = pageSql(criteria());
@@ -394,7 +394,7 @@ describe('DrizzleWorklistStore answeredBySp (P2-3911)', () => {
     const joined = params.join('|');
     // The review-state branch, then the kind -> state map of the latest response.
     expect(joined).toContain(
-      'escalated|lead_sided_program|tpb_sided_program|tpb_sided_assessor|done|accept|accepted|accept_with_comment|accepted_with_comment|disagree|disagreed|request_clarification|clarification_requested',
+      'escalated|lead_sided_program|tpb_sided_program|tpb_sided_assessor|done|not_implemented|accept|accepted|accept_with_comment|accepted_with_comment|disagree|disagreed|request_clarification|clarification_requested',
     );
     // The answered states close the expression.
     expect(joined).toContain(

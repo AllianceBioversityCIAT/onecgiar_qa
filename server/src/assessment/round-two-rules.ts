@@ -123,7 +123,10 @@ export function isCarriedGreen(
   return stored === undefined && effectiveGreen(stored, roundOne);
 }
 
-export type DecisionChoice = 'agree_program' | 'escalate';
+export type DecisionChoice =
+  | 'agree_program'
+  | 'escalate'
+  | 'not_implemented';
 
 /** The comment a Lead may decide on: a round-1 comment, or the Lead's own round-2 one. */
 export interface DecidableComment {
@@ -157,6 +160,7 @@ export function isDecisionRequired(state: CommentState): boolean {
  * (`accepted`, `accepted_with_comment`) takes `escalate` on a core field only
  * (LRM-R-1); the Lead's own round-2 comment
  * takes `escalate` only while it is `open` (none once withdrawn or moved by the end); anything else, none. The field must be actionable.
+ * @akili-spec changes/lead-not-implemented-highlight (LNI-R-1, DD-6): an accepted core comment also takes `not_implemented` when the timeline has a PPU step (`timelineHasPpuStep`); without one the Lead may only escalate.
  * `escalate` is offered on a core field only, whatever the scope (design 7.7, amended 2026-12-09).
  */
 export function isDecidable(
@@ -164,6 +168,7 @@ export function isDecidable(
   field: ConfiguredField,
   role: string | null,
   scope: LeadScope = 'core',
+  timelineHasPpuStep: boolean,
 ): readonly DecisionChoice[] {
   if (role !== RoleCode.LEAD_ASSESSOR) return [];
   if (comment.deleted || !isActionable(field, scope)) return [];
@@ -173,7 +178,8 @@ export function isDecidable(
   }
   if (OPTIONAL_DECISION_STATES.includes(comment.state)) {
     // LRM-R-1: escalate only, on a core field in any scope; there is nothing to agree with (DD-2).
-    return field.isCore ? ['escalate'] : [];
+    if (!field.isCore) return [];
+    return timelineHasPpuStep ? ['escalate', 'not_implemented'] : ['escalate'];
   }
   if (!isDecisionRequired(comment.state)) return [];
   // Escalation stays core-only (design 7.7): the TPB and the PPU act on core fields only, so an escalated non-core field would reach nobody.
@@ -204,6 +210,8 @@ export function undecidedCommentFields(
       { origin: 'round_one', state: comment.state, deleted: false },
       core,
       RoleCode.LEAD_ASSESSOR,
+      'core',
+      false, // only required states reach here, and they never offer not_implemented
     );
     if (choices.length > 0) blocked.add(comment.fieldKey);
   }
@@ -248,7 +256,12 @@ export interface TpbItem {
  * with the assessor. `null` when the field has no escalated item: the TPB
  * has nothing to say on it and its green is the step-3 one.
  */
-export function tpbFieldGreen(items: readonly TpbItem[]): boolean | null {
+export function tpbFieldGreen(
+  items: readonly TpbItem[],
+  hasLiveNi: boolean,
+): boolean | null {
+  // @akili-spec changes/lead-not-implemented-highlight (LNI-R-2): a live not_implemented case keeps the field grey, even with no escalated item.
+  if (hasLiveNi) return false;
   if (items.length === 0) return null;
   return items.every((item) => item.decision === 'tpb_agree_program');
 }
@@ -271,7 +284,8 @@ export const PPU_CHOICES: readonly PpuChoice[] = ['ppu_done'];
 
 /**
  * FR-3: what a PPU may decide on a comment; empty = not decidable. Only a
- * case (`tpb_sided_assessor`: the TPB sided with the assessor) that is not
+ * case (`tpb_sided_assessor`: the TPB sided with the assessor; or
+ * `not_implemented`: the Lead sent it straight to the PPU) that is not
  * deleted, on an actionable (core) field, takes `ppu_done`.
  */
 export function isPpuDecidable(
@@ -281,7 +295,11 @@ export function isPpuDecidable(
 ): readonly PpuChoice[] {
   if (role !== RoleCode.PPU) return [];
   if (comment.deleted || !isActionable(field, 'core')) return [];
-  return comment.state === 'tpb_sided_assessor' ? PPU_CHOICES : [];
+  // @akili-spec changes/lead-not-implemented-highlight (LNI-R-5)
+  return comment.state === 'tpb_sided_assessor' ||
+    comment.state === 'not_implemented'
+    ? PPU_CHOICES
+    : [];
 }
 
 /** One live PPU case of a field, with the PPU's decision on it (`null` = not Done). */

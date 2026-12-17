@@ -709,6 +709,33 @@ describe('Worklist routes (e2e)', () => {
       expect(c.total).toBe(4);
     });
 
+    // @akili-spec changes/lead-not-implemented-highlight (LNI-R-7): the straight route counts as Escalated.
+    it('counts a result straight to the PPU (no TPB row) as escalated: 1 validated, 2 escalated, 0 not yet', async () => {
+      seed(201, {}, 'quality_assessed');
+      seed(202, {}, 'escalated');
+      const straight = seed(203, {}, 'escalated');
+      a.world.assessments.push({
+        id: 9201,
+        membershipId: straight.id,
+        stepPosition: PPU_STEP,
+        status: 'pending',
+      });
+      a.world.assessments.push({
+        id: 9202,
+        membershipId: 202,
+        stepPosition: TPB_STEP,
+        status: 'pending',
+      });
+      const c = await counters();
+      expect(c.roundTwoLead).toEqual({
+        validated: 1,
+        escalated: 2,
+        notYetAssessed: 0,
+      });
+      expect(c.byStatus.pending_ppu).toBe(1);
+      expect(c.byStatus.pending_tpb_review).toBe(1);
+    });
+
     it('an escalated result stays escalated after the TPB and the PPU finish it, and validated does not move', async () => {
       seed(201, {}, 'quality_assessed');
       const escalated = seed(202, {}, 'escalated');

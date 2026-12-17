@@ -7,6 +7,9 @@ import {
   isCarriedGreen,
   isDecidable,
   isDecisionRequired,
+  isPpuDecidable,
+  isTpbDecidable,
+  tpbFieldGreen,
   undecidedCommentFields,
   type DecidableComment,
   type DecisionChoice,
@@ -190,28 +193,28 @@ describe('isDecidable (FR-4, FR-8, design 7)', () => {
           : [],
     ]) as Array<[string, DecisionChoice[]]>,
   )('a round-1 comment in state %s gives %j to the Lead', (state, expected) => {
-    expect(isDecidable(comment({ state: state as never }), core, LEAD)).toEqual(
+    expect(isDecidable(comment({ state: state as never }), core, LEAD, 'core', false)).toEqual(
       expected,
     );
   });
 
   it('a deleted round-1 comment gives none', () => {
-    expect(isDecidable(comment({ deleted: true }), core, LEAD)).toEqual([]);
+    expect(isDecidable(comment({ deleted: true }), core, LEAD, 'core', false)).toEqual([]);
   });
 
   it('a field that is not actionable gives none', () => {
     expect(
-      isDecidable(comment(), { visibility: 'assessed', isCore: false }, LEAD),
+      isDecidable(comment(), { visibility: 'assessed', isCore: false }, LEAD, 'core', false),
     ).toEqual([]);
     expect(
-      isDecidable(comment(), { visibility: 'view_only', isCore: true }, LEAD),
+      isDecidable(comment(), { visibility: 'view_only', isCore: true }, LEAD, 'core', false),
     ).toEqual([]);
   });
 
   it.each([['ASSESSOR'], ['TPB'], ['PPU'], ['ADMIN'], [null]])(
     'a caller that is not the Lead (%s) gets none',
     (role) => {
-      expect(isDecidable(comment(), core, role)).toEqual([]);
+      expect(isDecidable(comment(), core, role, 'core', false)).toEqual([]);
     },
   );
 
@@ -222,7 +225,7 @@ describe('isDecidable (FR-4, FR-8, design 7)', () => {
     ['own deleted comment', { state: 'open', deleted: true }, []],
   ])('the Lead own round-2 comment: %s', (_name, over, expected) => {
     expect(
-      isDecidable(comment({ origin: 'lead_round_two', ...over }), core, LEAD),
+      isDecidable(comment({ origin: 'lead_round_two', ...over }), core, LEAD, 'core', false),
     ).toEqual(expected);
   });
 });
@@ -253,7 +256,7 @@ describe('accepted comments: escalable, never required (LRM-R-1, LRM-R-2)', () =
     ['disagreed', 'non-core', 'all', false, ['agree_program']],
   ])('%s on a %s field, scope %s, deleted=%s gives %j', (state, kind, scope, deleted, expected) => {
     const field = kind === 'core' ? coreField : nonCoreField;
-    expect(isDecidable(round1(state, deleted), field, LEAD, scope)).toEqual(
+    expect(isDecidable(round1(state, deleted), field, LEAD, scope, false)).toEqual(
       expected,
     );
   });
@@ -261,8 +264,8 @@ describe('accepted comments: escalable, never required (LRM-R-1, LRM-R-2)', () =
   it.each([['TPB'], ['PPU'], ['ASSESSOR'], ['ADMIN'], [null]])(
     'an accepted comment gives none to %s',
     (role) => {
-      expect(isDecidable(round1('accepted'), coreField, role)).toEqual([]);
-      expect(isDecidable(round1('accepted_with_comment'), coreField, role)).toEqual([]);
+      expect(isDecidable(round1('accepted'), coreField, role, 'core', false)).toEqual([]);
+      expect(isDecidable(round1('accepted_with_comment'), coreField, role, 'core', false)).toEqual([]);
     },
   );
 
@@ -315,6 +318,133 @@ describe('accepted comments: escalable, never required (LRM-R-1, LRM-R-2)', () =
           keys,
         ),
       ).toEqual([]);
+    });
+  });
+});
+
+// @akili-spec changes/lead-not-implemented-highlight (LNI-R-1, LNI-R-2, LNI-R-4, LNI-R-5, DD-4, DD-6)
+describe('not_implemented rules (LNI-R-1, LNI-R-2, LNI-R-4, LNI-R-5)', () => {
+  const LEAD = 'LEAD_ASSESSOR';
+  const coreField = { visibility: 'assessed', isCore: true };
+  const nonCoreField = { visibility: 'assessed', isCore: false };
+
+  // state x field kind x origin x deleted x role x timelineHasPpuStep (DD-6)
+  type Row = [
+    string,
+    'round_one' | 'lead_round_two',
+    'core' | 'non-core',
+    boolean,
+    string | null,
+    boolean,
+    DecisionChoice[],
+  ];
+  const rows: Row[] = [];
+  const states = [
+    'accepted',
+    'accepted_with_comment',
+    'disagreed',
+    'open',
+    'clarification_requested',
+  ];
+  const roles: Array<string | null> = [LEAD, 'TPB', 'PPU', null];
+  for (const state of states) {
+    for (const kind of ['core', 'non-core'] as const) {
+      for (const origin of ['round_one', 'lead_round_two'] as const) {
+        for (const deleted of [false, true]) {
+          for (const role of roles) {
+            for (const ppu of [true, false]) {
+              let expected: DecisionChoice[] = [];
+              if (role === LEAD && !deleted) {
+                if (origin === 'lead_round_two') {
+                  expected =
+                    state === 'open' && kind === 'core' ? ['escalate'] : [];
+                } else if (state.startsWith('accepted')) {
+                  expected =
+                    kind === 'core'
+                      ? ppu
+                        ? ['escalate', 'not_implemented']
+                        : ['escalate']
+                      : [];
+                } else {
+                  expected =
+                    kind === 'core'
+                      ? ['agree_program', 'escalate']
+                      : ['agree_program'];
+                }
+              }
+              rows.push([state, origin, kind, deleted, role, ppu, expected]);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  it.each(rows)(
+    'isDecidable: %s, %s, %s field, deleted=%s, role %s, timelineHasPpuStep=%s gives %j',
+    (state, origin, kind, deleted, role, ppu, expected) => {
+      const comment: DecidableComment = {
+        origin,
+        state: state as never,
+        deleted,
+      };
+      const field = kind === 'core' ? coreField : nonCoreField;
+      expect(isDecidable(comment, field, role, 'all', ppu)).toEqual(expected);
+    },
+  );
+
+  it('an accepted core comment offers not_implemented only when the timeline has a PPU step (DD-6)', () => {
+    const accepted: DecidableComment = {
+      origin: 'round_one',
+      state: 'accepted',
+      deleted: false,
+    };
+    expect(isDecidable(accepted, coreField, LEAD, 'all', true)).toEqual([
+      'escalate',
+      'not_implemented',
+    ]);
+    expect(isDecidable(accepted, coreField, LEAD, 'all', false)).toEqual([
+      'escalate',
+    ]);
+  });
+
+  describe('isPpuDecidable (LNI-R-5)', () => {
+    const ppu = (state: string) =>
+      isPpuDecidable({ state: state as never, deleted: false }, coreField, 'PPU');
+    it('accepts not_implemented', () => {
+      expect(ppu('not_implemented')).toEqual(['ppu_done']);
+    });
+    it('still accepts tpb_sided_assessor', () => {
+      expect(ppu('tpb_sided_assessor')).toEqual(['ppu_done']);
+    });
+    it('does not accept escalated', () => {
+      expect(ppu('escalated')).toEqual([]);
+    });
+  });
+
+  it('isTpbDecidable offers the TPB nothing on a not_implemented comment (LNI-R-4)', () => {
+    expect(
+      isTpbDecidable(
+        { state: 'not_implemented', deleted: false },
+        coreField,
+        'TPB',
+      ),
+    ).toEqual([]);
+  });
+
+  describe('tpbFieldGreen with a live not_implemented case (LNI-R-2)', () => {
+    const agreed = { commentId: 1, fieldKey: 'f', decision: 'tpb_agree_program' };
+    it('is false with no escalated item when a not_implemented case is live', () => {
+      expect(tpbFieldGreen([], true)).toBe(false);
+    });
+    it('stays null with no item and no live not_implemented case', () => {
+      expect(tpbFieldGreen([], false)).toBeNull();
+    });
+    it('is false when every item sides with the program but a not_implemented case is live', () => {
+      expect(tpbFieldGreen([agreed], true)).toBe(false);
+    });
+    it('is true when every item sides with the program and no case is live', () => {
+      expect(tpbFieldGreen([agreed], false)).toBe(true);
     });
   });
 });
