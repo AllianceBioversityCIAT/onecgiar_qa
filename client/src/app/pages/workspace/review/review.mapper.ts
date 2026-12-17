@@ -1317,7 +1317,7 @@ export function tpbNeverReviews(view: Pick<AssessmentView, 'round' | 'assessment
 
 /** "Step 4 · name" of the step the view was built for; a result that never goes through the TPB names no TPB step. */
 function stepLabel(view: Pick<AssessmentView, 'round' | 'assessment' | 'header'> & Pick<Partial<AssessmentView>, 'actingRole'>): string | null {
-  if (tpbNeverReviews(view)) return 'Sent to the PPU';
+  if (tpbNeverReviews(view)) return 'Sent to PPU';
   return view.header.step ? `Step ${view.header.step.position} · ${view.header.step.name}` : null;
 }
 
