@@ -28,7 +28,7 @@ import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
-import { ReviewerMode, isRemoved, reviewerModeOf, toReviewVm } from './review.mapper';
+import { ReviewerMode, isRemoved, reviewerModeOf, toReviewVm, tpbNeverReviews } from './review.mapper';
 import type { RoundSummaries } from './review-round-switch';
 
 export type ReviewLoadState = 'loading' | 'ready' | 'error';
@@ -291,9 +291,10 @@ export class ReviewStore implements OnDestroy {
       // escalate is invisible to `leadSentStraightToPpu`; a result at Pending for TPB review never went straight.
       const straightToPpu =
         view.round === 2
-          ? view.assessment?.status === 'escalated' &&
-            view.header.status !== 'pending_tpb_review' &&
-            leadSentStraightToPpu([...view.sections.flatMap((s) => s.fields), ...view.other])
+          ? tpbNeverReviews(view) ||
+            (view.assessment?.status === 'escalated' &&
+              view.header.status !== 'pending_tpb_review' &&
+              leadSentStraightToPpu([...view.sections.flatMap((s) => s.fields), ...view.other]))
           : same && before.value.straightToPpu;
       return { result, rounds: { ...kept, [view.round === 2 ? 2 : 1]: view.assessment }, straightToPpu };
     },
