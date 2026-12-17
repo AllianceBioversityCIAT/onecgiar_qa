@@ -26,6 +26,8 @@
 
 - Every reviewer sees the result with **the same sections as the Reporting Tool form, in the same order** (P2-3912 AC 1). Today the review shows Theory of Change and leaves out Geographic location and Evidence; to be built. *(Santi, 2026-12-03)*
 - **Step 1 close** (the step's closing minute, Rome time) does not depend on the assessor's Finish, which is only a sign-off ("Assessed"). Each result still in round 1 ends as follows: at least one live comment → **Returned to program**, and its unreviewed fields are kept for the Lead · no comment and every Assessed field green → **Quality Assessed**, released to Reporting · no comment and any field unreviewed, or never opened → **Not finished in round 1**, carried to the Lead in round 2. Until the close, signed-off results still count as pending. *(Santi, 2026-12-11; `server/src/assessment/assessment-rules.ts` `closeOutcome`)*
+- **Evidence per complementary entry (QA-15).** Each entry of an innovation package's complementary components names its innovation / enabler / solution (`entryElements`), paired by position with the bundle list; when the two lists do not match, no names are shown. *(Santi, 2026-12-15; spec `changes/review-evidence-per-entry`)*
+- **Filter results by assessor (F-095).** Results filters by who appears in **Assessed by**: round 1 = anyone who validated, commented or signed off on the current-step assessment; round 2 = who finished it. Counters ignore the filter. *(Santi, 2026-12-15; spec `changes/worklist-assessor-filter`)*
 
 ## Knowledge Products (KPs)
 When a load brings results into step 1, each KP falls into one of three groups (the 2025 rule):

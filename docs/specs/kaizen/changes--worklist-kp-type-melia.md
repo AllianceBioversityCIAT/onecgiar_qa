@@ -60,7 +60,7 @@
 | Target | `server/src/database/AGENTS.md` — rules section |
 | Edit | "Drizzle applies a migration only when its journal `when` is greater than the last applied one; the number is a label. At each staging merge, regenerate the branch's migration on top of staging's last entry with `when` = now. When staging's journal comes into dev, keep dev's `when` for entries TEST already applied. A migration can therefore carry two `when` values (dev ≠ staging). (KZ-changes--worklist-kp-type-melia-1)" |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P2
 
@@ -70,7 +70,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Recurrence +1 (KZ-changes--worklist-kp-type-melia-2): two tripwires on test LOC (~850 → ~2,050). |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-17) |
 
 ### P3
 
@@ -80,4 +80,4 @@
 | Target | KZ-auth--user-management--core-3 |
 | Edit | Recurrence +1 (KZ-changes--worklist-kp-type-melia-3): widen the lesson to "re-read after new evidence arrives (a HITL walk), not only before reporting". |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-17) |
