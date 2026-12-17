@@ -49,10 +49,11 @@ describe('StepDrawer UX sweep (15-Dec)', () => {
     expect(loadValue()).toBe('No');
   });
 
-  it('a live step that starts a round keeps "Yes" and its "Starts QA round" tag', async () => {
+  it('a live step that starts a round keeps "Yes" and says results enter QA here, starting its round', async () => {
     await mount(0);
     expect(loadValue()).toBe('Yes');
-    expect(loadSection().textContent).toContain('Starts QA round 1');
+    expect(loadSection().textContent).toContain('Results enter QA here');
+    expect(loadSection().textContent).toContain('QA round 1 starts here');
     expect(loadSection().textContent).toContain('You load results into this step by hand');
     expect(loadSection().textContent).not.toContain('Results are not loaded');
   });

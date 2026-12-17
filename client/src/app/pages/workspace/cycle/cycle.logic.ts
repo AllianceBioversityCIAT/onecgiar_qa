@@ -150,7 +150,7 @@ export function isStepInForce(t: Pick<Timeline, 'steps'>, index: number | null, 
   return index != null && index === stepInForce(t, now);
 }
 
-/** QA round of a step: the stored one (API), else counted from the "Loads results" switches (mock). */
+/** QA round of a step: the stored one (API), else counted from the "Results enter here" switches (mock). */
 export function stepRound(t: Pick<Timeline, 'steps'>, index: number): number {
   return t.steps[index]?.round ?? t.steps.slice(1, index + 1).filter((p) => p.batch).length + 1;
 }
@@ -234,6 +234,8 @@ export interface StepCardVM {
   /** Opening minute, for "Opens today at 09:00". */
   opensTime: string;
   hasBatch: boolean;
+  /** QA round this step belongs to; on a step with `hasBatch` it is the round that starts there. */
+  round: number;
   syncText: string;
   state: StepState['kind'];
   doneText: string;
@@ -362,6 +364,7 @@ export function timelineVM(t: Timeline, loadable = false, earlyOpen = false, ste
       ...cardLines(p),
       opensTime: opensTimeOf(p),
       hasBatch: p.batch,
+      round: stepRound(t, i),
       // "Last synced 2 hours ago" is sample text: a live timeline does not know its last sync time yet.
       syncText: !sync ? '' : st.kind === 'active' ? (soon ? '' : 'Last synced 2 hours ago') : `Synced until ${shortDate(p.end || p.start)}`,
       state: st.kind,

@@ -82,13 +82,16 @@ describe('cycle.logic', () => {
       { ...step('Lead assessor', '03 Nov 2026', '05 Nov 2026'), batch: true },
     ]);
 
-    it('says "Loads results" and names no result type as joining there', () => {
+    it('says "Starts QA round N" (not "Loads results") and names no result type as joining there', () => {
       const fixture = TestBed.createComponent(TimelineSteps);
       fixture.componentRef.setInput('timeline', timelineVM(LOADS_AT_STEP_3));
       fixture.detectChanges();
       const cards = [...(fixture.nativeElement as HTMLElement).querySelectorAll('li')].map((li) => li.textContent ?? '');
 
-      expect(cards[2]).toContain('Loads results');
+      expect(cards[2]).toContain('Starts QA round 2');
+      expect(cards[0]).toContain('Starts QA round 1');
+      expect(cards[1]).not.toContain('Starts QA round');
+      expect(cards.join(' ')).not.toContain('Loads results');
       expect(cards.join(' ')).not.toMatch(/join here/i);
       expect(cards.join(' ')).not.toMatch(/knowledge product/i);
     });
@@ -188,7 +191,7 @@ describe('cycle.logic', () => {
       expect(isStepInForce(roundTwo(), null, '2026-10-01T10:00')).toBe(false);
     });
 
-    it('without a stored round (mock), counts the "Loads results" switches', () => {
+    it('without a stored round (mock), counts the "Results enter here" switches', () => {
       const t = roundTwo();
       const mock = { ...t, steps: t.steps.map(({ round: _r, ...p }) => p) };
       expect(mock.steps.map((_, i) => stepRound(mock, i))).toEqual([1, 1, 2, 2]);

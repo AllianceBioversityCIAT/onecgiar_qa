@@ -200,15 +200,15 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
             One line per step (table with a sticky header) only from 56rem, where the name column still gets ~240px
             next to the two 232px date + time columns: below that the longest default name ("QA Platform open for
             assessors") was cut. 42-56rem (the 880px drawer on a desktop): the name takes its own line, then Opens,
-            Closes and Loads results side by side. Narrow (< 42rem): each step stacks as a card with inline labels.
+            Closes and Results enter here side by side. Narrow (< 42rem): each step stacks as a card with inline labels.
           -->
           <div class="rounded-lg border border-(--border)">
-            <div aria-hidden="true" class="sticky top-0 z-10 hidden min-h-9 grid-cols-[24px_minmax(0,1fr)_232px_232px_44px_22px] items-center gap-3 rounded-t-[8px] border-b border-(--surface-4) bg-(--surface-3) px-[14px] text-(length:--fs-12) font-medium text-(--text-muted) @min-[56rem]:grid">
-              <span></span><span>Step name</span><span>Opens@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span><span>Closes@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span><span class="text-center">Load</span><span></span>
+            <div aria-hidden="true" class="sticky top-0 z-10 hidden min-h-9 grid-cols-[24px_minmax(0,1fr)_232px_232px_72px_22px] items-center gap-3 rounded-t-[8px] border-b border-(--surface-4) bg-(--surface-3) px-[14px] text-(length:--fs-12) font-medium text-(--text-muted) @min-[56rem]:grid">
+              <span></span><span>Step name</span><span>Opens@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span><span>Closes@if (live()) {&ngsp;<span class="font-semibold text-(--danger-strong)">*</span>}</span><span class="text-center leading-tight">Results enter here</span><span></span>
             </div>
             @for (rf of tlForm.steps; track $index; let i = $index, last = $last) {
               @let row = rf().value();
-              <!-- Round label where a round starts, named as on the Cycle card's round band (Juanpa, 2026-11-05). It follows the Loads results switches live. -->
+              <!-- Round label where a round starts, named as on the Cycle card's round band (Juanpa, 2026-11-05). It follows the "Results enter here" switches live. -->
               @if (i === 0 || rounds()[i] !== rounds()[i - 1]) {
                 <div class="px-[14px] pt-3 pb-1 text-(length:--fs-12) font-medium text-(--text-muted)">QA round {{ rounds()[i] }}</div>
               }
@@ -220,7 +220,7 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
                     <button hlmBtn qaBtn tone="danger" size="sm" type="button" (click)="removeRow(i)">Remove</button>
                   </div>
                 } @else {
-                  <div data-testid="cycle-step-row" class="grid grid-cols-[24px_minmax(0,1fr)_minmax(0,1fr)_40px] @min-[42rem]:@max-[56rem]:grid-cols-[24px_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-[14px] py-3 @min-[56rem]:min-h-[52px] @min-[56rem]:grid-cols-[24px_minmax(0,1fr)_232px_232px_44px_22px] @min-[56rem]:gap-y-0 @min-[56rem]:py-0">
+                  <div data-testid="cycle-step-row" class="grid grid-cols-[24px_minmax(0,1fr)_minmax(0,1fr)_40px] @min-[42rem]:@max-[56rem]:grid-cols-[24px_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-[14px] py-3 @min-[56rem]:min-h-[52px] @min-[56rem]:grid-cols-[24px_minmax(0,1fr)_232px_232px_72px_22px] @min-[56rem]:gap-y-0 @min-[56rem]:py-0">
                     <span class="font-(family-name:--qa-mono) text-(length:--fs-12) font-semibold text-(--text-muted)">{{ i + 1 }}</span>
                     <span class="col-span-2 min-w-0 @min-[56rem]:col-span-1">
                       <input hlmInput type="text" [formField]="rf.name" [attr.aria-label]="'Step ' + (i + 1) + ' name'" [title]="row.name" placeholder="QA platform open for assessors" [attr.data-error]="tried() && !row.name.trim()" class="h-10 min-w-0 rounded-lg border-(--border) bg-(--field-bg) px-[10px] py-0 text-(length:--fs-13) text-ellipsis text-(--text) shadow-none placeholder:text-(--text-muted) focus-visible:border-(--primary) focus-visible:ring-0 data-[error=true]:border-(--danger) md:text-(length:--fs-13) @min-[56rem]:h-8 dark:bg-(--field-bg)" />
@@ -263,11 +263,11 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
                       }
                     </span>
                     <span class="col-span-3 col-start-2 flex min-h-10 items-center justify-between gap-3 @min-[42rem]:@max-[56rem]:col-span-1 @min-[42rem]:@max-[56rem]:col-start-4 @min-[42rem]:@max-[56rem]:min-h-0 @min-[42rem]:@max-[56rem]:flex-col @min-[42rem]:@max-[56rem]:items-start @min-[42rem]:@max-[56rem]:justify-start @min-[42rem]:@max-[56rem]:gap-1 @min-[56rem]:col-span-1 @min-[56rem]:col-start-auto @min-[56rem]:min-h-0 @min-[56rem]:justify-center">
-                      <span aria-hidden="true" class="text-(length:--fs-13) font-medium text-(--text-2) @min-[42rem]:@max-[56rem]:text-(length:--fs-12) @min-[42rem]:@max-[56rem]:text-(--text-muted) @min-[56rem]:hidden">Loads results</span>
+                      <span aria-hidden="true" class="text-(length:--fs-13) font-medium text-(--text-2) @min-[42rem]:@max-[56rem]:text-(length:--fs-12) @min-[42rem]:@max-[56rem]:text-(--text-muted) @min-[56rem]:hidden">Results enter here</span>
                       @if (i === 0 || i < closedCount() || fixedSteps()) {
                         <span class="text-(length:--fs-13) text-(--text-3)">{{ i === 0 || row.batch ? 'Yes' : 'No' }}</span>
                       } @else {
-                        <qa-switch [checked]="row.batch" (checkedChange)="patchRow(i, { batch: $event })" [aria-label]="'Step ' + (i + 1) + ' loads results'" />
+                        <qa-switch [checked]="row.batch" (checkedChange)="patchRow(i, { batch: $event })" [aria-label]="'Results enter QA at step ' + (i + 1)" />
                       }
                     </span>
                     <span class="col-start-4 row-start-1 flex justify-end @min-[56rem]:col-start-auto @min-[56rem]:row-start-auto @min-[56rem]:block">
@@ -366,7 +366,7 @@ function firstLoads(steps: StepDraftRow[]): StepDraftRow[] {
           @if (stepsError()) {
             <span role="alert" class="text-(length:--fs-13) text-(--danger)">{{ stepsError() }}</span>
           }
-          <span class="text-(length:--fs-12) leading-[1.5] font-normal text-pretty text-(--text-muted)">Loading is manual: use Load results when the step opens. Mark the steps where you will load results; step 1 always does, and each later one starts the next QA round.</span>
+          <span class="text-(length:--fs-12) leading-[1.5] font-normal text-pretty text-(--text-muted)">Loading is manual: use Load results when the step opens. Turn on "Results enter here" for the steps where you will load results; step 1 always does, and each later one starts the next QA round.</span>
           <!-- F-060: what a closing time means, before anyone saves one. -->
           <span class="text-(length:--fs-12) leading-[1.5] font-normal text-pretty text-(--text-muted)">A step closes on its own when its closing time passes: its finished results go to Reporting and its dates can no longer be moved.@if (closedCount()) {&ngsp;Closed steps are locked for that reason; their dates stay as the record of the cycle.}</span>
         </div>
@@ -523,7 +523,7 @@ export class TimelineDrawer {
 
   /** The saved timeline, plus the step editor's hand-off when there is one (its step's edits, later dates emptied). */
   protected readonly draft = linkedSignal<TimelineDraft>(() => withHandoff(this.initialDraft(), this.request().handoff));
-  /** Round of each step, as the server counts it (step 1 starts round 1, every later "Loads results" step starts the next). */
+  /** Round of each step, as the server counts it (step 1 starts round 1, every later "Results enter here" step starts the next). */
   protected readonly rounds = computed(() => roundsOf(this.draft().steps));
   /** Esc / overlay / X / Cancel ask before dropping edits (also blocks tab close while open). */
   protected readonly discard = discardGuard(this.open, () => JSON.stringify(this.draft()) !== JSON.stringify(this.initialDraft()));
@@ -846,7 +846,7 @@ export class TimelineDrawer {
   }
 
   /**
-   * More "Loads results" steps than the server accepts on create (`ROUND_ABOVE_MAX`): shown as soon as the switch
+   * More "Results enter here" steps than the server accepts on create (`ROUND_ABOVE_MAX`): shown as soon as the switch
    * moves. Not on an existing live timeline: its switches are fixed and the edit sends no round, so an older
    * timeline with more rounds can still be renamed or re-dated.
    */
@@ -855,8 +855,8 @@ export class TimelineDrawer {
   /** Whole-list problems: at most 2 QA rounds, step 1 must load results (live data), or the server's `steps` message. */
   protected readonly stepsError = computed(() => {
     const first = this.draft().steps[0];
-    if (this.tooManyRounds()) return `A timeline has at most ${MAX_ROUNDS} QA rounds. Turn off "Loads results" on a later step.`;
-    if (this.live() && this.tried() && first && !first.batch) return 'Step 1 must load results.';
+    if (this.tooManyRounds()) return `A timeline has at most ${MAX_ROUNDS} QA rounds. Turn off "Results enter here" on a later step.`;
+    if (this.live() && this.tried() && first && !first.batch) return 'Step 1 must have "Results enter here" on.';
     return this.serverError('steps');
   });
 
