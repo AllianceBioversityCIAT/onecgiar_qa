@@ -7,7 +7,7 @@ import { BrnSwitchImports } from '@spartan-ng/brain/switch';
  * only, so track and thumb grow together with large text (a px height under a rem width let the thumb spill out).
  * Always give it a name: `aria-label` or `aria-labelledby`.
  *
- * <qa-switch [(checked)]="loadsResults" aria-label="Step 1 loads results" />
+ * <qa-switch [(checked)]="loadsResults" aria-label="Results enter QA at step 1" />
  */
 @Component({
   selector: 'qa-switch',
