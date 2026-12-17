@@ -80,6 +80,18 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
       expect(tabs(el).map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false']);
     });
 
+    it('QA-02 (a): round 2 ended `escalated` straight to the PPU reads "Sent to PPU", never "Escalated to TPB"', () => {
+      const { fixture, el } = mount(2, { 2: escalated });
+      fixture.componentRef.setInput('straightToPpu', true);
+      fixture.detectChanges();
+      expect(stateOf(tab(el, 2))).toBe('Sent to PPU on 01 Dec');
+      // Only that end: an open round 2, or round 1, never takes the words.
+      fixture.componentRef.setInput('summaries', { 1: returned, 2: { status: 'pending', assessedBy: [], finishedAt: null } });
+      fixture.detectChanges();
+      expect(stateOf(tab(el, 2))).toBe('In review');
+      expect(stateOf(tab(el, 1))).toBe('Returned to program on 30 Nov');
+    });
+
     it('an open round 2 reads "In review"; a round 1 that ended unfinished reads "Not finished"', () => {
       const { fixture, el } = mount(2, { 2: { status: 'pending', assessedBy: [], finishedAt: null } });
       expect(stateOf(tab(el, 2))).toBe('In review');

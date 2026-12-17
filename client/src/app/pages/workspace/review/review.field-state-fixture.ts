@@ -26,6 +26,10 @@ const core = (over: Partial<AssessmentField> = {}): AssessmentField => field({ k
 const open = comment({ fieldKey: 'general.title' });
 const withdrawn = comment({ id: 2, fieldKey: 'general.title', state: 'withdrawn', withdrawnAt: at });
 const escalate = { decision: 'escalate' as const, body: 'Goes to TPB.', decidedAt: at };
+/** QA-02 (a): the Lead's "Not implemented" on an accepted comment (it goes to the PPU). */
+const notImplemented = { decision: 'not_implemented' as const, body: 'Accepted, but the value is the same.', decidedAt: at };
+/** The accepted round-1 comment that takes it: its decision is optional (`decisionRequired` false). */
+const accepted = { state: 'accepted' as const, choices: ['escalate', 'not_implemented'] as const, decisionRequired: false };
 
 const R1: FieldReader = { round: 1, mode: 'assessor' };
 const STEP1: FieldReader = { mode: 'assessor' };
@@ -130,7 +134,44 @@ export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
     field: core({ effectiveValidated: false, comments: [comment({ fieldKey: 'general.title', round: 2, state: 'withdrawn', withdrawnAt: at, decision: escalate })] }),
     expect: { ...base, blocksFinish: true },
   },
+  // QA-02 (a): a live not-implemented highlights the field exactly like an escalate.
+  {
+    name: 'R2 Lead, core grey with an accepted comment and no decision: pending, blocks Finish (the control of the next rows)',
+    reader: LEAD,
+    field: core({ effectiveValidated: false, thread: [threadItem(accepted)] }),
+    expect: { ...base, blocksFinish: true },
+  },
+  {
+    name: 'R2 Lead, core grey marked not implemented: handled like an escalate, not "reviewed" in the ToC',
+    reader: LEAD,
+    field: core({ effectiveValidated: false, thread: [threadItem({ ...accepted, decision: notImplemented })] }),
+    expect: { ...base, handled: true, tocReviewed: false },
+  },
+  {
+    name: 'R2 Lead, not implemented and escalated on the same field: handled',
+    reader: LEAD,
+    field: core({ effectiveValidated: false, thread: [threadItem({ ...accepted, decision: notImplemented }), threadItem({ commentId: 42, decision: escalate })] }),
+    expect: { ...base, handled: true, tocReviewed: false },
+  },
   // ---- Round 2, the TPB (step 4) ----
+  {
+    name: 'R2 TPB, field with only a not-implemented comment (context, not decidable): not counted, nothing to decide',
+    reader: TPB,
+    field: core({ effectiveValidated: false, thread: [threadItem({ state: 'not_implemented', round: 1, decidable: false, choices: [], leadDecision: notImplemented })] }),
+    expect: { ...base, counted: false, handled: true },
+  },
+  {
+    name: 'R2 TPB, an escalated item undecided beside a not-implemented one: counted for the escalated item only, blocks Finish',
+    reader: TPB,
+    field: core({
+      effectiveValidated: false,
+      thread: [
+        threadItem({ state: 'escalated', decision: undefined, round: 1 }),
+        threadItem({ commentId: 42, state: 'not_implemented', round: 1, decidable: false, choices: [], leadDecision: notImplemented }),
+      ],
+    }),
+    expect: { ...base, blocksFinish: true },
+  },
   {
     name: 'R2 TPB, escalated item not decided: counted, pending, blocks Finish',
     reader: TPB,
@@ -180,5 +221,30 @@ export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
     reader: PPU,
     field: core({ effectiveValidated: false, thread: [threadItem({ state: 'tpb_sided_assessor', round: 1, decision: { decision: 'ppu_done', body: null, decidedAt: at } })] }),
     expect: { ...base, handled: true },
+  },
+  // QA-02 (a): a case is a comment the TPB sided with the assessor on, or one the Lead marked not implemented.
+  {
+    name: 'R2 PPU, not-implemented case not Done: counted, pending',
+    reader: PPU,
+    field: core({ effectiveValidated: false, thread: [threadItem({ state: 'not_implemented', round: 1, decision: undefined, leadDecision: notImplemented, choices: ['ppu_done'] })] }),
+    expect: base,
+  },
+  {
+    name: 'R2 PPU, not-implemented case Done: handled',
+    reader: PPU,
+    field: core({ effectiveValidated: false, thread: [threadItem({ state: 'done', round: 1, leadDecision: notImplemented, choices: ['ppu_done'], decision: { decision: 'ppu_done', body: null, decidedAt: at } })] }),
+    expect: { ...base, handled: true },
+  },
+  {
+    name: 'R2 PPU, one not-implemented case Done and a TPB case still open on the same field: pending',
+    reader: PPU,
+    field: core({
+      effectiveValidated: false,
+      thread: [
+        threadItem({ state: 'done', round: 1, leadDecision: notImplemented, decision: { decision: 'ppu_done', body: null, decidedAt: at } }),
+        threadItem({ commentId: 42, state: 'tpb_sided_assessor', round: 1, decision: undefined }),
+      ],
+    }),
+    expect: base,
   },
 ];

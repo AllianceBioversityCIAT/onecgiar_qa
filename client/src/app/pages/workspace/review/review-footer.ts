@@ -32,6 +32,8 @@ export class ReviewFooter {
   readonly commentedCount = input(0);
   /** Round 2, Lead: core fields escalated to the TPB (null = not the Lead's round 2: the count above is used). */
   readonly escalated = input<number | null>(null);
+  /** Round 2, Lead (QA-02 a): core fields marked not implemented and not escalated (they go to the PPU); null like `escalated`. */
+  readonly notImplemented = input<number | null>(null);
   readonly skipped = input(0);
   /** Status the result takes when it is finished now: "Quality Assessed" or "Assessed" (round 1, F-034). */
   readonly finishTo = input('');

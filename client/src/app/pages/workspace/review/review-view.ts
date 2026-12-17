@@ -7,7 +7,7 @@ import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/rout
 import { filter, map } from 'rxjs';
 import { ASSESSMENT_ERROR } from '../../../core/api/assessment.models';
 import { fieldLabel } from '../../../core/domain/field-label';
-import { awaitsLeadDecision, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
+import { awaitsLeadDecision, inScope, isAssessed, isGreen, isHighlighted } from '../../../core/domain/field-state';
 import { Toasts } from '../../../core/http/toasts';
 import { WorkspaceLayout } from '../../../shell/workspace-layout';
 import { QaButtonImports, QaDialogImports, QaDrawerImports, QaMenuImports, QaReveal, QaSkeleton, QaStateCard, QaTooltipImports, skeletonRows } from '../../../ui';
@@ -205,7 +205,7 @@ export class ReviewView {
   protected readonly totalCount = computed(() => this.vm()?.total ?? 0);
   /**
    * Santi, 15-Dec: "approved" counts the approved fields only; the ones handled another way are named apart ("· 1 with
-   * comments", the Lead's round 2: "· 2 escalated"). The TPB and the PPU approve nothing: their count stays "resolved".
+   * comments", the Lead's round 2: "· 2 escalated", "· 1 not implemented" or "· 3 highlighted", QA-02 a). The TPB and the PPU approve nothing: their count stays "resolved".
    */
   protected readonly tally = computed(() => {
     const page = this.vm();
@@ -635,8 +635,9 @@ export class ReviewView {
     if (key !== ALL_FIELDS && undecided(key)) return false;
     // F-068: Approve all leaves a grey field waiting for a decision out of its request, so it stays grey: no end.
     if (key === ALL_FIELDS && cores.some((f) => !isGreen(f) && awaitsLeadDecision(f))) return false;
-    // Round 2: an escalated core field stays grey whatever is validated, so no green write can end the review.
-    if (cores.some(isEscalated)) return false;
+    // Round 2: a highlighted core field (escalated, or not implemented: QA-02 a) stays grey whatever is validated, so no
+    // green write can end the review.
+    if (cores.some(isHighlighted)) return false;
     // Round 1 never ends on a green write (FR-3): no confirmation of an end that cannot happen.
     if (view?.round !== 2) return false;
     // The effective green (round 2: a green carried from round 1 counts; round 1: equals `validated`).

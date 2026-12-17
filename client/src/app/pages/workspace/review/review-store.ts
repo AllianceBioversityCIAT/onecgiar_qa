@@ -21,7 +21,7 @@ import {
   ValidationsBody,
 } from '../../../core/api/assessment.models';
 import { AccessControl } from '../../../core/access/access-control';
-import { awaitsLeadDecision, hasOpenComment, inScope, isAssessed, isEscalated, isGreen } from '../../../core/domain/field-state';
+import { awaitsLeadDecision, hasOpenComment, highlightOf, inScope, isAssessed, isGreen, isHighlighted, leadSentStraightToPpu } from '../../../core/domain/field-state';
 import { formatDay, splitMoment } from '../../../core/domain/rome-date';
 import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
@@ -101,7 +101,10 @@ const OUT_OF_DATE: ReadonlySet<string> = new Set([
 /** Longest decision comment the API takes, counted by character (round-2 contract § 4). */
 const MAX_DECISION = 2000;
 const DECISION_EMPTY = 'Write a comment before saving the decision.';
-/** The decisions whose comment may be left empty: a PPU's Done and a Lead's agree (an escalate and the TPB's need one). */
+/**
+ * The decisions whose comment may be left empty: a PPU's Done and a Lead's agree (an escalate, a not-implemented and
+ * the TPB's need one).
+ */
 export const commentOptional = (decision: DecisionKind): boolean => decision === 'ppu_done' || decision === 'agree_program';
 
 /**
@@ -120,6 +123,16 @@ const DECISION_REFUSALS: Readonly<Record<string, { readonly message: string; rea
   [ASSESSMENT_ERROR.STEP_CLOSED]: { message: 'The Lead assessors step is closed, so decisions can no longer change.', reread: true },
   [ASSESSMENT_ERROR.READ_ONLY]: { message: 'You can only read this review.', reread: true },
 };
+
+/**
+ * QA-02 (a): the server refuses beside a highlight with ONE code, `ASSESSMENT_FIELD_ESCALATED`, whether the field is
+ * escalated or marked not implemented. Where the view shows the field as not implemented (and not escalated) the page
+ * says that instead of "escalated to TPB"; anywhere else (an escalate, or a highlight the page does not know yet) the
+ * words stay the escalate's.
+ */
+const NOT_IMPLEMENTED_AGREE_REFUSED =
+  'Another comment on this field is marked as not implemented, so you cannot agree with the program here. Escalate this one or clear that decision first.';
+const NOT_IMPLEMENTED_FIELD_REFUSED = 'This field is marked as not implemented, so it cannot be approved.';
 
 /** TPB / PPU wording where the Lead's would be wrong (P2-3916 § 6, P2-3917 § 6); any other code reads as for the Lead. */
 const JUDGE_REFUSALS: Readonly<Record<'tpb' | 'ppu', Readonly<Record<string, { readonly message: string; readonly reread: boolean }>>>> = {
@@ -171,6 +184,9 @@ const RESULT_CHANGED = 'This result changed. Look at the fields again, then try 
  * page also says it on the button, which then offers no click (F-068).
  */
 export const NOTHING_TO_CHECK = 'Every core field is already approved or escalated to TPB.';
+/** QA-02 (a): the same, when what is left is marked not implemented (alone, or beside escalated fields). */
+export const NOTHING_TO_CHECK_NOT_IMPLEMENTED = 'Every core field is already approved or marked as not implemented.';
+export const NOTHING_TO_CHECK_BOTH = 'Every core field is already approved, escalated to TPB or marked as not implemented.';
 /**
  * Round 2: Approve all found nothing to send because what is left waits for the Lead's decision on a round-1 comment
  * (the server refuses those whole, `ASSESSMENT_CORE_COMMENT_UNDECIDED`). Said on the button and in a toast (F-068).
@@ -254,13 +270,31 @@ export class ReviewStore implements OnDestroy {
    * Only views that landed count, so a failed switch adds nothing.
    */
   readonly roundSummaries = computed<RoundSummaries>(() => this.roundsRead().rounds);
-  private readonly roundsRead = linkedSignal<AssessmentView | null, { readonly result: string; readonly rounds: RoundSummaries }>({
+  /**
+   * QA-02 (a): the round-2 view the page last read ended `escalated` on not-implemented decisions and no escalate, so
+   * the result went straight to the PPU: the Round 2 tab must not say "Escalated to TPB" (front contract § 4). Kept
+   * while round 1 is on screen, like the summaries.
+   */
+  readonly roundTwoStraightToPpu = computed(() => this.roundsRead().straightToPpu);
+  private readonly roundsRead = linkedSignal<
+    AssessmentView | null,
+    { readonly result: string; readonly rounds: RoundSummaries; readonly straightToPpu: boolean }
+  >({
     source: this.view,
     computation: (view, before) => {
-      if (!view) return { result: '', rounds: {} };
+      if (!view) return { result: '', rounds: {}, straightToPpu: false };
       const result = `${view.header.timeline.id}:${view.header.resultCode}`;
-      const kept = before?.value.result === result ? before.value.rounds : {};
-      return { result, rounds: { ...kept, [view.round === 2 ? 2 : 1]: view.assessment } };
+      const same = before?.value.result === result;
+      const kept = same ? before.value.rounds : {};
+      // The server's status wins: an Admin reads the Lead's own round-2 comments without their decision, so an own
+      // escalate is invisible to `leadSentStraightToPpu`; a result at Pending for TPB review never went straight.
+      const straightToPpu =
+        view.round === 2
+          ? view.assessment?.status === 'escalated' &&
+            view.header.status !== 'pending_tpb_review' &&
+            leadSentStraightToPpu([...view.sections.flatMap((s) => s.fields), ...view.other])
+          : same && before.value.straightToPpu;
+      return { result, rounds: { ...kept, [view.round === 2 ? 2 : 1]: view.assessment }, straightToPpu };
     },
   });
   private readonly isAdmin = inject(AccessControl).isAdmin;
@@ -530,12 +564,13 @@ export class ReviewStore implements OnDestroy {
    * server refuses the whole request when one target is escalated (`ASSESSMENT_FIELD_ESCALATED`) or waiting
    * (`ASSESSMENT_CORE_COMMENT_UNDECIDED`, F-068), so those never go. `null` when none is (Check all goes as `all`) or in
    * round 1. `named`: the escalated fields the server named in a refusal (`error.fields`, front contract § 9.3); they
-   * count as escalated whatever the view shows.
+   * count as escalated whatever the view shows. QA-02 (a): a field marked not implemented is held like an escalated
+   * one (`isHighlighted`; the server refuses both with the same code).
    */
   private checkAllKeys(named: readonly string[] = []): readonly string[] | null {
     const cores = this.approveAllReach();
     if (!cores) return null;
-    const held = (f: AssessmentField) => named.includes(f.key) || isEscalated(f) || awaitsLeadDecision(f);
+    const held = (f: AssessmentField) => named.includes(f.key) || isHighlighted(f) || awaitsLeadDecision(f);
     if (!cores.some(held)) return null;
     return cores.filter((f) => !isGreen(f) && !held(f)).map((f) => f.key);
   }
@@ -546,8 +581,12 @@ export class ReviewStore implements OnDestroy {
    */
   private nothingToCheck(keys: readonly string[] | null): string | null {
     if (!keys || keys.length) return null;
-    const waiting = (this.approveAllReach() ?? []).some((f) => !isGreen(f) && awaitsLeadDecision(f));
-    return waiting ? DECIDE_FIRST : NOTHING_TO_CHECK;
+    const reach = this.approveAllReach() ?? [];
+    if (reach.some((f) => !isGreen(f) && awaitsLeadDecision(f))) return DECIDE_FIRST;
+    // QA-02 (a): what is left is highlighted; say which kind, never "escalated to TPB" for a field that goes to the PPU.
+    const kinds = new Set(reach.map(highlightOf));
+    if (!kinds.has('not_implemented')) return NOTHING_TO_CHECK;
+    return kinds.has('escalate') ? NOTHING_TO_CHECK_BOTH : NOTHING_TO_CHECK_NOT_IMPLEMENTED;
   }
 
   /** Round 2: the fields Approve all reaches (actionable, in the Lead's scope), in page order; null in round 1. */
@@ -761,6 +800,13 @@ export class ReviewStore implements OnDestroy {
         await this.reload();
         return { ok: false, message: e.message, code: e.code, coreKeys: e.fieldKeys };
       }
+      if (e.code === ASSESSMENT_ERROR.PPU_STEP_MISSING) {
+        // QA-02 (a): a not-implemented decision on a timeline whose PPU step was removed. Nothing was written: the server's
+        // message says what to do (clear the decision, or an admin adds the step), and the view is read again so the
+        // choices match (the server offers "Not implemented" no more).
+        await this.reload();
+        return { ok: false, message: e.message, code: e.code };
+      }
       if (await this.resync(e)) {
         this.toasts.error(e.message);
         return { ok: false, message: '' };
@@ -851,7 +897,9 @@ export class ReviewStore implements OnDestroy {
       const known = (this.mode() === 'tpb' || this.mode() === 'ppu' ? JUDGE_REFUSALS[this.mode() as 'tpb' | 'ppu'][e.code] : undefined) ?? DECISION_REFUSALS[e.code];
       // The answer never arrived (status 0): the server may have done it, so the page reads what it holds.
       if (known?.reread || e.status === 0) await this.reload();
-      return this.decisionRefused(commentId, known?.message ?? e.message);
+      // QA-02 (a): read after the reload, which shows what holds the field (an escalate, or a not-implemented).
+      const besideNotImplemented = e.code === ASSESSMENT_ERROR.FIELD_ESCALATED && this.showsNotImplemented(this.threadFieldOf(commentId));
+      return this.decisionRefused(commentId, besideNotImplemented ? NOT_IMPLEMENTED_AGREE_REFUSED : (known?.message ?? e.message));
     } finally {
       this.deciding.set(null);
     }
@@ -967,9 +1015,11 @@ export class ReviewStore implements OnDestroy {
     const message = FIELD_REFUSALS[e.code];
     if (!message) return false;
     const keys = e.fieldKeys.length ? e.fieldKeys : busyKey === ALL_FIELDS ? [] : [busyKey];
+    // QA-02 (a): one code for both highlights; the words follow what the view shows on each field.
+    const notImplemented = (key: string) => e.code === ASSESSMENT_ERROR.FIELD_ESCALATED && this.showsNotImplemented(key);
     this.fieldErrors.update((map) => {
       const next = new Map(map);
-      for (const key of keys) next.set(key, message);
+      for (const key of keys) next.set(key, notImplemented(key) ? NOT_IMPLEMENTED_FIELD_REFUSED : message);
       return next;
     });
     if (busyKey === ALL_FIELDS) {
@@ -982,7 +1032,7 @@ export class ReviewStore implements OnDestroy {
             : message
           : // Approve all by keys still refused (another escalate landed meanwhile, contract § 4.2): one by one.
             names.length
-            ? `Escalated to TPB: ${names.join(', ')}. Approve all cannot run; approve the other fields one by one.`
+            ? `${keys.every(notImplemented) ? 'Not implemented' : 'Escalated to TPB'}: ${names.join(', ')}. Approve all cannot run; approve the other fields one by one.`
             : 'A core field is escalated to TPB, so Approve all cannot run. Approve the other fields one by one.',
       );
     }
@@ -991,6 +1041,12 @@ export class ReviewStore implements OnDestroy {
 
   private fieldOf(key: string): AssessmentField | undefined {
     return this.view()?.sections.flatMap((s) => s.fields).find((f) => f.key === key);
+  }
+
+  /** QA-02 (a): the view shows the field held by a not-implemented decision and no escalate (`highlightOf`). */
+  private showsNotImplemented(key: string | null | undefined): boolean {
+    const f = key ? this.fieldOf(key) : undefined;
+    return !!f && highlightOf(f) === 'not_implemented';
   }
 
   /** Drops the refusal shown on one field (`null` = on every field). */
@@ -1207,7 +1263,9 @@ export class ReviewStore implements OnDestroy {
     await this.reload();
     if (this.state() !== 'ready') return;
     this.toasts.success(
-      mode === 'tpb' && summary.status === 'escalated'
+      // QA-02 (a): a Lead's `escalated` end with only not-implemented decisions goes straight to the PPU; the status the
+      // reload brought says so (never "Pending for TPB review" from `escalated` alone, front contract § 4).
+      summary.status === 'escalated' && (mode === 'tpb' || this.view()?.header.status === 'pending_ppu')
         ? 'Assessment finished: Pending PPU.'
         : mode === 'ppu' && summary.status === 'quality_assessed'
           ? 'Every case is done: the result is now Quality Assessed.'
@@ -1304,7 +1362,8 @@ function withMarks(
 
 /** Only a Lead decides its own round-2 comment (contract § 3.2): any other kind there is none. */
 function asLeadDecision(decision: Decision | null): LeadDecision | null {
-  return decision && (decision.decision === 'agree_program' || decision.decision === 'escalate') ? (decision as LeadDecision) : null;
+  const kind = decision?.decision;
+  return decision && (kind === 'agree_program' || kind === 'escalate' || kind === 'not_implemented') ? (decision as LeadDecision) : null;
 }
 
 /** The label of a field of the view, by key. */
