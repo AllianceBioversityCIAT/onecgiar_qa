@@ -220,3 +220,24 @@
 - Delta: LOC +~360 over the tripwire, entirely in tests; production and rounds within budget.
 - Status: execution stopped for Santi's decision; no push, no deploy.
 - **Decision (Santi, 2026-12-16):** option 1 — accept the overrun as is (production within budget; the extra lines are the red-run, falsifier and end-to-end tests). Execution resumes at the HITL step; no test trimming.
+
+## qatest walk (T8 HITL), 2026-12-17, partial
+
+Run by the Leader in Chrome on qatest as `admin` (Act as Lead / TPB / PPU), at Santi's request ("arranca la prueba tú mismo"). Dev deploy: `6d6bcae4` (dev copy rebuilt on Yeck's 0029 merge `ec1a9802`); deploy run 50066826867 failed on an ECR Public 429 (infra), and run 50068695022 (Yeck's later merge, which carries it) went green. Result **10217** on timeline 58 ("Full Test with Cami"), not 10214: 10214 had already been escalated to the TPB, so its Lead review was over.
+
+| # | Result | Evidence |
+|---|---|---|
+| 0 Migration 0030 on TEST | ✅ (indirect) | Saving a `not_implemented` decision succeeded; the enum member must exist. Jenkins log not read |
+| 1 Choices | ✅ | Accepted core comment (Result level): *Escalate to TPB* + *Not implemented*. Unanswered core comment (Result type): *Agree with the program* + *Escalate to TPB* only |
+| 2 No text | ✅ (front) | "Write a comment before saving the decision."; no request sent. Server `VALIDATION_FAILED` covered by e2e only |
+| 3 With text | ✅ | Reads *Not implemented (to PPU)*; the field is grey and has no *Approve*; footer "11 of 12 approved · 1 not implemented — ready to finish". The agree on Result type did not end the review |
+| 4 Finish | ✅ | Confirm text "The result becomes Pending PPU"; toast "Assessment finished: Pending PPU."; step label "Step 5 · PPU review" |
+| 5 Lead counts | ✅ | Escalated 2 → 3; list line gains "1 pending PPU"; "1 pending for TPB review" unchanged (10214 only) |
+| 6 TPB | partial | Admin acting as TPB: view only, "No fields to assess in this result". A real TPB account (list, counts, 404 by URL) was not run |
+| 7 PPU | ✅ | Case "Not implemented · Sent by the Lead. The TPB did not review it."; *Mark as done* is the only action |
+| 8 Done | ✅ | Toast "Every case is done: the result is now Quality Assessed."; list reads Quality Assessed; Escalated stays 3. The `qaed` release was not checked on screen |
+| 9–10 SP view | not run | Needs a program session (SP link) |
+| 11 Exports | not run | Download not yet approved |
+| Mixed copies A/B | not run | Optional; need two more round-2 results with two accepted core comments |
+
+Observation for Yeck (cosmetic, admin only): acting as TPB on a straight-to-PPU result, the round tab reads "In review" and the header "Step 4 · Third-Party Broker review" while the status reads *Pending PPU*.
