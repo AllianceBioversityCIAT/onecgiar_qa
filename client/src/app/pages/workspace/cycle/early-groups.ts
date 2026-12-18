@@ -71,9 +71,11 @@ const hasCandidate = (c: MoveCell): boolean => cellBack(c) + cellWaiting(c) > 0;
  * Ready = the server says so AND the counts agree: nothing holds the cell and there is something to take
  * (step 2 → 3: `waiting == 0`, `resubmitted + carried > 0`; step 1 → 2: `notAssessed == 0`, `wouldNotFinish == 0`,
  * `assessed > 0`). A cell with only `moved` results is not ready.
+ * `allowWaiting` (the round-2 catch-up only, RTM-R-6): results still waiting do not hold the cell, so it is ready with
+ * the server's `ready` and something back.
  */
-export function cellReady(c: MoveCell): boolean {
-  return c.ready === true && cellWaiting(c) === 0 && cellBack(c) > 0;
+export function cellReady(c: MoveCell, allowWaiting = false): boolean {
+  return c.ready === true && (allowWaiting || cellWaiting(c) === 0) && cellBack(c) > 0;
 }
 
 const inStepTwo = (c: MoveCell): boolean => !isStepTwo(c) && c.inStepTwo === true;
@@ -89,22 +91,24 @@ export function heldKeys(cells: readonly MoveCell[]): ReadonlySet<string> {
 }
 
 /** The cells a move can send now: ready and not held. */
-export function movableKeys(cells: readonly MoveCell[]): ReadonlySet<string> {
+export function movableKeys(cells: readonly MoveCell[], allowWaiting = false): ReadonlySet<string> {
   const held = heldKeys(cells);
-  return new Set(cells.filter((c) => cellReady(c) && !held.has(cellKey(c))).map(cellKey));
+  return new Set(cells.filter((c) => cellReady(c, allowWaiting) && !held.has(cellKey(c))).map(cellKey));
 }
 
 /**
  * Q1: a group is ready when every cell of it that has a candidate is ready AND at least one cell is ready. A group
  * whose cells are all `moved` is not ready. `movable` narrows "ready" in the by-move window (`movableKeys`).
+ * With `allowWaiting` (round-2 catch-up, DD-7) a group is ready with at least one movable cell.
  */
-export function groupReady(cells: readonly MoveCell[], movable: (c: MoveCell) => boolean = cellReady): boolean {
-  return cells.filter(hasCandidate).every(movable) && cells.some(movable);
+export function groupReady(cells: readonly MoveCell[], movable?: (c: MoveCell) => boolean, allowWaiting = false): boolean {
+  const isMovable = movable ?? ((c: MoveCell) => cellReady(c, allowWaiting));
+  return (allowWaiting || cells.filter(hasCandidate).every(isMovable)) && cells.some(isMovable);
 }
 
-function group(kind: EarlyGroup['kind'], id: string, cells: readonly MoveCell[], held: ReadonlySet<string>): EarlyGroup {
-  const movable = (c: MoveCell): boolean => cellReady(c) && !held.has(cellKey(c));
-  const ready = groupReady(cells, movable);
+function group(kind: EarlyGroup['kind'], id: string, cells: readonly MoveCell[], held: ReadonlySet<string>, allowWaiting: boolean): EarlyGroup {
+  const movable = (c: MoveCell): boolean => cellReady(c, allowWaiting) && !held.has(cellKey(c));
+  const ready = groupReady(cells, movable, allowWaiting);
   return {
     kind,
     id,
@@ -132,24 +136,24 @@ function groupBy(cells: readonly MoveCell[], key: (c: MoveCell) => string): Map<
 }
 
 /** One group per program, in program-code order (then CLARISA id). */
-export function programGroups(cells: readonly MoveCell[]): EarlyGroup[] {
+export function programGroups(cells: readonly MoveCell[], allowWaiting = false): EarlyGroup[] {
   const held = heldKeys(cells);
   return [...groupBy(cells, (c) => String(c.programId))]
-    .map(([id, list]) => group('program', id, list, held))
+    .map(([id, list]) => group('program', id, list, held, allowWaiting))
     .sort((a, b) => (a.programCode ?? '~').localeCompare(b.programCode ?? '~') || Number(a.id) - Number(b.id));
 }
 
 /** One group per result type, in the order the matrix first lists them. */
-export function typeGroups(cells: readonly MoveCell[]): EarlyGroup[] {
+export function typeGroups(cells: readonly MoveCell[], allowWaiting = false): EarlyGroup[] {
   const held = heldKeys(cells);
-  return [...groupBy(cells, (c) => c.resultTypeKey)].map(([id, list]) => group('type', id, list, held));
+  return [...groupBy(cells, (c) => c.resultTypeKey)].map(([id, list]) => group('type', id, list, held, allowWaiting));
 }
 
-export function readyCounts(cells: readonly MoveCell[]): EarlyReadyCounts {
+export function readyCounts(cells: readonly MoveCell[], allowWaiting = false): EarlyReadyCounts {
   return {
-    programs: programGroups(cells).filter((g) => g.ready).length,
-    types: typeGroups(cells).filter((g) => g.ready).length,
-    cells: movableKeys(cells).size,
+    programs: programGroups(cells, allowWaiting).filter((g) => g.ready).length,
+    types: typeGroups(cells, allowWaiting).filter((g) => g.ready).length,
+    cells: movableKeys(cells, allowWaiting).size,
   };
 }
 
@@ -179,8 +183,8 @@ export function heroCount(cells: readonly MoveCell[], keys: ReadonlySet<string>)
 }
 
 /** The body of the move: the chosen cells that can still move (a re-read may have changed them), in matrix order. */
-export function selectedCells(cells: readonly MoveCell[], keys: ReadonlySet<string>): EarlyCellRef[] {
-  const movable = movableKeys(cells);
+export function selectedCells(cells: readonly MoveCell[], keys: ReadonlySet<string>, allowWaiting = false): EarlyCellRef[] {
+  const movable = movableKeys(cells, allowWaiting);
   return cells
     .filter((c) => keys.has(cellKey(c)) && movable.has(cellKey(c)))
     .map((c) => ({ programId: c.programId, resultTypeKey: c.resultTypeKey }));

@@ -44,7 +44,7 @@ export const CONFIRM_ARM_MS = 600;
     <qa-drawer
       [(open)]="open"
       [closeGuard]="stayWhileMoving"
-      title="Move results ahead early"
+      [title]="copy().title"
       [subtitle]="copy().subtitle"
       width="720px"
     >
@@ -109,6 +109,11 @@ export const CONFIRM_ARM_MS = 600;
                                   <span class="inline-flex min-w-16 items-center justify-center gap-1.5 rounded-[7px] border px-2 py-1 font-semibold tabular-nums" [class]="isCellOn(c) ? 'border-(--tint-border-2) bg-(--tint-2) text-(--accent)' : 'border-(--border) bg-(--surface) text-(--text-2)'">
                                     <qa-switch [checked]="isCellOn(c)" (checkedChange)="toggleCell(c, $event)" [disabled]="!pickable()" [aria-label]="cellLabel(c)" />
                                     {{ fmt(back(c)) }}
+                                    @if (catchUp() && waiting(c) > 0) {
+                                      <!-- What stays out is visible per cell (DD-9). -->
+                                      <span data-testid="early-cell-out" class="text-(length:--fs-12) font-medium text-(--text-3)" aria-hidden="true">+{{ fmt(waiting(c)) }} out</span>
+                                      <span class="sr-only">{{ fmt(waiting(c)) }} {{ copy().waiting }} stay out</span>
+                                    }
                                   </span>
                                 } @else if (back(c) + waiting(c) === 0) {
                                   <span class="inline-flex min-w-16 justify-center rounded-[7px] bg-(--surface-5) px-2 py-1 font-medium text-(--text-muted)">Moved<span class="sr-only">: {{ c.moved }} already in step {{ copy().to }}</span></span>
@@ -165,6 +170,9 @@ export const CONFIRM_ARM_MS = 600;
                         <span class="qa-tag qa-tag--muted">Moved</span>
                       } @else if (g.ready) {
                         <span class="qa-tag qa-dot qa-tag--ok">Ready</span>
+                        @if (catchUp() && g.waiting > 0) {
+                          <span data-testid="early-group-out" class="qa-tag qa-tag--muted">{{ fmt(g.waiting) }} {{ copy().waiting }} stay out</span>
+                        }
                       } @else if (g.held) {
                         <!-- Step 2 → 3 while step 1 is in force: only what an early move already put in step 2 can go on. -->
                         <span data-testid="early-held" class="qa-tag qa-tag--muted">Waits for step 2</span>
@@ -190,7 +198,7 @@ export const CONFIRM_ARM_MS = 600;
               @if (hero(); as n) {
                 <p class="m-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
                   <span data-testid="early-total" class="text-(length:--fs-30) leading-[1.05] font-bold tracking-[-0.02em] text-(--text) tabular-nums">{{ fmt(n) }}</span>
-                  <span class="text-(length:--fs-16) font-semibold text-(--text-2)"> {{ n === 1 ? 'result' : 'results' }} will move to </span>
+                  <span class="text-(length:--fs-16) font-semibold text-(--text-2)"> {{ n === 1 ? 'result' : 'results' }} {{ copy().willMove }} </span>
                   @if (r.target; as target) {
                     <span data-testid="early-target" class="qa-tag border-(--tint-border) bg-(--surface) whitespace-normal text-(--text-2)">QA round {{ target.round }} · Step {{ target.stepPosition }} · {{ target.stepName }}</span>
                   }
@@ -203,12 +211,16 @@ export const CONFIRM_ARM_MS = 600;
                   </ul>
                 }
                 <div class="flex flex-col gap-1.5 border-t border-(--tint-border) pt-3 text-(length:--fs-13) leading-[1.5] text-(--text-2)">
-                  @if (kind() === 'step-two') {
-                    <p class="m-0">Their science program can respond <span class="font-semibold text-(--text)">from today</span>, before step 2 opens.</p>
-                    <p class="m-0">Assessors can no longer work on these results. The other <span class="font-semibold text-(--text) tabular-nums">{{ fmt(rest()) }}</span> stay in step 1 until it closes.</p>
-                  } @else {
-                    <p class="m-0">Lead assessors can review them <span class="font-semibold text-(--text)">from today</span>, before their step opens.</p>
-                    <p class="m-0">Programs can no longer respond on these results. The other <span class="font-semibold text-(--text) tabular-nums">{{ fmt(rest()) }}</span> stay in step 2 with their dates.</p>
+                  @for (line of heroNotes(); track $index) {
+                    <p class="m-0">
+                      @for (part of line; track $index) {
+                        @if (part.strong) {
+                          <span class="font-semibold text-(--text)" [class.tabular-nums]="part.figure">{{ part.text }}</span>
+                        } @else {
+                          <span>{{ part.text }}</span>
+                        }
+                      }
+                    </p>
                   }
                 </div>
               } @else {
@@ -224,7 +236,7 @@ export const CONFIRM_ARM_MS = 600;
           <details class="group rounded-lg border border-(--border)">
             <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-4 outline-none focus-visible:shadow-(--focus-ring) [&::-webkit-details-marker]:hidden">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg>
-              <span class="text-(length:--fs-13) font-medium text-(--text-2)">How moving ahead works</span>
+              <span class="text-(length:--fs-13) font-medium text-(--text-2)">{{ copy().howTitle }}</span>
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="ml-auto flex-none transition-transform group-open:rotate-90"><path d="M9 6l6 6-6 6" /></svg>
             </summary>
             <ul class="m-0 flex flex-col gap-1 pr-4 pb-3 pl-10 text-(length:--fs-13) leading-[1.55] text-pretty text-(--text-3)">
@@ -246,12 +258,12 @@ export const CONFIRM_ARM_MS = 600;
                  accepts a tap. A double click or a second Enter on "Move N results" never confirms, whatever the layout. -->
             <div role="alertdialog" aria-label="Confirm the move" [attr.aria-describedby]="ids.confirm" class="flex w-full flex-wrap items-center justify-end gap-[10px]">
               <p data-testid="early-confirm" [id]="ids.confirm" class="m-0 mr-auto min-w-0 flex-[1_1_280px] text-(length:--fs-13) leading-[1.55] text-(--text-2)">{{ copy().confirm(hero()) }}</p>
-              <button hlmBtn qaBtn tone="primary" type="button" [loading]="busy()" [disabled]="busy() || !canSubmit() || !armed()" (click)="submit()">Yes, move results</button>
+              <button hlmBtn qaBtn tone="primary" type="button" [loading]="busy()" [disabled]="busy() || !canSubmit() || !armed()" (click)="submit()">{{ copy().yes }}</button>
               <button #goBack hlmBtn qaBtn tone="secondary" type="button" [disabled]="busy()" (click)="cancelConfirm()">Go back</button>
             </div>
           } @else {
             <button hlmBtn qaBtn tone="secondary" type="button" (click)="open.set(false)">Cancel</button>
-            <button #ask hlmBtn qaBtn tone="primary" type="button" [disabled]="!canSubmit()" (click)="askConfirm()">{{ hero() ? 'Move ' + fmt(hero()) + ' ' + (hero() === 1 ? 'result' : 'results') : 'Move results' }}</button>
+            <button #ask hlmBtn qaBtn tone="primary" type="button" [disabled]="!canSubmit()" (click)="askConfirm()">{{ copy().submit(hero()) }}</button>
           }
         } @else {
           <button hlmBtn qaBtn tone="secondary" type="button" (click)="open.set(false)">Close</button>
@@ -284,6 +296,8 @@ export class EarlyMoveDrawer {
   protected readonly back = cellBack;
   protected readonly waiting = cellWaiting;
   protected readonly copy = computed(() => EARLY_COPY[this.kind()]);
+  /** The round-2 catch-up: results still waiting do not hold a cell or a group (RTM-R-6). */
+  protected readonly catchUp = computed(() => this.kind() === 'catch-up');
   private readonly uid = `qa-early-${++nextId}`;
   protected readonly ids = { mode: `${this.uid}-mode`, confirm: `${this.uid}-confirm` };
   private readonly injector = inject(Injector);
@@ -300,9 +314,10 @@ export class EarlyMoveDrawer {
       if (prev && prev.source.open === src.open && prev.source.id === src.id && prev.source.loaded === src.loaded) return prev.value;
       if (prev && prev.source.loaded && src.loaded && prev.source.open === src.open && prev.source.id === src.id) return prev.value;
       const cells = this.cells();
-      if (programGroups(cells).some((g) => g.ready)) return 'program';
-      if (typeGroups(cells).some((g) => g.ready)) return 'type';
-      return movableKeys(cells).size ? 'cell' : 'program';
+      const allowWaiting = this.catchUp();
+      if (programGroups(cells, allowWaiting).some((g) => g.ready)) return 'program';
+      if (typeGroups(cells, allowWaiting).some((g) => g.ready)) return 'type';
+      return movableKeys(cells, allowWaiting).size ? 'cell' : 'program';
     },
   });
 
@@ -312,7 +327,8 @@ export class EarlyMoveDrawer {
   });
   private readonly cells = computed<readonly MoveCell[]>(() => this.readiness()?.cells ?? []);
   /** The cells a move can send now: ready, and (step 2 → 3 in the by-move window) already in step 2. */
-  private readonly movableCells = computed(() => movableKeys(this.cells()));
+  private readonly movableCells = computed(() => movableKeys(this.cells(), this.catchUp()));
+  protected readonly heroNotes = computed(() => this.copy().heroNotes(this.fmt(this.rest())));
   private readonly held = computed(() => heldKeys(this.cells()));
   protected readonly reason = computed(() => {
     const r = this.readiness();
@@ -321,13 +337,13 @@ export class EarlyMoveDrawer {
   /** The move can be offered: the matrix is here and the server says a move may start now. */
   protected readonly movable = computed(() => this.readiness()?.available === true && this.state()?.status !== 'error');
   protected readonly pickable = computed(() => this.canMove() && !this.busy());
-  protected readonly groups = computed(() => (this.mode() === 'type' ? typeGroups(this.cells()) : programGroups(this.cells())));
+  protected readonly groups = computed(() => (this.mode() === 'type' ? typeGroups(this.cells(), this.catchUp()) : programGroups(this.cells(), this.catchUp())));
 
   /** Rows (programs) and columns (types) of the program x type matrix, and each cell by key. */
   protected readonly matrix = computed(() => {
     const cells = this.cells();
     return {
-      programs: programGroups(cells),
+      programs: programGroups(cells, this.catchUp()),
       types: [...new Set(cells.map((c) => c.resultTypeKey))],
       at: new Map(cells.map((c) => [cellKey(c), c] as const)),
     };
@@ -343,7 +359,7 @@ export class EarlyMoveDrawer {
       if (!prev || prev.source.open !== src.open || prev.source.id !== src.id) return new Set();
       // A chosen cell is no longer ready: start the pick again on the refreshed groups (keeping part of a group the
       // admin picked whole would move something they did not see chosen).
-      const stillReady = movableKeys(src.cells);
+      const stillReady = movableKeys(src.cells, this.catchUp());
       return [...prev.value].every((k) => stillReady.has(k)) ? prev.value : new Set();
     },
   });
@@ -471,7 +487,7 @@ export class EarlyMoveDrawer {
 
   protected submit(): void {
     if (!this.confirming() || !this.armed() || !this.canSubmit() || this.sent()) return;
-    const cells = selectedCells(this.cells(), this.selected());
+    const cells = selectedCells(this.cells(), this.selected(), this.catchUp());
     if (!cells.length) return;
     this.sent.set(true);
     this.move.emit(cells);

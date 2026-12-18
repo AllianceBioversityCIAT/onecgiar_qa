@@ -26,7 +26,7 @@ import {
   AiTally,
   type AiEnqueuePort,
 } from './ai-enqueue.service.js';
-import { earlyCandidateRoundOne } from './early-readiness.js';
+import { earlyCandidateRoundOne, inLeadWindow } from './early-readiness.js';
 import { listEveryPage } from './feed-paging.js';
 import {
   KP_RULES,
@@ -127,6 +127,13 @@ interface Run {
   releasable: Array<{ resultId: number; outcome: ReleaseOutcome }>;
   /** The AI jobs counted so far (spec assessment/ai-suggestions, FR-2). */
   ai: AiTally;
+  /**
+   * round-two-move-existing-only: an early (cell) load run while the Lead step
+   * is in force. It is a catch-up, not a move ahead: its rows are not stamped
+   * as moved early, and it asks Reporting about the waiting results like a
+   * normal round-2 load.
+   */
+  catchUp?: boolean;
 }
 
 /** A take of the verdict: what the lot does with a result that was not skipped. */
@@ -258,6 +265,13 @@ export class LoadRunner implements LoadRunnerPort {
     const items = load.earlyCells
       ? await this.keepEarlyCandidates(run, load.earlyCells, listedItems)
       : listedItems;
+    if (load.earlyCells) {
+      const steps = await this.store(load.id, () =>
+        this.loads.findEarlySteps(load.timelineId),
+      );
+      run.catchUp =
+        steps.length > 0 && inLeadWindow(steps, nowInRome(load.startedAt));
+    }
     if (
       !(await this.store(load.id, () =>
         this.unitOfWork.setTotal(load.id, items.length),
@@ -297,7 +311,9 @@ export class LoadRunner implements LoadRunnerPort {
     // Move-ahead-early DD-9, J-1: an early move never asks Reporting about the
     // waiting results of the cells it left alone; the check starts with the first
     // normal round-2 load, as today.
-    if (load.round === 2 && !load.earlyCells) {
+    // round-two-move-existing-only: a catch-up in the Lead step asks too, as a
+    // normal round-2 load would.
+    if (load.round === 2 && (!load.earlyCells || run.catchUp === true)) {
       await this.checkReportingState(run);
     }
     // Design 7.3 step 7: the end counts the returned results itself, from QA's
@@ -554,7 +570,11 @@ export class LoadRunner implements LoadRunnerPort {
         leadCenterReadAt: now,
         // Move-ahead-early MAE-NFR-4: the stamp of the round-2 row an early
         // move creates (who: the load's `started_by`). Left out otherwise.
-        ...(load.earlyCells ? { movedEarlyAt: now } : {}),
+        // round-two-move-existing-only: a catch-up in the Lead step is not a
+        // move ahead, so its rows wait for the later steps by date.
+        ...(load.earlyCells && run.catchUp !== true
+          ? { movedEarlyAt: now }
+          : {}),
         // KP type, its filter key and MELIA, fixed at load (KPM-R-1); all null for a non-KP.
         ...kpFieldsOf(result.resultTypeKey, result.values),
       };
