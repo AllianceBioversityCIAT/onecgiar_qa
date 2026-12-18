@@ -35,6 +35,7 @@ import {
   cellsInStepTwoByMove,
   earlyReadiness,
   earlyTimeGate,
+  inLeadWindow,
   earlyTotals,
   inByMoveWindow,
   type EarlyTarget,
@@ -722,6 +723,7 @@ export class LoadsService {
       memberships,
       feed: items,
       moved,
+      allowWaiting: inLeadWindow(bundle.steps, nowMinute),
     });
     return { items, counted };
   }
@@ -815,7 +817,7 @@ export class LoadsService {
 
   /**
    * Move-ahead-early design 7.2 step 2, before anything is locked or written:
-   * the time gate first (cycle, window, programs step in progress, Lead step,
+   * the time gate first (cycle, window, programs or Lead step in progress, Lead step,
    * then `LOAD_ROUND_ONE_OPEN`), the readiness of the chosen cells second.
    * The unit of work judges the gate again under the lock.
    */

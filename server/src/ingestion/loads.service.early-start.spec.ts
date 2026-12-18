@@ -321,6 +321,39 @@ describe('LoadsService.start with earlyCells (MAE-R-2)', () => {
     expect(feed.callsOf('list')).toHaveLength(1);
   });
 
+  it('round-two-move-existing-only: with the Lead step in force, a cell with one result back and one waiting starts a round-2 load on the Lead step', async () => {
+    const { world, items } = readyAndWaitingWorld();
+    const { service, runs } = build({ world, items, now: AT_STEP_3 });
+
+    const started = await service.start(ctx, 11, [SP02]);
+
+    expect(started).toEqual({ id: 1, status: 'running' });
+    expect(world.loads[0]).toMatchObject({
+      round: 2,
+      stepPosition: 3,
+      earlyCells: [SP02],
+    });
+    expect(runs).toEqual([1]);
+  });
+
+  it('round-two-move-existing-only: with the Lead step in force, a cell with nothing back is still not ready, and nothing is written', async () => {
+    const world = seedWorld();
+    addRow(world, 2002, { programClarisaId: 2 });
+    const items = [
+      feedItem(2002, BEFORE_RETURN, { clarisaId: 2, code: 'SP02' }),
+    ];
+    const { service, runs } = build({ world, items, now: AT_STEP_3 });
+    const before = writesOf(world);
+
+    const error = (await refusal(
+      service.start(ctx, 11, [SP02]),
+    )) as EarlyCellsNotReadyError;
+
+    expect(error.cells).toEqual([SP02]);
+    expect(runs).toEqual([]);
+    expect(writesOf(world)).toEqual(before);
+  });
+
   it('A chosen cell is not ready: a cell with a waiting result, a cell with no candidate and a cell outside the scope are all named in order, and nothing is written', async () => {
     const { world, items } = readyAndWaitingWorld();
     const { service, runs } = build({ world, items });
@@ -366,10 +399,7 @@ describe('LoadsService.start with earlyCells (MAE-R-2)', () => {
     expect(writesOf(world)).toEqual(before);
   });
 
-  it.each([
-    ['step 3 is in force', AT_STEP_3],
-    ['step 1 is in force', AT_STEP_1],
-  ])(
+  it.each([['step 1 is in force', AT_STEP_1]])(
     'Wrong moment: %s, the answer is 409 EARLY_STEP_NOT_PROGRAMS and nothing is written',
     async (_name, now) => {
       const { world, items } = readyAndWaitingWorld();
@@ -458,7 +488,7 @@ describe('LoadsService.start with earlyCells (MAE-R-2)', () => {
 
   it('order: the time gate is judged before the readiness, so a not-ready cell in the wrong step answers EARLY_STEP_NOT_PROGRAMS and the feed is never read', async () => {
     const { world, items } = readyAndWaitingWorld();
-    const { service, feed } = build({ world, items, now: AT_STEP_3 });
+    const { service, feed } = build({ world, items, now: AT_STEP_1 });
 
     const error = await refusal(service.start(ctx, 11, [SP02]));
 
@@ -584,18 +614,18 @@ describe('LoadsUnitOfWork.start with earlyCells (the gate is judged again under 
     });
   });
 
-  it.each([
-    ['step 3 is in force', AT_STEP_3],
-    ['step 1 is in force', AT_STEP_1],
-  ])('early_step_not_programs when %s, nothing written', async (_name, now) => {
-    const { world, uow } = build();
-    const before = writesOf(world);
+  it.each([['step 1 is in force', AT_STEP_1]])(
+    'early_step_not_programs when %s, nothing written',
+    async (_name, now) => {
+      const { world, uow } = build();
+      const before = writesOf(world);
 
-    const result = await uow.start(command(now));
+      const result = await uow.start(command(now));
 
-    expect(result).toEqual({ kind: 'early_step_not_programs' });
-    expect(writesOf(world)).toEqual(before);
-  });
+      expect(result).toEqual({ kind: 'early_step_not_programs' });
+      expect(writesOf(world)).toEqual(before);
+    },
+  );
 
   it('early_no_lead_step when the timeline lost its Lead step meanwhile, nothing written', async () => {
     const world = seedWorld();

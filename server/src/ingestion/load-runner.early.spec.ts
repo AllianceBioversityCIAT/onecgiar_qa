@@ -312,8 +312,12 @@ async function mixedWorld() {
       .map((id) => ({
         resultId: id,
         resultCode: id + 4000,
-        resultTypeKey: id === EARLY_KP_ID ? 'knowledge_product' : (typeOf.get(id) ?? 'policy_change'),
-        values: id === EARLY_KP_ID ? EARLY_KP_VALUES : { title: `result ${id}` },
+        resultTypeKey:
+          id === EARLY_KP_ID
+            ? 'knowledge_product'
+            : (typeOf.get(id) ?? 'policy_change'),
+        values:
+          id === EARLY_KP_ID ? EARLY_KP_VALUES : { title: `result ${id}` },
       })),
     notEligible: q.resultIds
       .filter((id) => id === 1005)
@@ -520,5 +524,26 @@ describe('the normal round-2 load after an early move (MAE-R-6)', () => {
     // Today's timing: the first normal round-2 load is where the check starts.
     expect(ctx.checkSpy).toHaveBeenCalledTimes(1);
     expect(rowOf(ctx.world, 5005).reportingState).toBe('not_submitted');
+  });
+});
+
+describe('a catch-up run in the Lead step (round-two-move-existing-only)', () => {
+  const IN_STEP_3 = new Date('2026-12-08T08:00:00.000Z');
+
+  it('takes the same back candidates, stamps none as moved early, and asks Reporting like a normal round-2 load', async () => {
+    vi.setSystemTime(IN_STEP_3);
+    const ctx = await build(CHOSEN);
+    // The catch-up is decided by the minute the load was started (judged under the lock).
+    ctx.world.loads[0]!.startedAt = IN_STEP_3;
+
+    const load = await runLoad(ctx);
+
+    expect(load.status).toBe('completed');
+    expect(roundTwoCodes(ctx.world)).toEqual([5001, 5002, 5003, 5008]);
+    const entered = ctx.world.results.filter((r) => r.entryRound === 2);
+    expect(entered.every((r) => r.movedEarlyAt == null)).toBe(true);
+    expect(ctx.checkSpy).toHaveBeenCalledTimes(1);
+    // Never the result new to QA.
+    expect(ctx.world.results.some((r) => r.resultCode === 5007)).toBe(false);
   });
 });

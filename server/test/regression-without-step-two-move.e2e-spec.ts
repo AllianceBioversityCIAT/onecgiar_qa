@@ -354,7 +354,6 @@ describe('step 3 readiness and start without a moved cell answer as before (e2e)
     ['in step 1', STEP_1_AT],
     ['in the gap after step 1', GAP_AT],
     ['after step 2', AFTER_STEP_2_AT],
-    ['in step 3', STEP_3_AT],
   ] as const)(
     '%s: available false with STEP_NOT_PROGRAMS, the cell is ready and carries no inStepTwo key',
     async (_label, at) => {
@@ -375,7 +374,6 @@ describe('step 3 readiness and start without a moved cell answer as before (e2e)
     ['in step 1', STEP_1_AT],
     ['in the gap after step 1', GAP_AT],
     ['after step 2', AFTER_STEP_2_AT],
-    ['in step 3', STEP_3_AT],
   ] as const)(
     'a start with a ready cell %s is refused 409 EARLY_STEP_NOT_PROGRAMS and writes nothing',
     async (_label, at) => {
@@ -389,4 +387,25 @@ describe('step 3 readiness and start without a moved cell answer as before (e2e)
       expect(w.world.auditEvents).toHaveLength(0);
     },
   );
+
+  it('round-two-move-existing-only: in step 3 the readiness is available and a start with the ready cell is 202', async () => {
+    goTo(STEP_3_AT);
+    const readiness = await w.send(
+      'get',
+      '/timelines/11/loads/early-readiness',
+    );
+    const start = await w.send('post', '/timelines/11/loads', {
+      key: 'regression-start-3',
+      body: { earlyCells: [SP03] },
+    });
+
+    expect(readiness.body.data).toEqual({
+      available: true,
+      target: TARGET,
+      cells: [CELL],
+      totals: TOTALS,
+    });
+    expect(start.status).toBe(202);
+    expect(w.loadsWorld.loads).toHaveLength(1);
+  });
 });
