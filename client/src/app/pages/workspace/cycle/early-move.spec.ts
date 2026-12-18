@@ -325,3 +325,71 @@ describe('EarlyMove', () => {
     expect(api.earlyReadiness).not.toHaveBeenCalled();
   });
 });
+
+// @akili-spec changes/round-two-move-existing-only (DD-3, DD-12, RTM-R-7)
+describe('EarlyMove, round-2 catch-up', () => {
+  let api: { earlyReadiness: ReturnType<typeof vi.fn>; startEarly: ReturnType<typeof vi.fn> };
+  let toasts: { error: ReturnType<typeof vi.fn>; success: ReturnType<typeof vi.fn> };
+  let startAnswer: () => Observable<LoadStarted>;
+  let early: EarlyMove;
+
+  beforeEach(() => {
+    startAnswer = () => of({ id: 50, status: 'running' });
+    api = { earlyReadiness: vi.fn(() => of(readiness())), startEarly: vi.fn(() => startAnswer()) };
+    toasts = { error: vi.fn(), success: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        EarlyMove,
+        { provide: LoadsApi, useValue: api },
+        { provide: CycleLoads, useValue: { running: signal(false), ended: signal<EndedLoad | null>(null), track: vi.fn(), resume: vi.fn(async () => undefined) } },
+        { provide: CycleStore, useValue: { canWrite: signal(true), timelines: signal<readonly Timeline[]>([T58]), load: vi.fn(async () => true) } },
+        { provide: Toasts, useValue: toasts },
+      ],
+    });
+    early = TestBed.inject(EarlyMove);
+  });
+
+  it('openDrawerFor(id, true) marks the catch-up, and a later openDrawer(t) resets it to false', () => {
+    early.openDrawerFor(58, true);
+    expect(early.catchUp()).toBe(true);
+    early.openDrawer(T58);
+    expect(early.catchUp()).toBe(false);
+  });
+
+  it('openDrawerFor(id) alone opens the step 2 → 3 move', () => {
+    early.openDrawerFor(58, true);
+    early.openDrawerFor(58);
+    expect(early.catchUp()).toBe(false);
+  });
+
+  it('an accepted catch-up toasts the round-2 words; a step 2 → 3 move keeps its own', async () => {
+    early.openDrawer(T58, true);
+    await early.move(SP03);
+    expect(toasts.success).toHaveBeenLastCalledWith('Results are entering round 2. Lead assessors can review them as they arrive.');
+    early.openDrawer(T58);
+    await early.move(SP03);
+    expect(toasts.success).toHaveBeenLastCalledWith('Results are moving to step 3. Lead assessors can review them as they arrive.');
+  });
+
+  it('a refusal in the open catch-up drawer reads the catch-up words', async () => {
+    startAnswer = () => throwError(() => apiError(409, 'EARLY_STEP_NOT_PROGRAMS'));
+    early.openDrawer(T58, true);
+    await early.move(SP03);
+    expect(early.error()).toBe('The Lead assessors step is no longer in progress, so results can no longer be brought into round 2.');
+  });
+
+  it('a refusal that lands after the drawer closed uses the kind the move started as', async () => {
+    const answer = new Subject<LoadStarted>();
+    startAnswer = () => answer;
+    early.openDrawer(T58, true);
+    const done = early.move(SP03);
+    early.open.set(false);
+    // A step 2 → 3 open flips the drawer kind before the answer lands; the move keeps its own.
+    early.openDrawer(T58);
+    early.open.set(false);
+    answer.error(apiError(409, 'EARLY_CELLS_NOT_READY'));
+    await done;
+    expect(toasts.error).toHaveBeenCalledWith(expect.stringMatching(/nothing left to bring/i));
+    expect(toasts.error).not.toHaveBeenCalledWith(expect.stringMatching(/no longer ready/i));
+  });
+});

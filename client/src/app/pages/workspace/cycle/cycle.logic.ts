@@ -279,6 +279,11 @@ export interface StepCardVM {
   stepTwoApiId: number | null;
   /** The assessors step closed and step 2 has not opened: the card only tells what moved ahead (no move to offer). */
   stepTwoQuiet: boolean;
+  /**
+   * API id of the timeline on its Lead assessors step, only while that step is in progress of a live timeline: the card
+   * reads which groups can be brought into round 2 (changes/round-two-move-existing-only). null on every other step.
+   */
+  catchUpApiId: number | null;
 }
 
 export interface TimelineVM {
@@ -384,6 +389,7 @@ export function timelineVM(t: Timeline, loadable = false, earlyOpen = false, ste
       earlyChained: chained,
       stepTwoApiId: stepTwo ? (t.apiId ?? null) : null,
       stepTwoQuiet: stepTwo && st.kind === 'done',
+      catchUpApiId: live && p.audienceKey === 'lead_assessors' && st.kind === 'active' ? (t.apiId ?? null) : null,
     };
   });
   // Who should be working now: the step in progress, else (on hold) the first step whose day came.

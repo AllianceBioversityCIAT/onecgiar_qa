@@ -37,7 +37,7 @@ T-1 → T-2 → T-3
 
 ## T-3: Front surfaces — Lead card strip, drawer, service
 
-- **Status:** [ ]
+- **Status:** [x] (reviewer PASS, attempt 1; `execution.md`)
 - **Size:** M
 - **Depends on:** T-2
 - **Requirements:** RTM-R-5 (strip on the Lead card only while active; BUT not on other cards, closed timeline, Lead upcoming/closed; other strips unchanged; states), RTM-R-6 (drawer pick and send, `+N out`, group tag), RTM-R-7 (drawer, strip, toast, refusals read the copy)

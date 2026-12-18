@@ -55,3 +55,77 @@ T-1 (server) closed before this log existed: `b3e433c6`, reviewer round 2 PASS, 
 - **Final verification:** 620/620 cycle specs pass, build green.
 - **Budget running totals:** tasks 2/3 (T-1, T-2) · front LOC 371 added / 23 deleted (≈160 prod, ≈211 tests) against ~450 for T-2 + T-3 · review rounds 1/3. Not exceeded yet, but T-3 is likely to push LOC past ~450.
 - **Gate:** gated mode, so T-3 waits for Santi.
+
+### T-3: Front surfaces — Lead card strip, drawer, service
+
+- **Final status:** PASS
+- **Date:** 2026-12-18
+- **Attempts:** 1
+- **Skills:** angular-developer, tdd, tailwind-design-system. impeccable-bridge was dropped: there is no new layout and the copy is fixed by T-2.
+- **Effort:** medium
+
+**Attempt 1**
+- **Files changed** (`client/src/app/pages/workspace/cycle/`):
+  - `cycle-view.html`, `cycle-view.spec.ts`, `cycle-view.main-batch.spec.ts`
+  - `cycle.logic.ts`, `cycle.logic.spec.ts`
+  - `early-move-drawer.ts`, `early-move-drawer.spec.ts`
+  - `early-move.ts`, `early-move.spec.ts`
+  - `early-ready-strip.ts`, `early-ready-strip.spec.ts`
+  - `timeline-steps.ts`
+- **Implementer verification:**
+  - Cycle `ng test`: 30 files, 638 tests passed (620 before + 18 new).
+  - `ng build`: green, with the same two budget warnings as T-2 (initial bundle +195 kB, `qa-tokens.css` +275 B).
+- **Red run:** none observed. The implementation was written before the specs, and the Implementer stated this and made no TDD claim. The falsifiers stand in.
+- **Falsifiers executed, each reverted:**
+  - **M1:** `catchUpApiId` set on `'programs'` → 2 red: `expected [ null, null, null ] to deeply equal [ null, null, 58 ]`.
+  - **M2:** strip uses `ensure` instead of `read` → 3 red: `expected "vi.fn()" to be called with arguments: [ 58 ]`.
+  - **M3:** `catchUp.set` removed from `openDrawer` → 4 red, including the reset test and the snapshot refusal test.
+  - **M4:** drawer `submit` called without the flag → 2 red: `expected [] to deeply equal [ [ { programId: 3, …(1) } ] ]`.
+- **Evidence re-run** (Leader inline, non-author): 30 files / 638 tests passed, build complete → **VERIFIED**.
+- **Reviewer verdict: PASS.**
+  - Every P-4 literal now comes from the copy table.
+  - `allowWaiting` reaches every drawer reader listed in §6.3 (`mode`, `movableCells`/`canPick`, `groups`, `matrix`, `selected`, `submit`), and the strip passes it to `readyCounts`.
+  - `StepTwoMove.openDrawerFor` keeps a single argument (P-10).
+  - The tests are driven from readiness cells, so the disqualifier does not apply.
+  - The falsifiers fail on behavioral assertions.
+- **Runtime events:** none.
+- **Spawns:**
+  - implementer: 86 calls, 218883 tokens, ended partial (Not Done / Assumptions held assumptions and the HITL walk only).
+  - reviewer: 8 calls, 66930 tokens, ended complete.
+
+**Not Done / Assumptions** (Implementer, condensed; no owed item, so no continuation)
+- **Manual qatest walk not done.** Focus after a move that empties the strip (F-11) and the layout of `+N out` and the group tag were not seen in a browser. This is a HITL item owned by Santi.
+- **`catchUpApiId` does not exclude `held` timelines.** RTM-R-5 and DD-4 say only "live" and "active". The Reviewer judged this conforming.
+- **The group tag counts the group's whole `waiting` total.** For SP03 it shows 2, which includes the waiting-only cell. The Reviewer judged this correct under DD-7.
+- **The FakeEarly stubs in the two cycle-view specs gained a `catchUp` signal.** This is a consumer fix.
+- **New lines use LF endings in files that use CRLF.** The files were not normalized.
+
+**ADVISORY** (Reviewer, recorded only)
+- **Reliability:** the strip's `read(id).then(() => freshFor.set(id))` would leave the skeleton up for good if `read` rejected. Leader check: `early-reads.ts:55-64` catches every fetch error, so `read` does not reject.
+- **Readability:**
+  - The toast's `?? … ?? ''` chain could be replaced by a narrower type.
+  - The `+N out` sr-only text and the group tag repeat the same wording; one helper would keep them in step.
+- **Risk:**
+  - The strip re-reads on every remount, as DD-8 intends. Watch the request volume at qatest.
+  - Mixed line endings.
+- **Test:** "Nothing left to move" is not pinned under `kind="catch-up"`.
+
+- **Requirements covered:** RTM-R-5, RTM-R-6 (drawer emit, `+N out`, group tag), RTM-R-7 (the surfaces read the copy).
+- **Decisions made:** none beyond the spec.
+- **Issues encountered:** none beyond the Node 20 default (same as T-2).
+- **Final verification:** 638/638 cycle specs pass, build green.
+- **Budget running totals:** 3/3 tasks · front LOC ≈ 767 added (≈ 245 production, ≈ 520 tests) against ~450 · 2/3 review rounds.
+  - **Tripwire exceeded.** The stop was presented to Santi with the delta and the cause (mostly tests: rendering coverage carried over from the T-2 advisory, plus tests driven from readiness cells).
+  - **Santi accepted the overrun, 2026-12-18 ("Si acepto").** Not auto-approved.
+
+## Summary
+
+All three tasks closed with a Reviewer PASS (T-1 in round 2; T-2 and T-3 on attempt 1).
+
+**Open before the merge to `staging`:**
+- The qatest HITL walk (Santi):
+  - the Lead card strip;
+  - the drawer at desktop and at 390 px;
+  - focus returning to the strip;
+  - the real-MySQL run of the T-1 catch-up.
+- Yeck's OK.

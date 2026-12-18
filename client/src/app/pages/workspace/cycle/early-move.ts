@@ -7,9 +7,10 @@ import { Toasts } from '../../../core/http/toasts';
 import { newId } from '../../../core/http/unsent-queue';
 import { CycleLoads } from './cycle-loads';
 import { CycleStore } from './cycle-store';
+import { EARLY_COPY } from './early-copy';
 import { ReadFailure, ReadState, ReadinessReads } from './early-reads';
 import { Timeline } from './cycle.mock';
-import { CATALOG_MISSING_MESSAGE, READINESS_UNAVAILABLE_MESSAGE, earlyMoveErrorMessage } from './load.copy';
+import { CATALOG_MISSING_MESSAGE, EarlyMoveTextKind, READINESS_UNAVAILABLE_MESSAGE, earlyMoveErrorMessage } from './load.copy';
 
 /** The step 2 → 3 readiness of one timeline. A re-read keeps the last answer on screen while it runs. */
 export type EarlyReadState = ReadState<EarlyReadiness>;
@@ -51,6 +52,8 @@ export class EarlyMove {
   /** The drawer. */
   readonly open = signal(false);
   readonly timeline = signal<Timeline | null>(null);
+  /** The drawer is the round-2 catch-up (Lead card), not the step 2 → 3 move: it words every text (RTM-R-7). */
+  readonly catchUp = signal(false);
   /** The move is in flight: the button spins and a second tap does nothing. */
   readonly moving = signal(false);
   /** Why the last move was refused (plain words), shown in the drawer. */
@@ -103,15 +106,19 @@ export class EarlyMove {
     return { message: e.message || READINESS_UNAVAILABLE_MESSAGE, retry: true };
   }
 
-  /** From a step-2 strip, which knows only the server id. */
-  openDrawerFor(apiId: number): void {
+  /** From a step-2 strip, which knows only the server id. `catchUp`: the Lead card's round-2 catch-up (DD-3). */
+  openDrawerFor(apiId: number, catchUp = false): void {
     const t = this.store.timelines().find((x) => x.apiId === apiId);
-    if (t) this.openDrawer(t);
+    if (t) this.openDrawer(t, catchUp);
   }
 
-  /** Opens on the last answer (no skeleton when there is one) and reads the matrix again: results keep coming back. */
-  openDrawer(t: Timeline): void {
+  /**
+   * Opens on the last answer (no skeleton when there is one) and reads the matrix again: results keep coming back.
+   * Every open sets the kind (DD-3): a step 2 → 3 open after a catch-up never inherits `true`.
+   */
+  openDrawer(t: Timeline, catchUp = false): void {
     if (t.apiId == null) return;
+    this.catchUp.set(catchUp);
     this.timeline.set(t);
     this.error.set(null);
     this.open.set(true);
@@ -128,6 +135,8 @@ export class EarlyMove {
     const t = this.timeline();
     if (!t || t.apiId == null || !cells.length || this.moving() || !this.canMove()) return false;
     const apiId = t.apiId;
+    // The kind this move started as: its toast and refusal are worded from it even if the drawer changes meanwhile (DD-12).
+    const kind: EarlyMoveTextKind = this.catchUp() ? 'catch-up' : 'step-three';
     // Exactly the body as sent (same cells in another order are another body for the server).
     const signature = JSON.stringify([apiId, cells.map((c) => [c.programId, c.resultTypeKey])]);
     const key = this.pending?.signature === signature ? this.pending.key : newId();
@@ -140,12 +149,12 @@ export class EarlyMove {
       this.pending = null;
       this.loads.track(t, started);
       if (stillHere()) this.open.set(false);
-      this.toasts.success('Results are moving to step 3. Lead assessors can review them as they arrive.');
+      this.toasts.success(EARLY_COPY[kind].movedToast ?? EARLY_COPY['step-three'].movedToast ?? '');
       return true;
     } catch (error) {
       const e = toApiError(error);
       if (!retrySameKey(e)) this.pending = null;
-      const message = earlyMoveErrorMessage(e);
+      const message = earlyMoveErrorMessage(e, kind);
       if (stillHere()) this.error.set(message);
       else this.toasts.error(message);
       if (REREAD_AFTER.has(e.code)) void this.read(apiId);

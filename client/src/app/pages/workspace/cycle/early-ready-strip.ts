@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, input, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { QaButtonImports, QaLoadingImports } from '../../../ui';
 import { formatNumber } from './cycle.logic';
 import { CHAIN_NOT_READY, EARLY_COPY, EarlyKind, unavailableText } from './early-copy';
@@ -15,6 +15,8 @@ import { StepTwoMove } from './step-two-move';
  * - `step-three` (default), on the step-2 card: programs → Lead assessors. `chained` when it shows while step 1 is
  *   still in force (only what an early move put in step 2 can go on).
  * - `step-two`, on the step-1 card: assessors → programs. `quiet` once step 1 closed: only what moved is told.
+ * - `catch-up`, on the Lead card while its step is in progress: brings the timeline's own resubmitted results into round 2
+ *   (`changes/round-two-move-existing-only`). It reads fresh on mount, so a cached step-2 answer is never shown on it.
  * Outside the Cycle view (no `EarlyMove` / `StepTwoMove`) it renders nothing. Sits above the card's stretched step
  * button (`relative z-10`).
  */
@@ -30,7 +32,7 @@ import { StepTwoMove } from './step-two-move';
         @if (readiness()?.totals.moved; as moved) {
           <span class="text-(length:--fs-12) text-(--text-3)"><span class="font-(family-name:--qa-mono) font-semibold text-(--text) tabular-nums">{{ fmt(moved) }}</span> moved ahead to step {{ copy().to }}</span>
         }
-      } @else if (!s || (s.status === 'loading' && !s.readiness)) {
+      } @else if (!s || (s.status === 'loading' && !s.readiness) || awaitingFresh()) {
         <qa-loading label="Checking which groups are ready" class="block w-full">
           <div data-testid="early-strip-skeleton" class="flex w-full flex-col items-start gap-2 rounded-lg border border-(--tint-border) bg-(--tint) px-2.5 py-2">
             <qa-skeleton class="h-3 w-28 max-w-full" />
@@ -68,7 +70,7 @@ import { StepTwoMove } from './step-two-move';
                    this button; a disabled button cannot take it and the focus fell to <body>. -->
               <button hlmBtn qaBtn tone="tonal" size="sm" type="button" [attr.aria-disabled]="!m.canMove() || null" (click)="open()" class="gap-1.5 aria-disabled:pointer-events-none aria-disabled:opacity-50">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-                Move ahead early
+                {{ copy().action }}
               </button>
             </div>
           } @else if (nothingLeft()) {
@@ -92,7 +94,7 @@ import { StepTwoMove } from './step-two-move';
 export class EarlyReadyStrip {
   /** Server id of the timeline. */
   readonly apiId = input.required<number>();
-  /** Which early move this strip offers: step 2 → 3 (default) or step 1 → 2. */
+  /** Which early move this strip offers: step 2 → 3 (default), step 1 → 2, or the round-2 catch-up. */
   readonly kind = input<EarlyKind>('step-three');
   /** Step 2 → 3 shown while step 1 is in force: only groups an early move already put in step 2 can go on. */
   readonly chained = input(false);
@@ -122,9 +124,13 @@ export class EarlyReadyStrip {
     const s = this.state();
     return s && s.status !== 'error' ? s.readiness : null;
   });
+  private readonly allowWaiting = computed(() => this.kind() === 'catch-up');
+  /** The timeline whose fresh read (this mount's) has landed: the catch-up shows nothing before it (DD-8). */
+  private readonly freshFor = signal<number | null>(null);
+  protected readonly awaitingFresh = computed(() => this.kind() === 'catch-up' && this.freshFor() !== this.apiId());
   private readonly counts = computed(() => {
     const r = this.readiness();
-    return r ? readyCounts(r.cells) : null;
+    return r ? readyCounts(r.cells, this.allowWaiting()) : null;
   });
   protected readonly label = computed(() => {
     const c = this.counts();
@@ -132,7 +138,8 @@ export class EarlyReadyStrip {
   });
   protected readonly whole = computed(() => {
     const c = this.counts();
-    return c ? earlyStripWhole(c) : null;
+    // Catch-up: a ready program may be only partly brought in, so "whole programs" would mislead (J-B).
+    return c && this.kind() !== 'catch-up' ? earlyStripWhole(c) : null;
   });
   /**
    * What holds the timeline's other groups, each count on its own (they are disjoint): "N not resubmitted in this
@@ -169,13 +176,21 @@ export class EarlyReadyStrip {
     effect(() => {
       const id = this.apiId();
       const mover = this.mover();
-      untracked(() => void mover?.ensure(id));
+      const catchUp = this.kind() === 'catch-up';
+      untracked(() => {
+        if (!catchUp) return void mover?.ensure(id);
+        // Fresh on mount: the cache is per timeline and may hold the step-2 strip's answer (DD-8).
+        void mover?.read(id).then(() => this.freshFor.set(id));
+      });
     });
   }
 
   protected open(): void {
     const mover = this.mover();
-    if (mover?.canMove()) mover.openDrawerFor(this.apiId());
+    if (!mover?.canMove()) return;
+    // The catch-up opens the step-three mover with the flag; the mover union keeps its one-argument call (P-10).
+    if (this.kind() === 'catch-up') this.early?.openDrawerFor(this.apiId(), true);
+    else mover.openDrawerFor(this.apiId());
   }
 
   protected retry(): void {

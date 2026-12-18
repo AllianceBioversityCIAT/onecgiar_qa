@@ -306,6 +306,7 @@
   (start)="startLoad($event)"
 />
 <qa-cycle-early-drawer
+  [kind]="early.catchUp() ? 'catch-up' : 'step-three'"
   [(open)]="early.open"
   [timeline]="early.timeline()"
   [state]="earlyState()"
