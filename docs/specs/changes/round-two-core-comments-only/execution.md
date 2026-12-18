@@ -73,3 +73,52 @@
 - **Budget running totals:** 1 of 2 tasks · LOC 525 added / 12 deleted (≈150 production, ≈375 tests) against ~260 for the whole spec · 1 of 3 review rounds.
   - Tripwire exceeded. The stop was presented to Santi with the delta and the cause: existing specs that pinned the old cell shape and the Lead-window seeding had to be updated (KZ-ingestion--timeline-sync-2).
   - **Santi accepted the overrun, 2026-12-18 ("Sí acepto el exceso").** Not auto-approved.
+
+### T-2: Front — "Not back yet" codes in the catch-up drawer
+
+- **Final status:** PASS
+- **Date:** 2026-12-18
+- **Attempts:** 1
+- **Skills:** angular-developer, tailwind-design-system. `impeccable-bridge` was dropped because there is no new layout and the copy is fixed by design §7.
+- **Effort:** medium
+
+**Attempt 1**
+- **Files changed:** `client/src/app/core/api/loads.models.ts`, plus `early-copy.ts`, `early-move-drawer.ts` and `early-move-drawer.spec.ts` in `client/src/app/pages/workspace/cycle/` (64 added, 2 removed).
+- **Implementer verification:** the cycle specs ran 30 files with 642 passed (638 before, plus 4 new). `ng build` was green.
+- **Red run:** none before the change, because the source and the tests were written together. The falsifiers below stand in for it.
+- **Falsifiers executed and reverted:**
+  - The block rendered for every kind, so the step-three test went red: `AssertionError: expected <div …(2)><p …(1)></p>`.
+  - Reading `backCodes` instead of `waitingCodes` made the codes test red: `expected '' to contain 'Not back yet'`.
+- **Evidence re-run (Leader inline):** 642/642, build green. **VERIFIED**.
+- **Reviewer verdict: PASS.** RCC-R-3 is met: codes are grouped by program and merged and sorted, the block is gated on `catchUp()`, and it is hidden when there are no codes. The design §7 placement, the neutral title, the existing tokens, the §8 additive fields and RCC-NFR-3 are all met. The disqualifier is met: every test is driven from the readiness state.
+- **Runtime events:** none.
+- **Spawns:** the implementer made 21 calls (115436 tokens) and ended partial (assumptions only). The reviewer's figures were not reported by the host; it ended complete.
+
+**Not Done / Assumptions (condensed)**
+- No browser check was done.
+- The block also shows in list mode.
+- When `programCode` is null, the program name comes from `names().program(id)`.
+- Step-two cells are guarded with `'waitingCodes' in c`.
+- The tests use SP03.
+
+**ADVISORY (Reviewer)**
+- The merge of codes across two cells of the same program is untested.
+- The `in` guard is redundant.
+- Wrapping and contrast of long code lists are unchecked; jsdom cannot evaluate them. This is checked at the qatest walk.
+
+- **Requirements covered:** RCC-R-3, RCC-NFR-3.
+- **Budget running totals:**
+  - 2 of 2 tasks.
+  - LOC ≈ 589 added / 14 deleted (≈180 production), against ~260.
+  - 2 of 3 review rounds.
+  - The overrun was already accepted by Santi at T-1 (2026-12-18); T-2 adds 64 lines.
+
+## Summary
+
+T-1 and T-2 both closed with a Reviewer PASS on attempt 1.
+
+**Open HITL checks (Santi), before any PROD move:**
+- **P-12:** a qatest readiness read on a timeline in its Lead step with mixed core and non-core comments, then a PROD codes check against the 18/9 split.
+- **P-15:** the pinned version equals today's.
+- **P-16:** the 27 vs 26 gap. The "nothing moved yet" part was confirmed.
+- The drawer layout at desktop and at 390 px.

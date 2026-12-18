@@ -51,7 +51,7 @@ T-1 → T-2
 
 ## T-2: Front — "Not back yet" codes in the catch-up drawer
 
-- **Status:** [ ]
+- **Status:** [x] (reviewer PASS, attempt 1; `execution.md`)
 - **Size:** S
 - **Depends on:** T-1
 - **Requirements:** RCC-R-3 (codes shown grouped by program; BUT not in the step-2 → 3 or step-1 → 2 drawers; with no waiting code, no block), RCC-NFR-3

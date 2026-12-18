@@ -348,10 +348,10 @@ const CATCH_UP: EarlyReadiness = {
 
 describe('EarlyMoveDrawer, round-2 catch-up', () => {
   const within = (id: string, root: ParentNode) => root.querySelector(`[data-testid="${id}"]`);
-  const open = async (kind: EarlyKind) => {
+  const open = async (kind: EarlyKind, readiness: EarlyReadiness = CATCH_UP) => {
     fixture = TestBed.createComponent(Host);
     fixture.componentInstance.kind.set(kind);
-    fixture.componentInstance.state.set({ status: 'ready', readiness: CATCH_UP });
+    fixture.componentInstance.state.set({ status: 'ready', readiness });
     await settle();
   };
   const emit = async () => {
@@ -444,5 +444,37 @@ describe('EarlyMoveDrawer, round-2 catch-up', () => {
       ['from today', false],
       ['4', true],
     ]);
+  });
+
+  // @akili-spec changes/round-two-core-comments-only (RCC-R-3)
+  describe('"Not back yet" codes', () => {
+    const withCodes = (waitingCodes: number[]): EarlyReadiness => ({
+      ...CATCH_UP,
+      cells: CATCH_UP.cells.map((c) => (c.programCode === 'SP03' && c.resultTypeKey === 'policy_change' ? { ...c, waitingCodes } : c)),
+    });
+
+    it('catch-up lists the waiting codes of each program under "Not back yet"', async () => {
+      await open('catch-up', withCodes([28886, 28859]));
+      const block = squash(byTestId('early-waiting-codes'));
+      expect(block).toContain('Not back yet');
+      expect(block).toContain('SP03: 28859, 28886');
+    });
+
+    it('step 2 → 3 on the same cells shows no block', async () => {
+      await open('step-three', withCodes([28886, 28859]));
+      expect(byTestId('early-waiting-codes')).toBeNull();
+      expect(squash(document.body)).not.toContain('Not back yet');
+    });
+
+    it('catch-up with empty waiting codes shows no block', async () => {
+      await open('catch-up', withCodes([]));
+      expect(byTestId('early-waiting-codes')).toBeNull();
+    });
+
+    it('catch-up with cells from an older server (no field) shows no block and keeps working', async () => {
+      await open('catch-up');
+      expect(byTestId('early-waiting-codes')).toBeNull();
+      expect(rows().length).toBeGreaterThan(0);
+    });
   });
 });

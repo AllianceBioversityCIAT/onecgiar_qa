@@ -170,6 +170,12 @@ export interface EarlyReadinessCell extends EarlyCellRef, EarlyCounts {
    * absent (never `false`). In that window only cells that carry it can move; outside it no cell carries it.
    */
   readonly inStepTwo?: true;
+  /**
+   * round-two-core-comments-only (RCC-R-2): result codes behind `resubmitted + carried` and behind `waiting`, sorted.
+   * Optional: an older server does not send them. `waiting` also counts results not listed, listed twice or held.
+   */
+  readonly backCodes?: readonly number[];
+  readonly waitingCodes?: readonly number[];
 }
 
 /** Where moved results go: the Lead's step, QA round 2. */
