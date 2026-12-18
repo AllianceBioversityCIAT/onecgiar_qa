@@ -149,6 +149,8 @@ describe('GET /timelines/:id/loads/early-readiness (e2e)', () => {
           carried: 0,
           waiting: 1,
           moved: 0,
+          backCodes: [2001],
+          waitingCodes: [2002],
           ready: false,
         },
         {
@@ -159,6 +161,8 @@ describe('GET /timelines/:id/loads/early-readiness (e2e)', () => {
           carried: 0,
           waiting: 0,
           moved: 0,
+          backCodes: [3001, 3002],
+          waitingCodes: [],
           ready: true,
         },
       ],
