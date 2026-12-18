@@ -388,10 +388,7 @@ describe('MAS-R-6 scenario "No jump": a cell that was not moved stays out', () =
 });
 
 describe('MAS-R-6 "BUT must NOT change timelines already in step 2": the window is the by-move window only', () => {
-  it.each([
-    ['step 2 closed, step 3 not open yet', AFTER_STEP_2],
-    ['step 3 in force', AT_STEP_3],
-  ])(
+  it.each([['step 2 closed, step 3 not open yet', AFTER_STEP_2]])(
     'a moved cell with %s is refused: a normal load applies there',
     async (_label, now) => {
       const { world, items } = chainedWorld();
@@ -502,7 +499,8 @@ describe('MAS-R-6 readiness GET (design 7.5)', () => {
   it.each([
     ['step 2 by date', AT_STEP_2, null],
     ['step 2 closed', AFTER_STEP_2, 'STEP_NOT_PROGRAMS'],
-    ['step 3 in force', AT_STEP_3, 'STEP_NOT_PROGRAMS'],
+    // round-two-move-existing-only: the Lead step in force is open (catch-up move).
+    ['step 3 in force', AT_STEP_3, null],
   ])(
     "outside the window (%s) the answer is today's and no cell carries inStepTwo, even a stamped one",
     async (_label, now, reason) => {

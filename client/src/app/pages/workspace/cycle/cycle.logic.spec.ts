@@ -485,6 +485,39 @@ describe('cycle.logic', () => {
     });
   });
 
+  // @akili-spec changes/round-two-move-existing-only (RTM-R-5, DD-4)
+  describe('timelineVM — the round-2 catch-up on the Lead step in progress', () => {
+    const withLead = (status: Timeline['status'], leadState: CycleStep['state'], apiId: number | null = 58): Timeline => ({
+      ...timeline(status, [
+        { ...step('Assess', '20 Oct 2026', '30 Oct 2026'), audienceKey: 'assessors', state: 'closed' },
+        { ...step('Programs respond', '01 Nov 2026', '05 Nov 2026'), audienceKey: 'programs', state: 'closed' },
+        { ...step('QA open for Lead Assessors', '06 Nov 2026', '08 Nov 2026'), audienceKey: 'lead_assessors', state: leadState },
+      ]),
+      apiId: apiId ?? undefined,
+    });
+
+    it('only the Lead step in progress of a live API timeline carries the API id', () => {
+      expect(timelineVM(withLead('Live', 'in_progress')).steps.map((s) => s.catchUpApiId)).toEqual([null, null, 58]);
+    });
+
+    it('not while the Lead step is upcoming or done, on a closed timeline, or on a mock one', () => {
+      expect(timelineVM(withLead('Live', 'upcoming')).steps.every((s) => s.catchUpApiId == null)).toBe(true);
+      expect(timelineVM(withLead('Live', 'closed')).steps.every((s) => s.catchUpApiId == null)).toBe(true);
+      expect(timelineVM(withLead('Closed', 'in_progress')).steps.every((s) => s.catchUpApiId == null)).toBe(true);
+      expect(timelineVM(withLead('Live', 'in_progress', null)).steps.every((s) => s.catchUpApiId == null)).toBe(true);
+    });
+
+    it('not on any other step, even when that step is the one in progress', () => {
+      const programsActive = {
+        ...withLead('Live', 'upcoming'),
+        steps: withLead('Live', 'upcoming').steps.map((p, i) => (i === 1 ? { ...p, state: 'in_progress' as const } : p)),
+      };
+      const vm = timelineVM(programsActive);
+      expect(vm.steps.map((s) => s.earlyApiId)).toEqual([null, 58, null]);
+      expect(vm.steps.every((s) => s.catchUpApiId == null)).toBe(true);
+    });
+  });
+
   describe('parseDate — only real calendar days', () => {
     it('31 Feb and 31 Nov are not dates; 29 Feb only in a leap year', () => {
       expect(parseDate('31 Feb 2026')).toBeNull();

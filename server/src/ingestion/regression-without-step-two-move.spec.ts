@@ -52,8 +52,9 @@ const ACTIVE_CYCLE = [
   ['the last minute of step 2', '2026-12-04T17:30', null],
   ['one minute after step 2', '2026-12-04T17:31', 'STEP_NOT_PROGRAMS'],
   ['the gap before step 3', '2026-12-05T10:00', 'STEP_NOT_PROGRAMS'],
-  ['inside step 3', '2026-12-08T09:00', 'STEP_NOT_PROGRAMS'],
-  ['the last minute of step 3', '2026-12-18T17:30', 'STEP_NOT_PROGRAMS'],
+  // round-two-move-existing-only: the Lead step in force opens the gate.
+  ['inside step 3', '2026-12-08T09:00', null],
+  ['the last minute of step 3', '2026-12-18T17:30', null],
   ['one minute after the last step', '2026-12-18T17:31', 'WINDOW_CLOSED'],
 ] as const;
 
@@ -74,9 +75,12 @@ describe('earlyTimeGate with no chained cell answers as before (MAS-R-8)', () =>
         ...(byMove === undefined ? {} : { byMove }),
       });
 
-    it.each(ACTIVE_CYCLE)('active cycle, %s (%s) -> %s', (_label, now, reason) => {
-      expect(gate(now)).toEqual({ reason, target: TARGET });
-    });
+    it.each(ACTIVE_CYCLE)(
+      'active cycle, %s (%s) -> %s',
+      (_label, now, reason) => {
+        expect(gate(now)).toEqual({ reason, target: TARGET });
+      },
+    );
 
     it('a closed cycle is CYCLE_CLOSED at every clock, the first check', () => {
       for (const [, now] of ACTIVE_CYCLE) {

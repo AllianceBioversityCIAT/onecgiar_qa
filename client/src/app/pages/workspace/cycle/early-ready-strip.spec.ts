@@ -175,3 +175,91 @@ describe('EarlyReadyStrip', () => {
     expect(button(/move ahead early/i)).toBeNull();
   });
 });
+
+// @akili-spec changes/round-two-move-existing-only (RTM-R-5, RTM-R-6, RTM-R-7, DD-8)
+describe('EarlyReadyStrip, catch-up on the Lead card', () => {
+  /** SP03 x policy change: 2 back, 1 waiting, server ready (RTM-R-6 scenario); SP03 x innovation: nothing back. */
+  const CATCH_UP = readiness({
+    cells: [
+      { programId: 3, programCode: 'SP03', resultTypeKey: 'policy_change', resubmitted: 2, carried: 0, waiting: 1, moved: 0, ready: true },
+      { programId: 3, programCode: 'SP03', resultTypeKey: 'innovation_development', resubmitted: 0, carried: 0, waiting: 1, moved: 0, ready: false },
+    ],
+    totals: { resubmitted: 2, carried: 0, waiting: 2, moved: 0 },
+  });
+  let early: FakeEarly;
+  let fixture: ComponentFixture<EarlyReadyStrip>;
+  let landRead: () => void;
+  const el = () => fixture.nativeElement as HTMLElement;
+  const text = () => el().textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const button = (name: RegExp) => [...el().querySelectorAll('button')].find((b) => name.test(b.textContent ?? '')) ?? null;
+  const settle = async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+
+  beforeEach(() => {
+    early = new FakeEarly();
+    // The fresh read of this mount: it lands only when the test says so.
+    early.read = vi.fn(() => new Promise<undefined>((ok) => (landRead = () => ok(undefined))));
+    TestBed.configureTestingModule({ providers: [{ provide: EarlyMove, useValue: early }] });
+    fixture = TestBed.createComponent(EarlyReadyStrip);
+    fixture.componentRef.setInput('apiId', 58);
+    fixture.componentRef.setInput('kind', 'catch-up');
+  });
+
+  it('reads fresh on mount (read, never ensure) and shows the skeleton over a cached answer until it lands', async () => {
+    // The step-2 strip's answer is already cached for this timeline.
+    early.state.set({ status: 'ready', readiness: CATCH_UP });
+    await settle();
+    expect(early.read).toHaveBeenCalledWith(58);
+    expect(early.ensure).not.toHaveBeenCalled();
+    expect(el().querySelector('[data-testid="early-strip-skeleton"]')).not.toBeNull();
+    expect(text()).not.toContain('group ready');
+    expect(button(/bring into round 2/i)).toBeNull();
+    landRead();
+    await settle();
+    expect(el().querySelector('[data-testid="early-strip-skeleton"]')).toBeNull();
+    expect(text()).toContain('1 group ready');
+  });
+
+  it('"Bring into round 2" opens the step-three mover with the catch-up flag, and the line of whole groups is hidden', async () => {
+    early.state.set({ status: 'ready', readiness: CATCH_UP });
+    await settle();
+    landRead();
+    await settle();
+    expect(button(/move ahead early/i)).toBeNull();
+    expect(el().querySelector('[data-testid="early-strip-whole"]')).toBeNull();
+    expect(text()).not.toMatch(/whole program|whole result type/i);
+    button(/bring into round 2/i)!.click();
+    expect(early.openDrawerFor).toHaveBeenCalledWith(58, true);
+  });
+
+  it('says nothing has resubmitted yet with Refresh, from the catch-up copy', async () => {
+    const nothingBack = readiness({
+      cells: [{ programId: 3, programCode: 'SP03', resultTypeKey: 'policy_change', resubmitted: 0, carried: 0, waiting: 2, moved: 0, ready: false }],
+      totals: { resubmitted: 0, carried: 0, waiting: 2, moved: 0 },
+    });
+    early.state.set({ status: 'ready', readiness: nothingBack });
+    await settle();
+    landRead();
+    await settle();
+    expect(text()).toContain('No group has resubmitted results yet');
+    expect(button(/^refresh$/i)).not.toBeNull();
+    expect(button(/bring into round 2/i)).toBeNull();
+  });
+
+  it('the step-three strip still opens the drawer without the flag and keeps its whole-groups line', async () => {
+    const step3 = TestBed.createComponent(EarlyReadyStrip);
+    step3.componentRef.setInput('apiId', 58);
+    early.state.set({ status: 'ready', readiness: readiness() });
+    step3.detectChanges();
+    await step3.whenStable();
+    step3.detectChanges();
+    const root = step3.nativeElement as HTMLElement;
+    expect(root.querySelector('[data-testid="early-strip-whole"]')).not.toBeNull();
+    [...root.querySelectorAll('button')].find((b) => /move ahead early/i.test(b.textContent ?? ''))!.click();
+    expect(early.openDrawerFor).toHaveBeenCalledWith(58);
+    expect(early.openDrawerFor).not.toHaveBeenCalledWith(58, true);
+  });
+});
