@@ -8,13 +8,37 @@ import { earlyReasonText } from './load.copy';
  * The two early moves of the Cycle view share one strip and one drawer; this is what each says.
  * `step-three`: step 2 → 3, programs → Lead assessors (`changes/move-ahead-early`).
  * `step-two`: step 1 → 2, assessors → programs.
+ * `catch-up`: the existing-only move while the Lead step is in progress (`changes/round-two-move-existing-only`).
  */
-export type EarlyKind = 'step-three' | 'step-two';
+export type EarlyKind = 'step-three' | 'step-two' | 'catch-up';
+
+/** A piece of a hero note: `strong` is today's semibold emphasis, `figure` adds tabular figures (the "other N" count). */
+export interface HeroNotePart {
+  readonly text: string;
+  readonly strong?: boolean;
+  readonly figure?: boolean;
+}
 
 export interface EarlyCopy {
   /** Step the results leave, and the one they enter. */
   readonly from: number;
   readonly to: number;
+  /** Drawer title. */
+  readonly title: string;
+  /** Strip button. */
+  readonly action: string;
+  /** Hero: "N results <willMove> QA round ...". */
+  readonly willMove: string;
+  /** The two lines under the hero figure; `rest` is the already formatted count of results that stay. */
+  heroNotes(rest: string): readonly (readonly HeroNotePart[])[];
+  /** Title of the "how it works" block. */
+  readonly howTitle: string;
+  /** Primary button: "Move 3 results"; with nothing chosen (`0`) the bare label. */
+  submit(count: number): string;
+  /** Confirm button. */
+  readonly yes: string;
+  /** Toast after an accepted move; `null` when the mover words it itself (step 1 → 2). */
+  readonly movedToast: string | null;
   readonly subtitle: string;
   /** What the results a move takes are: "N resubmitted" / "N assessed". */
   readonly back: string;
@@ -38,10 +62,28 @@ export interface EarlyCopy {
 
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
 
+/** Today's primary button of the early moves: "Move 3 results"; the bare label with nothing chosen. */
+const moveLabel = (n: number): string => (n ? `Move ${n.toLocaleString('en-US')} ${plural(n, 'result', 'results')}` : 'Move results');
+
 export const EARLY_COPY: Readonly<Record<EarlyKind, EarlyCopy>> = {
   'step-three': {
     from: 2,
     to: 3,
+    title: 'Move results ahead early',
+    action: 'Move ahead early',
+    willMove: 'will move to',
+    heroNotes: (rest) => [
+      [{ text: 'Lead assessors can review them ' }, { text: 'from today', strong: true }, { text: ', before their step opens.' }],
+      [
+        { text: 'Programs can no longer respond on these results. The other ' },
+        { text: rest, strong: true, figure: true },
+        { text: ' stay in step 2 with their dates.' },
+      ],
+    ],
+    howTitle: 'How moving ahead works',
+    submit: (n) => moveLabel(n),
+    yes: 'Yes, move results',
+    movedToast: 'Results are moving to step 3. Lead assessors can review them as they arrive.',
     subtitle:
       'Sends groups whose results were all resubmitted in the Reporting Tool to the Lead assessors now, without waiting for the step to open. The rest keep their dates.',
     back: 'resubmitted',
@@ -62,6 +104,21 @@ export const EARLY_COPY: Readonly<Record<EarlyKind, EarlyCopy>> = {
   'step-two': {
     from: 1,
     to: 2,
+    title: 'Move results ahead early',
+    action: 'Move ahead early',
+    willMove: 'will move to',
+    heroNotes: (rest) => [
+      [{ text: 'Their science program can respond ' }, { text: 'from today', strong: true }, { text: ', before step 2 opens.' }],
+      [
+        { text: 'Assessors can no longer work on these results. The other ' },
+        { text: rest, strong: true, figure: true },
+        { text: ' stay in step 1 until it closes.' },
+      ],
+    ],
+    howTitle: 'How moving ahead works',
+    submit: (n) => moveLabel(n),
+    yes: 'Yes, move results',
+    movedToast: null,
     subtitle:
       'Sends groups whose results were all assessed to their science program now, without waiting for step 1 to close. The rest stay with the assessors until the step closes.',
     back: 'assessed',
@@ -83,6 +140,39 @@ export const EARLY_COPY: Readonly<Record<EarlyKind, EarlyCopy>> = {
       n === 1
         ? 'This 1 result closes for the assessors and is sent to the program. This cannot be undone.'
         : `These ${n.toLocaleString('en-US')} results close for the assessors and are sent to the program. This cannot be undone.`,
+  },
+  'catch-up': {
+    from: 2,
+    to: 3,
+    title: 'Bring results into round 2',
+    action: 'Bring into round 2',
+    willMove: 'will enter',
+    heroNotes: (rest) => [
+      [{ text: 'Lead assessors can review them ' }, { text: 'now', strong: true }, { text: '.' }],
+      [{ text: 'The other ' }, { text: rest, strong: true, figure: true }, { text: ' stay in round 1 with their current status.' }],
+    ],
+    howTitle: 'How bringing results into round 2 works',
+    submit: (n) => (n ? `Bring ${n.toLocaleString('en-US')} ${plural(n, 'result', 'results')} into round 2` : 'Bring results into round 2'),
+    yes: 'Yes, bring results',
+    movedToast: 'Results are entering round 2. Lead assessors can review them as they arrive.',
+    subtitle:
+      "Sends this timeline's results that were resubmitted in the Reporting Tool, or carried to the Lead, into QA round 2 now. No new result is loaded.",
+    back: 'resubmitted',
+    waiting: 'not resubmitted',
+    groupHint: 'A group is ready when at least one of its results was resubmitted or carried. Only those move; the rest stay out.',
+    cellHint:
+      'Each cell is one program and one result type. Only its resubmitted and carried results move; a dashed cell has nothing to move yet.',
+    matrixCaption: 'Resubmitted results by science program and result type',
+    pickHint: 'Pick a ready group above. Its resubmitted and carried results move; the rest stay out.',
+    noneReady: 'No group has resubmitted results yet',
+    how: [
+      'Only results already in this timeline move: resubmitted in the Reporting Tool, or carried to the Lead. No new result is loaded.',
+      'Results not resubmitted stay out and keep their status.',
+      'Moved results enter QA round 2 for the Lead assessors, with the same rules as the step 3 load.',
+      'A move cannot be undone.',
+    ],
+    confirm: (n) =>
+      `Bring ${n.toLocaleString('en-US')} ${plural(n, 'result', 'results')} into round 2 for the Lead assessors? Results not resubmitted stay out. This cannot be undone.`,
   },
 };
 
@@ -108,7 +198,7 @@ export function stepTwoReasonText(reason: string | undefined): string {
 export function unavailableText(kind: EarlyKind, readiness: EarlyReadiness | StepTwoReadiness): string {
   if (kind === 'step-two') return stepTwoReasonText(readiness.reason);
   const r = readiness as EarlyReadiness;
-  return earlyReasonText(r.reason, r.roundOneOpen);
+  return earlyReasonText(r.reason, r.roundOneOpen, kind);
 }
 
 /** Step 2 → 3 while step 1 is in force: nothing moved to step 2 early can go on yet (shown instead of "only while the programs step is in progress"). */

@@ -132,3 +132,48 @@ describe('early groups (Q1)', () => {
     ]);
   });
 });
+
+// @akili-spec changes/round-two-move-existing-only (RTM-R-6)
+describe('early groups in the round-2 catch-up (allowWaiting)', () => {
+  /** SP03: policy change 2 resubmitted + 1 waiting, innovation development 0 resubmitted + 1 waiting (server says ready on both). */
+  const SP03 = [
+    cell(3, 'policy_change', { resubmitted: 2, waiting: 1, ready: true }),
+    cell(3, 'innovation_development', { waiting: 1, ready: true }),
+  ];
+
+  it('a cell with 2 resubmitted, 1 waiting and server ready is movable', () => {
+    expect(cellReady(SP03[0], true)).toBe(true);
+  });
+
+  it('a cell with only waiting results is not movable, even when the server says ready', () => {
+    expect(cellReady(SP03[1], true)).toBe(false);
+  });
+
+  it('a whole program with a waiting-only type is ready and sends only the cell with results back', () => {
+    const program = programGroups(SP03, true).find((g) => g.id === '3');
+    expect(program?.ready).toBe(true);
+    expect(program?.movable.map((c) => c.resultTypeKey)).toEqual(['policy_change']);
+    const keys = new Set(SP03.map(cellKey));
+    const sent = selectedCells(SP03, keys, true);
+    expect(sent).toEqual([{ programId: 3, resultTypeKey: 'policy_change' }]);
+    expect(heroCount(SP03, new Set(sent.map(cellKey)))).toBe(2);
+  });
+
+  it('a whole result type is ready with one movable cell and the counts follow', () => {
+    const cells = [...SP03, cell(2, 'policy_change', { waiting: 2, ready: true })];
+    expect(typeGroups(cells, true).find((g) => g.id === 'policy_change')?.ready).toBe(true);
+    expect(readyCounts(cells, true)).toEqual({ programs: 1, types: 1, cells: 1 });
+  });
+
+  it("without the flag the same cells keep today's answers: cell not movable, group not ready, nothing sent", () => {
+    expect(cellReady(SP03[0])).toBe(false);
+    expect(programGroups(SP03).find((g) => g.id === '3')?.ready).toBe(false);
+    expect(readyCounts(SP03)).toEqual({ programs: 0, types: 0, cells: 0 });
+    expect(selectedCells(SP03, new Set(SP03.map(cellKey)))).toEqual([]);
+  });
+
+  it('groupReady takes the flag too', () => {
+    expect(groupReady(SP03, undefined, true)).toBe(true);
+    expect(groupReady(SP03)).toBe(false);
+  });
+});
