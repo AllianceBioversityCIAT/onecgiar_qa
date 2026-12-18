@@ -10,7 +10,7 @@
 | Approval Mode | gated |
 | Source | Santi, 2026-12-18: the December testing batch is in step 3 (Lead assessors, opened 16 Dec 23:00) but no round-2 load ran; the Admin may not run a normal load because it would also bring new results into the timeline. "We have to work with the same results that are already there and sync only those." |
 | Branch | `fix/round-two-move-existing-only` (from `origin/staging`, `e647de8d`) |
-| Owner | Back: Santi. Front: none in this change (API-only, see Q-2); the move is started through `POST /timelines/:id/loads` with `earlyCells`, e.g. from Swagger |
+| Owner | Back and front: Santi (Yeck on holiday, 2026-12-18). Until T-2 ships the move is started through `POST /timelines/:id/loads` with `earlyCells`, e.g. from Swagger |
 
 ## Summary
 
@@ -55,6 +55,41 @@ An early load run while the Lead step is in force (`Run.catchUp`, `load-runner.t
 - Why: a stamped row makes the TPB step `earlyOpen` (`role-steps.ts:69`, `scope.ts:459-465`), so the TPB could act before step 4 opens; and the early path skips `checkReportingState`, which would leave the not-resubmitted results without their Reporting state (AKILI review, 2026-12-18).
 - GIVEN the Lead step in force WHEN a cell load runs THEN its rows have `movedEarlyAt = null` AND the Reporting-state check is called once.
 
+### RTM-R-5: The Admin reaches the catch-up from the Lead step card (front)
+
+While the Lead assessors step of a live timeline is in progress, its step card SHALL show a strip that reads the readiness and opens a drawer for this catch-up. Added 2026-12-18: Yeck is on holiday, Santi owns the front (Q-2 resolved).
+
+- GIVEN a live timeline whose Lead step is in progress
+- WHEN the Admin opens the Cycle view
+- THEN the Lead step card shows "N groups ready" and a "Bring into round 2" button that opens the drawer
+- AND with nothing back it says so ("No group has resubmitted results yet") with Refresh, and with every candidate taken it says "Nothing left to move"
+- BUT it must NOT show on any other step card, on a closed timeline, or while the Lead step is upcoming or closed
+- AND the step-2 and step-1 strips behave exactly as before
+
+### RTM-R-6: In the catch-up a group is ready with what is back (front)
+
+In the catch-up drawer and strip, a cell SHALL be movable when the server marks it `ready` and it has resubmitted or carried results, even if some still wait. Whole-program and whole-type groups follow the same rule: a group is ready when at least one of its cells is movable, and moving it sends its movable cells only.
+
+#### Scenario: whole program with a waiting-only type
+
+- GIVEN SP03 with policy change (2 resubmitted, 1 not resubmitted) and innovation development (0 resubmitted, 1 not resubmitted)
+- WHEN the Admin switches on the SP03 program group in the catch-up drawer
+- THEN the move sends SP03 × policy change only, and the hero counts 2
+- BUT SP03 × innovation development must NOT be sent
+
+- GIVEN SP03 × policy change with 2 resubmitted and 1 not resubmitted (server `ready: true`)
+- WHEN the Admin opens the catch-up drawer
+- THEN SP03 × policy change can be picked and the hero counts 2
+- AND the move sends that cell; the not-resubmitted result stays out
+- BUT a cell with nothing back (only waiting) must NOT be pickable
+- AND IT MUST keep `waiting == 0` as the rule in the step-2 → 3 and step-1 → 2 drawers
+
+### RTM-R-7: The catch-up says what it does (front)
+
+The strip, drawer title, subtitle, "how it works" lines and the confirmation SHALL say that the move brings this timeline's own resubmitted and carried results into round 2 for the Lead, loads no new result, leaves the not-resubmitted ones out, and cannot be undone.
+
+- BUT it must NOT say "move ahead early" or "without waiting for the step to open" (the step is already open)
+
 ## Non-functional
 
 | ID | Requirement |
@@ -67,7 +102,7 @@ An early load run while the Lead step is in force (`Run.catchUp`, `load-runner.t
 | ID | Question | Owner |
 |---|---|---|
 | Q-1 | Results with round-1 core comments that the program did **not** resubmit stay out of round 2. Should they go to the Lead anyway? | Mariagiulia |
-| Q-2 | Front, two changes: (a) in step 3 the move strip is not mounted, because `earlyApiId` is set only while the programs step is active or chained (`client/src/app/pages/workspace/cycle/cycle.logic.ts:383`); (b) the drawer treats a cell with waiting results as not ready (`early-groups.ts:75-77`). Until Yeck aligns both, the catch-up is started from Swagger. Cosmetic: catch-up loads show as early moves in the load history. | Yeck |
+| Q-2 | RESOLVED 2026-12-18: Santi owns the front (RTM-R-5..7, T-2). Was: front, two changes: (a) in step 3 the move strip is not mounted, because `earlyApiId` is set only while the programs step is active or chained (`client/src/app/pages/workspace/cycle/cycle.logic.ts:383`); (b) the drawer treats a cell with waiting results as not ready (`early-groups.ts:75-77`). Until Yeck aligns both, the catch-up is started from Swagger. Cosmetic: catch-up loads show as early moves in the load history. | Yeck |
 
 ## Gates
 
@@ -79,6 +114,10 @@ An early load run while the Lead step is in force (`Run.catchUp`, `load-runner.t
 | Types | `npm run build` | passed |
 | Whole unit suite | `npx vitest run` | 7 failures, the same without this change (Windows paths, `node:sqlite`, contract hash): environment, not this change |
 | Real MySQL | No local DB (org rule): qatest walk after the merge to `dev` | pending |
+| Front logic (ready rule, which card shows the strip) | `npx ng test` on the cycle specs (`early-groups*.spec.ts`, `cycle.logic` specs, strip and drawer specs) | pending (T-2) |
+| Front types / template | `npx ng build` | pending (T-2) |
+| Visual and copy (strip on the Lead card, drawer text) | No automated check: human look at qatest (Santi) at the walk, desktop and phone width | pending |
+| Accessibility (focus back to the strip, aria) | Existing strip/drawer patterns reused; axe not run in unit tests: checked at the qatest walk | accepted risk, checked by hand |
 
 ## Known limits (accepted)
 
