@@ -193,6 +193,16 @@ export const CONFIRM_ARM_MS = 600;
               </ul>
             }
 
+            <!-- @akili-spec changes/round-two-core-comments-only (RCC-R-3): the results still out, by program. -->
+            @if (catchUp() && waitingLines().length) {
+              <div data-testid="early-waiting-codes" class="flex flex-col gap-1.5 rounded-xl bg-(--surface-2) px-4 py-3 ring-1 ring-(--border) ring-inset">
+                <p class="m-0 text-(length:--fs-12) font-semibold text-(--text-3)">{{ copy().waitingListTitle }}</p>
+                @for (line of waitingLines(); track line.code) {
+                  <p class="m-0 text-(length:--fs-12) break-words text-(--text-2) tabular-nums">{{ line.code }}: {{ line.codes.join(', ') }}</p>
+                }
+              </div>
+            }
+
             <!-- What the move does, readable in two seconds: the figure, big, and where it goes. -->
             <div data-testid="early-hero" aria-live="polite" class="flex flex-col gap-3 rounded-xl px-5 py-4 ring-1 ring-inset" [class]="hero() ? 'bg-(--tint) ring-(--tint-border)' : 'bg-(--surface-2) ring-(--border)'">
               @if (hero(); as n) {
@@ -380,6 +390,16 @@ export class EarlyMoveDrawer {
       out.set(code, (out.get(code) ?? 0) + this.back(c));
     }
     return [...out].map(([code, count]) => ({ code, count }));
+  });
+  /** Waiting result codes per program (catch-up list); cells from an older server carry none. */
+  protected readonly waitingLines = computed(() => {
+    const out = new Map<string, number[]>();
+    for (const c of this.cells()) {
+      if (!('waitingCodes' in c) || !c.waitingCodes?.length) continue;
+      const code = c.programCode ?? this.names().program(c.programId);
+      out.set(code, [...(out.get(code) ?? []), ...c.waitingCodes]);
+    }
+    return [...out].map(([code, codes]) => ({ code, codes: codes.sort((a, b) => a - b) }));
   });
   protected readonly canSubmit = computed(() => this.movable() && this.pickable() && this.hero() > 0);
 
