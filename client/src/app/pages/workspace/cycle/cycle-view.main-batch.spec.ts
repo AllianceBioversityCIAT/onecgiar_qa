@@ -45,6 +45,7 @@ class FakeLoads {
 class FakeEarly {
   readonly open = signal(false);
   readonly timeline = signal(null);
+  readonly catchUp = signal(false);
   readonly moving = signal(false);
   readonly error = signal(null);
   readonly canMove = signal(true);

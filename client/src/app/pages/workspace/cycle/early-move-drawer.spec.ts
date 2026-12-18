@@ -2,6 +2,7 @@ import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { EarlyCellRef, EarlyReadiness } from '../../../core/api/loads.models';
 import { Timeline } from './cycle.mock';
+import { EarlyKind } from './early-copy';
 import { EarlyReadState } from './early-move';
 import { CONFIRM_ARM_MS, EarlyMoveDrawer } from './early-move-drawer';
 import { LoadDrawerNames } from './load-drawer';
@@ -28,9 +29,10 @@ const NAMES: LoadDrawerNames = {
 
 @Component({
   imports: [EarlyMoveDrawer],
-  template: `<qa-cycle-early-drawer [(open)]="open" [timeline]="timeline" [state]="state()" [names]="names" [busy]="busy()" [error]="error()" [canMove]="canMove()" (move)="moved.push($event)" (retry)="retries = retries + 1" />`,
+  template: `<qa-cycle-early-drawer [kind]="kind()" [(open)]="open" [timeline]="timeline" [state]="state()" [names]="names" [busy]="busy()" [error]="error()" [canMove]="canMove()" (move)="moved.push($event)" (retry)="retries = retries + 1" />`,
 })
 class Host {
+  readonly kind = signal<EarlyKind>('step-three');
   readonly open = signal(true);
   readonly timeline = T58;
   readonly state = signal<EarlyReadState | null>({ status: 'ready', readiness: READY });
@@ -325,5 +327,122 @@ describe('EarlyMoveDrawer', () => {
     await settle();
     expect(switchIn(row(/SP03/)).disabled).toBe(true);
     expect(button(/^Move results$/)!.disabled).toBe(true);
+  });
+});
+
+// @akili-spec changes/round-two-move-existing-only (RTM-R-6, RTM-R-7, DD-2, DD-6, DD-9, DD-10)
+/**
+ * The Lead step in progress. SP03 x policy change: 2 resubmitted, 1 not resubmitted, server ready (the RTM-R-6
+ * scenario). SP03 x innovation development: nothing back, 1 not resubmitted. SP05 x knowledge product: 1 resubmitted.
+ */
+const CATCH_UP: EarlyReadiness = {
+  available: true,
+  target: { round: 2, stepPosition: 3, stepName: 'QA open for Lead Assessors' },
+  cells: [
+    { programId: 3, programCode: 'SP03', resultTypeKey: 'policy_change', resubmitted: 2, carried: 0, waiting: 1, moved: 0, ready: true },
+    { programId: 3, programCode: 'SP03', resultTypeKey: 'innovation_development', resubmitted: 0, carried: 0, waiting: 1, moved: 0, ready: false },
+    { programId: 5, programCode: 'SP05', resultTypeKey: 'knowledge_product', resubmitted: 1, carried: 0, waiting: 0, moved: 0, ready: true },
+  ],
+  totals: { resubmitted: 3, carried: 0, waiting: 2, moved: 0 },
+};
+
+describe('EarlyMoveDrawer, round-2 catch-up', () => {
+  const within = (id: string, root: ParentNode) => root.querySelector(`[data-testid="${id}"]`);
+  const open = async (kind: EarlyKind) => {
+    fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.kind.set(kind);
+    fixture.componentInstance.state.set({ status: 'ready', readiness: CATCH_UP });
+    await settle();
+  };
+  const emit = async () => {
+    button(/^(Bring|Move) \d+ results?( into round 2)?$/)!.click();
+    await settle();
+    await armed();
+    button(/^Yes, (bring|move) results$/)!.click();
+    await settle();
+  };
+
+  it('says what it does from the catch-up copy, never "ahead early" nor "before their step opens"', async () => {
+    await open('catch-up');
+    const text = squash(document.body);
+    expect(text).toContain('Bring results into round 2');
+    expect(text).toContain("Sends this timeline's results that were resubmitted in the Reporting Tool, or carried to the Lead, into QA round 2 now.");
+    expect(text).toContain('How bringing results into round 2 works');
+    expect(text).toContain('A group is ready when at least one of its results was resubmitted or carried.');
+    expect(text).not.toMatch(/ahead early|before their step opens|from today/i);
+    switchIn(row(/SP03/)).click();
+    await settle();
+    expect(squash(byTestId('early-hero'))).toContain('2 results will enter QA round 2 · Step 3 · QA open for Lead Assessors');
+    expect(squash(byTestId('early-hero'))).toContain('Lead assessors can review them now.');
+    // 3 candidates in the timeline's totals (resubmitted 3 + waiting 2 = 5), minus the 2 chosen.
+    expect(squash(byTestId('early-hero'))).toContain('The other 3 stay in round 1 with their current status.');
+    expect(button(/^Bring 2 results into round 2$/)).not.toBeNull();
+    button(/^Bring 2 results into round 2$/)!.click();
+    await settle();
+    expect(squash(byTestId('early-confirm'))).toBe('Bring 2 results into round 2 for the Lead assessors? Results not resubmitted stay out. This cannot be undone.');
+    expect(button(/^Yes, bring results$/)).not.toBeNull();
+  });
+
+  it('the strong parts of the hero notes keep their emphasis; the figure keeps tabular numbers', async () => {
+    await open('catch-up');
+    switchIn(row(/SP03/)).click();
+    await settle();
+    const strong = [...byTestId('early-hero')!.querySelectorAll('span')].filter((s) => s.className.includes('font-semibold') && s.className.includes('text-(--text)') && !s.className.includes('text-(--text-2)'));
+    expect(strong.map((s) => [squash(s), s.classList.contains('tabular-nums')])).toEqual([
+      ['now', false],
+      ['3', true],
+    ]);
+  });
+
+  it('a pick on a cell with results still waiting is emitted (drawer driven from the readiness cells)', async () => {
+    await open('catch-up');
+    await mode(/Program and type/);
+    expect(switchIn(byTestId('early-cell-3|policy_change')!).disabled).toBe(false);
+    // Nothing back: shown, never pickable.
+    expect(byTestId('early-cell-3|innovation_development')!.querySelector('[role="switch"]')).toBeNull();
+    switchIn(byTestId('early-cell-3|policy_change')!).click();
+    await settle();
+    expect(squash(byTestId('early-total'))).toBe('2');
+    await emit();
+    expect(fixture.componentInstance.moved).toEqual([[{ programId: 3, resultTypeKey: 'policy_change' }]]);
+  });
+
+  it('a whole program with a waiting-only type is ready and emits only its movable cell', async () => {
+    await open('catch-up');
+    expect(squash(row(/SP03/))).toContain('Ready');
+    switchIn(row(/SP03/)).click();
+    await settle();
+    expect(squash(byTestId('early-total'))).toBe('2');
+    await emit();
+    expect(fixture.componentInstance.moved).toEqual([[{ programId: 3, resultTypeKey: 'policy_change' }]]);
+  });
+
+  it('shows "+N out" on a pickable cell and "N not resubmitted stay out" on a ready group, only in catch-up', async () => {
+    await open('catch-up');
+    expect(squash(within('early-group-out', row(/SP03/)))).toBe('2 not resubmitted stay out');
+    expect(within('early-group-out', row(/SP05/))).toBeNull();
+    await mode(/Program and type/);
+    expect(squash(within('early-cell-out', byTestId('early-cell-3|policy_change')!))).toBe('+1 out');
+    expect(squash(byTestId('early-cell-3|policy_change'))).toContain('1 not resubmitted stay out');
+    expect(within('early-cell-out', byTestId('early-cell-5|knowledge_product')!)).toBeNull();
+  });
+
+  it('step 2 → 3 on the same cells: a cell with a result waiting is not pickable, no "+N out", today\'s hero words and bold', async () => {
+    await open('step-three');
+    expect(byTestId('early-group-out')).toBeNull();
+    await mode(/Program and type/);
+    expect(byTestId('early-cell-out')).toBeNull();
+    expect(byTestId('early-cell-3|policy_change')!.querySelector('[role="switch"]')).toBeNull();
+    switchIn(byTestId('early-cell-5|knowledge_product')!).click();
+    await settle();
+    const hero = squash(byTestId('early-hero'));
+    expect(hero).toContain('Lead assessors can review them from today, before their step opens.');
+    expect(hero).toContain('Programs can no longer respond on these results. The other 4 stay in step 2 with their dates.');
+    expect(hero).toContain('result will move to');
+    const strong = [...byTestId('early-hero')!.querySelectorAll('span')].filter((s) => s.className.includes('font-semibold') && s.className.includes('text-(--text)') && !s.className.includes('text-(--text-2)'));
+    expect(strong.map((s) => [squash(s), s.classList.contains('tabular-nums')])).toEqual([
+      ['from today', false],
+      ['4', true],
+    ]);
   });
 });
