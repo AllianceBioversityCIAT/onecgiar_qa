@@ -245,6 +245,8 @@ describe('LoadsService.earlyReadiness (MAE-R-1)', () => {
           carried: 0,
           waiting: 1,
           moved: 0,
+          backCodes: [2001],
+          waitingCodes: [2002],
           ready: false,
         },
         {
@@ -255,6 +257,8 @@ describe('LoadsService.earlyReadiness (MAE-R-1)', () => {
           carried: 0,
           waiting: 0,
           moved: 0,
+          backCodes: [3001, 3002],
+          waitingCodes: [],
           ready: true,
         },
       ],
@@ -409,8 +413,11 @@ describe('LoadsService.earlyReadiness (MAE-R-1)', () => {
     });
 
     it('round-two-move-existing-only: with the Lead step in force the move is available', async () => {
+      const world = withOneBack();
+      // RCC-R-1: in the Lead window a returned result needs a live core comment.
+      world.coreCommentedCodes.add(6001);
       const { service } = build({
-        world: withOneBack(),
+        world,
         items,
         now: new Date('2026-12-08T08:00:00.000Z'),
       });
@@ -525,5 +532,95 @@ describe('LoadsService.earlyReadiness (MAE-R-1)', () => {
       UpstreamUnavailableError,
     );
     expect(world.history).toEqual([]);
+  });
+});
+
+// @akili-spec changes/round-two-core-comments-only (RCC-R-1, RCC-R-2, design 6.2)
+describe('LoadsService.earlyReadiness: the core-comment rule follows the window (RCC-R-1)', () => {
+  const IN_STEP_2 = AT_STEP_2;
+  const IN_STEP_3 = new Date('2026-12-08T08:00:00.000Z');
+
+  /** SP03 policy_change: 7001 core-commented, 7002 non-core only; both back. */
+  function twoBack() {
+    const world = seedWorld();
+    addRow(world, 7001, { programClarisaId: 3 });
+    addRow(world, 7002, { programClarisaId: 3 });
+    world.coreCommentedCodes.add(7001);
+    return world;
+  }
+  const items = [feedItem(7001, AFTER_RETURN), feedItem(7002, AFTER_RETURN)];
+
+  it('Lead window: the store is asked for core-commented candidates', async () => {
+    const world = twoBack();
+    const spy = vi.spyOn(world.store, 'findEarlyCandidateCodes');
+    const { service } = build({ world, items, now: IN_STEP_3 });
+
+    await service.earlyReadiness(ctx, 11);
+
+    expect(spy).toHaveBeenCalledWith(11, { coreCommentsOnly: true });
+  });
+
+  it('programs window (step 2 -> 3): the store is asked without the rule', async () => {
+    const world = twoBack();
+    const spy = vi.spyOn(world.store, 'findEarlyCandidateCodes');
+    const { service } = build({ world, items, now: IN_STEP_2 });
+
+    await service.earlyReadiness(ctx, 11);
+
+    expect(spy).toHaveBeenCalledWith(11, { coreCommentsOnly: false });
+  });
+
+  it('Lead window: a result with only non-core comments is absent from the cells and from the totals', async () => {
+    const { service } = build({ world: twoBack(), items, now: IN_STEP_3 });
+
+    const view = await service.earlyReadiness(ctx, 11);
+
+    expect(view.cells).toEqual([
+      expect.objectContaining({
+        programId: 3,
+        resubmitted: 1,
+        waiting: 0,
+        backCodes: [7001],
+        waitingCodes: [],
+        ready: true,
+      }),
+    ]);
+    expect(view.totals).toEqual({
+      resubmitted: 1,
+      carried: 0,
+      waiting: 0,
+      moved: 0,
+    });
+  });
+
+  it('programs window: both results count, whatever their comments (the rule is off)', async () => {
+    const { service } = build({ world: twoBack(), items, now: IN_STEP_2 });
+
+    const view = await service.earlyReadiness(ctx, 11);
+
+    expect(view.cells[0]).toMatchObject({
+      resubmitted: 2,
+      backCodes: [7001, 7002],
+    });
+  });
+
+  it('a cell with only a non-core result is absent in the Lead window', async () => {
+    const world = seedWorld();
+    addRow(world, 7101, { programClarisaId: 2 });
+    const { service } = build({
+      world,
+      items: [feedItem(7101, AFTER_RETURN, { clarisaId: 2, code: 'SP02' })],
+      now: IN_STEP_3,
+    });
+
+    const view = await service.earlyReadiness(ctx, 11);
+
+    expect(view.cells).toEqual([]);
+    expect(view.totals).toEqual({
+      resubmitted: 0,
+      carried: 0,
+      waiting: 0,
+      moved: 0,
+    });
   });
 });

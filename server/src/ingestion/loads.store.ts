@@ -21,6 +21,8 @@ import { alias } from 'drizzle-orm/mysql-core';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import { cycles, type CycleStatus } from '../database/drizzle/schema/cycles.js';
+import { assessmentComments } from '../database/drizzle/schema/assessment-comments.js';
+import { fieldConfigVersionItems } from '../database/drizzle/schema/field-config-version-items.js';
 import { fieldConfigVersions } from '../database/drizzle/schema/field-config-versions.js';
 import { resultAssessments } from '../database/drizzle/schema/result-assessments.js';
 import {
@@ -253,6 +255,16 @@ export type EndAsReleasedQaedOutcome =
  * on a transaction; the locking reads and the writes are meant for a
  * transaction (`DrizzleLoadsTransactions`).
  */
+/**
+ * changes/round-two-core-comments-only (RCC-R-1, DD-1): `coreCommentsOnly` is
+ * set in the Lead window. A returned candidate then needs a live round-1 comment
+ * on a core field of its pinned version; absent or false, the statement is the
+ * one the step-1 -> 2 and step-2 -> 3 moves always used.
+ */
+export interface EarlyCandidateOptions {
+  coreCommentsOnly?: boolean;
+}
+
 export interface LoadsStore {
   /**
    * The memberships of these result codes in the cycle, ended or not, from any
@@ -289,7 +301,10 @@ export interface LoadsStore {
    * candidate is decided after `findMemberships` (which drops a mark whose
    * step-1 assessment ended, P-18). One statement.
    */
-  findEarlyCandidateCodes(timelineId: number): Promise<number[]>;
+  findEarlyCandidateCodes(
+    timelineId: number,
+    options?: EarlyCandidateOptions,
+  ): Promise<number[]>;
   /**
    * Move-ahead-early design 7.1 step 4: the round-2 memberships of the timeline
    * an early move created (`moved_early_at` set), each as the cell of its
@@ -724,7 +739,10 @@ export class DrizzleLoadsStore implements LoadsStore {
     return this.buildRoundOneStampsByCell(timelineId).execute();
   }
 
-  buildEarlyCandidateCodes(timelineId: number) {
+  buildEarlyCandidateCodes(
+    timelineId: number,
+    options: EarlyCandidateOptions = {},
+  ) {
     const later = alias(timelineResults, 'round_two');
     return this.db
       .select({ resultCode: timelineResults.resultCode })
@@ -748,6 +766,64 @@ export class DrizzleLoadsStore implements LoadsStore {
                     ),
                   ),
               ),
+              // @akili-spec changes/round-two-core-comments-only (RCC-R-1, design 6.1, DD-1)
+              // Lead window only: a returned row needs a live round-1 comment on
+              // a field that is core in the version its assessment pinned.
+              options.coreCommentsOnly
+                ? exists(
+                    this.db
+                      .select({ one: sql`1` })
+                      .from(assessmentComments)
+                      .innerJoin(
+                        resultAssessments,
+                        eq(
+                          resultAssessments.id,
+                          assessmentComments.assessmentId,
+                        ),
+                      )
+                      .innerJoin(
+                        fieldConfigVersions,
+                        and(
+                          eq(
+                            fieldConfigVersions.cycleId,
+                            timelineResults.cycleId,
+                          ),
+                          eq(
+                            fieldConfigVersions.number,
+                            resultAssessments.fieldConfigVersion,
+                          ),
+                        ),
+                      )
+                      .innerJoin(
+                        fieldConfigVersionItems,
+                        eq(
+                          fieldConfigVersionItems.versionId,
+                          fieldConfigVersions.id,
+                        ),
+                      )
+                      .where(
+                        and(
+                          eq(
+                            resultAssessments.timelineResultId,
+                            timelineResults.id,
+                          ),
+                          eq(assessmentComments.round, 1),
+                          isNull(assessmentComments.deletedAt),
+                          ne(assessmentComments.state, 'withdrawn'),
+                          eq(
+                            fieldConfigVersionItems.resultTypeKey,
+                            timelineResults.resultTypeKey,
+                          ),
+                          eq(
+                            fieldConfigVersionItems.fieldKey,
+                            assessmentComments.fieldKey,
+                          ),
+                          eq(fieldConfigVersionItems.visibility, 'assessed'),
+                          eq(fieldConfigVersionItems.isCore, true),
+                        ),
+                      ),
+                  )
+                : undefined,
             ),
             and(
               isNull(timelineResults.endedAt),
@@ -760,8 +836,14 @@ export class DrizzleLoadsStore implements LoadsStore {
       .orderBy(timelineResults.resultCode);
   }
 
-  async findEarlyCandidateCodes(timelineId: number): Promise<number[]> {
-    const rows = await this.buildEarlyCandidateCodes(timelineId).execute();
+  async findEarlyCandidateCodes(
+    timelineId: number,
+    options: EarlyCandidateOptions = {},
+  ): Promise<number[]> {
+    const rows = await this.buildEarlyCandidateCodes(
+      timelineId,
+      options,
+    ).execute();
     return rows.map((row) => row.resultCode);
   }
 

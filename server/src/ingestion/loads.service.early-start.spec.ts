@@ -323,6 +323,8 @@ describe('LoadsService.start with earlyCells (MAE-R-2)', () => {
 
   it('round-two-move-existing-only: with the Lead step in force, a cell with one result back and one waiting starts a round-2 load on the Lead step', async () => {
     const { world, items } = readyAndWaitingWorld();
+    // RCC-R-1: the start gate counts the Lead window's candidates, core-commented only.
+    world.coreCommentedCodes.add(2001);
     const { service, runs } = build({ world, items, now: AT_STEP_3 });
 
     const started = await service.start(ctx, 11, [SP02]);

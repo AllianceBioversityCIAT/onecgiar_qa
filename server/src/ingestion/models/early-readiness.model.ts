@@ -82,6 +82,22 @@ export class EarlyCellModel implements EarlyReadinessCellView {
   })
   moved!: number;
 
+  @ApiPropertyOptional({
+    type: [Number],
+    example: [28859, 28871],
+    description:
+      'The result codes counted as back (`resubmitted` + `carried`), ascending. Always present on the early-readiness answer',
+  })
+  backCodes?: number[];
+
+  @ApiPropertyOptional({
+    type: [Number],
+    example: [28886],
+    description:
+      'The result codes counted as `waiting`, ascending. Always present on the early-readiness answer',
+  })
+  waitingCodes?: number[];
+
   @ApiProperty({
     type: Boolean,
     example: true,

@@ -217,6 +217,10 @@ export interface EarlyReadinessCellView {
   carried: number;
   waiting: number;
   moved: number;
+  /** RCC-R-2: the codes counted as back (`resubmitted` + `carried`), ascending. */
+  backCodes?: number[];
+  /** RCC-R-2: the codes counted as `waiting`, ascending. */
+  waitingCodes?: number[];
   ready: boolean;
 }
 
@@ -708,8 +712,13 @@ export class LoadsService {
           : { resultTypeKeys: bundle.resultTypeKeys }),
       }),
     );
+    // @akili-spec changes/round-two-core-comments-only (RCC-R-1, design 6.2): the
+    // same window test decides the rule here and `allowWaiting` below, and the run
+    // asks with `run.catchUp`, so the counts and the move never disagree.
+    const leadWindow = inLeadWindow(bundle.steps, nowMinute);
     const candidateCodes = await this.loads.findEarlyCandidateCodes(
       timeline.id,
+      { coreCommentsOnly: leadWindow },
     );
     const memberships =
       candidateCodes.length === 0
@@ -723,7 +732,7 @@ export class LoadsService {
       memberships,
       feed: items,
       moved,
-      allowWaiting: inLeadWindow(bundle.steps, nowMinute),
+      allowWaiting: leadWindow,
     });
     return { items, counted };
   }

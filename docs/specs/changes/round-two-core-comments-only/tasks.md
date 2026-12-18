@@ -11,7 +11,7 @@ T-1 → T-2
 
 ## T-1: Server — core-comment candidate rule in the Lead window, codes per cell
 
-- **Status:** [ ]
+- **Status:** [x] (reviewer PASS, attempt 1; `execution.md`)
 - **Size:** M
 - **Depends on:** —
 - **Requirements:** RCC-R-1 (all scenarios: core makes a candidate; non-core only, BUT not in "N not resubmitted" or the hero counts; withdrawn or deleted; pinned version; AND IT MUST use one definition; AND IT MUST leave the other moves and the normal load unchanged), RCC-R-2 (codes match counts; AND IT MUST keep the existing fields), RCC-NFR-1, RCC-NFR-2
