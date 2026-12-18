@@ -44,6 +44,8 @@ export interface EarlyCopy {
   readonly back: string;
   /** What the results that hold a group are: "N not resubmitted" / "N not assessed". */
   readonly waiting: string;
+  /** Title of the list of waiting result codes; only the round-2 catch-up shows it (RCC-R-3). */
+  readonly waitingListTitle?: string;
   /** Under "Move by", for the program and result type lists. */
   readonly groupHint: string;
   /** Under "Move by", for the program x type matrix. */
@@ -159,6 +161,8 @@ export const EARLY_COPY: Readonly<Record<EarlyKind, EarlyCopy>> = {
       "Sends this timeline's results that were resubmitted in the Reporting Tool, or carried to the Lead, into QA round 2 now. No new result is loaded.",
     back: 'resubmitted',
     waiting: 'not resubmitted',
+    // Neutral on purpose: `waiting` also counts results that are not listed, listed twice or held elsewhere.
+    waitingListTitle: 'Not back yet',
     groupHint: 'A group is ready when at least one of its results was resubmitted or carried. Only those move; the rest stay out.',
     cellHint:
       'Each cell is one program and one result type. Only its resubmitted and carried results move; a dashed cell has nothing to move yet.',
