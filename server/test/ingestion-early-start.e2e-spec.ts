@@ -201,7 +201,7 @@ describe('POST /timelines/:id/loads with earlyCells (e2e)', () => {
     expect(w.world.auditEvents).toHaveLength(0);
   });
 
-  it('Wrong moment: 409 EARLY_STEP_NOT_PROGRAMS in step 3, nothing is written', async () => {
+  it('round-two-move-existing-only: in step 3 the existing-only move starts (202) as a round-2 load with its cells', async () => {
     w.clock.advance(13 * 24 * 60 * 60 * 1000);
 
     const res = await w.send('post', '/timelines/11/loads', {
@@ -209,9 +209,12 @@ describe('POST /timelines/:id/loads with earlyCells (e2e)', () => {
       body: { earlyCells: [SP03] },
     });
 
-    expectError(res, 409, 'EARLY_STEP_NOT_PROGRAMS');
-    expect(w.loadsWorld.loads).toHaveLength(0);
-    expect(w.world.auditEvents).toHaveLength(0);
+    expect(res.status).toBe(202);
+    expect(w.loadsWorld.loads).toHaveLength(1);
+    expect(w.loadsWorld.loads[0]).toMatchObject({
+      round: 2,
+      earlyCells: [SP03],
+    });
   });
 
   it.each([
