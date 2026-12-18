@@ -507,6 +507,9 @@ describe('MAS-R-6 readiness GET (design 7.5)', () => {
       const world = seedWorld();
       moved(world, 3001, 3);
       moved(world, 3002, 3);
+      // RCC-R-1: in the Lead window (step 3) a returned result needs a core comment.
+      world.coreCommentedCodes.add(3001);
+      world.coreCommentedCodes.add(3002);
       const { service } = build(
         world,
         [feedItem(3001, 3), feedItem(3002, 3)],

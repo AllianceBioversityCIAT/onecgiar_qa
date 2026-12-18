@@ -29,6 +29,7 @@ import type {
   LoadInsertOutcome,
   LoadProgressValues,
   LoadRow,
+  EarlyCandidateOptions,
   LoadsStore,
   LockedCycle,
   MembershipInsertOutcome,
@@ -104,6 +105,14 @@ export class InMemoryLoadsDatabase {
    * `result:end:7`, `progress:1`, `audit:load_start:11`.
    */
   readonly history: string[] = [];
+  /**
+   * changes/round-two-core-comments-only (design 3, P-13): this fake holds no
+   * comments, assessments or field-config versions, so a test seeds the result
+   * codes that have a live round-1 comment on a core field. With
+   * `coreCommentsOnly` a returned code qualifies only if it is here. The e2e
+   * therefore prove the wiring, never the SQL.
+   */
+  readonly coreCommentedCodes = new Set<number>();
   private issuedLoads = 0;
   private issuedResults = 0;
   readonly store: InMemoryLoadsStore;
@@ -277,7 +286,10 @@ export class InMemoryLoadsStore implements LoadsStore {
   }
 
   /** Move-ahead-early 7.1 step 1: round-1 rows ended `returned` with no round-2 row of the code here, or open and marked; distinct codes. */
-  async findEarlyCandidateCodes(timelineId: number): Promise<number[]> {
+  async findEarlyCandidateCodes(
+    timelineId: number,
+    options: EarlyCandidateOptions = {},
+  ): Promise<number[]> {
     const here = this.t.results.filter((r) => r.timelineId === timelineId);
     const codes = new Set<number>();
     for (const row of here) {
@@ -286,7 +298,10 @@ export class InMemoryLoadsStore implements LoadsStore {
         row.endReason === 'returned' &&
         !here.some(
           (r) => r.resultCode === row.resultCode && (r.entryRound ?? 1) === 2,
-        );
+        ) &&
+        // @akili-spec changes/round-two-core-comments-only (RCC-R-1)
+        (!options.coreCommentsOnly ||
+          this.world.coreCommentedCodes.has(row.resultCode));
       const marked = row.endedAt === null && !!row.roundOneUnfinishedAt;
       if (returned || marked) codes.add(row.resultCode);
     }
