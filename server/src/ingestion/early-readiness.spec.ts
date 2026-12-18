@@ -4,6 +4,7 @@ import {
   earlyReadiness,
   earlyTimeGate,
   earlyTotals,
+  inLeadWindow,
   type EarlyFeedItem,
   type EarlyMembership,
   type EarlyStep,
@@ -367,6 +368,53 @@ describe('earlyReadiness (MAE-R-1, design 7.1)', () => {
   });
 });
 
+describe('earlyReadiness with allowWaiting (round-two-move-existing-only)', () => {
+  it('a cell with something back is ready even while other results wait; one with nothing back is not', () => {
+    const memberships = [
+      returned(4001, 3),
+      returned(4002, 3),
+      returned(4003, 9),
+    ];
+    const feed = [
+      listed(4001, AFTER_RETURN, { clarisaId: 3, code: 'SP03' }),
+      listed(4002, BEFORE_RETURN, { clarisaId: 3, code: 'SP03' }),
+      listed(4003, BEFORE_RETURN, { clarisaId: 9, code: 'SP09' }),
+    ];
+    const cells = earlyReadiness({
+      timelineId: TIMELINE,
+      now: NOW,
+      candidateCodes: [4001, 4002, 4003],
+      memberships,
+      feed,
+      moved: [],
+      allowWaiting: true,
+    });
+
+    expect(cells).toEqual([
+      {
+        programId: 3,
+        resultTypeKey: 'policy_change',
+        resubmitted: 1,
+        carried: 0,
+        waiting: 1,
+        moved: 0,
+        ready: true,
+      },
+      {
+        programId: 9,
+        resultTypeKey: 'policy_change',
+        resubmitted: 0,
+        carried: 0,
+        waiting: 1,
+        moved: 0,
+        ready: false,
+      },
+    ]);
+    // Without the flag the same SP03 cell is held by its waiting result.
+    expect(readiness(memberships, feed)[0].ready).toBe(false);
+  });
+});
+
 describe('earlyTimeGate (design 7.2 step 2, MAE-R-1 reasons)', () => {
   const step = (
     position: number,
@@ -410,9 +458,33 @@ describe('earlyTimeGate (design 7.2 step 2, MAE-R-1 reasons)', () => {
     ['step 1 in force', '2026-11-10T09:00'],
     ['before step 1 opens', '2026-10-01T09:00'],
     ['between step 2 and step 3', '2026-12-05T09:00'],
-    ['step 3 in force', '2026-12-08T09:00'],
   ])('STEP_NOT_PROGRAMS: %s', (_label, now) => {
     expect(gate(now).reason).toBe('STEP_NOT_PROGRAMS');
+  });
+
+  it('round-two-move-existing-only: is open while the Lead step is in force, up to its closing minute', () => {
+    expect(gate('2026-12-08T09:00')).toEqual({
+      reason: null,
+      target: { round: 2, stepPosition: 3, stepName: 'Step 3' },
+    });
+    expect(gate('2026-12-18T17:30').reason).toBeNull();
+  });
+
+  it('round-two-move-existing-only: STEP_NOT_PROGRAMS once the Lead step closed and a later step is in force', () => {
+    const withTpb = [
+      ...steps.map((s) =>
+        s.position === 3
+          ? { ...s, closesAt: '2026-12-10T17:30' as RomeMinute }
+          : s,
+      ),
+      step(4, 'tpb', '2026-12-11T09:00', '2026-12-18T17:30'),
+    ];
+
+    expect(gate('2026-12-11T09:00', { steps: withTpb }).reason).toBe(
+      'STEP_NOT_PROGRAMS',
+    );
+    expect(inLeadWindow(withTpb, '2026-12-10T17:30' as RomeMinute)).toBe(true);
+    expect(inLeadWindow(withTpb, '2026-12-11T09:00' as RomeMinute)).toBe(false);
   });
 
   it('WINDOW_CLOSED after the closing minute of the last step, CYCLE_CLOSED first when the cycle is closed', () => {

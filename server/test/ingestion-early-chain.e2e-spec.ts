@@ -225,7 +225,7 @@ describe('the chain to step 3 over HTTP (MAS-R-6, e2e)', () => {
     expect(w.world.auditEvents).toHaveLength(0);
   });
 
-  it('Step 3 in force: the moved cell is refused, and the readiness answers as today with no inStepTwo', async () => {
+  it('Step 3 in force (round-two-move-existing-only): the gate is open, but round-1 results still open refuse the move like a normal load (LOAD_ROUND_ONE_OPEN), with no inStepTwo', async () => {
     w.clock.advance(STEP_3.getTime() - NOW.getTime());
 
     const start = await w.send('post', '/timelines/11/loads', {
@@ -237,13 +237,13 @@ describe('the chain to step 3 over HTTP (MAS-R-6, e2e)', () => {
       '/timelines/11/loads/early-readiness',
     );
 
-    expectError(start, 409, 'EARLY_STEP_NOT_PROGRAMS');
+    expectError(start, 409, 'LOAD_ROUND_ONE_OPEN');
     expect(w.loadsWorld.loads).toHaveLength(0);
     expect(w.world.auditEvents).toHaveLength(0);
     expect(readiness.status).toBe(200);
     expect(readiness.body.data).toMatchObject({
       available: false,
-      reason: 'STEP_NOT_PROGRAMS',
+      reason: 'ROUND_ONE_OPEN',
     });
     for (const cell of readiness.body.data.cells) {
       expect(cell).not.toHaveProperty('inStepTwo');

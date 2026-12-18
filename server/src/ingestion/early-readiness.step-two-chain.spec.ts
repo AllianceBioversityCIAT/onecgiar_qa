@@ -71,7 +71,8 @@ describe('earlyTimeGate with byMove (MAS-R-6)', () => {
     expect(gate(IN_GAP).reason).toBe('STEP_NOT_PROGRAMS');
     expect(gate(IN_STEP_2).reason).toBeNull();
     expect(gate(AFTER_STEP_2).reason).toBe('STEP_NOT_PROGRAMS');
-    expect(gate(IN_STEP_3).reason).toBe('STEP_NOT_PROGRAMS');
+    // round-two-move-existing-only: the Lead step in force is open (catch-up move).
+    expect(gate(IN_STEP_3).reason).toBeNull();
   });
 
   it('byMove opens the gate in step 1 and in the gap, with the Lead step as target', () => {
@@ -84,7 +85,7 @@ describe('earlyTimeGate with byMove (MAS-R-6)', () => {
   });
 
   it('byMove changes nothing outside the window: step 3 in force and the stretch after step 2 are still refused, step 2 by date is still open', () => {
-    expect(gate(IN_STEP_3, true).reason).toBe('STEP_NOT_PROGRAMS');
+    expect(gate(IN_STEP_3, true).reason).toBeNull();
     expect(gate(AFTER_STEP_2, true).reason).toBe('STEP_NOT_PROGRAMS');
     expect(gate(IN_STEP_2, true)).toEqual(gate(IN_STEP_2));
     expect(gate(IN_STEP_2, false)).toEqual(gate(IN_STEP_2));

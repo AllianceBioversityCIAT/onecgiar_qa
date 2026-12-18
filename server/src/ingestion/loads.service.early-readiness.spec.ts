@@ -390,7 +390,6 @@ describe('LoadsService.earlyReadiness (MAE-R-1)', () => {
       ['step 1 in force', '2026-11-10T08:00:00.000Z'],
       ['step 2 not started yet', '2026-11-22T08:00:00.000Z'],
       ['between step 2 and step 3', '2026-12-05T08:00:00.000Z'],
-      ['step 3 already in force', '2026-12-08T08:00:00.000Z'],
     ])('STEP_NOT_PROGRAMS: %s', async (_label, at) => {
       const { service } = build({
         world: withOneBack(),
@@ -407,6 +406,23 @@ describe('LoadsService.earlyReadiness (MAE-R-1)', () => {
         cells: matrix,
       });
       expect(view).not.toHaveProperty('roundOneOpen');
+    });
+
+    it('round-two-move-existing-only: with the Lead step in force the move is available', async () => {
+      const { service } = build({
+        world: withOneBack(),
+        items,
+        now: new Date('2026-12-08T08:00:00.000Z'),
+      });
+
+      const view = await service.earlyReadiness(ctx, 11);
+
+      expect(view).toMatchObject({
+        available: true,
+        target: { round: 2, stepPosition: 3, stepName: 'Step 3' },
+        cells: matrix,
+      });
+      expect(view).not.toHaveProperty('reason');
     });
 
     it('ROUND_ONE_OPEN with the count when the step-1 close has not reached 2 round-1 results', async () => {

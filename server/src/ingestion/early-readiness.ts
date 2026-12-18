@@ -51,8 +51,8 @@ export interface EarlyTimeGate {
 /**
  * Design 7.2 step 2, in its order: the cycle, the window (the LAST step's
  * closing minute is still open), then the step in force by date must be the
- * `programs` step and be in progress (this also covers step 3 in force, where a
- * normal load applies, and step 2 not yet started), then the Lead's step must
+ * `programs` step and be in progress, or the `lead_assessors` step in progress
+ * (round-two-move-existing-only: a catch-up of the timeline's own results), then the Lead's step must
  * exist. `target` is the Lead's step whenever it exists, also when the gate is
  * closed for another reason.
  *
@@ -87,7 +87,11 @@ export function earlyTimeGate(input: {
   const inProgress = compareMinutes(inForce.closesAt, now) >= 0;
   const programsInProgress = inForce.audience === 'programs' && inProgress;
   const chained = input.byMove === true && inByMoveWindow(steps, now);
-  if (!programsInProgress && !chained) {
+  // round-two-move-existing-only: with the Lead step in force, the same
+  // existing-only move brings the timeline's own returned and carried results
+  // into round 2 without a normal load (which would also take new results).
+  const leadCatchUp = inLeadWindow(steps, now);
+  if (!programsInProgress && !chained && !leadCatchUp) {
     return { reason: 'STEP_NOT_PROGRAMS', target };
   }
   if (!lead) return { reason: 'NO_LEAD_STEP', target };
@@ -107,6 +111,23 @@ export function inByMoveWindow(
   now: RomeMinute,
 ): boolean {
   return stepInForce(steps, now).audience === 'assessors';
+}
+
+/**
+ * round-two-move-existing-only: the step in force by date is the
+ * `lead_assessors` step and its closing minute is still open. There a move is a
+ * catch-up, not an early move: a cell is ready with whatever is back, and the
+ * results still waiting for their program are simply not taken.
+ */
+export function inLeadWindow(
+  steps: readonly EarlyStep[],
+  now: RomeMinute,
+): boolean {
+  const inForce = stepInForce(steps, now);
+  return (
+    inForce.audience === 'lead_assessors' &&
+    compareMinutes(inForce.closesAt, now) >= 0
+  );
 }
 
 /** A round-1 membership count of one cell, as the store reads it: how many under assessment, how many of them carry the move stamp. */
@@ -172,7 +193,7 @@ export interface EarlyCellCounts {
   waiting: number;
   /** Round-2 memberships an early move already created. */
   moved: number;
-  /** `waiting == 0` and `resubmitted + carried > 0`. A cell with only `moved` is not ready. */
+  /** `waiting == 0` (any `waiting` in the Lead window, `allowWaiting`) and `resubmitted + carried > 0`. A cell with only `moved` is not ready. */
   ready: boolean;
 }
 
@@ -190,6 +211,11 @@ export interface EarlyReadinessInput {
   feed: readonly EarlyFeedItem[];
   /** Round-2 memberships stamped as moved early, one entry each. */
   moved: readonly EarlyMovedCell[];
+  /**
+   * round-two-move-existing-only: true in the Lead window (`inLeadWindow`). A
+   * cell is then ready when something is back, whatever still waits.
+   */
+  allowWaiting?: boolean;
 }
 
 const cellKey = (programId: number, resultTypeKey: string) =>
@@ -298,7 +324,9 @@ export function earlyReadiness(input: EarlyReadinessInput): EarlyCellCounts[] {
   }
 
   for (const cell of cells.values()) {
-    cell.ready = cell.waiting === 0 && cell.resubmitted + cell.carried > 0;
+    cell.ready =
+      (input.allowWaiting === true || cell.waiting === 0) &&
+      cell.resubmitted + cell.carried > 0;
   }
   return [...cells.values()].sort(
     (a, b) =>
