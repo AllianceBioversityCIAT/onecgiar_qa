@@ -122,3 +122,46 @@ T-1 and T-2 both closed with a Reviewer PASS on attempt 1.
 - **P-15:** the pinned version equals today's.
 - **P-16:** the 27 vs 26 gap. The "nothing moved yet" part was confirmed.
 - The drawer layout at desktop and at 390 px.
+
+## HITL: PROD readiness read, 2026-12-18 ~11:00 (after PR #30)
+
+Read by Claude in Chrome as Santi's admin session; the drawer was opened and closed, and nothing was moved.
+
+**Strip.** It changed from "7 groups ready · 12 not resubmitted" before the change to "6 groups ready · 8 not resubmitted".
+
+**Drawer, by program:**
+
+| Program | Back | Waiting |
+|---|---|---|
+| SP03 | 5 | 2 (4623, 12713) |
+| SP09 | 4 | 6 (7949, 28849, 28859, 28866, 28904, 31444) |
+
+**Drawer, by program and type:**
+
+| Program | Capacity sharing | Innovation development | Policy change | Innovation package |
+|---|---|---|---|---|
+| SP03 | 1 | 3 back, 2 out | 1 | — |
+| SP09 | 1 back, 1 out | 2 | — | 1 back, 5 out |
+
+There is no Other output cell. Both SP03 Other output results have only non-core comments.
+
+**Comparison with the 18/9 baseline (`judgment.md` J-3):**
+
+- **SP09 matches exactly (10):**
+  - Capacity sharing: 31444 and 31631.
+  - Innovation development: 28804 and 28809.
+  - Innovation package: 7949, 28849, 28859, 28866, 28886 and 28904.
+- **SP03 counts 7 of the 8 core-commented results:**
+  - Capacity sharing: 31578.
+  - Policy change: 22643.
+  - Innovation development: 5 of the 6 core results, which are 4623, 12713, 31591, 31598, 31599 and 31601.
+  - The missing one is the known 27-vs-26 gap (P-16). It was not a candidate before this change either.
+- **Not counted:** none of the 9 non-core results. The waiting codes are all core, and the cells hold no type that has only non-core results.
+
+**P-12:** confirmed on PROD MySQL. The `EXISTS` runs, and the counts follow the core rule.
+
+**P-15:** not checked separately. The PROD counts agree with the baseline taken from today's config in every cell except the known gap, so the pinned version gives the same answer here.
+
+**P-16:** the gap of one SP03 Innovation development result is still unexplained. It predates this change.
+
+**Not verified:** the back codes are not shown in the UI, so the SP03 back set {3 of 31591, 31598, 31599, 31601} is inferred from counts per cell.
