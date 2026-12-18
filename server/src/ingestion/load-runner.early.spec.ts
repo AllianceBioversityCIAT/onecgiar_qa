@@ -533,6 +533,10 @@ describe('a catch-up run in the Lead step (round-two-move-existing-only)', () =>
   it('takes the same back candidates, stamps none as moved early, and asks Reporting like a normal round-2 load', async () => {
     vi.setSystemTime(IN_STEP_3);
     const ctx = await build(CHOSEN);
+    // RCC-R-1: every back candidate of the chosen cells has a core comment here.
+    for (const code of [5001, 5002, 5003, 5008]) {
+      ctx.world.coreCommentedCodes.add(code);
+    }
     // The catch-up is decided by the minute the load was started (judged under the lock).
     ctx.world.loads[0]!.startedAt = IN_STEP_3;
 
@@ -545,5 +549,45 @@ describe('a catch-up run in the Lead step (round-two-move-existing-only)', () =>
     expect(ctx.checkSpy).toHaveBeenCalledTimes(1);
     // Never the result new to QA.
     expect(ctx.world.results.some((r) => r.resultCode === 5007)).toBe(false);
+  });
+});
+
+// @akili-spec changes/round-two-core-comments-only (RCC-R-1, design 6.2, DD-4)
+describe('the core-comment rule at the run (RCC-R-1)', () => {
+  const IN_STEP_3 = new Date('2026-12-08T08:00:00.000Z');
+
+  it('a catch-up run asks for core-commented candidates and takes the core result, not the non-core one of the same feed', async () => {
+    vi.setSystemTime(IN_STEP_3);
+    const ctx = await build(CHOSEN);
+    ctx.world.loads[0]!.startedAt = IN_STEP_3;
+    // 5001, 5003 and 5008 have a core comment; 5002 (same cell as 5001, back in
+    // the feed too) has only non-core ones.
+    for (const code of [5001, 5003, 5008]) {
+      ctx.world.coreCommentedCodes.add(code);
+    }
+    const asked = vi.spyOn(ctx.world.store, 'findEarlyCandidateCodes');
+
+    const load = await runLoad(ctx);
+
+    expect(load.status).toBe('completed');
+    expect(asked).toHaveBeenCalledWith(11, { coreCommentsOnly: true });
+    expect(roundTwoCodes(ctx.world)).toEqual([5001, 5003, 5008]);
+    expect(
+      (ctx.feed.callsOf('intake')[0] as FeedIntakeQuery).resultIds.sort(
+        byNumber,
+      ),
+    ).not.toContain(1002);
+    // Left exactly as it was: still a returned round-1 row with no round-2 row.
+    expect(rowOf(ctx.world, 5002).endReason).toBe('returned');
+  });
+
+  it('a run outside the Lead window (step-2 to 3 early move) asks without the rule and takes both', async () => {
+    const ctx = await build(CHOSEN);
+    const asked = vi.spyOn(ctx.world.store, 'findEarlyCandidateCodes');
+
+    await runLoad(ctx);
+
+    expect(asked).toHaveBeenCalledWith(11, { coreCommentsOnly: false });
+    expect(roundTwoCodes(ctx.world)).toEqual([5001, 5002, 5003, 5008]);
   });
 });

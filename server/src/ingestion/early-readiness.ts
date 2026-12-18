@@ -1,5 +1,6 @@
 // @akili-spec changes/move-ahead-early
 // @akili-spec changes/move-ahead-early-step-two (MAS-R-6, design 7.5)
+// @akili-spec changes/round-two-core-comments-only (RCC-R-2, design 6.3)
 import type { CycleStatus } from '../database/drizzle/schema/cycles.js';
 import { compareMinutes, type RomeMinute } from '../admin-config/rome-date.js';
 import {
@@ -193,6 +194,10 @@ export interface EarlyCellCounts {
   waiting: number;
   /** Round-2 memberships an early move already created. */
   moved: number;
+  /** RCC-R-2: the codes counted in `resubmitted` and `carried`, ascending. */
+  backCodes: number[];
+  /** RCC-R-2: the codes counted in `waiting`, ascending. */
+  waitingCodes: number[];
   /** `waiting == 0` (any `waiting` in the Lead window, `allowWaiting`) and `resubmitted + carried > 0`. A cell with only `moved` is not ready. */
   ready: boolean;
 }
@@ -284,6 +289,8 @@ export function earlyReadiness(input: EarlyReadinessInput): EarlyCellCounts[] {
         carried: 0,
         waiting: 0,
         moved: 0,
+        backCodes: [],
+        waitingCodes: [],
         ready: false,
       };
       cells.set(key, cell);
@@ -300,6 +307,7 @@ export function earlyReadiness(input: EarlyReadinessInput): EarlyCellCounts[] {
     const item = listed.get(code);
     if (item === undefined) {
       cell.waiting++;
+      cell.waitingCodes.push(code);
       continue;
     }
     const verdict = skipVerdict({
@@ -312,10 +320,13 @@ export function earlyReadiness(input: EarlyReadinessInput): EarlyCellCounts[] {
     });
     if (!('reason' in verdict) && verdict.kind === 'resubmitted') {
       cell.resubmitted++;
+      cell.backCodes.push(code);
     } else if (!('reason' in verdict) && verdict.kind === 'carried') {
       cell.carried++;
+      cell.backCodes.push(code);
     } else {
       cell.waiting++;
+      cell.waitingCodes.push(code);
     }
   }
 
@@ -324,6 +335,8 @@ export function earlyReadiness(input: EarlyReadinessInput): EarlyCellCounts[] {
   }
 
   for (const cell of cells.values()) {
+    cell.backCodes.sort((a, b) => a - b);
+    cell.waitingCodes.sort((a, b) => a - b);
     cell.ready =
       (input.allowWaiting === true || cell.waiting === 0) &&
       cell.resubmitted + cell.carried > 0;

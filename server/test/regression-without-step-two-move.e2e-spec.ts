@@ -323,6 +323,8 @@ describe('step 3 readiness and start without a moved cell answer as before (e2e)
     carried: 0,
     waiting: 0,
     moved: 0,
+    backCodes: [3001],
+    waitingCodes: [],
     ready: true,
   };
   const TOTALS = { resubmitted: 1, carried: 0, waiting: 0, moved: 0 };
@@ -339,6 +341,7 @@ describe('step 3 readiness and start without a moved cell answer as before (e2e)
       totals: TOTALS,
     });
     expect(sorted(res.body.data.cells[0])).toEqual([
+      'backCodes',
       'carried',
       'moved',
       'programCode',
@@ -347,6 +350,7 @@ describe('step 3 readiness and start without a moved cell answer as before (e2e)
       'resubmitted',
       'resultTypeKey',
       'waiting',
+      'waitingCodes',
     ]);
   });
 
@@ -390,6 +394,8 @@ describe('step 3 readiness and start without a moved cell answer as before (e2e)
 
   it('round-two-move-existing-only: in step 3 the readiness is available and a start with the ready cell is 202', async () => {
     goTo(STEP_3_AT);
+    // RCC-R-1: the Lead window counts only core-commented returned results.
+    w.loadsWorld.coreCommentedCodes.add(3001);
     const readiness = await w.send(
       'get',
       '/timelines/11/loads/early-readiness',

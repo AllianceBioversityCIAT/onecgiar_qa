@@ -105,6 +105,8 @@ describe('earlyReadiness (MAE-R-1, design 7.1)', () => {
         carried: 0,
         waiting: 0,
         moved: 0,
+        backCodes: [3001, 3002],
+        waitingCodes: [],
         ready: true,
       },
     ]);
@@ -131,6 +133,8 @@ describe('earlyReadiness (MAE-R-1, design 7.1)', () => {
         carried: 1,
         waiting: 0,
         moved: 0,
+        backCodes: [3101],
+        waitingCodes: [],
         ready: true,
       },
     ]);
@@ -155,6 +159,8 @@ describe('earlyReadiness (MAE-R-1, design 7.1)', () => {
         carried: 0,
         waiting: 1,
         moved: 0,
+        backCodes: [1001, 1002],
+        waitingCodes: [1003],
         ready: false,
       },
     ]);
@@ -244,6 +250,8 @@ describe('earlyReadiness (MAE-R-1, design 7.1)', () => {
         carried: 0,
         waiting: 0,
         moved: 2,
+        backCodes: [],
+        waitingCodes: [],
         ready: false,
       },
     ]);
@@ -398,6 +406,8 @@ describe('earlyReadiness with allowWaiting (round-two-move-existing-only)', () =
         carried: 0,
         waiting: 1,
         moved: 0,
+        backCodes: [4001],
+        waitingCodes: [4002],
         ready: true,
       },
       {
@@ -407,6 +417,8 @@ describe('earlyReadiness with allowWaiting (round-two-move-existing-only)', () =
         carried: 0,
         waiting: 1,
         moved: 0,
+        backCodes: [],
+        waitingCodes: [4003],
         ready: false,
       },
     ]);
@@ -503,6 +515,44 @@ describe('earlyTimeGate (design 7.2 step 2, MAE-R-1 reasons)', () => {
     expect(gate('2026-11-25T09:00', { steps: noLead })).toEqual({
       reason: 'NO_LEAD_STEP',
       target: null,
+    });
+  });
+});
+
+// @akili-spec changes/round-two-core-comments-only (RCC-R-2, design 6.3)
+describe('earlyReadiness codes per cell (RCC-R-2)', () => {
+  it('names the back and the waiting codes of a cell, sorted ascending, matching its counts', () => {
+    const sp3 = { clarisaId: 3, code: 'SP03' };
+    const cells = readiness(
+      // Declared out of order on purpose: 3009 (back), 3001 (back), 3005 (waiting).
+      [returned(3009, 3), returned(3001, 3), returned(3005, 3)],
+      [
+        listed(3009, AFTER_RETURN, sp3),
+        listed(3001, AFTER_RETURN, sp3),
+        listed(3005, BEFORE_RETURN, sp3),
+      ],
+    );
+
+    expect(cells).toHaveLength(1);
+    expect(cells[0]).toMatchObject({
+      resubmitted: 2,
+      waiting: 1,
+      backCodes: [3001, 3009],
+      waitingCodes: [3005],
+    });
+  });
+
+  it('counts a carried result as back, and a result not listed as waiting', () => {
+    const cells = readiness(
+      [marked(3101, 3, 'policy_change'), returned(3102, 3)],
+      [listed(3101, BEFORE_RETURN, { clarisaId: 3, code: 'SP03' })],
+    );
+
+    expect(cells[0]).toMatchObject({
+      carried: 1,
+      waiting: 1,
+      backCodes: [3101],
+      waitingCodes: [3102],
     });
   });
 });

@@ -262,9 +262,9 @@ export class LoadRunner implements LoadRunnerPort {
     // move keeps only the candidates of its chosen cells, before `setTotal`, so
     // the total, the progress, the takes and the skips describe the move alone.
     // A normal load (`early_cells` NULL) keeps every listed item, as before.
-    const items = load.earlyCells
-      ? await this.keepEarlyCandidates(run, load.earlyCells, listedItems)
-      : listedItems;
+    // @akili-spec changes/round-two-core-comments-only (RCC-R-1, design 6.2, DD-4)
+    // `run.catchUp` is decided BEFORE the candidates are kept: the Lead window's
+    // core-comment rule must use the same window as the readiness did.
     if (load.earlyCells) {
       const steps = await this.store(load.id, () =>
         this.loads.findEarlySteps(load.timelineId),
@@ -272,6 +272,9 @@ export class LoadRunner implements LoadRunnerPort {
       run.catchUp =
         steps.length > 0 && inLeadWindow(steps, nowInRome(load.startedAt));
     }
+    const items = load.earlyCells
+      ? await this.keepEarlyCandidates(run, load.earlyCells, listedItems)
+      : listedItems;
     if (
       !(await this.store(load.id, () =>
         this.unitOfWork.setTotal(load.id, items.length),
@@ -348,7 +351,9 @@ export class LoadRunner implements LoadRunnerPort {
   ): Promise<FeedListItem[]> {
     const { load } = run;
     const codes = await this.store(load.id, () =>
-      this.loads.findEarlyCandidateCodes(load.timelineId),
+      this.loads.findEarlyCandidateCodes(load.timelineId, {
+        coreCommentsOnly: run.catchUp === true,
+      }),
     );
     if (codes.length === 0) return [];
     const memberships = await this.store(load.id, () =>

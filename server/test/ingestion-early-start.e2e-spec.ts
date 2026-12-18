@@ -203,6 +203,9 @@ describe('POST /timelines/:id/loads with earlyCells (e2e)', () => {
 
   it('round-two-move-existing-only: in step 3 the existing-only move starts (202) as a round-2 load with its cells', async () => {
     w.clock.advance(13 * 24 * 60 * 60 * 1000);
+    // RCC-R-1: in the Lead window the SP03 results need a live core comment.
+    w.loadsWorld.coreCommentedCodes.add(3001);
+    w.loadsWorld.coreCommentedCodes.add(3002);
 
     const res = await w.send('post', '/timelines/11/loads', {
       key: 'early-wm',
@@ -337,6 +340,91 @@ describe('POST /timelines/:id/loads with earlyCells (e2e)', () => {
       [3001, true],
       [3002, false],
     ]);
+  });
+
+  // @akili-spec changes/round-two-core-comments-only (RCC-R-1, RCC-R-2; proves the wiring, not the SQL: P-12)
+  it('RCC-R-1: in step 3 one core-commented and one non-core returned result are both back, the readiness counts only the core one, and the start moves only it', async () => {
+    w.clock.advance(13 * 24 * 60 * 60 * 1000);
+    w.loadsWorld.coreCommentedCodes.add(3001);
+    scriptList([
+      item(3001, 3, AFTER_RETURN),
+      item(3002, 3, AFTER_RETURN),
+      item(2001, 2, AFTER_RETURN),
+      item(2002, 2, BEFORE_RETURN),
+    ]);
+    // The first read is the readiness GET's own.
+    const readiness = await w.send(
+      'get',
+      '/timelines/11/loads/early-readiness',
+    );
+    expect(readiness.status).toBe(200);
+    expect(readiness.body.data.cells).toEqual([
+      expect.objectContaining({
+        programId: 3,
+        resubmitted: 1,
+        waiting: 0,
+        backCodes: [3001],
+        waitingCodes: [],
+        ready: true,
+      }),
+    ]);
+    expect(readiness.body.data.totals).toEqual({
+      resubmitted: 1,
+      carried: 0,
+      waiting: 0,
+      moved: 0,
+    });
+    // Re-arm the held read: the start's own read answers, the runner's waits.
+    scriptList([
+      item(3001, 3, AFTER_RETURN),
+      item(3002, 3, AFTER_RETURN),
+      item(2001, 2, AFTER_RETURN),
+      item(2002, 2, BEFORE_RETURN),
+    ]);
+    w.feed.script('intake', (q) => ({
+      phaseYear: q.phaseYear,
+      taken: q.resultIds.map((id) => ({
+        resultId: id,
+        resultCode: id - 4000,
+        changed: true,
+      })),
+      notTaken: [],
+    }));
+    w.feed.script('release', (q) => ({
+      phaseYear: q.phaseYear,
+      released: [],
+      notReleased: [],
+    }));
+    w.feed.script('details', (q) => ({
+      phase: q.phaseYear,
+      catalogVersion: '1.29',
+      notEligible: [],
+      results: q.resultIds.map((id) => ({
+        resultId: id,
+        resultCode: id - 4000,
+        resultTypeKey: 'policy_change',
+        values: { title: `Result title ${id}` },
+      })),
+    }));
+    for (const row of w.loadsWorld.results) {
+      row.snapshotHash = createHash('sha256')
+        .update(canonicalJson({ title: `Result title ${row.resultId}` }))
+        .digest('hex');
+    }
+
+    const res = await w.send('post', '/timelines/11/loads', {
+      key: 'rcc-start',
+      body: { earlyCells: [SP03] },
+    });
+    for (const release of held.splice(0)) release();
+    await w.settled(11);
+
+    expect(res.status).toBe(202);
+    expect(
+      w.loadsWorld.results
+        .filter((r) => r.entryRound === 2)
+        .map((r) => r.resultCode),
+    ).toEqual([3001]);
   });
 
   it("body {} still starts today's load: round 1, the step in force, no early cells", async () => {
