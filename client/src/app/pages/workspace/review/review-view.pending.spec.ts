@@ -448,11 +448,11 @@ describe('ReviewView: pending fields in sight (F-067)', () => {
         await settle();
         byName(footer(el), 'Finish assessment')!.click();
         await settle();
-        expect(byName(footer(el), 'Finish anyway')).toBeDefined();
+        expect(byName(footer(el), 'Review them')).toBeDefined(); // round 1: the warn step has no "Finish anyway"
         land(greens('geo.countries'));
         await settle();
         expect(text(announcer(el))).toBe('Countries approved · 2 to go');
-        expect(byName(footer(el), 'Finish anyway')).toBeDefined();
+        expect(byName(footer(el), 'Review them')).toBeDefined();
         expect(document.activeElement?.id).not.toBe('review-field-geo.regions');
         expect(card(el, 'geo.regions')!.hasAttribute('data-flash')).toBe(false);
       });

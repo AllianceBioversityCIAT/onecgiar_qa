@@ -130,9 +130,10 @@ describe('reopen-step-one T-10: a re-locked round-1 result shows what the progra
       const c = card(page, 'opt.changed');
       expect(tags(c)).toEqual([TAG]);
       expect(c.nowInReporting).toBe('Added after the release');
-      // It is an Assessed field on the page now, so it joins the progress like any other (never Finish: it is not core).
+      // It is an Assessed field on the page now, so it joins the progress like any other, and (round 1, RFA-R-2) the footer
+      // names it: the sign-off asks every shown Assessed field, core or not.
       expect(page.total).toBe(base.total + 1);
-      expect(page.finishBlockedBy).toEqual(base.finishBlockedBy);
+      expect(page.finishBlockedBy).toEqual([...base.finishBlockedBy, 'opt.changed']);
     });
 
     it('…also when it is View only and Reporting is down: the tag alone, nothing counted', () => {

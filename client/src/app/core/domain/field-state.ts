@@ -129,9 +129,13 @@ export interface FieldReader {
   readonly round?: 1 | 2;
   readonly mode: ReviewerMode;
   /**
-   * Round 2, Lead (FR-11, DD-8): how far the review reaches. `all` = a result not finished in round 1: every Assessed
-   * field the page offers (the server's `actionable`) blocks Finish, not only the core ones. Absent = `core`. The TPB
-   * and the PPU never read it (core only).
+   * How far Finish reaches (read only by `blocksFinish`, never by a show rule). `all`: every Assessed field the page shows
+   * blocks Finish, not only the core ones. Absent = `core`. Two readers carry `all`:
+   * - Round 2, Lead (FR-11, DD-8): a result not finished in round 1, every Assessed field the page offers (the server's
+   *   `actionable`).
+   * - Round 1 with step 1 not known to be closed (changes/round-one-finish-all-fields, DD-3): the server's sign-off asks
+   *   every Assessed field the page draws and looks at no role, so the mapper (`toReviewVm`) passes `all` whoever reads.
+   * The TPB and the PPU never read it (core only, round 2).
    */
   readonly scope?: LeadScope;
 }
@@ -174,8 +178,10 @@ export interface FieldState {
    */
   readonly tocReviewed: boolean;
   /**
-   * Finish is refused while this field stays so (the server's `endOnFinish` / `endRoundTwoOnFinish`): a core field not
-   * `handled`. The PPU has no Finish: never.
+   * Finish is refused while this field stays so: an Assessed field of the reader's `scope` that is not `handled`: a core
+   * field with the `core` scope (round 2's `endRoundTwoOnFinish`), any Assessed field with `all` (the round-1 sign-off's
+   * `unreviewedKeys`, the Lead's `all` scope). The PPU has no Finish: never. The mapper decides which fields reach here
+   * (hidden ones are not built), so a hidden empty optional field is never counted.
    */
   readonly blocksFinish: boolean;
   /** The mark the card draws: null on a field that is not assessed; a commented field carries the comment mark only (F-029). */

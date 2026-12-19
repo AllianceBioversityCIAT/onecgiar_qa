@@ -12,6 +12,7 @@ import {
 import {
   bearer,
   buildAssessmentApp,
+  seedEmptySnapshots,
   type AssessmentApp,
 } from './support/assessment-app.js';
 import {
@@ -242,7 +243,8 @@ describe('Journey 1: two assessors share round 1, step 1 closes, every result ge
     await a
       .send('put', resultPath('/validations', R1), {
         token: policy(),
-        body: { validated: true, fieldKeys: ASSESSED.slice(3) },
+        // The sign-off asks for every Assessed field the page draws (changes/round-one-finish-all-fields): all but the commented one are approved.
+        body: { validated: true, fieldKeys: ASSESSED.slice(1) },
       })
       .expect(200);
 
@@ -314,11 +316,11 @@ describe('Journey 1: two assessors share round 1, step 1 closes, every result ge
       token: policy2(),
       body: { fieldKey: FIELD_B, body: 'The date looks wrong' },
     });
-    // FR-4: A's own write after A's sign-off must not list A.
+    // FR-4: A's own write after A's sign-off must not list A (approving the field A commented is a real change).
     await a
       .send('put', resultPath('/validations', R1), {
         token: policy(),
-        body: { validated: true, fieldKeys: [ASSESSED[2]!] },
+        body: { validated: true, fieldKeys: [FIELD_A] },
       })
       .expect(200);
 
@@ -376,17 +378,24 @@ describe('Journey 1: two assessors share round 1, step 1 closes, every result ge
     });
   });
 
-  it('FR-5 "Assessed by" in order of first action: A signs off R4 after B greened it, so R4 lists B then A (whatever the user ids)', async () => {
-    const res = await a.send('post', resultPath('/finish', R4), {
+  it('FR-5 "Assessed by" in order of first action: A signed off R4 after B greened it (under the previous rule, grey fields left), so R4 lists B then A (whatever the user ids); the sign-off now refuses it', async () => {
+    // A result signed off with grey fields before this change keeps its row; a sign-off now needs every shown field reviewed.
+    a.world.reviewers.push({
+      assessmentId: assessmentOf(4)!.id,
+      userId: A,
+      asAdmin: false,
+      firstAt: DAY_2,
+      lastAt: DAY_2,
+      lastChangeAt: null,
+      signedAt: DAY_2,
+    });
+    const refused = await a.send('post', resultPath('/finish', R4), {
       token: policy(),
     });
 
-    expect(res.status).toBe(200);
+    expectError(refused, 409, 'ASSESSMENT_FIELDS_UNREVIEWED');
+    expect(refused.body.error.fields).toEqual(ASSESSED.slice(1));
     expect(B).toBeGreaterThan(A);
-    expect(res.body.data.assessedBy).toEqual([
-      { id: B, nickname: B_NICK },
-      { id: A, nickname: A_NICK },
-    ]);
     // R5 (ended before the deploy) is the migration backfill's case, not this journey's.
     const rows = (await worklist()).filter((r) => r.resultCode !== R5);
     expect(
@@ -1303,12 +1312,20 @@ async function reminderWorld(): Promise<AssessmentApp> {
     resultTypeKey: 'policy_change',
     resultId: 781,
   });
-  await a
-    .send('post', resultPath('/finish', 5003), { token: policy() })
-    .expect(200);
-  await a
-    .send('post', resultPath('/finish', 5004), { token: policy2() })
-    .expect(200);
+  // The sign-off reads the snapshot for the page's fields, and asks for all of them approved (changes/round-one-finish-all-fields).
+  await seedEmptySnapshots(a);
+  for (const [code, token] of [
+    [5003, policy()],
+    [5004, policy2()],
+  ] as const) {
+    await a
+      .send('put', resultPath('/validations', code), {
+        token,
+        body: { validated: true, fieldKeys: ASSESSED },
+      })
+      .expect(200);
+    await a.send('post', resultPath('/finish', code), { token }).expect(200);
+  }
   a.world.timelineUsers.push({
     timelineId: 1,
     userId: a.users.admin.id,

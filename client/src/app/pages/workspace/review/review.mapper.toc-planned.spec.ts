@@ -111,11 +111,13 @@ describe('Review: ToC questions follow toc.planned_result', () => {
     expect(tocOf(vm).toc!.programs).toBe(1);
   });
 
-  it('a hidden question does not block Finish: only the visible grey cores are named, by label', () => {
+  it('a hidden question does not block Finish: only the visible grey Assessed fields are named, by label', () => {
+    // changes/round-one-finish-all-fields: round 1 names every shown Assessed field, core or not (the fixture's Countries and
+    // Regions are grey and not core); a question the Yes drops is not shown, so it is not named.
     const before = toReviewVm(view(null, { entriesCore: true, noBranchCore: false }));
-    expect(before.finishBlockedBy).toEqual(['ToC contributions']);
+    expect(before.finishBlockedBy).toEqual(['ToC contributions', 'Financial resources', 'Narrative', 'Countries', 'Regions']);
     const yes = toReviewVm(view('Yes', { entriesCore: true }));
-    expect(yes.finishBlockedBy).toEqual(['ToC contributions']);
+    expect(yes.finishBlockedBy).toEqual(['ToC contributions', 'Countries', 'Regions']);
     expect(cardIds(yes)).not.toContain('toc.narrative');
   });
 
