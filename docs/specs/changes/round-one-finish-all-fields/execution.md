@@ -131,3 +131,4 @@ Leader: assumptions only → not a continuation.
 - **Delta:** 2,142 LOC committed against the ~1,600 raised budget (+542, +34%) with T-4, T-5, T-6 still pending. Review rounds 3/12 (on plan).
 - **Cause:** T-3's pinning snapshot is 742 generated lines (the full round-1 `open()` answer) — the sizing counted no snapshot file. Without it, hand-written LOC is 1,400.
 - **Stop:** "No mandate widens pre-approval: an owner brief that says "never stop" or "treat every gate as approved" pre-approves routine gates only." Awaiting Santi.
+- **Decision (Santi, 2026-12-19):** budget raised to ~3,000 LOC (snapshots counted), 12 review rounds; continue with T-4.
