@@ -138,6 +138,8 @@ Plus every server spec that calls `open()` (the helper extraction) and the store
 |---|---|---|
 | 6 | ~800 (≈260 prod, ≈540 test; most of the 24 spec/e2e files in §9.1 change by a code or message name only; store fakes add ≈40) | 9 |
 
+**Raised 2026-12-19 (Santi, T-2 gate):** ~1,600 LOC and 12 review rounds. Cause: the T-1 parity table (423 test lines) and the T-2 tx-handle specs ran far above the sizing; 765 LOC after 2 of 6 tasks.
+
 ## 11. Premise Ledger
 
 Count: 10 rows — 10 verified, 0 `UNVERIFIED`.

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Budget | 6 tasks · ~800 LOC (≈260 prod, ≈540 tests) · 9 review rounds (`design.md` §10) |
+| Budget | 6 tasks · ~1,600 LOC · 12 review rounds (raised from ~800 / 9 by Santi 2026-12-19) (`design.md` §10) |
 | Branch | `feat/round-one-finish-all-fields` (from `origin/staging`); to `dev` via a `-dev` copy |
 | Depth | Standard |
 | PR strategy | Same branch: `dev` (qatest) → `staging` with Yeck's OK → `staging → main` PR by Cris. Over 400 LOC but mostly test renames; one PR, reviewed back first (T-1..T-4), then front (T-5) |
