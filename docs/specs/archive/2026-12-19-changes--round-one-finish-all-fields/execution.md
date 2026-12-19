@@ -326,3 +326,31 @@ Leader: assumptions only → not a continuation.
 - **Narrow width:** Chrome would not go below 668 px window (598 px viewport); at that width the review page uses its mobile layout, the round-1 warn step on 10332 shows "1 field still needs your review. Approve or comment on it to finish." + the reason + the "Description of Result" link + "Review them"; no horizontal overflow. PASS at 598 px; a true 390 px phone check was not possible from this browser.
 - **Not walked:** screen-reader re-announcement of the warn alert; acting Admin with a failed step read (covered by T-5a specs).
 - **Staging:** Santi reports Yeck's OK (2026-12-19) to merge `feat/round-one-finish-all-fields` → `staging`.
+
+### T-6: Reviewer FAIL (attempt 1) and fix (2026-12-19)
+
+- Reviewer FAIL (summary; full report in the session): (1) `docs/qa-context.md` "There is no "Finish anyway" in round 1." was absolute — contradicts design §7 Exception (acting Admin, step read found nothing, core-only list empty) and the Admin-after-close warn step; (2) T-6 walk case (3) "an empty optional field and a dropped ToC question stay hidden and do not block" was not walked (10332 had no empty optional field; the ToC KPI questions hidden by "mapped to a ToC KPI? = No" are a visibility condition, not the `toc.planned_result` branch) and the second walk block dropped it from the gap list.
+- Fix (1): sentence scoped to "While step 1 is open the warn step offers only "Review them", no "Finish anyway" (an acting Admin whose step lookup failed may still see it; the server then refuses with the same list)."
+- Fix (2), option (b) chosen by the Leader: **case (3) recorded as an explicit HITL gap.** Covered by automated gates only: T-4 service spec "hidden empty optional + dropped ToC → accepted" (`assessment-ends.service.spec.ts`) and the DD-5 `drawnOnPage` table (server `assessment-rules.spec.ts`) with its front twin (`review.field-state.spec.ts`, 78 table rows + 24 single cases, 0 missing).
+- Open HITL gaps (owner informed): case (3) on real data; 390 px phone width (checked at 598 px); screen-reader re-announcement.
+
+### T-6: Docs and HITL walk on qatest
+
+- **Final status:** PASS (attempt 2)
+- **Date:** 2026-12-19
+- **Attempts:** 2 (attempt-1 FAIL and fix recorded above)
+- **Requirements covered:** RFA-R-4 (`docs/qa-context.md` states the round-1 Finish rule), all scenarios end to end on real data except case (3), which is an explicit HITL gap covered by automated gates
+- **Files changed:** `docs/qa-context.md` (one sub-bullet under QA flow step 1; last sentence scoped in attempt 2), `execution.md`
+- **Walk:** 10332 round 1 cases 1–5 PASS; 10185 round-2 Lead unchanged PASS; 598 px width PASS (blocks above)
+- **Reviewer:** **PASS** — sentence matches design §7 incl. the Exception; case (3) gap explicit and the named gates exist (`assessment-ends.service.spec.ts:790-819`, DD-5 tables server + front)
+- **ADVISORY:** the bracket could say "the server then names the fields" (the page's own list is empty in that fallback); not changed
+- **Staging:** merged `436ccf2e` with Yeck's OK (code); this docs fix follows as docs-only
+- **spawns:** reviewer (2 rounds, same agent) 13 calls, 47509 tokens first round; second round not reported by host
+
+## Summary (all tasks complete, 2026-12-19)
+
+- **Tasks:** 7/7 `[x]` (T-1, T-2, T-3, T-4, T-5, T-5a, T-6). Rework: T-4 ×1, T-5 ×1, T-5a ×2, T-6 ×1; no HALT, no Pivot.
+- **Spec amendments (Santi, at gates):** §6.2 literal `'—'` (T-1 gate); budget ×3; §7 no "Finish anyway" in round 1 → T-5a; §6.2 ownList + dash object entries; T-5a warn step names fields; §7 acting-Admin Exception; DD-7 text corrected.
+- **Budget:** ~4,700 LOC committed vs ~5,500 (raised from ~800); review rounds 13 vs 14.
+- **Delivery:** `dev` `b2bfbfdf` (qatest walk), `staging` `436ccf2e` (Yeck OK); PR #31 staging → main.
+- **Open HITL gaps:** case (3) on real data; 390 px phone; screen reader.

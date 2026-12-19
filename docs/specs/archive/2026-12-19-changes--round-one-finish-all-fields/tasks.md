@@ -139,7 +139,7 @@ T-5 ───────────────┘ (T-5 needs only the 409 con
 
 ## T-6: Docs and HITL walk on qatest
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-4, T-5, T-5a
 - **Requirements:** RFA-R-4 (`docs/qa-context.md`), all scenarios end to end on real data
