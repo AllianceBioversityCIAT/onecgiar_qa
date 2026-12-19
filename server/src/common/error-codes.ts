@@ -379,7 +379,7 @@ export const ERROR_CATALOG = {
   ASSESSMENT_FIELDS_UNREVIEWED: {
     status: 409,
     message:
-      'Some fields are still grey with no comment. Review them, or use Release as is.',
+      'Some fields are still grey with no comment. Approve or comment on them.',
   },
   ASSESSMENT_NOT_UNFINISHED: {
     status: 409,

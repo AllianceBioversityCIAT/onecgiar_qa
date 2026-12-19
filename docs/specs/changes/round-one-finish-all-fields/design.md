@@ -143,6 +143,8 @@ Plus every server spec that calls `open()` (the helper extraction) and the store
 
 **Raised again 2026-12-19 (Santi, T-3 tripwire):** ~3,000 LOC (generated snapshots counted) and 12 review rounds. Cause: the T-3 pinning snapshot (742 generated lines); 2,142 LOC after 3 of 6 tasks.
 
+**Raised a third time 2026-12-19 (Santi, decided in advance at the T-4 tripwire):** ~5,500 LOC and 14 review rounds. Cause: two rework rounds that added parity rows and the e2e snapshot fixtures; 4,288 LOC after T-4.
+
 ## 11. Premise Ledger
 
 Count: 10 rows — 10 verified, 0 `UNVERIFIED`.

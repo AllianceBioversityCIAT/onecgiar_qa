@@ -44,7 +44,6 @@ import {
   AssessmentCommentNotDeletableError,
   AssessmentCommentNotOpenError,
   AssessmentAdminOnlyError,
-  AssessmentCoreUncommentedError,
   AssessmentFieldsUnreviewedError,
   AssessmentNotUnfinishedError,
   AssessmentPpuStepMissingError,
@@ -81,9 +80,8 @@ import {
 } from './assessment.store.js';
 import {
   closeOutcome,
-  endOnFinish,
+  drawnOnPage,
   unreviewedKeys,
-  type CoreFieldState,
 } from './assessment-rules.js';
 import type { ReviewerCaller } from './acting-role.js';
 import {
@@ -976,16 +974,19 @@ export class AssessmentService {
   /**
    * FR-14, FR-15, FR-16, FR-17, FR-21 (design 7.5, DD-5): Finish assessment.
    * Round 1, step 1 not closed (FR-2, design 7.1; `upcoming` and a timeline on hold
-   * count, as the state `lockForWrite` judged under the share lock): a sign-off. After
-   * the core check below (409 `ASSESSMENT_CORE_UNCOMMENTED`) it records the reviewer's
+   * count, as the state `lockForWrite` judged under the share lock): a sign-off. Every
+   * Assessed field the review page draws must be green or carry a live comment, core or
+   * not (changes/round-one-finish-all-fields: else 409 `ASSESSMENT_FIELDS_UNREVIEWED`
+   * naming them, nothing written). Then it records the reviewer's
    * `signed_at` and a `signoff` audit row; it ends nothing, queues no release and
    * leaves the result `pending` for every reviewer. The rest of this comment is the
    * end (round 2, and the step-1 Admin finish after the close).
    * The same steps as a validation, in the same lock order. Under the
-   * assessment lock the end rule reads the core fields of the PINNED version:
+   * assessment lock the round-2 end rule reads the core fields of the PINNED version:
    * none, or none grey, ends it `quality_assessed` (OQ-2); a grey core field
-   * with no non-withdrawn comment is a 409 `ASSESSMENT_CORE_UNCOMMENTED` naming
-   * the keys (OQ-9); otherwise it is `returned`. Either way Assessed by is the
+   * neither validated nor escalated is a 409 `ASSESSMENT_CORE_UNDECIDED` naming
+   * the keys; otherwise it is `escalated`. The Admin's finish after the close reads
+   * the FR-6 table. Either way Assessed by is the
    * caller. The end is ONE conditional UPDATE on `status = 'pending'`: of
    * several concurrent finishes the database lets one through and the others
    * get 409 `ASSESSMENT_FINISHED`, whatever the order they read the row in.
@@ -1229,7 +1230,23 @@ export class AssessmentService {
       version,
       user,
     };
-    return await this.unitOfWork.run(async ({ assessments }) => {
+    // @akili-spec changes/round-one-finish-all-fields (RFA-R-1, RFA-R-3, DD-7): the pool and network
+    // half of the page's fields (configuration, catalog, snapshot) is read HERE, before any lock, and
+    // only for a round-1 finish whose step 1 the pre-lock judgment does not call closed. Round 2, TPB,
+    // PPU and the Admin after the close never read them, so they gain none of the view's failure modes.
+    const stepBefore =
+      membership.round === 1
+        ? roleStepState(findRoleStep(decision.row.role)!, {
+            steps: timeline.steps,
+            now,
+            hasLoad,
+          })?.state
+        : undefined;
+    const fieldSources =
+      membership.round === 1 && stepBefore !== 'closed'
+        ? await this.fieldSourcesOf(timeline, membership)
+        : null;
+    return await this.unitOfWork.run(async ({ assessments, relocks }) => {
       const locked = await this.lockForWrite(assessments, context);
       const state = new Map(
         (await assessments.findValidations(locked.id)).map((row) => [
@@ -1340,19 +1357,38 @@ export class AssessmentService {
           state,
         );
       }
-      const commented = new Set(
-        await assessments.findCommentedFieldKeys(locked.id),
+      // @akili-spec changes/round-one-finish-all-fields (RFA-R-1, RFA-NFR-1, RFA-NFR-2; design 6.1-6.3):
+      // the sign-off asks for every Assessed field the review page DRAWS: the same view fields `open()`
+      // builds (the store half read through THIS transaction), the page's three hide rules, and the
+      // step-1 close's "live" comment definition (not withdrawn, not deleted). A field neither green
+      // nor live-commented is a 409 that rolls back, core or not. No `readCurrent`: the live Reporting
+      // call that only fills a value would hold the row locks across the network. When the pre-lock
+      // judgment said `closed` but the locked state says it is not (a reopen between the two reads),
+      // the three pool/network reads happen here, under the locks: rare, and accepted (design 6.1 *Race*).
+      const sources =
+        fieldSources ?? (await this.fieldSourcesOf(timeline, membership));
+      const { view } = await this.roundViewOf({
+        reads: { assessments, relocks },
+        sources,
+        membership,
+        assessment: locked,
+        role: decision.row.role,
+        annotation: {
+          roundOneGreens: new Set<string>(),
+          thread: [],
+          userId: user.id,
+          ownDecisions: new Map(),
+          ended: false,
+        },
+      });
+      const missing = unreviewedKeys(
+        drawnOnPage(view.sections),
+        state,
+        await assessments.findLiveCommentedFieldKeys(locked.id),
       );
-      const coreStates: CoreFieldState[] = core.map((key) => ({
-        key,
-        validated: state.get(key) ?? false,
-        commented: commented.has(key),
-      }));
-      // OQ-2: in round 1 any comment, core or not, sends the result back.
-      const outcome = endOnFinish(coreStates, commented.size > 0);
-      if (typeof outcome === 'object') {
+      if (missing.length > 0) {
         // Rolls the transaction back: a row created for this request goes with it.
-        throw new AssessmentCoreUncommentedError([...outcome.fieldKeys]);
+        throw new AssessmentFieldsUnreviewedError(missing);
       }
       // FR-2, FR-3 (design 7.1, DD-11): Finish in round 1 is a sign-off. It ends nothing,
       // queues no release and makes no comment visible; it stays `pending` for every reviewer.
@@ -4223,6 +4259,8 @@ export class AssessmentService {
    * Everything a round adds on top (the thread, the other steps' marks, the
    * Lead's scope, `ownDecisions`) rides in `annotation`. The live call that
    * only fills the current value of a changed field is `readCurrent`, never made here.
+   * Only `open()` passes it: the round-1 sign-off must NOT, or it would hold the
+   * row locks across a network call to Reporting (a spec pins it).
    */
   private async roundViewOf(input: {
     reads: RoundViewReads;

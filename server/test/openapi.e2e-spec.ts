@@ -566,7 +566,6 @@ describe('OpenAPI document (e2e)', () => {
           '403': ['ASSESSMENT_READ_ONLY'],
           '404': ['ASSESSMENT_NOT_FOUND'],
           '409': [
-            'ASSESSMENT_CORE_UNCOMMENTED',
             'ASSESSMENT_CORE_UNDECIDED',
             'ASSESSMENT_FIELDS_UNREVIEWED',
             'ASSESSMENT_FINISHED',
