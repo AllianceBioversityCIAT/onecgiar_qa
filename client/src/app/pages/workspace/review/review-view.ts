@@ -248,8 +248,20 @@ export class ReviewView {
   protected readonly warnText = computed(() => {
     const one = this.openCount() === 1;
     const base = one ? 'field still needs your review.' : 'fields still need your review.';
-    // FR-2 / FR-6: what stays unreviewed when step 1 closes leaves a result with no comment Not finished in round 1.
-    return this.signoffMode() ? `${base} Unless someone reviews or comments on ${one ? 'it' : 'them'}, ${one ? 'it' : 'they'} will leave the result Not finished in round 1 when step 1 closes.` : base;
+    // RFA-R-2/R-3 (amended 2026-12-19): round 1 with step 1 open or unknown has no "Finish anyway": Finish needs them handled.
+    return this.finishAnywayAllowed() ? base : `${base} Approve or comment on ${one ? 'it' : 'them'} to finish.`;
+  });
+  /**
+   * Round 1 with the step not known closed: no "Finish anyway" (the same condition as `roundOneUnreviewedMessage`, never
+   * `signoffMode`). One exception (design 7, Santi 2026-12-19, T-5a attempt-2 gate; DD-6 fallback): an acting Admin whose step
+   * read ended without a step keeps it while the core-only list the page names from "unknown = closed" is empty, so Finish still
+   * reaches the server and its 409 `ASSESSMENT_FIELDS_UNREVIEWED` names the fields. An assessor, or a caller with the step
+   * known open, never gets it.
+   */
+  protected readonly finishAnywayAllowed = computed(() => {
+    if (this.store.view()?.round === 2 || this.roundOneStepClosed()) return true;
+    const actingAdminStepUnknown = this.store.actingRoles().length > 0 && this.store.stepOne() === null && !this.store.stepReadPending();
+    return actingAdminStepUnknown && !this.finishBlocked();
   });
   protected readonly skippedCount = this.skipped.asReadonly();
   /** Why the server did not finish it (core fields still open…). */

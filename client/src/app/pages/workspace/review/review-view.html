@@ -342,6 +342,7 @@
               [canFinish]="page.canFinish"
               [warnCount]="openCount()"
               [warnText]="warnText()"
+              [canFinishAnyway]="finishAnywayAllowed()"
               [resolvedCount]="tally().count"
               [countWord]="tally().verb === 'approved' ? 'approved' : 'reviewed'"
               [commentedCount]="tally().verb === 'approved' ? page.otherHandled : page.commented"

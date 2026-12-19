@@ -138,7 +138,7 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       // Santi, 14-Dec-2026: a round-1 Finish while step 1 is open is only a sign-off; assessors read "cannot be undone"
       // or "finished" as final and asked to undo it.
       stepOne('in_progress');
-      api.view.mockReturnValue(of(coreGreen()));
+      api.view.mockReturnValue(of(allReviewed()));
       const el = await open();
       await toConfirm(el);
       const confirm = text(el.querySelector('[role="alertdialog"]'));
@@ -150,7 +150,7 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
     });
 
     it('without the closing day (the step list could not be read) it still says until step 1 closes', async () => {
-      api.view.mockReturnValue(of(coreGreen()));
+      api.view.mockReturnValue(of(allReviewed()));
       const el = await open();
       await toConfirm(el);
       expect(text(el.querySelector('[role="alertdialog"]'))).toContain(
@@ -169,13 +169,53 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       expect(confirm).not.toContain('keep editing');
     });
 
-    it('the "Finish anyway" warning says those fields leave the result Not finished in round 1 unless someone reviews or comments on them', async () => {
+    it('RFA-R-2/R-3: round 1, step open, open fields: the warn step has "Review them", no "Finish anyway", and says Finish needs them approved or commented', async () => {
+      stepOne('in_progress');
       api.view.mockReturnValue(of(coreGreen()));
       const el = await open();
       byName(el, 'Finish assessment')!.click();
       await settle();
-      expect(text(footer(el))).toContain('3 fields still need your review. Unless someone reviews or comments on them, they will leave the result Not finished in round 1 when step 1 closes.');
+      expect(text(footer(el))).toContain('3 fields still need your review. Approve or comment on them to finish.');
+      expect(byName(el, 'Review them')).toBeDefined();
+      expect(byName(el, 'Finish anyway')).toBeUndefined();
+      expect(text(footer(el))).not.toContain('Finish anyway');
+    });
+
+    it('RFA-R-2 (c): with the step not read (unknown) the warn step has no "Finish anyway" either, for an assessor (no acting role: the exception is the Admin\'s)', async () => {
+      api.view.mockReturnValue(of(coreGreen()));
+      const el = await open();
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      expect(byName(el, 'Review them')).toBeDefined();
+      expect(byName(el, 'Finish anyway')).toBeUndefined();
+    });
+
+    // Exception (design 7, Santi 2026-12-19, T-5a attempt-2 gate): an acting Admin whose step read ended without a step is shown
+    // the core-only list ("unknown = closed"); with that list empty the warn step keeps "Finish anyway" so the server's 409 can
+    // still name the fields. The click-through to that 409 is in `changes/round-one-finish-all-fields, T-5`.
+    it('RFA-R-2 exception: an acting Admin with an unknown step and no core field open keeps "Finish anyway" in round 1, with today\'s warning text', async () => {
+      asAdmin();
+      api.view.mockReturnValue(of({ ...coreGreen(), actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' }));
+      const el = await open();
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      expect(byName(el, 'Review them')).toBeDefined();
       expect(byName(el, 'Finish anyway')).toBeDefined();
+      expect(text(footer(el))).toContain('3 fields still need your review.');
+      expect(text(footer(el))).not.toContain('Approve or comment on');
+      expect(footer(el).querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('after the step-1 close the Admin keeps "Finish anyway" and today\'s warning text in round 1', async () => {
+      asAdmin();
+      stepOne('closed');
+      api.view.mockReturnValue(of({ ...coreGreen(), actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' }));
+      const el = await open();
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      expect(byName(el, 'Finish anyway')).toBeDefined();
+      expect(text(footer(el))).toContain('3 fields still need your review.');
+      expect(text(footer(el))).not.toContain('Approve or comment on');
     });
 
     it('after the sign-off the page stays writable, says it in a toast, and the notice lists who finished and who changed it later', async () => {
@@ -484,22 +524,55 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       };
     };
 
-    it('footer copy, round 1 step open: names the non-core field with "field" (not "core field"), as a link, and offers no finish', async () => {
+    // T-5a (amendment 2026-12-19): with an Assessed field still open the round-1 page stops at the warn step while step 1 is
+    // open or unknown: there is no "Finish anyway" to reach the confirm, so the warn step carries the words AND the links (RFA-R-2).
+    it('round 1 step open, the non-core description open: Finish stops at the warn step, which names the field and links to it (no "Finish anyway", no confirm, no finish call)', async () => {
       stepOne('in_progress');
       api.view.mockReturnValue(of(descriptionOpen()));
       const el = await open();
       await toConfirm(el);
+      expect(text(footer(el))).toContain('1 field still needs your review. Approve or comment on it to finish.');
       expect(text(footer(el).querySelector('[role="alert"]'))).toBe('Approve or comment on this field first: Description of Result.');
       expect(byName(footer(el), 'Go to Description of Result')).toBeDefined();
-      expect(byName(footer(el), 'Finish assessment')!.hasAttribute('disabled')).toBe(true);
+      expect(byName(footer(el), 'Review them')).toBeDefined();
+      expect(byName(footer(el), 'Finish anyway')).toBeUndefined();
+      expect(el.querySelector('[role="alertdialog"]')).toBeNull();
       expect(api.finish).not.toHaveBeenCalled();
+      byName(footer(el), 'Go to Description of Result')!.click();
+      await settle();
+      expect(document.activeElement?.id).toBe('review-field-general.description');
     });
 
-    it('footer copy: step 1 not known (the step list says nothing), same words', async () => {
+    it('step 1 not known (the step list says nothing): the same warn step, with the name and the link, no "Finish anyway"', async () => {
       api.view.mockReturnValue(of(descriptionOpen()));
       const el = await open();
       await toConfirm(el);
+      expect(text(footer(el))).toContain('1 field still needs your review. Approve or comment on it to finish.');
       expect(text(footer(el).querySelector('[role="alert"]'))).toBe('Approve or comment on this field first: Description of Result.');
+      expect(byName(footer(el), 'Go to Description of Result')).toBeDefined();
+      expect(byName(footer(el), 'Finish anyway')).toBeUndefined();
+      expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    });
+
+    it('approving one of two open fields drops it from the warn step list without a reload', async () => {
+      stepOne('in_progress');
+      const base = descriptionOpen();
+      // Description (General information) and Regions (Geography) are the two open fields.
+      api.view.mockReturnValue(of({ ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.key === 'geo.regions' ? { ...f, validated: false } : f)) })) }));
+      const el = await open();
+      await toConfirm(el);
+      expect(text(footer(el).querySelector('[role="alert"]'))).toBe('Approve or comment on these fields first: Description of Result, Regions.');
+      expect(byName(footer(el), 'Go to Regions')).toBeDefined();
+      // The write answers with the whole green set: every Assessed field but Regions is green once Description is approved.
+      const greens = base.sections.flatMap((sec) => sec.fields).filter((f) => f.mode === 'assessed' && f.key !== 'geo.regions').map((f) => ({ fieldKey: f.key, validated: true }));
+      api.setValidations.mockReturnValueOnce(of(summary({ validations: greens })));
+      byName(el, 'Approve Description of Result')!.click();
+      await settle();
+      expect(api.view).toHaveBeenCalledTimes(1); // no reload
+      expect(text(footer(el).querySelector('[role="alert"]'))).toBe('Approve or comment on this field first: Regions.');
+      expect(byName(footer(el), 'Go to Description of Result')).toBeUndefined();
+      expect(byName(footer(el), 'Go to Regions')).toBeDefined();
+      expect(text(footer(el))).toContain('1 field still needs your review.');
     });
 
     it('the footer after the step-1 close keeps the core-only list and its words (the Admin\'s Finish after the close)', async () => {
@@ -517,6 +590,68 @@ describe('ReviewView of a shared round 1 (changes/round-one-shared-assessment, T
       const el = await open();
       await toConfirm(el);
       expect(text(footer(el).querySelector('[role="alert"]'))).toBe('Approve or comment this core field first: ToC contributions.');
+    });
+
+    // Exception to "no Finish anyway" (design 7, Santi 2026-12-19, T-5a attempt-2 gate; DD-6 fallback). An acting Admin whose step
+    // read ended without a step sees the core-only list: with every core field green the page has nothing to name, so Finish
+    // anyway stays and the server's 409 `ASSESSMENT_FIELDS_UNREVIEWED` names the non-core fields it asks.
+    it('(a) an acting Admin, step unknown, core green, non-core grey: "Finish anyway" is there, and clicking through to Finish shows the server\'s 409 naming the fields', async () => {
+      asAdmin();
+      api.view.mockReturnValue(of({ ...descriptionOpen(), actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' }));
+      api.finish.mockReturnValueOnce(refusal(409, 'ASSESSMENT_FIELDS_UNREVIEWED', 'raw server text', ['general.description']));
+      const el = await open();
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      expect(text(footer(el))).toContain('1 field still needs your review.');
+      expect(text(footer(el))).not.toContain('Approve or comment on it to finish');
+      expect(footer(el).querySelector('[role="alert"]')).toBeNull(); // the page names nothing: the core-only list is empty
+      expect(byName(footer(el), 'Review them')).toBeDefined();
+      byName(footer(el), 'Finish anyway')!.click();
+      await settle();
+      expect(el.querySelector('[role="alertdialog"]')).not.toBeNull();
+      expect(byName(footer(el), 'Finish assessment')!.hasAttribute('disabled')).toBe(false);
+      byName(footer(el), 'Finish assessment')!.click();
+      await settle();
+      expect(api.finish).toHaveBeenCalledTimes(1);
+      const alert = text(footer(el).querySelector('[role="alert"]'));
+      expect(alert).toBe('Approve or comment on this field first: Description of Result.');
+      expect(alert).not.toMatch(/release/i);
+      expect(byName(footer(el), 'Go to Description of Result')).toBeDefined();
+    });
+
+    it('(b) an acting Admin, step unknown, a core field grey: the warn step names it and links to it, with no "Finish anyway"', async () => {
+      asAdmin();
+      const base = coreGreen();
+      api.view.mockReturnValue(
+        of({
+          ...base,
+          sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.key === 'toc.entries' ? { ...f, validated: false } : f)) })),
+          actingRoles: ['ASSESSOR'],
+          actingRole: 'ASSESSOR',
+        }),
+      );
+      const el = await open();
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      expect(text(footer(el).querySelector('[role="alert"]'))).toBe('Approve or comment on this field first: ToC contributions.');
+      expect(byName(footer(el), 'Go to ToC contributions')).toBeDefined();
+      expect(text(footer(el))).toContain('Approve or comment on them to finish.');
+      expect(byName(footer(el), 'Review them')).toBeDefined();
+      expect(byName(footer(el), 'Finish anyway')).toBeUndefined();
+      expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+      expect(api.finish).not.toHaveBeenCalled();
+    });
+
+    it('(d) an acting Admin with the step KNOWN open never gets "Finish anyway", even with no core field open', async () => {
+      asAdmin();
+      stepOne('in_progress');
+      api.view.mockReturnValue(of({ ...descriptionOpen(), actingRoles: ['ASSESSOR'], actingRole: 'ASSESSOR' }));
+      const el = await open();
+      byName(el, 'Finish assessment')!.click();
+      await settle();
+      expect(text(footer(el))).toContain('1 field still needs your review. Approve or comment on it to finish.');
+      expect(byName(footer(el), 'Review them')).toBeDefined();
+      expect(byName(footer(el), 'Finish anyway')).toBeUndefined();
     });
 
     it('409 ASSESSMENT_FIELDS_UNREVIEWED with the step UNKNOWN: reloads and names the fields in the round-one words, never "release as is"', async () => {
