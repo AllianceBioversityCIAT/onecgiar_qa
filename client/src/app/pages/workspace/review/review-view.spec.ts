@@ -9,6 +9,7 @@ import { AiSuggestionEvent, AiSuggestionView } from '../../../core/api/ai-sugges
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import {
   AssessmentComment,
+  AssessmentField,
   AssessmentView,
   CommentThread,
   DecisionResult,
@@ -1234,16 +1235,21 @@ describe('ReviewView on the assessment API', () => {
       const toConfirm = async (el: HTMLElement) => {
         byName(el, 'Finish assessment')!.click();
         await settle();
-        byName(el, 'Finish anyway')!.click(); // the fixture has open fields
+        byName(el, 'Finish anyway')?.click(); // only while the fixture still has open fields
         await settle();
       };
       /** The Admin finishing after step 1 closed (FR-10): the finish ends the result, so the confirm announces it. */
       const afterClose = () => stepOne('closed');
 
-      /** toc.entries (core, grey) carries a comment that still stands: the server takes the finish (Returned to program). */
+      /**
+       * toc.entries (core, grey) carries a comment that still stands: the server takes the finish (Returned to program). Round 1
+       * names every shown Assessed field not reviewed (changes/round-one-finish-all-fields), so the fixture's grey non-core
+       * fields (Countries, Regions) are approved here: these rows are about the core field.
+       */
       const tocCommented = (): AssessmentView => {
         const base = viewFixture();
-        return { ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.key === 'toc.entries' ? { ...f, comments: [comment({ id: 9 })] } : f)) })) };
+        const reviewed = (f: AssessmentField): AssessmentField => (f.key === 'toc.entries' ? { ...f, comments: [comment({ id: 9 })] } : f.mode === 'assessed' && !f.core ? { ...f, validated: true } : f);
+        return { ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map(reviewed) })) };
       };
 
       it('P2-4138: a grey core field with no comment: the confirm step names it, announces no outcome and offers no finish', async () => {
@@ -1252,7 +1258,8 @@ describe('ReviewView on the assessment API', () => {
         const dialog = text(el.querySelector('[role="alertdialog"]')!);
         expect(dialog).not.toContain('Returned to program');
         expect(dialog).not.toContain('The result becomes');
-        expect(text(el.querySelector('qa-review-footer [role="alert"]')!)).toBe('Approve or comment this core field first: ToC contributions.');
+        // RFA-R-2: the footer names every shown Assessed field not reviewed (the fixture's Countries and Regions are grey too), and says "field", not "core field".
+        expect(text(el.querySelector('qa-review-footer [role="alert"]')!)).toBe('Approve or comment on these fields first: ToC contributions, Countries, Regions.');
         const confirm = byName(el.querySelector('qa-review-footer')!, 'Finish assessment')!;
         expect(confirm.disabled).toBe(true);
         confirm.click();

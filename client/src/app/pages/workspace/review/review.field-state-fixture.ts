@@ -31,8 +31,10 @@ const notImplemented = { decision: 'not_implemented' as const, body: 'Accepted, 
 /** The accepted round-1 comment that takes it: its decision is optional (`decisionRequired` false). */
 const accepted = { state: 'accepted' as const, choices: ['escalate', 'not_implemented'] as const, decisionRequired: false };
 
-const R1: FieldReader = { round: 1, mode: 'assessor' };
-const STEP1: FieldReader = { mode: 'assessor' };
+// changes/round-one-finish-all-fields (DD-3): the page reads round 1 (step 1 open) with the `all` finish scope: the server's
+// sign-off asks every shown Assessed field, core or not. Show rules do not read it, so the hiding rows keep their values.
+const R1: FieldReader = { round: 1, mode: 'assessor', scope: 'all' };
+const STEP1: FieldReader = { mode: 'assessor', scope: 'all' };
 const LEAD: FieldReader = { round: 2, mode: 'lead' };
 /** FR-11: a result not finished in round 1: every Assessed field is the Lead's. */
 const LEAD_ALL: FieldReader = { round: 2, mode: 'lead', scope: 'all' };
@@ -63,7 +65,7 @@ export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
     field: core({ comments: [withdrawn] }),
     expect: { ...base, blocksFinish: true },
   },
-  { name: 'R1 Assessed not core, grey: pending, never blocks Finish', reader: R1, field: core({ core: false }), expect: base },
+  { name: 'R1 Assessed not core, grey: pending, blocks Finish (the round-1 sign-off asks every shown Assessed field)', reader: R1, field: core({ core: false }), expect: { ...base, blocksFinish: true } },
   {
     name: 'R1 view field: not counted, no mark',
     reader: R1,
@@ -73,10 +75,11 @@ export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
   { name: 'step-1 server (no round): read as round 1', reader: STEP1, field: core({ comments: [open] }), expect: { ...base, handled: true, mark: 'commented', tocReviewed: true } },
   // ---- F-033: hidden when empty ----
   {
+    // `blocksFinish` is the reader's rule on a field the caller built; a hidden field is never built (the page drops it, so nothing is named: see review.field-state.spec.ts, DD-5 rows).
     name: 'R1 empty field Reporting does not require: hidden when empty',
     reader: R1,
     field: core({ core: false, required: false, value: null }),
-    expect: { ...base, hiddenWhenEmpty: true },
+    expect: { ...base, blocksFinish: true, hiddenWhenEmpty: true },
   },
   {
     name: 'R1 empty core field Reporting does not require: never hidden (Finish needs it)',
@@ -85,17 +88,17 @@ export const FIELD_STATE_CASES: readonly FieldStateCase[] = [
     expect: { ...base, blocksFinish: true },
   },
   {
-    name: 'R1 empty optional field with a withdrawn comment: never hidden',
+    name: 'R1 empty optional field with a withdrawn comment: never hidden, and not reviewed: blocks Finish (J-9)',
     reader: R1,
     field: core({ core: false, required: false, value: null, comments: [withdrawn] }),
-    expect: base,
+    expect: { ...base, blocksFinish: true },
   },
   // reopen-step-one FR-6 (T-10): the program changed the field in Reporting before the re-lock.
   {
-    name: 'R1 empty optional field marked "Changed in Reporting Tool": never hidden (the tag and the current value must be seen)',
+    name: 'R1 empty optional field marked "Changed in Reporting Tool": never hidden (the tag and the current value must be seen), blocks Finish',
     reader: R1,
     field: core({ core: false, required: false, value: null, changedInReporting: { detectedAt: at, value: 'Filled in after the release' } }),
-    expect: base,
+    expect: { ...base, blocksFinish: true },
   },
   {
     name: 'R1 empty optional view field marked "Changed in Reporting Tool", Reporting down (no value): never hidden',

@@ -96,7 +96,7 @@ T-5 ───────────────┘ (T-5 needs only the 409 con
 
 ## T-5: Front — round-1 Finish block, message, step-read flag
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** —
 - **Requirements:** RFA-R-2 (footer before click; removal without reload; refusal the page did not foresee; BUT it must NOT show "Release as is" to an assessor), RFA-R-3 (page side), RFA-NFR-1, RFA-NFR-3

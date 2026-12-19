@@ -254,8 +254,10 @@ export interface ReviewVm {
    */
   readonly finishTo: string;
   /**
-   * P2-4138: labels of the core fields that are grey with no comment that still stands, in page order. The server
-   * refuses Finish while any is left (409 `ASSESSMENT_CORE_UNCOMMENTED`), so the page names them instead of an outcome.
+   * P2-4138: labels of the fields the server refuses Finish for, in page order, so the page names them instead of an
+   * outcome. Round 1 with step 1 open or unknown: every shown Assessed field that is grey with no comment that still
+   * stands, core or not (409 `ASSESSMENT_FIELDS_UNREVIEWED`, changes/round-one-finish-all-fields); step 1 closed
+   * (`allAssessedAsked`): the core ones only, as before; round 2 / TPB: per reader (`FieldReader.scope`).
    */
   readonly finishBlockedBy: readonly string[];
   /** The same fields as `finishBlockedBy`, with their keys (the footer links to each). */
@@ -1510,7 +1512,12 @@ export function toReviewVm(
   // The TPB and the PPU write no check and no comment: the cards offer nothing, the threads take the decisions.
   const cardAct = canAct && !judge;
   // The one field-state rule (T1, `core/domain/field-state.ts`): handled, counted, blocking Finish, ToC reviewed.
-  const fieldReader = { round: view.round, mode, scope };
+  // changes/round-one-finish-all-fields (DD-3, P-5): the reader's `scope` is read only by `blocksFinish`. The server's
+  // round-1 sign-off (step 1 open) asks every shown Assessed field and looks at no role, so the footer names them all:
+  // the finish scope is `all` there. Step 1 closed (`allAssessedAsked`) and round 2 read what they read before. The
+  // mapper's own `scope` above (show rules, `greyCores`, `othersGreen`) is untouched, so nothing is un-hidden.
+  const finishScope: LeadScope = view.round !== 2 && !allAssessedAsked ? 'all' : scope;
+  const fieldReader = { round: view.round, mode, scope: finishScope };
   const stateOf = (f: AssessmentField) => fieldState(f, fieldReader);
   const resolved = (f: AssessmentField) => stateOf(f).handled;
   const counted = assessed.filter((f) => stateOf(f).counted);
@@ -1546,7 +1553,8 @@ export function toReviewVm(
       open: 0,
     });
   }
-  // The server's refusal (`endOnFinish`): a grey core field with no non-withdrawn comment.
+  // Round 1, step 1 open or unknown: the server's sign-off refusal, `ASSESSMENT_FIELDS_UNREVIEWED`: a shown Assessed field
+  // neither green nor commented (`finishScope` is `all`). Step 1 closed: the core ones only, as before.
   // Round 2 (contract § 4.3): `ASSESSMENT_CORE_UNDECIDED`, a grey core field with no escalate.
   // TPB (P2-3916 § 6): `ASSESSMENT_CORE_UNDECIDED`, an escalated item with no TPB decision. The PPU has no Finish.
   const blocked = assessed.filter((f) => stateOf(f).blocksFinish);
@@ -1687,6 +1695,14 @@ export function fieldsUnreviewedMessage(names: readonly string[]): string {
   return names.length
     ? `Review or comment on ${names.length === 1 ? 'this field' : 'these fields'}, or release the result as is: ${names.join(', ')}.`
     : '';
+}
+
+/**
+ * Round 1 with step 1 open (changes/round-one-finish-all-fields, RFA-R-2): the sign-off needs every shown Assessed field
+ * approved or commented, so the reason says "field", not "core field", and has no Admin-only "release as is".
+ */
+export function roundOneUnreviewedMessage(names: readonly string[]): string {
+  return names.length ? `Approve or comment on ${names.length === 1 ? 'this field' : 'these fields'} first: ${names.join(', ')}.` : '';
 }
 
 export function coreUncommentedMessage(names: readonly string[]): string {
