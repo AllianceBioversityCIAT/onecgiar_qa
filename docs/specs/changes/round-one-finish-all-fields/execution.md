@@ -90,3 +90,5 @@ Leader: assumptions only → not a continuation.
 
 **Decisions made:** Reviewer diff delivered by file (219 lines) instead of inline. **Issues:** none.
 **Budget running totals:** tasks 2/6 · LOC 765/~800 (T-1 546 + T-2 219) · review rounds 2/9. LOC near the plan with 4 tasks left — T-3/T-4/T-5 will exceed it; flagged at this gate.
+
+**T-2 gate decision (Santi, 2026-12-19):** budget raised to ~1,600 LOC and 12 review rounds (`design.md` §10, `tasks.md` header); continue with T-3.
