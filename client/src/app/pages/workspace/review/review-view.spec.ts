@@ -111,7 +111,8 @@ describe('ReviewView on the assessment API', () => {
     return harness.routeNativeElement as HTMLElement;
   };
   const text = (el: Element) => el.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-  const buttons = (el: Element) => [...el.querySelectorAll('button')];
+  // The ⓘ help next to the Lead / TPB choices (R2-6 / R2-7) explains them; it is not an action button.
+  const buttons = (el: Element) => [...el.querySelectorAll<HTMLButtonElement>('button:not([data-testid="lead-choice-help"])')];
   const byName = (el: Element, name: string) => buttons(el).find((b) => (b.getAttribute('aria-label') ?? text(b)) === name);
   /** F-068: "Approve all" (was "Check all") carries the pending count in its name. */
   const approveAll = (el: Element) => buttons(el).find((b) => /^Approve all( \(\d+\))?$/.test(text(b)));
