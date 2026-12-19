@@ -294,3 +294,13 @@ Leader: assumptions only → not a continuation.
 
 **ADVISORY (not gating, carry to T-6 walk):** `review-view.ux.spec.ts` `toConfirm` uses `?.click()`; while an acting Admin's step read is pending the warn step may show no names (Finish disabled meanwhile); warn-step `role="alert"` re-announced on every approval — screen-reader check at T-6.
 **Budget running totals:** tasks 6/7 · LOC ≈4,605 (T-1 546 · T-2 219 · T-3 1,377 · T-5 815 · T-4 1,331 · T-5a 317) vs ~5,500 · review rounds 12/14.
+
+### T-6: Docs and HITL walk on qatest — in progress
+
+- **Status:** `[~]` — docs done and merged to `dev`; HITL walk by Santi pending
+- **Date:** 2026-12-19
+- `docs/qa-context.md`: new sub-bullet under QA flow step 1, "Finish in round 1" (Santi, 2026-12-19, after Mariagiulia's report) — commit 96fe97c1
+- Merge to `dev` via `feat/round-one-finish-all-fields-dev` (from `origin/dev`, 16 commits cherry-picked clean, no conflicts): server unit exit 0 / 3400, e2e exit 0 / 1922, server build 0; client review+core exit 0 / 1862, `ng build` 0. Merged `--no-ff` into `dev` as `b2bfbfdf` and pushed; feature branch and `-dev` copy pushed to origin
+- Note: the regression `.snap` was rewritten with LF by vitest on the dev copy (content identical); restored before the merge
+- Walk (owed by Santi, on a round-1 result with step 1 open and at least one non-core Assessed field — Disqualifier): (1) non-core grey → Finish shows the warn step naming it with a link, no "Finish anyway"; server refuses with the same list if forced; (2) approve/comment → list shrinks without reload, Finish signs off; (3) an empty optional field and a dropped ToC question stay hidden and do not block; (4) a round-2 Lead result finishes as before; (5) phone width footer; plus advisories: screen-reader re-announcement of the warn-step alert; warn step while an acting Admin's step read is pending
+- Then: Yeck's OK for `staging` (KZ-assessment--step-1-assessment-1)
