@@ -140,6 +140,8 @@ Plus every server spec that calls `open()` (the helper extraction) and the store
 
 **Raised 2026-12-19 (Santi, T-2 gate):** ~1,600 LOC and 12 review rounds. Cause: the T-1 parity table (423 test lines) and the T-2 tx-handle specs ran far above the sizing; 765 LOC after 2 of 6 tasks.
 
+**Raised again 2026-12-19 (Santi, T-3 tripwire):** ~3,000 LOC (generated snapshots counted) and 12 review rounds. Cause: the T-3 pinning snapshot (742 generated lines); 2,142 LOC after 3 of 6 tasks.
+
 ## 11. Premise Ledger
 
 Count: 10 rows — 10 verified, 0 `UNVERIFIED`.
