@@ -61,7 +61,7 @@
 | Target | `docs/specs/general-setup/task.md` — Consumers / Done conventions |
 | Edit | "When a design says a case table is copied into a second spec (parity), the task that owns the second copy carries a mechanical completeness check in its Done: a row-by-row diff of inputs and expected values between the two files, reported as `<n> rows, 0 missing`. (KZ-changes--round-one-finish-all-fields-1)" |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-19) |
 
 ### P2
 
@@ -71,7 +71,7 @@
 | Target | AKILI methodology — `/akili-specify` task template (parity / copied tables) |
 | Edit | Same rule as P1, for the methodology's task template. |
 | Severity | High |
-| Status | pending |
+| Status | upstreamed (2026-12-19, docs/specs/kaizen/upstream-2026-12-19.md) |
 
 ### P3
 
@@ -81,7 +81,7 @@
 | Target | `docs/specs/general-setup/design.md` — Conventions → Reversion challenge |
 | Edit | "When a change removes or hides a UI control, list what the user could reach only through it (content, links, server paths) and say where each one lives after the change. (KZ-changes--round-one-finish-all-fields-2)" |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-19) |
 
 ### P4
 
@@ -91,4 +91,4 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Recurrence +1 (KZ-changes--round-one-finish-all-fields-3): three tripwires on test LOC (~800 → ~5,500); count generated snapshots and copied parity tables as their own lines in the budget. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-19) |
