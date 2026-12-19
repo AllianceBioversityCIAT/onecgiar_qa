@@ -19,6 +19,10 @@ import { ASSESSMENT_UNIT_OF_WORK } from '../../src/assessment/assessment.unit-of
 import { WORKLIST_STORE } from '../../src/assessment/worklist.store.js';
 import { UpstreamUnavailableError } from '../../src/users/catalogs/catalogs.errors.js';
 import { SNAPSHOT_STORE } from '../../src/ingestion/snapshot-store.port.js';
+import {
+  SNAPSHOT_SK_PREFIX,
+  snapshotKeyOf,
+} from '../../src/ingestion/load-rules.js';
 import { RESULTS_FEED } from '../../src/ingestion/results-feed.port.js';
 import { presenceConfig } from '../../src/config/presence.config.js';
 import { releaseConfig } from '../../src/config/release.config.js';
@@ -48,7 +52,7 @@ import { createFakeDynamoClient } from './fake-dynamodb-client.js';
 import { InMemoryAiUsageStore } from './in-memory-ai-usage.js';
 import { InMemoryPresenceStore } from './in-memory-presence.js';
 import { PRESENCE_STORE } from '../../src/assessment/presence.store.js';
-import { FakeSnapshotStore } from './fake-snapshot-store.js';
+import { emptySnapshotOf, FakeSnapshotStore } from './fake-snapshot-store.js';
 import {
   FakeClock,
   InMemoryIdempotencyStore,
@@ -135,6 +139,23 @@ export function withoutRequestMeta(body: {
     ...meta
   } = body.meta ?? {};
   return { ...body, meta };
+}
+
+/**
+ * changes/round-one-finish-all-fields: the round-1 sign-off reads the snapshot (the page's fields),
+ * so a membership that is finished needs one, as every membership has in production (the snapshot is
+ * written before its membership and never deleted). Puts an EMPTY snapshot (no value, no label) at
+ * the key of every membership of the world that has none, under the key the in-memory store derives
+ * for it (`SNAP#<code>` by default). A snapshot a test stored itself is left alone.
+ */
+export async function seedEmptySnapshots(a: AssessmentApp): Promise<void> {
+  for (const m of a.world.memberships) {
+    const sk = snapshotKeyOf(
+      m.snapshotSk ?? `${SNAPSHOT_SK_PREFIX}${m.resultCode}`,
+    );
+    if ((await a.snapshots.get(m.resultCode, sk)) !== null) continue;
+    a.snapshots.putAt(m.resultCode, sk, emptySnapshotOf(m));
+  }
 }
 
 /** `at` is the clock of the services (inside step 1 by default). */

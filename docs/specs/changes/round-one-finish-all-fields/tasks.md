@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Budget | 7 tasks · ~3,000 LOC · 12 review rounds (raised from ~800 / 9, then ~1,600, by Santi 2026-12-19) (`design.md` §10) |
+| Budget | 7 tasks · ~5,500 LOC · 14 review rounds (raised from ~800 / 9, then ~1,600, then ~3,000, by Santi 2026-12-19) (`design.md` §10) |
 | Branch | `feat/round-one-finish-all-fields` (from `origin/staging`); to `dev` via a `-dev` copy |
 | Depth | Standard |
 | PR strategy | Same branch: `dev` (qatest) → `staging` with Yeck's OK → `staging → main` PR by Cris. Over 400 LOC but mostly test renames; one PR, reviewed back first (T-1..T-4), then front (T-5) |
@@ -71,7 +71,7 @@ T-5 ───────────────┘ (T-5 needs only the 409 con
 
 ## T-4: Server — strict round-1 sign-off in `finishAt`
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1, T-3
 - **Requirements:** RFA-R-1 (all scenarios, incl. BUT it must NOT accept because non-core; AND IT MUST use the step-1 close "live" definition; nothing written on refusal), RFA-R-3 (round 2 unchanged; step-1 close unchanged; Admin-after-close unchanged), RFA-R-4 (Swagger), RFA-NFR-2

@@ -1907,12 +1907,14 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
 
   /** In the transaction: the world already holds this transaction's own writes, so the read store's answer is the stored one. */
   findComments(assessmentId: number): Promise<CommentRecord[]> {
+    this.world.writeLog.push('findComments');
     return new InMemoryAssessmentStore(this.world).findComments(assessmentId);
   }
 
   findReportingChanges(
     timelineResultId: number,
   ): Promise<ReportingChangeRecord[]> {
+    this.world.writeLog.push('findReportingChanges');
     return new InMemoryAssessmentStore(this.world).findReportingChanges(
       timelineResultId,
     );

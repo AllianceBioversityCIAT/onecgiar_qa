@@ -209,3 +209,39 @@ Leader: assumptions only → not a continuation.
 - ADVISORY: `review-view.ux.spec.ts:241` `?.click()` hides whether the button was expected; after fix 1, a spec that the warn count and the named list agree for one core + one non-core grey field.
 
 **T-4 / T-5a attempt-1 gate decisions (Santi, 2026-12-19):** (1) amend §6.2: label lookup follows the page's `ownList`; an object entry whose value reads as `—` (or a one-item list of one) is empty — T-4 server, T-5a front parity rows; (2) T-5a warn step names every missing field with links (RFA-R-2). Spec text fix: DD-7 row corrected to match §6.1 *When it runs* (no change of meaning — the code already follows §6.1). Named conformance checks for the next Reviewers: "conformance to `design.md` §6.2 as amended again 2026-12-19" and "§7 *No Finish anyway* bullet as amended 2026-12-19".
+
+### T-4: Server — strict round-1 sign-off in `finishAt`
+
+- **Final status:** PASS (attempt 2)
+- **Date:** 2026-12-19
+- **Attempts:** 2 (attempt 1 FAIL logged above)
+- **Skills / effort:** nestjs, nestjs-testing, tdd (task list) · effort `high` → `xhigh` on rework
+- **Requirements covered:** RFA-R-1 (all scenarios: non-core grey refused naming it; nothing written; all reviewed → sign-off as today; withdrawn/deleted not live; hidden fields never block; core under the new code), RFA-R-3 (round 2, TPB, PPU, closed-step Admin, step-1 close unchanged — spies), RFA-R-4 (Swagger, AGENTS.md), RFA-NFR-1 (server side of DD-5, incl. amended §6.2), RFA-NFR-2 (atomic refusal)
+
+**Attempt 2**
+- files changed this attempt: `server/src/assessment/assessment-rules.ts`, `assessment-rules.spec.ts`, `assessment/AGENTS.md`, `server/test/support/fake-snapshot-store.ts`, `assessment-app.ts`, `assessment-seed.ts`; task total 22 server files (+1331 / −170)
+- port: `ownListOf` (copied `SUBFIELD_LISTS` ∪ `field.subfieldLists`), `labelOf` restricted to the own list, `evidenceEntry → valueOnly → scalarText` for object entries
+- page-vs-amendment differences (page followed): `{ value: 7 }` labelled only when `lists` names `value`; `evidenceEntry` ported (`is_public_file:false` → `access:'Private'` → drawn)
+- regression found and fixed: attempt 1's value import of `emptySnapshotOf` into `assessment-seed.ts` pulled `AppModule` into `sp-export.service.spec.ts` → unhandled env-validation rejection, unit run exit 1 (`Errors 1 error`). **Leader miss:** the attempt-1 evidence re-run grepped only test counts and recorded VERIFIED; re-runs now check the exit code and the `Errors` line
+- rows: P1a/P1b/P2a/P2b/P3a/P3b/P4a/P4b, O1–O6 (same inputs and results as the front table T-5a derived independently), server-only P1/P2 claimed-first, L1, O7, O8, E1, E2
+- red pre-port: `expected [ 'general.optional' ] to deeply equal []` (P1, O1–O4, E1) and the reverse (P2, P3b, L1)
+- falsifiers: search every list → 4 red; every object non-empty → 5 red; 13 further mutants each red; attempt-1 dash falsifiers re-run (7 and 10 red)
+- verification (Implementer): unit `src/assessment src/common` exit 0, 3400 passed | 9 skipped; e2e 68 files 1923 passed; build 0; boot `IMPORT OK`
+- evidence re-run (Leader inline): VERIFIED — unit exit 0, 3400 passed; e2e exit 0, 1923; build 0
+- Reviewer: **PASS** — `ownListOf`/`listsOf`/`labelOf`/`readsAsDash`/`evidenceEntry`/`valueOnly` match the page line for line; rows worked by hand; `emptySnapshotOf` move behaviour-neutral; removed attempt-1 row covered by P4a and `LABELS` rows
+- runtime events: none
+- spawns: implementer 136 calls, 313800 tokens, ended complete; reviewer 10 calls, 101950 tokens, ended complete (attempt-1 reviewer 20 calls, 109979 tokens, ended complete)
+
+**Attempt-1 facts kept (see in-progress block):** red `promise resolved "{ status: 'pending', …(4) }" instead of rejecting`; auto-validated unreachable (`assertWritable` → `AssessmentFinishedError`), pinned; `readCurrent` never passed at sign-off, pinned; fakes now log tx reads (statement pin 12 → 18); `ASSESSMENT_CORE_UNCOMMENTED` removed from the finish 409 Swagger list (class and catalog entry kept, DD-4); journey R4 rewritten over a seeded legacy sign-off row.
+
+**§9.1 server sweep:** changed — src `assessment.service.ts`, `assessment-rules.ts`, `assessment.controller.ts`, `common/error-codes.ts`, `common/api-response.ts`, `assessment/AGENTS.md`; specs `assessment-ends`, `assessment-reviewers`, `assessment-rules`, `common/error-codes`; e2e `openapi`, `assessment-ends`, `round-one-shared-assessment.journey`; plus (sign off with grey non-core fields) `assessment-round-two-end`, `assessment-lead-scope` (TPB spy), e2e `assessment-concurrency`, `assessment-privacy`. Unchanged and green — `assessment.errors.ts`, `round-two-rules.ts`, `step-close.service.ts`, `step-two-readiness.ts`, `http-exception.filter.ts` and their specs; e2e `assessment-admin-actions`, `assessment-admin-acting`.
+
+**ADVISORY (not gating):** page line cites go stale with client edits (name functions, or note the commit); server `labelOf` narrower type than the page's; add `evidence-entry.ts` to the AGENTS.md "change together" sentence. Attempt 1: journey R4 proves the order over a seeded row; 18 statements under the lock (optional saving).
+**Decisions made:** stale page line cites in `design.md` §6.2 (client shifted +2 after b62dc912) left as of the verified commit; code cites refreshed.
+**Budget running totals:** tasks 5/7 · LOC 4,288 committed after this commit (T-1 546 · T-2 219 · T-3 1,377 · T-5 815 · T-4 1,331) vs ~3,000 → **TRIPWIRE**; review rounds 9/12.
+
+## Budget tripwire: after T-4 (2026-12-19)
+
+- **Delta:** 4,288 LOC against ~3,000 (+1,288, +43%); T-5a (~500 more) and T-6 pending. Review rounds 9/12 (T-5a attempt-2 review in flight → 10).
+- **Cause:** two rework rounds that added parity rows (T-4 +414 in attempt 2) and the e2e fixture changes (snapshots seeded for every membership).
+- **Decision:** Santi decided this stop in advance on 2026-12-19 ("si suena la alarma, sube el presupuesto y sigue") — not `auto-approved`. Budget raised to ~5,500 LOC and 14 review rounds.
