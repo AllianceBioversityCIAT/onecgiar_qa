@@ -132,3 +132,48 @@ Leader: assumptions only → not a continuation.
 - **Cause:** T-3's pinning snapshot is 742 generated lines (the full round-1 `open()` answer) — the sizing counted no snapshot file. Without it, hand-written LOC is 1,400.
 - **Stop:** "No mandate widens pre-approval: an owner brief that says "never stop" or "treat every gate as approved" pre-approves routine gates only." Awaiting Santi.
 - **Decision (Santi, 2026-12-19):** budget raised to ~3,000 LOC (snapshots counted), 12 review rounds; continue with T-4.
+
+### T-5 (in progress): attempt 1 — Reviewer FAIL (2026-12-19)
+
+- files changed: 15 client files (+802 / −78) — see final entry
+- verification (Implementer): scoped 94 files / 1825 passed; full client 3170 passed | 1 skipped; `ng build` green. Leader re-run: VERIFIED (1825 passed, build 0; Node 26 on PATH — default Node 20 refused by the Angular CLI)
+- spawns: implementer 168 calls, 304793 tokens, ended partial (assumptions only) — above the persona's 60-call checkpoint bound without a checkpoint report
+- Reviewer FAIL (verbatim):
+  1. **Discovered Issue:** The DD-5 copy in `client/src/app/pages/workspace/review/review.field-state.spec.ts` (rule 3, ToC branch) leaves out the server row `'a dropped question with a live comment stays (staysOnPage, :246-247)'` (`assessment-rules.spec.ts:633-639`: `tocWith('Yes', { [NARRATIVE]: { comments: [comment('open')] } })` → contains NARRATIVE). The front has 9 single ToC rows against the server's 10. The likely cause: the front reads the ToC through `named`, which filters out reviewed fields, so a live-commented question can never show up there, and the ToC section draws no cards (`review.mapper.ts:1530`). As a result the front table never checks that a commented dropped question stays drawn.
+     * **Violated Rule:** `design.md` §9 DD-5 says "Parity by one case table copied into the server `drawnOnPage` spec and the front field-state/mapper spec". The T-5 brief says "DD-5 parity rows copied from T-1 … with the same expected values". RFA-NFR-1 says "the server never refuses on a field the page hides". A missing row means this case has no parity check at all.
+     * **Remediation Suggestion:** Add the row. Assert it as drawn but not named: read the ToC VM's field list from `toReviewVm(...).sections.find(s => s.isToc).toc`, or use the page's `shown` set, so the test shows NARRATIVE is drawn. Also assert that `named` leaves it out, because it is reviewed. Keep the expected value equal to the server's (drawn).
+- ADVISORY (attempt 1): warn text `review-view.ts:251-252` stale for round-1 sign-off ("Finish anyway" always leads to a disabled Finish) — raised to Santi at the T-5 gate; footer list shows only in the confirm step (P2-4138 mechanism, check at T-6 walk); `canFinish: false` hides rather than disables while the step read is pending; acting Admin with failed step read gets "field" wording over a core-only list until the 409.
+- Rework: attempt 2, effort bumped `high` → `xhigh`.
+
+### T-5: Front — round-1 Finish block, message, step-read flag
+
+- **Final status:** PASS (attempt 2)
+- **Date:** 2026-12-19
+- **Attempts:** 2 (attempt 1 FAIL logged above)
+- **Skills / effort:** angular-developer, impeccable-bridge (task list) · effort `high` → `xhigh` on rework
+- **Requirements covered:** RFA-R-2 (footer names every shown field before Finish; removal without reload; 409 not foreseen → reload and names; no "Release as is" to an assessor), RFA-R-3 (page side: round 2 / TPB / Admin-after-close `finishBlockedBy` unchanged), RFA-NFR-1 (DD-5 table copied, 82 → 82 rows, incl. the three amended `'—'` kinds), RFA-NFR-3 (English copy, existing footer links)
+
+**Attempt 1** — see the in-progress block above (FAIL: one DD-5 ToC row missing). Red on unchanged code (verbatim): `an empty but required non-core grey field blocks Finish — AssertionError: expected [] to deeply equal [ 'Optional one' ]` (48 failed | 97 passed). Falsifiers: (1) mapper scope `all` in round 1 → 33 red, `expected [ 'general.optional' ] to deeply equal []`; (2) no `finally` → 12 red, `the read fails: the flag is cleared and Finish is on (the server decides) — expected true to be false`; (3) message by `signoffMode` → `Received: "Review or comment on this field, or release the result as is: Description of Result."`.
+
+**Attempt 2**
+- files changed: `client/src/app/pages/workspace/review/review.field-state.spec.ts` (+13, the missing row)
+- sweep: server `drawnOnPage` table → front copy row by row: 5 `it.each` tables / 58 rows, 0 mismatches; 24 single rows each side; 0 missing
+- falsifier: `isHiddenByPlannedResult` without live-comment protection → only the new row red (`- "toc.narrative"`), reverted
+- verification (Implementer): 94 files / 1826 passed; `ng build` exit 0. Leader re-run: VERIFIED (1826 passed, build 0; Node 26 on PATH)
+- Reviewer: **PASS** — FAIL closed; drawn read not vacuous (FINANCIAL absent); tables spot-checked against the server
+- runtime events: none
+- spawns: implementer 35 calls, 144260 tokens, ended complete; reviewer not reported by host (attempt-1 reviewer 11 calls, 106609 tokens, ended complete)
+
+**Files changed (task total):** `client/src/app/core/api/assessment-api.ts`, `core/domain/field-state.ts`, `core/http/api-envelope.ts`, `pages/workspace/review/{review-store.ts, review-store.step-one.spec.ts (new tests), review-view.ts, review-view.round-one.spec.ts, review-view.round-one.tester.spec.ts, review-view.spec.ts, review.field-state-fixture.ts, review.field-state.spec.ts, review.mapper.ts, review.mapper.spec.ts, review.mapper.round-one-reporting-change.spec.ts, review.mapper.toc-planned.spec.ts}` (+815 / −78)
+
+**§9.1 client sweep (Implementer):** changed — the 15 files above (`review-view.round-one.tester.spec.ts` was not in §9.1 but broke and was updated); judged unchanged — `assessment.models.ts`, `assessment-api.spec.ts`, `api-envelope.spec.ts`, `field-state.spec.ts`, `review.mapper.judge.spec.ts`, `review.not-implemented.spec.ts`; `coreUncommentedMessage` test kept (closed-step footer, older servers).
+
+**Not Done / Assumptions (Implementer attempt 1, verbatim excerpts)**
+- Admin footer after the close: with the step known closed, the footer keeps today's core-only list and `coreUncommentedMessage` ("core field"). `roundOneUnreviewedMessage` is used whenever the step is not known closed, including an unknown step for an acting Admin; there the list is still core-only (today's "unknown = closed" view) until the server's 409 names the rest.
+- Stale warn text (for the T-6 HITL walk): in round 1 with step 1 open, any open field now blocks Finish, so `Finish anyway` leads to a confirm step whose button is disabled and whose reason lists the fields. The warn text ("Unless someone reviews or comments on them… Not finished in round 1…") is stale for a sign-off. I did not change the warn flow because it is outside the brief; it may deserve a copy decision.
+- Flag ownership in `loadStepOne`: the call that asked owns the flag; a load for another result is protected by `this.seq`.
+- TPB and round 1: no role gate on `finishScope`, per design.
+
+**ADVISORY (not gating):** attempt-1 list above; attempt 2 — the drawn read depends on the ToC first-card `id` = key scheme; a shared `tocDrawnKeys(vm)` helper would hold that assumption in one place.
+**Issues:** attempt-1 Implementer ran 168 tool calls without a checkpoint report (persona bound 60).
+**Budget running totals:** tasks 4/6 (T-4 in flight) · LOC 2,957 (T-1 546 · T-2 219 · T-3 1,377 · T-5 815) vs ~3,000 · review rounds 5/12. T-4 will cross the budget — tripwire expected at T-4 finalize.

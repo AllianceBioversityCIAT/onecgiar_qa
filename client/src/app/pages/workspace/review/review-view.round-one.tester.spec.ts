@@ -53,6 +53,15 @@ const coreGreen = (over: Partial<AssessmentView> = {}): AssessmentView => {
   };
 };
 
+/**
+ * Every Assessed field approved and no comment. Round 1 with step 1 open names every shown Assessed field, core or not
+ * (changes/round-one-finish-all-fields, RFA-R-2), so a sign-off that must go through needs all of them reviewed.
+ */
+const allReviewed = (over: Partial<AssessmentView> = {}): AssessmentView => {
+  const base = coreGreen(over);
+  return { ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.mode === 'assessed' ? { ...f, validated: true } : f)) })) };
+};
+
 describe('ReviewView, shared round 1 — Tester gaps (changes/round-one-shared-assessment)', () => {
   let api: FakeApi;
   let harness: RouterTestingHarness;
@@ -79,7 +88,7 @@ describe('ReviewView, shared round 1 — Tester gaps (changes/round-one-shared-a
   const toConfirm = async (el: HTMLElement) => {
     byName(el, 'Finish assessment')!.click();
     await settle();
-    byName(el, 'Finish anyway')!.click(); // the description is still grey
+    byName(el, 'Finish anyway')?.click(); // only while a field is still open (none left in `allReviewed`)
     await settle();
   };
   const stepOneOpen = () => {
@@ -126,7 +135,7 @@ describe('ReviewView, shared round 1 — Tester gaps (changes/round-one-shared-a
 
     it('FR-4 / FR-2 "Two sign-offs": my sign-off after another reviewer\'s shows the server\'s list as sent: no "changed later by" on the earlier one', async () => {
       stepOneOpen();
-      api.view.mockReturnValue(of(coreGreen({ assessment: { status: 'pending', assessedBy: [{ id: 7, nickname: 'ana' }], signoffs: [signoff()], finishedAt: null } })));
+      api.view.mockReturnValue(of(allReviewed({ assessment: { status: 'pending', assessedBy: [{ id: 7, nickname: 'ana' }], signoffs: [signoff()], finishedAt: null } })));
       api.finish.mockReturnValue(of(summary({ status: 'pending', signoffs: [signoff(), signoff({ id: ME, nickname: 'mchen', signedAt: B_DAY })] })));
       const el = await open();
       expect(text(notice(el))).toBe('Finished by ana on 09 Dec 2026');
@@ -164,7 +173,7 @@ describe('ReviewView, shared round 1 — Tester gaps (changes/round-one-shared-a
 
     it('FR-2 "A signs off", BUT NOT: the toast is the sign-off one, never an end ("returned" / "Quality Assessed"), and no read-only banner follows', async () => {
       stepOneOpen();
-      api.view.mockReturnValue(of(coreGreen()));
+      api.view.mockReturnValue(of(allReviewed()));
       api.finish.mockReturnValue(of(summary({ status: 'pending', signoffs: [signoff({ id: ME, nickname: 'mchen' })] })));
       const el = await open();
       await toConfirm(el);
