@@ -197,6 +197,71 @@ describe('Round 1 Finish scope: every shown Assessed field (changes/round-one-fi
         expect(names).toEqual(expected ? [KEY] : []);
       });
 
+      // Amended again 2026-12-19 (design 6.2, T-4 attempt-1 gate): the label lookup follows `ownList` (the field's own list is the
+      // ONE list of `labels` no subfield names; a claimed list is one in the field's `subfieldLists` or the page's `SUBFIELD_LISTS`,
+      // e.g. `toc_levels`), and an object entry whose value reads as '—' is empty too. Each row is a field that is optional,
+      // non-core, grey, uncommented, outside the ToC. Row for row the server's `which list labels an id` and `an object entry
+      // whose value reads as the dash` tables in `assessment-rules.spec.ts`, same inputs, same expected value (the last 7 rows are
+      // O7, O8, E1, E2 and the key-order P1, P2 and one-item-list L1): [name, value, labels, subfieldLists, drawn?].
+      type Labels = Record<string, Record<string, string | null>>;
+      it.each<[string, unknown, Labels | null, Record<string, string> | undefined, boolean]>([
+        // P1: two lists; the unclaimed one (the own list) labels 7 as the dash, the claimed subfield list labels it 'Real'. Own wins: dash.
+        ['P1 own list says dash, claimed list (field subfieldLists) says Real', 7, { own_list: { '7': '—' }, grade_list: { '7': 'Real' } }, { grade: 'grade_list' }, false],
+        ['P1 own list says dash, claimed list (page SUBFIELD_LISTS toc_levels) says Real', 7, { own_list: { '7': '—' }, toc_levels: { '7': 'Real' } }, undefined, false],
+        // P2: the reverse. Own says Real, the claimed list says dash: Real wins.
+        ['P2 own list says Real, claimed list (field subfieldLists) says dash', 7, { own_list: { '7': 'Real' }, grade_list: { '7': '—' } }, { grade: 'grade_list' }, true],
+        ['P2 own list says Real, claimed list (page SUBFIELD_LISTS toc_levels) says dash', 7, { own_list: { '7': 'Real' }, toc_levels: { '7': '—' } }, undefined, true],
+        // P3: "another list of the field" (the existing row above), but exactly one list is unclaimed. Only that list labels the id.
+        ['P3 the one unclaimed list holds the dash, the claimed list does not know 7', 7, { tag_levels: { '1': 'Score 1' }, other_list: { '7': '—' } }, { level_tag: 'tag_levels' }, false],
+        ['P3 the one unclaimed list does not know 7, the claimed list holds the dash', 7, { tag_levels: { '7': '—' }, other_list: { '1': 'Score 1' } }, { level_tag: 'tag_levels' }, true],
+        // P4: two unclaimed lists, no own list: every list is read in order and the first label found wins.
+        ['P4 two unclaimed lists, the dash one first', 7, { list_a: { '7': '—' }, list_b: { '7': 'Real' } }, undefined, false],
+        ['P4 two unclaimed lists, the dash one second', 7, { list_a: { '7': 'Real' }, list_b: { '7': '—' } }, undefined, true],
+        // O: an object entry whose value reads as the dash.
+        ['O1 [{ value: dash }]', [{ value: '—' }], null, undefined, false],
+        ['O2 [{ value: 7 }] with the own list labelling 7 as the dash', [{ value: 7 }], { own_list: { '7': '—' } }, undefined, false],
+        ['O3 { value: dash } as the whole value', { value: '—' }, null, undefined, false],
+        ['O4 [{ value: dash, directory_user: x }]', [{ value: '—', directory_user: 'x' }], null, undefined, false],
+        ['O5 [{ value: Real }]', [{ value: 'Real' }], null, undefined, true],
+        ['O6 [{ value: dash }, { value: dash }]', [{ value: '—' }, { value: '—' }], null, undefined, true],
+        // O7: `note` is a second filled subfield, so the entry is not its value alone: it reads "Value: — · Note: x".
+        ['O7 { value: dash } with another filled subfield', [{ value: '—', note: 'x' }], null, undefined, true],
+        // O8: two unclaimed lists, so there is no own list and `value` is unnamed: the id stays raw ('7'), not the dash.
+        ['O8 { value: id } with no own list and `value` unnamed: the id stays raw', [{ value: 7 }], { list_a: { '7': '—' }, list_b: { '1': 'One' } }, undefined, true],
+        // E1: `is_public_file` makes it an evidence entry and the flag is dropped, leaving { value } alone: the dash.
+        ['E1 evidence flag dropped: { value: dash, is_public_file: true }', [{ value: '—', is_public_file: true }], null, undefined, false],
+        // E2: a private evidence with no link gains `access: 'Private'`, so it reads "Value: — · Access: Private".
+        ['E2 a private evidence gains `access`: { value: dash, is_public_file: false }', [{ value: '—', is_public_file: false }], null, undefined, true],
+        // Key order: the claimed list comes FIRST in `labels`. Only the field's own list labels the id, whatever comes first;
+        // a lookup over every list would read 'Real' in P1 (draw the field the page hides) and the dash in P2 (hide the one it names).
+        [
+          'P1 (claimed list first in key order) own says dash, a claimed list earlier says Real',
+          7,
+          { toc_levels: { '7': 'Real' }, own_list: { '7': '—' } },
+          undefined,
+          false,
+        ],
+        [
+          'P2 (claimed list first in key order) own says Real, a claimed list earlier says dash',
+          7,
+          { actor_types: { '7': '—' }, own_list: { '7': 'Real' } },
+          { actor_type: 'actor_types' },
+          true,
+        ],
+        // L1: a one-item list reads as its item, labelled from the same own list: 7 -> 'Real'.
+        [
+          'L1 a one-item list is labelled from the own list too',
+          [7],
+          { actor_types: { '7': '—' }, own_list: { '7': 'Real' } },
+          { actor_type: 'actor_types' },
+          true,
+        ],
+      ])('%s -> drawn: %s', (_name, value, labels, subfieldLists, expected) => {
+        const { cards, names } = drawnAndNamed(optional(value, { labels, ...(subfieldLists ? { subfieldLists } : {}) }));
+        expect(cards).toEqual(expected ? [KEY] : []);
+        expect(names).toEqual(expected ? [KEY] : []);
+      });
+
       it('notApplicable drops an optional field even with a value', () => {
         expect(drawnAndNamed(optional('x', { notApplicable: true }))).toEqual({ cards: [], names: [] });
       });

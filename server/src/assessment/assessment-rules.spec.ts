@@ -448,9 +448,9 @@ describe('drawnOnPage (RFA-R-1, RFA-NFR-1)', () => {
     // grey, uncommented field outside the ToC; every `drawn` is what the page's
     // `formatValue(f) === '—'` says (:529-530), read off the cited lines, never off the port.
     // [name, value, labels, subfieldLists, drawn?]
-    // The first 8 rows are the table the front spec carries (`review.field-state.spec.ts`, T-5a),
-    // row for row; the rest are server-only rows with the CLAIMED list first in key order, which
-    // is the order that separates "the own list" from "every list" (a deadlock the first rows,
+    // The front spec carries every row of this table (`review.field-state.spec.ts`, T-5a), row for
+    // row, with the same expected value. The three rows with the CLAIMED list first in key order
+    // are the ones that separate "the own list" from "every list" (a deadlock the first rows,
     // with the own list first, cannot show).
     describe('which list labels an id: the own list when there is exactly one (ownList)', () => {
       type Lists = Record<string, string> | undefined;
@@ -523,7 +523,7 @@ describe('drawnOnPage (RFA-R-1, RFA-NFR-1)', () => {
           undefined,
           true,
         ],
-        // Server-only, claimed list FIRST in key order. P1: 'Real' comes first, the own list
+        // Claimed list FIRST in key order. P1: 'Real' comes first, the own list
         // says dash: hidden (searching every list would find 'Real' and draw the field, which
         // the page hides, so the assessor could never reach it).
         [

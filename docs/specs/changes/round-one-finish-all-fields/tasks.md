@@ -121,7 +121,7 @@ T-5 ───────────────┘ (T-5 needs only the 409 con
 
 ## T-5a: Front — no "Finish anyway" in round 1 (amendment, Santi 2026-12-19)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-5
 - **Requirements:** RFA-R-2 (the page names the missing fields before Finish; BUT it must NOT show "Release as is" to an assessor), RFA-R-3 (page side), RFA-NFR-3

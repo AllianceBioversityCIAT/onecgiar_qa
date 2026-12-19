@@ -161,7 +161,7 @@ describe('ReviewView, shared round 1 — Tester gaps (changes/round-one-shared-a
   describe('FR-2: Finish in round 1 is a sign-off, never an end, for a reviewer', () => {
     it('FR-2 "A signs off", AND IT MUST: without the closing day the reviewer\'s confirm never says "cannot be undone" nor announces an outcome', async () => {
       api.timelines.mockReturnValue(throwError(() => new Error('network down')));
-      api.view.mockReturnValue(of(coreGreen()));
+      api.view.mockReturnValue(of(allReviewed()));
       const el = await open();
       await toConfirm(el);
       const confirm = text(el.querySelector('[role="alertdialog"]'));

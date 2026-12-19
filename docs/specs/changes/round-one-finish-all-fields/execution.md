@@ -268,3 +268,29 @@ Leader: assumptions only → not a continuation.
 - ADVISORY: spec conflict — acting Admin with failed/empty step read: core-only named list, no "Finish anyway", DD-6 409 fallback unreachable → **escalated; Santi decided (2026-12-19): keep "Finish anyway" for that Admin when the core-only list is empty** (`design.md` §7 exception; `tasks.md` T-5a Falsifier adjusted). Also: `review-view.ux.spec.ts:383` `?.click()`; `role="alert"` re-announced on every approval (screen-reader check at T-6).
 - Leader: the "server-only" comment in `assessment-rules.spec.ts` (committed with T-4, 2176bd33) is rewritten inside T-5a attempt 3 as a test-comment-only edit, recorded here.
 - Rework: attempt 3 (last), effort `xhigh`.
+
+### T-5a: Front — no "Finish anyway" in round 1 (amendment)
+
+- **Final status:** PASS (attempt 3)
+- **Date:** 2026-12-19
+- **Attempts:** 3 (FAILs at attempts 1 and 2 logged above)
+- **Skills / effort:** angular-developer · effort `medium` → `high` → `xhigh` (T2 ceiling; Reviewer on a different model, opus vs sonnet)
+- **Requirements covered:** RFA-R-2 (warn step names every missing field with a link; no "Release as is" to an assessor), RFA-R-3 (round 2 / TPB / PPU / Admin after the close keep today's warn step), RFA-NFR-1 (front DD-5 table now carries every server row: 78 table rows + 24 single cases, 0 missing), RFA-NFR-3
+
+**Attempt 3**
+- files changed this attempt: `review.field-state.spec.ts` (+7 rows), `review-view.ts` (`finishAnywayAllowed` exception), `review-footer.ts` (doc), `review-view.round-one.spec.ts` (specs a, b, d; c retitled), `server/src/assessment/assessment-rules.spec.ts` (comment-only: "server-only" wording removed, Leader-authorised)
+- task total: 10 client files + 1 server comment edit (+317 / −30)
+- gate: round 2 or step known closed → true; else acting role AND `stepOne() === null` AND step read finished AND `finishBlocked()` empty (design §7 exception)
+- falsifiers: `signoffMode` gate → (b) red; drop exception → 2 red; exception without empty-list → (b) red; exception on "step unknown" only → 3 red incl. (c); dropping the acting-role (V4) or `stepOne() === null` (V5) clause stays green — Reviewer confirmed unreachable distinction (those states give `finishScope='all'`, so the list is never empty with the warn step shown)
+- verification (Implementer): client 94 files / 1859 passed exit 0; `ng build` 0; server rules spec 132 passed
+- evidence re-run (Leader inline): VERIFIED — client exit 0, 1859 passed; build 0; server rules spec 132 passed
+- Reviewer: **PASS** — 7 rows match the server inputs and expected values; exception matches §7's three conditions; comment-only server edit; attempts 1–2 work intact
+- runtime events: none
+- spawns: implementer 62 calls, 206846 tokens, ended complete; reviewer not reported by host
+
+**Not Done / Assumptions (Implementer attempt 3, excerpts verbatim)**
+- "Two clauses of the gate cannot be falsified. Removing the `actingRoles().length > 0` clause (V4) or the `stepOne() === null` clause (V5) keeps the suite green. ... I kept both clauses because they restate design §7 (acting Admin, step read ended without a step)".
+- "'Core-only named list is empty' is read as `finishBlocked()` empty. I used the message signal rather than `blockedFields().length`, because `blockedFields` also carries the server's 409 fields."
+
+**ADVISORY (not gating, carry to T-6 walk):** `review-view.ux.spec.ts` `toConfirm` uses `?.click()`; while an acting Admin's step read is pending the warn step may show no names (Finish disabled meanwhile); warn-step `role="alert"` re-announced on every approval — screen-reader check at T-6.
+**Budget running totals:** tasks 6/7 · LOC ≈4,605 (T-1 546 · T-2 219 · T-3 1,377 · T-5 815 · T-4 1,331 · T-5a 317) vs ~5,500 · review rounds 12/14.

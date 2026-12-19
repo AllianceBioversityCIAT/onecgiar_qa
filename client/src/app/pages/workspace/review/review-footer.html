@@ -1,3 +1,15 @@
+<!-- The reason Finish cannot go yet and a link to each field it names (P2-4138). Shared by the confirm step and, in round 1 where there is no "Finish anyway" (RFA-R-2), the warn step. -->
+<ng-template #blockedList let-reason>
+  <span class="text-(length:--fs-13) leading-[1.5] font-medium text-pretty text-(--danger)" role="alert">{{ reason }}</span>
+  @if (blockedFields().length) {
+    <!-- TODO(design): Juanpa — links to the fields that block Finish (provisional: link buttons in one row). -->
+    <span class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+      @for (f of blockedFields(); track f.key) {
+        <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" class="@max-[20rem]:!min-h-6 @max-[20rem]:text-left" [attr.aria-label]="'Go to ' + f.label" (click)="goField.emit(f.key)">{{ f.label }}</button>
+      }
+    </span>
+  }
+</ng-template>
 @switch (mode()) {
   @case ('confirm') {
     <div role="alertdialog" aria-labelledby="review-finish-text" class="flex flex-[1_1_320px] flex-col gap-0.5 pr-4">
@@ -11,15 +23,7 @@
       <span id="review-finish-text" class="text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)">Finish this assessment? <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ resolvedCount() }}</span> {{ resolvedCount() === 1 ? 'field' : 'fields' }} {{ countWord() }}@if (escalated() === null) {, <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ commentedCount() }}</span> with comments} @else {@if (escalated()! > 0) {, <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ escalated() }}</span> escalated to the TPB}@if ((notImplemented() ?? 0) > 0) {, <span class="font-(family-name:--qa-mono) font-semibold text-(--text)">{{ notImplemented() }}</span> not implemented (to the PPU)}}.@if (!finishBlocked()) { The result becomes <span class="font-semibold text-(--text)">{{ finishTo() }}</span>. This cannot be undone.}</span>
       }
       @if (finishError() || finishBlocked(); as reason) {
-        <span class="text-(length:--fs-13) leading-[1.5] font-medium text-pretty text-(--danger)" role="alert">{{ reason }}</span>
-        @if (blockedFields().length) {
-          <!-- TODO(design): Juanpa — links to the fields that block Finish (provisional: link buttons in one row). -->
-          <span class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-            @for (f of blockedFields(); track f.key) {
-              <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" class="@max-[20rem]:!min-h-6 @max-[20rem]:text-left" [attr.aria-label]="'Go to ' + f.label" (click)="goField.emit(f.key)">{{ f.label }}</button>
-            }
-          </span>
-        }
+        <ng-container [ngTemplateOutlet]="blockedList" [ngTemplateOutletContext]="{ $implicit: reason }" />
       }
     </div>
     <!-- Large text on a phone (under 20rem): the two buttons share the row and wrap their labels instead of running off it. -->
@@ -32,10 +36,18 @@
     </div>
   }
   @case ('warn') {
-    <span role="status" class="flex-[1_1_280px] text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)"><span class="font-(family-name:--qa-mono) font-semibold tabular-nums">{{ warnCount() }}</span> {{ warnText() }}</span>
+    <div class="flex flex-[1_1_280px] flex-col gap-0.5">
+      <span role="status" class="text-(length:--fs-13) leading-[1.5] font-normal text-pretty text-(--text-2)"><span class="font-(family-name:--qa-mono) font-semibold tabular-nums">{{ warnCount() }}</span> {{ warnText() }}</span>
+      <!-- RFA-R-2: with no "Finish anyway" (round 1, step 1 open or unknown) this is the only place the assessor sees which fields block Finish. -->
+      @if (!canFinishAnyway() && finishBlocked(); as reason) {
+        <ng-container [ngTemplateOutlet]="blockedList" [ngTemplateOutletContext]="{ $implicit: reason }" />
+      }
+    </div>
     <div class="flex max-w-full flex-[0_1_auto] flex-wrap items-center gap-2.5 @max-[20rem]:flex-auto">
       <!-- UX sweep 15-Dec: the safe way (go back to the pending fields) is the primary one; finishing anyway stays a step aside. -->
-      <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none @max-[20rem]:flex-1" (click)="finishAnyway.emit()">Finish anyway</button>
+      @if (canFinishAnyway()) {
+        <button hlmBtn qaBtn tone="secondary" type="button" class="flex-none @max-[20rem]:flex-1" (click)="finishAnyway.emit()">Finish anyway</button>
+      }
       <button hlmBtn qaBtn tone="primary" type="button" class="flex-none @max-[20rem]:flex-1" (click)="reviewThem.emit()">Review them</button>
     </div>
   }
