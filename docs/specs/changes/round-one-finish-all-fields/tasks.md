@@ -52,7 +52,7 @@ T-5 ───────────────┘ (T-5 needs only the 409 con
 
 ## T-3: Server — extract the round-1 view-fields helper from `open()`
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-2
 - **Requirements:** RFA-NFR-1 (one source of fields), RFA-R-3 (open() unchanged)
