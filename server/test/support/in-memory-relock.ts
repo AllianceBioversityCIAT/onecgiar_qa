@@ -208,6 +208,12 @@ export class InMemoryRelockWriteStore implements RelockWriteStore {
     return Promise.resolve();
   }
 
+  hasTakenRelock(timelineResultId: number): Promise<boolean> {
+    return new InMemoryRelockStore(this.world).hasTakenRelock(
+      timelineResultId,
+    );
+  }
+
   lockReopen(reopenId: number): Promise<boolean> {
     this.world.writeLog.push('lockReopen');
     return Promise.resolve(this.world.reopens.some((r) => r.id === reopenId));

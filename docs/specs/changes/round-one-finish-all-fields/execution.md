@@ -49,3 +49,44 @@ Leader: assumptions only, no owed item and no blocker → not a continuation. Re
 
 **Decisions made:** at the T-1 gate Santi approved ADVISORY 1 as a spec amendment (2026-12-19): `design.md` §6.2 *Empty* gains the literal-`'—'` scalar / label / one-item-list cases; `tasks.md` T-4 scope (plus the ADVISORY 2 forward pointer) and T-5 tests carry them. Named conformance check for the T-4 and T-5 Reviewers: "conformance to `design.md` §6.2 as amended 2026-12-19". **Issues:** none.
 **Budget running totals:** tasks 1/6 · LOC 546/~800 (all T-1: 123 prod, 423 test) · review rounds 1/9. LOC ahead of plan — test table larger than sized; watched at each gate.
+
+### T-2: Server — transaction-store reads for the sign-off
+
+- **Final status:** PASS
+- **Date:** 2026-12-19
+- **Attempts:** 1
+- **Skills / effort:** nestjs-data, nestjs-testing (task list) · effort `medium`
+- **Requirements covered:** RFA-NFR-2 (reads on the tx handle, no second pool connection — P-10), RFA-R-1 (withdrawn kept, deleted excluded — P-6)
+
+**Implementations and fakes (first step, grep `AssessmentWriteStore|RelockWriteStore`, 22 files):**
+- Real: `DrizzleAssessmentWriteStore` (`assessment.store.ts`), `DrizzleRelockWriteStore` (`relock.store.ts`).
+- Fakes: `InMemoryAssessmentWriteStore` (`test/support/in-memory-assessment.ts:1588`), `InMemoryRelockWriteStore` (`test/support/in-memory-relock.ts:164`).
+- Reuse, not separate implementations: `in-memory-sp.ts`, `in-memory-step-close.ts`, `in-memory-step-two-move.ts` instantiate the assessment fake; `in-memory-assessment.ts` wires the relock fake; subclass `DeadlockAfterAuditStore` (`assessment-ends.service.spec.ts:1103`); module mock with empty stub (`assessment-ends.service.spec.ts:49`).
+- Unit-of-work builders (construct the Drizzle store on a tx): `assessment.unit-of-work.ts`, `sp-view/sp-response.unit-of-work.ts`, `step-close.store.ts`, `step-two-move.unit-of-work.ts`.
+- Interface-only consumers: `assessment.service.ts`, `quick-comments.service.ts`, `step-two-move.store.ts` (comment).
+- Store specs on `drizzle.mock()`: `assessment.end-store.spec.ts`, `assessment.reviewer-store.spec.ts`, `assessment.store-ppu.spec.ts`, `assessment.system-end-store.spec.ts`, `assessment.write-store.spec.ts`, `relock.store.spec.ts`.
+
+**Attempt 1**
+- files changed: `server/src/assessment/assessment.store.ts`, `assessment.write-store.spec.ts`, `relock.store.ts`, `relock.store.spec.ts`, `server/test/support/in-memory-assessment.ts`, `in-memory-relock.ts` (+211 / −8)
+- verification (Implementer): `npx vitest run src/assessment` → 113 files passed | 2 skipped, 2859 tests passed | 9 skipped; `pnpm build` green; `tsc --noEmit` 55 errors before and after (pre-existing, spec/e2e files)
+- red run: not red-first (code written before specs); the falsifiers stand in, both failing on the behavioral assertion: (1) `findComments` through another handle → `AssertionError: expected [] to have a length of 1 but got +0`; (2) filter withdrawn → `AssertionError: expected [ [ 1, 'open' ] ] to deeply equal [ [ 1, 'open' ], [ 2, 'withdrawn' ] ]`. Reviewer accepted the substitution
+- evidence re-run (Leader inline): VERIFIED — 2859 passed | 9 skipped, build exit 0
+- Reviewer: **PASS** — delegation through `this.reads` on the write store's own handle; `takenRelockQuery` is the old `buildHasTaken` chain moved as is (same SQL, spec asserts tx SQL = pool SQL); all four implementations gain the methods
+- runtime events: none
+- spawns: implementer 47 calls, 131550 tokens, ended partial (assumptions only); reviewer not reported by host
+
+**Not Done / Assumptions (Implementer, verbatim)**
+- The statement-count assertions rely on the recording client, which stands in for MySQL; real execution against `qatest` is not covered, which matches the repo's rule of no local DB.
+- `findReportingChanges` and `hasTakenRelock` have no mutation of their own. Their tx-handle check is the same statement-count assertion, which is also what catches the `findComments` mutation 1.
+- Fake delegation to the read fakes counts `world.statements` the way those read fakes do. It does not push to `world.writeLog`, unlike `findCommentedFieldKeys`. I assumed no consumer needs a `writeLog` entry for these reads yet; add one if T-4 asserts the order.
+
+Leader: assumptions only → not a continuation.
+
+**ADVISORY (Reviewer, not gating)**
+1. RELIABILITY — fake reads neither increment `world.statements` nor push to `world.writeLog` (sibling `findLiveCommentedFieldKeys` does both). **Forward pointer to T-3/T-4:** if a service spec counts tx statements or read order, these fakes undercount.
+2. READABILITY — task text says `membershipId`; code uses `timelineResultId`, matching the existing read-store signatures. Same thing.
+3. RELIABILITY — `findReportingChanges` spec does not assert `pool.statements` length, unlike `findComments`.
+4. RISK — relock spec client returns `[[1]]` for any SQL; `where` covered by SQL-text equality with the pool. Sufficient.
+
+**Decisions made:** Reviewer diff delivered by file (219 lines) instead of inline. **Issues:** none.
+**Budget running totals:** tasks 2/6 · LOC 765/~800 (T-1 546 + T-2 219) · review rounds 2/9. LOC near the plan with 4 tasks left — T-3/T-4/T-5 will exceed it; flagged at this gate.
