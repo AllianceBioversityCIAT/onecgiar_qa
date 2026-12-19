@@ -319,3 +319,10 @@ Leader: assumptions only → not a continuation.
 - **Not walked yet (owed):** phone-width footer (window resize had no effect); round-2 Lead finish unchanged (needs a shared round-2 result); an empty optional non-ToC field hidden; screen-reader re-announcement of the warn alert; acting Admin with a failed step read.
 - **Observation (pre-existing, not this spec):** the confirm text says "0 with comments" for a field that is approved and commented.
 - 10332 is left with "Description of Result" grey and a sign-off recorded; test data only.
+
+### T-6: HITL walk on qatest — round 2 and narrow width (Claude in Chrome, 2026-12-19)
+
+- **Round-2 Lead unchanged (RFA-R-3):** result 10185 (timeline 57 "AI flow validation 2026-12-10", step 3 open), Admin acting as Lead Assessor, core scope 4 of 4 approved, non-core fields untouched → Finish → normal confirm ("4 fields approved. The result becomes Quality Assessed.") → "Assessment finished: Quality Assessed." No `ASSESSMENT_FIELDS_UNREVIEWED`, no non-core field asked. PASS.
+- **Narrow width:** Chrome would not go below 668 px window (598 px viewport); at that width the review page uses its mobile layout, the round-1 warn step on 10332 shows "1 field still needs your review. Approve or comment on it to finish." + the reason + the "Description of Result" link + "Review them"; no horizontal overflow. PASS at 598 px; a true 390 px phone check was not possible from this browser.
+- **Not walked:** screen-reader re-announcement of the warn alert; acting Admin with a failed step read (covered by T-5a specs).
+- **Staging:** Santi reports Yeck's OK (2026-12-19) to merge `feat/round-one-finish-all-fields` → `staging`.
