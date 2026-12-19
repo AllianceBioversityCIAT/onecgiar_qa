@@ -68,7 +68,7 @@
                   <button hlmBtn qaBtn tone="primary" size="sm" type="button" aria-haspopup="dialog" class="flex-none max-sm:w-full" (click)="answerFirst()">Answer clarification</button>
                 </div>
               } @else if (page.banner) {
-                <div role="status" class="mb-4 flex items-start gap-2 rounded-lg border border-(--border) bg-(--surface) px-[14px] py-3 text-(length:--fs-13) leading-[1.5] text-(--text-2)" data-testid="review-read-only">
+                <div role="status" class="mb-4 flex flex-wrap items-start gap-2 rounded-lg border border-(--border) bg-(--surface) px-[14px] py-3 text-(length:--fs-13) leading-[1.5] text-(--text-2)" data-testid="review-read-only">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 flex-none text-(--text-4)" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
                   @if (page.signoffsInBanner) {
                     <!-- F-055: the end is a sign-off day: one notice, the sign-off lines (who, when, changed later by) under the lock. -->
@@ -78,7 +78,11 @@
                       }
                     </ul>
                   } @else {
-                    <span>{{ page.banner }}</span>
+                    <span class="min-w-0 flex-1 text-pretty wrap-anywhere">{{ page.banner }}</span>
+                  }
+                  @if (store.viewingEarlier() && store.canSwitchRound()) {
+                    <!-- The Admin on round 1: the way back to the round it can review, next to the notice that says so. -->
+                    <button hlmBtn qaBtn tone="secondary" size="sm" type="button" class="flex-none max-sm:w-full" [loading]="store.switchingRound()" (click)="openRoundTwo()" data-testid="review-open-round-two">Open Round 2</button>
                   }
                 </div>
               }

@@ -28,7 +28,7 @@ import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
-import { ReviewerMode, isRemoved, reviewerModeOf, toReviewVm, tpbNeverReviews } from './review.mapper';
+import { EARLIER_ROUND_BANNER, ReviewerMode, isRemoved, reviewerModeOf, toReviewVm, tpbNeverReviews } from './review.mapper';
 import type { RoundSummaries } from './review-round-switch';
 
 export type ReviewLoadState = 'loading' | 'ready' | 'error';
@@ -241,7 +241,12 @@ export class ReviewStore implements OnDestroy {
     // acting Admin is taken for that case, like `signoffMode`.
     const one = this.stepOne();
     const closed = view.round !== 2 && (one ? one.state === 'closed' : this.actingRoles().length > 0);
-    return toReviewVm(view, !this.readOnly(), this.me(), this.mode(), closed);
+    const vm = toReviewVm(view, !this.readOnly(), this.me(), this.mode(), closed);
+    // Round 1 has no "Act as": the Admin's "pick a role" banner would point at nothing there, and a round 1 the API
+    // calls writable would show no notice at all. An Admin with no role keeps "you are not assigned" (Round 2 is no
+    // better for it).
+    const pickRole = view.readOnlyReason === 'admin_read_only' && !!view.actingRoles?.length;
+    return this.viewingEarlier() && (pickRole || vm.banner === null) ? { ...vm, banner: EARLIER_ROUND_BANNER } : vm;
   });
 
   /**
