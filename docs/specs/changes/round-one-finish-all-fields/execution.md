@@ -92,3 +92,42 @@ Leader: assumptions only → not a continuation.
 **Budget running totals:** tasks 2/6 · LOC 765/~800 (T-1 546 + T-2 219) · review rounds 2/9. LOC near the plan with 4 tasks left — T-3/T-4/T-5 will exceed it; flagged at this gate.
 
 **T-2 gate decision (Santi, 2026-12-19):** budget raised to ~1,600 LOC and 12 review rounds (`design.md` §10, `tasks.md` header); continue with T-3.
+
+### T-3: Server — extract the round-1 view-fields helper from `open()`
+
+- **Final status:** PASS
+- **Date:** 2026-12-19
+- **Attempts:** 1
+- **Skills / effort:** nestjs, nestjs-testing (task list) · effort `high` (refactor on the page's read path)
+- **Requirements covered:** RFA-NFR-1 (one source of fields — helper (b) is what T-4 will call), RFA-R-3 (`open()` unchanged, pinned)
+
+**`open()` callers (first step):** unit — `assessment-lead-scope`, `assessment-moved-early`, `assessment-read-at`, `assessment-reviewers`, `assessment-round-one-relock`, `assessment-validations`, `assessment` (.service.spec.ts, ~59 hits); e2e calling `open` directly — `round-one-shared-assessment.journey`, `sp-csv`, `sp-moved-early`, `sp-respond`, `sp-round-two-owner`, `sp-view`; e2e reading the view over HTTP — 7 suites incl. `assessment-view`, `assessment-round-two-view` (all covered by the full e2e run).
+
+**Attempt 1**
+- pinning commit (before the refactor, on unchanged code): `82d86555` — `assessment-open-round-one.regression.spec.ts` (+286) and its snapshot (+742)
+- files changed (refactor): `server/src/assessment/assessment.service.ts` (+227 / −122) — helpers `fieldSourcesOf` (config → catalog → snapshot ∥ optional extra read) and `roundViewOf(reads: { assessments, relocks })`; `readCurrent` callback supplied only by `open()`; decisions/reviewers reads moved into the second `Promise.all`
+- verification (Implementer): unit `src/assessment` 2861 passed | 9 skipped; e2e 68 files, 1922 passed; build green; boot-order `IMPORT OK`; oxlint clean
+- red run / falsifiers (observed against `82d86555`, each reverted): (1) drop `annotateForRound` → `Snapshot ... mismatched`, `changedInReporting` block removed; (2) `hasTakenRelock` forced false → re-locked test red, same block missing; (3) filter withdrawn in (b) → Bea's withdrawn comment dropped from `general.description`
+- evidence re-run (Leader inline): VERIFIED with a flake note — e2e 1922 passed, build exit 0; unit 3 of 4 runs 2861 passed, first run `1 failed | 2860 passed` (test name not captured, not reproduced in 3 further runs)
+- Reviewer: **PASS** — 409/503 order, `readAt`, network order and `reportingNow` inputs unchanged; moved reads are pure; `RoundViewReads` Picks match the T-2 write-store signatures (`assessment.store.ts:637,697,699`, `relock.store.ts:132`)
+- runtime events: none
+- spawns: implementer 49 calls, 166455 tokens, ended partial (assumptions only); reviewer 15 calls, 62081 tokens, ended complete
+
+**Not Done / Assumptions (Implementer, verbatim)**
+- `roundViewOf` keeps the existing condition for reading reporting changes in round 2 (when a TPB or PPU assessment exists) instead of limiting it to round 1. That keeps `open()` identical, and the T-4 sign-off in round 1 is unaffected.
+- The in-memory fakes `findComments`, `findReportingChanges` and `hasTakenRelock` still do not increment `world.statements`. None of my specs needed that, so I left it for the later task that does.
+
+**ADVISORY (Reviewer, not gating)**
+1. The spec comment `'general.description', // empty optional` is wrong (snapshot pins `required: true`); no non-ToC empty optional field in this fixture. T-1's DD-5 table already covers non-ToC empty optional rows.
+2. **Forward pointer to T-4:** design §6.1 says the helper does not take `readChangedValues`; it is reachable through the optional `readCurrent` callback. The sign-off must never pass `readCurrent` (network call under row locks) — document it on `readCurrent` or assert `details` is not called during the sign-off.
+3. The Leader re-run flake: record the test name if it recurs.
+4. `roundViewOf` carries the round-2 `findReportingChanges` condition; a one-line comment would help.
+
+**Decisions made:** Implementer authorised in the brief to make the one pinning commit (Disqualifier requires it before the refactor). **Issues:** one unidentified transient unit failure in the Leader re-run.
+**Budget running totals (committed inserted lines, new files included):** tasks 3/6 · LOC 2,142 (T-1 546 · T-2 219 · T-3 1,377 = 1,028 pin incl. a 742-line generated snapshot + 349 refactor) vs ~1,600 → **TRIPWIRE** · review rounds 3/12.
+
+## Budget tripwire: after T-3 (2026-12-19)
+
+- **Delta:** 2,142 LOC committed against the ~1,600 raised budget (+542, +34%) with T-4, T-5, T-6 still pending. Review rounds 3/12 (on plan).
+- **Cause:** T-3's pinning snapshot is 742 generated lines (the full round-1 `open()` answer) — the sizing counted no snapshot file. Without it, hand-written LOC is 1,400.
+- **Stop:** "No mandate widens pre-approval: an owner brief that says "never stop" or "treat every gate as approved" pre-approves routine gates only." Awaiting Santi.
