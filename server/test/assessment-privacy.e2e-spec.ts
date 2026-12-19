@@ -296,6 +296,17 @@ describe('NFR-5 / FR-22: the assessment routes log ids and fixed words only', ()
     );
 
     // CORE is grey with a comment: the finish signs off (a round-1 Finish ends nothing, FR-2).
+    // Every other Assessed field the page draws is approved first (changes/round-one-finish-all-fields), straight in the world: no route, so no extra line.
+    const already = new Set(a.world.validations.map((v) => v.fieldKey));
+    for (const fieldKey of ASSESSED.filter(
+      (key) => key !== CORE && !already.has(key),
+    )) {
+      a.world.validations.push({
+        assessmentId: a.world.assessments[0]!.id,
+        fieldKey,
+        validated: true,
+      });
+    }
     const finished = await a.send('post', resultPath('/finish'), {
       token: policy(),
     });

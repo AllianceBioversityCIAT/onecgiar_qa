@@ -6,7 +6,12 @@ import {
 } from '../../src/admin-config/field-config/field-config-catalog.js';
 import type { ConfigItem } from '../../src/admin-config/field-config/field-config-diff.js';
 import type { RomeMinute } from '../../src/admin-config/rome-date.js';
+import {
+  SNAPSHOT_SK_PREFIX,
+  snapshotKeyOf,
+} from '../../src/ingestion/load-rules.js';
 import type { AssessmentApp } from './assessment-app.js';
+import { emptySnapshotOf } from './fake-snapshot-store.js';
 import { defaultFakeSteps } from './in-memory-assessment.js';
 import { runRealLoad } from './real-load-writer.js';
 
@@ -89,12 +94,17 @@ export function seedTimeline(
   a.world.versionItems[1] = { policy_change: items };
 }
 
-/** One membership of timeline 1. */
+/**
+ * One membership of timeline 1, with an EMPTY snapshot under the key its default `snapshotSk`
+ * derives (`SNAP#<code>`): every membership has one in production, and the round-1 sign-off reads
+ * it for the page's fields (changes/round-one-finish-all-fields). A test that names its own
+ * `snapshotSk` (`addSnapshotMembership`, the real load runner) reads that one instead.
+ */
 export function addMembership(
   a: AssessmentApp,
   options: { id?: number; resultCode?: number; title?: string } = {},
 ): void {
-  a.world.memberships.push({
+  const membership = {
     id: options.id ?? 1,
     timelineId: 1,
     resultCode: options.resultCode ?? 5001,
@@ -102,7 +112,13 @@ export function addMembership(
     programId: 1,
     resultTypeKey: 'policy_change',
     resultId: 777 + (options.id ?? 1),
-  });
+  };
+  a.world.memberships.push(membership);
+  a.snapshots.putAt(
+    membership.resultCode,
+    snapshotKeyOf(`${SNAPSHOT_SK_PREFIX}${membership.resultCode}`),
+    emptySnapshotOf(membership),
+  );
 }
 
 export const resultPath = (

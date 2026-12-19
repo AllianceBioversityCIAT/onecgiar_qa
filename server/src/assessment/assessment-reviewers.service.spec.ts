@@ -58,6 +58,20 @@ const VIEW_ONLY = applicable.slice(12, 17);
 const CORE = ASSESSED.slice(0, 3) as [string, string, string];
 const NON_CORE = ASSESSED[3]!;
 
+// changes/round-one-finish-all-fields: the round-1 sign-off asks for every Assessed field the page
+// DRAWS. This file is about the reviewer rows, not that rule, so its catalog makes the non-core
+// Assessed fields optional: over the empty snapshot below they are empty and optional, the page
+// drops them (rule 2), and the sign-off asks for the three core fields alone, as it did before.
+// The rule over non-core fields is pinned in assessment-ends.service.spec.ts.
+const reviewCatalog: typeof catalog = {
+  ...catalog,
+  fields: catalog.fields.map((field) =>
+    ASSESSED.includes(field.key) && !CORE.includes(field.key)
+      ? { ...field, requirement: 'optional' as const, requiredWhen: undefined }
+      : field,
+  ),
+};
+
 const items = (): ConfigItem[] =>
   applicable.map((fieldKey) => ({
     resultTypeKey: 'policy_change',
@@ -151,7 +165,7 @@ function setup(start: Date = DAY_9, loads?: TimelineLoads) {
   world.fieldConfigItems['policy_change'] = items();
   world.versionItems[1] = { policy_change: items() };
   const catalogs = {
-    forYear: vi.fn(() => Promise.resolve(catalog)),
+    forYear: vi.fn(() => Promise.resolve(reviewCatalog)),
   } satisfies FieldCatalogSource;
   const service = new AssessmentService(
     new InMemoryAssessmentStore(world),
@@ -341,14 +355,14 @@ describe('design 7.10: every round-1 write path records its writer in the same t
     expect(world.reviewers).toEqual([]);
   });
 
-  it('a refused write records nobody: the sign-off with a grey uncommented core field (409 ASSESSMENT_CORE_UNCOMMENTED)', async () => {
+  it('a refused write records nobody: the sign-off with a grey uncommented core field (409 ASSESSMENT_FIELDS_UNREVIEWED)', async () => {
     const { world, service, add, seed } = setup();
     seed(add(5001), [CORE[0]]);
     expect(
       await refusal(service.finish(assessorA(), 1, 5001, RID)),
     ).toMatchObject({
       status: 409,
-      body: { code: 'ASSESSMENT_CORE_UNCOMMENTED' },
+      body: { code: 'ASSESSMENT_FIELDS_UNREVIEWED' },
     });
     expect(world.reviewers).toEqual([]);
     expect(world.audits).toEqual([]);
@@ -405,14 +419,14 @@ describe('FR-2: Finish in round 1 is a sign-off', () => {
     expect(world.audits.map((a) => a.action)).toEqual(['signoff']);
   });
 
-  it('refuses the sign-off while a core field is grey with no comment: 409 ASSESSMENT_CORE_UNCOMMENTED naming the fields', async () => {
+  it('refuses the sign-off while a core field is grey with no comment: 409 ASSESSMENT_FIELDS_UNREVIEWED naming the fields', async () => {
     const { world, service, add } = setup();
     add(5001);
     expect(
       await refusal(service.finish(assessorA(), 1, 5001, RID)),
     ).toMatchObject({
       status: 409,
-      body: { code: 'ASSESSMENT_CORE_UNCOMMENTED', fields: [...CORE] },
+      body: { code: 'ASSESSMENT_FIELDS_UNREVIEWED', fields: [...CORE] },
     });
     expect(world.reviewers).toEqual([]);
   });

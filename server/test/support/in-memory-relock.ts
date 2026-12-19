@@ -208,6 +208,15 @@ export class InMemoryRelockWriteStore implements RelockWriteStore {
     return Promise.resolve();
   }
 
+  /** In the transaction (changes/round-one-finish-all-fields): one counted statement, logged in the order the sign-off reads it. */
+  hasTakenRelock(timelineResultId: number): Promise<boolean> {
+    this.world.statements += 1;
+    this.world.writeLog.push('hasTakenRelock');
+    return new InMemoryRelockStore(this.world).hasTakenRelock(
+      timelineResultId,
+    );
+  }
+
   lockReopen(reopenId: number): Promise<boolean> {
     this.world.writeLog.push('lockReopen');
     return Promise.resolve(this.world.reopens.some((r) => r.id === reopenId));
