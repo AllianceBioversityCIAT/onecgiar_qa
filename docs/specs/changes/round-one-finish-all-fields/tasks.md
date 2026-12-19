@@ -14,7 +14,7 @@ T-5 ───────────────┘ (T-5 needs only the 409 con
 
 ## T-1: Server — `drawnOnPage` pure rule and its parity table
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** —
 - **Requirements:** RFA-R-1 (scenario *A field the page hides does not block*: BUT it must NOT refuse on a field the page does not draw; scenario *Withdrawn or deleted comment does not count*), RFA-NFR-1

@@ -2,12 +2,21 @@
 import { describe, expect, it } from 'vitest';
 import {
   closeOutcome,
+  drawnOnPage,
   endAfterValidation,
   endOnFinish,
   unreviewedKeys,
   type CloseOutcome,
   type CoreFieldState,
 } from './assessment-rules.js';
+import {
+  TOC_SECTION_KEY,
+  type RoundViewField,
+  type RoundViewSection,
+  type ThreadItem,
+  type ViewComment,
+} from './assessment-view.js';
+import type { CommentState } from '../database/drizzle/schema/assessment-comments.js';
 
 // Expected values are literals from FR-14 (*Last core goes green*) and FR-15
 // (*Return*, OQ-2 and OQ-9 defaults).
@@ -230,5 +239,419 @@ describe('unreviewedKeys: grey and no live comment', () => {
 
   it('no Assessed field at all: none', () => {
     expect(unreviewedKeys([], new Map(), [])).toEqual([]);
+  });
+});
+
+// @akili-spec changes/round-one-finish-all-fields
+//
+// `drawnOnPage` (design 6.2, DD-5, RFA-R-1, RFA-NFR-1): the server port of the
+// review page's three hide rules. Every expected value below is read off the
+// PAGE code, never off the rule under test (parity table, DD-5):
+//   - review.mapper.ts:364-372   `isEmpty`, `isBlankEntry`
+//   - review.mapper.ts:405-416   `scalarText` (null/''/[] -> '—'; boolean -> Yes/No; other object -> JSON)
+//   - review.mapper.ts:465-481   `formatValue` (list: blank entries dropped, '—' when none left)
+//   - review.mapper.ts:527-528   `emptyAndOptional` = hidden-when-empty && (notApplicable || '—')
+//   - review.mapper.ts:1486-1490 `shownOf`: ToC section -> only the planned_result rule, others -> `quietlyEmpty`
+//   - field-state.ts:211-215     `staysOnPage`, `isHiddenWhenEmpty` (`required === false`)
+//   - field-state.ts:227-247     `HIDDEN_ON`, `plannedBranch`, `isHiddenByPlannedResult`
+// Fixtures carry the shape `annotateForRound` returns (RoundViewField).
+
+const viewField = (
+  key: string,
+  over: Partial<RoundViewField> = {},
+): RoundViewField => ({
+  key,
+  label: key,
+  type: 'text',
+  mode: 'assessed',
+  core: false,
+  value: null,
+  labels: null,
+  validated: false,
+  comments: [],
+  notApplicable: false,
+  updated: false,
+  actionable: true,
+  notReviewedInRoundOne: false,
+  effectiveValidated: false,
+  carried: false,
+  thread: [],
+  ...over,
+});
+
+const section = (key: string, fields: RoundViewField[]): RoundViewSection => ({
+  key,
+  label: key,
+  fields,
+});
+
+const comment = (state: CommentState): ViewComment => ({
+  id: 1,
+  fieldKey: 'x',
+  author: { id: 1, nickname: 'n' },
+  body: 'b',
+  state,
+  stepPosition: 1,
+  round: 1,
+  valueCopy: { value: null },
+  valueTruncated: false,
+  createdAt: '2026-12-01T10:00:00.000Z',
+  withdrawnAt: state === 'withdrawn' ? '2026-12-02T10:00:00.000Z' : null,
+});
+
+const threadItem = (): ThreadItem => ({
+  commentId: 1,
+  author: { id: 1, nickname: 'n' },
+  createdAt: '2026-12-01T10:00:00.000Z',
+  body: 'b',
+  valueCopy: { value: null },
+  valueTruncated: false,
+  state: 'open',
+  clarifications: [],
+  decidable: false,
+  decisionRequired: false,
+  choices: [],
+});
+
+const changedTag = { detectedAt: '2026-12-03T10:00:00.000Z' };
+
+const KEY = 'general.optional';
+const drawn = (f: RoundViewField): string[] =>
+  drawnOnPage([section('general', [f])]);
+
+describe('drawnOnPage (RFA-R-1, RFA-NFR-1)', () => {
+  describe('rule 2: an optional field is dropped only when the page reads it as empty', () => {
+    // [name, value, drawn?]. `required: false`, Assessed, no comment.
+    it.each<[string, unknown, boolean]>([
+      // `isEmpty` (:364-365) -> formatValue '—' (:471)
+      ['null', null, false],
+      ['undefined', undefined, false],
+      ['empty string', '', false],
+      ['empty list', [], false],
+      // `isEmpty` tests `=== ''` only: '   ' is text (:414), not '—'
+      ['whitespace string', '   ', true],
+      // not `isEmpty`; `String(0)` (:415)
+      ['zero', 0, true],
+      // `scalarText` boolean -> 'No' / 'Yes' (:411), never '—'
+      ['false', false, true],
+      ['true', true, true],
+      ['plain text', 'a value', true],
+      // list of one non-object item that `isEmpty`: items.map(scalarText) -> '—' (:473-476, :412)
+      ['[null]', [null], false],
+      ["['']", [''], false],
+      ['[[]]', [[]], false],
+      // `{}` is a blank entry (:370-372, every() over no value), dropped (:473); the lone null reads '—'
+      ['[{}, null]', [{}, null], false],
+      // a nested [null] is not all blank entries (isBlankEntry(null) is false, :372): the entry stays and reads "A: —"
+      ['[{ a: [null] }]', [{ a: [null] }], true],
+      // two items: "—, —" (:476), not '—'
+      ['[null, null]', [null, null], true],
+      // [null] is not `isEmpty` (:365): JSON.stringify -> "[null]" (:415)
+      ['[[null]]', [[null]], true],
+      // every entry blank (all subfields empty, nested lists all blank) -> no item left -> '—' (:370-374, :473-474)
+      ['list of one blank object', [{}], false],
+      [
+        'list of blank-subfield objects',
+        [{ a: null, b: '' }, { c: [] }],
+        false,
+      ],
+      ['list with a nested blank entry', [{ a: [{ b: null }] }], false],
+      // a non-blank entry stays and reads as text (:475-477)
+      ['list with one filled entry', [{ a: 1 }], true],
+      ['list of 2 scalars', ['x', 'y'], true],
+      // an object value is never '—' (:479, entryText)
+      ['object', { a: 1 }, true],
+      ['empty object', {}, true],
+    ])('%s -> drawn: %s', (_name, value, expected) => {
+      expect(drawn(viewField(KEY, { required: false, value }))).toEqual(
+        expected ? [KEY] : [],
+      );
+    });
+
+    it('notApplicable drops an optional field even with a value (:528)', () => {
+      expect(
+        drawn(
+          viewField(KEY, { required: false, notApplicable: true, value: 'x' }),
+        ),
+      ).toEqual([]);
+    });
+
+    it('notApplicable and empty: dropped (:528)', () => {
+      expect(
+        drawn(viewField(KEY, { required: false, notApplicable: true })),
+      ).toEqual([]);
+    });
+
+    it('`required` undefined is required: an empty field is drawn (J-7; field-state.ts:215 tests `=== false`)', () => {
+      expect(drawn(viewField(KEY, { value: null }))).toEqual([KEY]);
+    });
+
+    it('`required` true: an empty field is drawn (field-state.ts:215)', () => {
+      expect(drawn(viewField(KEY, { required: true, value: null }))).toEqual([
+        KEY,
+      ]);
+    });
+
+    it('`required` true and notApplicable: drawn (field-state.ts:215)', () => {
+      expect(
+        drawn(viewField(KEY, { required: true, notApplicable: true })),
+      ).toEqual([KEY]);
+    });
+  });
+
+  describe('rule 1: a field that stays on the page is never dropped (field-state.ts:211-212)', () => {
+    const emptyOptional = { required: false, value: null } as const;
+
+    it('core Assessed field, empty and optional', () => {
+      expect(drawn(viewField(KEY, { ...emptyOptional, core: true }))).toEqual([
+        KEY,
+      ]);
+    });
+
+    it('a live comment', () => {
+      expect(
+        drawn(
+          viewField(KEY, { ...emptyOptional, comments: [comment('open')] }),
+        ),
+      ).toEqual([KEY]);
+    });
+
+    it('a withdrawn-only comment still stays on the page (`comments.length`, :212)', () => {
+      expect(
+        drawn(
+          viewField(KEY, {
+            ...emptyOptional,
+            comments: [comment('withdrawn')],
+          }),
+        ),
+      ).toEqual([KEY]);
+    });
+
+    it('a non-empty thread', () => {
+      expect(
+        drawn(viewField(KEY, { ...emptyOptional, thread: [threadItem()] })),
+      ).toEqual([KEY]);
+    });
+
+    it('changedInReporting, also on an empty optional field (:212)', () => {
+      expect(
+        drawn(
+          viewField(KEY, { ...emptyOptional, changedInReporting: changedTag }),
+        ),
+      ).toEqual([KEY]);
+    });
+
+    it('changedInReporting on a notApplicable optional field', () => {
+      expect(
+        drawn(
+          viewField(KEY, {
+            required: false,
+            notApplicable: true,
+            changedInReporting: changedTag,
+          }),
+        ),
+      ).toEqual([KEY]);
+    });
+
+    it('a comment on a notApplicable optional field', () => {
+      expect(
+        drawn(
+          viewField(KEY, {
+            required: false,
+            notApplicable: true,
+            comments: [comment('open')],
+          }),
+        ),
+      ).toEqual([KEY]);
+    });
+  });
+
+  describe('which keys come back', () => {
+    it('only Assessed keys, in view order across sections (a View field is drawn but never asked)', () => {
+      const sections = [
+        section('general', [
+          viewField('general.title', { core: true, required: true }),
+          viewField('general.note', { mode: 'view', value: 'x' }),
+        ]),
+        section('evidence', [viewField('evidence.link', { required: true })]),
+      ];
+      expect(drawnOnPage(sections)).toEqual(['general.title', 'evidence.link']);
+    });
+
+    it('no section: none', () => {
+      expect(drawnOnPage([])).toEqual([]);
+    });
+
+    it('the rule reads each field on its own (an empty optional beside a filled one)', () => {
+      const sections = [
+        section('general', [
+          viewField('a', { required: false, value: null }),
+          viewField('b', { required: false, value: 'x' }),
+          viewField('c', { required: true, value: null }),
+        ]),
+      ];
+      expect(drawnOnPage(sections)).toEqual(['b', 'c']);
+    });
+  });
+
+  describe('rule 3: the ToC branch (field-state.ts:227-247)', () => {
+    const PLANNED = 'toc.planned_result';
+    const NARRATIVE = 'toc.narrative';
+    const FINANCIAL = 'toc.program_invested_financial_resources';
+    const ENTRIES = 'toc.entries';
+    const PROGRAMS = 'contributors.science_programs';
+    const tocWith = (
+      planned: unknown,
+      over: Record<string, Partial<RoundViewField>> = {},
+    ): RoundViewSection[] => [
+      section(TOC_SECTION_KEY, [
+        viewField(PLANNED, {
+          required: true,
+          value: planned,
+          ...over[PLANNED],
+        }),
+        viewField(FINANCIAL, {
+          required: true,
+          value: 'x',
+          ...over[FINANCIAL],
+        }),
+        viewField(NARRATIVE, {
+          required: true,
+          value: 'x',
+          ...over[NARRATIVE],
+        }),
+        viewField(ENTRIES, {
+          required: true,
+          value: [{ a: 1 }],
+          ...over[ENTRIES],
+        }),
+        viewField(PROGRAMS, { required: true, value: [{ a: 1 }] }),
+      ]),
+    ];
+
+    it.each<[string, unknown]>([
+      ['"Yes"', 'Yes'],
+      ['true', true],
+      ['1', 1],
+      ['"1"', '1'],
+      ['" yes " (trimmed, lower-cased)', ' yes '],
+      ['"TRUE"', 'TRUE'],
+    ])('Yes (%s) drops the No-branch questions and keeps entries', (_n, v) => {
+      expect(drawnOnPage(tocWith(v))).toEqual([PLANNED, ENTRIES, PROGRAMS]);
+    });
+
+    it.each<[string, unknown]>([
+      ['"No"', 'No'],
+      ['false', false],
+      ['0', 0],
+      ['"0"', '0'],
+      ['"FALSE"', 'FALSE'],
+    ])(
+      'No (%s) drops the entries and keeps the No-branch questions',
+      (_n, v) => {
+        expect(drawnOnPage(tocWith(v))).toEqual([
+          PLANNED,
+          FINANCIAL,
+          NARRATIVE,
+          PROGRAMS,
+        ]);
+      },
+    );
+
+    it.each<[string, unknown]>([
+      ['null', null],
+      ['undefined', undefined],
+      ['empty string', ''],
+      ['"maybe"', 'maybe'],
+      ['2', 2],
+    ])('an unknown answer (%s) drops nothing', (_n, v) => {
+      expect(drawnOnPage(tocWith(v))).toEqual([
+        PLANNED,
+        FINANCIAL,
+        NARRATIVE,
+        ENTRIES,
+        PROGRAMS,
+      ]);
+    });
+
+    it('no toc.planned_result field in the view: drops nothing (planned is null, :1483)', () => {
+      const sections = [
+        section(TOC_SECTION_KEY, [
+          viewField(NARRATIVE, { required: true, value: 'x' }),
+          viewField(ENTRIES, { required: true, value: [{ a: 1 }] }),
+        ]),
+      ];
+      expect(drawnOnPage(sections)).toEqual([NARRATIVE, ENTRIES]);
+    });
+
+    it('the answer is read from the field whatever its mode (:1483 does not look at the mode)', () => {
+      expect(
+        drawnOnPage(tocWith('Yes', { [PLANNED]: { mode: 'view' } })),
+      ).toEqual([ENTRIES, PROGRAMS]);
+    });
+
+    it('a dropped question with a live comment stays (staysOnPage, :246-247)', () => {
+      expect(
+        drawnOnPage(
+          tocWith('Yes', { [NARRATIVE]: { comments: [comment('open')] } }),
+        ),
+      ).toContain(NARRATIVE);
+    });
+
+    it('a dropped question with a withdrawn-only comment stays (:212)', () => {
+      expect(
+        drawnOnPage(
+          tocWith('Yes', { [NARRATIVE]: { comments: [comment('withdrawn')] } }),
+        ),
+      ).toContain(NARRATIVE);
+    });
+
+    it('a dropped question with a thread stays', () => {
+      expect(
+        drawnOnPage(tocWith('No', { [ENTRIES]: { thread: [threadItem()] } })),
+      ).toContain(ENTRIES);
+    });
+
+    it('a dropped question changed in Reporting stays', () => {
+      expect(
+        drawnOnPage(
+          tocWith('Yes', { [FINANCIAL]: { changedInReporting: changedTag } }),
+        ),
+      ).toContain(FINANCIAL);
+    });
+
+    it('a dropped core question stays (staysOnPage: Assessed core)', () => {
+      expect(
+        drawnOnPage(tocWith('No', { [ENTRIES]: { core: true } })),
+      ).toContain(ENTRIES);
+    });
+
+    it('a ToC field that is empty and optional is NOT dropped by emptiness (the ToC section skips rule 2, :1486-1488, :535)', () => {
+      const sections = [
+        section(TOC_SECTION_KEY, [
+          viewField(PLANNED, { required: true, value: null }),
+          viewField(NARRATIVE, { required: false, value: null }),
+          viewField('toc.other_question', {
+            required: false,
+            notApplicable: true,
+          }),
+        ]),
+      ];
+      expect(drawnOnPage(sections)).toEqual([
+        PLANNED,
+        NARRATIVE,
+        'toc.other_question',
+      ]);
+    });
+
+    it('the branch is not applied outside the ToC section (:1486-1490)', () => {
+      const sections = [
+        ...tocWith('Yes'),
+        section('other', [
+          viewField(NARRATIVE, { required: true, value: 'x' }),
+        ]),
+      ];
+      expect(drawnOnPage(sections)).toContain(NARRATIVE);
+    });
   });
 });
