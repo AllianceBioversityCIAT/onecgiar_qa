@@ -245,3 +245,26 @@ Leader: assumptions only → not a continuation.
 - **Delta:** 4,288 LOC against ~3,000 (+1,288, +43%); T-5a (~500 more) and T-6 pending. Review rounds 9/12 (T-5a attempt-2 review in flight → 10).
 - **Cause:** two rework rounds that added parity rows (T-4 +414 in attempt 2) and the e2e fixture changes (snapshots seeded for every membership).
 - **Decision:** Santi decided this stop in advance on 2026-12-19 ("si suena la alarma, sube el presupuesto y sigue") — not `auto-approved`. Budget raised to ~5,500 LOC and 14 review rounds.
+
+### T-5a (in progress): attempt 2 — Reviewer FAIL (2026-12-19)
+
+- files changed this attempt: `review-footer.html`, `review-footer.ts`, `review-view.round-one.spec.ts`, `review-view.spec.ts`, `review.field-state.spec.ts` (task total 10 client files)
+- verification (Implementer): 94 files / 1849 passed; build 0. Leader re-run: VERIFIED (1849, build 0)
+- falsifier: warn list hidden → 7 red, `expected '' to be 'Approve or comment on this field firs…'`
+- spawns: implementer 36 calls, 143227 tokens, ended partial; reviewer 12 calls, 72721 tokens, ended complete
+- Reviewer FAIL (verbatim):
+  1. **Discovered Issue:** `review.field-state.spec.ts` (diff lines 410–429) is missing 7 of the server's DD-5 rows in `server/src/assessment/assessment-rules.spec.ts` (working tree, lines 526–553 and 612–643). The server comment (lines 451–454) calls them "server-only", but they are the main amended §6.2 cases:
+     - `P1 (claimed list first in key order)`: value `7`, labels `{ toc_levels:{'7':'Real'}, own_list:{'7':'—'} }`, no subfieldLists → hidden
+     - `P2 (claimed list first in key order)`: value `7`, labels `{ actor_types:{'7':'—'}, own_list:{'7':'Real'} }`, subfieldLists `{ actor_type:'actor_types' }` → drawn
+     - `L1`: value `[7]`, same labels and subfieldLists as P2-key-order → drawn
+     - `O7`: `[{ value:'—', note:'x' }]` → drawn
+     - `O8`: `[{ value:7 }]`, labels `{ list_a:{'7':'—'}, list_b:{'1':'One'} }` → drawn
+     - `E1`: `[{ value:'—', is_public_file:true }]` → hidden
+     - `E2`: `[{ value:'—', is_public_file:false }]` → drawn
+
+     The front's P1/P2 rows all put the own list first in key order. That order cannot tell "own list only" apart from "every list", and the server says so itself (lines 452–454). So nothing on the page side checks the key-order behaviour, the evidence-entry path, or the non-`valueOnly` object path. The server's expected values for those rows were worked out by reading the page code; they are never checked against the page. This is the same class of gap as the T-5 attempt-1 FAIL.
+     * **Violated Rule:** `design.md` §9 DD-5: "Parity by one case table copied into the server `drawnOnPage` spec and the front field-state/mapper spec". `tasks.md` T-5a **Scope**: "Also copy into `review.field-state.spec.ts` the new DD-5 rows T-4 adds (two-list label conflict both directions; object entry reading as `'—'`)". The key-order P1/P2 rows are the two-list conflict in both directions; O7, O8, E1 and E2 are object-entry rows. `design.md` §6.2 (amended again 2026-12-19): "DD-5 carries both directions of a two-list label conflict and these object rows". The rule they serve is RFA-NFR-1.
+     * **Remediation Suggestion:** Add the 7 rows to the front `it.each` with the server's exact inputs and expected values. P1/P2-key-order and L1 go in the `[name, value, labels, subfieldLists, drawn]` table; O7, O8, E1 and E2 go in with `subfieldLists` undefined. Use `drawnAndNamed(optional(...))` for each. If a row turns red on the page, that is a parity break: report it, do not change the expected value (T-5 Disqualifier). Also drop the "server-only" wording from the server comment once both tables match. That comment edit belongs to T-4's diff, so tell the Leader.
+- ADVISORY: spec conflict — acting Admin with failed/empty step read: core-only named list, no "Finish anyway", DD-6 409 fallback unreachable → **escalated; Santi decided (2026-12-19): keep "Finish anyway" for that Admin when the core-only list is empty** (`design.md` §7 exception; `tasks.md` T-5a Falsifier adjusted). Also: `review-view.ux.spec.ts:383` `?.click()`; `role="alert"` re-announced on every approval (screen-reader check at T-6).
+- Leader: the "server-only" comment in `assessment-rules.spec.ts` (committed with T-4, 2176bd33) is rewritten inside T-5a attempt 3 as a test-comment-only edit, recorded here.
+- Rework: attempt 3 (last), effort `xhigh`.
