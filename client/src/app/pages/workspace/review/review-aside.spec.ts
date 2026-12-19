@@ -47,7 +47,7 @@ describe('ReviewAside — narrow layout uses the shared select for the sections'
     const select = fixture.debugElement.query(By.directive(QaSelect)).componentInstance as QaSelect;
     expect(select.value()).toBe('1');
     expect(select.label()).toBe('Sections');
-    expect(select.options().map((o) => `${o.label} | ${o.description}`)).toEqual(['1. General information | Complete', '2. Evidence | 2 pending', '3. Partners | 1 pending']);
+    expect(select.options().map((o) => `${o.label} | ${o.description}`)).toEqual(['1. General information | Complete', '2. Evidence | 2 fields need review', '3. Partners | 1 field needs review']);
   });
 
   it('choosing a section emits its index, as the native select did', () => {
