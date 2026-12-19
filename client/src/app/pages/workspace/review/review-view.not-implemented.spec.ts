@@ -62,7 +62,8 @@ describe('ReviewView, QA-02 (a): "Not implemented" → PPU', () => {
   const card = (el: Element, key = 'general.description') => el.querySelector<HTMLElement>(`[id="review-field-${key}"]`)!;
   const thread = (el: Element, key = 'general.description') => card(el, key).querySelector<HTMLDetailsElement>('[data-testid="lead-thread"]')!;
   const items = (el: Element, key = 'general.description') => [...thread(el, key).querySelectorAll<HTMLElement>('li[data-comment-id]')];
-  const buttons = (root: Element) => [...root.querySelectorAll<HTMLButtonElement>('button')];
+  // The ⓘ help next to the Lead / TPB choices (R2-6 / R2-7) explains them; it is not an action button.
+  const buttons = (root: Element) => [...root.querySelectorAll<HTMLButtonElement>('button:not([data-testid="lead-choice-help"])')];
   const button = (root: Element, name: string) => buttons(root).find((b) => text(b) === name);
   const expand = async (el: Element, key = 'general.description') => {
     const block = thread(el, key);
