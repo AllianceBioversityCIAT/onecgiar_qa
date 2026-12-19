@@ -304,3 +304,18 @@ Leader: assumptions only → not a continuation.
 - Note: the regression `.snap` was rewritten with LF by vitest on the dev copy (content identical); restored before the merge
 - Walk (owed by Santi, on a round-1 result with step 1 open and at least one non-core Assessed field — Disqualifier): (1) non-core grey → Finish shows the warn step naming it with a link, no "Finish anyway"; server refuses with the same list if forced; (2) approve/comment → list shrinks without reload, Finish signs off; (3) an empty optional field and a dropped ToC question stay hidden and do not block; (4) a round-2 Lead result finishes as before; (5) phone width footer; plus advisories: screen-reader re-announcement of the warn-step alert; warn step while an acting Admin's step read is pending
 - Then: Yeck's OK for `staging` (KZ-assessment--step-1-assessment-1)
+
+### T-6: HITL walk on qatest — partial (Claude in Chrome, 2026-12-19)
+
+- **Deploy:** run 50506632875 (`b2bfbfd` on `dev`): attempt 1 failed on a pre-existing flaky e2e (`admin-config-cycles.e2e-spec.ts` — a random request id `13606acf-…` contains the asserted-absent `3606`); attempt 2 failed on `publish images` (public ECR `429 Too Many Requests`); attempt 3 green and handed over to Jenkins. Client bundle changed `main-3UEG5DO3.js` → `main-LUBHR4ED.js`.
+- **Data (Santi asked Claude to prepare it):** qatest complementary batch "Round-1 Finish all fields walk" (timeline 60; SP03, all types; step 1 19 Dec 17:05 → 22 Dec 23:59 Rome). Reporting TEST: result 10213 (W3/Bilaterals) completed and submitted, but the QA feed does not serve W3/Bilateral results (Santi: QA results must be W1/W2); new emerging result **10332** (W1/W2, SP03, Innovation development, "QA Round-1 Finish walk: mobile pond water quality alert service…") created, completed with test values, submitted, loaded into timeline 60 (1 loaded, 16 skipped as already in other timelines).
+- **Walk on 10332, Admin acting as Assessor, step 1 open (19 Assessed fields):**
+  1. Core fields approved, non-core grey → Finish: warn step "17 fields still need your review. Approve or comment on them to finish." + reason naming all 17 + a "Go to" link per field; only "Review them"; **no "Finish anyway"**. PASS (RFA-R-2, design §7 amended).
+  2. Approve "Title of Result" → list drops to 16 without reload. PASS. "Go to Evidence" opens section 6 and focuses `review-field-evidence.items`. PASS.
+  3. Live comment on Evidence → it leaves the list (15). PASS (live comment = reviewed).
+  4. Approve all → Finish → normal confirm → sign-off: "Finished by Admin · Admin PRMS on 19 Dec 2026", toast "Your review is marked as done…", status Pending/Assessed (nothing ended). PASS (RFA-R-1 sign-off as today).
+  5. Server refusal not foreseen: tab B undoes "Description of Result"; stale tab A confirms Finish → page reloads, "18 of 19", "Approve or comment on this field first: Description of Result." with link, Finish disabled, **no "Release as is"**. PASS (RFA-R-1 non-core refused + RFA-R-2 refusal scenario).
+  - ToC: "Can this result be mapped to a ToC KPI?" = No; the dependent KPI questions never appeared in the list (hidden, not blocking).
+- **Not walked yet (owed):** phone-width footer (window resize had no effect); round-2 Lead finish unchanged (needs a shared round-2 result); an empty optional non-ToC field hidden; screen-reader re-announcement of the warn alert; acting Admin with a failed step read.
+- **Observation (pre-existing, not this spec):** the confirm text says "0 with comments" for a field that is approved and commented.
+- 10332 is left with "Description of Result" grey and a sign-off recorded; test data only.
