@@ -19,7 +19,7 @@ const EDITOR_TITLES: Readonly<Record<DecisionKind, string>> = {
 };
 
 /**
- * R2-6 (Mariagiulia, 19-dic-2026): what each Lead choice does, in the ⓘ next to the buttons. Behavior from
+ * R2-6 / R2-7 (Mariagiulia, 19-dic-2026): what each Lead and TPB choice does, in the ⓘ next to the buttons. Behavior from
  * docs/qa-context.md § Flow 3 and the server's decide-comment.body.ts. A kind with no text gets no line.
  */
 const CHOICE_TIPS: Readonly<Partial<Record<DecisionKind, string>>> = {
@@ -27,6 +27,10 @@ const CHOICE_TIPS: Readonly<Partial<Record<DecisionKind, string>>> = {
   escalate: 'Sends the comment to the Third-Party Broker (TPB), who decides between the program and the assessor. The field stays grey until then.',
   not_implemented:
     'The program accepted the change, but it is not in the Reporting Tool. It goes to the PPU (the team that applies changes in the Reporting Tool), not to the TPB. The field stays grey until the PPU marks it done.',
+  // R2-7: the TPB's choices (qa-context § Flow 4, decide-comment.body.ts, assessment.service.ts applyTpbDecisions).
+  tpb_agree_program: "The program's answer stands. The comment closes, and the field turns green once every escalated comment on it sides with the program.",
+  tpb_agree_assessor:
+    "The assessor's comment stands. The field stays grey, and when you finish it goes to the PPU (the team that applies changes in the Reporting Tool) as Pending PPU.",
 };
 
 /** The decision being written: on which comment, which kind. */
