@@ -63,6 +63,7 @@ export interface ApiErrorBody {
   /**
    * For `VALIDATION_FAILED`: the fields at fault. For
    * `ASSESSMENT_CORE_UNCOMMENTED`, `ASSESSMENT_CORE_UNDECIDED` and `ASSESSMENT_CORE_COMMENT_UNDECIDED`: the keys of the core fields to comment on or decide.
+   * For `ASSESSMENT_FIELDS_UNREVIEWED`: the keys of the Assessed fields still grey with no live comment, core or not (a round-1 sign-off names the ones the review page draws).
    * For `ASSESSMENT_FIELD_ESCALATED`: the keys of the escalated fields the request named, sorted.
    */
   fields?: ApiFieldError[] | string[];
@@ -158,7 +159,7 @@ export class ApiErrorBodyModel implements ApiErrorBody {
 
   @ApiPropertyOptional({
     description:
-      'For VALIDATION_FAILED: the per-field problems. For ASSESSMENT_CORE_UNCOMMENTED, ASSESSMENT_CORE_UNDECIDED and ASSESSMENT_CORE_COMMENT_UNDECIDED: the keys of the core fields to validate, comment on or decide. For ASSESSMENT_FIELD_ESCALATED: the keys of the escalated fields the request named, sorted',
+      'For VALIDATION_FAILED: the per-field problems. For ASSESSMENT_CORE_UNCOMMENTED, ASSESSMENT_CORE_UNDECIDED and ASSESSMENT_CORE_COMMENT_UNDECIDED: the keys of the core fields to validate, comment on or decide. For ASSESSMENT_FIELDS_UNREVIEWED: the keys of the Assessed fields still grey with no live comment, core or not (a round-1 sign-off names the ones the review page draws). For ASSESSMENT_FIELD_ESCALATED: the keys of the escalated fields the request named, sorted',
     oneOf: [
       { type: 'array', items: { $ref: getSchemaPath(ApiFieldErrorModel) } },
       { type: 'array', items: { type: 'string' } },

@@ -201,13 +201,16 @@ describe('ReviewView UX pass (audit 2026-12-01)', () => {
     const toConfirm = async (el: HTMLElement) => {
       byName(el, 'Finish assessment')!.click();
       await settle();
-      byName(el, 'Finish anyway')!.click(); // the fixture has open fields
+      byName(el, 'Finish anyway')?.click(); // only while a field is open (round 2); round 1 has none
       await settle();
       expect(el.querySelector('[role="alertdialog"]')).not.toBeNull();
     };
     const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
     it('Escape works like "Keep working": nothing is finished and the focus goes back to Finish assessment', async () => {
+      // Round 1 reaches the confirm only with every shown Assessed field reviewed (changes/round-one-finish-all-fields, T-5a).
+      const base = viewFixture();
+      api.view.mockReturnValue(of({ ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.mode === 'assessed' ? { ...f, validated: true } : f)) })) }));
       const el = await open();
       await toConfirm(el);
       escape();

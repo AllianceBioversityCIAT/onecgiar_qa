@@ -154,3 +154,38 @@ describe('the writes of one transaction', () => {
     expect(text).toContain('`timeline_reopens`.`settled_at` is null');
   });
 });
+
+// round-one-finish-all-fields T-2 (RFA-NFR-2, DD-7): the sign-off reads whether
+// the membership took a re-lock from the transaction handle, with the statement
+// of the read store.
+describe('hasTakenRelock on the transaction handle', () => {
+  const handle = (taken: boolean) => {
+    const statements: { sql: string; values?: unknown[] }[] = [];
+    const client = {
+      query: (query: { sql: string; values?: unknown[] }) => {
+        statements.push(query);
+        return Promise.resolve([taken ? [[1]] : []]);
+      },
+    };
+    return {
+      db: drizzle({ client } as never) as unknown as DrizzleDB,
+      statements,
+    };
+  };
+
+  it.each([true, false])(
+    'answers %s from its own handle, like the read store',
+    async (taken) => {
+      const tx = handle(taken);
+      const pool = handle(taken);
+      const inTx = await new DrizzleRelockWriteStore(tx.db).hasTakenRelock(70);
+      const onPool = await new DrizzleRelockStore(pool.db).hasTakenRelock(70);
+
+      expect(inTx).toBe(taken);
+      expect(inTx).toBe(onPool);
+      expect(tx.statements).toHaveLength(1);
+      expect(tx.statements[0]?.sql).toBe(pool.statements[0]?.sql);
+      expect(tx.statements[0]?.sql).toContain('from `assessment_relocks`');
+    },
+  );
+});

@@ -9,6 +9,7 @@ import { AiSuggestionEvent, AiSuggestionView } from '../../../core/api/ai-sugges
 import { AssessmentApi } from '../../../core/api/assessment-api';
 import {
   AssessmentComment,
+  AssessmentField,
   AssessmentView,
   CommentThread,
   DecisionResult,
@@ -1234,24 +1235,31 @@ describe('ReviewView on the assessment API', () => {
       const toConfirm = async (el: HTMLElement) => {
         byName(el, 'Finish assessment')!.click();
         await settle();
-        byName(el, 'Finish anyway')!.click(); // the fixture has open fields
+        byName(el, 'Finish anyway')?.click(); // only while the fixture still has open fields
         await settle();
       };
       /** The Admin finishing after step 1 closed (FR-10): the finish ends the result, so the confirm announces it. */
       const afterClose = () => stepOne('closed');
 
-      /** toc.entries (core, grey) carries a comment that still stands: the server takes the finish (Returned to program). */
+      /**
+       * toc.entries (core, grey) carries a comment that still stands: the server takes the finish (Returned to program). Round 1
+       * names every shown Assessed field not reviewed (changes/round-one-finish-all-fields), so the fixture's grey non-core
+       * fields (Countries, Regions) are approved here: these rows are about the core field.
+       */
       const tocCommented = (): AssessmentView => {
         const base = viewFixture();
-        return { ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map((f) => (f.key === 'toc.entries' ? { ...f, comments: [comment({ id: 9 })] } : f)) })) };
+        const reviewed = (f: AssessmentField): AssessmentField => (f.key === 'toc.entries' ? { ...f, comments: [comment({ id: 9 })] } : f.mode === 'assessed' && !f.core ? { ...f, validated: true } : f);
+        return { ...base, sections: base.sections.map((sec) => ({ ...sec, fields: sec.fields.map(reviewed) })) };
       };
 
       it('P2-4138: a grey core field with no comment: the confirm step names it, announces no outcome and offers no finish', async () => {
+        afterClose(); // round 1 reaches the confirm with open fields only for the Admin after the step-1 close (T-5a)
         const el = await open(); // the fixture: toc.entries is core, grey and uncommented
         await toConfirm(el);
         const dialog = text(el.querySelector('[role="alertdialog"]')!);
         expect(dialog).not.toContain('Returned to program');
         expect(dialog).not.toContain('The result becomes');
+        // RFA-R-2: the footer names every shown Assessed field not reviewed (the fixture's Countries and Regions are grey too), and says "field", not "core field".
         expect(text(el.querySelector('qa-review-footer [role="alert"]')!)).toBe('Approve or comment this core field first: ToC contributions.');
         const confirm = byName(el.querySelector('qa-review-footer')!, 'Finish assessment')!;
         expect(confirm.disabled).toBe(true);
@@ -1261,6 +1269,7 @@ describe('ReviewView on the assessment API', () => {
       });
 
       it('P2-4138: the named core field is a link that opens its section and puts the focus on its card', async () => {
+        afterClose(); // round 1 reaches the confirm with open fields only for the Admin after the step-1 close (T-5a)
         const el = await open();
         await toConfirm(el);
         byName(el.querySelector('qa-review-footer')!, 'Go to ToC contributions')!.click();
@@ -1269,6 +1278,50 @@ describe('ReviewView on the assessment API', () => {
       });
 
       it('F-033: with a section the page leaves out (only empty optional fields), the named core field still opens its own section', async () => {
+        afterClose(); // round 1 reaches the confirm with open fields only for the Admin after the step-1 close (T-5a)
+        const v = viewFixture();
+        const empty = { key: 'optional_only', label: 'Optional only', fields: [field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null })] };
+        api.view.mockReturnValue(of({ ...v, sections: [empty, ...v.sections] }));
+        const el = await open();
+        expect(text(el)).not.toContain('Optional only');
+        await toConfirm(el);
+        byName(el.querySelector('qa-review-footer')!, 'Go to ToC contributions')!.click();
+        await settle();
+        expect(document.activeElement?.id).toBe('review-field-toc.entries');
+      });
+
+      // RFA-R-2 (amended 2026-12-19): round 1 with step 1 open or unknown has no "Finish anyway", so the WARN step names every
+      // shown Assessed field not reviewed and links each to its card (the twins of the three after-close rows above).
+      it('RFA-R-2, P2-4138: round 1, step open: the warn step names every open field, offers no "Finish anyway", and opens no confirm', async () => {
+        stepOne('in_progress');
+        const el = await open(); // the fixture: ToC contributions, Countries and Regions are grey and uncommented
+        await toConfirm(el);
+        const bar = el.querySelector('qa-review-footer')!;
+        expect(text(bar.querySelector('[role="alert"]')!)).toBe('Approve or comment on these fields first: ToC contributions, Countries, Regions.');
+        expect(text(bar)).toContain('Approve or comment on them to finish.');
+        expect(byName(bar, 'Finish anyway')).toBeUndefined();
+        expect(byName(bar, 'Review them')).toBeDefined();
+        expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+        expect(api.finish).not.toHaveBeenCalled();
+      });
+
+      it('RFA-R-2, P2-4138: round 1, step unknown: the same warn step names the fields', async () => {
+        const el = await open();
+        await toConfirm(el);
+        expect(text(el.querySelector('qa-review-footer [role="alert"]')!)).toBe('Approve or comment on these fields first: ToC contributions, Countries, Regions.');
+      });
+
+      it('RFA-R-2, P2-4138: in the warn step a named field is a link that opens its section and puts the focus on its card', async () => {
+        stepOne('in_progress');
+        const el = await open();
+        await toConfirm(el);
+        byName(el.querySelector('qa-review-footer')!, 'Go to ToC contributions')!.click();
+        await settle();
+        expect(document.activeElement?.id).toBe('review-field-toc.entries');
+      });
+
+      it('RFA-R-2, F-033: in the warn step, with a section the page leaves out, the named field still opens its own section', async () => {
+        stepOne('in_progress');
         const v = viewFixture();
         const empty = { key: 'optional_only', label: 'Optional only', fields: [field({ key: 'opt.null', label: 'Opt null', mode: 'view', required: false, value: null })] };
         api.view.mockReturnValue(of({ ...v, sections: [empty, ...v.sections] }));
@@ -1988,6 +2041,16 @@ describe('ReviewView on the assessment API', () => {
         byName(footer(el), 'Go to Description of Result')!.click();
         await settle();
         expect(document.activeElement?.id).toBe('review-field-general.description');
+      });
+
+      it('RFA-R-2: round 2: the warn step keeps "Finish anyway" and carries no reason nor link row (the list is round 1 only)', async () => {
+        const el = await open();
+        byName(el, 'Finish assessment')!.click();
+        await settle();
+        expect(text(footer(el))).toContain('still need');
+        expect(byName(footer(el), 'Finish anyway')).toBeDefined();
+        expect(footer(el).querySelector('[role="alert"]')).toBeNull();
+        expect([...footer(el).querySelectorAll('button')].some((b) => (b.getAttribute('aria-label') ?? '').startsWith('Go to '))).toBe(false);
       });
 
       it('409 ASSESSMENT_CORE_UNDECIDED from the server: the fields it names are listed and linked', async () => {

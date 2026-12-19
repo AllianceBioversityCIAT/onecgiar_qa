@@ -12,6 +12,7 @@ import { AuthorizationService } from '../users/authorization.service.js';
 import type { AssignmentView } from '../users/authorization.service.js';
 import { CatalogService } from '../users/catalogs/catalog.service.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
+import type { ResultSnapshotRecord } from '../ingestion/snapshot-store.port.js';
 import { FakeSnapshotStore } from '../../test/support/fake-snapshot-store.js';
 import {
   FakeFieldConfigEffective,
@@ -210,11 +211,12 @@ function setup(
       validated: true,
     })),
   );
+  const snapshots = new FakeSnapshotStore();
   const service = new AssessmentService(
     new InMemoryAssessmentStore(world),
     new InMemoryWorklistStore(world),
     new InMemoryTimelineLoads(world),
-    new FakeSnapshotStore(),
+    snapshots,
     {
       forYear: vi.fn(() => Promise.resolve(catalog)),
     } satisfies FieldCatalogSource,
@@ -256,7 +258,7 @@ function setup(
     );
     return id;
   };
-  return { world, service, decide, finish, validate, ownComment };
+  return { world, service, snapshots, decide, finish, validate, ownComment };
 }
 
 /** The answer of a request as the client sees it: a success is `{ status: 200, body }`, a refusal its status and body. */
@@ -579,6 +581,36 @@ describe('FR-12 Finish with no grey core field', () => {
   });
 });
 
+// @akili-spec changes/round-one-finish-all-fields (RFA-R-3, DD-7)
+describe('RFA-R-3 round 2 Finish is unchanged by the round-1 rule', () => {
+  it('a core-scope Lead ends as today with every non-core field grey, and never reads the page fields (no catalog, snapshot, comments or re-lock read)', async () => {
+    const s = setup({ comments: [], greens: [...CORE] });
+    const sources = vi.spyOn(
+      s.service as unknown as { fieldSourcesOf: () => unknown },
+      'fieldSourcesOf',
+    );
+    const view = vi.spyOn(
+      s.service as unknown as { roundViewOf: () => unknown },
+      'roundViewOf',
+    );
+    // A snapshot that would answer, so a read of the page fields fails on the assertions below, not on a missing snapshot.
+    const snapshot = vi.spyOn(s.snapshots, 'get').mockResolvedValue({
+      values: {},
+    } as ResultSnapshotRecord);
+
+    const result = await s.finish();
+
+    // None of the 8 non-core Assessed fields is approved, and the review ends anyway.
+    expect(NON_CORE).toHaveLength(8);
+    expect(result.status).toBe('quality_assessed');
+    expect(sources).not.toHaveBeenCalled();
+    expect(view).not.toHaveBeenCalled();
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(s.world.writeLog).not.toContain('findComments');
+    expect(s.world.writeLog).not.toContain('hasTakenRelock');
+  });
+});
+
 describe('FR-11 the review is frozen after the end', () => {
   const FINISHED = { status: 409, body: { code: 'ASSESSMENT_FINISHED' } };
 
@@ -700,15 +732,19 @@ describe('validations PUT carries effectiveValidated (design 6)', () => {
 describe('NFR-6 round 1 Finish is a sign-off', () => {
   it('a grey core field with a comment stays pending: no release, comments not made visible, a sign-off audit', async () => {
     const s = setup({ now: STEP_ONE_OPEN });
+    // The round-1 sign-off reads the snapshot for the page's fields (changes/round-one-finish-all-fields); an empty one.
+    vi.spyOn(s.snapshots, 'get').mockResolvedValue({
+      values: {},
+    } as ResultSnapshotRecord);
     s.world.comments.push(
       comment(7200, CORE[0]!, 'open', { assessmentId: 4, authorId: 10 }),
     );
+    // The round-1 sign-off asks for every Assessed field the page draws (changes/round-one-finish-all-fields):
+    // over this fixture's empty snapshot that is all 12, so every one but the commented core field is green.
     s.world.validations.push(
-      ...CORE.slice(1).map((fieldKey) => ({
-        assessmentId: 4,
-        fieldKey,
-        validated: true,
-      })),
+      ...ASSESSED.filter((fieldKey) => fieldKey !== CORE[0]).map(
+        (fieldKey) => ({ assessmentId: 4, fieldKey, validated: true }),
+      ),
     );
 
     const result = await s.service.finish(assessor(), 1, 5003, RID);

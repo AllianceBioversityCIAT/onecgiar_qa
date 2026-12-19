@@ -42,6 +42,7 @@ import {
 import {
   AssessmentCommentNotOpenError,
   AssessmentCoreUncommentedError,
+  AssessmentFieldsUnreviewedError,
   AssessmentFinishedError,
   AssessmentNoFieldConfigError,
   AssessmentNotCommentAuthorError,
@@ -314,6 +315,21 @@ describe('assessment errors (step-1-assessment FR-25, design 6)', () => {
       fields: ['general.title'],
     });
     expect(ERROR_CATALOG.ASSESSMENT_CORE_UNCOMMENTED.status).toBe(409);
+  });
+
+  // @akili-spec changes/round-one-finish-all-fields (DD-2): the round-1 sign-off and the Admin's finish after the close share this code, so the text names no role.
+  it('AssessmentFieldsUnreviewedError answers 409 ASSESSMENT_FIELDS_UNREVIEWED with a role-neutral text and the field keys', () => {
+    const error = new AssessmentFieldsUnreviewedError(['general.title']);
+    expect(error.getStatus()).toBe(409);
+    expect(error.getResponse()).toEqual({
+      code: 'ASSESSMENT_FIELDS_UNREVIEWED',
+      message:
+        'Some fields are still grey with no comment. Approve or comment on them.',
+      fields: ['general.title'],
+    });
+    expect(ERROR_CATALOG.ASSESSMENT_FIELDS_UNREVIEWED.message).not.toMatch(
+      /Release as is/,
+    );
   });
 
   it('lists exactly the assessment codes in the catalog', () => {

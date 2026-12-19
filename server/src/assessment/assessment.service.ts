@@ -44,7 +44,6 @@ import {
   AssessmentCommentNotDeletableError,
   AssessmentCommentNotOpenError,
   AssessmentAdminOnlyError,
-  AssessmentCoreUncommentedError,
   AssessmentFieldsUnreviewedError,
   AssessmentNotUnfinishedError,
   AssessmentPpuStepMissingError,
@@ -77,12 +76,12 @@ import {
   type LiveCommentState,
   type LockedAssessment,
   type MembershipRecord,
+  type ReportingChangeRecord,
 } from './assessment.store.js';
 import {
   closeOutcome,
-  endOnFinish,
+  drawnOnPage,
   unreviewedKeys,
-  type CoreFieldState,
 } from './assessment-rules.js';
 import type { ReviewerCaller } from './acting-role.js';
 import {
@@ -92,7 +91,9 @@ import {
   reportingNowOf,
   reviewerAuthor,
   type ReviewerAuthor,
+  type RoundView,
   type RoundViewField,
+  type RoundViewInput,
   type RoundViewSection,
   type ViewComment,
 } from './assessment-view.js';
@@ -321,6 +322,22 @@ export type DeletedViewComment = ViewComment & {
   deletedAt: string;
   deletedBy: number;
 };
+
+/** @akili-spec changes/round-one-finish-all-fields: what the round-1 fields of a view read from the pool or network before the store reads (configuration, catalog, snapshot). */
+interface RoundViewSources {
+  config: readonly ConfigItem[];
+  catalog: Awaited<ReturnType<FieldCatalogSource['forYear']>>;
+  snapshot: ResultSnapshotRecord;
+}
+
+/** @akili-spec changes/round-one-finish-all-fields: the reads of the view's fields; the pool stores (`open()`) and the transaction ones (the sign-off) both satisfy it. */
+interface RoundViewReads {
+  assessments: Pick<
+    AssessmentStore,
+    'findValidations' | 'findComments' | 'findReportingChanges'
+  >;
+  relocks: Pick<RelockStore, 'hasTakenRelock'> | undefined;
+}
 
 const toViewComment = (row: CommentRecord): ViewComment => ({
   id: row.id,
@@ -957,16 +974,19 @@ export class AssessmentService {
   /**
    * FR-14, FR-15, FR-16, FR-17, FR-21 (design 7.5, DD-5): Finish assessment.
    * Round 1, step 1 not closed (FR-2, design 7.1; `upcoming` and a timeline on hold
-   * count, as the state `lockForWrite` judged under the share lock): a sign-off. After
-   * the core check below (409 `ASSESSMENT_CORE_UNCOMMENTED`) it records the reviewer's
+   * count, as the state `lockForWrite` judged under the share lock): a sign-off. Every
+   * Assessed field the review page draws must be green or carry a live comment, core or
+   * not (changes/round-one-finish-all-fields: else 409 `ASSESSMENT_FIELDS_UNREVIEWED`
+   * naming them, nothing written). Then it records the reviewer's
    * `signed_at` and a `signoff` audit row; it ends nothing, queues no release and
    * leaves the result `pending` for every reviewer. The rest of this comment is the
    * end (round 2, and the step-1 Admin finish after the close).
    * The same steps as a validation, in the same lock order. Under the
-   * assessment lock the end rule reads the core fields of the PINNED version:
+   * assessment lock the round-2 end rule reads the core fields of the PINNED version:
    * none, or none grey, ends it `quality_assessed` (OQ-2); a grey core field
-   * with no non-withdrawn comment is a 409 `ASSESSMENT_CORE_UNCOMMENTED` naming
-   * the keys (OQ-9); otherwise it is `returned`. Either way Assessed by is the
+   * neither validated nor escalated is a 409 `ASSESSMENT_CORE_UNDECIDED` naming
+   * the keys; otherwise it is `escalated`. The Admin's finish after the close reads
+   * the FR-6 table. Either way Assessed by is the
    * caller. The end is ONE conditional UPDATE on `status = 'pending'`: of
    * several concurrent finishes the database lets one through and the others
    * get 409 `ASSESSMENT_FINISHED`, whatever the order they read the row in.
@@ -1210,7 +1230,23 @@ export class AssessmentService {
       version,
       user,
     };
-    return await this.unitOfWork.run(async ({ assessments }) => {
+    // @akili-spec changes/round-one-finish-all-fields (RFA-R-1, RFA-R-3, DD-7): the pool and network
+    // half of the page's fields (configuration, catalog, snapshot) is read HERE, before any lock, and
+    // only for a round-1 finish whose step 1 the pre-lock judgment does not call closed. Round 2, TPB,
+    // PPU and the Admin after the close never read them, so they gain none of the view's failure modes.
+    const stepBefore =
+      membership.round === 1
+        ? roleStepState(findRoleStep(decision.row.role)!, {
+            steps: timeline.steps,
+            now,
+            hasLoad,
+          })?.state
+        : undefined;
+    const fieldSources =
+      membership.round === 1 && stepBefore !== 'closed'
+        ? await this.fieldSourcesOf(timeline, membership)
+        : null;
+    return await this.unitOfWork.run(async ({ assessments, relocks }) => {
       const locked = await this.lockForWrite(assessments, context);
       const state = new Map(
         (await assessments.findValidations(locked.id)).map((row) => [
@@ -1321,19 +1357,38 @@ export class AssessmentService {
           state,
         );
       }
-      const commented = new Set(
-        await assessments.findCommentedFieldKeys(locked.id),
+      // @akili-spec changes/round-one-finish-all-fields (RFA-R-1, RFA-NFR-1, RFA-NFR-2; design 6.1-6.3):
+      // the sign-off asks for every Assessed field the review page DRAWS: the same view fields `open()`
+      // builds (the store half read through THIS transaction), the page's three hide rules, and the
+      // step-1 close's "live" comment definition (not withdrawn, not deleted). A field neither green
+      // nor live-commented is a 409 that rolls back, core or not. No `readCurrent`: the live Reporting
+      // call that only fills a value would hold the row locks across the network. When the pre-lock
+      // judgment said `closed` but the locked state says it is not (a reopen between the two reads),
+      // the three pool/network reads happen here, under the locks: rare, and accepted (design 6.1 *Race*).
+      const sources =
+        fieldSources ?? (await this.fieldSourcesOf(timeline, membership));
+      const { view } = await this.roundViewOf({
+        reads: { assessments, relocks },
+        sources,
+        membership,
+        assessment: locked,
+        role: decision.row.role,
+        annotation: {
+          roundOneGreens: new Set<string>(),
+          thread: [],
+          userId: user.id,
+          ownDecisions: new Map(),
+          ended: false,
+        },
+      });
+      const missing = unreviewedKeys(
+        drawnOnPage(view.sections),
+        state,
+        await assessments.findLiveCommentedFieldKeys(locked.id),
       );
-      const coreStates: CoreFieldState[] = core.map((key) => ({
-        key,
-        validated: state.get(key) ?? false,
-        commented: commented.has(key),
-      }));
-      // OQ-2: in round 1 any comment, core or not, sends the result back.
-      const outcome = endOnFinish(coreStates, commented.size > 0);
-      if (typeof outcome === 'object') {
+      if (missing.length > 0) {
         // Rolls the transaction back: a row created for this request goes with it.
-        throw new AssessmentCoreUncommentedError([...outcome.fieldKeys]);
+        throw new AssessmentFieldsUnreviewedError(missing);
       }
       // FR-2, FR-3 (design 7.1, DD-11): Finish in round 1 is a sign-off. It ends nothing,
       // queues no release and makes no comment visible; it stays `pending` for every reviewer.
@@ -3458,13 +3513,12 @@ export class AssessmentService {
     };
 
     // 409 and 503 come before any structure is built: never a guessed page (FR-8).
-    const config = await this.configOf(timeline, membership);
-    const catalog = await this.catalogOf(membership.cycleYear);
-    // F-064: the previous load's snapshot rides in parallel; it never fails the view.
-    const [snapshot, earlier] = await Promise.all([
-      this.snapshotOf(membership),
-      this.earlierSnapshotOf(membership),
-    ]);
+    // F-064: the previous load's snapshot rides in parallel with the snapshot; it never fails the view.
+    const { config, catalog, snapshot, earlier } = await this.fieldSourcesOf(
+      timeline,
+      membership,
+      () => this.earlierSnapshotOf(membership),
+    );
 
     const facts = membershipFacts(membership);
     // DD-T11: the caller's effective reviewer role on this membership, whatever
@@ -3483,22 +3537,6 @@ export class AssessmentService {
     // FR-11, FR-12 (DD-8): the Lead's scope and the kept round-1 gaps; the TPB and the PPU read neither.
     const leadScope: LeadScope | null =
       membership.round === 1 || tpb ? null : leadScopeFor(membership);
-    // T-16: the Lead's decisions on its own round-2 comments, in the same
-    // parallel read; only for the Lead in round 2 with an assessment row.
-    const [validations, comments, ownDecisions, reviewerRows] =
-      assessment === null
-        ? [[], [], [], []]
-        : await Promise.all([
-            this.store.findValidations(assessment.id),
-            this.store.findComments(assessment.id),
-            membership.round !== 1 && role === RoleCode.LEAD_ASSESSOR
-              ? this.store.findDecisions(assessment.id)
-              : Promise.resolve([]),
-            // Design 7.10: the reviewers table holds round-1 assessments only; a round-2 view lists its finisher below.
-            membership.round === 1
-              ? this.store.findReviewers(assessment.id)
-              : Promise.resolve([]),
-          ]);
     // Round 2 (design 7 *Thread read*, DD-4): the previous membership's step-1
     // thread (ONE statement for any number of comments) and its validations.
     // A new round-2 membership has no previous assessment: nothing is read.
@@ -3513,6 +3551,8 @@ export class AssessmentService {
       roundOneValidations,
       leadValidations,
       tpbValidations,
+      ownDecisions,
+      reviewerRows,
     ] = await Promise.all([
       tpb
         ? this.store.findEscalationThread(
@@ -3534,6 +3574,16 @@ export class AssessmentService {
       tpbRow === null
         ? Promise.resolve(null)
         : this.store.findValidations(tpbRow.id),
+      // T-16: the Lead's decisions on its own round-2 comments; only for the Lead in round 2 with an assessment row.
+      assessment !== null &&
+      membership.round !== 1 &&
+      role === RoleCode.LEAD_ASSESSOR
+        ? this.store.findDecisions(assessment.id)
+        : Promise.resolve([]),
+      // Design 7.10: the reviewers table holds round-1 assessments only; a round-2 view lists its finisher below.
+      assessment !== null && membership.round === 1
+        ? this.store.findReviewers(assessment.id)
+        : Promise.resolve([]),
     ]);
     // P2-3917 AC6 (FR-9, DD-P6): a PPU reader compares the open cases' fields
     // with Reporting and stores the first sighting of a change; every reader
@@ -3549,112 +3599,79 @@ export class AssessmentService {
             roundOneThread,
           )
         : { values: new Map<string, unknown>() };
-    // reopen-step-one FR-6: a re-locked round-1 result reads the changes the re-lock outbox recorded (read only).
-    const relockedRoundOne =
-      membership.round === 1 &&
-      (await this.relocks?.hasTakenRelock(membership.membershipId)) === true;
-    const reportingChanges =
-      relockedRoundOne ||
-      (membership.round !== 1 &&
-        (membership.tpbAssessment !== null ||
-          membership.ppuAssessment !== null))
-        ? await this.store.findReportingChanges(membership.membershipId)
-        : [];
-    const roundOneNow = relockedRoundOne
-      ? await this.readChangedValues(membership, reportingChanges)
-      : undefined;
-    const [programs, resultTypes] = await Promise.all([
-      this.catalog.listSciencePrograms(),
-      this.catalog.listResultTypes(),
-    ]);
-
-    const view = buildAssessmentView({
-      catalog,
-      resultType: membership.resultTypeKey,
-      config,
-      values: snapshot.values,
-      labels: snapshot.labels,
-      validated: new Map(validations.map((v) => [v.fieldKey, v.validated])),
-      comments: comments.map(toViewComment),
-    });
     const decision = writeDecision(access, facts, timing);
     // FR-16: once the assessment ended, nothing is accepted on it.
     const finished = assessment !== null && assessment.status !== 'pending';
     // Additive members over the step-1 view (FR-3, FR-4, FR-5, FR-7). ADMIN has no
     // reviewer row at this round: it reads the thread and decides nothing.
-    const rounded = annotateForRound(view, {
-      round: membership.round,
+    const { view: rounded, comments } = await this.roundViewOf({
+      reads: { assessments: this.store, relocks: this.relocks },
+      sources: { config, catalog, snapshot },
+      membership,
+      assessment,
       role,
-      changedFields: membership.changedFields,
-      stored: new Map(validations.map((v) => [v.fieldKey, v.validated])),
-      roundOneGreens: new Set(
-        roundOneValidations.filter((v) => v.validated).map((v) => v.fieldKey),
-      ),
-      thread: roundOneThread,
-      ...(leadValidations === null
-        ? {}
-        : {
-            leadStored: new Map(
-              leadValidations.map((v) => [v.fieldKey, v.validated]),
-            ),
-          }),
-      ...(reportingChanges.length === 0
-        ? {}
-        : {
-            reportingChanges: new Map(
-              reportingChanges.map((r) => [
-                r.fieldKey,
-                r.detectedAt.toISOString(),
-              ]),
-            ),
-            reportingNow: reportingNowOf(
-              roundOneNow?.values ?? reportingRead.values,
-              roundOneNow?.labels ?? reportingRead.labels,
-              (key) =>
-                catalog.fields.find((field) => field.key === key)
-                  ?.controlLists ?? [],
-            ),
-          }),
-      ...(tpbValidations === null
-        ? {}
-        : {
-            tpbStored: new Map(
-              tpbValidations.map((v) => [v.fieldKey, v.validated]),
-            ),
-          }),
-      ...(leadScope === null
-        ? {}
-        : {
-            leadScope,
-            roundOneUnreviewedKeys: membership.previousUnreviewedKeys ?? [],
-          }),
-      // F-064: the previous load's value of each changed key (round 2 only; annotateForRound keeps the updated ones).
-      ...(earlier === null
-        ? {}
-        : {
-            previousValues: previousValuesOf(
-              earlier,
-              membership.changedFields ?? [],
-              (key) =>
-                catalog.fields.find((field) => field.key === key)
-                  ?.controlLists ?? [],
-            ),
-          }),
-      timelineHasPpuStep: timelineHasPpuStep(timeline.steps),
-      userId: user.id,
-      // T-17: whatever makes the view read-only (ended review, closed step) is a refusal of every decision.
-      ended: !decision.writable || finished,
-      ownDecisions: new Map(
-        ownDecisions.filter(isLiveDecision).map((d) => [
-          d.commentId,
-          {
-            decision: d.decision,
-            body: d.body,
-            decidedAt: d.decidedAt.toISOString(),
-          },
-        ]),
-      ),
+      // reopen-step-one FR-6: a re-locked round-1 result reads Reporting's current value of the changed keys (the live call; the tag itself is stored).
+      readCurrent: (changes, relockedRoundOne) =>
+        relockedRoundOne
+          ? this.readChangedValues(membership, changes)
+          : Promise.resolve(reportingRead),
+      annotation: {
+        roundOneGreens: new Set(
+          roundOneValidations.filter((v) => v.validated).map((v) => v.fieldKey),
+        ),
+        thread: roundOneThread,
+        ...(leadValidations === null
+          ? {}
+          : {
+              leadStored: new Map(
+                leadValidations.map((v) => [v.fieldKey, v.validated]),
+              ),
+            }),
+        ...(tpbValidations === null
+          ? {}
+          : {
+              tpbStored: new Map(
+                tpbValidations.map((v) => [v.fieldKey, v.validated]),
+              ),
+            }),
+        ...(leadScope === null
+          ? {}
+          : {
+              leadScope,
+              roundOneUnreviewedKeys: membership.previousUnreviewedKeys ?? [],
+            }),
+        // F-064: the previous load's value of each changed key (round 2 only; annotateForRound keeps the updated ones).
+        ...(earlier === null
+          ? {}
+          : {
+              previousValues: previousValuesOf(
+                earlier,
+                membership.changedFields ?? [],
+                (key) =>
+                  catalog.fields.find((field) => field.key === key)
+                    ?.controlLists ?? [],
+              ),
+            }),
+        timelineHasPpuStep: timelineHasPpuStep(timeline.steps),
+        userId: user.id,
+        // T-17: whatever makes the view read-only (ended review, closed step) is a refusal of every decision.
+        ended: !decision.writable || finished,
+        ownDecisions: new Map(
+          ownDecisions.filter(isLiveDecision).map((d) => [
+            d.commentId,
+            {
+              decision: d.decision,
+              body: d.body,
+              decidedAt: d.decidedAt.toISOString(),
+            },
+          ]),
+        ),
+      },
     });
+    const [programs, resultTypes] = await Promise.all([
+      this.catalog.listSciencePrograms(),
+      this.catalog.listResultTypes(),
+    ]);
 
     const readOnlyReason: AssessmentReadOnlyReason | null = !decision.writable
       ? decision.reason === 'not_in_scope'
@@ -4207,6 +4224,132 @@ export class AssessmentService {
       `assessment_previous_snapshot_missing membership=${membership.membershipId}`,
     );
     return null;
+  }
+
+  /**
+   * @akili-spec changes/round-one-finish-all-fields (RFA-NFR-1, DD-1, DD-7):
+   * the pool and network half of the round-1 slice of the view: the
+   * configuration, the catalog and the snapshot, in the order `open()` always
+   * read them (409 and 503 first, then the snapshot). `alongside` is an extra
+   * read that rides in parallel with the snapshot and never fails the view
+   * (the previous load's snapshot, round 2). The sign-off reads these before
+   * its unit of work, so no network read happens while a lock is held.
+   */
+  private async fieldSourcesOf(
+    timeline: Pick<WorklistTimeline, 'id' | 'cycleId'>,
+    membership: MembershipRecord,
+    alongside?: () => Promise<ResultSnapshotRecord | null>,
+  ): Promise<RoundViewSources & { earlier: ResultSnapshotRecord | null }> {
+    const config = await this.configOf(timeline, membership);
+    const catalog = await this.catalogOf(membership.cycleYear);
+    const [snapshot, earlier] = await Promise.all([
+      this.snapshotOf(membership),
+      alongside === undefined ? Promise.resolve(null) : alongside(),
+    ]);
+    return { config, catalog, snapshot, earlier };
+  }
+
+  /**
+   * @akili-spec changes/round-one-finish-all-fields (RFA-NFR-1, RFA-R-3, DD-1):
+   * the store half of the view's fields: the assessment's validations and
+   * comments (withdrawn ones included, deleted ones not), the re-lock state and
+   * the changes Reporting made, then `buildAssessmentView` and
+   * `annotateForRound`. It reads through `reads`, so the pool store (`open()`)
+   * and the transaction store (the sign-off) answer from the same code.
+   * Everything a round adds on top (the thread, the other steps' marks, the
+   * Lead's scope, `ownDecisions`) rides in `annotation`. The live call that
+   * only fills the current value of a changed field is `readCurrent`, never made here.
+   * Only `open()` passes it: the round-1 sign-off must NOT, or it would hold the
+   * row locks across a network call to Reporting (a spec pins it).
+   */
+  private async roundViewOf(input: {
+    reads: RoundViewReads;
+    sources: RoundViewSources;
+    membership: MembershipRecord;
+    assessment: { id: number } | null;
+    role: RoleCode | null;
+    readCurrent?: (
+      changes: readonly ReportingChangeRecord[],
+      relockedRoundOne: boolean,
+    ) => Promise<{
+      values: ReadonlyMap<string, unknown>;
+      labels?: FeedLabels;
+    }>;
+    annotation: Omit<
+      RoundViewInput,
+      | 'round'
+      | 'role'
+      | 'changedFields'
+      | 'stored'
+      | 'reportingChanges'
+      | 'reportingNow'
+    >;
+  }): Promise<{ view: RoundView; comments: CommentRecord[] }> {
+    const { reads, sources, membership, assessment, role, annotation } = input;
+    const { config, catalog, snapshot } = sources;
+    const [validations, comments] =
+      assessment === null
+        ? [[], []]
+        : await Promise.all([
+            reads.assessments.findValidations(assessment.id),
+            reads.assessments.findComments(assessment.id),
+          ]);
+    // reopen-step-one FR-6: a re-locked round-1 result reads the changes the re-lock outbox recorded (read only).
+    const relockedRoundOne =
+      membership.round === 1 &&
+      (await reads.relocks?.hasTakenRelock(membership.membershipId)) === true;
+    const reportingChanges =
+      relockedRoundOne ||
+      (membership.round !== 1 &&
+        (membership.tpbAssessment !== null ||
+          membership.ppuAssessment !== null))
+        ? await reads.assessments.findReportingChanges(membership.membershipId)
+        : [];
+    const none: { values: ReadonlyMap<string, unknown>; labels?: FeedLabels } = {
+      values: new Map<string, unknown>(),
+    };
+    const current =
+      input.readCurrent === undefined
+        ? none
+        : await input.readCurrent(reportingChanges, relockedRoundOne);
+
+    const stored = new Map(validations.map((v) => [v.fieldKey, v.validated]));
+    const view = buildAssessmentView({
+      catalog,
+      resultType: membership.resultTypeKey,
+      config,
+      values: snapshot.values,
+      labels: snapshot.labels,
+      validated: stored,
+      comments: comments.map(toViewComment),
+    });
+    return {
+      comments,
+      view: annotateForRound(view, {
+        ...annotation,
+        round: membership.round,
+        role,
+        changedFields: membership.changedFields,
+        stored,
+        ...(reportingChanges.length === 0
+          ? {}
+          : {
+              reportingChanges: new Map(
+                reportingChanges.map((r) => [
+                  r.fieldKey,
+                  r.detectedAt.toISOString(),
+                ]),
+              ),
+              reportingNow: reportingNowOf(
+                current.values,
+                current.labels,
+                (key) =>
+                  catalog.fields.find((field) => field.key === key)
+                    ?.controlLists ?? [],
+              ),
+            }),
+      }),
+    };
   }
 
   /** One GetItem through `snapshotKeyOf`, the strip the loader's key needs (DD-7, P-7). */

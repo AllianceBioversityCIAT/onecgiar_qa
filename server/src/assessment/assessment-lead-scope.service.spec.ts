@@ -666,6 +666,34 @@ describe('FR-11 AND IT MUST: the TPB and the PPU stay core-only on an all-scope 
     expect(result).toMatchObject({ status: 'quality_assessed' });
   });
 
+  // @akili-spec changes/round-one-finish-all-fields (RFA-R-3, DD-7)
+  it('TPB Finish never reads the page fields (the round-1 rule is not its own)', async () => {
+    const s = await escalated(CORE[0]!, JUNE);
+    s.world.validations.push(
+      ...CORE.slice(1).map((fieldKey) => ({
+        assessmentId: 2,
+        fieldKey,
+        validated: true,
+      })),
+    );
+    await decideAsTpb(s);
+    const sources = vi.spyOn(
+      s.service as unknown as { fieldSourcesOf: () => unknown },
+      'fieldSourcesOf',
+    );
+    const view = vi.spyOn(
+      s.service as unknown as { roundViewOf: () => unknown },
+      'roundViewOf',
+    );
+
+    await s.service.finish(tpb(), 1, 5001, RID);
+
+    expect(sources).not.toHaveBeenCalled();
+    expect(view).not.toHaveBeenCalled();
+    expect(s.world.writeLog).not.toContain('findComments');
+    expect(s.world.writeLog).not.toContain('hasTakenRelock');
+  });
+
   it('TPB and PPU views: no leadScope, no non-core field actionable, no tag', async () => {
     for (const [user, now] of [
       [tpb(), JUNE],

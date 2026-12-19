@@ -176,9 +176,11 @@ export class AssessmentApi {
   }
 
   /**
-   * Round 1, step 1 open: a sign-off (the answer stays `pending`, `signoffs` lists the signers). After the step-1 close
-   * (the Admin): `quality_assessed` or `returned`. 409 `ASSESSMENT_CORE_UNCOMMENTED` / `ASSESSMENT_FIELDS_UNREVIEWED`
-   * come with `ApiError.fieldKeys`.
+   * Round 1, step 1 open: a sign-off (the answer stays `pending`, `signoffs` lists the signers); it needs every Assessed
+   * field the page shows approved or commented, core or not (409 `ASSESSMENT_FIELDS_UNREVIEWED`). After the step-1 close
+   * (the Admin): `quality_assessed` or `returned`, and the same 409 when no comment stands and an Assessed field is still
+   * open. Round 2: 409 `ASSESSMENT_CORE_UNDECIDED`. These 409s come with `ApiError.fieldKeys`. `ASSESSMENT_CORE_UNCOMMENTED`
+   * stays in the catalog, but the server no longer throws it on Finish.
    */
   finish(timelineId: number, resultCode: number): Observable<ValidationSummary> {
     return this.http

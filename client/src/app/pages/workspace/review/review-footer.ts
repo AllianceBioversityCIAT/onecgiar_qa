@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, ElementRef, Injector, afterNextRender, inject, input, output, viewChild } from '@angular/core';
 import { QaButtonImports, QaProgress } from '../../../ui';
 
@@ -6,7 +7,7 @@ export type FooterMode = 'normal' | 'warn' | 'confirm';
 /** Sticky footer: Back / Next section, attention counter, Finish assessment (+ warn / confirm steps). */
 @Component({
   selector: 'qa-review-footer',
-  imports: [QaButtonImports, QaProgress],
+  imports: [NgTemplateOutlet, QaButtonImports, QaProgress],
   templateUrl: './review-footer.html',
   host: {
     class:
@@ -27,6 +28,8 @@ export class ReviewFooter {
   /** Finish warning: "2 theory of change contributions still need your review." */
   readonly warnCount = input(0);
   readonly warnText = input('');
+  /** False in round 1 with step 1 open or unknown: the warn step offers only "Review them" (RFA-R-2; an acting Admin's unknown step with no core field open is the one exception). */
+  readonly canFinishAnyway = input(true);
   /** Confirm step. */
   readonly resolvedCount = input(0);
   readonly commentedCount = input(0);
