@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Budget | 6 tasks · ~3,000 LOC · 12 review rounds (raised from ~800 / 9, then ~1,600, by Santi 2026-12-19) (`design.md` §10) |
+| Budget | 7 tasks · ~3,000 LOC · 12 review rounds (raised from ~800 / 9, then ~1,600, by Santi 2026-12-19) (`design.md` §10) |
 | Branch | `feat/round-one-finish-all-fields` (from `origin/staging`); to `dev` via a `-dev` copy |
 | Depth | Standard |
 | PR strategy | Same branch: `dev` (qatest) → `staging` with Yeck's OK → `staging → main` PR by Cris. Over 400 LOC but mostly test renames; one PR, reviewed back first (T-1..T-4), then front (T-5) |
@@ -118,11 +118,29 @@ T-5 ───────────────┘ (T-5 needs only the 409 con
 - **Done:** specs green; `ng build` green; red quoted; desktop + phone check of the footer at the HITL walk (T-6).
 - **Skills:** angular-developer, impeccable-bridge
 
+## T-5a: Front — no "Finish anyway" in round 1 (amendment, Santi 2026-12-19)
+
+- **Status:** [ ]
+- **Size:** S
+- **Depends on:** T-5
+- **Requirements:** RFA-R-2 (the page names the missing fields before Finish; BUT it must NOT show "Release as is" to an assessor), RFA-R-3 (page side), RFA-NFR-3
+- **Design refs:** §7 bullet *No "Finish anyway" in round 1* (amended 2026-12-19)
+- **Scope:** `review-view.ts` / `review-view.html` (and the footer component the warn step renders, if the button lives there): in round 1 with the step not known closed (the same condition T-5 uses for `roundOneUnreviewedMessage`), the warn step shows no "Finish anyway" and its text says Finish needs those fields approved or commented. Everything else unchanged. Specs that click "Finish anyway" in that mode are updated.
+- **Tests:** round 1, step open, open fields → warn step has "Review them", no "Finish anyway", the new text; round 2 Lead / TPB / Admin after the close → "Finish anyway" and today's text unchanged.
+- **Verification:** `cd client && npx ng test --include='src/app/pages/workspace/review/**/*.spec.ts' --watch=false` · `npx ng build`
+- **Falsifier:** gate the button on `signoffMode` instead of the round-1 step-not-known-closed condition → an acting Admin with an unknown step still sees "Finish anyway" → red; drop the gate → the round-1 spec sees the button → red.
+- **Red run:** write the round-1 "no Finish anyway" spec first on current code; quote its red.
+- **Disqualifier:** a spec that only checks the text but not the absence of the button proves nothing.
+- **Consumers:** `review-view*.spec.ts` that click `finishAnyway` in round 1.
+- **Review:** full — footer behaviour across roles.
+- **Done:** specs green; `ng build` green; red quoted.
+- **Skills:** angular-developer
+
 ## T-6: Docs and HITL walk on qatest
 
 - **Status:** [ ]
 - **Size:** S
-- **Depends on:** T-4, T-5
+- **Depends on:** T-4, T-5, T-5a
 - **Requirements:** RFA-R-4 (`docs/qa-context.md`), all scenarios end to end on real data
 - **Design refs:** §1, §9.1
 - **Scope:** `docs/qa-context.md` round-1 Finish rule (source Santi 2026-12-19 after Mariagiulia's report; replace the old Finish sentence). Merge to `dev` via `feat/round-one-finish-all-fields-dev`, wait for the qatest deploy, then walk as an assessor (or Admin acting as Assessor) on a round-1 result with step 1 open: (1) non-core grey → footer names it, Finish refused with the same list; (2) approve/comment → list shrinks, Finish signs off; (3) an empty optional field and a dropped ToC question stay hidden and do not block; (4) a round-2 Lead result finishes as before; (5) phone width footer.

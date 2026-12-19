@@ -177,3 +177,5 @@ Leader: assumptions only → not a continuation.
 **ADVISORY (not gating):** attempt-1 list above; attempt 2 — the drawn read depends on the ToC first-card `id` = key scheme; a shared `tocDrawnKeys(vm)` helper would hold that assumption in one place.
 **Issues:** attempt-1 Implementer ran 168 tool calls without a checkpoint report (persona bound 60).
 **Budget running totals:** tasks 4/6 (T-4 in flight) · LOC 2,957 (T-1 546 · T-2 219 · T-3 1,377 · T-5 815) vs ~3,000 · review rounds 5/12. T-4 will cross the budget — tripwire expected at T-4 finalize.
+
+**T-5 gate decision (Santi, 2026-12-19):** hide "Finish anyway" in round 1 with step 1 not known closed. Spec amended: `design.md` §7 bullet *No "Finish anyway" in round 1*; new task T-5a in `tasks.md` (T-6 now depends on it). Not minted from an advisory alone: reopened by the owner at the gate.
