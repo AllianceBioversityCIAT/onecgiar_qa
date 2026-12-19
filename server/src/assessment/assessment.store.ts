@@ -693,6 +693,12 @@ export interface AssessmentWriteStore {
    * withdrawn nor deleted (round-2 FR-7: such a field is not a carried green).
    */
   findLiveCommentedFieldKeys(assessmentId: number): Promise<string[]>;
+  /** One statement, ON the transaction: the comments of an assessment (withdrawn ones included, deleted ones not), oldest first. */
+  findComments(assessmentId: number): Promise<CommentRecord[]>;
+  /** One statement, ON the transaction: the fields of a membership seen changed in Reporting. */
+  findReportingChanges(
+    timelineResultId: number,
+  ): Promise<ReportingChangeRecord[]>;
   /**
    * One statement: the comments of an assessment that are neither withdrawn nor
    * deleted, with their field and state (round-2 FR-8, HITL O-1: the Lead's
@@ -1767,6 +1773,16 @@ export class DrizzleAssessmentWriteStore implements AssessmentWriteStore {
   async findCommentedFieldKeys(assessmentId: number): Promise<string[]> {
     const rows = await this.buildCommentedFieldKeys(assessmentId);
     return rows.map((row) => row.fieldKey);
+  }
+
+  async findComments(assessmentId: number): Promise<CommentRecord[]> {
+    return await this.reads.findComments(assessmentId);
+  }
+
+  async findReportingChanges(
+    timelineResultId: number,
+  ): Promise<ReportingChangeRecord[]> {
+    return await this.reads.findReportingChanges(timelineResultId);
   }
 
   buildLiveCommentedFieldKeys(assessmentId: number) {

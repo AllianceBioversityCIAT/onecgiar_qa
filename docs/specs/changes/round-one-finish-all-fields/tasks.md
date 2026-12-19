@@ -33,7 +33,7 @@ T-5 ───────────────┘ (T-5 needs only the 409 con
 
 ## T-2: Server — transaction-store reads for the sign-off
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** —
 - **Requirements:** RFA-NFR-2 (atomic refusal), RFA-R-1 (same live definition)

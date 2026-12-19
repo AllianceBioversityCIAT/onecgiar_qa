@@ -1905,6 +1905,19 @@ export class InMemoryAssessmentWriteStore implements AssessmentWriteStore {
     ]);
   }
 
+  /** In the transaction: the world already holds this transaction's own writes, so the read store's answer is the stored one. */
+  findComments(assessmentId: number): Promise<CommentRecord[]> {
+    return new InMemoryAssessmentStore(this.world).findComments(assessmentId);
+  }
+
+  findReportingChanges(
+    timelineResultId: number,
+  ): Promise<ReportingChangeRecord[]> {
+    return new InMemoryAssessmentStore(this.world).findReportingChanges(
+      timelineResultId,
+    );
+  }
+
   findLiveCommentedFieldKeys(assessmentId: number): Promise<string[]> {
     this.world.statements += 1;
     this.world.writeLog.push('findLiveCommentedFieldKeys');
