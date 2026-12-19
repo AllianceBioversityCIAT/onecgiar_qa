@@ -671,6 +671,13 @@ export class ReviewView {
     this.openDrawer(first.fieldKey);
   }
 
+  /** The round-1 banner's button: back to Round 2. The button leaves with round 1, so focus lands on the Round 2 tab. */
+  protected async openRoundTwo(): Promise<void> {
+    await this.store.selectRound(2);
+    if (this.store.viewingEarlier()) return;
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[data-testid="review-round-tab-2"]')?.focus(), { injector: this.injector });
+  }
+
   protected openDrawer(key: string): void {
     if (this.drawerKey() !== key) {
       this.commentModel.set({ text: '' });

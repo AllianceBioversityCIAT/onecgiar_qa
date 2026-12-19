@@ -1321,6 +1321,12 @@ function stepLabel(view: Pick<AssessmentView, 'round' | 'assessment' | 'header'>
   return view.header.step ? `Step ${view.header.step.position} · ${view.header.step.name}` : null;
 }
 
+/**
+ * The Admin reading round 1 (LRL-R-4): that round has no "Act as", so the banner sends the Admin to Round 2 instead
+ * (Mariagiulia, 18-dic: "pick a role in Act as" on round 1 pointed at a control the page does not draw).
+ */
+export const EARLIER_ROUND_BANNER = 'Round 1 is read only: it shows the result as it was when round 1 ended. To review this result, open Round 2.';
+
 /** The read-only banner (FR-23). `stepName` is the role's step of the timeline. */
 export function readOnlyBanner(
   reason: AssessmentReadOnlyReason | null,
