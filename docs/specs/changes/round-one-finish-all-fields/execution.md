@@ -73,7 +73,7 @@ Leader: assumptions only, no owed item and no blocker → not a continuation. Re
 - evidence re-run (Leader inline): VERIFIED — 2859 passed | 9 skipped, build exit 0
 - Reviewer: **PASS** — delegation through `this.reads` on the write store's own handle; `takenRelockQuery` is the old `buildHasTaken` chain moved as is (same SQL, spec asserts tx SQL = pool SQL); all four implementations gain the methods
 - runtime events: none
-- spawns: implementer 47 calls, 131550 tokens, ended partial (assumptions only); reviewer not reported by host
+- spawns: implementer 47 calls, 131550 tokens, ended partial (assumptions only); reviewer 5 calls, 34494 tokens, ended complete
 
 **Not Done / Assumptions (Implementer, verbatim)**
 - The statement-count assertions rely on the recording client, which stands in for MySQL; real execution against `qatest` is not covered, which matches the repo's rule of no local DB.
