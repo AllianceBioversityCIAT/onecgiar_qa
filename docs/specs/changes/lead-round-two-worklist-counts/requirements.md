@@ -8,6 +8,7 @@
 | AI Agent | no |
 | Depth | Standard |
 | Approval Mode | gated |
+| Gates | Phase 1, Phase 2 (Judgment Day APPROVED after 1 fix round, `judgment.md`) and Phase 3 approved by Santi, 2026-12-20 |
 | Proposal | `proposal.md`, Option A approved by Santi 2026-12-20 ("apruebo vamos con el specify") |
 | Open choices | Q-1, Q-2, Q-3, Q-5, Q-6 defaults (§ 3.1) **confirmed** by Santi at the Phase 1 gate, 2026-12-20 ("1" = Continue, as the gate stated). S-2 (judgment round 1): disagreed pending covers every field the Lead must decide — Santi, 2026-12-20, "Match the page" |
 | Branch | `feat/lead-round-two-worklist-counts` (from `origin/staging` `6335ef01`), worktree `D:\PRMS\onecgiar_qa-lrc` |
