@@ -4,7 +4,7 @@
 |---|---|
 | Spec path | `docs/specs/changes/round-two-sync-guard` |
 | Branch | `feat/round-two-sync-guard` (from `origin/staging` 26bf719b). Flow: `feat/round-two-sync-guard-dev` cherry-picked onto `origin/dev` → qatest walk (T-6) → `staging` with Yeck's OK |
-| Budget | 6 tasks · ~480 LOC · 8 review rounds (`design.md` § 10) |
+| Budget | 6 tasks · ~900 LOC (raised from ~480 by Santi 2026-12-20, tripwire after T-3) · 8 review rounds (`design.md` § 10) |
 | Baseline (run at f8de217e) | `git grep -c roundTwoHasResults -- server/src client/src server/test` → 0 files · statement pins: `timeline-loads.spec.ts:319-320` `toBe(7)`, `timelines.service.spec.ts:1659-1660` `toBe(7)` · `"Nothing left to move"` only at `early-ready-strip.ts:77` |
 | BA to confirm (blocks the tasks named) | **DD-5** one message on Overview/Results (T-5) · **Q-2** amber only while Round 2 is empty (T-4) · **Q-3** reminder from the last working day (T-3). Before each task: Santi's acceptance by ID recorded here, or Mariagiulia's answer. **Accepted by Santi, 2026-12-19 (execute start): DD-5, Q-2, Q-3 — all three defaults** |
 | Off limits | `client/src/app/pages/workspace/review/**`, `early-move*.ts`, `step-two-move.ts`, `early-copy.ts`, `cycle-loads.ts`, `server/src/ingestion/**` |

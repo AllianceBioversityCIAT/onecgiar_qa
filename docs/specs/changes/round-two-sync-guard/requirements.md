@@ -155,7 +155,7 @@ The step 1 → 2 move, the step 2 → 3 move and the catch-up MUST keep their ru
 #### Scenario: Existing early-move suites
 - GIVEN the existing early-move unit, component and e2e suites
 - WHEN this change is applied
-- THEN they pass with no edit to their assertions
+- THEN they pass with no edit to their assertions, except additive keys for the new field in exact-shape pins (amended, accepted by Santi 2026-12-20)
 - BUT it must NOT add the amber state to the `step-three` or `step-two` strip
 
 ## 6. Non-functional requirements
@@ -172,7 +172,7 @@ The step 1 → 2 move, the step 2 → 3 move and the catch-up MUST keep their ru
 |---|---|---|
 | Wrong "Round 2 empty" (a round-2 load or early move not counted) | Server unit + store spec with round-2 memberships from each source; front logic spec | qatest walk (tasks.md) |
 | Notice on the wrong role / wrong step state | Component specs per role and state | — |
-| Early moves regress (RSG-R-6) | Existing early-move suites unchanged and green; `git diff` shows no assertion edits in them | — |
+| Early moves regress (RSG-R-6) | Existing early-move suites unchanged and green; `git diff` shows no assertion edits in them beyond additive keys for the new field in exact-shape pins | — |
 | Compile-only defect (new optional field on typed contracts) | `npx ng build`, server `npm run build` | — |
 | Copy/contrast/visual fit | Not automatable in jsdom | Human check at the qatest walk (tasks.md), light + dark, desktop + phone |
 

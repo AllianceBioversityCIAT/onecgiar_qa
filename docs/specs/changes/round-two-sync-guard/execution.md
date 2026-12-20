@@ -82,3 +82,4 @@
 - **Cause:** test sizing. T-1 alone wrote ~200 test lines (pin updates in three suites + new SQL/answer/shape cases); the design sized tests by ratio, not by the defect-class gates (KZ-auth--user-management--core-2). Production stays inside budget.
 - **Projection:** T-4 + T-5 ≈ 60–90 production + 200–250 tests → spec total ≈ 850–900 lines.
 - **Stopped:** before T-4. Not auto-approved. Needs Santi's go (raise budget to ~900 LOC) to continue with T-4, T-5 and the T-6 qatest walk.
+- **Decision (Santi, 2026-12-20):** budget raised to **~900 LOC**; RSG-R-6 amendment accepted (additive keys for the new field in exact-shape pins). Requirements RSG-R-6 scenario and § 6 gate row, and design ledger P-7, amended in this commit. Execution resumes at T-4.
