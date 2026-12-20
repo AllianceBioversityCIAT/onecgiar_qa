@@ -49,7 +49,7 @@ The core gap: **nobody is told**. The Admin has to remember to look at one strip
 | In | Out |
 |---|---|
 | Amber notice on the Lead step card (Cycle) for E-1, E-2, E-3, E-5, reusing the catch-up strip and its drawer | The round-1 banner redirect (done, PR #31) |
-| One line on Overview "Progress by timeline" per affected timeline, linking to Cycle | Any change to who is a candidate (PR #30 rules stay) |
+| One line on Overview "Where each timeline stands" per affected timeline, linking to Cycle | Any change to who is a candidate (PR #30 rules stay) |
 | Lead empty state on Results for step 3 with no round-2 rows | `pages/workspace/review/**` |
 | Copy in English; specs for the new states | Automatic sync at step open (Héctor: manual stays; "no automatic" is also the move-ahead rule in `docs/qa-context.md`) |
 | | A hard block on the step opening — only if Q-1 says so (Option C) |
