@@ -214,13 +214,30 @@ export class InMemoryAdminConfigDatabase {
 export class InMemoryTimelineLoads implements TimelineLoads {
   /** Timelines that have a load. */
   readonly loaded = new Set<number>();
+  /** Timelines that hold a round-2 result. */
+  readonly roundTwo = new Set<number>();
   /** Calls answered, one per statement. */
   calls = 0;
+  /** `withRoundTwo` calls answered, one per statement (apart from `calls`). */
+  roundTwoCalls = 0;
 
   constructor(private readonly world: InMemoryAdminConfigDatabase) {}
 
   markLoaded(...timelineIds: number[]): void {
     for (const id of timelineIds) this.loaded.add(id);
+  }
+
+  /** A timeline holds a round-2 result once this named it (round-two-sync-guard P-14). */
+  markRoundTwo(...timelineIds: number[]): void {
+    for (const id of timelineIds) this.roundTwo.add(id);
+  }
+
+  async withRoundTwo(
+    timelineIds: readonly number[],
+  ): Promise<ReadonlySet<number>> {
+    this.roundTwoCalls++;
+    this.world.recordTimelineRead(`roundTwo:${timelineIds.join(',')}`);
+    return new Set(timelineIds.filter((id) => this.roundTwo.has(id)));
   }
 
   async withLoad(timelineIds: readonly number[]): Promise<ReadonlySet<number>> {
@@ -303,10 +320,7 @@ export class InMemoryCyclesStore implements CyclesStore {
   }
 
   // @akili-spec bugfix/open-in-reporting-ipsr
-  async setReportingIpsrPhase(
-    id: number,
-    reportingIpsrPhaseId: number | null,
-  ) {
+  async setReportingIpsrPhase(id: number, reportingIpsrPhaseId: number | null) {
     this.apply(id, 'reporting_ipsr_phase', { reportingIpsrPhaseId });
   }
 

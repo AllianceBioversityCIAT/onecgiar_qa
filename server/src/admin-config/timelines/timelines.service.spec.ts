@@ -1628,7 +1628,7 @@ describe('the timelines of a cycle and the detail (FR-12, FR-13, NFR-5)', () => 
     );
   });
 
-  it('runs one more, fixed statement when the loads port is queried: 7 for 1 timeline and for 50 (NFR-5)', async () => {
+  it('runs two more, fixed statements when the loads port is queried: 8 for 1 timeline and for 50 (NFR-5)', async () => {
     // The default world binds the fake loads port, a real statement in the read
     // log: a count that skipped it would read 6 here, and the checks on
     // `calls` and on the `loads:` entry fail if it is bypassed.
@@ -1655,13 +1655,78 @@ describe('the timelines of a cycle and the detail (FR-12, FR-13, NFR-5)', () => 
     expect(await many.service.listByCycle(manyCycle)).toHaveLength(50);
     const forMany = many.db.timelineReadLog.length;
 
-    // cycle, timelines, steps, programs, result types, assignment counts, loads
-    expect(forOne).toBe(7);
-    expect(forMany).toBe(7);
+    // cycle, timelines, steps, programs, result types, assignment counts, loads, round 2
+    expect(forOne).toBe(8);
+    expect(forMany).toBe(8);
     expect(many.db.loads.calls).toBe(1);
+    expect(many.db.loads.roundTwoCalls).toBe(1);
     const asked = many.db.timelineReadLog.filter((q) => q.startsWith('loads:'));
     expect(asked).toHaveLength(1);
     expect(asked[0].slice('loads:'.length).split(',')).toHaveLength(50);
+    const askedRoundTwo = many.db.timelineReadLog.filter((q) =>
+      q.startsWith('roundTwo:'),
+    );
+    expect(askedRoundTwo).toHaveLength(1);
+    expect(askedRoundTwo[0].slice('roundTwo:'.length).split(',')).toHaveLength(
+      50,
+    );
+  });
+
+  // round-two-sync-guard RSG-R-1 (results loaded with the round-2 load count),
+  // RSG-R-3 (results moved early), RSG-N-1, RSG-N-3, design 5 and 6.
+  describe('roundTwoHasResults on the list only (round-two-sync-guard)', () => {
+    it('the list says true for a timeline holding a round-2 result and false for one that does not', async () => {
+      const w = world();
+      const cycleId = await w.seedCycle(2026);
+      const held = await w.service.create(
+        w.ctx(),
+        cycleId,
+        request({ name: 'A' }),
+      );
+      const empty = await w.service.create(
+        w.ctx(),
+        cycleId,
+        request({ name: 'B' }),
+      );
+      w.db.loads.markRoundTwo(held.timelineId);
+
+      const list = await w.service.listByCycle(cycleId);
+
+      const byId = new Map(list.map((t) => [t.id, t.roundTwoHasResults]));
+      expect(byId.get(held.timelineId)).toBe(true);
+      expect(byId.get(empty.timelineId)).toBe(false);
+    });
+
+    it('get, detail and the answer of an edit do not carry the field', async () => {
+      const w = world();
+      const cycleId = await w.seedCycle(2026);
+      const created = await w.service.create(w.ctx(), cycleId, request());
+      w.db.loads.markRoundTwo(created.timelineId);
+
+      const got = await w.service.get(created.timelineId);
+      const detail = await w.service.detail(created.timelineId);
+      const edited = await w.service.update(w.ctx(), created.timelineId, {
+        version: got.version,
+        name: 'Renamed',
+      });
+
+      expect(Object.keys(got)).not.toContain('roundTwoHasResults');
+      expect(Object.keys(detail)).not.toContain('roundTwoHasResults');
+      expect(Object.keys(edited)).not.toContain('roundTwoHasResults');
+      // And no statement of round 2 ran for any of them.
+      expect(w.db.loads.roundTwoCalls).toBe(0);
+    });
+
+    it('a port that does not answer round 2 (NoTimelineLoads) leaves the field off the list', async () => {
+      const w = world({ loads: () => new NoTimelineLoads() });
+      const cycleId = await w.seedCycle(2026);
+      await w.service.create(w.ctx(), cycleId, request());
+
+      const list = await w.service.listByCycle(cycleId);
+
+      expect(list).toHaveLength(1);
+      expect(Object.keys(list[0]!)).not.toContain('roundTwoHasResults');
+    });
   });
 
   it('asks the loads port once for the detail, with the id of its timeline', async () => {
@@ -1720,7 +1785,10 @@ describe('the timelines of a cycle and the detail (FR-12, FR-13, NFR-5)', () => 
     const [listed] = await w.service.listByCycle(cycleId);
     const detail = await w.service.detail(timelineId);
 
-    expect(detail).toEqual({ ...listed, users: [] });
+    // The list adds `roundTwoHasResults` (round-two-sync-guard); the detail never has it.
+    expect(listed!.roundTwoHasResults).toBe(false);
+    const { roundTwoHasResults: _onlyOnTheList, ...sameFields } = listed!;
+    expect(detail).toEqual({ ...sameFields, users: [] });
   });
 
   it('counts only active assignments per role and drops NO_<ROLE>_ASSIGNED for a role that has one', async () => {

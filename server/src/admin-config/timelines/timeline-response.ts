@@ -60,6 +60,12 @@ export interface TimelineResponse {
   createdAt: Date;
   /** Optimistic version, raised by one on each applied edit (timeline-edit FR-9, FR-14). */
   version: number;
+  /**
+   * True when the timeline holds any round-2 result. Only on the cycle's
+   * timeline list, and only when the loads port answers it; absent means
+   * unknown, never "empty" (round-two-sync-guard design 5, RSG-N-3).
+   */
+  roundTwoHasResults?: boolean;
 }
 
 /** A user assigned to a timeline in a role (design 6, `TimelineUser`). */
@@ -82,12 +88,15 @@ export interface TimelineDetailResponse extends TimelineResponse {
  * The read model of one timeline from its rows and the Rome minute in `now` (FR-12).
  * `assigned` is the count of active assignments per role; a role missing from
  * it has none. `hasLoad` comes from the loads port (timeline-edit FR-6, FR-14).
+ * `roundTwoHasResults` is passed by the list only; left `undefined`, the key is
+ * not on the response at all.
  */
 export function toTimelineResponse(
   bundle: TimelineBundle,
   now: RomeMinute,
   assigned: Partial<Record<AssignableRole, number>>,
   hasLoad: boolean,
+  roundTwoHasResults?: boolean,
 ): TimelineResponse {
   const { timeline } = bundle;
   const ordered = [...bundle.steps].sort((a, b) => a.position - b.position);
@@ -130,6 +139,7 @@ export function toTimelineResponse(
     assignedCount,
     createdAt: timeline.createdAt,
     version: timeline.version,
+    ...(roundTwoHasResults === undefined ? {} : { roundTwoHasResults }),
   };
 }
 

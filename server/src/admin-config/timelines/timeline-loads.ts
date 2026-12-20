@@ -24,6 +24,13 @@ export const TIMELINE_LOADS = Symbol('TIMELINE_LOADS');
 export interface TimelineLoads {
   /** The ids, among `timelineIds`, that have a load. */
   withLoad(timelineIds: readonly number[]): Promise<ReadonlySet<number>>;
+  /**
+   * The ids, among `timelineIds`, that hold at least one round-2 result
+   * (`entry_round = 2`), whatever brought it in (round-two-sync-guard design 4,
+   * 6; DD-2). Optional so the structural fakes keep compiling; only the
+   * timeline list asks it, and a port that omits it leaves the field off.
+   */
+  withRoundTwo?(timelineIds: readonly number[]): Promise<ReadonlySet<number>>;
 }
 
 /**
@@ -90,6 +97,34 @@ export class DrizzleTimelineLoads implements TimelineLoads {
                   ),
                 ),
             ),
+          ),
+        ),
+      );
+    return new Set(rows.map((row) => row.id));
+  }
+
+  async withRoundTwo(
+    timelineIds: readonly number[],
+  ): Promise<ReadonlySet<number>> {
+    if (timelineIds.length === 0) return new Set<number>();
+    // `entry_round` only holds 1 or 2 (CHECK); a round-2 membership is a row of
+    // 2, whatever brought it (load, move, catch-up) and in any state (design 4).
+    const rows = await this.db
+      .select({ id: timelines.id })
+      .from(timelines)
+      .where(
+        and(
+          inArray(timelines.id, [...timelineIds]),
+          exists(
+            this.db
+              .select({ one: sql`1` })
+              .from(timelineResults)
+              .where(
+                and(
+                  eq(timelineResults.timelineId, timelines.id),
+                  eq(timelineResults.entryRound, 2),
+                ),
+              ),
           ),
         ),
       );
