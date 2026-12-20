@@ -196,7 +196,7 @@ No unaddressed breakage.
 
 | Measure | Estimate |
 |---|---|
-| Tasks | 4 (3 code + 1 qatest walk) |
+| Tasks | 5 (4 code + 1 qatest walk; the choice drawer split from its logic in `tasks.md`) |
 | LOC | ~950 (≈370 production, ≈580 specs; raised after judgment J-15 and the escalation fix: `afterClosed` + its spec, the stable strip button) |
 | Review rounds | 6 |
 
