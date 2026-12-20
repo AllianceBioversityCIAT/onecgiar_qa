@@ -111,7 +111,7 @@ T-1 and T-2 are server and independent (parallel-safe). T-3 → T-4 share `timel
 
 ## T-6: HITL — qatest walk (dev copy)
 
-- **Status:** [~]
+- **Status:** [x] (closed by Santi 2026-12-20 with two items owed: dark mode, full step 2 → 3 early move — see execution.md T-6)
 - **Size:** M
 - **Depends on:** T-1 … T-5
 - **Requirements:** P-9 and the step-gap premise (requirements § 3); RSG-R-1..R-6 end to end; RSG-N-2 (copy, contrast, light/dark, desktop + phone); RSG-R-6 on qatest
