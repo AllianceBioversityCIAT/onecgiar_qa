@@ -4,8 +4,8 @@
 |---|---|
 | Target | `design.md` + `requirements.md` + `proposal.md` at `2845acac` |
 | Judges | A and B, blind, read-only (`akili-reviewer`, sonnet; author opus) |
-| Round | 1 — findings merged; correction pending Santi's OK |
-| Status | open |
+| Round | 2 of 2 used — final re-judgment done |
+| Status | escalated (see end) |
 
 ## Frozen ledger (round 1)
 
@@ -43,3 +43,18 @@ J-2..J-9 resolved (both judges). J-1 resolved on paper by A, not resolved by B. 
 | K-3 | warning | R-A-3 + R-B-6 | A pending target could linger and steal focus later | No pending state is left (removed with K-1) |
 | K-4 | warning | R-B-3 | The strip's `freshFor` is per `apiId`, so a second open would show a stale answer | Per-open `session` counter |
 | K-5 | info | R-A-4, R-A-5, R-A-6, R-B-4, R-B-5 | Ledger count; strip early return; state-7 wording; reuse `heroCount`; check "ready" before "nothing left" | All applied in § 7.2, § 7.5 and § 11 |
+
+## Final re-judgment (scoped, at `5b625b92`)
+
+K-2, K-3 and K-4 are resolved (both judges). K-1 is resolved for the focus capture and restore order (P-13 citations reproduce for both judges), but two gaps remain:
+
+| ID | Sev | Source | Finding | Architect re-run |
+|---|---|---|---|---|
+| L-1 | severe | F-A-1 | Each `qa-drawer` provides its own CDK `Dialog` (`qa-drawer.ts:56`). Overlapping the closing choice sheet and the opening target sheet makes the target record the app root's `aria-hidden="true"` (set by the choice). It restores that value on close, so the app stays hidden from screen readers (RBC-N-2) | Confirmed: `dialog.mjs:480-488` (hides only when its own `openDialogs` is empty), `:633-641` (records the previous value), `:619-626` (restores it) |
+| L-2 | severe | F-B-1 + F-A-2 | The recorded opener (the strip button) can be destroyed while the target is open. `read()` switches the strip's sub-branch and the button is re-instantiated, so the target restores focus to a detached node and focus falls to `<body>` | Both judges |
+| L-3 | warning | F-A-3 | Card A must capture `session` when the read is called, not when it settles | — |
+| L-4 | warning | F-B-2 | Add the BrnSheet open/close timing citations to P-13 | — |
+
+**Terminal:** fix rounds exhausted (2 of 2) with severe items open → escalated to Santi with a recommendation.
+
+JUDGMENT: ESCALATED ⚠️
