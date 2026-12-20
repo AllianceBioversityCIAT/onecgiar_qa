@@ -92,3 +92,4 @@ Command: `cd client && npx ng build && npx ng test --watch=false` (Node v26.13.1
 - Cause: T-2's specs are larger than estimated — one case per precedence row of two 8-row tables plus adjacent-row precedence cases, scenario cases and seven service cases (56 new tests); production lines are near the estimate.
 - Projection: T-3 (new drawer + spec) and T-4 (strip + view wiring + spec edits) still to run; the total will likely land well above the estimate.
 - Status: no task in flight; T-3 not started. Waiting for Santi.
+- **Decision (Santi, 2026-12-20, answer to the tripwire question):** "Raise budget, continue". Execute-time spec edit: `design.md` § 10 LOC raised from ~950 to ~1900, mirrored in the `tasks.md` header; review rounds stay at 6. Tests stay exactly as `tasks.md` lists them. Not logged as auto-approved.

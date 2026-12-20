@@ -7,7 +7,7 @@
 | Branch | `feat/round-two-bring-in-choices` → `-dev` copy → `dev` (qatest) → `staging` with Yeck's OK |
 | Node | 22+ (`C:\Program Files\nodejs`) for `ng build` / `ng test` |
 | Off limits | `server/**`, `client/src/app/pages/workspace/review/**` |
-| Budget | 5 tasks (the design's 4, with the choice drawer split from its logic so each review reads one file set); ~950 LOC; 6 review rounds |
+| Budget | 5 tasks (the design's 4, with the choice drawer split from its logic so each review reads one file set); ~1900 LOC (raised from ~950 by Santi 2026-12-20, T-2 tripwire); 6 review rounds |
 
 Verification for every code task (AGENTS.md § Verification commands): `cd client && npx ng build && npx ng test --watch=false`. The baseline before T-1 is recorded in `execution.md`.
 

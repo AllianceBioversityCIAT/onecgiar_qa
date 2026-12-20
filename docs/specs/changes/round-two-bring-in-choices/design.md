@@ -197,7 +197,7 @@ No unaddressed breakage.
 | Measure | Estimate |
 |---|---|
 | Tasks | 5 (4 code + 1 qatest walk; the choice drawer split from its logic in `tasks.md`) |
-| LOC | ~950 (≈370 production, ≈580 specs; raised after judgment J-15 and the escalation fix: `afterClosed` + its spec, the stable strip button) |
+| LOC | ~1900 (raised by Santi 2026-12-20 at the T-2 budget tripwire: 1018 after T-1 + T-2, specs larger than estimated; the first estimate was ~950, ≈370 production + ≈580 specs) |
 | Review rounds | 6 |
 
 ## 11. Premise Ledger
