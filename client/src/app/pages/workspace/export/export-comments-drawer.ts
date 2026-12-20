@@ -22,7 +22,7 @@ const COLUMN_GROUPS: readonly { readonly name: string; readonly columns: string 
   { name: 'Result', columns: 'Code, title, timeline, round, science program, result type, current QA status, assessed by' },
   { name: 'Field', columns: 'Section, field, validation status (green or grey)' },
   { name: 'Comment', columns: 'Step it was made in, comment, reviewer’s nickname, made as Admin, date and time, state (deleted ones marked)' },
-  { name: 'Program’s response', columns: 'Accept, Accept with comment, Disagree or Request clarification, its text, who responded and when, the clarification answer' },
+  { name: 'Program’s response', columns: 'Accept, Accept with comment or Disagree (or a clarification requested earlier), its text, who responded and when, the clarification answer if any' },
   { name: 'Later steps', columns: 'Lead assessor’s decision and comment, third-party broker’s decision and comment, done by PPU' },
 ];
 

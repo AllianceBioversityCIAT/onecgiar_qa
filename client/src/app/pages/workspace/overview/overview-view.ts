@@ -521,7 +521,8 @@ export class OverviewView {
             name: AUDIENCE_SHORT.programs,
             stages: [
               stage('returned', 'With the program', c.withProgram, 'bg-(--chart-1)', 'returned_to_program'),
-              stage('clarification', 'Clarification requested', c.clarification, 'bg-(--chart-2)', 'clarification_requested'),
+              // R1-10: programs can no longer ask (14 Dec); hidden at 0 so only stored clarifications still show.
+              ...(c.clarification ? [stage('clarification', 'Clarification requested', c.clarification, 'bg-(--chart-2)', 'clarification_requested')] : []),
             ],
           },
         ]),
