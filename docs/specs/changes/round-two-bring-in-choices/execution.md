@@ -60,3 +60,35 @@ Command: `cd client && npx ng build && npx ng test --watch=false` (Node v26.13.1
 - **Issues encountered:** the baseline captured only the build output tail and missed the pre-existing `bundle initial exceeded maximum budget … 695.61 kB` warning (confirmed pre-existing). System `node` on PATH is v20; `C:\Program Files\nodejs` (v26.13.1) must come first.
 - **Final verification:** `cd client && npx ng build && npx ng test --watch=false` — green, `Tests 3271 passed | 1 skipped (3272)`.
 - **Budget running totals:** tasks 1 / 5 · LOC +130 / −11 (141 changed) / ~950 · review rounds 2 / 6.
+
+### T-2: Add `QaDrawer.afterClosed`, the `RoundTwoChoice` service and the choice copy — PASS (attempt 1)
+
+#### Attempt 1 — PASS (2026-12-20)
+
+- Implementer: `akili-implementer` (T2), effort `high` (ordering logic: focus, microtask, re-checks). Skills `angular-developer`, `tdd` — deviation from the task list (`impeccable-bridge` dropped, `tdd` added): T-2 has no rendering surface; it is a service plus pure precedence tables, where test-first pays.
+- Files changed: `client/src/app/ui/drawer/qa-drawer.ts` (+`afterClosed = output<void>()`, emitted in `onClosed()`), `qa-drawer.spec.ts`; new `client/src/app/pages/workspace/cycle/round-two-choice.ts`, `round-two-choice.spec.ts`, `round-two-choice.copy.ts`, `round-two-choice.copy.spec.ts` (+876/−1).
+- Red run: `qa-drawer` new cases red with the output declared and no emit (`AssertionError: expected +0 to be 1`, `qa-drawer.spec.ts:300`, `:308`). The service and copy specs were not run red before the implementation (written after it); their reds come from falsifiers 1–3, which the Reviewer traced through real fixtures and accepted.
+- Falsifiers (each applied, run, reverted):
+  1. Open synchronously inside `closed()`: 4 red, e.g. case (b) `AssertionError: expected true to be false` (`early.open()` before the microtask; the spec uses the real `EarlyMove`).
+  2. Card A rows 6/7 swapped (nothing-left check removed, so none-ready wins): 3 red, `expected { kind: 'none-ready', …(3) } to deeply equal { kind: 'nothing-left', …(3) }`.
+  3. Raw `new`: 3 red, `expected '12 results: 7 new · 5 resubmitted · 2…' to be '12 results: 5 new · 5 resubmitted · 2…'`.
+  4. `afterClosed.emit()` removed: 2 red, `expected +0 to be 1` (close from code, Esc).
+- Copied-table completeness: RBC-R-3 card A 8 rows, 0 missing; RBC-R-5 card B 8 rows, 0 missing (counted from spec structure).
+- Count parity: 4-cell fixture (two ready, one with `carried: 1`; one not server-ready; one moved-only) — `readyCounts(...).cells` 2, `heroCount(...)` 5, card A `5 results ready in 2 groups`.
+- Implementer verification: build green (two pre-existing warnings); `Test Files 183 passed`, `Tests 3327 passed | 1 skipped (3328)`.
+- Evidence re-run (Leader inline): VERIFIED — same counts. Consumers: 11 files outside `ui/drawer` use `<qa-drawer`; none binds `afterClosed` (grep); their suites green.
+- Reviewer (`akili-reviewer`, T3, full review, checklist lens, effort high): **PASS** — "T-2 (attempt 1) matches its task text and the cited spec sections." Copy matches RBC-R-1..5 word for word; card A row 6 reuses the strip's catch-up expression (`early-ready-strip.ts:183-184`); counts equal the strip by construction (DD-2). Implementer additions judged within scope: `1 result` singular for card B; colon dropped when every part is zero; count/waiting lines carried on card A rows 4–5; `previewFailure` export mirroring `load-drawer.ts:257-263`; `fresh` as an input; `openLoad` as a `Subject`. Named conformance check on the T-1 `tasks.md` amendment: no requirement meaning changed.
+- Recorded gap (Reviewer, not a FAIL): RBC-N-2 "no app root left `aria-hidden`" is proved here only as the deferral (case (b)); the real CDK check stays with the qatest walk (T-5 item 6), as design § 7.5 says.
+- ADVISORY (not gating): `handOff` while the drawer is closed still moves focus and sets `next` (an `if (!this.open()) return;` guard would make it explicit); `openFor` with an unknown `apiId` keeps the previous `timeline`/`opener`; `cardACountText` computed twice for the ready row; `openLoad` never completes — T-3/T-4 should subscribe with `takeUntilDestroyed` or `outputFromObservable`.
+- spawns: implementer 42 calls, 191951 tokens, ended complete (assumptions only); reviewer not reported by host, ended complete.
+- **Requirements covered:** RBC-R-2 (count, singular, same as strip), RBC-R-3 (precedence, three scenarios — pure part), RBC-R-4 (count rule), RBC-R-5 (precedence, scenario, singular), RBC-N-2 (service part), RBC-N-4, RBC-R-8 (`QaDrawer` allowance).
+- **Final verification:** `cd client && npx ng build && npx ng test --watch=false` — green, `Tests 3327 passed | 1 skipped (3328)`.
+- **Forward pointers:** T-3 sets `fresh` from `session` per design § 7.2; T-3/T-4 subscribe to `openLoad` with `takeUntilDestroyed` or `outputFromObservable` (advisory).
+- **Budget running totals:** tasks 2 / 5 · LOC 141 + 877 = **1018 changed / ~950** · review rounds 3 / 6. **Budget tripwire fired** (LOC over the design § 10 estimate with T-3 and T-4 still to run) — run stopped for Santi's decision; see below.
+
+## Budget Tripwire: after T-2 (2026-12-20)
+
+- Design § 10 estimate: ~950 LOC (≈370 production, ≈580 specs). Actual after T-1 + T-2: 1018 changed lines (T-1 141; T-2 877, of which ≈274 production and ≈603 specs).
+- Cause: T-2's specs are larger than estimated — one case per precedence row of two 8-row tables plus adjacent-row precedence cases, scenario cases and seven service cases (56 new tests); production lines are near the estimate.
+- Projection: T-3 (new drawer + spec) and T-4 (strip + view wiring + spec edits) still to run; the total will likely land well above the estimate.
+- Status: no task in flight; T-3 not started. Waiting for Santi.
