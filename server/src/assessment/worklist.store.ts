@@ -96,6 +96,12 @@ export interface WorklistTimeline {
    * itself (no new statement); absent reads `false`.
    */
   movedEarly?: boolean;
+  /**
+   * changes/round-two-sync-guard (DD-3, design 5): the timeline holds at least
+   * one round-2 membership of any state, whatever the caller scope. Read in the
+   * timelines statement itself (no new statement); absent reads `false`.
+   */
+  roundTwoHasResults?: boolean;
 }
 
 /** What every worklist statement is scoped by (FR-1, FR-4, FR-19). */
@@ -556,6 +562,13 @@ export class DrizzleWorklistStore implements WorklistStore {
               and(eq(t.timelineId, timelines.id), isNotNull(t.movedEarlyAt)),
             ),
         ),
+        // changes/round-two-sync-guard (DD-3): does the timeline hold any round-2 membership? Whole timeline, no caller scope.
+        roundTwoHasResults: exists(
+          this.db
+            .select({ one: sql`1` })
+            .from(t)
+            .where(and(eq(t.timelineId, timelines.id), eq(t.entryRound, 2))),
+        ),
       })
       .from(timelines)
       .innerJoin(
@@ -595,6 +608,7 @@ export class DrizzleWorklistStore implements WorklistStore {
           steps: [],
           roleCodes: [],
           movedEarly: Number(row.movedEarly) === 1,
+          roundTwoHasResults: Number(row.roundTwoHasResults) === 1,
         };
         byId.set(row.id, timeline);
       }
@@ -1014,7 +1028,10 @@ export class DrizzleWorklistStore implements WorklistStore {
           eq(a.stepPosition, currentStepSql(scope)),
         ),
       )
-      .innerJoin(assessmentReviewers, eq(assessmentReviewers.assessmentId, a.id))
+      .innerJoin(
+        assessmentReviewers,
+        eq(assessmentReviewers.assessmentId, a.id),
+      )
       .innerJoin(users, eq(users.id, assessmentReviewers.userId))
       .where(and(this.scopeWhere(scope), sql`${t.entryRound} <= 1`));
   }
