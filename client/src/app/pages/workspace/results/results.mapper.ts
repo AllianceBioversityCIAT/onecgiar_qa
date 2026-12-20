@@ -202,3 +202,16 @@ export function readOnlyText(reason: WorklistReadOnlyReason | null): string | nu
       return 'Auto-validated: this result is not assessed.';
   }
 }
+
+/** RSG-R-5: what a Lead reads while the Lead step is open and the Admin has not brought anything into Round 2. */
+const ROUND_TWO_WAITING = 'The QA Admin has not brought results into Round 2 yet. They show here once they do.';
+
+/**
+ * The line for an assigned Lead (a `LEAD_ASSESSOR` entry in `roleSteps`, so an Admin without a Lead assignment, an
+ * Assessor-only, a TPB or a PPU read none) whose Lead step is in progress while `roundTwoHasResults` is `false`. An absent
+ * field (older server) is unknown, not empty: no line (RSG-N-3). It is independent of the read-only banner.
+ */
+export function roundTwoWaitingText(t: WorklistTimeline | null): string | null {
+  if (t?.roundTwoHasResults !== false) return null;
+  return t.roleSteps?.some((s) => s.role === 'LEAD_ASSESSOR' && s.state === 'in_progress') ? ROUND_TWO_WAITING : null;
+}

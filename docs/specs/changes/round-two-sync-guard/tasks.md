@@ -93,7 +93,7 @@ T-1 and T-2 are server and independent (parallel-safe). T-3 → T-4 share `timel
 
 ## T-5: Overview lane warning and Results status line
 
-- **Status:** [ ] (DD-5 accepted by Santi 2026-12-19)
+- **Status:** [x] (DD-5 accepted by Santi 2026-12-19)
 - **Size:** M
 - **Depends on:** T-1, T-2
 - **Requirements:** RSG-R-4 (scenario; BUT not for Lead, Assessor, TPB, PPU, Program), RSG-R-5 (three scenarios; BUT not Assessor-only/TPB/PPU/Program nor an Admin without a Lead assignment; AND IT MUST show beside a read-only banner), RSG-N-2, RSG-N-3

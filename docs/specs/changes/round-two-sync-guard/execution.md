@@ -83,3 +83,22 @@
 - **Projection:** T-4 + T-5 ≈ 60–90 production + 200–250 tests → spec total ≈ 850–900 lines.
 - **Stopped:** before T-4. Not auto-approved. Needs Santi's go (raise budget to ~900 LOC) to continue with T-4, T-5 and the T-6 qatest walk.
 - **Decision (Santi, 2026-12-20):** budget raised to **~900 LOC**; RSG-R-6 amendment accepted (additive keys for the new field in exact-shape pins). Requirements RSG-R-6 scenario and § 6 gate row, and design ledger P-7, amended in this commit. Execution resumes at T-4.
+
+## T-5: Overview lane warning and Results status line
+
+- **Date:** 2026-12-20 · **Attempts:** 1 · **Final:** PASS (Reviewer, attempt 1) · ran in parallel with T-4 (disjoint files)
+- **Skills:** angular-developer, impeccable-bridge, tdd · **Effort:** medium
+- **Attempt 1**
+  - files changed: `client/src/app/core/api/assessment.models.ts`; `pages/workspace/overview/overview-live.ts`, `overview-view.ts`, `ov-timeline-lanes.ts`, `overview-view.spec.ts`; `pages/workspace/results/results.mapper.ts`, `results-view.ts`, `results-view.html`, `results.mapper.spec.ts`, `results-view.spec.ts`
+  - Implementer verification: `ng build` exit 0 (pre-existing `qa-tokens.css` budget warning only) · `ng test` 181 files, 3259 passed, 1 skipped
+  - Red run (new specs against a null stub so they compile): `Test Files 3 failed | Tests 5 failed | 234 passed` — Admin-lane warn; mapper "Lead step open gives the line" and "Admin+Lead roleStep gives the line"; results-view "beside a read-only banner" and "with the No results yet card". Before the stub: TS2305 / TS2353
+  - Falsifiers (run, reverted): line moved into the `@else if` chain → results-view.spec `2 failed | 123 passed`; field copied in `fromWorklistTimeline` → overview-view.spec reviewer-lane `1 failed | 64 passed` (first attempt used a non-matching perl pattern and ran green; redone with sed, red)
+  - Evidence re-run (Leader inline): overview + results specs `6 files, 262 passed`; full client run with T-4 in tree `181 files, 3259 passed, 1 skipped`; `ng build` ok → **VERIFIED**
+  - Reviewer: **PASS** — "`fromWorklistTimeline` builds its object field by field … reviewer lanes never warn … Results line is its own `@if` after the `readOnly`/`earlyOpen` chain … none of the not-touched files appear … no existing assertion edited … copy matches RSG-R-4 / RSG-R-5 exactly."
+  - runtime events: none
+- **spawns:** implementer 46 calls, 132929 tokens, ended complete; reviewer 16 calls, 61747 tokens, ended complete
+- **Deviation (accepted, design amended):** the lane `aria-label` appends the note only when `warn`. Design § 7.4 said the label "already includes the note", which is false while a step is open ("step N of M, X% done"); without the append the warning inside the `<button>` would not be spoken (RSG-N-2). Every other label is byte-identical. § 7.4 corrected in this commit.
+- **Design-route evidence:** impeccable-bridge (web) — reuses the existing Results status-line style (`rounded-lg border bg-(--surface-2) text-(--text-2)`, `role="status"`, `text-pretty`) and the existing `--warning` token (#B45309 light / #E0A845 dark) on the lane note and icon; no new token, colour or link. Contrast and screen-reader reading owed to T-6 item 6.
+- **ADVISORY (not gating):** RELIABILITY — `laneNote` names the first in-progress step while `laneWarn` checks any Lead step in progress; with two steps open at once the note could read "Assessors step open · nothing in Round 2 yet" (not reachable in today's flow). READABILITY — `ov-timeline-lanes.ts` renders `l.note` with no fallback; safe because `warn` implies an open step. A11Y — no `role="status"` on the lane note (correct inside a `<button>` with an author `aria-label`); confirm on the T-6 walk.
+- **Requirements covered:** RSG-R-4, RSG-R-5 (front, 3 scenarios), RSG-N-2 (code half), RSG-N-3
+- **LOC:** production 50 added / 4 removed · tests 120

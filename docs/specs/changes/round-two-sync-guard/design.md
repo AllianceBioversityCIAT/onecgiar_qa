@@ -112,7 +112,7 @@ Amber line: "Nothing in Round 2 yet. Lead assessors have no results to review." 
 
 ### 7.4 Overview
 
-`fromTimeline` (Admin lanes, `overview-live.ts:195`) copies `roundTwoHasResults`; `fromWorklistTimeline` does not (reviewer lanes never warn). `laneNote` keeps returning a string (`overview-live.ts:284`); a new `laneWarn(t)` is true when the Lead step's server state is `in_progress` and `roundTwoHasResults === false`, and then the note reads "Lead assessor step open · nothing in Round 2 yet" (today's `AUDIENCE_SHORT` wording plus the clause). The lane VM gets `warn: boolean`; `ov-timeline-lanes.ts` renders the note in the warn tone. The section's "Open Cycle" link (`ov-timeline-lanes.ts:68`) is the way to Cycle; no link inside the lane `<button>`. The lane `aria-label` already includes the note.
+`fromTimeline` (Admin lanes, `overview-live.ts:195`) copies `roundTwoHasResults`; `fromWorklistTimeline` does not (reviewer lanes never warn). `laneNote` keeps returning a string (`overview-live.ts:284`); a new `laneWarn(t)` is true when the Lead step's server state is `in_progress` and `roundTwoHasResults === false`, and then the note reads "Lead assessor step open · nothing in Round 2 yet" (today's `AUDIENCE_SHORT` wording plus the clause). The lane VM gets `warn: boolean`; `ov-timeline-lanes.ts` renders the note in the warn tone. The section's "Open Cycle" link (`ov-timeline-lanes.ts:68`) is the way to Cycle; no link inside the lane `<button>`. The lane `aria-label` appends the note only when `warn` (amended at T-5: while a step is open the label reads "step N of M, X% done" and omitted the note, so the warning would not be spoken).
 
 ### 7.5 Results
 
