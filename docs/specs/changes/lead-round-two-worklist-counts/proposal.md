@@ -9,6 +9,7 @@
 | Source | Santi, 2026-12-20; meeting with Héctor 2026-12-19 ("a counter, a filter, that goes down until it reaches zero"); Miro "QA process 2026", Round 2 actions **R2-4** (Build a lead review list) and **R2-5** (Track remaining reviews), both Step 3, To build. No Jira ticket |
 | Stack (detected) | NestJS (`server/package.json`) → nestjs-feature, nestjs-data, nestjs-testing · Angular (`client/package.json`) → angular-developer, tailwind-design-system, spartan |
 | Approval Mode | gated |
+| Proposal approved | Santi, 2026-12-20 ("apruebo vamos con el specify"); Q-1..Q-6 carried as proposed defaults in `requirements.md` § 3.1 |
 | Owner | Santi (back end and front in one spec). Merge to `staging`: Yeck's OK |
 | Branch / worktree | `feat/lead-round-two-worklist-counts` from `origin/staging` `6335ef01`, worktree `D:\PRMS\onecgiar_qa-lrc` (the main worktree is on `feat/round-two-bring-in-choices`, another session) |
 | Depends on | none (reads data round 2 already stores; **no migration**) |
