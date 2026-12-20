@@ -82,6 +82,11 @@ describe('cycle.mapper', () => {
     expect(toViewTimeline(api({ status: 'finished' }), cat).status).toBe('Closed');
   });
 
+  it('carries roundTwoHasResults as sent, and leaves it absent when the server does not send it (RSG-N-3)', () => {
+    expect(toViewTimeline(api({ roundTwoHasResults: false }), cat).roundTwoHasResults).toBe(false);
+    expect(toViewTimeline(api(), cat).roundTwoHasResults).toBeUndefined();
+  });
+
   it('the API gives no result count: the view keeps it unknown, never a made-up 0 (UX-09)', () => {
     expect(toViewTimeline(api({ status: 'live' }), cat).results).toBeNull();
   });

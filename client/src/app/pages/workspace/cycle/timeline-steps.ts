@@ -156,6 +156,9 @@ import { EarlyReadyStrip } from './early-ready-strip';
                   } @else {
                     <span class="text-(length:--fs-12) text-(--text-muted)">Opens@if (s.earlyOpen) { for the rest} in <span class="font-(family-name:--qa-mono) tabular-nums">{{ s.days }}</span> {{ s.dayWord }}</span>
                   }
+                  @if (s.roundTwoReminder) {
+                    <span role="status" class="text-(length:--fs-12) text-(--text-muted) text-pretty">{{ s.roundTwoReminder }}</span>
+                  }
                 }
               }
               @if (s.stepTwoApiId !== null) {
