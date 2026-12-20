@@ -37,6 +37,7 @@ T-1 → T-3 → T-4
 - **Requirements:** FR-1 (Scenario: Main case; BUT …), NFR-1
 - **Design refs:** design.md § 5, § 7
 - **Scope:** <files/dirs to create or change; what is explicitly not touched>
+  - The Scope's not-touched part copies every design § 3 "Not touched" file that sits in the same folder as a touched file, so a frozen neighbour is never left implicit. (KZ-changes--round-two-sync-guard-1)
 - **Tests:** <unit/e2e tests to add, with location>
 - **Verification:** `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot`
 - **Falsifier:** <mutation + diverging fixture>

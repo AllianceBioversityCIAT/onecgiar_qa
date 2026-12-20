@@ -33,7 +33,7 @@ Cloud region: AWS **us-east-1**. The API stays on its own subdomain; no extra pr
 
 ## 3. Deployment Strategy
 
-- **CI/CD:** GitHub → Jenkins (a GitHub workflow triggers the Jenkins job, as on `feature/qa-ssr-lambda`). Jenkinsfiles are kept local to the deploy host today.
+- **CI/CD:** GitHub → Jenkins (a GitHub workflow triggers the Jenkins job, as on `feature/qa-ssr-lambda`). Jenkinsfiles are kept local to the deploy host today. The GitHub run turns green once Jenkins is triggered, before qatest serves the new build: before a walk, check that the `main-*.js` named in `https://qatest.ciat.cgiar.org/` changed. (KZ-quick--remove-stale-clarification-labels-1)
 - **Front in PROD = static on S3 + CloudFront** (Cristian, 2026-11-26: PROD has no containers; SSR there would need a Lambda and a redirect from the infrastructure team). TEST keeps the SSR Docker image.
   - Build: `npx ng build --configuration production,static` → upload `dist/onecgiar-qa/browser/` to the bucket. The `static` configuration only sets `outputMode: static`; the default `ng build` (used by the TEST pipelines) is unchanged.
   - The build writes `index.csr.html` (the app shell for every route) and `login/index.html` (prerendered). There is no `index.html`.
