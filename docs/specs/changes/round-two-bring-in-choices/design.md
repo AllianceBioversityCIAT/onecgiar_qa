@@ -9,7 +9,7 @@
 | Stack | Angular 22 (`client/package.json`) → angular-developer; UI → impeccable-bridge (existing patterns, no new direction) |
 | Back | none — every read and write already exists |
 | Verified at | `2845acac` (code identical to `origin/staging`; the commits after it touch `docs/` only) |
-| Judgment | round 1 (`judgment.md`): J-1..J-9 corrected here |
+| Judgment | `judgment.md`: lineage 1 escalated → Santi chose option A; lineage 2 round 1 (M-1..M-8) corrected here |
 
 ## 1. Executive summary
 
@@ -62,7 +62,7 @@ None.
 
 No new endpoint. Reads:
 - `GET timelines/:id/loads/early-readiness`, through `EarlyMove`. One fresh read per drawer open; no extra read at the hand-off (DD-8).
-- `GET timelines/:id/loads/preview`, once per drawer open (RBC-N-1). `rxResource` params are `open() ? apiId : undefined`, the `load-drawer.ts:253-256` pattern, so a closed drawer never reads and a reopen re-reads.
+- `GET timelines/:id/loads/preview`, once per drawer open (RBC-N-1). `rxResource` params are `open() ? apiId : undefined`, the `load-drawer.ts:253-256` pattern, so a closed drawer never reads and a reopen re-reads. On the sync path the load drawer then reads its own preview (`load-drawer.ts:253-256`): two reads in total, accepted (RBC-N-1 bans only the strip from reading).
 
 The client `LoadPreview` gains the two optional fields the server already sends (P-6). The change is additive, so no shape pin breaks (P-9).
 
@@ -74,22 +74,26 @@ None (RBC-R-8).
 
 ### 7.1 `RoundTwoChoice` (service, provided by `CycleView` next to `EarlyMove`)
 - Signals: `open`, `timeline: Timeline | null` (the whole view timeline, so both `apiId` and the view `id` are at hand — J-9), `session: number` (incremented on every open, read by card A's fresh guard — R-B-3).
-- `openFor(apiId, opener)`: resolves the `Timeline` from `CycleStore.timelines()` by `apiId`, as `EarlyMove.openDrawerFor` does (`early-move.ts:110-111`). A missing timeline opens nothing. It records the opener element (the strip button), increments `session` and opens (R-A-2 / R-B-2).
-- `handOff(way)` runs in this order (DD-3, DD-10):
+- `openFor(apiId, opener)`: resolves the `Timeline` from `CycleStore.timelines()` by `apiId`, as `EarlyMove.openDrawerFor` does (`early-move.ts:110-111`). A missing timeline opens nothing. It records the opener element (the strip button), **clears `next`**, increments `session` and opens (R-A-2 / R-B-2, M-4).
+- `handOff(way)` does nothing when `next` is already set (a second click during the exit). Otherwise it runs in this order (DD-3, DD-10):
   1. Focus the recorded opener when it is still connected; otherwise focus the page title (`cycle-view.html:154`, `#mainTitle`, `tabindex="-1"`).
   2. Record `next = way` and set `open` to false. The choice sheet plays its exit animation.
-  3. The drawer's `(afterClosed)` calls `RoundTwoChoice.closed()`. If `next` is set, it clears `next` and opens the target:
-     - `catch-up`: `EarlyMove.openDrawerFor(apiId, true)`.
+  3. The drawer's `(afterClosed)` calls `RoundTwoChoice.closed()`. That handler only reads and clears `next`, then **schedules** the open with `queueMicrotask` (M-1). It never opens a drawer synchronously.
+  4. In the microtask, the service re-checks that the way can still run (`EarlyMove.canMove()` for catch-up; `CycleStore.canWrite() && !CycleLoads.running()` for sync, M-7). If it can, it opens the target:
+     - `catch-up`: `EarlyMove.openDrawerFor(apiId, true)`;
      - `sync`: the service emits `openLoad(t.id)`, which the view routes to `openLoad({ timelineId })`.
-  4. A plain close (Cancel, Esc, X) leaves `next` unset, so `closed()` opens nothing.
 
-  Why it works (P-13, P-14, read in the CDK and spartan sources):
-  - The two sheets never overlap. When the choice sheet is disposed, the CDK has already removed it from its `openDialogs` and restored the app root's `aria-hidden` (P-14).
-  - The target then hides the app with a clean record and shows it again on close (L-1).
+     If it cannot, nothing opens; focus stays on the strip button, which now shows the running/closed state.
+  5. A plain close (Cancel, Esc, X) leaves `next` unset, so `closed()` opens nothing.
+
+  Why it works (P-13, P-14, P-16, P-17, read in the CDK and spartan sources):
+  - The open dialog stack is shared by every `qa-drawer` (root `Dialog`, P-17), but each drawer keeps its own record of what it hid (`_ariaHiddenElements`). That record is restored only when the shared stack empties.
+  - When the choice sheet is disposed, one synchronous `closed` emission first reaches spartan → `QaDrawer.onClosed()` → `afterClosed` → `closed()`, and only then the CDK's `_removeOpenDialog`, which empties the stack and restores the app root's `aria-hidden` (P-14).
+  - The microtask runs after that emission has finished, so the target's `Dialog.open` always sees an empty stack and hides the app with a clean record (L-1). The target's own open path is also deferred (an effect on `state()`, P-13), but the design does not rely on that alone.
   - Focus stays on the strip button while the choice sheet animates out, because the CDK restore guard does not move it (P-13).
   - The target records the strip button when it attaches and restores focus to it on close.
 
-  `next` lives only between a card click and the choice sheet's disposal, a single exit animation. Every `closed()` clears it, so no stale target can fire later (R-A-3 / R-B-6). RBC-N-2.
+  `next` lives only between a card click and the choice sheet's disposal. Every `closed()` and every `openFor` clears it, and `handOff` ignores repeats, so no stale target can fire later. That also covers reopening the strip button with the keyboard during the exit (M-4). RBC-N-2.
 
 ### 7.2 `RoundTwoChoiceDrawer`
 - `QaDrawer` titled `Bring results into round 2`, with the subtitle from RBC-R-1; under it the line `{timeline name} · QA round 2`.
@@ -112,9 +116,11 @@ None (RBC-R-8).
 - Footer: `Cancel` closes; it is not a hand-off, so the drawer's own focus return applies.
 
 ### 7.3 Strip (catch-up kind only)
-- The `available` branch is an `@if` chain (`early-ready-strip.ts:63-92`). For `kind() === 'catch-up'` only, the button is rendered **once**: after that chain, still inside the `available` branch. It is not rendered inside a sub-branch, so a re-read that moves the strip from ready to none-ready or nothing-left keeps the same DOM node. The target sheet's recorded opener therefore stays connected while the target is open (L-2).
-- The step-two and step-three strips keep their button inside the ready sub-branch, as today. The catch-up ready sub-branch drops its inline button and keeps its text.
-- The button sits under the sub-branch's text and before `Refresh` (J-8). It uses a `viewChild` reference, so `open()` passes it as the opener.
+- The readiness block is one `@if` chain whose first branch is `!r.available` (`early-ready-strip.ts:58-92`); there is no separate "available" wrapper. For the catch-up, a new block after that chain, `@if (kind() === 'catch-up' && r.available)`, renders the button **once**, followed by `Refresh` (M-2).
+  - Because the button is outside the sub-branches, a re-read that moves the strip from ready to none-ready or nothing-left keeps the same DOM node, so the target sheet's recorded opener stays connected while the target is open (L-2).
+  - With `available: false` the block does not render, so there is no button and today's reason text plus `Refresh` stay (RBC-R-6).
+- Inside the chain, the catch-up ready sub-branch drops its inline button. The none-ready and nothing-left sub-branches render their `Refresh` only when `kind() !== 'catch-up'`. The step-two and step-three strips therefore keep exactly today's markup and order.
+- DOM order for the catch-up: the sub-branch text (inside the tinted `early-strip` box when ready), then the button, then `Refresh`, so the strip's buttons read `['Bring into round 2', 'Refresh']`. The button sits under the tinted box, not inside it. It uses a `viewChild` reference, so `open()` passes it as the opener.
 - The `available` branch itself stays mounted while a re-read runs, because a loading state keeps the last readiness (`early-reads.ts:54`; the skeleton shows only when there is no readiness yet, `early-ready-strip.ts:40`).
 - `open()` for catch-up → `RoundTwoChoice.openFor(apiId, button)` when the service is provided. When it is not (a strip outside Cycle — none today, P-2) it falls back to today's `openDrawerFor(apiId, true)`.
 - Nothing-left text with `emptyCatchUp()` → `No resubmitted results to bring back.`, which replaces `NO_REVIEW_NEEDED`. Without `emptyCatchUp()`, `Nothing left to move` stays.
@@ -145,21 +151,24 @@ None (RBC-R-8).
 | Mock timeline (no `apiId`) | Strip not rendered (`catchUpApiId` null, `cycle.logic.ts:415`), so the drawer is unreachable |
 | Matrix drawer move accepted (`early-move.ts:151` closes it) | The matrix sheet restores focus to the strip button it recorded at attach (P-13) |
 | Choice drawer closed with Cancel / Esc / X | `next` unset → nothing opens; the choice sheet's own restore returns focus to the strip button |
-| A re-read fails while the target is open (strip falls back to the skeleton, `early-ready-strip.ts:40`, because an error drops the readiness) | Rare; the strip button is destroyed and focus falls to `<body>` on the target's close. Accepted edge, checked at the qatest walk (T-4) |
+| A re-read fails, or returns `available: false`, while the target is open (an error drops the readiness, `early-reads.ts:54`, and the strip shows the skeleton or the error, `early-ready-strip.ts:40`; `available: false` hides the button) | Rare; the strip button is destroyed and focus falls to `<body>` on the target's close. Accepted edge, checked at the qatest walk (T-4) (M-5) |
+| Card A's fresh read fails while the choice drawer is open (the strip loses its button) | `handOff` finds the opener disconnected and focuses the page title instead (§ 7.1 step 1) |
+| A load starts during the choice sheet's exit | The microtask re-check opens nothing (M-7) |
+| Focus on the strip button while the app root is still `aria-hidden` (during the exit) | Allowed by the CDK; whether a screen reader announces it there is checked at the qatest walk (T-4) |
 | Strip button clicked while it cannot move | `open()` returns early as today (`early-ready-strip.ts:210`). The "cycle closed" and "load running" reasons show only when that changes while the drawer is open (R-A-5) |
 
 ## 8. Shared contracts and consumers
 
 | Symbol / hook | Change | Readers that pin it |
 |---|---|---|
-| Strip catch-up button and text | Shown in more states, opens the choice drawer, new nothing-left text | `early-ready-strip.spec.ts` (P-8). **Must change:**<br>• `:250` none-ready → button now present<br>• `:358-359` `toEqual(['Refresh'])` → `['Bring into round 2', 'Refresh']`<br>• `:364`, `:369` neutral sentence → new text<br>• `:271` `NEUTRAL` const<br>**Green through the fallback (spec provides no `RoundTwoChoice`), edited to provide it and assert `openFor`:** `:235-236`, `:350-351`<br>**Unchanged:** `:220` (skeleton, button null), `:402` (step-three keeps "Nothing left to move") |
+| Strip catch-up button and text | Shown in more states, opens the choice drawer, new nothing-left text | `early-ready-strip.spec.ts` (P-8). **Must change:**<br>• `:250` none-ready → button now present<br>• `:358-359` `toEqual(['Refresh'])` → `['Bring into round 2', 'Refresh']`<br>• `:362` test title and `:369` `toBeNull()` → button now present (ALL_MOVED case, M-3)<br>• `:364` neutral sentence → new text<br>• `:271` `NEUTRAL` const<br>**Green through the fallback (spec provides no `RoundTwoChoice`), edited to provide it and assert `openFor`:** `:235-236`, `:350-351`<br>**Unchanged:** `:220` (skeleton, button null), `:402` (step-three keeps "Nothing left to move") |
 | `CycleLoads.track` | Optional 3rd arg | `early-move.ts:150`; `early-move.spec.ts:160, 300` two-arg pins gain the kind; `cycle-loads.spec.ts` two-arg call stays valid |
 | `copy().action` `Bring into round 2` | Unchanged | `early-copy.spec.ts:57` stays green |
 | `CycleView` providers | `+ RoundTwoChoice` | `cycle-view.spec.ts:98-99, 252-253, 404-405, 462-463` use `set` → add a `RoundTwoChoice` entry to each (J-4, P-12); `cycle-view.main-batch.spec.ts` uses `add` → unchanged |
 | `FinishedLoad` | Optional `way` | `load-summary-drawer.ts`, `load-summary-drawer.spec.ts`, `cycle-loads.ts` |
 | Summary title | New strings | No spec pins "Results loaded" (P-9) |
 | `LoadPreview` | Optional fields | `load-drawer.ts` (ignores them); fixtures typed `LoadPreview` |
-| `QaDrawer` | New `afterClosed` output (additive; nothing else changes) | 11 components use `<qa-drawer>` (`grep -rln "<qa-drawer" client/src/app --include=*.ts`, `ui/drawer` excluded); none binds `afterClosed`, so none changes. `qa-drawer.spec.ts` gains one case (P-15) |
+| `QaDrawer` | New `afterClosed` output (additive; nothing else changes) | 11 files use `<qa-drawer>` outside `ui/drawer` (`grep -rln "<qa-drawer" client/src/app --include=*.ts`), including the non-consumers `ui-gallery.ts` and `ui-kit.spec.ts`; the new choice drawer becomes the 12th. None binds `afterClosed`, so none changes. `qa-drawer.spec.ts` gains one case (P-15) |
 
 ## 9. Design decisions
 
@@ -168,7 +177,7 @@ None (RBC-R-8).
 | DD-1 | A chooser in front of the two drawers (proposal Option A; Santi confirmed 2026-12-20) | Zero change to two tested drawers (RBC-R-8) | Merged drawer (Option B) |
 | DD-2 | Card A count comes from the same `EarlyMove` readiness, through the strip's helpers | Same number as the strip by construction | A second readiness path |
 | DD-3 | `handOff` focuses the strip button, closes the choice drawer, and opens the target only after the choice sheet is disposed | The sheets never overlap, so the app's `aria-hidden` is restored correctly (L-1, P-14). The target records the strip button as its return target (P-13). Santi chose this option on 2026-12-20 after the escalation | Opening the target in the same tick (overlap leaves the app `aria-hidden`, L-1); a watcher on the target's close |
-| DD-10 | `QaDrawer` gains an additive `afterClosed` output, emitted when the sheet is disposed | The only reliable "fully closed" moment. Each `qa-drawer` owns its own CDK `Dialog` (`qa-drawer.ts:51-58`), so the shared dialog stack cannot be used | A timer matched to the 200 ms animation (fragile, breaks with reduced motion) |
+| DD-10 | `QaDrawer` gains an additive `afterClosed` output, emitted when the sheet is disposed; the consumer opens the next drawer in a microtask after it | The only reliable "fully closed" moment. The open stack is shared (root `Dialog`), but each `qa-drawer`'s own `Dialog` keeps a private `aria-hidden` record restored only when the stack empties (P-17), so the next sheet must open after that emptying (P-14) | A timer matched to the 200 ms animation (fragile, breaks with reduced motion); opening inside the `afterClosed` handler itself (runs before the stack empties) |
 | DD-11 | The catch-up strip renders its button once, outside the sub-branch chain | A re-read that switches the sub-branch keeps the same node, so focus can return to it (L-2) | Re-resolving the opener at restore time (the CDK has already captured it) |
 | DD-4 | The way is kept client-side on the followed load; an unknown way gets the generic early title | No server field (RBC-R-8); a reload loses the starter, so the title stays true instead of guessing | Inferring from dates |
 | DD-5 | The strip shows the button in every `available` sub-state | The amber "nothing in Round 2" always points at an action (archive § 9) | Reading the preview in the strip (RBC-N-1) |
@@ -193,7 +202,7 @@ No unaddressed breakage.
 
 ## 11. Premise Ledger
 
-Count: 15 rows — 15 verified, 0 `UNVERIFIED`.
+Count: 17 rows — 17 verified, 0 `UNVERIFIED`.
 
 Blast-radius triggers:
 - `live-path`: the Admin clicks the Lead card button.
@@ -215,5 +224,7 @@ Blast-radius triggers:
 | P-11 | `isEarlyLoad` works on a `LoadDetail` | data-env | `loads.models.ts:127` (`LoadDetail extends LoadItem`), `:201-204`; server detail spreads `loadItem` (`loads.service.ts:932`) | 2845acac | High: the title is wrong for early loads | — |
 | P-12 | Four `cycle-view.spec.ts` blocks replace the view providers with `set`; `main-batch` uses `add` | consumer | `grep -n "overrideComponent(CycleView" -A2 client/src/app/pages/workspace/cycle/cycle-view.spec.ts` → `:98-99, 252-253, 404-405, 462-463` | 2845acac | High: the view suite throws NullInjector | — |
 | P-13 | The drawers use the CDK `Dialog` with `restoreFocus: true`. A sheet records the element focused when it attaches. On close it restores focus to that element only when focus is on `<body>`, on the sheet itself, or inside it | other | `client/node_modules/@spartan-ng/brain/fesm2022/spartan-ng-brain-dialog.mjs:8` (`Dialog` from `@angular/cdk/dialog`), `:26, :231, :349` (`restoreFocus: true`); `client/node_modules/@angular/cdk/fesm2022/dialog.mjs:240-245` (`_elementFocusedBeforeDialogWasOpened` captured in `_initializeFocusTrap`), `:206-227` (restore guard at `:219`); `_recaptureFocus` only on a backdrop click (`:371`). Spartan opens the sheet from an effect on `state()` (`spartan-ng-brain-dialog.mjs:369-377`) and disposes it only after the exit animations (`:82-94`, `_finishClose` `:158-173`) | 2845acac | High: DD-3's ordering does not return focus. Caught by the qatest keyboard check (T-4); a refutation goes to the Pivot Protocol | — |
-| P-14 | When a sheet is disposed, the CDK `Dialog` first removes it from `openDialogs` and restores the hidden siblings' `aria-hidden`, then spartan emits `closed`, which reaches `QaDrawer.onClosed()` | other | `client/node_modules/@angular/cdk/fesm2022/dialog.mjs:491-492` (CDK subscribes `_removeOpenDialog` inside `open()`), `:614-626` (restore); `spartan-ng-brain-dialog.mjs:74-76` (spartan's `_closed.next` subscribes after the CDK ref exists), `:393-397` (`closed.emit`); `client/src/app/ui/drawer/qa-drawer.ts:65, 152-154` | 2845acac | High: the target still opens over a half-closed sheet (L-1 returns) | — |
-| P-15 | Each `qa-drawer` provides its own `Dialog`; 11 components use `<qa-drawer>`, none binds an `afterClosed` output today | consumer | `qa-drawer.ts:51-58`; `grep -rln "<qa-drawer" client/src/app --include=*.ts` (excluding `ui/drawer`) → 11 files; `grep -rn "afterClosed" client/src/app/ui/drawer` → 0 | 2845acac | Low: an additive output breaks nothing | — |
+| P-14 | On disposal, one synchronous `closed` emission reaches spartan's subscriber **first** (→ `QaDrawer.onClosed()` → `afterClosed`), and the CDK's `_removeOpenDialog` (which empties the stack and restores `aria-hidden`) **second**. So code in the `afterClosed` handler still sees the closing sheet in the stack; a microtask after it does not | other | Spartan builds `BrnDialogRef` in the `providers` callback (`spartan-ng-brain-dialog.mjs:238-241`). The CDK runs that callback in `_attachDialogContent` (`client/node_modules/@angular/cdk/fesm2022/dialog.mjs:490`), so spartan subscribes to `closed` at `:74-76` before the CDK subscribes `_removeOpenDialog` at `dialog.mjs:492`. `DialogRef.close` emits synchronously (`dialog.mjs:380-389`); restore at `:614-626`; `closed.emit` at spartan `:393-397`; `qa-drawer.ts:65, 152-154`. Corrected after lineage 2 (both judges; the first wording had the order reversed) | 9291977f | High: the target opens before the stack empties (L-1 returns); guarded by the microtask (§ 7.1 step 3) and a service spec | — |
+| P-15 | 11 files outside `ui/drawer` use `<qa-drawer>` (including `ui-gallery.ts`, `ui-kit.spec.ts`); none binds an `afterClosed` output today | consumer | `grep -rln "<qa-drawer" client/src/app --include=*.ts` → 14 files, 11 outside `ui/drawer`; `grep -rn "afterClosed" client/src/app` → 0 | 9291977f | Low: an additive output breaks nothing | — |
+| P-16 | `QaDrawer.onClosed()` runs for every disposal: Esc, X, overlay, close from code and overlay detachment. It is skipped only on component destroy, when `next` no longer matters | other | Every close ends in `_cdkDialogRef.close` (`spartan-ng-brain-dialog.mjs:119, 171`) → `closed$` → `closed.emit` (`:393-397`), skipped when `_destroyed` (`:365, 396`); detachments `dialog.mjs:374-377` | 9291977f | High: the target never opens after a card click | — |
+| P-17 | `Dialog` is a root service. A `qa-drawer`'s own `Dialog` delegates `openDialogs` to its parent, so the stack is shared across drawers, while `_ariaHiddenElements` is per instance | other | `dialog.mjs:447-450` (`_parentDialog = inject(Dialog, {skipSelf})`), `:456` (`_ariaHiddenElements`), `:458-460` (`openDialogs` getter), `:657-671` (`ɵngDeclareService`, root); `qa-drawer.ts:51-58` | 9291977f | Low: DD-10's reason changes, the mechanism stays | — |

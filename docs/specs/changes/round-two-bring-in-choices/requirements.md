@@ -89,6 +89,8 @@ Card A's button SHALL be disabled whenever its state is not "ready", with exactl
 | 7 | No group ready (candidates wait for their program) | `Nothing to bring back yet: no result with core comments has been resubmitted.` |
 | 8 | Some group ready | button enabled |
 
+Rows 6 and 8 cannot both hold: a ready group implies a candidate, so checking "ready" first (as the strip does) gives the same result.
+
 #### Scenario: Nothing resubmitted
 - GIVEN readiness available, every cell with `resubmitted + carried = 0` and 4 waiting
 - WHEN the choice drawer shows
@@ -186,7 +188,7 @@ The catch-up and the sync SHALL keep their server rules, routes, refusals, readi
 |---|---|
 | Wrong count or wrong disabled reason per state | Component specs on the choice drawer, one per state of RBC-R-2..R-5 |
 | Wrong way opened / load started without confirm | Component spec: button → which drawer opens, no API start call |
-| Focus lost or app left `aria-hidden` after a hand-off | Service spec (`handOff` focuses the recorded opener, or the page title when the opener is gone, before closing; the target opens only on `closed()`, never on the card click) + `qa-drawer.spec.ts` (`afterClosed` emits once per disposal) + keyboard check at the qatest walk (jsdom cannot run BrnSheet's real focus return) |
+| Focus lost or app left `aria-hidden` after a hand-off | Service spec (`handOff` focuses the recorded opener, or the page title when the opener is gone, before closing; the target opens only in the microtask after `closed()`, never on the card click nor inside the handler; repeats and a reopen clear `next`; the re-check opens nothing while a load runs) + `qa-drawer.spec.ts` (`afterClosed` emits once per disposal) + keyboard check at the qatest walk (jsdom cannot run BrnSheet's real focus return) |
 | View specs break on a new provider | `cycle-view.spec.ts` green after the additive provider edit |
 | Strip regressions (button states, RSG texts) | `early-ready-strip` specs, edited only where RBC-R-6 changes them |
 | Wrong summary title | `load-summary-drawer` + `cycle-loads` specs per way |

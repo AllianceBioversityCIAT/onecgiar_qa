@@ -71,3 +71,20 @@ Santi saw the mockup (`mockup/round-two-choice.html`) and chose **option A**. He
 | L-4 | P-13: spartan open/close timing citations added |
 
 This lineage stays `ESCALATED`. A new judgment transaction reviews the amended design (below).
+
+## Lineage 2 — review of the amended design (at `9291977f`)
+
+Two new blind judges (A, B). Merged:
+
+| ID | Sev | Source | Finding | Fix |
+|---|---|---|---|---|
+| M-1 | severe | A-1 + B-1 | P-14 had the order reversed: spartan's `closed` subscriber (→ `afterClosed`) runs before the CDK empties the stack. The outcome only held through effect deferral | `closed()` schedules the open with `queueMicrotask`; P-14 rewritten; service spec pins it |
+| M-2 | severe | B-3 (A-2 warning) | The "after the chain" button would come after `Refresh`, and it needs its own `available` gate | New block `@if (kind()==='catch-up' && r.available)` renders the button and then `Refresh`; catch-up sub-branches drop theirs |
+| M-3 | warning | A-3 + B-4 | Spec pin `:369` (and title `:362`) flips to button present | § 8 corrected |
+| M-4 | warning | A-4 + B-6 | `next` could linger (keyboard reopen during exit, double click) | `openFor` clears `next`; `handOff` ignores repeats |
+| M-5 | warning | B-5 + A-7d | Opener destroyed when `available` turns false or card A's read fails | § 7.5 rows (title fallback at hand-off; accepted edge at the target's close) |
+| M-6 | warning | A-1 + B-2 | DD-10 rationale wrong: the stack is shared (root `Dialog`), `aria-hidden` records are per instance | DD-10 and P-17 |
+| M-7 | warning | B-7 | A load could start during the exit, and the target would still open | Microtask re-checks `canMove` / `canLoad` |
+| M-8 | info | A-5, A-6, A-7, B-8, B-9, B-10 | Focus while `aria-hidden` (T-4 check), consumer count wording, missing rows (P-16, P-17), stale header, ready-before-nothing-left note, two preview reads on the sync path | Applied |
+
+Correction applied in round 1 of lineage 2 (Santi's standing instruction: "corrige los graves y los avisos").
