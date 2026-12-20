@@ -93,7 +93,7 @@ T-4 needs T-2's contract (types); T-5 is independent (pure components). T-1..T-3
 - **Skills:** angular-developer
 
 ## T-5: Card and cell components
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** LWC-R-5 (Card, All done, States; links emit filter value), LWC-R-6 (chips, "Nothing left", "Nothing to decide · check the changes", empty on round 1; AND IT MUST text plus color, AA), LWC-NFR-5
