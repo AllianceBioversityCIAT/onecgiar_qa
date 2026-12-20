@@ -6,7 +6,7 @@
 | Branch | `feat/round-two-sync-guard` (from `origin/staging` 26bf719b). Flow: `feat/round-two-sync-guard-dev` cherry-picked onto `origin/dev` → qatest walk (T-6) → `staging` with Yeck's OK |
 | Budget | 6 tasks · ~480 LOC · 8 review rounds (`design.md` § 10) |
 | Baseline (run at f8de217e) | `git grep -c roundTwoHasResults -- server/src client/src server/test` → 0 files · statement pins: `timeline-loads.spec.ts:319-320` `toBe(7)`, `timelines.service.spec.ts:1659-1660` `toBe(7)` · `"Nothing left to move"` only at `early-ready-strip.ts:77` |
-| BA to confirm (blocks the tasks named) | **DD-5** one message on Overview/Results (T-5) · **Q-2** amber only while Round 2 is empty (T-4) · **Q-3** reminder from the last working day (T-3). Before each task: Santi's acceptance by ID recorded here, or Mariagiulia's answer |
+| BA to confirm (blocks the tasks named) | **DD-5** one message on Overview/Results (T-5) · **Q-2** amber only while Round 2 is empty (T-4) · **Q-3** reminder from the last working day (T-3). Before each task: Santi's acceptance by ID recorded here, or Mariagiulia's answer. **Accepted by Santi, 2026-12-19 (execute start): DD-5, Q-2, Q-3 — all three defaults** |
 | Off limits | `client/src/app/pages/workspace/review/**`, `early-move*.ts`, `step-two-move.ts`, `early-copy.ts`, `cycle-loads.ts`, `server/src/ingestion/**` |
 
 ## Dependency graph
@@ -21,7 +21,7 @@ T-1 and T-2 are server and independent (parallel-safe). T-3 → T-4 share `timel
 
 ## T-1: Timeline list carries `roundTwoHasResults` (admin-config)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** RSG-R-1 (Scenario: Results loaded with the round-2 load — AND IT MUST count them), RSG-R-3 (Scenario: Results already moved early — server half), RSG-N-1 (no extra request), RSG-N-3 (absent when the port does not answer)
@@ -57,7 +57,7 @@ T-1 and T-2 are server and independent (parallel-safe). T-3 → T-4 share `timel
 
 ## T-3: Cycle "Round 2 empty" and the Lead card reminder
 
-- **Status:** [ ] — blocked until **Q-3** is accepted
+- **Status:** [ ] (Q-3 accepted by Santi 2026-12-19)
 - **Size:** M
 - **Depends on:** T-1 (contract)
 - **Requirements:** RSG-R-1 (clause "clear as soon as the Admin starts a catch-up or a move"; Scenario: The Admin brings results in), RSG-R-3 (all four scenarios), RSG-N-3
@@ -75,7 +75,7 @@ T-1 and T-2 are server and independent (parallel-safe). T-3 → T-4 share `timel
 
 ## T-4: Catch-up strip — amber and neutral states
 
-- **Status:** [ ] — blocked until **Q-2** is accepted
+- **Status:** [ ] (Q-2 accepted by Santi 2026-12-19)
 - **Size:** M
 - **Depends on:** T-3
 - **Requirements:** RSG-R-1 (main scenario; partial sync — no amber; every candidate waits — amber, BUT no new button; BUT no new button, drawer or step state), RSG-R-2 (neutral, no move action, Refresh stays), RSG-R-6 (BUT never on the step-three / step-two strips), RSG-N-2
@@ -93,7 +93,7 @@ T-1 and T-2 are server and independent (parallel-safe). T-3 → T-4 share `timel
 
 ## T-5: Overview lane warning and Results status line
 
-- **Status:** [ ] — blocked until **DD-5** is accepted
+- **Status:** [ ] (DD-5 accepted by Santi 2026-12-19)
 - **Size:** M
 - **Depends on:** T-1, T-2
 - **Requirements:** RSG-R-4 (scenario; BUT not for Lead, Assessor, TPB, PPU, Program), RSG-R-5 (three scenarios; BUT not Assessor-only/TPB/PPU/Program nor an Admin without a Lead assignment; AND IT MUST show beside a read-only banner), RSG-N-2, RSG-N-3

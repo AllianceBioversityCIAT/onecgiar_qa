@@ -996,6 +996,8 @@ describe('Timelines routes: defaults, create, list and detail (e2e)', () => {
           assignedCount: { ASSESSOR: 0, LEAD_ASSESSOR: 0, TPB: 0, PPU: 0 },
           createdAt: ISO,
           version: 1,
+          // The list only (round-two-sync-guard): nothing marked in round 2.
+          roundTwoHasResults: false,
         },
       ]);
     });
@@ -1022,7 +1024,10 @@ describe('Timelines routes: defaults, create, list and detail (e2e)', () => {
         'July 2026',
       ]);
       expect(detail.status).toBe(200);
-      expect(detail.body.data).toEqual({ ...list.body.data[0], users: [] });
+      // The list adds `roundTwoHasResults` (round-two-sync-guard); the detail has no such field.
+      const { roundTwoHasResults, ...sameFields } = list.body.data[0];
+      expect(roundTwoHasResults).toBe(false);
+      expect(detail.body.data).toEqual({ ...sameFields, users: [] });
     });
 
     // The three reads of the scenario, in order, over one timeline whose
@@ -1326,6 +1331,30 @@ describe('Timelines routes: defaults, create, list and detail (e2e)', () => {
         [held.body.data.id, 'waiting_for_load'],
         [loaded.body.data.id, 'live'],
       ]);
+    });
+
+    it('the list says which timelines hold a round-2 result (round-two-sync-guard RSG-R-1, RSG-R-3); the detail and the create answer have no such field', async () => {
+      const cycleId = await createCycle(2026);
+      const held = await createTimeline(cycleId, { name: 'Held' });
+      const empty = await createTimeline(cycleId, { name: 'Empty' });
+      w.world.loads.markRoundTwo(held.body.data.id);
+
+      const list = await listOf(cycleId);
+      const detail = await detailOf(held.body.data.id);
+
+      expect(
+        list.body.data.map((t: { id: number; roundTwoHasResults: boolean }) => [
+          t.id,
+          t.roundTwoHasResults,
+        ]),
+      ).toEqual(
+        expect.arrayContaining([
+          [held.body.data.id, true],
+          [empty.body.data.id, false],
+        ]),
+      );
+      expect(Object.keys(detail.body.data)).not.toContain('roundTwoHasResults');
+      expect(Object.keys(held.body.data)).not.toContain('roundTwoHasResults');
     });
 
     it('the detail keeps every field the list returns and adds the users; each step has its state and the timeline its version', async () => {
@@ -1795,12 +1824,18 @@ describe('Timelines routes: defaults, create, list and detail (e2e)', () => {
       expect(detailMany).toHaveLength(detailOne.length);
       // The app binds the fake loads port, which is a statement of its own:
       // the count includes it (cycle, timelines, steps, programs, result types,
-      // assignment counts, loads), and it asked for the 50 ids in one call.
-      expect(listMany).toHaveLength(7);
+      // assignment counts, loads, round 2), and each asked for the 50 ids in one call.
+      expect(listMany).toHaveLength(8);
       expect(listMany.filter((s) => s.startsWith('loads:'))).toHaveLength(1);
       expect(
         listMany.find((s) => s.startsWith('loads:'))?.split(',').length,
       ).toBe(50);
+      expect(listMany.filter((s) => s.startsWith('roundTwo:'))).toHaveLength(1);
+      expect(
+        listMany.find((s) => s.startsWith('roundTwo:'))?.split(',').length,
+      ).toBe(50);
+      // The detail asks nothing of round 2.
+      expect(detailMany.some((s) => s.startsWith('roundTwo:'))).toBe(false);
       expect(detailMany.filter((s) => s.startsWith('loads:'))).toHaveLength(1);
       // The users of the detail come in one statement, however many there are.
       expect(detailMany.filter((q) => q.startsWith('users:'))).toHaveLength(1);

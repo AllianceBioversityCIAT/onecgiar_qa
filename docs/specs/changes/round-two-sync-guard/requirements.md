@@ -95,7 +95,7 @@ While the Lead step is `in_progress` and there is nothing for Round 2, the Lead 
 
 ### RSG-R-3: Reminder on the Lead card the working day before the step opens
 
-From the start of the last working day before the Lead step's opening day (Rome; Saturday and Sunday are not working days; public holidays are ignored) until the opening minute, the opening day included, when Round 2 is empty the Lead card SHOULD add under its "Opens …" line: "Nothing is in Round 2 yet: bring results in when it opens." Default "one working day" is **BA to confirm** (proposal Q-3).
+From the start of the last working day before the Lead step's opening day (Rome; Saturday and Sunday are not working days; public holidays are ignored) until the opening minute, the opening day included, when Round 2 is empty the Lead card SHOULD add under its "Opens …" line: "Nothing is in Round 2 yet: bring results in when it opens." Default "one working day" accepted by Santi 2026-12-19 (proposal Q-3).
 
 #### Scenario: Opening day, before the opening minute
 - GIVEN the Lead step opens today at 15:00, it is 10:00, Round 2 empty
@@ -182,7 +182,7 @@ The step 1 → 2 move, the step 2 → 3 move and the catch-up MUST keep their ru
 |---|---|---|---|
 | RSG-R-1 | Cycle Lead card warning | 5 | T-1, T-3, T-4, T-6 |
 | RSG-R-2 | Neutral "nothing needs Round 2" | 1 | T-4 |
-| RSG-R-3 | Reminder before the step opens (BA to confirm) | 4 | T-3 |
+| RSG-R-3 | Reminder before the step opens (1 working day, accepted) | 4 | T-3 |
 | RSG-R-4 | Overview warning | 1 | T-5 |
 | RSG-R-5 | Lead notice on Results | 3 | T-2, T-5 |
 | RSG-R-6 | Early moves unchanged | 1 | T-4, T-6 |
@@ -193,5 +193,5 @@ The step 1 → 2 move, the step 2 → 3 move and the catch-up MUST keep their ru
 | # | Question | Default used | Blocks |
 |---|---|---|---|
 | Q-1 | Must step 3 be blocked until synced? (Option C) | No block | Nothing here; a future spec |
-| Q-2 | Amber only while Round 2 is empty, or whenever something is ready? | Only while empty (RSG-R-1) | T-tasks of RSG-R-1 unless Santi accepts the default |
-| Q-3 | How early is the reminder? | 1 working day (RSG-R-3) | RSG-R-3 task unless Santi accepts the default |
+| Q-2 | Amber only while Round 2 is empty, or whenever something is ready? | Only while empty (RSG-R-1) — **accepted by Santi 2026-12-19** | — |
+| Q-3 | How early is the reminder? | 1 working day (RSG-R-3) — **accepted by Santi 2026-12-19** | — |

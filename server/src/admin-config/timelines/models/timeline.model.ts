@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   stepAudiences,
   type StepAudience,
@@ -209,6 +209,14 @@ export class TimelineModel implements TimelineResponse {
     description: 'Starts at 1 and rises by one on each applied edit',
   })
   version!: number;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    example: false,
+    description:
+      "true when the timeline holds any round-2 result; computed on read; only on the cycle's timeline list",
+  })
+  roundTwoHasResults?: boolean;
 }
 
 /** OpenAPI model of a user assigned to a timeline in a role (design 6, `TimelineUser`). */
