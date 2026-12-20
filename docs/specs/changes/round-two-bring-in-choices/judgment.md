@@ -88,3 +88,9 @@ Two new blind judges (A, B). Merged:
 | M-8 | info | A-5, A-6, A-7, B-8, B-9, B-10 | Focus while `aria-hidden` (T-4 check), consumer count wording, missing rows (P-16, P-17), stale header, ready-before-nothing-left note, two preview reads on the sync path | Applied |
 
 Correction applied in round 1 of lineage 2 (Santi's standing instruction: "corrige los graves y los avisos").
+
+## Lineage 2 — scoped re-judgment (at `f36caef1`)
+
+Both judges: M-1..M-7 resolved (7/7), 0 severe. Judge A: 0 warnings; Judge B: 1 warning (N-B-8: `Refresh` would appear in the ready state). Suggestions N-A-8 (guard the shared ready sub-branch's inline button with `kind() !== 'catch-up'`), N-A-9 (pin `:354`/`:358`), N-B-9 (citation detail) and the `:59` line start were applied. N-B-8 was applied as `@if (!label())` on the new block's `Refresh`.
+
+JUDGMENT: APPROVED ✅
