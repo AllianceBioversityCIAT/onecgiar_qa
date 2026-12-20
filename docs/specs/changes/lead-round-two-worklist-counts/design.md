@@ -27,7 +27,7 @@ A **thread comment** of a round-2 row `t` = a row of `assessment_comments` with 
 | In scope (for Y) | Disagreed states or accepted-unchanged condition, decided or not | — |
 | Decided | In scope AND not pending | — |
 
-**Ended review (Q-6):** when the row's Lead step-3 assessment is not `pending` (ended) — or the row has no open round-2 work (`membershipStatus` ended / step 3 closed, the same condition `roundTwoLead.notYetAssessed` already uses, P-7) — every pending number is 0 and its in-scope comments count as decided.
+**Ended review (Q-6):** when the row's Lead step-3 assessment is not `pending` (ended) — or the row has no open round-2 work (`membershipStatus` ended / step 3 closed, the negation of the ring's `not_yet` condition, P-7, reusing `leadRowStatusSql`) — every pending number is 0 and its in-scope comments count as decided.
 
 Only rows with `entry_round = 2` get numbers; others read 0 (SQL `CASE`).
 
@@ -144,7 +144,7 @@ No DD reverts delivered behavior (Step 2.3 not triggered): all additive; the onl
 
 ## 11. Premise Ledger
 
-Count: 8 verified, 3 UNVERIFIED (High: 2, Low: 1).
+Count: 9 verified, 2 UNVERIFIED (High: 2, Low: 0).
 Blast-radius triggers: `consumer` fires (response shape of the worklist changes: new keys, filter, sort). `live-path` fires (user action: Lead opens Results). `shared-state` does not apply — no shared state written, read-only SQL.
 
 | # | Claim | Class | Citation (as run) | Verified at | If false | Settled by |
@@ -155,8 +155,8 @@ Blast-radius triggers: `consumer` fires (response shape of the worklist changes:
 | P-4 | The page's core flag for a round-2 row comes from the Lead row's pinned version (kept Core), else the cycle's effective version | data-env | `assessment.service.ts:2335-2375` (`assessedOf`), `4115-4147` (`configOf`, "Assessed, Core and AI input stay as kept"); the exact SQL route from `field_config_version` number to items is `UNVERIFIED — confirm at source before relying on it` | — | Core set differs on config changes (High) | T1 first step (read `fieldConfig.versionItems` / `latestVersionItems` and timeline override) |
 | P-5 | While no Lead decision exists, stored `state` accepted/accepted_with_comment ⇔ latest response kind accept/accept_with_comment | data-env | `sp-state.ts:6-11` (`STATE_OF_KIND`); writer `sp-response.service.ts` / `sp-response.unit-of-work.ts` — `UNVERIFIED — confirm at source before relying on it` | — | Accepted bucket ≠ ⚠️ (High) | T1 first step (read the response writer) |
 | P-6 | The Lead's green on a field is an `assessment_field_validations` row of the Lead's assessment with `validated = true` | location | `assessment-field-validations.ts:19-31`; Lead greens read via `findValidations(lead.id)` `assessment.service.ts:3571-3573` | 6335ef01 | Q-1 condition wrong (Low) | — |
-| P-7 | The ring's "not yet assessed" already encodes "round 2 still open and Lead row not ended" in SQL | location | `worklist.store.ts` `leadBucketSumSql('not_yet')` used at `:956-958`; definition `UNVERIFIED — confirm at source before relying on it` (not opened) | — | Ended-review condition must be written anew (Low) | T1 |
+| P-7 | The ring's "not yet assessed" already encodes "round 2 still open" in SQL: Lead row (reached by `leadStepSql`, audience `lead_assessors`) NULL or not `quality_assessed`/`escalated`, AND `t.ended_at IS NULL` AND `t.status = 'pending'`; `leadRowStatusSql` / `leadStepSql` are reusable | location | `worklist.store.ts:426-461` (`leadStepSql`, `leadRowStatusSql`, `leadBucketSumSql`) | 6335ef01 | Ended-review condition must be written anew (Low) | — |
 | P-8 | `changed_fields` per row is the set the page reads as `updated` | location | `assessment-view.ts:748, 835`; `worklist.store.ts:891-892` | 6335ef01 | Unchanged test wrong (High) | — |
 | P-9 | Page and counters are one statement each today; reviewers is one per page | location | `worklist.store.ts:888-930` (`buildPageQuery`), `939-970` (`buildCountQuery`), `buildReviewersQuery` "ONE statement" | 6335ef01 | NFR-1 baseline wrong (Low) | — |
-| P-10 (live-path) | Lead opens Results → `WorklistController` → `WorklistService.list` → `store.page` (`buildPageQuery`) + `store.counters` (`buildCountQuery`); scope by `scopeWhere` (timeline, listed, latest in scope, auto-validated) | live-path | `worklist.store.ts:739-748` (`scopeWhere`), `888-970`; controller `worklist.controller.ts` | 6335ef01 | New columns not reached (High) | — |
+| P-10 (live-path) | Lead opens Results → `WorklistController` → `WorklistService.list` → `store.page` (`buildPageQuery`) + `store.counters` (`buildCountQuery`); scope by `scopeWhere` (timeline, listed, latest in scope, auto-validated) | live-path | `worklist.store.ts:728-737` (`scopeWhere`), `888-970`; controller `worklist.controller.ts` | 6335ef01 | New columns not reached (High) | — |
 | P-11 (consumer) | Readers of the worklist row / counters / sort keys: see list | consumer | `git grep -n "roundTwoLead" -- server client ':!*.md'` → `assessment.models.ts`, `results-view.{ts,html,spec.ts}`, `round-two-lead-summary{,.spec}.ts`, `review.mapper.ts`, `review-view.accepted-unchanged.spec.ts`, `comments-export.service.spec.ts`, `worklist.model.ts`, `worklist.service{,.spec}.ts`, `server/test/assessment-round-two-scope.e2e-spec.ts`, `server/test/assessment-worklist.e2e-spec.ts`, `server/test/openapi.e2e-spec.ts`; `git grep -ln "WORKLIST_SORT_KEYS\|'answered'" -- server/src client/src` → `dto/worklist.query.ts`, `worklist-cursor.ts`, `worklist.store{,.spec}.ts`, `worklist.service.spec.ts`, `results-table.ts`, `results-view{,.spec}.ts`, `assessment.models.ts`, `request-safety.interceptor.spec.ts` | 6335ef01 | A pinned shape breaks silently (Low) | copied into T1/T3/T4 `Consumers` |
