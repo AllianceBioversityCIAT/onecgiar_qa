@@ -224,6 +224,8 @@ export function timelineStart(t: Timeline): number {
 
 export type MenuAction = 'add-results' | 'edit' | 'people' | 'export' | 'clear-test' | 'close';
 
+const ROUND_TWO_REMINDER = 'Nothing is in Round 2 yet: bring results in when it opens.';
+
 export interface StepCardVM {
   n: number;
   name: string;
@@ -284,6 +286,23 @@ export interface StepCardVM {
    * reads which groups can be brought into round 2 (changes/round-two-move-existing-only). null on every other step.
    */
   catchUpApiId: number | null;
+  /** Reminder under the Lead step's "Opens …" line while Round 2 is empty ('' when off; round-two-sync-guard RSG-R-3). */
+  roundTwoReminder: string;
+  /** Round 2 is known empty on the Lead step in progress: the catch-up strip tells it (round-two-sync-guard RSG-R-1). */
+  roundTwoEmpty: boolean;
+}
+
+/**
+ * The day the Round 2 reminder starts (RSG-R-3, Q-3): the day before the opening day, stepping back over Saturday and
+ * Sunday (public holidays are ignored). `YYYY-MM-DD` in, `YYYY-MM-DD` out; unreadable text comes back as it is.
+ */
+export function lastWorkingDayBefore(day: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return day;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  do d.setUTCDate(d.getUTCDate() - 1);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  return d.toISOString().slice(0, 10);
 }
 
 export interface TimelineVM {
@@ -343,7 +362,7 @@ const STATUS_CLASS: Record<string, string> = {
  * `loadable`: the timeline can take a sync now (`loadTargets`) and no load runs; the menu names the round in force.
  * `earlyOpen`: the timeline holds results moved to step 3 early. `stepTwoMoved`: it holds results moved to step 2 early.
  */
-export function timelineVM(t: Timeline, loadable = false, earlyOpen = false, stepTwoMoved = false): TimelineVM {
+export function timelineVM(t: Timeline, loadable = false, earlyOpen = false, stepTwoMoved = false, roundTwoEmpty = false): TimelineVM {
   const soon = t.apiId != null;
   const n = t.steps.length;
   const closed = t.status === 'Closed';
@@ -351,6 +370,10 @@ export function timelineVM(t: Timeline, loadable = false, earlyOpen = false, ste
   const held = t.status === 'Waiting for results';
   const now = held ? nowInRome() : '';
   const live = t.apiId != null && !closed;
+  const reminderOn = (p: CycleStep) => {
+    const day = isoDay(p.start);
+    return day !== '' && todayInRome() >= lastWorkingDayBefore(day);
+  };
   const programsUpcoming = t.steps.some((p, i) => p.audienceKey === 'programs' && states[i].kind === 'future');
   const steps: StepCardVM[] = t.steps.map((p, i) => {
     const st = states[i];
@@ -390,6 +413,8 @@ export function timelineVM(t: Timeline, loadable = false, earlyOpen = false, ste
       stepTwoApiId: stepTwo ? (t.apiId ?? null) : null,
       stepTwoQuiet: stepTwo && st.kind === 'done',
       catchUpApiId: live && p.audienceKey === 'lead_assessors' && st.kind === 'active' ? (t.apiId ?? null) : null,
+      roundTwoEmpty: roundTwoEmpty && live && p.audienceKey === 'lead_assessors' && st.kind === 'active',
+      roundTwoReminder: roundTwoEmpty && live && p.audienceKey === 'lead_assessors' && st.kind === 'future' && reminderOn(p) ? ROUND_TWO_REMINDER : '',
     };
   });
   // Who should be working now: the step in progress, else (on hold) the first step whose day came.

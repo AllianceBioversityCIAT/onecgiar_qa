@@ -108,6 +108,14 @@ export class WorklistTimelineModel {
       'Every step of the timeline, by position, the same for every caller (it does not depend on the caller roles, unlike `step` and `roleSteps`). `status` is the timeline date state of the step, with the hold rule: step 1 opened and no load reads every step `upcoming`. Empty when the timeline has no steps',
   })
   steps!: WorklistTimelineStepModel[];
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'changes/round-two-sync-guard: the timeline holds at least one round-2 membership of any state, whatever the caller scope or role. `false` = Round 2 is empty. Optional: a client that finds it absent must treat it as unknown, never as empty',
+  })
+  roundTwoHasResults?: boolean;
 }
 
 export class WorklistTimelinesModel {

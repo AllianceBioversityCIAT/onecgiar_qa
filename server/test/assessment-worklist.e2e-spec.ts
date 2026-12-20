@@ -155,11 +155,26 @@ describe('Worklist routes (e2e)', () => {
                 status: 'upcoming',
               },
             ],
+            roundTwoHasResults: false,
           },
         ],
         defaultTimelineId: 1,
         timeZone: 'Europe/Rome',
       });
+    });
+
+    // @akili-spec changes/round-two-sync-guard (RSG-R-5, DD-3, DD-7)
+    it('roundTwoHasResults flips to true when a round-2 membership is added, on the same timeline and caller', async () => {
+      a.world.memberships.push(membership(101, { round: 1 }));
+      const flagOf = async () => {
+        const res = await a.send('get', '/worklist/timelines');
+        expect(res.status).toBe(200);
+        return res.body.data.timelines.find((t: { id: number }) => t.id === 1)
+          .roundTwoHasResults;
+      };
+      expect(await flagOf()).toBe(false);
+      a.world.memberships.push(membership(102, { round: 2 }));
+      expect(await flagOf()).toBe(true);
     });
 
     it('an ADMIN is offered every timeline of the active cycle, with the role ADMIN', async () => {
@@ -881,7 +896,11 @@ describe('Worklist routes (e2e)', () => {
     const LEAD_STEP = 3;
     const codesOf = (res: request.Response) =>
       res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
-    const reviewer = (assessmentId: number, userId: number, minute: number) => ({
+    const reviewer = (
+      assessmentId: number,
+      userId: number,
+      minute: number,
+    ) => ({
       assessmentId,
       userId,
       asAdmin: false,

@@ -156,6 +156,9 @@ import { EarlyReadyStrip } from './early-ready-strip';
                   } @else {
                     <span class="text-(length:--fs-12) text-(--text-muted)">Opens@if (s.earlyOpen) { for the rest} in <span class="font-(family-name:--qa-mono) tabular-nums">{{ s.days }}</span> {{ s.dayWord }}</span>
                   }
+                  @if (s.roundTwoReminder) {
+                    <span role="status" class="text-(length:--fs-12) text-(--text-muted) text-pretty">{{ s.roundTwoReminder }}</span>
+                  }
                 }
               }
               @if (s.stepTwoApiId !== null) {
@@ -165,7 +168,7 @@ import { EarlyReadyStrip } from './early-ready-strip';
                 <qa-cycle-early-strip [apiId]="s.earlyApiId" [chained]="s.earlyChained" />
               }
               @if (s.catchUpApiId !== null) {
-                <qa-cycle-early-strip kind="catch-up" [apiId]="s.catchUpApiId" />
+                <qa-cycle-early-strip kind="catch-up" [apiId]="s.catchUpApiId" [roundTwoEmpty]="s.roundTwoEmpty" />
               }
               @if (s.nobody) {
                 <!-- Nobody holds this step's role in the timeline: say it where the admin looks, with the way out. -->

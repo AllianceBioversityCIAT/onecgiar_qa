@@ -7,6 +7,11 @@ import { earlyStripLabel, earlyStripWhole, readyCounts } from './early-groups';
 import { EarlyMove } from './early-move';
 import { StepTwoMove } from './step-two-move';
 
+/** Catch-up strip while the timeline's Round 2 holds no result (round-two-sync-guard RSG-R-1). */
+const ROUND_TWO_EMPTY = 'Nothing in Round 2 yet. Lead assessors have no results to review.';
+/** Catch-up strip, nothing to move and Round 2 empty: no result needs the review, so no warning (RSG-R-2). */
+const NO_REVIEW_NEEDED = 'No results need a Round 2 review in this timeline.';
+
 /**
  * @akili-spec changes/move-ahead-early (front contract § 1, mockup state 1)
  * @akili-spec changes/move-ahead-early-step-two (front contract § 1, § 5)
@@ -52,9 +57,11 @@ import { StepTwoMove } from './step-two-move';
             <span class="text-(length:--fs-12) text-(--text-3)"><span class="font-(family-name:--qa-mono) font-semibold text-(--text) tabular-nums">{{ fmt(r.totals.moved) }}</span> moved ahead to step {{ copy().to }}</span>
           }
           @if (!r.available) {
+            <ng-container [ngTemplateOutlet]="roundTwoNote" />
             <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">{{ reason() }}</p>
             <ng-container [ngTemplateOutlet]="refresh" />
           } @else if (label(); as l) {
+            <ng-container [ngTemplateOutlet]="roundTwoNote" />
             <div data-testid="early-strip" class="flex w-full flex-col items-start gap-1.5 rounded-lg border border-(--tint-border) bg-(--tint) px-2.5 py-2">
               <p class="m-0 text-(length:--fs-12) leading-[1.45] text-(--text-2)">
                 <span class="font-bold text-(--accent)">{{ l }}</span>
@@ -74,9 +81,10 @@ import { StepTwoMove } from './step-two-move';
               </button>
             </div>
           } @else if (nothingLeft()) {
-            <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">Nothing left to move</p>
+            <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">{{ emptyCatchUp() ? NO_REVIEW_NEEDED : 'Nothing left to move' }}</p>
             <ng-container [ngTemplateOutlet]="refresh" />
           } @else {
+            <ng-container [ngTemplateOutlet]="roundTwoNote" />
             <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">
               {{ copy().noneReady }}@if (holding(); as h) { · {{ h }}}
             </p>
@@ -84,6 +92,12 @@ import { StepTwoMove } from './step-two-move';
           }
         </div>
       }
+      <!-- Round 2 is known to be empty (round-two-sync-guard, catch-up only): text carries the meaning, the tone is the tag's amber. -->
+      <ng-template #roundTwoNote>
+        @if (emptyCatchUp()) {
+          <p role="status" class="qa-tag qa-tag--warn m-0 w-full whitespace-normal leading-[1.45] text-pretty">{{ ROUND_TWO_EMPTY }}</p>
+        }
+      </ng-template>
       <!-- No action to offer: results keep coming back, so the admin can ask again without reloading the page. -->
       <ng-template #refresh>
         <button hlmBtn qaBtn tone="link" size="sm" flush="start" type="button" [loading]="state()?.status === 'loading'" (click)="retry()">Refresh</button>
@@ -96,6 +110,12 @@ export class EarlyReadyStrip {
   readonly apiId = input.required<number>();
   /** Which early move this strip offers: step 2 → 3 (default), step 1 → 2, or the round-2 catch-up. */
   readonly kind = input<EarlyKind>('step-three');
+  /** The Lead card knows Round 2 is empty: only the catch-up strip tells it (round-two-sync-guard RSG-R-6). */
+  readonly roundTwoEmpty = input(false);
+  /** The empty-Round-2 notice applies to the catch-up strip only (RSG-R-6). */
+  protected readonly emptyCatchUp = computed(() => this.roundTwoEmpty() && this.kind() === 'catch-up');
+  protected readonly ROUND_TWO_EMPTY = ROUND_TWO_EMPTY;
+  protected readonly NO_REVIEW_NEEDED = NO_REVIEW_NEEDED;
   /** Step 2 → 3 shown while step 1 is in force: only groups an early move already put in step 2 can go on. */
   readonly chained = input(false);
   /** Only tell what moved (no move, no reason): the step-1 card after its step closed. */
