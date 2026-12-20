@@ -41,6 +41,30 @@
 
 None.
 
-## Status
+## Round 1 correction
 
-Round 1 findings recorded. Correction awaits the owner's go-ahead (protocol: ask before round-one correction) and the S-2 business choice.
+Owner go-ahead and S-2 choice: Santi, 2026-12-20 ("Match the page"; "Fix and re-judge"). Fix commit `c01cf3b4`: design § 2 rewritten (program state, actionable fields, "decisions possible"), parity table 19 → 29 rows, DD-3/4/6/11/12, P-12..P-14, P-4/P-5 verified; requirements header, glossary, LWC-R-1, LWC-R-8, defect-class row.
+
+## Scoped re-judgment (round 1)
+
+| Ledger ID | Judge A | Judge B |
+|---|---|---|
+| S-1 | resolved (`REVIEW_STATES` `sp-state.ts:14-21` all mapped by `programStateSql` `:24-28`) | resolved |
+| S-2 | resolved (`leadScopeOf` `round-two-rules.ts:34-36`; `prevT.endReason` readable `assessment.store.ts:842`) | resolved |
+| S-3 | resolved (`writeDecision` `scope.ts:426-467`; Lead `earlyOpen: true` `role-steps.ts:58`; `audienceStepState` exported `role-steps.ts:172`) | resolved |
+| W-1..W-6, I-1..I-4 | reflected | reflected |
+
+New findings (none severe, so no second fix round):
+
+| ID | Judges | Severity | Finding | Disposition |
+|---|---|---|---|---|
+| N-1 | RA-2, RB-1 | warning / suggestion | `t.ended_at IS NULL` in "decisions possible" is not tested by `writeDecision` | Applied as info edit: dropped, status only |
+| N-2 | RA-1 | warning (one judge, suspect) | "Decided = in scope AND not pending" shows 100 % before step 3 opens or on a closed untouched step | Applied as info edit: decided = Lead-decided, approved (Q-1) or Lead finished; others leave `total`; requirements Q-6 and R-1 scenario amended |
+| N-3 | RB-2 | suggestion | § 5 omits previous `end_reason` read | Applied |
+| N-4 | RB-3 | suggestion | null step state must read "not possible" | Applied (§ 2, row 22) |
+| N-5 | RA-3 | suggestion | `programStateSql` needs the unaliased `assessment_comments`; nested lookups cost | Applied (§ 7) |
+| N-6 | RA-4 | suggestion | Copied-table check pointed at another spec's lesson ID | Applied (row-count line → T2) |
+
+Info edits after the re-judgment change no severe finding's resolution; they are recorded here, not re-judged.
+
+JUDGMENT: APPROVED ✅

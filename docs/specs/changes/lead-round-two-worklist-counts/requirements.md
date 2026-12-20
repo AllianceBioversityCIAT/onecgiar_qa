@@ -52,7 +52,7 @@ In scope: worklist rows, counters, filter and sort (server); card, column, filte
 | Q-2 | Stored clarification (`clarification_requested`) | **Counts as disagreed pending** | The review page counts it "to decide" (parity) |
 | Q-3 | QA Admin (with no acting role) | **Sees the card, column and filter** over the Admin scope | Same as the ring (`roundTwoLead`) |
 | Q-5 | Comment the program never answered (`open`) | **Counts as disagreed pending** | Same as Q-2 |
-| Q-6 | Ended review | **Nothing pending**; its comments read decided | No decision can be taken any more |
+| Q-6 | Ended review | **Nothing pending**. When the Lead finished, its comments read decided; when the step is closed or not open yet and the Lead never finished, undecided comments leave the total (judgment RA-1) | No decision can be taken any more; the bar never reads 100 % before the step opens |
 
 ## 4. Stakeholders
 
@@ -101,7 +101,8 @@ The worklist SHALL give each round-2 row, in the caller's scope: the number of *
 - GIVEN a result whose Lead review ended Quality Assessed, Pending for TPB review or Pending PPU, or whose step 3 is closed, or not open yet and the result was not moved early
 - WHEN anyone lists Results
 - THEN the row reads 0 pending
-- AND its comments stay counted as decided, so "X of Y decided" never goes down when the Lead finishes
+- AND when the Lead finished, its comments stay counted as decided, so "X of Y decided" never goes down at Finish
+- BUT it must NOT count as decided a comment the Lead never decided on a step that is closed or not open yet (it leaves both decided and total)
 
 ### LWC-R-2: Counters give the totals
 
