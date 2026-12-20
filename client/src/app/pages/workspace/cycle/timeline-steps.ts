@@ -168,7 +168,7 @@ import { EarlyReadyStrip } from './early-ready-strip';
                 <qa-cycle-early-strip [apiId]="s.earlyApiId" [chained]="s.earlyChained" />
               }
               @if (s.catchUpApiId !== null) {
-                <qa-cycle-early-strip kind="catch-up" [apiId]="s.catchUpApiId" />
+                <qa-cycle-early-strip kind="catch-up" [apiId]="s.catchUpApiId" [roundTwoEmpty]="s.roundTwoEmpty" />
               }
               @if (s.nobody) {
                 <!-- Nobody holds this step's role in the timeline: say it where the admin looks, with the way out. -->

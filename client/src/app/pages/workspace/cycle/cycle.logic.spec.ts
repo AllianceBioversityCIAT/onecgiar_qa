@@ -613,4 +613,13 @@ describe('timelineVM — the Round 2 reminder under the Lead step "Opens …" li
     at('2026-11-03T09:00:00Z');
     expect(timelineVM(leadOpens('03 Nov 2026', '15:00')).steps[1].roundTwoReminder).toBe('');
   });
+
+  it('hands roundTwoEmpty to the catch-up strip only on the Lead step in progress of a live timeline (RSG-R-1)', () => {
+    at('2026-11-03T14:30:00Z');
+    const vm = (t: Timeline, empty = true) => timelineVM(t, false, false, false, empty).steps[1].roundTwoEmpty;
+    expect(vm(leadOpens('03 Nov 2026', '15:00', 'Live', 'in_progress'))).toBe(true);
+    expect(vm(leadOpens('03 Nov 2026', '15:00', 'Live', 'in_progress'), false)).toBe(false);
+    expect(vm(leadOpens('03 Nov 2026', '15:00'))).toBe(false);
+    expect(vm(leadOpens('03 Nov 2026', '15:00', 'Closed', 'in_progress'))).toBe(false);
+  });
 });

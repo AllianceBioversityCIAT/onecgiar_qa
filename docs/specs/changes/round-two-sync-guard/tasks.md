@@ -75,7 +75,7 @@ T-1 and T-2 are server and independent (parallel-safe). T-3 → T-4 share `timel
 
 ## T-4: Catch-up strip — amber and neutral states
 
-- **Status:** [ ] (Q-2 accepted by Santi 2026-12-19)
+- **Status:** [x] (Q-2 accepted by Santi 2026-12-19)
 - **Size:** M
 - **Depends on:** T-3
 - **Requirements:** RSG-R-1 (main scenario; partial sync — no amber; every candidate waits — amber, BUT no new button; BUT no new button, drawer or step state), RSG-R-2 (neutral, no move action, Refresh stays), RSG-R-6 (BUT never on the step-three / step-two strips), RSG-N-2

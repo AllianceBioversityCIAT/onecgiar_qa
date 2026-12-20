@@ -288,6 +288,8 @@ export interface StepCardVM {
   catchUpApiId: number | null;
   /** Reminder under the Lead step's "Opens …" line while Round 2 is empty ('' when off; round-two-sync-guard RSG-R-3). */
   roundTwoReminder: string;
+  /** Round 2 is known empty on the Lead step in progress: the catch-up strip tells it (round-two-sync-guard RSG-R-1). */
+  roundTwoEmpty: boolean;
 }
 
 /**
@@ -411,6 +413,7 @@ export function timelineVM(t: Timeline, loadable = false, earlyOpen = false, ste
       stepTwoApiId: stepTwo ? (t.apiId ?? null) : null,
       stepTwoQuiet: stepTwo && st.kind === 'done',
       catchUpApiId: live && p.audienceKey === 'lead_assessors' && st.kind === 'active' ? (t.apiId ?? null) : null,
+      roundTwoEmpty: roundTwoEmpty && live && p.audienceKey === 'lead_assessors' && st.kind === 'active',
       roundTwoReminder: roundTwoEmpty && live && p.audienceKey === 'lead_assessors' && st.kind === 'future' && reminderOn(p) ? ROUND_TWO_REMINDER : '',
     };
   });

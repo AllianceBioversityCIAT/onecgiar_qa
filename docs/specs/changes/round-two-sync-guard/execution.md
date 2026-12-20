@@ -102,3 +102,26 @@
 - **ADVISORY (not gating):** RELIABILITY — `laneNote` names the first in-progress step while `laneWarn` checks any Lead step in progress; with two steps open at once the note could read "Assessors step open · nothing in Round 2 yet" (not reachable in today's flow). READABILITY — `ov-timeline-lanes.ts` renders `l.note` with no fallback; safe because `warn` implies an open step. A11Y — no `role="status"` on the lane note (correct inside a `<button>` with an author `aria-label`); confirm on the T-6 walk.
 - **Requirements covered:** RSG-R-4, RSG-R-5 (front, 3 scenarios), RSG-N-2 (code half), RSG-N-3
 - **LOC:** production 50 added / 4 removed · tests 120
+
+## T-4: Catch-up strip — amber and neutral states
+
+- **Date:** 2026-12-20 · **Attempts:** 2 · **Final:** PASS (Reviewer, attempt 2) · ran in parallel with T-5 (disjoint files)
+- **Skills:** angular-developer, impeccable-bridge, tdd · **Effort:** medium → high (attempt 2)
+- **Attempt 1**
+  - files changed: `client/src/app/pages/workspace/cycle/early-ready-strip.ts`, `early-copy.ts`, `timeline-steps.ts` (catch-up usage only), `cycle.logic.ts` (+3: `StepCardVM.roundTwoEmpty`), `early-ready-strip.spec.ts` (new describe appended), `cycle.logic.spec.ts` (+1 case)
+  - Implementer verification: `ng build` ok · cycle specs `157 passed` targeted · full run 2 failures in T-5's in-flight files (cleared once T-5 finished)
+  - Red run (spec before code): `Tests 10 failed | 21 passed` — `NG0303: Can't set value of the 'roundTwoEmpty' input` (greenfield input); branch-specific reds via the falsifiers
+  - Falsifiers (run, reverted): `kind() === 'catch-up'` guard dropped → `3 failed` (step-three ready, step-three ALL_MOVED, step-two assessed); amber rendered in `nothingLeft` → `1 failed` (ALL_MOVED neutral case)
+  - Evidence re-run (Leader inline): cycle specs `30 files, 668 passed`; `git diff origin/staging` of both strip specs → 0 removed lines → **VERIFIED**
+  - Reviewer: **FAIL** — 1. `early-copy.ts:211-215` adds two constants; the file is on design § 3 "Not touched" (`design.md:62`), which protects the early-move copy (RSG-R-6). Fix: module consts in `early-ready-strip.ts`, revert `early-copy.ts`. Key question answered: `StepCardVM.roundTwoEmpty` narrows the session-aware `roundTwoEmpty(t)` from `cycle-view.ts:85, 91` and never widens it (DD-6 holds); design § 7.1 already routes it through the Lead card VM, so `cycle.logic.ts` is in scope.
+- **Attempt 2**
+  - files changed: `early-copy.ts` reverted (empty diff); consts moved into `early-ready-strip.ts`; advisory applied — one `emptyCatchUp = computed(roundTwoEmpty() && kind() === 'catch-up')` read in both places
+  - Implementer verification: `ng build` ok · cycle specs `30 files, 668 passed` · guard falsifier on the computed → `3 failed | 665 passed`, reverted
+  - Evidence re-run (Leader inline): `ng build` ok; full client suite `181 files, 3259 passed, 1 skipped` (T-4 + T-5 in tree) → **VERIFIED**
+  - Reviewer: **PASS** — "`early-copy.ts` is no longer in the diff … `ROUND_TWO_EMPTY` and `NO_REVIEW_NEEDED` only in `early-ready-strip.ts` … one guard in one place … `early-ready-strip.step-two.spec.ts` is not in the diff … DD-6 still holds."
+  - runtime events: none
+- **spawns:** implementer 25 calls, 222K tokens (two turns), ended complete; reviewer 13 calls, 149K tokens (two turns), ended complete
+- **Design-route evidence:** impeccable-bridge (web) — uses the existing `qa-tag qa-tag--warn` tokens (`--st-editing-fg` on `--st-editing-bg`, stated AA 4.5:1 in light and dark in `styles.css`), `role="status"`, meaning in text, `whitespace-normal text-pretty` to wrap; no new component or token. Real contrast and phone-width wrap owed to T-6 item 6.
+- **Requirements covered:** RSG-R-1 (strip half), RSG-R-2, RSG-R-6 (no amber on step-two/step-three), RSG-N-2 (code half)
+- **LOC:** production 25 added / 2 removed · tests 171
+- **Running totals (after T-1..T-5):** tasks 5/6 · LOC inserted (`git diff --numstat a378f1f2 -- server client`): **945 vs raised budget ~900** (+45, ≈5%). T-6 is a manual walk and adds no code, so the overrun cannot grow; recorded for Santi rather than stopped, since the remaining work spends no LOC · review rounds 6/8 (T-1, T-2, T-3, T-4 ×2, T-5)
