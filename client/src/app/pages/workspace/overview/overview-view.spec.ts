@@ -210,6 +210,50 @@ describe('OverviewView (real data + Sample blocks)', () => {
     });
   });
 
+  describe('round-two-sync-guard (RSG-R-4): Round 2 empty while the Lead step is open', () => {
+    const lane = (el: HTMLElement) => el.querySelector('qa-ov-timeline-lanes button')!;
+    const LEAD_OPEN = { position: 3, name: 'Lead assessors review', audience: 'lead_assessors', round: 2, requiresLoad: false, opensAt: '2026-12-10T00:00', closesAt: '2099-12-14T23:59', state: 'in_progress' } as const;
+    const withLead = (over: Partial<Timeline>): Timeline => ({ ...TIMELINE, currentStep: 3, nextStep: null, steps: [LEAD_OPEN], ...over });
+    const NOTE = 'Lead assessor step open · nothing in Round 2 yet';
+
+    it('the Admin lane warns, in the warn tone, with no link inside the lane button', async () => {
+      timeline = withLead({ roundTwoHasResults: false });
+      const el = await render();
+      expect(lane(el).textContent).toContain(NOTE);
+      expect(lane(el).getAttribute('aria-label')).toContain(NOTE);
+      expect(lane(el).querySelector('[data-testid="lane-warn"]')).not.toBeNull();
+      expect(lane(el).querySelector('a')).toBeNull();
+    });
+
+    it('with Round 2 holding results the lane keeps its plain note', async () => {
+      timeline = withLead({ roundTwoHasResults: true });
+      const el = await render();
+      expect(lane(el).textContent).toContain('Lead assessor step open');
+      expect(lane(el).textContent).not.toContain('nothing in Round 2');
+      expect(lane(el).querySelector('[data-testid="lane-warn"]')).toBeNull();
+    });
+
+    it('with the field absent (older server) the lane does not warn (RSG-N-3)', async () => {
+      timeline = withLead({});
+      const el = await render();
+      expect(lane(el).textContent).toContain('Lead assessor step open');
+      expect(lane(el).textContent).not.toContain('nothing in Round 2');
+      expect(lane(el).querySelector('[data-testid="lane-warn"]')).toBeNull();
+    });
+
+    it('the same data through a reviewer lane does not warn (fromWorklistTimeline never copies the field)', async () => {
+      const step = { position: 3, name: 'Lead assessors', opensAt: '2026-12-10T09:00', closesAt: '2099-12-14T17:30', state: 'in_progress' as const };
+      mine = {
+        ...WORKLIST_TIMELINES,
+        timelines: [{ ...WORKLIST_TIMELINES.timelines[0], roles: ['LEAD_ASSESSOR'], step, roleSteps: [{ role: 'LEAD_ASSESSOR', ...step }], roundTwoHasResults: false }],
+      };
+      timeline = withLead({ roundTwoHasResults: false });
+      const el = await render('lead', [{ role: 'LEAD_ASSESSOR', resultTypeKey: 'policy_change' }]);
+      expect(lane(el).textContent).toContain('Lead assessor step open');
+      expect(lane(el).textContent).not.toContain('nothing in Round 2');
+    });
+  });
+
   it('F-096: the Admin gets the read-only Timeline card with every step and its dates', async () => {
     const el = await render();
     const card = el.querySelector('qa-ov-timeline-dates')!;

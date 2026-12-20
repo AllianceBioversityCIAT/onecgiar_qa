@@ -14,7 +14,7 @@ import { ResultsFiltersMemory, ResultsListPlace } from './results-filters-memory
 import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
 import { ResultRowVm, ResultsTable, SortDir, SortKey } from './results-table';
 import { RoundTwoLeadSummaryCard, roundTwoLeadSummary } from './round-two-lead-summary';
-import { ORIGIN_TEXT, STATUS_LABELS, earlyOpenText, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
+import { ORIGIN_TEXT, STATUS_LABELS, earlyOpenText, readOnlyText, roundTwoWaitingText, timelineOptions, toRowVm } from './results.mapper';
 
 /** The round-2 statuses the counter line names, in workflow order. */
 const ROUND_TWO_COUNTED: readonly QaStatus[] = ['pending_tpb_review', 'pending_ppu', 'unresolved'];
@@ -428,6 +428,8 @@ export class ResultsView {
   });
   /** move-ahead-early (§ 4): results moved to the caller's step before it opens; shown instead of the read-only banner. */
   protected readonly earlyOpen = computed(() => earlyOpenText(this.store.timeline(), this.store.writable(), this.store.rows()));
+  /** round-two-sync-guard (RSG-R-5): a Lead's step is open and Round 2 is empty; shown with or without a read-only banner. */
+  protected readonly roundTwoWaiting = computed(() => roundTwoWaitingText(this.store.timeline()));
   protected readonly isAdmin = computed(() => this.store.timelines().some((t) => t.roles.includes('ADMIN')));
   protected readonly hasFilters = computed(
     () => !!(this.statuses().length || this.programs().length || this.types().length || this.activeOrigins().length || this.assessors().length || this.kpTypes().length || this.melia() || this.search().trim()),

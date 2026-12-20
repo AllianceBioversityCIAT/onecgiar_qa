@@ -111,6 +111,11 @@ export interface WorklistTimeline {
    * otherwise. Per timeline, not per caller role: it explains "open early" while the caller's step reads `upcoming`.
    */
   readonly earlyOpen?: boolean;
+  /**
+   * changes/round-two-sync-guard: `true` when Round 2 holds a result on this timeline, `false` when it is empty. The server
+   * always sends it, but the front never assumes it: absent means unknown and shows no notice (RSG-N-3).
+   */
+  readonly roundTwoHasResults?: boolean;
   /** F-096: all the timeline's steps, in any order. Absent on a server that does not send them yet (the front then shows the caller's own step only). */
   readonly steps?: readonly WorklistTimelineStep[];
 }
