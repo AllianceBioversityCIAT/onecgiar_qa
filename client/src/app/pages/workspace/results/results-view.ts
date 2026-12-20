@@ -342,7 +342,11 @@ export class ResultsView {
   protected readonly statusOptions = computed(() => {
     const fromServer = this.store.options().statuses;
     const list = fromServer.length ? fromServer : QA_STATUSES.filter((key) => key !== 'not_finished').map((key) => ({ key, label: STATUS_LABELS[key] }));
-    return list.map((s) => ({ value: s.key, label: s.label }));
+    // R1-10: programs can no longer ask for a clarification (14 Dec): the option stays only while picked (a link from Overview).
+    const picked = this.statuses();
+    return list
+      .filter((s) => s.key !== 'clarification_requested' || picked.includes(s.key))
+      .map((s) => ({ value: s.key, label: s.label }));
   });
   protected readonly programOptions = computed(() =>
     this.store.options().programs.map((p) => ({ value: String(p.id), label: `${p.code} ${p.name}` })),
