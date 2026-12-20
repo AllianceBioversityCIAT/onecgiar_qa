@@ -58,3 +58,16 @@ K-2, K-3 and K-4 are resolved (both judges). K-1 is resolved for the focus captu
 **Terminal:** fix rounds exhausted (2 of 2) with severe items open → escalated to Santi with a recommendation.
 
 JUDGMENT: ESCALATED ⚠️
+
+## Decision after escalation (Santi, 2026-12-20)
+
+Santi saw the mockup (`mockup/round-two-choice.html`) and chose **option A**. He also renamed the card A button to `Pick programs and result types`.
+
+| Item | Applied in the design |
+|---|---|
+| L-1 | DD-3 + DD-10: the target opens only after the choice sheet is disposed (`QaDrawer` `afterClosed`, additive). Order verified in the CDK and spartan sources (P-14) |
+| L-2 | DD-11: the catch-up strip renders its button once, outside the sub-branch chain |
+| L-3 | § 7.2: `session` is captured when the read is called |
+| L-4 | P-13: spartan open/close timing citations added |
+
+This lineage stays `ESCALATED`. A new judgment transaction reviews the amended design (below).

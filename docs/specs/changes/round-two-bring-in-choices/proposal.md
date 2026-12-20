@@ -55,7 +55,7 @@ On the Lead card, one button opens one drawer, **"Bring results into round 2"**,
 - Heading: `Bring back resubmitted results`
 - What it does: `Takes only results already in this timeline that had a round-1 comment on a core field and were resubmitted in the Reporting Tool, plus results carried to the Lead. You choose the groups. No new result is loaded.`
 - Count: `{N} results ready in {G} groups` · second line, when any: `{W} not resubmitted yet stay out`
-- Button: `Choose groups`
+- Button: `Pick programs and result types`
 - Disabled, with the reason shown under the heading:
   - nothing ready: `Nothing to bring back yet: no result with core comments has been resubmitted.`
   - every other reason: the existing catch-up text (`unavailableText('catch-up', …)`, e.g. round 1 still open, last step closed).

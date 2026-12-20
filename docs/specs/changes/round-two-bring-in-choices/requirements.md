@@ -64,13 +64,13 @@ The choice drawer SHALL be titled `Bring results into round 2`, with the subtitl
 
 ### RBC-R-2: Card A says what the catch-up takes and how many
 
-Card A SHALL show heading `Bring back resubmitted results`, the text `Takes only results already in this timeline that had a round-1 comment on a core field and were resubmitted in the Reporting Tool, plus results carried to the Lead. You choose the groups. No new result is loaded.`, the count `{N} results ready in {G} groups` (N = sum of `resubmitted + carried` over the ready cells, G = number of ready cells, with the catch-up's own readiness rule), a second line `{W} not resubmitted yet stay out` when W (`totals.waiting`) > 0, and the button `Choose groups`.
+Card A SHALL show heading `Bring back resubmitted results`, the text `Takes only results already in this timeline that had a round-1 comment on a core field and were resubmitted in the Reporting Tool, plus results carried to the Lead. You choose the groups. No new result is loaded.`, the count `{N} results ready in {G} groups` (N = sum of `resubmitted + carried` over the ready cells, G = number of ready cells, with the catch-up's own readiness rule), a second line `{W} not resubmitted yet stay out` when W (`totals.waiting`) > 0, and the button `Pick programs and result types`.
 
 #### Scenario: Some groups ready
 - GIVEN readiness with 2 ready cells holding 3 + 1 resubmitted and 1 carried, and 6 waiting
 - WHEN the choice drawer shows
 - THEN card A reads `5 results ready in 2 groups` and `6 not resubmitted yet stay out`
-- AND `Choose groups` opens today's matrix drawer in catch-up mode for that timeline, and the choice drawer closes
+- AND `Pick programs and result types` opens today's matrix drawer in catch-up mode for that timeline, and the choice drawer closes
 - AND IT MUST use singular forms for 1 (`1 result ready in 1 group`)
 - BUT the count must NOT differ from what the strip counts as ready for the same readiness answer
 
@@ -163,7 +163,7 @@ The summary drawer title SHALL be: Way B → `Results loaded from the Reporting 
 
 ### RBC-R-8: Nothing else changes
 
-The catch-up and the sync SHALL keep their server rules, routes, refusals, readiness and preview answers; the matrix drawer and the load drawer SHALL behave as today once opened; the `···` menu item SHALL keep opening the load drawer directly; step 1 → 2 and step 2 → 3 strips and drawers SHALL be unchanged (RSG-R-6).
+The catch-up and the sync SHALL keep their server rules, routes, refusals, readiness and preview answers; the matrix drawer and the load drawer SHALL behave as today once opened; the `···` menu item SHALL keep opening the load drawer directly; step 1 → 2 and step 2 → 3 strips and drawers SHALL be unchanged (RSG-R-6). The only shared UI change allowed is an additive `afterClosed` output on `QaDrawer` (`client/src/app/ui/drawer/qa-drawer.ts`); every existing drawer keeps its behaviour.
 
 #### Scenario: Existing suites
 - GIVEN this change applied
@@ -176,7 +176,7 @@ The catch-up and the sync SHALL keep their server rules, routes, refusals, readi
 | ID | Requirement |
 |---|---|
 | RBC-N-1 | The preview is read once per drawer open, never by the strip (it reads every feed page) |
-| RBC-N-2 | WCAG AA: each card is a labelled region; a disabled button keeps focus reachable (`aria-disabled`, as the strip does) and its reason is tied with `aria-describedby`; visible focus. After a hand-off, when the matrix drawer or the load drawer closes, keyboard focus SHALL land on the strip's `Bring into round 2` button (or, if that button is gone, on the Cycle page title), never on `<body>` |
+| RBC-N-2 | WCAG AA: each card is a labelled region; a disabled button keeps focus reachable (`aria-disabled`, as the strip does) and its reason is tied with `aria-describedby`; visible focus. After a hand-off, when the matrix drawer or the load drawer closes, keyboard focus SHALL land on the strip's `Bring into round 2` button (or, if that button is gone, on the Cycle page title), never on `<body>`. After any hand-off and close, no sibling of the overlay container (the app root) is left with `aria-hidden="true"` |
 | RBC-N-3 | Readable at 393 px (cards stacked), 768 px and desktop; light and dark |
 | RBC-N-4 | All copy in English, kept in the copy files (`early-copy.ts` / `load.copy.ts` or a new copy file) |
 
@@ -186,13 +186,13 @@ The catch-up and the sync SHALL keep their server rules, routes, refusals, readi
 |---|---|
 | Wrong count or wrong disabled reason per state | Component specs on the choice drawer, one per state of RBC-R-2..R-5 |
 | Wrong way opened / load started without confirm | Component spec: button → which drawer opens, no API start call |
-| Focus lost after a hand-off | Service spec (`handOff` focuses the recorded opener, or the page title when the opener is gone, before closing) + keyboard check at the qatest walk (jsdom cannot run BrnSheet's real focus return) |
+| Focus lost or app left `aria-hidden` after a hand-off | Service spec (`handOff` focuses the recorded opener, or the page title when the opener is gone, before closing; the target opens only on `closed()`, never on the card click) + `qa-drawer.spec.ts` (`afterClosed` emits once per disposal) + keyboard check at the qatest walk (jsdom cannot run BrnSheet's real focus return) |
 | View specs break on a new provider | `cycle-view.spec.ts` green after the additive provider edit |
 | Strip regressions (button states, RSG texts) | `early-ready-strip` specs, edited only where RBC-R-6 changes them |
 | Wrong summary title | `load-summary-drawer` + `cycle-loads` specs per way |
 | Early-move / load regressions | Existing suites unchanged and green (RBC-R-8) |
 | Compile-only defect | `npx ng build` |
-| Layout, contrast, phone fit | Not automatable in jsdom → human check at the qatest walk (light + dark, 393 px + desktop) |
+| Layout, contrast, phone fit, real focus return, screen-reader visibility | Not automatable in jsdom → human check at the qatest walk (light + dark, 393 px + desktop; keyboard through both hand-offs; app root without `aria-hidden` after closing) |
 | Counts match reality | qatest walk: card A = strip; card B = load drawer total |
 
 ## 8. Requirement ID index
