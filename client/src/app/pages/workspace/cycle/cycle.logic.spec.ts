@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { CycleStep, Timeline } from './cycle.mock';
-import { isStepInForce, loadTargets, nextOpening, officialRelative, parseDate, stepInForce, stepRound, timelineNow, timelineVM } from './cycle.logic';
+import { isStepInForce, lastWorkingDayBefore, loadTargets, nextOpening, officialRelative, parseDate, stepInForce, stepRound, timelineNow, timelineVM } from './cycle.logic';
 import { TimelineSteps } from './timeline-steps';
 
 // 3 Nov 2026, 10:00 in Rome (CET, UTC+1).
@@ -543,5 +543,74 @@ describe('nextOpening', () => {
     expect(nextOpening('', '23:59')).toBeNull();
     expect(nextOpening('31 Feb 2026', '23:59')).toBeNull();
     expect(nextOpening('06 Jul 2026', '9')).toBeNull();
+  });
+});
+
+// @akili-spec changes/round-two-sync-guard (RSG-R-3, DD-6)
+describe('lastWorkingDayBefore', () => {
+  // Nov 2026: Mon 2, Tue 3, Fri 6, Sat 7, Sun 8, Mon 9, Tue 10. `day` is injected for each weekday.
+  it.each([
+    ['Monday', '2026-11-09', '2026-11-06'],
+    ['Sunday', '2026-11-08', '2026-11-06'],
+    ['Saturday', '2026-11-07', '2026-11-06'],
+    ['Tuesday', '2026-11-10', '2026-11-09'],
+    ['Friday', '2026-11-06', '2026-11-05'],
+  ])('the opening day is a %s (%s): the reminder starts on %s', (_name, day, expected) => {
+    expect(lastWorkingDayBefore(day)).toBe(expected);
+  });
+});
+
+describe('timelineVM — the Round 2 reminder under the Lead step "Opens …" line', () => {
+  const REMINDER = 'Nothing is in Round 2 yet: bring results in when it opens.';
+  const at = (iso: string) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(iso));
+  };
+  afterEach(() => vi.useRealTimers());
+
+  const leadOpens = (day: string, time: string, status: Timeline['status'] = 'Live', leadState: CycleStep['state'] = 'upcoming'): Timeline => ({
+    ...timeline(status, [
+      { ...step('Programs respond', '20 Oct 2026', '30 Oct 2026'), audienceKey: 'programs', state: 'closed' },
+      { ...step('QA open for Lead Assessors', day, '30 Nov 2026', time), audienceKey: 'lead_assessors', state: leadState },
+    ]),
+    apiId: 58,
+  });
+  const reminder = (t: Timeline, empty = true) => timelineVM(t, false, false, false, empty).steps[1].roundTwoReminder;
+
+  it('opening day, before the opening minute: "Opens today at 15:00" plus the reminder', () => {
+    at('2026-11-03T09:00:00Z'); // Tue 10:00 Rome
+    const t = leadOpens('03 Nov 2026', '15:00');
+    expect(reminder(t)).toBe(REMINDER);
+    const fixture = TestBed.createComponent(TimelineSteps);
+    fixture.componentRef.setInput('timeline', timelineVM(t, false, false, false, true));
+    fixture.detectChanges();
+    const card = [...(fixture.nativeElement as HTMLElement).querySelectorAll('li')][1].textContent ?? '';
+    expect(card).toContain('Opens today at 15:00');
+    expect(card).toContain(REMINDER);
+  });
+
+  it('opens on a Sunday: shows from Friday, not on Thursday', () => {
+    at('2026-11-06T09:00:00Z'); // Fri
+    expect(reminder(leadOpens('08 Nov 2026', '00:00'))).toBe(REMINDER);
+    at('2026-11-05T09:00:00Z'); // Thu
+    expect(reminder(leadOpens('08 Nov 2026', '00:00'))).toBe('');
+  });
+
+  it('opens on a Monday and today is Friday: shows', () => {
+    at('2026-11-06T09:00:00Z');
+    expect(reminder(leadOpens('09 Nov 2026', '09:00'))).toBe(REMINDER);
+  });
+
+  it('is off once the step opens (in progress), when Round 2 is not empty, and on a Closed timeline', () => {
+    at('2026-11-03T14:30:00Z');
+    expect(reminder(leadOpens('03 Nov 2026', '15:00', 'Live', 'in_progress'))).toBe('');
+    at('2026-11-03T09:00:00Z');
+    expect(reminder(leadOpens('03 Nov 2026', '15:00'), false)).toBe('');
+    expect(reminder(leadOpens('03 Nov 2026', '15:00', 'Closed'))).toBe('');
+  });
+
+  it('is off with the field absent (default argument)', () => {
+    at('2026-11-03T09:00:00Z');
+    expect(timelineVM(leadOpens('03 Nov 2026', '15:00')).steps[1].roundTwoReminder).toBe('');
   });
 });

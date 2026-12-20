@@ -37,3 +37,21 @@
 - **Requirements covered:** RSG-R-1 (round-2 load counts, server), RSG-R-3 (moved early, server half), RSG-N-1, RSG-N-3
 - **Decisions:** line-ending-only change to `server/src/assessment/__snapshots__/assessment-open-round-one.regression.spec.ts.snap` restored (empty diff); forward pointer → T-6: real-MySQL check of `withRoundTwo` (round-1-only → false, early-moved → true).
 - **Running totals:** tasks 1/6 · LOC see commit stat · review rounds 1/8
+
+### T-3: Cycle "Round 2 empty" and the Lead card reminder — PASS
+
+- **Date:** 2026-12-19 · **Attempts:** 1 · **Final:** PASS (Reviewer, attempt 1)
+- **Skills:** angular-developer, tdd · deviation: `impeccable-bridge` dropped — the only UI is one text line under an existing line with existing tokens, no design judgment · **Effort:** medium · ran in parallel with T-2 (client vs server: disjoint files, separate build trees and `node_modules`)
+- **Attempt 1**
+  - files changed: `client/src/app/core/api/cycles.models.ts`, `pages/workspace/cycle/cycle.mock.ts`, `cycle.mapper.ts`, `cycle.logic.ts`, `cycle-view.ts`, `timeline-steps.ts`, `cycle.logic.spec.ts`, `cycle-view.spec.ts`, `cycle.mapper.spec.ts`
+  - Implementer verification: `npx ng build` 0 errors (pre-existing `qa-tokens.css` budget warning) · `npx ng test --watch=false` 181 files, 3234 passed, 1 skipped. Node 20 on PATH is too old for the CLI; run with `C:\Program Files\nodejs` (v26) first on PATH
+  - Red run (before code): 8 failed — `expected '2026-11-09' to be '2026-11-06'` (Mon row), `expected '2026-11-08' to be '2026-11-06'` (Sun row), `expected '' to be 'Nothing is in Round 2 yet: bring resu…'` (opening-day / Sunday / Monday reminders)
+  - Falsifiers (run, reverted): (1) early check keyed on `t.id` → "is false once the timeline is early-open, keyed by its API id" `expected true to be false`; (2) calendar days → Mon/Sun rows and Sunday/Monday reminder specs red
+  - Evidence re-run (Leader inline, Node 26): `ng build` exit 0; `ng test` 181 files passed → **VERIFIED**
+  - Reviewer: **PASS** — "`roundTwoEmpty(t)` implements all three § 7.1 conditions … reminder only when `roundTwoEmpty` ∧ live ∧ `lead_assessors` ∧ `future` ∧ `todayInRome() >= lastWorkingDayBefore(…)` … copy matches verbatim … `cycle.mock.ts` addition is necessary (view-model `Timeline` type lives there)."
+  - runtime events: none
+- **spawns:** implementer 37 calls, 130969 tokens, ended partial (Not Done / Assumptions: assumptions only — `cycle.mock.ts` type line, extra Fri→Thu table row, no browser check; no owed item → no continuation); reviewer not reported by host, ended complete
+- **ADVISORY (not gating):** RELIABILITY — on API timelines the reminder's cut-off follows the server state (`upcoming` → `future`), so on the opening day it can stay until the list is read again; accepted by § 7.3/§ 7.6, but the "off after it opens" spec sets `in_progress` by hand (known gap, not covered). READABILITY — `ROUND_TWO_REMINDER` placement. RISK — `as never` cast in `cycle-view.spec.ts`.
+- **Design-route evidence:** "uses existing `--fs-12` / `--text-muted` tokens (same as the "Opens" line), `text-pretty`, `role="status"`; no new component."
+- **Requirements covered:** RSG-R-1 (clear on catch-up/move; "The Admin brings results in"), RSG-R-3 (4 scenarios), RSG-N-2, RSG-N-3
+- **Decisions:** scope + `cycle.mock.ts` (view-model type home) accepted by the Reviewer. Forward pointer → T-6: check the reminder on qatest on a timeline whose step 3 opens the next working day, and note whether it hides at the opening minute without a reload.

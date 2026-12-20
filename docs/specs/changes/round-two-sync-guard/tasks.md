@@ -57,7 +57,7 @@ T-1 and T-2 are server and independent (parallel-safe). T-3 → T-4 share `timel
 
 ## T-3: Cycle "Round 2 empty" and the Lead card reminder
 
-- **Status:** [ ] (Q-3 accepted by Santi 2026-12-19)
+- **Status:** [x] (Q-3 accepted by Santi 2026-12-19)
 - **Size:** M
 - **Depends on:** T-1 (contract)
 - **Requirements:** RSG-R-1 (clause "clear as soon as the Admin starts a catch-up or a move"; Scenario: The Admin brings results in), RSG-R-3 (all four scenarios), RSG-N-3

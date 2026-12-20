@@ -82,13 +82,13 @@ export class CycleView implements OnInit {
   protected readonly officialVM = computed(() => {
     const t = this.official();
     this.clock.minute(); // timelineVM reads the clock inside (step states, "Opens today", round in force)
-    return t ? timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t), this.isStepTwoMoved(t)) : null;
+    return t ? timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t), this.isStepTwoMoved(t), this.roundTwoEmpty(t)) : null;
   });
   /** The Sub-timelines section lists sub-timelines only; the official timeline has its own card. */
   private readonly subs = computed(() => this.timelines().filter((t) => t.kind === 'Sub-timeline'));
   private readonly liveList = computed(() => this.subs().filter((t) => t.status !== 'Closed').sort(byStartDesc));
   private readonly closedList = computed(() => this.subs().filter((t) => t.status === 'Closed').sort(byStartDesc));
-  protected readonly liveVMs = computed(() => (this.clock.minute(), this.liveList().map((t) => timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t), this.isStepTwoMoved(t)))));
+  protected readonly liveVMs = computed(() => (this.clock.minute(), this.liveList().map((t) => timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t), this.isStepTwoMoved(t), this.roundTwoEmpty(t)))));
   /** Timelines holding an early move: an `early` load in GET loads, or a readiness read that counts moved results. */
   private readonly earlyOpenIds = computed(() => new Set([...this.loads.earlyTimelines(), ...this.early.movedTimelines()]));
   protected readonly closedVMs = computed(() => (this.clock.minute(), this.closedList().map((t) => timelineVM(t))));
@@ -181,6 +181,14 @@ export class CycleView implements OnInit {
 
   private isEarlyOpen(t: Timeline): boolean {
     return t.apiId != null && this.earlyOpenIds().has(t.apiId);
+  }
+
+  /**
+   * Round 2 is known to be empty (round-two-sync-guard RSG-R-1, DD-6): the server says so, no early move or catch-up is
+   * recorded for this timeline this session, and none of its loads runs. An absent field is unknown, never empty.
+   */
+  protected roundTwoEmpty(t: Timeline): boolean {
+    return t.roundTwoHasResults === false && !this.isEarlyOpen(t) && this.loads.active()?.timelineId !== t.id;
   }
 
   /** The timeline's step 1 → 2 matrix counts results already moved to the programs step. */
