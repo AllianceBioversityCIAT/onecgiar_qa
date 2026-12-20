@@ -291,26 +291,37 @@ export class TimelinesService {
           b.createdAt.getTime() - a.createdAt.getTime() ||
           b.id - a.id,
       ),
+      undefined,
+      { roundTwo: true },
     );
   }
 
-  /** The read models of these timelines, in this order: one statement per table, whatever the count. */
+  /**
+   * The read models of these timelines, in this order: one statement per table,
+   * whatever the count. `roundTwo` is passed by the list only (round-two-sync-guard
+   * DD-2): get, create, edit and assign answer without the field.
+   */
   private async respond(
     rows: Timeline[],
     now: Date = this.clock(),
+    options: { roundTwo?: boolean } = {},
   ): Promise<TimelineResponse[]> {
     if (rows.length === 0) return [];
     const nowMinute = nowInRome(now);
     const ids = rows.map((row) => row.id);
-    const [steps, programs, resultTypes, assigned, loaded] = await Promise.all([
-      this.store.listSteps(ids),
-      this.store.listPrograms(ids),
-      this.store.listResultTypes(ids),
-      this.store.countAssigned(ids),
-      // One batched call for every timeline: the hold needs it (timeline-edit
-      // FR-6, design 7.4), and the list stays a fixed number of queries (NFR-5).
-      this.loads.withLoad(ids),
-    ]);
+    const [steps, programs, resultTypes, assigned, loaded, roundTwo] =
+      await Promise.all([
+        this.store.listSteps(ids),
+        this.store.listPrograms(ids),
+        this.store.listResultTypes(ids),
+        this.store.countAssigned(ids),
+        // One batched call for every timeline: the hold needs it (timeline-edit
+        // FR-6, design 7.4), and the list stays a fixed number of queries (NFR-5).
+        this.loads.withLoad(ids),
+        // The list's extra question, batched the same way; a port that omits it
+        // (NoTimelineLoads) leaves the field off: absent is unknown, never false.
+        options.roundTwo ? this.loads.withRoundTwo?.(ids) : undefined,
+      ]);
     return rows.map((timeline) => {
       const counts: Partial<Record<AssignableRole, number>> = {};
       for (const row of assigned) {
@@ -332,6 +343,7 @@ export class TimelinesService {
         nowMinute,
         counts,
         loaded.has(timeline.id),
+        roundTwo ? roundTwo.has(timeline.id) : undefined,
       );
     });
   }

@@ -448,3 +448,47 @@ describe('CycleView: the two early moves', () => {
     expect(early.read).not.toHaveBeenCalled();
   });
 });
+
+// @akili-spec changes/round-two-sync-guard (RSG-R-1, DD-6)
+describe('CycleView: roundTwoEmpty', () => {
+  let early: FakeEarly;
+  let loads: FakeLoads;
+  let view: { roundTwoEmpty(t: unknown): boolean };
+  const T = { id: 't58', apiId: 58, name: 'December batch', roundTwoHasResults: false };
+
+  beforeEach(async () => {
+    early = new FakeEarly();
+    loads = new FakeLoads();
+    TestBed.overrideComponent(CycleView, {
+      set: { providers: [{ provide: CycleStore, useValue: new FakeStore() }, { provide: CycleLoads, useValue: loads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: new FakeEarly() }] },
+    });
+    TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: { error: vi.fn() } }] });
+    const fixture = TestBed.createComponent(CycleView);
+    await fixture.whenStable();
+    view = fixture.componentInstance as unknown as typeof view;
+  });
+
+  it('is true when the server says Round 2 is empty and nothing moved or runs', () => {
+    expect(view.roundTwoEmpty(T)).toBe(true);
+  });
+
+  it('is false while the field is absent or true (unknown is never empty)', () => {
+    expect(view.roundTwoEmpty({ ...T, roundTwoHasResults: undefined })).toBe(false);
+    expect(view.roundTwoEmpty({ ...T, roundTwoHasResults: true })).toBe(false);
+  });
+
+  it('is false once the timeline is early-open, keyed by its API id', () => {
+    early.movedTimelines.set(new Set([58]));
+    expect(view.roundTwoEmpty(T)).toBe(false);
+    loads.earlyTimelines.set(new Set([58]));
+    early.movedTimelines.set(new Set());
+    expect(view.roundTwoEmpty(T)).toBe(false);
+  });
+
+  it('is false while a load of that timeline runs, true while another timeline loads', () => {
+    loads.active.set({ timelineId: 't58' } as never);
+    expect(view.roundTwoEmpty(T)).toBe(false);
+    loads.active.set({ timelineId: 't99' } as never);
+    expect(view.roundTwoEmpty(T)).toBe(true);
+  });
+});

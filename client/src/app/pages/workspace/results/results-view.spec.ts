@@ -627,6 +627,44 @@ describe('ResultsView on the worklist API', () => {
     expect(text(harness)).toContain('Your assessment step has closed');
   });
 
+  describe('round-two-sync-guard (RSG-R-5)', () => {
+    const LINE = 'The QA Admin has not brought results into Round 2 yet. They show here once they do.';
+    const leadStep = { position: 3, name: 'Lead assessment', opensAt: '2026-12-10T09:00', closesAt: '2026-12-30T18:00', state: 'in_progress' as const };
+    const leadTimelines = (over: object): WorklistTimelines => ({
+      ...TIMELINES,
+      timelines: [{ id: 29, name: 'Main 2026', kind: 'official', roles: ['LEAD_ASSESSOR'], step: leadStep, roleSteps: [{ role: 'LEAD_ASSESSOR', ...leadStep }], ...over }],
+    });
+
+    it('the line shows beside a read-only banner, not instead of it', async () => {
+      // The step in force reads closed (the Lead's assessor step) while the Lead step is open: the banner and the line coexist.
+      const closed = { ...leadStep, position: 1, name: 'Assessment', state: 'closed' as const };
+      api.timelinesAnswer = () =>
+        of(leadTimelines({ roundTwoHasResults: false, step: closed, roleSteps: [{ role: 'ASSESSOR', ...closed }, { role: 'LEAD_ASSESSOR', ...leadStep }] }));
+      api.pageAnswer = () => of(page([row('1')], { writable: false }));
+      const harness = await open('/results');
+      expect(text(harness)).toContain('Your assessment step has');
+      expect(text(harness)).toContain(LINE);
+    });
+
+    it('with no result in Round 2 the line sits with the "No results yet" card', async () => {
+      api.timelinesAnswer = () => of(leadTimelines({ roundTwoHasResults: false }));
+      api.pageAnswer = () => of(page([], { counters: { pending: 0, finished: 0, total: 0 } }));
+      const harness = await open('/results');
+      expect(text(harness)).toContain(LINE);
+      expect(text(harness)).toContain('No results yet');
+    });
+
+    it('field true: no line', async () => {
+      api.timelinesAnswer = () => of(leadTimelines({ roundTwoHasResults: true }));
+      expect(text(await open('/results'))).not.toContain(LINE);
+    });
+
+    it('field absent: no line (RSG-N-3)', async () => {
+      api.timelinesAnswer = () => of(leadTimelines({}));
+      expect(text(await open('/results'))).not.toContain(LINE);
+    });
+  });
+
   it('empty: no timeline assigned', async () => {
     api.timelinesAnswer = () => of({ timelines: [], defaultTimelineId: null, timeZone: 'Europe/Rome' });
     const harness = await open('/results');

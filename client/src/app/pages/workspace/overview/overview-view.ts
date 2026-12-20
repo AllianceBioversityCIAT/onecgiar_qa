@@ -50,6 +50,7 @@ import {
   ReviewRole,
   currentStep,
   laneNote,
+  laneWarn,
   daysLeftText,
   daysUntil,
   heroCounts,
@@ -560,6 +561,7 @@ export class OverviewView {
         whenText: whenText(t),
         progress: p && { done: fmt(p.done), of: fmt(p.of), pct: p.pct },
         note: laneNote(t),
+        warn: laneWarn(t),
       };
     }),
   );

@@ -1,5 +1,5 @@
 import { QA_STATUSES, WorklistRow, WorklistTimeline } from '../../../core/api/assessment.models';
-import { STATUS_CLASSES, STATUS_LABELS, earlyOpenText, readOnlyReasonOf, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
+import { STATUS_CLASSES, STATUS_LABELS, earlyOpenText, roundTwoWaitingText, readOnlyReasonOf, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
 
 const row = (patch: Partial<WorklistRow> = {}): WorklistRow => ({
   membershipId: 1,
@@ -372,5 +372,42 @@ describe('results.mapper', () => {
       expect(toRowVm(row({ readOnlyReason: 'step_upcoming' }), false).lockedNote).toBeNull();
       expect(toRowVm(row({ readOnlyReason: 'step_upcoming' })).lockedNote).toBeNull();
     });
+  });
+});
+
+describe('roundTwoWaitingText (RSG-R-5)', () => {
+  const LINE = 'The QA Admin has not brought results into Round 2 yet. They show here once they do.';
+  const leadStep = { role: 'LEAD_ASSESSOR', position: 3, name: 'Lead assessment', opensAt: '2026-12-10T09:00', closesAt: '2026-12-30T18:00', state: 'in_progress' as const };
+  const lead = (patch: Partial<WorklistTimeline> = {}) => timeline({ roles: ['LEAD_ASSESSOR'], step: leadStep, roleSteps: [leadStep], roundTwoHasResults: false, ...patch });
+
+  it('Lead step in progress and the field false: the sentence', () => {
+    expect(roundTwoWaitingText(lead())).toBe(LINE);
+  });
+
+  it('an Admin with a Lead assignment (a LEAD_ASSESSOR roleStep) reads it too', () => {
+    expect(roundTwoWaitingText(lead({ roles: ['ADMIN', 'LEAD_ASSESSOR'] }))).toBe(LINE);
+  });
+
+  it('Assessor-only, TPB or PPU callers never see it', () => {
+    for (const role of ['ASSESSOR', 'TPB', 'PPU']) {
+      const own = { ...leadStep, role };
+      expect(roundTwoWaitingText(lead({ roles: [role], step: own, roleSteps: [own] }))).toBeNull();
+    }
+  });
+
+  it('an Admin with empty roleSteps, or without roleSteps, gets null', () => {
+    expect(roundTwoWaitingText(lead({ roles: ['ADMIN'], roleSteps: [] }))).toBeNull();
+    expect(roundTwoWaitingText(lead({ roles: ['ADMIN'], roleSteps: undefined }))).toBeNull();
+  });
+
+  it('the Lead step not in progress: null', () => {
+    const upcoming = { ...leadStep, state: 'upcoming' as const };
+    expect(roundTwoWaitingText(lead({ roleSteps: [upcoming] }))).toBeNull();
+  });
+
+  it('field true or absent, or no timeline: null (RSG-N-3)', () => {
+    expect(roundTwoWaitingText(lead({ roundTwoHasResults: true }))).toBeNull();
+    expect(roundTwoWaitingText(lead({ roundTwoHasResults: undefined }))).toBeNull();
+    expect(roundTwoWaitingText(null)).toBeNull();
   });
 });

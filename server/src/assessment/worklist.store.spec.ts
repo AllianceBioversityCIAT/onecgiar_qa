@@ -304,6 +304,56 @@ describe('DrizzleWorklistStore SQL', () => {
       expect(timelinesSql(7).sql).toContain('`timelines`.`id` = ?');
       expect(timelinesSql(7).params).toContain(7);
     });
+
+    // changes/round-two-sync-guard (RSG-R-5, DD-3): whole timeline, round 2 only, no caller scope.
+    it('carries one EXISTS over the timeline round-2 memberships, in the same statement', () => {
+      const { sql: text } = timelinesSql();
+      const exists = /exists \(select 1 from [^)]*`entry_round`[^)]*\)\)/.exec(
+        text,
+      )?.[0];
+      expect(exists).toBeDefined();
+      expect(text).toMatch(
+        /`timeline_results`\.`timeline_id` = `timelines`\.`id` and `timeline_results`\.`entry_round` = \?/,
+      );
+      expect(exists).not.toContain('`timeline_users`');
+      expect(exists).not.toContain('`user_id`');
+      expect(timelinesSql().params).toContain(2);
+      // Still one statement: the EXISTS rides the timelines select.
+      expect(text.match(/\bselect\b/g)!.length).toBe(3);
+    });
+
+    it.each([
+      [1, true],
+      [0, false],
+      [undefined, false],
+    ])(
+      'a timelines row with roundTwoHasResults %s maps to timeline.roundTwoHasResults %s',
+      async (raw, expected) => {
+        const adapter = new DrizzleWorklistStore(
+          drizzle.mock() as unknown as DrizzleDB,
+        );
+        vi.spyOn(adapter, 'buildTimelinesQuery').mockReturnValue([
+          {
+            id: 1,
+            cycleId: 1,
+            name: 'T',
+            kind: 'official',
+            position: 1,
+            stepName: 'S',
+            audience: 'assessors',
+            opensAt: '2026-01-01T00:00',
+            closesAt: '2026-01-02T00:00',
+            roleCode: 'ASSESSOR',
+            movedEarly: 0,
+            roundTwoHasResults: raw,
+          },
+        ] as unknown as ReturnType<
+          DrizzleWorklistStore['buildTimelinesQuery']
+        >);
+        const [timeline] = await adapter.findTimelines(10);
+        expect(timeline!.roundTwoHasResults).toBe(expected);
+      },
+    );
   });
 
   it('binds search text with LIKE metacharacters escaped', () => {
@@ -846,7 +896,9 @@ describe('assessor filter and findAssessors SQL (changes/worklist-assessor-filte
 
   it('findAssessors round 1 reads assessment_reviewers of the current-step assessment under the scope condition', () => {
     const { sql: text } = store.buildRoundOneAssessorsQuery(scope()).toSQL();
-    expect(text).toContain('from `timeline_results` inner join `result_assessments`');
+    expect(text).toContain(
+      'from `timeline_results` inner join `result_assessments`',
+    );
     expect(text).toContain('inner join `assessment_reviewers`');
     expect(text).toContain(
       '`assessment_reviewers`.`assessment_id` = `result_assessments`.`id`',
@@ -858,9 +910,7 @@ describe('assessor filter and findAssessors SQL (changes/worklist-assessor-filte
 
   it('findAssessors round 2 reads finished_by of the current-step assessment under the scope condition', () => {
     const { sql: text } = store.buildRoundTwoAssessorsQuery(scope()).toSQL();
-    expect(text).toContain(
-      '`users`.`id` = `result_assessments`.`finished_by`',
-    );
+    expect(text).toContain('`users`.`id` = `result_assessments`.`finished_by`');
     expect(text).toContain('`timeline_results`.`timeline_id` = ?');
     expect(text).toContain('`timeline_results`.`entry_round` > 1');
     expect(text).not.toContain('inner join `assessment_reviewers`');

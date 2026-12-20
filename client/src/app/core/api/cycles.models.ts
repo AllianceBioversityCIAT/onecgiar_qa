@@ -118,6 +118,8 @@ export interface Timeline {
   readonly currentStep: number | null;
   readonly nextStep: number | null;
   readonly readiness: readonly string[];
+  /** Round 2 holds at least one result. Absent while the server does not send it: unknown, never "empty". */
+  readonly roundTwoHasResults?: boolean;
   readonly assignedCount: Readonly<Record<AssignableRole, number>>;
   /** Starts at 1, +1 per applied edit: send it back in the next `TimelineUpdate`. */
   readonly version: number;

@@ -674,6 +674,10 @@ export class InMemoryWorklistStore implements WorklistStore {
           movedEarly: this.world.memberships.some(
             (m) => m.timelineId === t.id && (m.movedEarlyAt ?? null) !== null,
           ),
+          // changes/round-two-sync-guard (DD-3): the EXISTS over round-2 memberships of the timeline, any state.
+          roundTwoHasResults: this.world.memberships.some(
+            (m) => m.timelineId === t.id && (m.round ?? 1) === 2,
+          ),
           roleCodes: this.world.timelineUsers
             .filter(
               (row) =>

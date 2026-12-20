@@ -1172,13 +1172,18 @@ describe('FR-19: clarification predicate', () => {
 // @akili-spec changes/worklist-assessor-filter (WAF-R-1, WAF-R-2)
 describe('assessor filter and assessors option (changes/worklist-assessor-filter)', () => {
   const assigned = (world: ReturnType<typeof setup>['world']) =>
-    world.timelineUsers.push({ timelineId: 1, userId: 10, roleCode: 'ASSESSOR' });
+    world.timelineUsers.push({
+      timelineId: 1,
+      userId: 10,
+      roleCode: 'ASSESSOR',
+    });
 
   it('passes the ids deduplicated into the page filters', async () => {
     const { world, service } = setup();
     assigned(world);
     const seen: number[][] = [];
-    const store = (service as unknown as { store: InMemoryWorklistStore }).store;
+    const store = (service as unknown as { store: InMemoryWorklistStore })
+      .store;
     const findPage = store.findPage.bind(store);
     store.findPage = (criteria) => {
       seen.push([...criteria.filters.assessorIds]);
@@ -1450,6 +1455,49 @@ describe('Round 2: the Lead worklist and the current step', () => {
     expect(option.roleSteps).toEqual([
       expect.objectContaining({ role: 'ASSESSOR', position: 1 }),
     ]);
+  });
+
+  // changes/round-two-sync-guard (RSG-R-5, DD-3): the whole timeline, not the caller scope.
+  it('roundTwoHasResults is false while the timeline holds round 1 only', async () => {
+    const { world, service } = leadWorld();
+    world.memberships.push(round2(1, { round: 1 }));
+    const [option] = (await service.timelines(lead())).timelines;
+    expect(option.roundTwoHasResults).toBe(false);
+  });
+
+  it('roundTwoHasResults is true once any round-2 membership exists, whatever its state', async () => {
+    const { world, service } = leadWorld();
+    world.memberships.push(
+      round2(1, { round: 1 }),
+      round2(2, { ended: true, endReason: 'released_qaed' }),
+    );
+    const [option] = (await service.timelines(lead())).timelines;
+    expect(option.roundTwoHasResults).toBe(true);
+  });
+
+  it('roundTwoHasResults counts a round-2 row outside the Lead scope (another type holds round 2)', async () => {
+    const { world, service } = leadWorld();
+    world.memberships.push(
+      round2(1, { round: 1 }),
+      round2(5, { resultTypeKey: 'policy_change' }),
+    );
+    // The Lead scope (innovation_development) lists no round-2 row, yet the timeline has one.
+    const page = await service.list(lead(), 1);
+    expect(page.rows.filter((row) => row.resultCode === 5)).toEqual([]);
+    const [option] = (await service.timelines(lead())).timelines;
+    expect(option.roundTwoHasResults).toBe(true);
+  });
+
+  it('roundTwoHasResults adds no statement to the timelines call', async () => {
+    const { world, service } = leadWorld();
+    world.memberships.push(round2(1));
+    const before = world.statements;
+    await service.timelines(lead());
+    const withField = world.statements - before;
+    world.memberships.length = 0;
+    const base = world.statements;
+    await service.timelines(lead());
+    expect(withField).toBe(world.statements - base);
   });
 
   it('a Lead of another timeline sees none of it (assignment gates the timeline)', async () => {
@@ -2361,7 +2409,8 @@ describe('F-096 steps', () => {
     const { world, service } = loadedSetup();
     // A stored step with extra columns: none of them may reach the response.
     world.timelines[0].steps = fiveSteps().map(
-      (step) => ({ ...step, round: 1, assigneeEmail: 'x@example.org' }) as never,
+      (step) =>
+        ({ ...step, round: 1, assigneeEmail: 'x@example.org' }) as never,
     );
 
     const { steps } = optionOf(await service.timelines(admin()));
