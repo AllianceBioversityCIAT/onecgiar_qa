@@ -53,7 +53,7 @@
 | Target | `docs/specs/general-setup/task.md` — Scope line |
 | Edit | "The Scope's not-touched part copies every design § 3 "Not touched" file that sits in the same folder as a touched file, so a frozen neighbour is never left implicit. (KZ-changes--round-two-sync-guard-1)" |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-20) |
 
 ### P2
 
@@ -63,7 +63,7 @@
 | Target | methodology |
 | Edit | `/akili-specify` task template: the Scope's "explicitly not touched" list must copy each design-frozen file that shares a folder with a touched file (KZ-changes--round-two-sync-guard-1). |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-20, docs/specs/kaizen/upstream-2026-12-20.md) |
 
 ### P3
 
@@ -73,7 +73,7 @@
 | Target | KZ-ingestion--timeline-sync-2 |
 | Edit | Add source `changes/round-two-sync-guard`; recurrence 3 — the consumer ledger missed an exact-shape pin in an early-move suite, forcing an amendment to a "suites unedited" requirement. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-20) |
 
 ### P4
 
@@ -83,7 +83,7 @@
 | Target | KZ-auth--user-management--core-3 |
 | Edit | Add source `changes/round-two-sync-guard`; recurrence 7 — design § 7.4 claimed the lane aria-label already carried the note. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-20) |
 
 ### P5
 
@@ -93,7 +93,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `changes/round-two-sync-guard`; recurrence 32 — tripwire after T-3 on test lines (exact-shape pin updates in three suites). |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-20) |
 
 ### P6
 
@@ -103,4 +103,4 @@
 | Target | `server/src/assessment/AGENTS.md` — row for `worklist.controller.ts` … (line 14) |
 | Edit | Append: "`/worklist/timelines` also returns `roundTwoHasResults` (spec `changes/round-two-sync-guard`): an `EXISTS … entry_round = 2` over the whole timeline in the same statement as `movedEarly`, never scoped to the caller; always a boolean (timelines stays 2 statements)." |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-20) |
