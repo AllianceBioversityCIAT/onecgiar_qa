@@ -91,4 +91,44 @@ describe('LoadSummaryDrawer', () => {
     // The stored summary has no program code: the name comes from the catalog, else the id.
     expect(t).toContain('Program 12');
   });
+
+  // @akili-spec changes/round-two-bring-in-choices RBC-R-7: the title says how the results came in.
+  describe('title', () => {
+    const early = { cells: [{ programId: 3, resultTypeKey: 'policy_change' }] };
+
+    it('a failed load: "The load stopped", whatever the way', async () => {
+      await render({ timelineName: 'July', apiId: 27, way: 'catch-up', detail: detail({ status: 'failed', failureReason: 'ABANDONED', early }) });
+      expect(text()).toContain('The load stopped');
+      expect(text()).not.toContain('brought into round 2');
+    });
+
+    it('a sync (not early): from the Reporting Tool, even if it has a way', async () => {
+      await render({ timelineName: 'July', apiId: 27, way: 'sync', detail: detail() });
+      expect(text()).toContain('Results loaded from the Reporting Tool');
+    });
+
+    it('a resumed sync (no way, not early) is still titled as a sync', async () => {
+      await render({ timelineName: 'July', apiId: 27, detail: detail() });
+      expect(text()).toContain('Results loaded from the Reporting Tool');
+      expect(text()).not.toContain('brought into round 2');
+    });
+
+    it('early + catch-up', async () => {
+      await render({ timelineName: 'July', apiId: 27, way: 'catch-up', detail: detail({ early }) });
+      expect(text()).toContain('Resubmitted results brought into round 2');
+      expect(text()).not.toContain('from the Reporting Tool');
+    });
+
+    it('early + step-three', async () => {
+      await render({ timelineName: 'July', apiId: 27, way: 'step-three', detail: detail({ early }) });
+      expect(text()).toContain('Results moved ahead to step 3');
+      expect(text()).not.toContain('from the Reporting Tool');
+    });
+
+    it('early + no way (resumed): "Results brought into round 2"', async () => {
+      await render({ timelineName: 'July', apiId: 27, detail: detail({ early }) });
+      expect(text()).toContain('Results brought into round 2');
+      expect(text()).not.toContain('from the Reporting Tool');
+    });
+  });
 });

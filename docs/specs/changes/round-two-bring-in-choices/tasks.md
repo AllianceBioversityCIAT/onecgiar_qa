@@ -23,7 +23,7 @@ T-1 and T-2 can run in parallel (no shared file). T-3, T-4 and T-5 are serial.
 
 ## T-1: Carry the way of each load and title the summary by it
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:**
@@ -49,7 +49,7 @@ T-1 and T-2 can run in parallel (no shared file). T-3, T-4 and T-5 are serial.
     - way from `track`;
     - way kept through a poll;
     - no way after `resume`, both on page load and after `LOADS_ALREADY_RUNNING`.
-  - `early-move.spec.ts:160, 300`: the pins gain the kind (`'step-three'` / `'catch-up'`).
+  - `early-move.spec.ts:160, 300`: both pins gain the kind `'step-three'` (both open with `openDrawer(T58)`, no catch-up flag); the `'catch-up'` kind is pinned by a new case in `describe('EarlyMove, round-2 catch-up')` (corrected at execute time, 2026-12-20, see `execution.md` T-1).
 - **Verification:** the client command above.
 - **Falsifier:**
   - Return the old constant `'Results loaded'` for a non-failed load. The "not early" and "early + catch-up" cases go red: predicted `expected 'Results loaded' to be 'Results loaded from the Reporting Tool'`.
