@@ -127,6 +127,12 @@ export interface WorklistTimelineOption {
    * rows are writable while a role step reads `upcoming`. Absent otherwise.
    */
   earlyOpen?: true;
+  /**
+   * changes/round-two-sync-guard (RSG-R-5, DD-3): the timeline holds at least
+   * one round-2 membership of any state, whatever the caller scope. Optional on
+   * the contract: a reader that does not know it treats absent as unknown.
+   */
+  roundTwoHasResults?: boolean;
 }
 
 /**
@@ -413,6 +419,7 @@ export class WorklistService {
           status: timelineStates[step.position],
         })),
         ...(timeline.movedEarly === true ? { earlyOpen: true as const } : {}),
+        roundTwoHasResults: timeline.roundTwoHasResults === true,
       };
       return { option, opensAt: timeline.steps[0]?.opensAt ?? '' };
     });

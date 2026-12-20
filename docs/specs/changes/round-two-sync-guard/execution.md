@@ -55,3 +55,30 @@
 - **Design-route evidence:** "uses existing `--fs-12` / `--text-muted` tokens (same as the "Opens" line), `text-pretty`, `role="status"`; no new component."
 - **Requirements covered:** RSG-R-1 (clear on catch-up/move; "The Admin brings results in"), RSG-R-3 (4 scenarios), RSG-N-2, RSG-N-3
 - **Decisions:** scope + `cycle.mock.ts` (view-model type home) accepted by the Reviewer. Forward pointer → T-6: check the reminder on qatest on a timeline whose step 3 opens the next working day, and note whether it hides at the opening minute without a reload.
+
+### T-2: Worklist timelines carry `roundTwoHasResults` (assessment) — PASS
+
+- **Date:** 2026-12-19 · **Attempts:** 1 · **Final:** PASS (Reviewer, attempt 1)
+- **Skills:** nestjs, nestjs-data, nestjs-testing, tdd (as listed) · **Effort:** medium
+- **Attempt 1**
+  - files changed: `server/src/assessment/worklist.store.ts`, `worklist.service.ts`, `models/worklist.model.ts`, `worklist.store.spec.ts`, `worklist.service.spec.ts`, `worklist-moved-early.service.spec.ts` (2 additive lines), `server/test/support/in-memory-assessment.ts`, `server/test/assessment-worklist.e2e-spec.ts`
+  - Implementer verification: lint 0 errors (pre-existing warning `schema.spec.ts:4052`) · build ok · unit = the 7 baseline failures only (after fixing an 8th: the moved-early shape pin) · e2e 1925 passed · tsc: no error in changed files
+  - Red run (before code): service "false while round 1 only" `expected undefined to be false`; "true once any round-2 membership exists" / "round-2 row outside the Lead scope" `expected undefined to be true`; store row mapping ×3 `expected undefined to be true/false`. A `toContain('roundTwoHasResults')` SQL assertion was wrong (Drizzle does not alias) and was removed; the regex + no-scope assertions are the checks
+  - Falsifiers (run, reverted): scope in the fake → "outside the Lead scope" `expected false to be true`; round filter dropped in the fake → "round 1 only" `expected true to be false`; `entry_round = 2` dropped from the real EXISTS → store SQL `expected undefined to be defined`; `timelineUsers.userId` in the real EXISTS → store SQL `not to contain timeline_users`
+  - Evidence re-run (Leader inline): lint pass, build exit 0, unit `7 failed | 6784 passed` (baseline 7), e2e `1925 passed` → **VERIFIED**
+  - Reviewer: **PASS** — "second `exists(… entryRound = 2)` beside `movedEarly`, same statement, no caller-scope join; store test pins exactly 3 selects … fake derives the flag from `world.memberships` … e2e flips it … 'timelines 2' pin untouched."
+  - runtime events: none
+- **spawns:** implementer 64 calls, 151585 tokens, ended complete; reviewer 7 calls, 53078 tokens, ended complete
+- **Spec tension (recorded, for Santi at the next gate):** the RSG-R-6 scenario ("pass with no edit to their assertions") and its gate in requirements § 6 cannot both hold with design § 5 ("always" on `/worklist/timelines`): `worklist-moved-early.service.spec.ts` (`@akili-spec changes/move-ahead-early`) pins the exact key list and `toEqual` of the response, so it gained `'roundTwoHasResults'` and `roundTwoHasResults: true` (2 additive lines; every early-move assertion unchanged; the new value confirms "Results moved early count as Round-2 results"). Ledger P-7 missed this file. Proposed amendment: RSG-R-6 → "no edit to their assertions **except additive keys for the new field in exact-shape pins**"; P-7 adds `worklist-moved-early.service.spec.ts:181-190, 246-249`.
+- **ADVISORY (not gating):** READABILITY — unrelated Prettier reformatting in `worklist.service.spec.ts` (~1172, ~2409), `worklist.store.spec.ts` (~896, ~910), `worklist.store.ts:1028`, e2e (~896); behaviour-neutral, kept. RELIABILITY — service test "adds no statement to the timelines call" cannot fail against the fake; the real guard is the store's 3-select pin.
+- **Requirements covered:** RSG-R-5 (server half, 3 scenarios), RSG-N-1, RSG-N-3
+- **Running totals (after T-1..T-3):** tasks 3/6 · LOC inserted (server + client, `git diff --numstat a378f1f2`): 152 production + 427 tests = **579 vs budget ~480 (≈180 prod, ≈300 tests)** · review rounds 3/8
+
+## Budget tripwire: after T-3
+
+> "No mandate widens pre-approval: an owner brief that says "never stop" or "treat every gate as approved" pre-approves routine gates only. The exceptions in `/akili-propose` Step 1 *Approval Mode* (HALT, Pivot, budget tripwire, `FATAL_FAIL`, `PRODUCT_BUG`, destructive actions) still stop, and the stop message quotes this sentence."
+
+- **Delta:** 579 inserted lines after 3 of 6 tasks against ~480 for the whole spec (+99 already; T-4 and T-5 remain, each M). Production 152 vs ≈180 — on track; tests 427 vs ≈300 — the overrun.
+- **Cause:** test sizing. T-1 alone wrote ~200 test lines (pin updates in three suites + new SQL/answer/shape cases); the design sized tests by ratio, not by the defect-class gates (KZ-auth--user-management--core-2). Production stays inside budget.
+- **Projection:** T-4 + T-5 ≈ 60–90 production + 200–250 tests → spec total ≈ 850–900 lines.
+- **Stopped:** before T-4. Not auto-approved. Needs Santi's go (raise budget to ~900 LOC) to continue with T-4, T-5 and the T-6 qatest walk.

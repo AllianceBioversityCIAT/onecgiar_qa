@@ -39,7 +39,7 @@ T-1 and T-2 are server and independent (parallel-safe). T-3 → T-4 share `timel
 
 ## T-2: Worklist timelines carry `roundTwoHasResults` (assessment)
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** none
 - **Requirements:** RSG-R-5 (all three scenarios — server half), RSG-N-1, RSG-N-3
