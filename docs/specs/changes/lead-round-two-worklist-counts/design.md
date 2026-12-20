@@ -26,8 +26,10 @@ The server computes three per-row numbers (disagreed pending, accepted unchanged
 
 **Decisions possible** (the page's `!ended`, for a real Lead, P-7, P-14) = all of:
 - the Lead step is `in_progress` by date, or `upcoming` and `t.moved_early_at IS NOT NULL` — the step state is a literal computed in the service (`audienceStepState('lead_assessors', timing)`), like `ppuStepClosed` / `programsStepStarted`;
-- `t.ended_at IS NULL` AND `t.status = 'pending'` (excludes auto-validated and ended memberships);
+- `t.status = 'pending'` (excludes auto-validated and ended memberships; `ended_at` is not tested, as `writeDecision` does not test it — RA-2/RB-1);
 - the Lead step row is absent or `pending` (`quality_assessed`, `escalated`, `returned` = finished).
+
+A null step state (timeline with no Lead step) reads "not possible" (RB-3). **Lead finished** = Lead step row present and not `pending`.
 
 | Kind | Condition on a thread comment | Mirrors |
 |---|---|---|
@@ -38,7 +40,8 @@ The server computes three per-row numbers (disagreed pending, accepted unchanged
 | **Disagreed pending** | in scope — disagreed AND decisions possible AND not Lead-decided | `isPendingItem` |
 | **Accepted unchanged pending** | in scope — accepted unchanged AND decisions possible AND not Lead-decided AND field not approved | ⚠️ with no decision, Q-1 |
 | **Accepted changed** (open) | core assessed field AND program state accepted* AND field key in `changed_fields` AND decisions possible AND not Lead-decided | column text "check the changes" |
-| Decided | in scope (either kind) AND not pending | — |
+| Decided | in scope (either kind) AND (Lead-decided OR field approved for accepted unchanged OR Lead finished) | Q-1, Q-6 |
+| Counted in `total` | decided OR pending. An in-scope comment on a row where decisions are not possible and the Lead has not finished (step upcoming not moved early, step closed untouched, auto-validated) is in neither, so the card never shows 100 % before the step opens (RA-1) | — |
 
 Only rows with `entry_round = 2` get numbers; others read 0 (SQL `CASE`).
 
@@ -65,11 +68,11 @@ Front facts: `pending` = `isPendingItem(t)` (`field-state.ts:94`); `unchanged` =
 | 15 | Withdrawn or deleted comment | not in thread | not counted | yes |
 | 16 | Lead's own round-2 comment | own block | not counted (other assessment) | yes |
 | 17 | Lead finished (`quality_assessed` / `escalated` / `returned`), comment now `escalated` / `lead_sided_program` / `not_implemented` | read-only, nothing decidable; ⚠️ may still be drawn | 0 pending; counted decided by program state (S-1, Q-6) | yes for pending; ⚠️ **differs by Q-6** |
-| 18 | Step 3 upcoming by date, not moved early | read-only (`step_upcoming`) | 0 pending, in-scope comments decided | yes |
+| 18 | Step 3 upcoming by date, not moved early | read-only (`step_upcoming`) | 0 pending; not in `total` unless decided (RA-1) | yes |
 | 19 | Step 3 upcoming, moved early | decidable | counted | yes |
-| 20 | Step 3 closed by date | read-only (`step_closed`) | 0 pending | yes |
-| 21 | Auto-validated membership | read-only | 0 (status not `pending`) | yes |
-| 22 | Timeline with no Lead step (`no_step`) | read-only | 0 (step state literal = none) | yes |
+| 20 | Step 3 closed by date | read-only (`step_closed`) | 0 pending; untouched comments not in `total` (RA-1) | yes |
+| 21 | Auto-validated membership | read-only | 0 (status not `pending`); not in `total` | yes |
+| 22 | Timeline with no Lead step (`no_step`) | read-only | 0 (null step state = not possible, RB-3) | yes |
 | 23 | Round-1 row | no Lead thread | 0, no block drawn | yes |
 | 24 | Previous membership has no step-1 assessment | empty thread | 0 | yes |
 | 25 | Previous membership on another timeline | thread of that `prevA` | same `prevA` join | yes (P-12) |
@@ -78,7 +81,7 @@ Front facts: `pending` = `isPendingItem(t)` (`field-state.ts:94`); `unchanged` =
 | 28 | Admin with no acting role | read-only page (0 "to decide") | Lead's numbers | **by design**: parity is with the Lead's page (W-1, Q-3) |
 | 29 | Admin acting as Lead (`byAdmin`) on a closed step | writable whatever the step state | 0 pending (step closed) | **differs**: the worklist follows the real Lead's window; recorded |
 
-29 rows. `tasks.md` carries the check `29 rows, 0 missing` in the owning task (KZ-changes--round-one-finish-all-fields-1).
+29 rows. `tasks.md` carries the check `29 rows, 0 missing` in its own SQL task (T2 of this spec), per the copied-table convention of KZ-changes--round-one-finish-all-fields-1 (RA-4).
 
 ## 3. Architecture overview
 
@@ -108,7 +111,7 @@ client/src/app/pages/workspace/results/
 
 ## 5. Data model
 
-No change, no migration. Reads: `assessment_comments` (index `idx_assessment_comments_assessment_field`, `assessment-comments.ts:85`), `sp_comment_responses` (through `programStateSql`), `comment_decisions` (unique `uq_comment_decisions_comment_role`, `comment-decisions.ts:68`), `assessment_field_validations`, `result_assessments`, `timeline_results.changed_fields` (JSON, ≤ 96 keys, `timeline-results.ts:231`), `field_config_versions` (unique cycle + number), `field_config_version_items` (PK version, result type, field).
+No change, no migration. Reads: `assessment_comments` (index `idx_assessment_comments_assessment_field`, `assessment-comments.ts:85`), `sp_comment_responses` (through `programStateSql`), `comment_decisions` (unique `uq_comment_decisions_comment_role`, `comment-decisions.ts:68`), `assessment_field_validations`, `result_assessments`, `timeline_results.changed_fields` and the previous membership's `end_reason` (through the existing `previous_membership_id` join, RB-2) (JSON, ≤ 96 keys, `timeline-results.ts:231`), `field_config_versions` (unique cycle + number), `field_config_version_items` (PK version, result type, field).
 
 ## 6. API design
 
@@ -126,6 +129,7 @@ No change, no migration. Reads: `assessment_comments` (index `idx_assessment_com
 - To avoid repeating the correlated subqueries in SELECT, ORDER BY, keyset and filter (W-6), the page builds them once in a derived table joined on membership id when Drizzle allows it; otherwise repeat and pin an EXPLAIN check on qatest (T-gate).
 - Filter: `filterWhere` adds `OR` of the chosen kinds (`disagreed > 0`, `acceptedUnchanged > 0`, `entry_round = 2 AND pending = 0`). Sort: `sortExpression` case `leadPending` = pending sum; key added to `WORKLIST_SORT_KEYS` and `NUMERIC_SORT_KEYS` (values cast with `Number`, `:1122`; cursor needs integer ≥ 0, `worklist-cursor.ts:67-69`).
 - Service maps numbers (MySQL `SUM` returns strings) and builds `leadComments`, `total = disagreedPending + acceptedUnchangedPending + decided`.
+- `programStateSql()` names `assessment_comments` unaliased: the new subqueries must not alias that table; its nested response lookups (up to 3 per comment) are part of the cost DD-12 targets (RA-3).
 - Statement count unchanged; the new spec counts the statements a page issues against a recording fake and pins the number.
 
 ## 8. Frontend / UX component architecture
