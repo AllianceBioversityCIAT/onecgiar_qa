@@ -76,13 +76,36 @@ Card A SHALL show heading `Bring back resubmitted results`, the text `Takes only
 
 ### RBC-R-3: Card A disabled state and reason
 
-Card A's button SHALL be disabled, with the reason shown on the card, when: no group is ready → `Nothing to bring back yet: no result with core comments has been resubmitted.`; readiness `available: false` → today's catch-up reason text (`unavailableText('catch-up', …)`); the Admin cannot move (`canMove` false) → `Another load is running. Wait for it to finish.` when a load runs, otherwise no button state change beyond disabled; readiness read failed → today's read-error text with `Try again`.
+Card A's button SHALL be disabled whenever its state is not "ready", with exactly one reason shown on the card and tied to the button. When several apply, the first in this order wins:
+
+| # | State | Reason text |
+|---|---|---|
+| 1 | No answer from this open's read yet | skeleton, no text |
+| 2 | Readiness read failed | today's read-error text, with `Try again` |
+| 3 | Readiness `available: false` | today's catch-up text (`unavailableText('catch-up', …)`) |
+| 4 | Cycle closed | `This cycle is closed, so no results can be brought in.` |
+| 5 | A load is running | `Another load is running. Wait for it to finish.` |
+| 6 | Nothing left (no candidate, or every candidate already in Round 2) | `No resubmitted results to bring back.` |
+| 7 | No group ready (candidates wait for their program) | `Nothing to bring back yet: no result with core comments has been resubmitted.` |
+| 8 | Some group ready | button enabled |
 
 #### Scenario: Nothing resubmitted
 - GIVEN readiness available, every cell with `resubmitted + carried = 0` and 4 waiting
 - WHEN the choice drawer shows
 - THEN card A's button is disabled and the card reads `Nothing to bring back yet: no result with core comments has been resubmitted.` and `4 not resubmitted yet stay out`
 - BUT card B must NOT be disabled by card A's state
+
+#### Scenario: Everything already brought in
+- GIVEN readiness available, 3 moved, 0 resubmitted, 0 carried, 0 waiting
+- WHEN the choice drawer shows
+- THEN card A's button is disabled and reads `No resubmitted results to bring back.`
+- BUT it must NOT read the "not resubmitted yet" sentence
+
+#### Scenario: Stale answer
+- GIVEN the strip's cached readiness and a fresh read still in flight
+- WHEN the choice drawer opens
+- THEN card A shows the skeleton and a disabled button until the fresh answer lands
+- BUT it must NOT show an enabled button on the cached count
 
 ### RBC-R-4: Card B says what the sync takes and how many
 
@@ -98,7 +121,18 @@ Card B SHALL show heading `Load from the Reporting Tool`, the text `Checks the R
 
 ### RBC-R-5: Card B disabled state and reason
 
-Card B's button SHALL be disabled, with the reason, when: `roundOneOpen > 0` → `{n} round-1 results have not been closed by step 1 yet, so round 2 cannot load.`; `window` closed → today's `WINDOW_CLOSED_MESSAGE`; `toLoad.total = 0` → `Nothing to load right now: no submitted result in this timeline's scope qualifies.`; a load runs or the cycle is not writable → `Another load is running. Wait for it to finish.` / disabled; preview read failed → today's preview error text (`load.copy.ts`) with `Try again` when retryable.
+Card B's button SHALL be disabled whenever its state is not "ready", with exactly one reason, first match wins:
+
+| # | State | Reason text |
+|---|---|---|
+| 1 | Preview not answered yet | skeleton, no text |
+| 2 | Preview read failed | today's preview error text (`load.copy.ts`; catalog missing without retry), with `Try again` when retryable |
+| 3 | Cycle closed | `This cycle is closed, so no results can be brought in.` |
+| 4 | `window` closed | today's `WINDOW_CLOSED_MESSAGE` |
+| 5 | `roundOneOpen > 0` | `{n} round-1 results have not been closed by step 1 yet, so round 2 cannot load.` |
+| 6 | A load is running | `Another load is running. Wait for it to finish.` |
+| 7 | `toLoad.total = 0` | `Nothing to load right now: no submitted result in this timeline's scope qualifies.` |
+| 8 | Otherwise | button enabled |
 
 #### Scenario: Round 1 still open
 - GIVEN a preview with `roundOneOpen` 3
@@ -134,7 +168,7 @@ The catch-up and the sync SHALL keep their server rules, routes, refusals, readi
 #### Scenario: Existing suites
 - GIVEN this change applied
 - WHEN the early-move, step-two, load-drawer and load-summary suites run
-- THEN they pass with no assertion edits except the pinned catch-up strip button states and text, and the two `track` call pins of `early-move.spec.ts` (listed in `design.md` § 8)
+- THEN they pass with no assertion edits except those listed in `design.md` § 8: the catch-up strip pins, the two `track` call pins of `early-move.spec.ts`, and the provider lists of the four `cycle-view.spec.ts` overrides (additive)
 - AND `git diff` shows no file under `server/` or `pages/workspace/review/**`
 
 ## 6. Non-functional requirements
@@ -142,7 +176,7 @@ The catch-up and the sync SHALL keep their server rules, routes, refusals, readi
 | ID | Requirement |
 |---|---|
 | RBC-N-1 | The preview is read once per drawer open, never by the strip (it reads every feed page) |
-| RBC-N-2 | WCAG AA: each card is a labelled region; a disabled button keeps focus reachable (`aria-disabled`, as the strip does) and its reason is tied with `aria-describedby`; visible focus |
+| RBC-N-2 | WCAG AA: each card is a labelled region; a disabled button keeps focus reachable (`aria-disabled`, as the strip does) and its reason is tied with `aria-describedby`; visible focus. After a hand-off, when the matrix drawer or the load drawer closes, keyboard focus SHALL land on the strip's `Bring into round 2` button (or, if that button is gone, on the Cycle page title), never on `<body>` |
 | RBC-N-3 | Readable at 393 px (cards stacked), 768 px and desktop; light and dark |
 | RBC-N-4 | All copy in English, kept in the copy files (`early-copy.ts` / `load.copy.ts` or a new copy file) |
 
@@ -152,6 +186,8 @@ The catch-up and the sync SHALL keep their server rules, routes, refusals, readi
 |---|---|
 | Wrong count or wrong disabled reason per state | Component specs on the choice drawer, one per state of RBC-R-2..R-5 |
 | Wrong way opened / load started without confirm | Component spec: button → which drawer opens, no API start call |
+| Focus lost after a hand-off | Service spec (focus restored to the recorded opener when the target closes and focus sits on `<body>`) + keyboard check at the qatest walk (jsdom cannot run BrnSheet's real focus return) |
+| View specs break on a new provider | `cycle-view.spec.ts` green after the additive provider edit |
 | Strip regressions (button states, RSG texts) | `early-ready-strip` specs, edited only where RBC-R-6 changes them |
 | Wrong summary title | `load-summary-drawer` + `cycle-loads` specs per way |
 | Early-move / load regressions | Existing suites unchanged and green (RBC-R-8) |

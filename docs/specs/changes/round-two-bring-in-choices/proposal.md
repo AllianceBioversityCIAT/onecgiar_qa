@@ -107,7 +107,7 @@ On the Lead card, one button opens one drawer, **"Bring results into round 2"**,
 
 ## 7. Visual reference
 
-- Source: None. Reuses the drawer (`QaDrawer`), the tinted card of the load hero (`load-drawer.ts:96`), `qa-tag--warn`, and existing buttons. `/akili-specify` sketches the two-card layout (side by side ≥ sm, stacked below).
+- Source: None. Reuses the drawer (`QaDrawer`), the tinted card of the load hero (`load-drawer.ts:105`), `qa-tag--warn`, and existing buttons. `/akili-specify` sketches the two-card layout (side by side ≥ sm, stacked below).
 
 ## 8. Requirement delta preview
 
