@@ -31,3 +31,15 @@
 | J-18 | info | A-8 | `isEarlyLoad(detail)` holds (`LoadDetail extends LoadItem`, `loads.models.ts:127`) — add a row | one judge, confirmed by B |
 
 Counts: 4 severe confirmed (J-1..J-4), 5 warning confirmed, 7 suspect, 2 info.
+
+## Round 1 re-judgment (scoped, at `2587f305`)
+
+J-2..J-9 resolved (both judges). J-1 resolved on paper by A, not resolved by B. Both report the same new gap.
+
+| ID | Sev | Source | Finding | Round-2 fix |
+|---|---|---|---|---|
+| K-1 | severe | R-A-1 + R-B-1 | `targetClosed` runs at the signal edge, before the sheet is disposed. Focus is still inside the closing sheet, so the guard never fires and focus later falls to `<body>` | `handOff` focuses the strip button **before** closing the choice drawer and opening the target. The target records it at attach and restores it on close. CDK source verified (P-13) |
+| K-2 | warning | R-A-2 + R-B-2 | The strip has only `apiId` and no opener element | `openFor(apiId, opener)` resolves the timeline through the store; the button is passed as `$event.currentTarget` |
+| K-3 | warning | R-A-3 + R-B-6 | A pending target could linger and steal focus later | No pending state is left (removed with K-1) |
+| K-4 | warning | R-B-3 | The strip's `freshFor` is per `apiId`, so a second open would show a stale answer | Per-open `session` counter |
+| K-5 | info | R-A-4, R-A-5, R-A-6, R-B-4, R-B-5 | Ledger count; strip early return; state-7 wording; reuse `heroCount`; check "ready" before "nothing left" | All applied in § 7.2, § 7.5 and § 11 |

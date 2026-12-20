@@ -186,7 +186,7 @@ The catch-up and the sync SHALL keep their server rules, routes, refusals, readi
 |---|---|
 | Wrong count or wrong disabled reason per state | Component specs on the choice drawer, one per state of RBC-R-2..R-5 |
 | Wrong way opened / load started without confirm | Component spec: button → which drawer opens, no API start call |
-| Focus lost after a hand-off | Service spec (focus restored to the recorded opener when the target closes and focus sits on `<body>`) + keyboard check at the qatest walk (jsdom cannot run BrnSheet's real focus return) |
+| Focus lost after a hand-off | Service spec (`handOff` focuses the recorded opener, or the page title when the opener is gone, before closing) + keyboard check at the qatest walk (jsdom cannot run BrnSheet's real focus return) |
 | View specs break on a new provider | `cycle-view.spec.ts` green after the additive provider edit |
 | Strip regressions (button states, RSG texts) | `early-ready-strip` specs, edited only where RBC-R-6 changes them |
 | Wrong summary title | `load-summary-drawer` + `cycle-loads` specs per way |

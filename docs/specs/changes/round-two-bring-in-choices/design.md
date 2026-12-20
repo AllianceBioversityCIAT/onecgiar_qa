@@ -19,10 +19,10 @@ A new `RoundTwoChoiceDrawer` (front only) sits in front of the two drawers that 
 
 | Piece | Today | After |
 |---|---|---|
-| Strip (catch-up kind) | Button only when a group is ready → `EarlyMove.openDrawerFor(id, true)` | Button whenever readiness is `available` → `RoundTwoChoice.openFor(timeline, opener)` |
+| Strip (catch-up kind) | Button only when a group is ready → `EarlyMove.openDrawerFor(id, true)` | Button whenever readiness is `available` → `RoundTwoChoice.openFor(apiId, opener)` |
 | Choice drawer | — | New. Card A reads `EarlyMove` (fresh read on open); card B reads one preview via `LoadsApi.preview` |
-| Card A action | — | `RoundTwoChoice.handOff('catch-up')` → closes the choice drawer, then `EarlyMove.openDrawerFor(apiId, true)` (unchanged path) |
-| Card B action | — | `RoundTwoChoice.handOff('sync')` → closes the choice drawer, then the drawer emits `(openLoad)` with the view id `t.id`; the view calls `openLoad({ timelineId })` (same as the `···` item) |
+| Card A action | — | `RoundTwoChoice.handOff()` → focuses the strip button and closes the choice drawer, then `EarlyMove.openDrawerFor(apiId, true)` (unchanged path) |
+| Card B action | — | `RoundTwoChoice.handOff()` → focuses the strip button and closes the choice drawer, then the drawer emits `(openLoad)` with the view id `t.id`; the view calls `openLoad({ timelineId })` (same as the `···` item) |
 | `CycleLoads` | Follows any load; `FinishedLoad` has no way | `ActiveLoad`/`FinishedLoad` carry an optional `way` set by whoever started the load |
 | Summary title | `Results loaded` / `The load stopped` | By way (RBC-R-7) |
 
@@ -30,7 +30,7 @@ A new `RoundTwoChoiceDrawer` (front only) sits in front of the two drawers that 
 
 ```
 client/src/app/pages/workspace/cycle/
-  round-two-choice.ts             NEW  view-scoped service: open, timeline (whole Timeline), opener, pending hand-off
+  round-two-choice.ts             NEW  view-scoped service: open, timeline (whole Timeline), opener, session counter, handOff
   round-two-choice.spec.ts        NEW
   round-two-choice-drawer.ts      NEW  the drawer with cards A and B
   round-two-choice-drawer.spec.ts NEW
@@ -44,7 +44,7 @@ client/src/app/pages/workspace/cycle/
   early-move.spec.ts              two `track` pins gain the kind
   load-summary-drawer.ts          title by way
   load-summary-drawer.spec.ts     title cases
-  cycle-view.ts / cycle-view.html provide RoundTwoChoice, mount the drawer, wire (openLoad), watch target closes
+  cycle-view.ts / cycle-view.html provide RoundTwoChoice, mount the drawer, wire (openLoad) to openLoad({ timelineId })
   cycle-view.spec.ts              add RoundTwoChoice to the four `set` provider overrides
 client/src/app/core/api/loads.models.ts   additive optional `toLoad.carried`, `roundOneOpen` on LoadPreview
 ```
@@ -70,10 +70,18 @@ None (RBC-R-8).
 ## 7. Frontend / UX
 
 ### 7.1 `RoundTwoChoice` (service, provided by `CycleView` next to `EarlyMove`)
-- Signals: `open`, `timeline: Timeline | null` (the whole view timeline, so both `apiId` and the view `id` are at hand — J-9).
-- `openFor(t, opener)`: records the opener element (the strip button), sets the timeline, opens.
-- `handOff(way)`: records the pending target (`'catch-up' | 'sync'`), then sets `open` to false. Opening the target is the caller's next step, in the same tick (DD-3).
-- `targetClosed()`: called by the view when the pending target's open signal goes from true to false (`EarlyMove.open` for catch-up, the view's `loadOpen` for sync). Focus moves only when `document.activeElement` is `<body>` or null. Then it focuses the recorded opener if it is still connected; otherwise it focuses the page title, which is already focusable (`cycle-view.html:154`, `#mainTitle`, `tabindex="-1"`). It always clears the pending hand-off (J-1, RBC-N-2).
+- Signals: `open`, `timeline: Timeline | null` (the whole view timeline, so both `apiId` and the view `id` are at hand — J-9), `session: number` (incremented on every open, read by card A's fresh guard — R-B-3).
+- `openFor(apiId, opener)`: resolves the `Timeline` from `CycleStore.timelines()` by `apiId`, as `EarlyMove.openDrawerFor` does (`early-move.ts:110-111`). A missing timeline opens nothing. It records the opener element (the strip button), increments `session` and opens (R-A-2 / R-B-2).
+- `handOff()`, in this order, all in the same tick (DD-3):
+  1. Focus the recorded opener when it is still connected; otherwise focus the page title (`cycle-view.html:154`, `#mainTitle`, `tabindex="-1"`).
+  2. Set `open` to false.
+  3. Return. The caller opens the target drawer right after.
+
+  Why it works (P-13, read in the CDK source):
+  - The target sheet records the element focused when it attaches, which is now the strip button. It restores focus to it on close.
+  - The closing choice sheet restores focus only if focus is still inside it or on `<body>`. At that point focus is in the target sheet, so it does nothing.
+
+  Nothing is left pending and no watcher runs after the target closes. That removes the timing gap (R-A-1 / R-B-1) and the stale pending target (R-A-3 / R-B-6). RBC-N-2.
 
 ### 7.2 `RoundTwoChoiceDrawer`
 - `QaDrawer` titled `Bring results into round 2`, with the subtitle from RBC-R-1; under it the line `{timeline name} · QA round 2`.
@@ -84,10 +92,12 @@ None (RBC-R-8).
 - Each card holds one reason line (`id`) and a button with `aria-disabled` (never `disabled`) plus `aria-describedby` on that line (P-7).
 - The state is decided by one pure function per card in `round-two-choice.copy.ts`, in the precedence order of RBC-R-3 and RBC-R-5 (J-6).
 - **Card A**
-  - Reads `EarlyMove.stateOf(apiId)`. On each open it calls `EarlyMove.read(apiId)` and keeps a `freshFor` mark, as the strip does (`early-ready-strip.ts:148-150`).
-  - Until the fresh answer lands, the card shows the skeleton and a disabled button (state 1), even over a cached answer (J-7).
-  - Count: G = `movableKeys(cells, true).size` (`early-groups.ts:94-97`, the strip's `cells` count). N = sum of `cellBack` (`early-groups.ts:22`, `resubmitted + carried`) over those keys; the sum is new code over the existing helpers.
-  - "Nothing left" uses the strip's rule (`early-ready-strip.ts:178-185`), moved into the pure state function with the same expression (J-5).
+  - Reads `EarlyMove.stateOf(apiId)`. On each open it calls `EarlyMove.read(apiId)` and records `freshSession = session` when that read settles. Unlike the strip's per-`apiId` mark (`early-ready-strip.ts:148-150`), this mark is per open, so a second open of the same timeline waits for its own read (R-B-3).
+  - Until the read of this open lands, the card shows the skeleton and a disabled button (state 1), even over a cached answer (J-7).
+  - Count: G = `movableKeys(cells, true).size` (`early-groups.ts:94-97`, the strip's `cells` count). N = `heroCount(cells, movableKeys(cells, true))` (`early-groups.ts:181-183`, the sum of `cellBack` = `resubmitted + carried`; R-B-4).
+  - State order is checked "ready" (G > 0) before "nothing left", which is the strip's order (`early-ready-strip.ts:63, 83`), so card A and the strip cannot disagree (R-B-5).
+  - "Nothing left" uses the strip's expression (`early-ready-strip.ts:178-185`) (J-5).
+  - "No group ready" applies when G = 0 and candidates remain. Its sentence names the usual cause; a cell that is back but not ready on the server is rare and accepted (R-A-6).
 - **Card B**
   - Reads the preview (§ 5). Errors map as `load-drawer.ts:257-263` does.
   - "Cycle closed" comes from `CycleStore.canWrite()`; "a load is running" from `CycleLoads.running()`.
@@ -97,7 +107,7 @@ None (RBC-R-8).
 - The `available` branch is an `@if` chain (`early-ready-strip.ts:63-92`). A new `#openChoice` `ng-template` holds the button markup moved from `:78-81`. It is rendered in the ready, none-ready and nothing-left sub-branches, only when `kind() === 'catch-up'`.
 - In none-ready and nothing-left, the button sits under the text line and before `Refresh` (J-8).
 - The ready sub-branch keeps the same markup, so the step-three strip's button is unchanged.
-- `open()` for catch-up → `RoundTwoChoice.openFor(timeline, button)` when the service is provided. When it is not (a strip outside Cycle — none today, P-2) it falls back to today's `openDrawerFor(apiId, true)`.
+- `open()` for catch-up → `RoundTwoChoice.openFor(apiId, button)` (the button passed as `$event.currentTarget` from the shared template) when the service is provided. When it is not (a strip outside Cycle — none today, P-2) it falls back to today's `openDrawerFor(apiId, true)`.
 - Nothing-left text with `emptyCatchUp()` → `No resubmitted results to bring back.`, which replaces `NO_REVIEW_NEEDED`. Without `emptyCatchUp()`, `Nothing left to move` stays.
 - Step-two and step-three branches are untouched.
 
@@ -124,7 +134,8 @@ None (RBC-R-8).
 | Readiness 503 | Card A error with retry; card B unaffected |
 | Lead step closes while open | The server refuses at the next drawer (existing messages) |
 | Mock timeline (no `apiId`) | Strip not rendered (`catchUpApiId` null, `cycle.logic.ts:415`), so the drawer is unreachable |
-| Matrix drawer move accepted (`early-move.ts:151` closes it) | `targetClosed` runs, and focus goes back to the strip button |
+| Matrix drawer move accepted (`early-move.ts:151` closes it) | The matrix sheet restores focus to the strip button it recorded at attach (P-13) |
+| Strip button clicked while it cannot move | `open()` returns early as today (`early-ready-strip.ts:210`). The "cycle closed" and "load running" reasons show only when that changes while the drawer is open (R-A-5) |
 
 ## 8. Shared contracts and consumers
 
@@ -144,12 +155,12 @@ None (RBC-R-8).
 |---|---|---|---|
 | DD-1 | A chooser in front of the two drawers (proposal Option A; Santi confirmed 2026-12-20) | Zero change to two tested drawers (RBC-R-8) | Merged drawer (Option B) |
 | DD-2 | Card A count comes from the same `EarlyMove` readiness, through the strip's helpers | Same number as the strip by construction | A second readiness path |
-| DD-3 | Close the choice drawer, then open the target; focus is restored by `RoundTwoChoice.targetClosed` when it fell to `<body>` | One drawer at a time; the target's own focus return points at a destroyed card button (J-1) | Stacked drawers; relying on BrnSheet's return alone |
+| DD-3 | `handOff` focuses the strip button, closes the choice drawer, then the caller opens the target in the same tick | The target sheet records the strip button as its return target, and the closing choice sheet does not steal focus back (P-13). There is one drawer at a time and nothing pending (J-1, R-A-1/R-B-1, R-A-3/R-B-6) | Stacked drawers; a watcher on the target's close (it runs before the sheet is disposed) |
 | DD-4 | The way is kept client-side on the followed load; an unknown way gets the generic early title | No server field (RBC-R-8); a reload loses the starter, so the title stays true instead of guessing | Inferring from dates |
 | DD-5 | The strip shows the button in every `available` sub-state | The amber "nothing in Round 2" always points at an action (archive § 9) | Reading the preview in the strip (RBC-N-1) |
 | DD-6 | Card B shows `new` as `new − carried` | The server counts carried under `new` (P-6) | Raw `new` (double count) |
 | DD-7 | `NO_REVIEW_NEEDED` becomes `No resubmitted results to bring back.` (reverts the RSG-R-2 text) | A sync may still bring new results | Keeping it |
-| DD-8 | Card A reads fresh on open with a `freshFor` guard; the hand-off adds no read of its own (the matrix drawer's own `openDrawer` read stays as today) | No stale enabled button (J-7); the target drawer is unchanged | Trusting the cache |
+| DD-8 | Card A reads fresh on every open with a per-open `session` guard; the hand-off adds no read of its own (the matrix drawer's own `openDrawer` read stays as today) | No stale enabled button (J-7); the target drawer is unchanged | Trusting the cache |
 | DD-9 | Disabled state is decided by a pure precedence function per card | One reason, testable without the DOM (J-6) | Template `@if` cascades |
 
 **Step 2.3 reversion challenge (DD-5, DD-7).** Question asked: "What does removing this break?"
@@ -168,7 +179,7 @@ No unaddressed breakage.
 
 ## 11. Premise Ledger
 
-Count: 12 rows — 11 verified, 1 `UNVERIFIED` (P-13, Low).
+Count: 13 rows — 13 verified, 0 `UNVERIFIED`.
 
 Blast-radius triggers:
 - `live-path`: the Admin clicks the Lead card button.
@@ -189,4 +200,4 @@ Blast-radius triggers:
 | P-10 | `NO_REVIEW_NEEDED` is local to the strip | existence | `grep -rn "No results need a Round 2" client/src --include=*.ts` → `early-ready-strip.ts:13`, `early-ready-strip.spec.ts:271` | 2845acac | Low | — |
 | P-11 | `isEarlyLoad` works on a `LoadDetail` | data-env | `loads.models.ts:127` (`LoadDetail extends LoadItem`), `:201-204`; server detail spreads `loadItem` (`loads.service.ts:932`) | 2845acac | High: the title is wrong for early loads | — |
 | P-12 | Four `cycle-view.spec.ts` blocks replace the view providers with `set`; `main-batch` uses `add` | consumer | `grep -n "overrideComponent(CycleView" -A2 client/src/app/pages/workspace/cycle/cycle-view.spec.ts` → `:98-99, 252-253, 404-405, 462-463` | 2845acac | High: the view suite throws NullInjector | — |
-| P-13 | BrnSheet returns focus to the element active when it opened. After a hand-off that element is a destroyed card button, so focus falls to `<body>` | other | `UNVERIFIED — confirm at source before relying on it` (`qa-drawer.ts:33` says "focus return" via BrnSheet; the strip comment `early-ready-strip.ts:76-77` records the same failure class) | — | Low: `targetClosed` only acts when focus is on `<body>`, so the design holds either way | T-2, first step (read BrnSheet's focus-return source), then the qatest keyboard check |
+| P-13 | The drawers use the CDK `Dialog` with `restoreFocus: true`. A sheet records the element focused when it attaches. On close it restores focus to that element only when focus is on `<body>`, on the sheet itself, or inside it | other | `client/node_modules/@spartan-ng/brain/fesm2022/spartan-ng-brain-dialog.mjs:8` (`Dialog` from `@angular/cdk/dialog`), `:26, :231, :349` (`restoreFocus: true`); `client/node_modules/@angular/cdk/fesm2022/dialog.mjs:240-245` (`_elementFocusedBeforeDialogWasOpened` captured in `_initializeFocusTrap`), `:206-227` (restore guard at `:219`) | 2845acac | High: DD-3's ordering does not return focus. Caught by the qatest keyboard check (T-4); a refutation goes to the Pivot Protocol | — |
