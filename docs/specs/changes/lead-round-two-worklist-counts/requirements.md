@@ -9,7 +9,7 @@
 | Depth | Standard |
 | Approval Mode | gated |
 | Proposal | `proposal.md`, Option A approved by Santi 2026-12-20 ("apruebo vamos con el specify") |
-| Open choices | Q-1, Q-2, Q-3, Q-5, Q-6 carried as **proposed defaults — Santi to confirm** (§ 3.1). They block `/akili-execute` of the tasks that build on them until confirmed or changed |
+| Open choices | Q-1, Q-2, Q-3, Q-5, Q-6 defaults (§ 3.1) **confirmed** by Santi at the Phase 1 gate, 2026-12-20 ("1" = Continue, as the gate stated). S-2 (judgment round 1): disagreed pending covers every field the Lead must decide — Santi, 2026-12-20, "Match the page" |
 | Branch | `feat/lead-round-two-worklist-counts` (from `origin/staging` `6335ef01`), worktree `D:\PRMS\onecgiar_qa-lrc` |
 | Visual source | https://claude.ai/artifact/6sogigWu21k2wG4jwhRUV5 (*Main* desktop, *Phone* 390 px) |
 | Extends | `archive/2026-12-15-changes--lead-round-two-counts` (the ring stays as is) |
@@ -26,12 +26,12 @@ In round 2, the Results page tells the Lead assessor **how many core comments st
 | Core field | A field the field-config version of the result marks `is_core` (the version the review page reads: the Lead row's pinned one, else the cycle's effective one) |
 | Live comment | A round-1 comment of the row's chain, neither withdrawn nor deleted |
 | Lead decision | *Agree with the program*, *Escalate to TPB* or *Not implemented*, stored on a live comment |
-| **Disagreed, pending** | A live core comment the program answered **Disagree** (plus Q-2 / Q-5 states), with no Lead decision |
+| **Disagreed, pending** | A live comment on a field the Lead must decide (core; or any assessed field when the result came to round 2 "Not finished in round 1", S-2) that the program answered **Disagree** (plus Q-2 / Q-5 states), with no Lead decision, while the Lead can still decide |
 | **Accepted unchanged, pending** | A live core comment the program answered **Accept** or **Accept with comment**, whose field is **not** among the fields that changed for round 2, with no Lead decision (and, Q-1, whose field the Lead has not approved) |
 | **Accepted changed** | A live core comment answered Accept / Accept with comment whose field changed: nothing to decide, the Lead validates the change |
 | Pending | Disagreed pending + accepted unchanged pending |
 | Decided | A comment in the two pending kinds' scope that is no longer pending |
-| Ended review | The row's Lead review ended (finished) or step 3 closed for it: no decision can be taken |
+| Ended review | No decision can be taken by the Lead: the Lead review finished, step 3 is closed or not open yet by date (unless the result was moved early), or the result is not pending (e.g. auto-validated) |
 
 ## 3. System context and scope
 
@@ -40,7 +40,7 @@ In round 2, the Results page tells the Lead assessor **how many core comments st
 - **What the Lead must decide inside a result:** a core round-1 comment in `disagreed`, `open` or `clarification_requested` (`server/src/assessment/round-two-rules.ts:152-187`); the page marks it with `isPendingItem` (`client/src/app/core/domain/field-state.ts:94-95`).
 - **The ⚠️ "accepted, value unchanged"** shows on a core assessed field with an Accept / Accept with comment response when the field's `updated` is false (`client/src/app/pages/workspace/review/review.mapper.ts:709-716`); `updated` = the key is in the membership's `changed_fields` (`server/src/assessment/assessment-view.ts:748, 835`). The ⚠️ does not look at the Lead's decision (`review.mapper.ts:791`).
 - **An accepted comment never blocks** the Lead's green or Finish (`round-two-rules.ts:189-219`, `undecidedCommentFields`).
-- **The list runs one page statement and one counters statement** (`worklist.store.ts:888-930, 939-970`).
+- **The list runs one page statement and one counters statement** (`worklist.store.ts:882-939, 964-994`).
 
 In scope: worklist rows, counters, filter and sort (server); card, column, filter, phone layout (Results page); Swagger; `docs/qa-context.md`. Out of scope: the review page (`pages/workspace/review/**`), the ⚠️ itself, decision rules, TPB/PPU counts (Q-4 → `docs/ideas.md`), piece 3 (confirm on approve).
 
@@ -74,7 +74,7 @@ The worklist SHALL give each round-2 row, in the caller's scope: the number of *
 - GIVEN a round-2 result whose core field A holds 2 comments the program disagreed with and core field B holds 1 accepted comment, B not changed, and none decided
 - WHEN the Lead lists Results
 - THEN the row reads 2 disagreed pending and 1 accepted unchanged pending
-- BUT it must NOT count a comment on a non-core field, a withdrawn or deleted comment, or a comment the Lead already decided
+- BUT it must NOT count a comment on a field the Lead does not decide (non-core, unless the result came "Not finished in round 1"; never non-core for accepted unchanged), a withdrawn or deleted comment, or a comment the Lead already decided
 - AND IT MUST count per comment, not per field
 
 #### Scenario: Accepted, field changed
@@ -98,9 +98,10 @@ The worklist SHALL give each round-2 row, in the caller's scope: the number of *
 
 #### Scenario: Ended review (Q-6 default)
 
-- GIVEN a result whose Lead review ended Quality Assessed, Pending for TPB review or Pending PPU, or whose step 3 closed
+- GIVEN a result whose Lead review ended Quality Assessed, Pending for TPB review or Pending PPU, or whose step 3 is closed, or not open yet and the result was not moved early
 - WHEN anyone lists Results
 - THEN the row reads 0 pending
+- AND its comments stay counted as decided, so "X of Y decided" never goes down when the Lead finishes
 
 ### LWC-R-2: Counters give the totals
 
@@ -176,7 +177,7 @@ Under 640 px, the card SHALL sit above the list and each result card SHALL show 
 
 ### LWC-R-8: Parity with the review page
 
-For every round-2 row, **disagreed pending** SHALL equal the number of core comments the review page marks "to decide" (`isPendingItem`) for the Lead, and **accepted unchanged pending** SHALL equal the number of core comments the page shows with the ⚠️ and no Lead decision (minus approved fields, Q-1). The parity table (design § Parity) lists every case; `tasks.md` carries its completeness check (KZ-changes--round-one-finish-all-fields-1).
+For every round-2 row, **disagreed pending** SHALL equal the number of comments the **Lead's** review page marks "to decide" (`isPendingItem`), and **accepted unchanged pending** SHALL equal the number of core comments the Lead's page shows with the ⚠️ and no Lead decision while the Lead can still decide (minus approved fields, Q-1). Parity is with the real Lead's page: an Admin's read-only page and an Admin acting as Lead on a closed step are recorded deviations (design § 2.1 rows 28, 29). A field present in the config but absent from the catalog is an accepted gap (row 27). The parity table (design § Parity) lists every case; `tasks.md` carries its completeness check (KZ-changes--round-one-finish-all-fields-1).
 
 #### Scenario: qatest walk
 - GIVEN 3 round-2 results on qatest (one with disagreed, one with accepted unchanged, one with only accepted changed)
@@ -207,6 +208,7 @@ Swagger SHALL describe the new row block, counters block, filter and sort. `docs
 | Filter / sort / keyset paging wrong | Store spec (SQL text) + service spec; qatest walk | — |
 | Counters change with filters | Service spec | — |
 | Card/column wrong per role or missing-key fallback | Front component specs | — |
+| Step window / ended review read wrong (upcoming, closed, moved early, returned) | Service spec on the step literal + store spec cases (design § 2.1 rows 17-22) | — |
 | Layout at 390 px, contrast, dark mode | impeccable-bridge review vs mockup at desktop and 390 px (T6 visual) | jsdom cannot measure layout |
 | Type errors | `npx ng build`, server `npm run build` | — |
 | Stale bundle on qatest walk | Check served `main-*.js` changed (KZ-quick--remove-stale-clarification-labels-1) | — |
