@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { EarlyReadiness } from '../../../core/api/loads.models';
 import { EarlyMove, EarlyReadState } from './early-move';
 import { EarlyReadyStrip } from './early-ready-strip';
+import { StepTwoMove } from './step-two-move';
 
 // @akili-spec changes/move-ahead-early (front contract § 1: the ready strip of the step-2 card)
 const readiness = (over: Partial<EarlyReadiness> = {}): EarlyReadiness => ({
@@ -261,5 +262,166 @@ describe('EarlyReadyStrip, catch-up on the Lead card', () => {
     [...root.querySelectorAll('button')].find((b) => /move ahead early/i.test(b.textContent ?? ''))!.click();
     expect(early.openDrawerFor).toHaveBeenCalledWith(58);
     expect(early.openDrawerFor).not.toHaveBeenCalledWith(58, true);
+  });
+});
+
+// @akili-spec changes/round-two-sync-guard (RSG-R-1, RSG-R-2, RSG-R-6, RSG-N-2; design § 7.2)
+describe('EarlyReadyStrip, catch-up with Round 2 empty', () => {
+  const AMBER = 'Nothing in Round 2 yet. Lead assessors have no results to review.';
+  const NEUTRAL = 'No results need a Round 2 review in this timeline.';
+  /** Ready fixture of the catch-up: SP03 x policy change is ready, one more waits. */
+  const READY = readiness({
+    cells: [
+      { programId: 3, programCode: 'SP03', resultTypeKey: 'policy_change', resubmitted: 2, carried: 0, waiting: 1, moved: 0, ready: true },
+      { programId: 3, programCode: 'SP03', resultTypeKey: 'innovation_development', resubmitted: 0, carried: 0, waiting: 1, moved: 0, ready: false },
+    ],
+    totals: { resubmitted: 2, carried: 0, waiting: 2, moved: 0 },
+  });
+  /** None-ready fixture: every candidate waits for a resubmission. */
+  const NONE_READY = readiness({
+    cells: [{ programId: 3, programCode: 'SP03', resultTypeKey: 'policy_change', resubmitted: 0, carried: 0, waiting: 2, moved: 0, ready: false }],
+    totals: { resubmitted: 0, carried: 0, waiting: 2, moved: 0 },
+  });
+  /** Nothing-left fixture: every candidate already moved. */
+  const ALL_MOVED = readiness({
+    cells: [{ programId: 3, programCode: 'SP03', resultTypeKey: 'policy_change', resubmitted: 0, carried: 0, waiting: 0, moved: 3, ready: false }],
+    totals: { resubmitted: 0, carried: 0, waiting: 0, moved: 3 },
+  });
+  let early: FakeEarly;
+  let fixture: ComponentFixture<EarlyReadyStrip>;
+  let landRead: () => void;
+  const el = () => fixture.nativeElement as HTMLElement;
+  const text = () => el().textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const button = (name: RegExp) => [...el().querySelectorAll('button')].find((b) => name.test(b.textContent ?? '')) ?? null;
+  const amber = () => el().querySelector('[role="status"].qa-tag--warn');
+  const settle = async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+  async function show(state: EarlyReadState, empty = true, landed = true) {
+    early.state.set(state);
+    fixture.componentRef.setInput('roundTwoEmpty', empty);
+    await settle();
+    if (landed) {
+      landRead();
+      await settle();
+    }
+  }
+  /** A strip of another kind next to the catch-up one, with the same fake service. */
+  async function other(state: EarlyReadState, kind?: 'step-three'): Promise<HTMLElement> {
+    const f = TestBed.createComponent(EarlyReadyStrip);
+    f.componentRef.setInput('apiId', 58);
+    if (kind) f.componentRef.setInput('kind', kind);
+    f.componentRef.setInput('roundTwoEmpty', true);
+    early.state.set(state);
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    return f.nativeElement as HTMLElement;
+  }
+
+  beforeEach(() => {
+    early = new FakeEarly();
+    early.read = vi.fn(() => new Promise<undefined>((ok) => (landRead = () => ok(undefined))));
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: EarlyMove, useValue: early },
+        { provide: StepTwoMove, useValue: early },
+      ],
+    });
+    fixture = TestBed.createComponent(EarlyReadyStrip);
+    fixture.componentRef.setInput('apiId', 58);
+    fixture.componentRef.setInput('kind', 'catch-up');
+  });
+
+  it('unavailable reason (ROUND_ONE_OPEN fixture): amber line above the reason, Refresh stays', async () => {
+    await show({ status: 'ready', readiness: readiness({ available: false, reason: 'ROUND_ONE_OPEN', roundOneOpen: 3 }) });
+    expect(amber()?.textContent?.trim()).toBe(AMBER);
+    expect(text()).toContain('Step 1 is still closing 3 results');
+    expect(text().indexOf(AMBER)).toBeLessThan(text().indexOf('Step 1 is still closing'));
+    expect(button(/^refresh$/i)).not.toBeNull();
+  });
+
+  it('ready groups (READY fixture): amber line above, button and its drawer unchanged', async () => {
+    await show({ status: 'ready', readiness: READY });
+    expect(amber()?.textContent?.trim()).toBe(AMBER);
+    expect(text()).toContain('1 group ready');
+    button(/bring into round 2/i)!.click();
+    expect(early.openDrawerFor).toHaveBeenCalledWith(58, true);
+  });
+
+  it('none ready (NONE_READY fixture): amber line above the none-ready line, no new button', async () => {
+    await show({ status: 'ready', readiness: NONE_READY });
+    expect(amber()?.textContent?.trim()).toBe(AMBER);
+    expect(text()).toContain('No group has resubmitted results yet');
+    expect(button(/bring into round 2/i)).toBeNull();
+    expect([...el().querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual(['Refresh']);
+  });
+
+  it('nothing left (ALL_MOVED fixture): neutral sentence replaces "Nothing left to move", no amber, Refresh stays', async () => {
+    await show({ status: 'ready', readiness: ALL_MOVED });
+    expect(text()).toContain(NEUTRAL);
+    expect(text()).not.toMatch(/nothing left to move/i);
+    expect(amber()).toBeNull();
+    expect(text()).not.toContain(AMBER);
+    expect(button(/^refresh$/i)).not.toBeNull();
+    expect(button(/bring into round 2/i)).toBeNull();
+  });
+
+  it('loading (skeleton over READY fixture): no notice', async () => {
+    await show({ status: 'ready', readiness: READY }, true, false);
+    expect(el().querySelector('[data-testid="early-strip-skeleton"]')).not.toBeNull();
+    expect(text()).not.toContain(AMBER);
+    expect(amber()).toBeNull();
+  });
+
+  it('error: the alert stays, no notice', async () => {
+    await show({ status: 'error', message: 'We could not check which groups are ready.', retry: true } as EarlyReadState);
+    expect(el().querySelector('[role="alert"]')).not.toBeNull();
+    expect(text()).not.toContain(AMBER);
+    expect(amber()).toBeNull();
+  });
+
+  it('roundTwoEmpty false (READY fixture): no notice', async () => {
+    await show({ status: 'ready', readiness: READY }, false);
+    expect(text()).toContain('1 group ready');
+    expect(amber()).toBeNull();
+  });
+
+  it('step-three strip with roundTwoEmpty (ready fixture): no amber, its own copy kept', async () => {
+    const root = await other({ status: 'ready', readiness: readiness() }, 'step-three');
+    expect(root.textContent).toContain('1 group ready');
+    expect(root.textContent).not.toContain(AMBER);
+    expect(root.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('step-three strip with roundTwoEmpty (ALL_MOVED fixture): keeps "Nothing left to move", never the neutral sentence', async () => {
+    const root = await other({ status: 'ready', readiness: ALL_MOVED }, 'step-three');
+    expect(root.textContent).toMatch(/nothing left to move/i);
+    expect(root.textContent).not.toContain(NEUTRAL);
+  });
+
+  it('step-two strip with roundTwoEmpty (assessed fixture): no amber, its own label kept', async () => {
+    const f = TestBed.createComponent(EarlyReadyStrip);
+    f.componentRef.setInput('apiId', 58);
+    f.componentRef.setInput('kind', 'step-two');
+    f.componentRef.setInput('roundTwoEmpty', true);
+    early.state.set({
+      status: 'ready',
+      readiness: {
+        available: true,
+        target: { round: 1, stepPosition: 2, stepName: 'Programs' },
+        cells: [{ programId: 3, programCode: 'SP03', resultTypeKey: 'innovation_development', assessed: 2, notAssessed: 0, wouldNotFinish: 0, moved: 0, ready: true }],
+        totals: { assessed: 2, notAssessed: 0, wouldNotFinish: 0, moved: 0 },
+      },
+    } as unknown as EarlyReadState);
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('1 group ready');
+    expect(root.textContent).not.toContain(AMBER);
+    expect(root.querySelector('[role="status"]')).toBeNull();
   });
 });
