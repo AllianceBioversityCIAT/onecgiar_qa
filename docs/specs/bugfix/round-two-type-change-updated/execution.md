@@ -150,3 +150,20 @@
 - Issues: the shared working tree was switched by another session mid-run; the evidence was retaken on the right branch.
 - Running totals vs budget (5 tasks · ~180/~320 LOC · 6 rounds): 4/5 tasks, LOC prod ~96+~230 = ~326 / test ~437+~340 = ~777, 4/6 review rounds. Production and test LOC both exceed the estimate (the estimate under-sized the copied backfill pattern); task and round counts within budget. Recorded, not a stop: every task stayed in its listed scope.
 - Final verification: VERIFIED + Reviewer PASS.
+
+### T-3 follow-up: a malformed snapshot counts the row failed — PASS
+
+- Date: 2026-12-21
+- Trigger: Santi asked to fix the T-3 Reviewer's RELIABILITY advisory before the branch goes to `dev`.
+- Attempts: 1
+- Files changed: `server/src/assessment/type-change-backfill.ts` (module-level `isPlainObject`, the loader's check at `load-runner.ts:711-716`; the N-4 guard now also rejects a previous or current snapshot whose `values` is not a plain object), `type-change-backfill.spec.ts` (fake `malformedFor` + 6 cases: array, string, null values on previous and on current; two rows each, row 1 stays marker-only, row 2 is repaired, warn `{event, id:1}`, done log `scanned 2, repaired 1, still_marker 0, failed 1`).
+- Red run on the T-3 code: 6 failed | 12 passed. A string or null `values` threw `TypeError` and aborted the run (the next row was never repaired); an array `values` was written into the row as `['result_type_key', '0']`.
+- Falsifier (both `isPlainObject` checks → `false`): 6 failed | 12 passed.
+- Implementer verification (Node 26): lint 0 errors, build OK, spec 18/18, `pnpm test` 6 failed (baseline) | 6891 passed, tsc 55 = baseline.
+- Evidence re-run (Leader inline, non-author, Node v26.13.1): spec `Tests 18 passed (18)`; falsifier re-executed → `Tests 6 failed | 12 passed (18)`, file restored; lint 0 errors; build exit 0; tsc 55 = baseline → **VERIFIED**.
+- Reviewer: **PASS** (checklist). Guard sits before `typeChangeFields` (`:199-211`); logs carry `event` and `id` only; `scanned` counted before the guard, `afterId` advanced so paging continues; the tests assert the next row's real write, not a log line. The Reviewer had no shell and audited the working-tree files.
+- ADVISORY (not gating): READABILITY — the doc comment on `TypeChangeBackfillResult.failed` (`:59`) still says "a read threw or a snapshot was missing"; it now also covers a malformed one.
+- runtime events: none
+- spawns: implementer 16 calls, 83599 tokens, ended complete; reviewer ended complete
+- Running totals: 4/5 tasks, 5/6 review rounds.
+- Final verification: VERIFIED + Reviewer PASS.
