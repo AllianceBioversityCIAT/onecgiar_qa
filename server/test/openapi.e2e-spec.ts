@@ -186,9 +186,10 @@ describe('OpenAPI document (e2e)', () => {
     expect(block.required.sort()).toEqual([
       'escalated',
       'notYetAssessed',
+      'unsent',
       'validated',
     ]);
-    for (const key of ['validated', 'escalated', 'notYetAssessed']) {
+    for (const key of ['validated', 'escalated', 'notYetAssessed', 'unsent']) {
       expect(block.properties[key], key).toMatchObject({ type: 'number' });
       expect(block.properties[key].description, key).toBeTruthy();
     }

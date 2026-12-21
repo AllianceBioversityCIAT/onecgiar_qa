@@ -164,6 +164,8 @@ export interface WorklistQuery {
   readonly kpType?: readonly string[];
   /** MELIA Knowledge Products only. `true` or absent: the server answers 400 to anything else. */
   readonly melia?: true;
+  /** changes/lead-unsent-escalation-warning: only the round-2 rows the Lead escalated and has not sent to the TPB. `true` or absent. */
+  readonly unsent?: true;
   /** Result code (exact or prefix) or title (contains), at most 200 characters. */
   readonly q?: string;
   readonly sort?: WorklistSort;
@@ -214,6 +216,11 @@ export interface WorklistRow {
    * `acceptedChanged` is not pending: it only tells "Nothing left" from "check the changes".
    */
   readonly leadPending?: WorklistLeadPendingCounts;
+  /**
+   * changes/lead-unsent-escalation-warning: the Lead escalated a comment of this round-2 row and has not clicked Finish,
+   * so the Third-Party Broker does not see it yet. Absent on an older server.
+   */
+  readonly leadUnsent?: boolean;
   /** Every comment on the result, in any state. */
   readonly comments: number;
   /**
@@ -278,6 +285,11 @@ export interface WorklistRoundTwoLead {
   readonly validated: number;
   readonly escalated: number;
   readonly notYetAssessed: number;
+  /**
+   * changes/lead-unsent-escalation-warning: round-2 results, open and pending, where the Lead escalated a comment and has
+   * not clicked Finish (counted inside `notYetAssessed`). Absent on an older server.
+   */
+  readonly unsent?: number;
 }
 
 export interface Worklist {

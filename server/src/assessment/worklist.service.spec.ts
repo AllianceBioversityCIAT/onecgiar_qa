@@ -311,7 +311,12 @@ describe('FR-1: scope by role row', () => {
       total: 0,
       autoValidated: 0,
       byStatus: NO_STATUS,
-      roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+      roundTwoLead: {
+        validated: 0,
+        escalated: 0,
+        notYetAssessed: 0,
+        unsent: 0,
+      },
       leadComments: {
         disagreedPending: 0,
         acceptedUnchangedPending: 0,
@@ -558,7 +563,12 @@ describe('FR-4: filters and search', () => {
       total: 13,
       autoValidated: 3,
       byStatus: { ...NO_STATUS, pending: 10, auto_validated: 3 },
-      roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+      roundTwoLead: {
+        validated: 0,
+        escalated: 0,
+        notYetAssessed: 0,
+        unsent: 0,
+      },
       leadComments: {
         disagreedPending: 0,
         acceptedUnchangedPending: 0,
@@ -762,6 +772,7 @@ describe('FR-6: columns', () => {
         'isReplicated',
         'kp',
         'leadPending',
+        'leadUnsent',
         'membershipId',
         'program',
         'readOnlyReason',
@@ -1594,7 +1605,12 @@ describe('Round 2: the Lead worklist and the current step', () => {
         pending_tpb_review: 1,
         assessed: 1,
       },
-      roundTwoLead: { validated: 0, escalated: 1, notYetAssessed: 1 },
+      roundTwoLead: {
+        validated: 0,
+        escalated: 1,
+        notYetAssessed: 1,
+        unsent: 0,
+      },
       leadComments: {
         disagreedPending: 0,
         acceptedUnchangedPending: 0,
@@ -2235,6 +2251,7 @@ describe('counters.roundTwoLead', () => {
       validated: 2,
       escalated: 4,
       notYetAssessed: 3,
+      unsent: 0,
     });
   });
 
@@ -2248,6 +2265,7 @@ describe('counters.roundTwoLead', () => {
       validated: 2,
       escalated: 4,
       notYetAssessed: 3,
+      unsent: 0,
     });
     const ppu = withGroups(GROUPS, 'PPU');
     const ppuPage = await ppu.service.list(
@@ -2258,6 +2276,7 @@ describe('counters.roundTwoLead', () => {
       validated: 2,
       escalated: 4,
       notYetAssessed: 3,
+      unsent: 0,
     });
   });
 
@@ -2268,6 +2287,7 @@ describe('counters.roundTwoLead', () => {
       validated: 0,
       escalated: 0,
       notYetAssessed: 0,
+      unsent: 0,
     });
   });
 
@@ -2280,6 +2300,7 @@ describe('counters.roundTwoLead', () => {
       validated: 0,
       escalated: 0,
       notYetAssessed: 0,
+      unsent: 0,
     });
   });
 
@@ -2294,6 +2315,7 @@ describe('counters.roundTwoLead', () => {
       validated: 2,
       escalated: 4,
       notYetAssessed: 3,
+      unsent: 0,
     });
     expect(asked).toHaveLength(1);
   });
