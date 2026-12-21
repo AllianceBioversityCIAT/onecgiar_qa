@@ -1,4 +1,5 @@
 import { Component, computed, input, model } from '@angular/core';
+import { isEarlyLoad } from '../../../core/api/loads.models';
 import { QaButtonImports, QaDrawerImports, QaLoadingImports } from '../../../ui';
 import { FinishedLoad } from './cycle-loads';
 import { formatNumber } from './cycle.logic';
@@ -75,7 +76,15 @@ export class LoadSummaryDrawer {
 
   protected readonly programs = computed(() => programRows(this.load()?.detail.summary.byProgram ?? [], this.names()));
   protected readonly types = computed(() => typeRows(this.load()?.detail.summary.byResultType ?? [], this.names()));
-  protected readonly title = computed(() => (this.load()?.detail.status === 'failed' ? 'The load stopped' : 'Results loaded'));
+  /** Failed first; then by how the results came in: a sync, or an early move titled by its way (none known when resumed). */
+  protected readonly title = computed(() => {
+    const l = this.load();
+    if (l?.detail.status === 'failed') return 'The load stopped';
+    if (!l || !isEarlyLoad(l.detail)) return 'Results loaded from the Reporting Tool';
+    if (l.way === 'catch-up') return 'Resubmitted results brought into round 2';
+    if (l.way === 'step-three') return 'Results moved ahead to step 3';
+    return 'Results brought into round 2';
+  });
   protected readonly subtitle = computed(() => {
     const l = this.load();
     return l ? `${l.timelineName} · QA round ${l.detail.round}, step ${l.detail.stepPosition}` : '';

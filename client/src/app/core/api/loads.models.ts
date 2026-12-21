@@ -71,12 +71,16 @@ export interface LoadPreview {
     readonly new: number;
     /** Returned in round 1 and submitted again since (round 2 only). */
     readonly resubmitted: number;
+    /** Carried by an earlier move and not resubmitted (round 2). Optional: absent on an older server. */
+    readonly carried?: number;
     readonly byProgram: readonly LoadProgramCount[];
     readonly byResultType: readonly LoadTypeCount[];
   };
   readonly returnedNotResubmitted: LoadReturnedNotResubmitted;
   readonly kpGroups: LoadKpGroups;
   readonly skipped: readonly LoadSkip[];
+  /** Results of round 1 still open, for the bring-in choices. Optional: absent on an older server. */
+  readonly roundOneOpen?: number;
 }
 
 /** Closed list, never a secret. */

@@ -13,6 +13,9 @@ export const LOAD_POLL_MS = 2_000;
 /** Polls in a row that may fail (about a minute) before the screen stops following the load. */
 const MAX_POLL_FAILURES = 30;
 
+/** How a load came about: a sync from the Reporting Tool, or an early move of one of two kinds. */
+export type LoadWay = 'sync' | 'catch-up' | 'step-three';
+
 /** The load the page header follows. */
 export interface ActiveLoad {
   readonly timelineId: string;
@@ -23,6 +26,8 @@ export interface ActiveLoad {
   readonly processed: number;
   /** `null` while the server is still counting the results. */
   readonly total: number | null;
+  /** Unset when the load was found running (page open, or another start): its way is not known. */
+  readonly way?: LoadWay;
 }
 
 /** A load that ended, with its summary (shown in the summary drawer). */
@@ -31,6 +36,8 @@ export interface FinishedLoad {
   /** Server id of the timeline the load went into. */
   readonly apiId: number;
   readonly detail: LoadDetail;
+  /** The way of the load, copied from the active load; unset for a resumed one. */
+  readonly way?: LoadWay;
 }
 
 /** A load that ended, summary read or not: what the early-move matrix needs to read again. */
@@ -78,7 +85,7 @@ export class CycleLoads {
     this.starting.set(true);
     try {
       const started = await firstValueFrom(this.api.start(t.apiId, t.name));
-      this.follow(t, { id: started.id, status: 'running', processed: 0, total: null });
+      this.follow(t, { id: started.id, status: 'running', processed: 0, total: null }, 'sync');
       return { ok: true };
     } catch (error) {
       const e = toApiError(error);
@@ -117,18 +124,18 @@ export class CycleLoads {
   }
 
   /** Follow a load another flow started (the early move): same counter, polling and summary as a normal load. */
-  track(t: Timeline, started: LoadStarted): void {
+  track(t: Timeline, started: LoadStarted, way?: LoadWay): void {
     if (t.apiId == null) return;
-    this.follow(t, { id: started.id, status: started.status, processed: 0, total: null });
+    this.follow(t, { id: started.id, status: started.status, processed: 0, total: null }, way);
   }
 
   closeSummary(): void {
     this.finished.set(null);
   }
 
-  private follow(t: Timeline, item: Pick<LoadItem, 'id' | 'status' | 'processed' | 'total'>): void {
+  private follow(t: Timeline, item: Pick<LoadItem, 'id' | 'status' | 'processed' | 'total'>, way?: LoadWay): void {
     this.failures = 0;
-    this.active.set({ timelineId: t.id, apiId: t.apiId!, name: t.name, loadId: item.id, status: item.status, processed: item.processed, total: item.total });
+    this.active.set({ timelineId: t.id, apiId: t.apiId!, name: t.name, loadId: item.id, status: item.status, processed: item.processed, total: item.total, way });
     this.schedule();
   }
 
@@ -177,7 +184,7 @@ export class CycleLoads {
     // polled row (not the summary, which may be unreadable), so the step-3 badge never hangs on a later matrix read.
     if (isEarlyLoad(item) && item.status !== 'failed') this.earlyTimelines.update((s) => new Set(s).add(a.apiId));
     this.ended.set({ apiId: a.apiId, early: isEarlyLoad(item) });
-    if (detail) this.finished.set({ timelineName: a.name, apiId: a.apiId, detail });
+    if (detail) this.finished.set({ timelineName: a.name, apiId: a.apiId, detail, way: a.way });
     void this.store.load(true);
   }
 }

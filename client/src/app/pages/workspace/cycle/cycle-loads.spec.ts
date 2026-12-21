@@ -137,6 +137,58 @@ describe('CycleLoads', () => {
     expect(loads.finished()?.detail.failureReason).toBe('ABANDONED');
   });
 
+  // @akili-spec changes/round-two-bring-in-choices (§ 7.4: the way of each load titles its summary)
+  describe('way of the load', () => {
+    const early = { cells: [{ programId: 3, resultTypeKey: 'policy_change' }] };
+    const finishWith = async (row: LoadItem) => {
+      listAnswer = () => of([row]);
+      await vi.advanceTimersByTimeAsync(LOAD_POLL_MS);
+      await flush();
+    };
+
+    it("start follows with 'sync' and the summary carries it", async () => {
+      const started = loads.start(timelines()[0]);
+      starts.next({ id: 9, status: 'running' });
+      starts.complete();
+      await started;
+      expect(loads.active()?.way).toBe('sync');
+      await finishWith(item({ status: 'completed', total: 33, processed: 33 }));
+      expect(loads.finished()?.way).toBe('sync');
+    });
+
+    it('track takes the way it is given and keeps it through a poll, to the summary', async () => {
+      loads.track(timelines()[0], { id: 9, status: 'running' }, 'catch-up');
+      expect(loads.active()?.way).toBe('catch-up');
+      listAnswer = () => of([item({ total: 10, processed: 4, early })]);
+      await vi.advanceTimersByTimeAsync(LOAD_POLL_MS);
+      expect(loads.active()).toMatchObject({ processed: 4, way: 'catch-up' });
+      await finishWith(item({ status: 'completed', total: 10, processed: 10, early }));
+      expect(loads.finished()?.way).toBe('catch-up');
+    });
+
+    it('track without a way leaves it unset', () => {
+      loads.track(timelines()[0], { id: 9, status: 'running' });
+      expect(loads.active()?.way).toBeUndefined();
+    });
+
+    it('resume on page load follows with no way', async () => {
+      listAnswer = () => of([item({ early })]);
+      await loads.resume(timelines());
+      expect(loads.active()?.way).toBeUndefined();
+      await finishWith(item({ status: 'completed', total: 2, processed: 2, early }));
+      expect(loads.finished()?.way).toBeUndefined();
+    });
+
+    it('LOADS_ALREADY_RUNNING follows the other load with no way', async () => {
+      listAnswer = () => of([item({ id: 5 })]);
+      const result = loads.start(timelines()[0]);
+      starts.error(new ApiError({ status: 409, code: 'LOADS_ALREADY_RUNNING', message: 'x' }));
+      await result;
+      expect(loads.active()?.loadId).toBe(5);
+      expect(loads.active()?.way).toBeUndefined();
+    });
+  });
+
   it('resume follows the running load of the cycle, wherever it is', async () => {
     let calls = 0;
     listAnswer = () => (++calls === 1 ? of([item({ id: 3, status: 'completed' })]) : of([item({ id: 4 })]));
