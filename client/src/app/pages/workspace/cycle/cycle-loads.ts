@@ -13,6 +13,9 @@ export const LOAD_POLL_MS = 2_000;
 /** Polls in a row that may fail (about a minute) before the screen stops following the load. */
 const MAX_POLL_FAILURES = 30;
 
+/** How a load came about: a sync from the Reporting Tool, or an early move of one of two kinds. */
+export type LoadWay = 'sync' | 'catch-up' | 'step-three';
+
 /** The load the page header follows. */
 export interface ActiveLoad {
   readonly timelineId: string;
@@ -23,6 +26,8 @@ export interface ActiveLoad {
   readonly processed: number;
   /** `null` while the server is still counting the results. */
   readonly total: number | null;
+  /** Unset when the load was found running (page open, or another start): its way is not known. */
+  readonly way?: LoadWay;
 }
 
 /** A load that ended, with its summary (shown in the summary drawer). */
@@ -31,6 +36,8 @@ export interface FinishedLoad {
   /** Server id of the timeline the load went into. */
   readonly apiId: number;
   readonly detail: LoadDetail;
+  /** The way of the load, copied from the active load; unset for a resumed one. */
+  readonly way?: LoadWay;
 }
 
 /** A load that ended, summary read or not: what the early-move matrix needs to read again. */
@@ -61,6 +68,11 @@ export class CycleLoads {
   readonly ended = signal<EndedLoad | null>(null);
   /** API ids of the timelines holding an early move (an `early` load that did not fail): their Lead step is open early. */
   readonly earlyTimelines = signal<ReadonlySet<number>>(new Set());
+  /**
+   * API id → `CycleStore.listed` when a round-2 load into that timeline ended without failing. While the list has not
+   * landed again since, the card's `roundTwoHasResults: false` is older than the load: unknown, never "empty".
+   */
+  readonly roundTwoLoaded = signal<ReadonlyMap<number, number>>(new Map());
 
   private timer: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
@@ -78,7 +90,7 @@ export class CycleLoads {
     this.starting.set(true);
     try {
       const started = await firstValueFrom(this.api.start(t.apiId, t.name));
-      this.follow(t, { id: started.id, status: 'running', processed: 0, total: null });
+      this.follow(t, { id: started.id, status: 'running', processed: 0, total: null }, 'sync');
       return { ok: true };
     } catch (error) {
       const e = toApiError(error);
@@ -117,18 +129,18 @@ export class CycleLoads {
   }
 
   /** Follow a load another flow started (the early move): same counter, polling and summary as a normal load. */
-  track(t: Timeline, started: LoadStarted): void {
+  track(t: Timeline, started: LoadStarted, way?: LoadWay): void {
     if (t.apiId == null) return;
-    this.follow(t, { id: started.id, status: started.status, processed: 0, total: null });
+    this.follow(t, { id: started.id, status: started.status, processed: 0, total: null }, way);
   }
 
   closeSummary(): void {
     this.finished.set(null);
   }
 
-  private follow(t: Timeline, item: Pick<LoadItem, 'id' | 'status' | 'processed' | 'total'>): void {
+  private follow(t: Timeline, item: Pick<LoadItem, 'id' | 'status' | 'processed' | 'total'>, way?: LoadWay): void {
     this.failures = 0;
-    this.active.set({ timelineId: t.id, apiId: t.apiId!, name: t.name, loadId: item.id, status: item.status, processed: item.processed, total: item.total });
+    this.active.set({ timelineId: t.id, apiId: t.apiId!, name: t.name, loadId: item.id, status: item.status, processed: item.processed, total: item.total, way });
     this.schedule();
   }
 
@@ -176,8 +188,9 @@ export class CycleLoads {
     // An early move that did not fail opens the Lead step early, as `resume` reads it from GET loads: marked from the
     // polled row (not the summary, which may be unreadable), so the step-3 badge never hangs on a later matrix read.
     if (isEarlyLoad(item) && item.status !== 'failed') this.earlyTimelines.update((s) => new Set(s).add(a.apiId));
+    if (item.round === 2 && item.status !== 'failed') this.roundTwoLoaded.update((m) => new Map(m).set(a.apiId, this.store.listed()));
     this.ended.set({ apiId: a.apiId, early: isEarlyLoad(item) });
-    if (detail) this.finished.set({ timelineName: a.name, apiId: a.apiId, detail });
+    if (detail) this.finished.set({ timelineName: a.name, apiId: a.apiId, detail, way: a.way });
     void this.store.load(true);
   }
 }

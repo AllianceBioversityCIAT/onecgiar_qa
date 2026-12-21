@@ -28,7 +28,7 @@ import { ALL_FIELDS, ReviewStore } from './review-store';
 import { AiReasonDialog } from './ai/ai-reason-dialog';
 import { AiReasonAsk, REVIEW_AI_PROVIDERS, ReviewAiHook } from './ai/review-ai-hook';
 import { ReviewTocSection, TocCardAction } from './review-toc-section';
-import { FinderRound, PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, fieldsUndecidedMessage, fieldsUnreviewedMessage, findField, pendingAnswers, pendingAnswersBanner, PreviousCommentStep, returnsOnAnyComment, toDrawerVm, viewRound, withPendingAnswers, withdrawOpen } from './review.mapper';
+import { FinderRound, PendingAnswer, coreUncommentedMessage, coreUndecidedMessage, deleteOpen, escalatedUndecidedMessage, fieldsUndecidedMessage, fieldsUnreviewedMessage, findField, pendingAnswers, pendingAnswersBanner, PreviousCommentStep, returnsOnAnyComment, roundOneUnreviewedMessage, toDrawerVm, viewRound, withPendingAnswers, withdrawOpen } from './review.mapper';
 import { QA_GUIDANCE } from './qa-guidance';
 // F-067, on its own line: the long import above changes on other branches.
 import { nextPending } from './review.mapper';
@@ -248,8 +248,20 @@ export class ReviewView {
   protected readonly warnText = computed(() => {
     const one = this.openCount() === 1;
     const base = one ? 'field still needs your review.' : 'fields still need your review.';
-    // FR-2 / FR-6: what stays unreviewed when step 1 closes leaves a result with no comment Not finished in round 1.
-    return this.signoffMode() ? `${base} Unless someone reviews or comments on ${one ? 'it' : 'them'}, ${one ? 'it' : 'they'} will leave the result Not finished in round 1 when step 1 closes.` : base;
+    // RFA-R-2/R-3 (amended 2026-12-19): round 1 with step 1 open or unknown has no "Finish anyway": Finish needs them handled.
+    return this.finishAnywayAllowed() ? base : `${base} Approve or comment on ${one ? 'it' : 'them'} to finish.`;
+  });
+  /**
+   * Round 1 with the step not known closed: no "Finish anyway" (the same condition as `roundOneUnreviewedMessage`, never
+   * `signoffMode`). One exception (design 7, Santi 2026-12-19, T-5a attempt-2 gate; DD-6 fallback): an acting Admin whose step
+   * read ended without a step keeps it while the core-only list the page names from "unknown = closed" is empty, so Finish still
+   * reaches the server and its 409 `ASSESSMENT_FIELDS_UNREVIEWED` names the fields. An assessor, or a caller with the step
+   * known open, never gets it.
+   */
+  protected readonly finishAnywayAllowed = computed(() => {
+    if (this.store.view()?.round === 2 || this.roundOneStepClosed()) return true;
+    const actingAdminStepUnknown = this.store.actingRoles().length > 0 && this.store.stepOne() === null && !this.store.stepReadPending();
+    return actingAdminStepUnknown && !this.finishBlocked();
   });
   protected readonly skippedCount = this.skipped.asReadonly();
   /** Why the server did not finish it (core fields still open…). */
@@ -264,10 +276,23 @@ export class ReviewView {
     const names = this.vm()?.finishBlockedBy ?? [];
     return this.undecidedMessage(names);
   });
-  /** Why Finish cannot go yet, in the reader's words: round 1 "validate or comment", the Lead "validate or escalate", the TPB "decide". */
+  /** Why Finish cannot go yet, in the reader's words: round 1 "approve or comment", the Lead "validate or escalate", the TPB "decide". */
   private undecidedMessage(names: readonly string[]): string {
     if (this.store.mode() === 'tpb') return escalatedUndecidedMessage(names);
-    return this.store.view()?.round === 2 ? this.leadUndecidedMessage(names) : coreUncommentedMessage(names);
+    if (this.store.view()?.round === 2) return this.leadUndecidedMessage(names);
+    // Round 1: the footer names every shown Assessed field while step 1 is open or not known (RFA-R-2); only a step known
+    // closed (the Admin's Finish after the close) keeps the core-only list and its words.
+    return this.roundOneStepClosed() ? coreUncommentedMessage(names) : roundOneUnreviewedMessage(names);
+  }
+  /**
+   * Round 1: step 1 is KNOWN to be closed (the step read said so). Unknown is not closed here: the message follows the
+   * round and the code, never `signoffMode`, so "or release as is" (an Admin-only action) is never shown to an assessor
+   * (RFA-R-2; DD-6 fallback: an unknown step shows the round-one words).
+   */
+  private readonly roundOneStepClosed = computed(() => this.store.stepOne()?.state === 'closed');
+  /** The 409 `ASSESSMENT_FIELDS_UNREVIEWED` in round 1: the sign-off while step 1 is open or unknown, "release as is" only after the close. */
+  private fieldsUnreviewedText(names: readonly string[]): string {
+    return this.store.view()?.round !== 2 && !this.roundOneStepClosed() ? roundOneUnreviewedMessage(names) : fieldsUnreviewedMessage(names);
   }
   /** The Lead's reason: "core field" with the `core` scope, "field" with the `all` scope (FR-11). */
   private leadUndecidedMessage(names: readonly string[]): string {
@@ -671,6 +696,13 @@ export class ReviewView {
     this.openDrawer(first.fieldKey);
   }
 
+  /** The round-1 banner's button: back to Round 2. The button leaves with round 1, so focus lands on the Round 2 tab. */
+  protected async openRoundTwo(): Promise<void> {
+    await this.store.selectRound(2);
+    if (this.store.viewingEarlier()) return;
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[data-testid="review-round-tab-2"]')?.focus(), { injector: this.injector });
+  }
+
   protected openDrawer(key: string): void {
     if (this.drawerKey() !== key) {
       this.commentModel.set({ text: '' });
@@ -764,15 +796,16 @@ export class ReviewView {
       return;
     }
     if (outcome.coreKeys?.length) {
-      // 409 ASSESSMENT_CORE_UNCOMMENTED (round 1) / ASSESSMENT_CORE_UNDECIDED (round 2): say which core fields, by the
-      // name the reviewer sees, each one a link to its card.
+      // 409 ASSESSMENT_FIELDS_UNREVIEWED (round 1: the sign-off, or the Admin's Finish after the close) /
+      // ASSESSMENT_CORE_UNCOMMENTED (an older server) / ASSESSMENT_CORE_UNDECIDED (round 2): say which fields, by the
+      // name the reviewer sees, each one a link to its card. The words follow the round and the code (`fieldsUnreviewedText`).
       const view = this.store.view();
       const fields = outcome.coreKeys.map((key) => ({ key, label: (view ? findField(view, key)?.field.label : null) ?? key }));
       const names = fields.map((f) => f.label);
       this.finishErrorFields.set(fields);
       this.finishError.set(
         outcome.code === ASSESSMENT_ERROR.FIELDS_UNREVIEWED
-          ? fieldsUnreviewedMessage(names)
+          ? this.fieldsUnreviewedText(names)
           : outcome.code === 'ASSESSMENT_CORE_UNDECIDED'
             ? this.store.mode() === 'tpb'
               ? escalatedUndecidedMessage(names)

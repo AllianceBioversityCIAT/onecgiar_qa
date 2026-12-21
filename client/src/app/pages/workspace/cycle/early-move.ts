@@ -136,7 +136,7 @@ export class EarlyMove {
     if (!t || t.apiId == null || !cells.length || this.moving() || !this.canMove()) return false;
     const apiId = t.apiId;
     // The kind this move started as: its toast and refusal are worded from it even if the drawer changes meanwhile (DD-12).
-    const kind: EarlyMoveTextKind = this.catchUp() ? 'catch-up' : 'step-three';
+    const kind: Exclude<EarlyMoveTextKind, 'step-two'> = this.catchUp() ? 'catch-up' : 'step-three';
     // Exactly the body as sent (same cells in another order are another body for the server).
     const signature = JSON.stringify([apiId, cells.map((c) => [c.programId, c.resultTypeKey])]);
     const key = this.pending?.signature === signature ? this.pending.key : newId();
@@ -147,7 +147,7 @@ export class EarlyMove {
     try {
       const started = await firstValueFrom(this.api.startEarly(apiId, t.name, cells, key));
       this.pending = null;
-      this.loads.track(t, started);
+      this.loads.track(t, started, kind);
       if (stillHere()) this.open.set(false);
       this.toasts.success(EARLY_COPY[kind].movedToast ?? EARLY_COPY['step-three'].movedToast ?? '');
       return true;

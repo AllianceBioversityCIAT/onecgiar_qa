@@ -155,11 +155,26 @@ describe('Worklist routes (e2e)', () => {
                 status: 'upcoming',
               },
             ],
+            roundTwoHasResults: false,
           },
         ],
         defaultTimelineId: 1,
         timeZone: 'Europe/Rome',
       });
+    });
+
+    // @akili-spec changes/round-two-sync-guard (RSG-R-5, DD-3, DD-7)
+    it('roundTwoHasResults flips to true when a round-2 membership is added, on the same timeline and caller', async () => {
+      a.world.memberships.push(membership(101, { round: 1 }));
+      const flagOf = async () => {
+        const res = await a.send('get', '/worklist/timelines');
+        expect(res.status).toBe(200);
+        return res.body.data.timelines.find((t: { id: number }) => t.id === 1)
+          .roundTwoHasResults;
+      };
+      expect(await flagOf()).toBe(false);
+      a.world.memberships.push(membership(102, { round: 2 }));
+      expect(await flagOf()).toBe(true);
     });
 
     it('an ADMIN is offered every timeline of the active cycle, with the role ADMIN', async () => {
@@ -251,6 +266,12 @@ describe('Worklist routes (e2e)', () => {
           not_finished: 0,
         },
         roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+        leadComments: {
+          disagreedPending: 0,
+          acceptedUnchangedPending: 0,
+          decided: 0,
+          total: 0,
+        },
       });
       expect(res.body.data.writable).toBe(true);
       expect(res.body.data.noActiveRole).toBe(false);
@@ -269,6 +290,7 @@ describe('Worklist routes (e2e)', () => {
         kp: null,
         comments: 0,
         answeredBySp: 0,
+        leadPending: { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 },
         assessedBy: [],
         status: 'pending',
         canOpen: true,
@@ -593,6 +615,57 @@ describe('Worklist routes (e2e)', () => {
       });
     });
 
+    describe('Lead pending filter and sort (changes/lead-round-two-worklist-counts, LWC-R-3, LWC-R-4)', () => {
+      const codesOf = (res: request.Response) =>
+        res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
+
+      beforeEach(() => {
+        a.world.memberships.push(
+          membership(101),
+          membership(102),
+          membership(103),
+        );
+      });
+
+      it.each([
+        ['leadPending=disagreed'],
+        ['leadPending=accepted_unchanged,none'],
+        ['sort=leadPending&dir=desc'],
+      ])('%s answers 200', async (query) => {
+        const res = await a.send('get', `/timelines/1/worklist?${query}`);
+        expect(res.status).toBe(200);
+      });
+
+      it('sort=leadPending pages with a numeric cursor, ties by code ascending', async () => {
+        const first = await a.send(
+          'get',
+          '/timelines/1/worklist?limit=1&sort=leadPending&dir=desc',
+        );
+        expect(first.status).toBe(200);
+        expect(codesOf(first)).toEqual([101]);
+        const cursor = first.body.meta.page.nextCursor as string;
+        const second = await a.send(
+          'get',
+          `/timelines/1/worklist?limit=1&sort=leadPending&dir=desc&cursor=${encodeURIComponent(cursor)}`,
+        );
+        expect(second.status).toBe(200);
+        expect(codesOf(second)).toEqual([102]);
+      });
+
+      it.each([
+        ['leadPending=other'],
+        ['leadPending='],
+        ['leadPending=disagreed,other'],
+        [`leadPending=${Array.from({ length: 51 }, () => 'none').join(',')}`],
+      ])('%s: 400 VALIDATION_FAILED on leadPending', async (query) => {
+        const res = await a.send('get', `/timelines/1/worklist?${query}`);
+        expectError(res, 400, 'VALIDATION_FAILED');
+        expect(res.body.error.fields).toEqual([
+          expect.objectContaining({ field: 'leadPending' }),
+        ]);
+      });
+    });
+
     it('an unassigned timeline is a 404 TIMELINES_NOT_FOUND, byte-equal to a missing one', async () => {
       a.world.memberships.push(membership(301, { timelineId: 2 }));
       const unassigned = await a.send('get', '/timelines/2/worklist');
@@ -881,7 +954,11 @@ describe('Worklist routes (e2e)', () => {
     const LEAD_STEP = 3;
     const codesOf = (res: request.Response) =>
       res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
-    const reviewer = (assessmentId: number, userId: number, minute: number) => ({
+    const reviewer = (
+      assessmentId: number,
+      userId: number,
+      minute: number,
+    ) => ({
       assessmentId,
       userId,
       asAdmin: false,
@@ -1057,6 +1134,7 @@ describe('Worklist routes (e2e)', () => {
         'cursor',
         'dir',
         'kpType',
+        'leadPending',
         'limit',
         'melia',
         'origin',

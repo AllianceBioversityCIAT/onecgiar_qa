@@ -10,6 +10,7 @@ import type { RomeMinute } from '../src/admin-config/rome-date.js';
 import {
   bearer,
   buildAssessmentApp,
+  seedEmptySnapshots,
   withoutRequestMeta,
   type AssessmentApp,
 } from './support/assessment-app.js';
@@ -115,6 +116,8 @@ describe('the ends of an assessment (e2e)', () => {
       resultTypeKey: 'policy_change',
       resultId: 777,
     });
+    // The round-1 sign-off reads the snapshot for the page's fields (changes/round-one-finish-all-fields).
+    await seedEmptySnapshots(a);
   }
 
   afterEach(async () => {
@@ -158,9 +161,13 @@ describe('the ends of an assessment (e2e)', () => {
         token: policy(),
         body: { validated: true, fieldKeys: [...CORE] },
       });
+      // Reviewer 2 approves every other Assessed field: the sign-off asks for all the page draws.
       const validate = await a.send('put', validationsPath(), {
         token: bearer('sub-policy2'),
-        body: { validated: true, fieldKeys: [NON_CORE] },
+        body: {
+          validated: true,
+          fieldKeys: ASSESSED.filter((key) => !CORE.includes(key)),
+        },
       });
       const finish = await a.send('post', finishPath(), {
         token: bearer('sub-policy2'),
@@ -212,7 +219,11 @@ describe('the ends of an assessment (e2e)', () => {
       await start();
       await a.send('put', validationsPath(), {
         token: policy(),
-        body: { validated: true, fieldKeys: [CORE[1], CORE[2]] },
+        // Every Assessed field but the commented core one is approved: the sign-off asks for all the page draws.
+        body: {
+          validated: true,
+          fieldKeys: ASSESSED.filter((key) => key !== CORE[0]),
+        },
       });
       // The comment create reads a snapshot, which the comments e2e covers; here the row is given.
       a.world.comments.push({
@@ -252,17 +263,53 @@ describe('the ends of an assessment (e2e)', () => {
       ]);
     });
 
-    it('409 ASSESSMENT_CORE_UNCOMMENTED carries the field keys in the response body, and stores nothing', async () => {
+    it('409 ASSESSMENT_FIELDS_UNREVIEWED carries every unreviewed Assessed field key, core or not, in the response body, and stores nothing', async () => {
       await start();
       const res = await a.send('post', finishPath(), { token: policy() });
-      expectError(res, 409, 'ASSESSMENT_CORE_UNCOMMENTED');
-      expect(res.body.error.fields).toEqual([...CORE]);
+      expectError(res, 409, 'ASSESSMENT_FIELDS_UNREVIEWED');
+      expect(res.body.error.fields).toEqual([...ASSESSED]);
+      // Role-neutral text: it names no "Release as is" to an assessor.
+      expect(res.body.error.message).not.toMatch(/Release as is/);
       expect(a.world.assessments).toEqual([]);
       expect(a.world.releases).toEqual([]);
     });
 
-    it('with no core field it signs off and the result stays pending', async () => {
+    it('RFA-R-1: a non-core field left grey is refused naming it, nothing is signed; approving it lets the sign-off through', async () => {
+      await start();
+      await a
+        .send('put', validationsPath(), {
+          token: policy(),
+          body: {
+            validated: true,
+            fieldKeys: ASSESSED.filter((key) => key !== NON_CORE),
+          },
+        })
+        .expect(200);
+      const refused = await a.send('post', finishPath(), { token: policy() });
+      expectError(refused, 409, 'ASSESSMENT_FIELDS_UNREVIEWED');
+      expect(refused.body.error.fields).toEqual([NON_CORE]);
+      expect(a.world.audits.map((x) => x.action)).toEqual(['validate']);
+      expect(a.world.reviewers.every((r) => r.signedAt === null)).toBe(true);
+
+      await a
+        .send('put', validationsPath(), {
+          token: policy(),
+          body: { validated: true, fieldKeys: [NON_CORE] },
+        })
+        .expect(200);
+      const signed = await a.send('post', finishPath(), { token: policy() });
+      expect(signed.status).toBe(200);
+      expect(signed.body.data.status).toBe('pending');
+    });
+
+    it('with no core field it signs off once every Assessed field the page draws is approved, and the result stays pending', async () => {
       await start([]);
+      await a
+        .send('put', validationsPath(), {
+          token: policy(),
+          body: { validated: true, fieldKeys: [...ASSESSED] },
+        })
+        .expect(200);
       const res = await a.send('post', finishPath(), { token: policy() });
       expect(res.status).toBe(200);
       expect(res.body.data.status).toBe('pending');
@@ -278,6 +325,13 @@ describe('the ends of an assessment (e2e)', () => {
         status: 'pending',
         fieldConfigVersion: 1,
       });
+      for (const fieldKey of ASSESSED) {
+        a.world.validations.push({
+          assessmentId: 1,
+          fieldKey,
+          validated: true,
+        });
+      }
       a.world.holdLockUntil = 5;
       const tokens = [
         policy(),

@@ -30,6 +30,7 @@ const pageCriteria = () =>
       meliaOnly: false,
       origins: [],
       assessorIds: [],
+      leadPending: [],
       q: null,
     },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },

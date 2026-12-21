@@ -176,6 +176,22 @@ describe('CycleStore', () => {
     expect(store.subTimelines()[0].version).toBe(2);
   });
 
+  it('a saved timeline keeps the round-2 answer of the list (only the list carries it); a fresh answer wins', async () => {
+    const listedBefore = store.listed();
+    await load([{ id: 2, status: 'active' }], [official, timeline({ roundTwoHasResults: false })]);
+    expect(store.listed()).toBe(listedBefore + 1);
+    const before = store.subTimelines()[0];
+    expect(before.roundTwoHasResults).toBe(false);
+    const saved = store.update(before, { name: 'Renamed', programs: [], types: [], steps: before.steps.map(stepRow) });
+    http.expectOne(`${API}/timelines/7`).flush(ok(timeline({ name: 'Renamed', version: 2 })));
+    expect(await saved).toEqual({ ok: true });
+    expect(store.subTimelines()[0]).toMatchObject({ name: 'Renamed', roundTwoHasResults: false });
+    expect(store.applySaved(timeline({ version: 3 }) as never).roundTwoHasResults).toBe(false);
+    expect(store.applySaved(timeline({ version: 4, roundTwoHasResults: true }) as never).roundTwoHasResults).toBe(true);
+    expect(store.subTimelines()[0].roundTwoHasResults).toBe(true);
+    expect(store.listed()).toBe(listedBefore + 1);
+  });
+
   it('edit on a stale version reloads in place and never resends', async () => {
     await load([{ id: 2, status: 'active' }]);
     const before = store.subTimelines()[0];

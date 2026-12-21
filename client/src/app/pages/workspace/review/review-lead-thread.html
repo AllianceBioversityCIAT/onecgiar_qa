@@ -118,12 +118,27 @@
         }
 
         @if (showChoices(item)) {
-          <div class="flex flex-wrap items-center gap-2" role="group" [attr.aria-label]="'Decision on the comment by ' + item.who">
-            @for (c of item.choices; track c.kind) {
-              <button hlmBtn qaBtn [tone]="againstProgram(c.kind) ? 'secondary' : 'primary'" size="sm" type="button" [attr.aria-describedby]="'lead-thread-text-' + id" [disabled]="anyBusy()" (click)="start(item, c.kind)">{{ c.label }}</button>
-            }
-            @if (changing() === id) {
-              <button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="cancel()">Cancel</button>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2" role="group" [attr.aria-label]="'Decision on the comment by ' + item.who">
+              @for (c of item.choices; track c.kind) {
+                <button hlmBtn qaBtn [tone]="againstProgram(c.kind) ? 'secondary' : 'primary'" size="sm" type="button" [attr.aria-describedby]="'lead-thread-text-' + id" [disabled]="anyBusy()" (click)="start(item, c.kind)">{{ c.label }}</button>
+              }
+              @if (changing() === id) {
+                <button hlmBtn qaBtn tone="link" size="sm" type="button" (click)="cancel()">Cancel</button>
+              }
+            </div>
+            @let tips = choiceTips(item);
+            @if (tips.length) {
+              <!-- R2-6 / R2-7 (Mariagiulia, 2026-12-19): where each choice sends the comment. Its own ⓘ button, so a tap on a
+                   phone opens the text instead of the decision editor; focus and Esc work as on every qaTooltip. -->
+              <button type="button" [qaTooltip]="choiceHelp" aria-label="What each choice does" data-testid="lead-choice-help" class="relative flex size-4 flex-none items-center justify-center rounded-full p-0 text-(--text-muted) before:absolute before:-inset-2 before:content-[''] hover:text-(--primary) focus-visible:shadow-(--focus-ring) focus-visible:outline-none"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01" /></svg></button>
+              <ng-template #choiceHelp>
+                <qa-tooltip-content title="What each choice does">
+                  @for (t of tips; track t.label) {
+                    <span class="block"><span class="font-semibold text-(--text)">{{ t.label }}:</span> {{ t.text }}</span>
+                  }
+                </qa-tooltip-content>
+              </ng-template>
             }
           </div>
         }

@@ -20,7 +20,9 @@ import {
   MAX_WORKLIST_LIMIT,
 } from '../worklist.service.js';
 import {
+  LEAD_PENDING_FILTERS,
   WORKLIST_SORT_KEYS,
+  type LeadPendingFilter,
   type SortDirection,
   type WorklistSortKey,
 } from '../worklist.store.js';
@@ -141,6 +143,20 @@ export class ListWorklistQuery {
   @IsIn(['new', 'updated'], { each: true })
   origin?: ('new' | 'updated')[];
 
+  // @akili-spec changes/lead-round-two-worklist-counts (LWC-R-3, LWC-R-9)
+  @ApiPropertyOptional({
+    type: [String],
+    enum: LEAD_PENDING_FILTERS,
+    description:
+      "The Lead's round-2 comments still to decide, comma-separated, combined with OR: `disagreed` = at least one disagreed comment pending, `accepted_unchanged` = at least one accepted-unchanged comment pending, `none` = a round-2 row with nothing left to decide (a round-1 row never matches `none`)",
+  })
+  @IsOptional()
+  @Transform(toList)
+  @IsArray()
+  @ArrayMaxSize(MAX_CSV_VALUES)
+  @IsIn(LEAD_PENDING_FILTERS, { each: true })
+  leadPending?: LeadPendingFilter[];
+
   @ApiPropertyOptional({
     type: String,
     maxLength: 200,
@@ -155,6 +171,8 @@ export class ListWorklistQuery {
     type: String,
     enum: WORKLIST_SORT_KEYS,
     default: 'code',
+    description:
+      '`leadPending` orders by the Lead round-2 comments still to decide (disagreed plus accepted unchanged); a round-1 row counts 0',
   })
   @IsOptional()
   @IsIn(WORKLIST_SORT_KEYS)

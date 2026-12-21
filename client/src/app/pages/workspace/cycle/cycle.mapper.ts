@@ -107,6 +107,7 @@ export function toViewTimeline(t: ApiTimeline, cat: CycleCatalogs): Timeline {
     id: official ? OFFICIAL_ID : String(t.id),
     apiId: t.id,
     version: t.version,
+    roundTwoHasResults: t.roundTwoHasResults,
     name: t.name,
     kind: official ? 'Official' : 'Sub-timeline',
     status: STATUS[t.status] ?? 'Scheduled',

@@ -1,4 +1,5 @@
 import { Component, DOCUMENT, ElementRef, Injector, OnInit, afterNextRender, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HlmField, HlmFieldDescription } from '@spartan/field';
 import { HlmInput } from '@spartan/input';
 import { EarlyCellRef } from '../../../core/api/loads.models';
@@ -10,6 +11,8 @@ import { CycleStore, TimelineSaveOutcome } from './cycle-store';
 import { CycleLoads } from './cycle-loads';
 import { EarlyMove } from './early-move';
 import { EarlyMoveDrawer } from './early-move-drawer';
+import { RoundTwoChoice } from './round-two-choice';
+import { RoundTwoChoiceDrawer } from './round-two-choice-drawer';
 import { StepTwoMove } from './step-two-move';
 import { Timeline } from './cycle.mock';
 import { MenuAction, formatNumber, isStepInForce, loadTargets, stepRow, stepState, timelineNow, timelineStart, timelineVM } from './cycle.logic';
@@ -44,8 +47,8 @@ const EMPTY_TIMELINE: Timeline = { id: '', name: '', kind: 'Sub-timeline', statu
  */
 @Component({
   selector: 'qa-cycle-view',
-  imports: [QaButtonImports, HlmField, HlmFieldDescription, HlmInput, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer, EarlyMoveDrawer],
-  providers: [CycleStore, CycleLoads, EarlyMove, StepTwoMove],
+  imports: [QaButtonImports, HlmField, HlmFieldDescription, HlmInput, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer, EarlyMoveDrawer, RoundTwoChoiceDrawer],
+  providers: [CycleStore, CycleLoads, EarlyMove, StepTwoMove, RoundTwoChoice],
   templateUrl: './cycle-view.html',
 })
 export class CycleView implements OnInit {
@@ -64,6 +67,8 @@ export class CycleView implements OnInit {
     const id = this.stepTwo.timeline()?.apiId;
     return id != null ? this.stepTwo.stateOf(id) : null;
   });
+  /** The round-2 choice drawer's service (round-two-bring-in-choices): card B asks the view for the load drawer. */
+  private readonly roundTwoChoice = inject(RoundTwoChoice);
   private readonly toasts = inject(Toasts);
   private readonly injector = inject(Injector);
   /** Minute in Rome: the cards, menus and load offers below run again when it moves (N-3). */
@@ -82,13 +87,13 @@ export class CycleView implements OnInit {
   protected readonly officialVM = computed(() => {
     const t = this.official();
     this.clock.minute(); // timelineVM reads the clock inside (step states, "Opens today", round in force)
-    return t ? timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t), this.isStepTwoMoved(t)) : null;
+    return t ? timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t), this.isStepTwoMoved(t), this.roundTwoEmpty(t)) : null;
   });
   /** The Sub-timelines section lists sub-timelines only; the official timeline has its own card. */
   private readonly subs = computed(() => this.timelines().filter((t) => t.kind === 'Sub-timeline'));
   private readonly liveList = computed(() => this.subs().filter((t) => t.status !== 'Closed').sort(byStartDesc));
   private readonly closedList = computed(() => this.subs().filter((t) => t.status === 'Closed').sort(byStartDesc));
-  protected readonly liveVMs = computed(() => (this.clock.minute(), this.liveList().map((t) => timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t), this.isStepTwoMoved(t)))));
+  protected readonly liveVMs = computed(() => (this.clock.minute(), this.liveList().map((t) => timelineVM(t, this.loadable().has(t.id), this.isEarlyOpen(t), this.isStepTwoMoved(t), this.roundTwoEmpty(t)))));
   /** Timelines holding an early move: an `early` load in GET loads, or a readiness read that counts moved results. */
   private readonly earlyOpenIds = computed(() => new Set([...this.loads.earlyTimelines(), ...this.early.movedTimelines()]));
   protected readonly closedVMs = computed(() => (this.clock.minute(), this.closedList().map((t) => timelineVM(t))));
@@ -152,6 +157,8 @@ export class CycleView implements OnInit {
   constructor() {
     // Read after the first render, in the browser only: the server render and hydration both start closed.
     afterNextRender(() => this.openBatches.set(readOpenBatches()));
+    // Card B of the choice drawer: the same load drawer the `···` item opens, for that timeline.
+    this.roundTwoChoice.openLoad.pipe(takeUntilDestroyed()).subscribe((timelineId) => this.openLoad({ timelineId }));
     // Runs before the template drops the button: note whether it holds the focus…
     effect(() => {
       if (this.mainFoldable()) return;
@@ -181,6 +188,16 @@ export class CycleView implements OnInit {
 
   private isEarlyOpen(t: Timeline): boolean {
     return t.apiId != null && this.earlyOpenIds().has(t.apiId);
+  }
+
+  /**
+   * Round 2 is known to be empty (round-two-sync-guard RSG-R-1, DD-6): the server says so, no early move or catch-up is
+   * recorded for this timeline this session, and none of its loads runs. An absent field is unknown, never empty; so is
+   * a `false` read before a round-2 load into the timeline ended (the quiet refresh after it may have failed).
+   */
+  protected roundTwoEmpty(t: Timeline): boolean {
+    if (t.roundTwoHasResults !== false || this.isEarlyOpen(t) || this.loads.active()?.timelineId === t.id) return false;
+    return t.apiId == null || this.loads.roundTwoLoaded().get(t.apiId) !== this.store.listed();
   }
 
   /** The timeline's step 1 → 2 matrix counts results already moved to the programs step. */

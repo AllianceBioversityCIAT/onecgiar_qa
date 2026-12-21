@@ -27,6 +27,7 @@ const row = (extra: Partial<WorklistRow> = {}): WorklistRow => ({
   resultType: { key: 'KP', label: 'Knowledge product' },
   comments: 2,
   answeredBySp: 0,
+  leadPending: { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 },
   assessedBy: [
     { id: 1, nickname: 'Ana' },
     { id: 2, nickname: null, admin: true },

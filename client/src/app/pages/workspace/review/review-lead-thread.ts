@@ -2,7 +2,7 @@
 import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
 import { DecisionKind } from '../../../core/api/assessment.models';
-import { QaButtonImports } from '../../../ui';
+import { QaButtonImports, QaTooltipImports } from '../../../ui';
 import { ReviewDeleteComment } from './review-delete-comment';
 import { ReviewQuickComments } from './review-quick-comments';
 import { ResponseTone, ThreadItemVm } from './review-model';
@@ -16,6 +16,21 @@ const EDITOR_TITLES: Readonly<Record<DecisionKind, string>> = {
   tpb_agree_program: 'Why side with the program?',
   tpb_agree_assessor: 'Why side with the assessor?',
   ppu_done: 'Note (optional)',
+};
+
+/**
+ * R2-6 / R2-7 (Mariagiulia, 2026-12-19): what each Lead and TPB choice does, in the ⓘ next to the buttons. Behavior from
+ * docs/qa-context.md § Flow 3 and the server's decide-comment.body.ts. A kind with no text gets no line.
+ */
+const CHOICE_TIPS: Readonly<Partial<Record<DecisionKind, string>>> = {
+  agree_program: "The program's answer stands. The field turns green and the comment closes when the review ends.",
+  escalate: 'Sends the comment to the Third-Party Broker (TPB), who decides between the program and the assessor. The field stays grey until then.',
+  not_implemented:
+    'The program accepted the change, but it is not in the Reporting Tool. It goes to the PPU (the team that applies changes in the Reporting Tool), not to the TPB. The field stays grey until the PPU marks it done.',
+  // R2-7: the TPB's choices (qa-context § Flow 4, decide-comment.body.ts, assessment.service.ts applyTpbDecisions).
+  tpb_agree_program: "The program's answer stands. The comment closes, and the field turns green once every escalated comment on it sides with the program.",
+  tpb_agree_assessor:
+    "The assessor's comment stands. The field stays grey, and when you finish it goes to the PPU (the team that applies changes in the Reporting Tool) as Pending PPU.",
 };
 
 /** The decision being written: on which comment, which kind. */
@@ -43,7 +58,7 @@ interface Editing {
  */
 @Component({
   selector: 'qa-review-lead-thread',
-  imports: [FormField, QaButtonImports, ReviewDeleteComment, ReviewQuickComments],
+  imports: [FormField, QaButtonImports, QaTooltipImports, ReviewDeleteComment, ReviewQuickComments],
   templateUrl: './review-lead-thread.html',
   host: { class: 'block' },
 })
@@ -143,6 +158,11 @@ export class ReviewLeadThread {
 
   protected isEditing(item: ThreadItemVm): boolean {
     return this.editing()?.commentId === item.commentId;
+  }
+
+  /** R2-6 / R2-7: the offered choices that have an explanation, in the order of the buttons. */
+  protected choiceTips(item: ThreadItemVm): readonly { readonly label: string; readonly text: string }[] {
+    return item.choices.flatMap((c) => (CHOICE_TIPS[c.kind] ? [{ label: c.label, text: CHOICE_TIPS[c.kind] as string }] : []));
   }
 
   /** The choice buttons show on a comment with no decision, or after "Change". */

@@ -186,6 +186,7 @@ describe('the timeline option `earlyOpen` (DD-8)', () => {
       'step',
       'roleSteps',
       'steps',
+      'roundTwoHasResults',
     ]);
     expect(moved).toEqual({
       id: 1,
@@ -245,6 +246,7 @@ describe('the timeline option `earlyOpen` (DD-8)', () => {
         },
       ],
       earlyOpen: true,
+      roundTwoHasResults: true,
     });
   });
 

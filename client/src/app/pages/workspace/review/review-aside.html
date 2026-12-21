@@ -10,7 +10,9 @@
       <button
         type="button"
         [attr.aria-current]="s.active ? 'step' : null"
-        [title]="sectionTitle(s)"
+        [qaTooltip]="sectionTip(s)"
+        qaTooltipPosition="right"
+        [qaTooltipTouch]="false"
         [attr.aria-label]="sectionTitle(s)"
         class="relative flex size-10 flex-none items-center justify-center rounded-lg font-(family-name:--qa-mono) text-(length:--fs-13) font-semibold focus-visible:shadow-(--focus-ring) focus-visible:outline-none"
         [class]="s.active ? 'bg-(--surface-5) text-(--text) hover:bg-(--surface-5)' : 'text-(--text-4) hover:bg-(--surface-2)'"
@@ -84,6 +86,9 @@
       <button
         type="button"
         [attr.aria-current]="s.active ? 'step' : null"
+        [qaTooltip]="sectionTip(s)"
+        [qaTooltipPosition]="narrow() ? 'bottom' : 'right'"
+        [qaTooltipTouch]="false"
         class="flex min-h-11 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left text-(length:--fs-14) focus-visible:shadow-(--focus-ring) focus-visible:outline-none"
         [class]="(narrow() ? 'border whitespace-nowrap ' + (s.active ? 'border-(--border-strong) ' : 'border-(--border) ') : 'whitespace-normal ') + (s.active ? 'bg-(--surface-5) font-semibold text-(--text) hover:bg-(--surface-5)' : 'font-medium text-(--text-2) hover:bg-(--surface-2)')"
         (click)="go.emit(i)"

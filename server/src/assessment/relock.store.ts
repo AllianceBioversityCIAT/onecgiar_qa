@@ -128,6 +128,8 @@ export interface RelockWriteStore {
     reopenId: number,
     at: Date,
   ): Promise<ReopenSettledCounts | undefined>;
+  /** One statement, ON the transaction: whether the membership has a re-lock Reporting answered `taken` (round-1 Finish reads it under the lock). */
+  hasTakenRelock(timelineResultId: number): Promise<boolean>;
 }
 
 // ---- Drizzle adapters --------------------------------------------------------
@@ -362,13 +364,7 @@ export class DrizzleRelockStore implements RelockStore {
   }
 
   buildHasTaken(timelineResultId: number) {
-    return this.db
-      .select({ one: sql<number>`1` })
-      .from(r)
-      .where(
-        and(eq(r.timelineResultId, timelineResultId), eq(r.status, 'taken')),
-      )
-      .limit(1);
+    return takenRelockQuery(this.db, timelineResultId);
   }
 
   async hasTakenRelock(timelineResultId: number): Promise<boolean> {
@@ -376,11 +372,31 @@ export class DrizzleRelockStore implements RelockStore {
   }
 }
 
+/** The FR-6 read, shared by the pool store and the transaction-bound one so both answer from the same statement. */
+function takenRelockQuery(
+  db: Pick<DrizzleDB, 'select'>,
+  timelineResultId: number,
+) {
+  return db
+    .select({ one: sql<number>`1` })
+    .from(r)
+    .where(and(eq(r.timelineResultId, timelineResultId), eq(r.status, 'taken')))
+    .limit(1);
+}
+
 type RelockWriteDb = Pick<DrizzleDB, 'select' | 'update'>;
 
 /** Drizzle adapter of `RelockWriteStore`, built ON a transaction by the unit of work. */
 export class DrizzleRelockWriteStore implements RelockWriteStore {
   constructor(private readonly db: RelockWriteDb) {}
+
+  buildHasTaken(timelineResultId: number) {
+    return takenRelockQuery(this.db, timelineResultId);
+  }
+
+  async hasTakenRelock(timelineResultId: number): Promise<boolean> {
+    return (await this.buildHasTaken(timelineResultId)).length > 0;
+  }
 
   buildSettle(settle: RelockSettle) {
     return this.db

@@ -157,7 +157,7 @@ describe('EarlyMove', () => {
       expect(await early.move(SP03)).toBe(true);
       expect(api.startEarly).toHaveBeenCalledWith(58, 'December batch', SP03, expect.any(String));
       expect(keys()[0]).toBeTruthy();
-      expect(loads.track).toHaveBeenCalledWith(T58, { id: 50, status: 'running' });
+      expect(loads.track).toHaveBeenCalledWith(T58, { id: 50, status: 'running' }, 'step-three');
       expect(early.open()).toBe(false);
       expect(early.error()).toBeNull();
     });
@@ -297,7 +297,7 @@ describe('EarlyMove', () => {
       answer.next({ id: 50, status: 'running' });
       answer.complete();
       expect(await done).toBe(true);
-      expect(loads.track).toHaveBeenCalledWith(T58, { id: 50, status: 'running' });
+      expect(loads.track).toHaveBeenCalledWith(T58, { id: 50, status: 'running' }, 'step-three');
       expect(early.open()).toBe(true);
       expect(early.timeline()).toBe(T59);
     });
@@ -369,6 +369,13 @@ describe('EarlyMove, round-2 catch-up', () => {
     early.openDrawer(T58);
     await early.move(SP03);
     expect(toasts.success).toHaveBeenLastCalledWith('Results are moving to step 3. Lead assessors can review them as they arrive.');
+  });
+
+  it('an accepted catch-up tracks the load as a catch-up, so its summary is titled for round 2', async () => {
+    const track = TestBed.inject(CycleLoads).track as ReturnType<typeof vi.fn>;
+    early.openDrawer(T58, true);
+    await early.move(SP03);
+    expect(track).toHaveBeenCalledWith(T58, { id: 50, status: 'running' }, 'catch-up');
   });
 
   it('a refusal in the open catch-up drawer reads the catch-up words', async () => {

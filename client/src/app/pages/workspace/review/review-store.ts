@@ -28,7 +28,7 @@ import { AuthSession } from '../../../core/auth/auth-session';
 import { ApiError, toApiError } from '../../../core/http/api-envelope';
 import { Toasts } from '../../../core/http/toasts';
 import { reloadAfterReplay } from '../../../core/http/write-events';
-import { ReviewerMode, isRemoved, reviewerModeOf, toReviewVm, tpbNeverReviews } from './review.mapper';
+import { EARLIER_ROUND_BANNER, ReviewerMode, isRemoved, reviewerModeOf, toReviewVm, tpbNeverReviews } from './review.mapper';
 import type { RoundSummaries } from './review-round-switch';
 
 export type ReviewLoadState = 'loading' | 'ready' | 'error';
@@ -51,7 +51,10 @@ export type WithdrawOutcome = { readonly ok: true } | { readonly ok: false; read
 export type AnswerOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
 /**
- * `coreKeys`: the core fields still neither green nor commented (409 `ASSESSMENT_CORE_UNCOMMENTED`).
+ * `coreKeys`: the fields the server named in its 409, whatever the code (a name kept from the core-only days): the core
+ * fields still neither green nor commented (`ASSESSMENT_CORE_UNCOMMENTED`, which no round-1 Finish sends any more), the
+ * Assessed fields nobody reviewed (`ASSESSMENT_FIELDS_UNREVIEWED`: the round-1 sign-off and the Admin's Finish after the
+ * close) or the core fields without a decision (`ASSESSMENT_CORE_UNDECIDED`, round 2).
  * `message` is '' when the page was out of date: it was read again and the reason said in a toast.
  */
 export type FinishOutcome =
@@ -241,7 +244,14 @@ export class ReviewStore implements OnDestroy {
     // acting Admin is taken for that case, like `signoffMode`.
     const one = this.stepOne();
     const closed = view.round !== 2 && (one ? one.state === 'closed' : this.actingRoles().length > 0);
-    return toReviewVm(view, !this.readOnly(), this.me(), this.mode(), closed);
+    const built = toReviewVm(view, !this.readOnly(), this.me(), this.mode(), closed);
+    // DD-6: an acting Admin's round-1 Finish waits while the step read is on its way (it always ends: `stepReadPending`).
+    const vm = this.stepReadPending() && built.canFinish ? { ...built, canFinish: false } : built;
+    // Round 1 has no "Act as": the Admin's "pick a role" banner would point at nothing there, and a round 1 the API
+    // calls writable would show no notice at all. An Admin with no role keeps "you are not assigned" (Round 2 is no
+    // better for it).
+    const pickRole = view.readOnlyReason === 'admin_read_only' && !!view.actingRoles?.length;
+    return this.viewingEarlier() && (pickRole || vm.banner === null) ? { ...vm, banner: EARLIER_ROUND_BANNER } : vm;
   });
 
   /**
@@ -336,6 +346,14 @@ export class ReviewStore implements OnDestroy {
    * still open (Finish is then a sign-off) and the day it closes. `null` until read, or when it could not be.
    */
   readonly stepOne = signal<StepOneInfo | null>(null);
+  /**
+   * changes/round-one-finish-all-fields (DD-6): the step read of an acting Admin's round-1 page is on its way. Set before
+   * the view is marked ready, cleared by `loadStepOne` on every exit (found, not found, failed, result changed) and
+   * reset by `load`. While it is true `vm().canFinish` is false: the page would otherwise name fields from "unknown =
+   * closed" that the server does not ask once step 1 turns out to be open. It never outlives the read, so Finish
+   * never stays disabled; an unknown step ends with today's view and the server's 409 decides.
+   */
+  readonly stepReadPending = signal(false);
   /** Round 2 (Lead): the decision write on its way (one at a time), or null. */
   readonly deciding = signal<DecidingState | null>(null);
   /** Round 2 (Lead): why the last decision on a comment was refused, by comment id (shown next to its control). */
@@ -442,6 +460,7 @@ export class ReviewStore implements OnDestroy {
     this.clarifyClosed.set(false);
     this.stepOne.set(null);
     this.stepOneAsked = false;
+    this.stepReadPending.set(false);
     this.releasing.set(false);
     this.threadsSeq++;
     const resultCode = positiveInt(code);
@@ -473,13 +492,17 @@ export class ReviewStore implements OnDestroy {
       this.timelineId.set(timelineId);
       this.resultCode.set(resultCode);
       this.hasEarlier.set(hasEarlierRound(view));
+      // DD-6: an acting Admin's Finish waits for the step read below; the flag is up before the view is marked ready.
+      const readsStep = view.round !== 2 && (view.actingRoles?.length ?? 0) > 0;
+      if (readsStep) this.stepReadPending.set(true);
       this.view.set(view);
       this.state.set('ready');
       void this.loadThreads({ timelineId, resultCode }, view);
       // An Admin acting: until step 1 is known the page takes it for closed and hides nothing (`vm`), so read it now, not
       // only when Finish is pressed. Best effort and once (`stepOneAsked`); a failed read keeps the cautious reading.
-      if (view.round !== 2 && (view.actingRoles?.length ?? 0) > 0) void this.loadStepOne();
+      if (readsStep) void this.loadStepOne();
     } catch (error) {
+      if (seq === this.seq) this.stepReadPending.set(false);
       const e = toApiError(error);
       // 404 / 403: the result does not exist or is not in the caller's scope; reading it again gives the same answer.
       // The server's catalog text says why (e.g. "not available to you in this timeline"); keep it.
@@ -494,8 +517,15 @@ export class ReviewStore implements OnDestroy {
    * is known and the page keeps the neutral wording.
    */
   async loadStepOne(): Promise<void> {
+    const load = this.seq;
     const at = this.target();
-    if (!at || this.view()?.round === 2 || this.stepOne() !== null || this.stepOneAsked) return;
+    if (!at || this.view()?.round === 2 || this.stepOne() !== null) {
+      // Nothing to read, so nothing to wait for.
+      this.stepReadPending.set(false);
+      return;
+    }
+    // One request per result: the call that asked owns the "step read pending" flag, a second caller leaves it alone.
+    if (this.stepOneAsked) return;
     this.stepOneAsked = true;
     try {
       const list = await firstValueFrom(this.api.timelines(true));
@@ -507,6 +537,9 @@ export class ReviewStore implements OnDestroy {
       this.stepOne.set({ state: step.state, closesOn: day ? formatDay(day) : '' });
     } catch {
       // No date: the confirm step says "until step 1 closes".
+    } finally {
+      // DD-6: every exit ends the wait, so Finish never stays disabled; a load of another result owns its own flag.
+      if (load === this.seq) this.stepReadPending.set(false);
     }
   }
 
@@ -796,7 +829,9 @@ export class ReviewStore implements OnDestroy {
       if (!this.still(at)) return { ok: false, message: e.message };
       if (e.code === ASSESSMENT_ERROR.CORE_UNCOMMENTED) return { ok: false, message: e.message, coreKeys: e.fieldKeys };
       if (e.code === ASSESSMENT_ERROR.FIELDS_UNREVIEWED) {
-        // FR-10: the Admin's Finish after the close, with Assessed fields nobody reviewed: name them, nothing was written.
+        // Assessed fields nobody reviewed, nothing was written: the round-1 sign-off with step 1 open (the page thought them
+        // reviewed, e.g. a teammate withdrew a comment; RFA-R-1) or the Admin's Finish after the close (FR-10). Read the
+        // result again so the cards and the footer agree, and name the fields from the answer.
         await this.reload();
         return { ok: false, message: e.message, code: e.code, coreKeys: e.fieldKeys };
       }

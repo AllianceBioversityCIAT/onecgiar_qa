@@ -4,7 +4,7 @@ import { FieldVm } from './review-model';
 import { clarificationThread, comment, field, programResponse, viewFixture } from './review.api-fixture';
 import { roundTwoViewFixture, threadItem as threadItemOf, withThread } from './review.round2-fixture';
 import { toHeaderVm } from './review.mapper';
-import { coreUncommentedMessage, coreUndecidedMessage, deleteOpen, findField, formatValue, pendingAnswers, pendingAnswersBanner, readOnlyBanner, returnsOnAnyComment, toCommentVm, toDrawerVm, toFieldVm, toReviewVm, withPendingAnswers, withdrawOpen } from './review.mapper';
+import { coreUncommentedMessage, coreUndecidedMessage, deleteOpen, findField, formatValue, pendingAnswers, pendingAnswersBanner, readOnlyBanner, returnsOnAnyComment, roundOneUnreviewedMessage, toCommentVm, toDrawerVm, toFieldVm, toReviewVm, withPendingAnswers, withdrawOpen } from './review.mapper';
 
 const byLabel = (fields: readonly FieldVm[], label: string): FieldVm =>
   fields.find((f) => f.label === label)!;
@@ -930,19 +930,25 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     });
     const coreGreen = (v: AssessmentView): AssessmentView => everyField(v, (f) => (f.core ? { ...f, validated: true } : f));
     const atStep = (v: AssessmentView, position: number): AssessmentView => ({ ...v, header: { ...v.header, step: { position, name: 'Step' } } });
+    /**
+     * changes/round-one-finish-all-fields (RFA-R-2): a round-1 page names every shown Assessed field neither approved nor
+     * commented, core or not. These rows pin the CORE rules, so the fixture's grey non-core Assessed fields (Countries,
+     * Regions) are approved first; the non-core rule itself is in `review.field-state.spec.ts`.
+     */
+    const fixture = (): AssessmentView => everyField(viewFixture(), (f) => (f.mode === 'assessed' && !f.core ? { ...f, validated: true } : f));
 
     /** toc.entries (core, grey in the fixture) with a comment that still stands. */
     const tocCommented = (v: AssessmentView): AssessmentView =>
       everyField(v, (f) => (f.key === 'toc.entries' ? { ...f, comments: [comment({ id: 9 })] } : f));
 
     it('P2-4138: a grey core field with no comment is refused by the server, so no outcome is announced and the field is named', () => {
-      const page = toReviewVm(viewFixture()); // toc.entries is core, grey and has no comment
+      const page = toReviewVm(fixture()); // toc.entries is core, grey and has no comment
       expect(page.finishTo).toBe('');
       expect(page.finishBlockedBy).toEqual(['ToC contributions']);
     });
 
     it('P2-4138: a core field whose only comment was withdrawn still blocks it (the server reads non-withdrawn comments)', () => {
-      const withdrawn = everyField(viewFixture(), (f) =>
+      const withdrawn = everyField(fixture(), (f) =>
         f.key === 'toc.entries' ? { ...f, comments: [comment({ id: 9, state: 'withdrawn', withdrawnAt: '2026-11-12T11:00:00.000Z' })] } : f,
       );
       expect(toReviewVm(withdrawn).finishBlockedBy).toEqual(['ToC contributions']);
@@ -950,14 +956,14 @@ describe('review.mapper (API assessment view → Review view models)', () => {
     });
 
     it('F-034: a grey core field WITH a comment that still stands is Assessed (step 2 not started), nothing blocks it', () => {
-      const page = toReviewVm(tocCommented(viewFixture()));
+      const page = toReviewVm(tocCommented(fixture()));
       expect(page.finishBlockedBy).toEqual([]);
       expect(page.finishTo).toBe('Assessed');
     });
 
     it('F-009: a comment counts as the field handled everywhere the page counts progress (round 1)', () => {
-      const before = toReviewVm(viewFixture());
-      const after = toReviewVm(tocCommented(viewFixture()));
+      const before = toReviewVm(fixture());
+      const after = toReviewVm(tocCommented(fixture()));
       const toc = (vm: typeof before) => vm.sections.find((s) => s.isToc)!;
       expect(after.resolved).toBe(before.resolved + 1);
       expect(toc(after).open).toBe(toc(before).open - 1);
@@ -968,49 +974,49 @@ describe('review.mapper (API assessment view → Review view models)', () => {
 
     it('F-009: a withdrawn comment puts the field back to pending', () => {
       const withdrawn = toReviewVm(
-        everyField(viewFixture(), (f) =>
+        everyField(fixture(), (f) =>
           f.key === 'toc.entries' ? { ...f, comments: [comment({ id: 9, state: 'withdrawn', withdrawnAt: '2026-11-12T11:00:00.000Z' })] } : f,
         ),
       );
       const toc = withdrawn.sections.find((s) => s.isToc)!;
       expect(toc.toc!.reviewed).toBe(0);
-      expect(toc.open).toBe(toReviewVm(viewFixture()).sections.find((s) => s.isToc)!.open);
-      expect(withdrawn.resolved).toBe(toReviewVm(viewFixture()).resolved);
+      expect(toc.open).toBe(toReviewVm(fixture()).sections.find((s) => s.isToc)!.open);
+      expect(withdrawn.resolved).toBe(toReviewVm(fixture()).resolved);
     });
 
     it('names every blocking core field, in page order', () => {
-      const two = everyField(viewFixture(), (f) => (f.key === 'general.title' ? { ...f, validated: false } : f));
+      const two = everyField(fixture(), (f) => (f.key === 'general.title' ? { ...f, validated: false } : f));
       expect(toReviewVm(two).finishBlockedBy).toEqual(['Title of Result', 'ToC contributions']);
     });
 
     it('every core green and no comment at all: Quality Assessed, nothing blocks it', () => {
-      const clean = everyField(coreGreen(viewFixture()), (f) => ({ ...f, comments: [] }));
+      const clean = everyField(coreGreen(fixture()), (f) => ({ ...f, comments: [] }));
       expect(toReviewVm(clean).finishBlockedBy).toEqual([]);
       expect(toReviewVm(clean).finishTo).toBe('Quality Assessed');
     });
 
     it('step 1: a comment that still stands, on a field that is not core, returns it even with every core green', () => {
       // The fixture: step 1, one open comment on general.description (not core).
-      expect(toReviewVm(coreGreen(viewFixture())).finishTo).toBe('Assessed');
+      expect(toReviewVm(coreGreen(fixture())).finishTo).toBe('Assessed');
     });
 
     it('step 1: a comment on a key outside the catalog ("Other fields") counts too', () => {
-      const clean = everyField(coreGreen(viewFixture()), (f) => ({ ...f, comments: [] }));
+      const clean = everyField(coreGreen(fixture()), (f) => ({ ...f, comments: [] }));
       const view = { ...clean, other: [field({ key: 'legacy.note', label: 'legacy.note', mode: 'view', comments: [comment()] })] };
       expect(toReviewVm(view).finishTo).toBe('Assessed');
     });
 
     it('step 1: with no comment left (none, or only withdrawn ones) every core green is Quality Assessed', () => {
-      const none = everyField(coreGreen(viewFixture()), (f) => ({ ...f, comments: [] }));
+      const none = everyField(coreGreen(fixture()), (f) => ({ ...f, comments: [] }));
       expect(toReviewVm(none).finishTo).toBe('Quality Assessed');
-      const withdrawnOnly = everyField(coreGreen(viewFixture()), (f) => ({ ...f, comments: f.comments.filter((c) => c.state === 'withdrawn') }));
+      const withdrawnOnly = everyField(coreGreen(fixture()), (f) => ({ ...f, comments: f.comments.filter((c) => c.state === 'withdrawn') }));
       expect(toReviewVm(withdrawnOnly).finishTo).toBe('Quality Assessed');
     });
 
     it('a later step counts the core fields only: every core green is Quality Assessed, comments or not', () => {
-      expect(toReviewVm(atStep(coreGreen(viewFixture()), 3)).finishTo).toBe('Quality Assessed');
-      expect(toReviewVm(atStep(tocCommented(viewFixture()), 3)).finishTo).toBe('Assessed'); // toc.entries grey, commented
-      expect(toReviewVm(atStep(viewFixture(), 3)).finishTo).toBe(''); // toc.entries grey with no comment: refused
+      expect(toReviewVm(atStep(coreGreen(fixture()), 3)).finishTo).toBe('Quality Assessed');
+      expect(toReviewVm(atStep(tocCommented(fixture()), 3)).finishTo).toBe('Assessed'); // toc.entries grey, commented
+      expect(toReviewVm(atStep(fixture(), 3)).finishTo).toBe(''); // toc.entries grey with no comment: refused
     });
 
     it('coreUncommentedMessage: the same words the page shows for the 409 ASSESSMENT_CORE_UNCOMMENTED', () => {
@@ -1019,11 +1025,18 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(coreUncommentedMessage([])).toBe('');
     });
 
+    it('roundOneUnreviewedMessage (RFA-R-2): says "field", never "core field", and never offers "release as is"', () => {
+      expect(roundOneUnreviewedMessage(['Result level'])).toBe('Approve or comment on this field first: Result level.');
+      expect(roundOneUnreviewedMessage(['Result level', 'Countries'])).toBe('Approve or comment on these fields first: Result level, Countries.');
+      expect(roundOneUnreviewedMessage([])).toBe('');
+      expect(roundOneUnreviewedMessage(['A', 'B'])).not.toMatch(/core|release/i);
+    });
+
     it('returnsOnAnyComment: only step 1, only a comment that still stands', () => {
-      expect(returnsOnAnyComment(viewFixture())).toBe(true);
-      expect(returnsOnAnyComment(atStep(viewFixture(), 3))).toBe(false);
-      expect(returnsOnAnyComment({ ...viewFixture(), header: { ...viewFixture().header, step: null } })).toBe(false);
-      expect(returnsOnAnyComment(everyField(viewFixture(), (f) => ({ ...f, comments: f.comments.filter((c) => c.state === 'withdrawn') })))).toBe(false);
+      expect(returnsOnAnyComment(fixture())).toBe(true);
+      expect(returnsOnAnyComment(atStep(fixture(), 3))).toBe(false);
+      expect(returnsOnAnyComment({ ...fixture(), header: { ...fixture().header, step: null } })).toBe(false);
+      expect(returnsOnAnyComment(everyField(fixture(), (f) => ({ ...f, comments: f.comments.filter((c) => c.state === 'withdrawn') })))).toBe(false);
     });
   });
 
@@ -1158,10 +1171,14 @@ describe('review.mapper (API assessment view → Review view models)', () => {
         expect(coreUndecidedMessage([])).toBe('');
       });
 
-      it('round 1 keeps its rule and lists the blocked fields with their keys', () => {
+      it('round 1 (step 1 open) lists every shown Assessed field not reviewed, core or not, with their keys', () => {
         const vm = toReviewVm(viewFixture());
-        expect(vm.finishBlockedBy).toEqual(['ToC contributions']);
-        expect(vm.finishBlockedFields).toEqual([{ key: 'toc.entries', label: 'ToC contributions' }]);
+        expect(vm.finishBlockedBy).toEqual(['ToC contributions', 'Countries', 'Regions']);
+        expect(vm.finishBlockedFields).toEqual([
+          { key: 'toc.entries', label: 'ToC contributions' },
+          { key: 'geo.countries', label: 'Countries' },
+          { key: 'geo.regions', label: 'Regions' },
+        ]);
       });
     });
 
@@ -1554,8 +1571,8 @@ describe('review.mapper (API assessment view → Review view models)', () => {
       expect(toReviewVm(explicit)).toEqual(vm);
       const all = vm.sections.flatMap((s) => s.fields);
       expect(all.every((f) => !f.carried && !f.updated)).toBe(true);
-      // P2-4138: the fixture's ToC core field is grey with no comment, so Finish is refused (no outcome announced).
-      expect(vm.finishBlockedBy).toEqual(['ToC contributions']);
+      // P2-4138 + RFA-R-2: the fixture's grey ToC core field and its two grey non-core fields (Countries, Regions) refuse Finish (no outcome announced).
+      expect(vm.finishBlockedBy).toEqual(['ToC contributions', 'Countries', 'Regions']);
       expect(vm.finishTo).toBe('');
     });
   });

@@ -1,5 +1,5 @@
 import { Component, computed, input, model, output } from '@angular/core';
-import { QaButtonImports, QaSelect, QaSelectOption } from '../../../ui';
+import { QaButtonImports, QaSelect, QaSelectOption, QaTooltipImports } from '../../../ui';
 import { ReviewCodeInfo } from './review-code-info';
 import { ResultHeaderVm, SectionNavVm } from './review-model';
 
@@ -9,7 +9,7 @@ import { ResultHeaderVm, SectionNavVm } from './review-model';
  */
 @Component({
   selector: 'qa-review-aside',
-  imports: [QaButtonImports, QaSelect, ReviewCodeInfo],
+  imports: [QaButtonImports, QaSelect, QaTooltipImports, ReviewCodeInfo],
   templateUrl: './review-aside.html',
   host: {
     class:
@@ -59,7 +59,7 @@ export class ReviewAside {
 
   /** Narrow layout: the sections as select options ("3. Evidence", "2 pending" under it), value = section index. */
   protected readonly sectionOptions = computed((): QaSelectOption[] =>
-    this.sections().map((s, i) => ({ value: String(i), label: `${s.n}. ${s.name}`, description: s.open > 0 ? `${s.open} pending` : 'Complete' })),
+    this.sections().map((s, i) => ({ value: String(i), label: `${s.n}. ${s.name}`, description: s.open > 0 ? `${s.open} ${s.open === 1 ? 'field needs' : 'fields need'} review` : 'Complete' })),
   );
   protected readonly activeSection = computed(() => {
     const i = this.sections().findIndex((s) => s.active);
@@ -68,5 +68,11 @@ export class ReviewAside {
 
   protected sectionTitle(s: SectionNavVm): string {
     return s.name + (s.open ? ' · ' + s.open + ' pending' : ' · complete');
+  }
+
+  /** R1-4 (Mariagiulia, 2026-12-19): what the section's dot and count mean, in words (tooltip on hover and focus). */
+  protected sectionTip(s: SectionNavVm): string {
+    if (!s.open) return 'All fields in this section are reviewed.';
+    return s.open === 1 ? '1 field in this section still needs your review.' : `${s.open} fields in this section still need your review.`;
   }
 }

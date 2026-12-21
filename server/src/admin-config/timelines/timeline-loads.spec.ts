@@ -111,6 +111,39 @@ describe('DrizzleTimelineLoads.withLoad: one statement (design 7.6)', () => {
   });
 });
 
+// --- the SQL of `withRoundTwo` (round-two-sync-guard design 4, 6; RSG-R-1) -----
+
+describe('DrizzleTimelineLoads.withRoundTwo: one statement (round-two-sync-guard design 6)', () => {
+  it('asks once, on the timelines table, for a membership of round 2 (entry_round = 2) and no other round', async () => {
+    const { log, loads } = adapter();
+
+    await loads.withRoundTwo([11, 12]);
+
+    expect(log).toHaveLength(1);
+    const { sql, params } = log[0]!;
+    expect(sql).toMatch(
+      /^select `id` from `timelines` where \(`timelines`\.`id` in \(\?, \?\) and exists \(select 1 from `timeline_results` where \(`timeline_results`\.`timeline_id` = `timelines`\.`id` and `timeline_results`\.`entry_round` = \?\)\)\)$/,
+    );
+    // The round is a bound 2: not 1, and not "any round".
+    expect(params).toEqual([11, 12, 2]);
+    expect(sql).not.toContain('timeline_loads');
+  });
+
+  it('answers the ids the statement found: a timeline whose rows are only round 1 is not among them', async () => {
+    // The statement answers 12 only: 11 has round-1 rows and no round-2 one.
+    const { loads } = adapter([12]);
+
+    expect(await loads.withRoundTwo([11, 12, 13])).toEqual(new Set([12]));
+  });
+
+  it('asks nothing for no timeline', async () => {
+    const { log, loads } = adapter();
+
+    expect(await loads.withRoundTwo([])).toEqual(new Set());
+    expect(log).toEqual([]);
+  });
+});
+
 // --- the world of the race and of the count --------------------------------
 
 function cycleRow(id: number): Cycle {
@@ -286,7 +319,7 @@ describe('a load start between the edit reads and the edit write (FR-11, DD-7)',
 // --- the list count (NFR-5, design 7.6) -------------------------------------
 
 describe('the timeline list with the real adapter (NFR-5)', () => {
-  it('runs seven statements, 1 timeline or 50: the six of the list plus the one of withLoad', async () => {
+  it('runs eight statements, 1 timeline or 50: the six of the list plus the one of withLoad and the one of withRoundTwo', async () => {
     const counted = async (ids: number[]) => {
       const w = world({ timelines: ids });
       const { log, loads } = adapter();
@@ -307,7 +340,14 @@ describe('the timeline list with the real adapter (NFR-5)', () => {
         listed: listed.length,
         // The store's reads of the world, then the one statement on the stub driver.
         statements: w.admin.timelineReadLog.length + log.length,
-        asked: log.map((s) => s.params.slice(0, s.params.length - 3)),
+        // The ids of each statement: withLoad binds 3 values after them
+        // (completed, running, the lease), withRoundTwo 1 (the round).
+        asked: log.map((s) =>
+          s.params.slice(
+            0,
+            s.params.length - (s.sql.includes('entry_round') ? 1 : 3),
+          ),
+        ),
       };
     };
 
@@ -316,10 +356,11 @@ describe('the timeline list with the real adapter (NFR-5)', () => {
 
     expect(one.listed).toBe(1);
     expect(many.listed).toBe(50);
-    expect(one.statements).toBe(7);
-    expect(many.statements).toBe(7);
-    // One batched call, with every id of the list.
-    expect(many.asked).toHaveLength(1);
+    expect(one.statements).toBe(8);
+    expect(many.statements).toBe(8);
+    // Two batched calls (loads, then round 2), each with every id of the list.
+    expect(many.asked).toHaveLength(2);
     expect(many.asked[0]).toHaveLength(50);
+    expect(many.asked[1]).toHaveLength(50);
   });
 });

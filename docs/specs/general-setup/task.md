@@ -16,6 +16,7 @@
 | `Red run` | The run that showed the gate red before the change — or `n/a (no test gate)` when the gate is not a test |
 | `Disqualifier` | What makes the evidence worthless (e.g. "tests pass because the DB call is mocked away", "count includes pre-existing hits"). Every refusal test that asserts a 404 must first show the same caller in scope (a positive read or write on the same fixture), so the 404 cannot come from a fixture scope miss |
 | `Consumers` | Files that pin a changed shared symbol (grep as run) — or `none (no shared symbol changed)`. A task that changes a behavior owns rewriting every existing test that pins the old behavior, whatever file it lives in: list them here (`git grep` the old value), never leave them to the task that owns the file |
+| Copied tables | When a design says a case table is copied into a second spec (parity), the task that owns the second copy carries a mechanical completeness check in its Done: a row-by-row diff of inputs and expected values between the two files, reported as `<n> rows, 0 missing` (KZ-changes--round-one-finish-all-fields-1) |
 | `Review` | `skip-eligible` · `checklist` · `full` · `lenses`, plus a one-line reason (rules in `/akili-specify` Step 3.2); no field is ever left blank |
 | HITL merge gate | A spec whose HITL task is `[ ]` or `[~]` does not merge to `staging` until the HITL result is recorded in `execution.md` or waived by the owner by name with the owed checks listed. Every '→ T-n HITL' forward pointer is copied into that task's checklist when it is written |
 | HITL access & impact | Who holds the credential and how it reaches the check (env var in the human's own shell, never chat); the permanent data the check leaves on a shared environment, and whether that is acceptable |
@@ -36,6 +37,7 @@ T-1 → T-3 → T-4
 - **Requirements:** FR-1 (Scenario: Main case; BUT …), NFR-1
 - **Design refs:** design.md § 5, § 7
 - **Scope:** <files/dirs to create or change; what is explicitly not touched>
+  - The Scope's not-touched part copies every design § 3 "Not touched" file that sits in the same folder as a touched file, so a frozen neighbour is never left implicit. (KZ-changes--round-two-sync-guard-1)
 - **Tests:** <unit/e2e tests to add, with location>
 - **Verification:** `cd server && pnpm lint && pnpm build && pnpm test --reporter=dot`
 - **Falsifier:** <mutation + diverging fixture>

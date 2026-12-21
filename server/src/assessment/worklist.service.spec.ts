@@ -7,15 +7,24 @@ import { AuthorizationService } from '../users/authorization.service.js';
 import type { AssignmentView } from '../users/authorization.service.js';
 import { CatalogService } from '../users/catalogs/catalog.service.js';
 import type { AuthenticatedUser } from '../users/current-user.cache.js';
+import type { ConfigItem } from '../admin-config/field-config/field-config-diff.js';
+import type { CommentDecisionKind } from '../database/drizzle/schema/comment-decisions.js';
+import type { ResultAssessmentStatus } from '../database/drizzle/schema/result-assessments.js';
 import { InvalidListQueryError } from '../users/users.errors.js';
 import {
   defaultFakeSteps,
   InMemoryAssessmentWorld,
   InMemoryTimelineLoads,
   InMemoryWorklistStore,
+  type FakeAssessment,
+  type FakeComment,
   type FakeMembership,
 } from '../../test/support/in-memory-assessment.js';
-import { WorklistService, type WorklistQuery } from './worklist.service.js';
+import {
+  WorklistService,
+  type WorklistPage,
+  type WorklistQuery,
+} from './worklist.service.js';
 import type {
   WorklistScope,
   WorklistSortKey,
@@ -303,6 +312,12 @@ describe('FR-1: scope by role row', () => {
       autoValidated: 0,
       byStatus: NO_STATUS,
       roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+      leadComments: {
+        disagreedPending: 0,
+        acceptedUnchangedPending: 0,
+        decided: 0,
+        total: 0,
+      },
     });
   });
 });
@@ -544,6 +559,12 @@ describe('FR-4: filters and search', () => {
       autoValidated: 3,
       byStatus: { ...NO_STATUS, pending: 10, auto_validated: 3 },
       roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+      leadComments: {
+        disagreedPending: 0,
+        acceptedUnchangedPending: 0,
+        decided: 0,
+        total: 0,
+      },
     };
 
     const page = await service.list(assessorA(), 1);
@@ -740,6 +761,7 @@ describe('FR-6: columns', () => {
         'comments',
         'isReplicated',
         'kp',
+        'leadPending',
         'membershipId',
         'program',
         'readOnlyReason',
@@ -895,6 +917,8 @@ describe('FR-7: sort, paging, counters', () => {
     ['resultType', 'desc'],
     ['comments', 'desc'],
     ['answered', 'asc'],
+    ['leadPending', 'asc'],
+    ['leadPending', 'desc'],
     ['assessedBy', 'asc'],
     ['assessedBy', 'desc'],
     ['status', 'asc'],
@@ -1172,13 +1196,18 @@ describe('FR-19: clarification predicate', () => {
 // @akili-spec changes/worklist-assessor-filter (WAF-R-1, WAF-R-2)
 describe('assessor filter and assessors option (changes/worklist-assessor-filter)', () => {
   const assigned = (world: ReturnType<typeof setup>['world']) =>
-    world.timelineUsers.push({ timelineId: 1, userId: 10, roleCode: 'ASSESSOR' });
+    world.timelineUsers.push({
+      timelineId: 1,
+      userId: 10,
+      roleCode: 'ASSESSOR',
+    });
 
   it('passes the ids deduplicated into the page filters', async () => {
     const { world, service } = setup();
     assigned(world);
     const seen: number[][] = [];
-    const store = (service as unknown as { store: InMemoryWorklistStore }).store;
+    const store = (service as unknown as { store: InMemoryWorklistStore })
+      .store;
     const findPage = store.findPage.bind(store);
     store.findPage = (criteria) => {
       seen.push([...criteria.filters.assessorIds]);
@@ -1452,6 +1481,49 @@ describe('Round 2: the Lead worklist and the current step', () => {
     ]);
   });
 
+  // changes/round-two-sync-guard (RSG-R-5, DD-3): the whole timeline, not the caller scope.
+  it('roundTwoHasResults is false while the timeline holds round 1 only', async () => {
+    const { world, service } = leadWorld();
+    world.memberships.push(round2(1, { round: 1 }));
+    const [option] = (await service.timelines(lead())).timelines;
+    expect(option.roundTwoHasResults).toBe(false);
+  });
+
+  it('roundTwoHasResults is true once any round-2 membership exists, whatever its state', async () => {
+    const { world, service } = leadWorld();
+    world.memberships.push(
+      round2(1, { round: 1 }),
+      round2(2, { ended: true, endReason: 'released_qaed' }),
+    );
+    const [option] = (await service.timelines(lead())).timelines;
+    expect(option.roundTwoHasResults).toBe(true);
+  });
+
+  it('roundTwoHasResults counts a round-2 row outside the Lead scope (another type holds round 2)', async () => {
+    const { world, service } = leadWorld();
+    world.memberships.push(
+      round2(1, { round: 1 }),
+      round2(5, { resultTypeKey: 'policy_change' }),
+    );
+    // The Lead scope (innovation_development) lists no round-2 row, yet the timeline has one.
+    const page = await service.list(lead(), 1);
+    expect(page.rows.filter((row) => row.resultCode === 5)).toEqual([]);
+    const [option] = (await service.timelines(lead())).timelines;
+    expect(option.roundTwoHasResults).toBe(true);
+  });
+
+  it('roundTwoHasResults adds no statement to the timelines call', async () => {
+    const { world, service } = leadWorld();
+    world.memberships.push(round2(1));
+    const before = world.statements;
+    await service.timelines(lead());
+    const withField = world.statements - before;
+    world.memberships.length = 0;
+    const base = world.statements;
+    await service.timelines(lead());
+    expect(withField).toBe(world.statements - base);
+  });
+
   it('a Lead of another timeline sees none of it (assignment gates the timeline)', async () => {
     const { world, service } = setup();
     world.memberships.push(round2(1));
@@ -1523,6 +1595,12 @@ describe('Round 2: the Lead worklist and the current step', () => {
         assessed: 1,
       },
       roundTwoLead: { validated: 0, escalated: 1, notYetAssessed: 1 },
+      leadComments: {
+        disagreedPending: 0,
+        acceptedUnchangedPending: 0,
+        decided: 0,
+        total: 0,
+      },
     });
   });
 
@@ -2361,7 +2439,8 @@ describe('F-096 steps', () => {
     const { world, service } = loadedSetup();
     // A stored step with extra columns: none of them may reach the response.
     world.timelines[0].steps = fiveSteps().map(
-      (step) => ({ ...step, round: 1, assigneeEmail: 'x@example.org' }) as never,
+      (step) =>
+        ({ ...step, round: 1, assigneeEmail: 'x@example.org' }) as never,
     );
 
     const { steps } = optionOf(await service.timelines(admin()));
@@ -2386,5 +2465,772 @@ describe('F-096 steps', () => {
 
     expect(Object.hasOwn(option, 'steps')).toBe(true);
     expect(option.steps).toEqual([]);
+  });
+});
+
+// @akili-spec changes/lead-round-two-worklist-counts (LWC-R-1, LWC-R-2, LWC-R-8, LWC-NFR-1, LWC-NFR-3)
+// The row block and the counters block of the Lead's round-2 comment counts. The
+// world is the in-memory fake: it carries a TS twin of the counting rule of
+// design 2 (`InMemoryWorklistStore.leadCounts`). These cases prove the SERVICE
+// (mapping, summing, the total, zeros) and the case table of design 2.1 against
+// that twin. That the twin equals the SQL is NOT shown here: it rests on the
+// SQL pins of `worklist.store-lead-pending.spec.ts` and on the qatest walk (T-7).
+describe('Lead comment counts (changes/lead-round-two-worklist-counts)', () => {
+  const MAY = new Date('2026-05-10T10:00:00Z'); // step 3 (lead assessors) in progress
+  const JUNE = new Date('2026-06-10T10:00:00Z'); // step 3 closed by date
+  const TYPE = 'innovation_development';
+  const lead = () => userOf(11, [assignment('LEAD_ASSESSOR', TYPE)], [1, 2]);
+  const configItem = (
+    fieldKey: string,
+    isCore: boolean,
+    visibility: ConfigItem['visibility'] = 'assessed',
+  ): ConfigItem => ({
+    resultTypeKey: TYPE,
+    fieldKey,
+    visibility,
+    isCore,
+    isAiInput: false,
+  });
+  const NO_PENDING = { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 };
+  const ZERO_COUNTERS = {
+    disagreedPending: 0,
+    acceptedUnchangedPending: 0,
+    decided: 0,
+    total: 0,
+  };
+
+  /**
+   * One round-2 result (membership 600, code 1) that follows a round-1 result
+   * (membership 500, code 2, assessment 5000). Fields: `core` and `core2` are
+   * core assessed, `side` is assessed but not core, `view` is view-only.
+   */
+  function leadWorld(now: Date = MAY) {
+    const ctx = setup(now);
+    const { world } = ctx;
+    world.timelineUsers.push({
+      timelineId: 1,
+      userId: 11,
+      roleCode: 'LEAD_ASSESSOR',
+    });
+    const items = [
+      configItem('core', true),
+      configItem('core2', true),
+      configItem('side', false),
+      configItem('view', true, 'view_only'),
+    ];
+    // No Lead row yet: the cycle's latest version. With one: the version it pinned (default number 1).
+    world.latestVersionItems[TYPE] = items;
+    world.versionItems[1] = { [TYPE]: items };
+    world.memberships.push(
+      membership({
+        id: 500,
+        resultCode: 2,
+        round: 1,
+        resultTypeKey: TYPE,
+        ended: true,
+        endReason: 'released_qaed',
+      }),
+      membership({
+        id: 600,
+        resultCode: 1,
+        round: 2,
+        resultTypeKey: TYPE,
+        previousMembershipId: 500,
+      }),
+    );
+    world.assessments.push({
+      id: 5000,
+      membershipId: 500,
+      stepPosition: 1,
+      status: 'quality_assessed',
+    });
+    let nextComment = 1;
+    /** A step-1 comment of the previous membership, as the program reads it. */
+    const comment = (
+      fieldKey: string,
+      state: FakeComment['state'],
+      extra: Partial<FakeComment> = {},
+    ) => {
+      const id = nextComment++;
+      world.comments.push({
+        id,
+        assessmentId: 5000,
+        authorId: 10,
+        state,
+        fieldKey,
+        ...extra,
+      });
+      return id;
+    };
+    const decide = (commentId: number, decision: CommentDecisionKind) =>
+      world.commentDecisions.push({
+        commentId,
+        roleCode: 'LEAD_ASSESSOR',
+        decision,
+        body: null,
+      });
+    /** The Lead's own step-3 assessment of membership 600. */
+    const leadRow = (
+      status: ResultAssessmentStatus,
+      extra: Partial<FakeAssessment> = {},
+    ) => {
+      world.assessments.push({
+        id: 6000,
+        membershipId: 600,
+        stepPosition: 3,
+        status,
+        ...extra,
+      });
+    };
+    const membership600 = () => world.memberships.find((m) => m.id === 600)!;
+    const read = (
+      user: AuthenticatedUser = lead(),
+      query: WorklistQuery = {},
+    ) => ctx.service.list(user, 1, query);
+    const rowOf = (page: WorklistPage, code = 1) =>
+      page.rows.find((r) => r.resultCode === code)!;
+    return { ...ctx, comment, decide, leadRow, membership600, read, rowOf };
+  }
+
+  // The 29 rows of design 2.1, in order; each `it` below is named `row N: ...`.
+
+  it('row 1: core, program disagreed, no decision, step open: disagreed pending +1', async () => {
+    const { comment, read, rowOf } = leadWorld();
+    comment('core', 'disagreed');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual({ ...NO_PENDING, disagreed: 1 });
+    expect(page.counters.leadComments).toEqual({
+      disagreedPending: 1,
+      acceptedUnchangedPending: 0,
+      decided: 0,
+      total: 1,
+    });
+  });
+
+  it('row 2: core, disagreed, Agree chosen: decided +1, nothing pending', async () => {
+    const { comment, decide, read, rowOf } = leadWorld();
+    decide(comment('core', 'disagreed'), 'agree_program');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual({
+      ...ZERO_COUNTERS,
+      decided: 1,
+      total: 1,
+    });
+  });
+
+  it('row 3: core, disagreed, Escalate chosen: decided +1', async () => {
+    const { comment, decide, read, rowOf } = leadWorld();
+    decide(comment('core', 'disagreed'), 'escalate');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments.decided).toBe(1);
+  });
+
+  it('row 4: core, clarification_requested, no decision: disagreed pending +1 (Q-2)', async () => {
+    const { comment, read, rowOf } = leadWorld();
+    comment('core', 'clarification_requested');
+    expect(rowOf(await read()).leadPending).toEqual({
+      ...NO_PENDING,
+      disagreed: 1,
+    });
+  });
+
+  it('row 5: core, open (never answered, or clarification answered), no decision: disagreed pending +1 (Q-5)', async () => {
+    const { world, comment, read, rowOf } = leadWorld();
+    comment('core', 'open');
+    // A clarification request the assessor answered reads `open` too (programStateSql).
+    const answered = comment('core2', 'clarification_requested');
+    world.spResponses.push({
+      id: 3001,
+      commentId: answered,
+      kind: 'request_clarification',
+      body: null,
+      responderName: 'P',
+      responderEmail: 'p@example.org',
+      programId: 1,
+      createdAt: MAY,
+    });
+    world.clarificationAnswers.push({
+      id: 4001,
+      commentId: answered,
+      responseId: 3001,
+      body: 'answer',
+      createdAt: MAY,
+      authorId: 10,
+    });
+    expect(rowOf(await read()).leadPending).toEqual({
+      ...NO_PENDING,
+      disagreed: 2,
+    });
+  });
+
+  it('row 6: core, Accept, unchanged, no decision, field not approved: accepted unchanged pending +1', async () => {
+    const { comment, read, rowOf } = leadWorld();
+    comment('core', 'accepted');
+    expect(rowOf(await read()).leadPending).toEqual({
+      ...NO_PENDING,
+      acceptedUnchanged: 1,
+    });
+  });
+
+  it('row 7: core, Accept with comment, unchanged, no decision: accepted unchanged pending +1', async () => {
+    const { comment, read, rowOf } = leadWorld();
+    comment('core', 'accepted_with_comment');
+    expect(rowOf(await read()).leadPending).toEqual({
+      ...NO_PENDING,
+      acceptedUnchanged: 1,
+    });
+  });
+
+  it('row 8: core, Accept, unchanged, Escalate or Not implemented chosen: decided +1 each', async () => {
+    const { comment, decide, read, rowOf } = leadWorld();
+    decide(comment('core', 'accepted'), 'escalate');
+    decide(comment('core2', 'accepted'), 'not_implemented');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual({
+      ...ZERO_COUNTERS,
+      decided: 2,
+      total: 2,
+    });
+  });
+
+  it('row 9: core, Accept, unchanged, field approved by the Lead, no option: decided +1 (Q-1)', async () => {
+    const { world, comment, leadRow, read, rowOf } = leadWorld();
+    comment('core', 'accepted');
+    leadRow('pending');
+    world.validations.push({
+      assessmentId: 6000,
+      fieldKey: 'core',
+      validated: true,
+    });
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual({
+      ...ZERO_COUNTERS,
+      decided: 1,
+      total: 1,
+    });
+  });
+
+  it('row 10: core, Accept, field changed, no decision: accepted changed +1, not in scope', async () => {
+    const { membership600, comment, read, rowOf } = leadWorld();
+    membership600().changedFields = ['core'];
+    comment('core', 'accepted');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual({
+      ...NO_PENDING,
+      acceptedChanged: 1,
+    });
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('row 11: core, Accept, field changed, decision chosen: not counted', async () => {
+    const { membership600, comment, decide, read, rowOf } = leadWorld();
+    membership600().changedFields = ['core'];
+    decide(comment('core', 'accepted'), 'escalate');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('row 12: non-core assessed, Disagree, scope core: not counted', async () => {
+    const { comment, read, rowOf } = leadWorld();
+    comment('side', 'disagreed');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('row 13: non-core assessed, Disagree, scope all (previous ended not_finished): disagreed pending +1 (S-2)', async () => {
+    const { world, comment, read, rowOf } = leadWorld();
+    world.memberships.find((m) => m.id === 500)!.endReason = 'not_finished';
+    comment('side', 'disagreed');
+    expect(rowOf(await read()).leadPending).toEqual({
+      ...NO_PENDING,
+      disagreed: 1,
+    });
+  });
+
+  it('row 14: non-core assessed, Accept, unchanged, scope all: not counted (core only)', async () => {
+    const { world, comment, read, rowOf } = leadWorld();
+    world.memberships.find((m) => m.id === 500)!.endReason = 'not_finished';
+    comment('side', 'accepted');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('row 15: withdrawn or deleted comment: not counted', async () => {
+    const { comment, read, rowOf } = leadWorld();
+    comment('core', 'disagreed', { withdrawnAt: MAY });
+    comment('core2', 'disagreed', { deletedAt: MAY, deletedBy: 11 });
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it("row 16: the Lead's own round-2 comment: not counted (another assessment)", async () => {
+    const { world, leadRow, read, rowOf } = leadWorld();
+    leadRow('pending');
+    world.comments.push({
+      id: 90,
+      assessmentId: 6000,
+      authorId: 11,
+      state: 'open',
+      fieldKey: 'core',
+    });
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('row 17: Lead finished, comments now escalated / lead_sided_program / not_implemented: 0 pending, counted decided by program state (S-1, Q-6)', async () => {
+    const { world, comment, leadRow, read, rowOf } = leadWorld();
+    const response = (
+      commentId: number,
+      id: number,
+      kind: 'disagree' | 'accept',
+    ) =>
+      world.spResponses.push({
+        id,
+        commentId,
+        kind,
+        body: null,
+        responderName: 'P',
+        responderEmail: 'p@example.org',
+        programId: 1,
+        createdAt: MAY,
+      });
+    // The review states are read back through the program's latest response.
+    response(comment('core', 'escalated'), 3101, 'disagree');
+    response(comment('core2', 'lead_sided_program'), 3102, 'disagree');
+    // `side` is non-core: an accepted comment there is out of scope; a core one is in.
+    response(comment('side', 'not_implemented'), 3103, 'accept');
+    response(comment('core2', 'not_implemented'), 3104, 'accept');
+    leadRow('quality_assessed');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    // core disagreed, core2 disagreed, core2 accepted unchanged = 3; `side` accepted is not in scope.
+    expect(page.counters.leadComments).toEqual({
+      ...ZERO_COUNTERS,
+      decided: 3,
+      total: 3,
+    });
+    for (const status of ['escalated', 'returned'] as const) {
+      world.assessments.find((a) => a.id === 6000)!.status = status;
+      const again = await read();
+      expect(rowOf(again).leadPending).toEqual(NO_PENDING);
+      expect(again.counters.leadComments.decided).toBe(3);
+    }
+  });
+
+  it('row 18: step 3 upcoming by date, not moved early: 0 pending, untouched comments not in the total (RA-1)', async () => {
+    const { comment, read, rowOf } = leadWorld(MARCH);
+    comment('core', 'disagreed');
+    comment('core2', 'accepted');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('row 19: step 3 upcoming, moved early: counted', async () => {
+    const { membership600, comment, read, rowOf } = leadWorld(MARCH);
+    membership600().movedEarlyAt = MARCH;
+    comment('core', 'disagreed');
+    comment('core2', 'accepted');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual({
+      ...NO_PENDING,
+      disagreed: 1,
+      acceptedUnchanged: 1,
+    });
+    expect(page.counters.leadComments.total).toBe(2);
+  });
+
+  it('row 20: step 3 closed by date: 0 pending, untouched comments not in the total; a decided one stays decided (RA-1)', async () => {
+    const { comment, decide, read, rowOf } = leadWorld(JUNE);
+    comment('core', 'disagreed');
+    decide(comment('core2', 'disagreed'), 'agree_program');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual({
+      ...ZERO_COUNTERS,
+      decided: 1,
+      total: 1,
+    });
+  });
+
+  it('row 21: Auto-validated membership: 0 pending, not in the total', async () => {
+    const { membership600, comment, read, rowOf } = leadWorld();
+    membership600().status = 'auto_validated';
+    comment('core', 'disagreed');
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('row 22: timeline with no Lead step: 0 (a null step state reads "not possible", RB-3)', async () => {
+    const { world, comment, read, rowOf } = leadWorld();
+    world.timelines[0]!.steps = defaultFakeSteps().filter(
+      (step) => step.audience !== 'lead_assessors',
+    );
+    comment('core', 'disagreed');
+    const page = await read(admin());
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('row 23: round-1 row: zeros, and its comments count nowhere', async () => {
+    const { world, read, rowOf } = leadWorld();
+    world.comments.push({
+      id: 80,
+      assessmentId: 5000,
+      authorId: 10,
+      state: 'disagreed',
+      fieldKey: 'core',
+    });
+    world.memberships.find((m) => m.id === 600)!.round = 1;
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(rowOf(page, 2).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('row 24: previous membership has no step-1 assessment: 0', async () => {
+    const { world, comment, read, rowOf } = leadWorld();
+    comment('core', 'disagreed');
+    world.assessments.splice(
+      world.assessments.findIndex((a) => a.id === 5000),
+      1,
+    );
+    const page = await read();
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('row 25: previous membership on another timeline: the thread of that assessment, joined on previous_membership_id (P-12)', async () => {
+    const { world, comment, read, rowOf } = leadWorld();
+    world.memberships.find((m) => m.id === 500)!.timelineId = 2;
+    comment('core', 'disagreed');
+    expect(rowOf(await read()).leadPending).toEqual({
+      ...NO_PENDING,
+      disagreed: 1,
+    });
+  });
+
+  it("row 26: core flag changed after round 1: the Lead row's pinned version wins, else the cycle's latest (P-4)", async () => {
+    const { world, comment, leadRow, read, rowOf } = leadWorld();
+    comment('core', 'disagreed');
+    // The cycle's latest version says `core` is NOT core any more; no Lead row yet: latest is read.
+    world.latestVersionItems[TYPE] = [configItem('core', false)];
+    expect(rowOf(await read()).leadPending).toEqual(NO_PENDING);
+    // The Lead row pinned a version where `core` is core: the pinned version wins over the latest.
+    world.versionItems[7] = { [TYPE]: [configItem('core', true)] };
+    leadRow('pending', { fieldConfigVersion: 7, fieldConfigVersionId: 7 });
+    expect(rowOf(await read()).leadPending).toEqual({
+      ...NO_PENDING,
+      disagreed: 1,
+    });
+    // And the reverse: pinned says non-core, the latest says core.
+    world.versionItems[7] = { [TYPE]: [configItem('core', false)] };
+    world.latestVersionItems[TYPE] = [configItem('core', true)];
+    expect(rowOf(await read()).leadPending).toEqual(NO_PENDING);
+  });
+
+  // Row 27 (a field assessed + core in the config but absent from the catalog or
+  // not applicable to the type) is the accepted gap of design 2.1: it is not
+  // checkable in SQL, the page drops it and the SQL counts it. Nothing in this
+  // fake models the catalog, so no case here can show it.
+  it.todo(
+    'row 27: field assessed+core in config but absent from the catalog: accepted gap (SQL/catalog only; the qatest walk looks for it)',
+  );
+
+  it('row 28: an Admin with no acting role reads the Lead numbers (parity is with the Lead page, W-1, Q-3)', async () => {
+    const { comment, read, rowOf } = leadWorld();
+    comment('core', 'disagreed');
+    const page = await read(admin());
+    expect(rowOf(page).leadPending).toEqual({ ...NO_PENDING, disagreed: 1 });
+    expect(page.counters.leadComments.disagreedPending).toBe(1);
+  });
+
+  it("row 29: an Admin acting as Lead on a closed step: 0 pending, the worklist follows the real Lead's window (recorded difference)", async () => {
+    const { comment, read, rowOf } = leadWorld(JUNE);
+    comment('core', 'disagreed');
+    const page = await read(admin());
+    expect(rowOf(page).leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  // LWC-R-2 and LWC-NFR-3 scenarios.
+
+  it('counters: the Progress scenario; with a filter on they keep the unfiltered numbers, and total = disagreed pending + accepted unchanged pending + decided', async () => {
+    const { world, comment, decide, read } = leadWorld();
+    // Result 1: 2 disagreed pending, 1 accepted unchanged pending, 1 decided.
+    comment('core', 'disagreed');
+    comment('core', 'disagreed');
+    comment('core2', 'accepted');
+    decide(comment('core2', 'disagreed'), 'agree_program');
+    // A second round-2 result in another program, so a filter can leave it out.
+    world.memberships.push(
+      membership({
+        id: 601,
+        resultCode: 3,
+        round: 2,
+        resultTypeKey: TYPE,
+        programId: 2,
+        previousMembershipId: 500,
+      }),
+    );
+    const whole = (await read()).counters.leadComments;
+    expect(whole).toEqual({
+      // both results follow membership 500: the same thread counted once per result
+      disagreedPending: 4,
+      acceptedUnchangedPending: 2,
+      decided: 2,
+      total: 8,
+    });
+    expect(whole.total).toBe(
+      whole.disagreedPending + whole.acceptedUnchangedPending + whole.decided,
+    );
+    for (const query of [
+      { programIds: [1] },
+      { statuses: ['pending' as const] },
+      { q: 'no match at all' },
+      { limit: 1 },
+    ]) {
+      expect((await read(lead(), query)).counters.leadComments).toEqual(whole);
+    }
+  });
+
+  it('counters: no round-2 row in scope: every counter is 0, and every row carries the zero block', async () => {
+    const { world, read } = leadWorld();
+    world.memberships.length = 0;
+    world.memberships.push(
+      membership({ id: 700, resultCode: 9, round: 1, resultTypeKey: TYPE }),
+    );
+    const page = await read();
+    expect(page.rows).toHaveLength(1);
+    expect(page.rows[0]!.leadPending).toEqual(NO_PENDING);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('counters: the no-active-role answer carries the zero block', async () => {
+    const { world, service } = setup();
+    world.timelineUsers.push({ timelineId: 1, userId: 11, roleCode: 'PPU' });
+    const page = await service.list(userOf(11, []), 1);
+    expect(page.noActiveRole).toBe(true);
+    expect(page.counters.leadComments).toEqual(ZERO_COUNTERS);
+  });
+
+  it('counters: every caller kind gets the block (a TPB-only caller included)', async () => {
+    const { world, comment, service } = leadWorld();
+    comment('core', 'disagreed');
+    world.timelineUsers.push({ timelineId: 1, userId: 12, roleCode: 'TPB' });
+    world.assessments.push({
+      id: 6000,
+      membershipId: 600,
+      stepPosition: 3,
+      status: 'escalated',
+    });
+    const page = await service.list(userOf(12, [assignment('TPB', null)]), 1);
+    // The Lead escalated, so the TPB scope holds membership 600; the Lead's end counts its comment as decided.
+    expect(page.counters.leadComments).toEqual({
+      ...ZERO_COUNTERS,
+      decided: 1,
+      total: 1,
+    });
+  });
+
+  it('reads the new numbers with the same statements as before: the page costs the same at 30 and at 1,000 round-2 rows (NFR-1)', async () => {
+    const build = (count: number) => {
+      const ctx = leadWorld();
+      ctx.world.memberships.length = 0;
+      for (let i = 0; i < count; i += 1) {
+        const id = 1000 + i;
+        ctx.world.memberships.push(
+          membership({
+            id: id * 2,
+            resultCode: 100000 + i * 2,
+            round: 1,
+            resultTypeKey: TYPE,
+            ended: true,
+            endReason: 'released_qaed',
+          }),
+          membership({
+            id: id * 2 + 1,
+            resultCode: 100000 + i * 2 + 1,
+            round: 2,
+            resultTypeKey: TYPE,
+            previousMembershipId: id * 2,
+          }),
+        );
+        ctx.world.assessments.push({
+          id,
+          membershipId: id * 2,
+          stepPosition: 1,
+          status: 'quality_assessed',
+        });
+        ctx.world.comments.push({
+          id: 50000 + i,
+          assessmentId: id,
+          authorId: 10,
+          state: i % 2 === 0 ? 'disagreed' : 'accepted',
+          fieldKey: 'core',
+        });
+      }
+      return ctx;
+    };
+    const small = build(30);
+    small.world.resetStatements();
+    const smallPage = await small.read(lead(), { limit: 100 });
+    const atThirty = small.world.statements;
+
+    const large = build(1000);
+    large.world.resetStatements();
+    const largePage = await large.read(lead(), { limit: 100 });
+    const atThousand = large.world.statements;
+
+    // The numbers are read, not zero: half the results hold a disagreed and half an accepted comment.
+    expect(smallPage.counters.leadComments).toEqual({
+      ...ZERO_COUNTERS,
+      disagreedPending: 15,
+      acceptedUnchangedPending: 15,
+      total: 30,
+    });
+    expect(largePage.counters.leadComments.total).toBe(1000);
+    expect(
+      largePage.rows
+        .filter((r) => r.round === 2)
+        .every(
+          (r) =>
+            r.leadPending.disagreed + r.leadPending.acceptedUnchanged === 1,
+        ),
+    ).toBe(true);
+    expect(atThousand).toBe(atThirty);
+    // The baseline of the page before these numbers existed: the timeline, the load check, the page, the counters. Not one more.
+    expect(atThirty).toBe(4);
+  });
+
+  // LWC-R-3 and LWC-R-4: the filter and the sort by pending.
+  describe('filter and sort by pending (LWC-R-3, LWC-R-4)', () => {
+    /**
+     * 10332: 2 disagreed + 1 accepted unchanged pending; 8634: 3 accepted unchanged;
+     * 10214: 0 pending; code 2 is a ROUND-1 row (membership 500) that also counts 0.
+     */
+    function pendingWorld() {
+      const ctx = leadWorld();
+      const { world, comment } = ctx;
+      world.memberships.splice(
+        world.memberships.findIndex((m) => m.id === 600),
+        1,
+      );
+      const chain = (code: number, previous: number, assessment: number) => {
+        world.memberships.push(
+          membership({
+            id: code,
+            resultCode: code,
+            round: 2,
+            resultTypeKey: TYPE,
+            previousMembershipId: previous,
+            programId: code === 8634 ? 2 : 1,
+          }),
+        );
+        world.assessments.push({
+          id: assessment,
+          membershipId: previous,
+          stepPosition: 1,
+          status: 'quality_assessed',
+        });
+      };
+      for (const [code, prev, assessment] of [
+        [10332, 90332, 5332],
+        [8634, 90634, 5634],
+        [10214, 90214, 5214],
+      ] as const) {
+        world.memberships.push(
+          membership({
+            id: prev,
+            resultCode: code,
+            round: 1,
+            resultTypeKey: TYPE,
+            ended: true,
+            endReason: 'timeline_closed',
+          }),
+        );
+        chain(code, prev, assessment);
+      }
+      const on = (assessmentId: number) => ({ assessmentId });
+      comment('core', 'disagreed', on(5332));
+      comment('core', 'disagreed', on(5332));
+      comment('core2', 'accepted', on(5332));
+      for (let i = 0; i < 3; i += 1) comment('core2', 'accepted', on(5634));
+      const codesOf = (page: WorklistPage) =>
+        page.rows.map((r) => r.resultCode);
+      return { ...ctx, codesOf };
+    }
+
+    it('lists only the rows that carry the chosen kind; none lists the round-2 rows with 0 pending and NEVER a round-1 row', async () => {
+      const { read, codesOf } = pendingWorld();
+      const all = await read(lead(), { sort: 'code' });
+      // The fixture holds a round-1 row (code 2) and it counts 0 pending too.
+      expect(all.rows.find((r) => r.resultCode === 2)!.round).toBe(1);
+
+      expect(
+        codesOf(await read(lead(), { leadPending: ['disagreed'] })),
+      ).toEqual([10332]);
+      expect(
+        codesOf(await read(lead(), { leadPending: ['accepted_unchanged'] })),
+      ).toEqual([8634, 10332]);
+      expect(codesOf(await read(lead(), { leadPending: ['none'] }))).toEqual([
+        10214,
+      ]);
+      expect(
+        codesOf(await read(lead(), { leadPending: ['disagreed', 'none'] })),
+      ).toEqual([10214, 10332]);
+    });
+
+    it('combines with the other filters with AND', async () => {
+      const { read, codesOf } = pendingWorld();
+      const page = await read(lead(), {
+        leadPending: ['accepted_unchanged'],
+        programIds: [2],
+      });
+      expect(codesOf(page)).toEqual([8634]);
+    });
+
+    it('sorts by disagreed + accepted unchanged pending; a tie breaks by code ascending', async () => {
+      const { read, codesOf } = pendingWorld();
+      expect(
+        codesOf(await read(lead(), { sort: 'leadPending', dir: 'desc' })),
+      ).toEqual([8634, 10332, 2, 10214]);
+      expect(
+        codesOf(await read(lead(), { sort: 'leadPending', dir: 'asc' })),
+      ).toEqual([2, 10214, 8634, 10332]);
+    });
+
+    it('the keyset page after a tie continues with the next row, in both directions', async () => {
+      const { read, codesOf } = pendingWorld();
+      for (const [dir, expected] of [
+        ['desc', [8634, 10332, 2, 10214]],
+        ['asc', [2, 10214, 8634, 10332]],
+      ] as const) {
+        const seen: number[] = [];
+        let cursor: string | undefined;
+        for (let guard = 0; guard < 10; guard += 1) {
+          const page = await read(lead(), {
+            sort: 'leadPending',
+            dir,
+            limit: 1,
+            cursor,
+          });
+          seen.push(...codesOf(page));
+          if (page.nextCursor === null) break;
+          cursor = page.nextCursor;
+        }
+        expect(seen).toEqual(expected);
+      }
+    });
   });
 });

@@ -2,7 +2,10 @@
 import { drizzle } from 'drizzle-orm/mysql2';
 import { describe, expect, it } from 'vitest';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
-import { DrizzleAssessmentWriteStore } from './assessment.store.js';
+import {
+  DrizzleAssessmentStore,
+  DrizzleAssessmentWriteStore,
+} from './assessment.store.js';
 
 // The generated SQL of the assessment write side (design 5, 7.5; FR-10, FR-21).
 // No database answers: the builders are read through `toSQL()`, so this spec
@@ -331,5 +334,119 @@ describe('empty agree: the write seam (LRM-R-6, DD-5)', () => {
     const { sql: text } = store.buildDecisions(1000).toSQL();
     expect(text).toContain("nullif(`comment_decisions`.`body`, '')");
     expect(text).not.toMatch(/select [^()]*`comment_decisions`\.`body`,/);
+  });
+});
+
+// The sign-off reads under the lock (round-one-finish-all-fields T-2; RFA-NFR-2,
+// RFA-R-1, design 6.1, DD-7). The write store answers these from ITS handle, the
+// transaction of the unit of work, never from the pool: a read on the pool would
+// see a different snapshot than the lock the Finish holds. Each handle here is a
+// client that records its statements and answers from one seeded set of rows,
+// positionally as the driver returns them (`rowsAsArray`), applying the two
+// filters a statement states in its SQL.
+describe('the sign-off reads run on the transaction handle (RFA-NFR-2, RFA-R-1)', () => {
+  const comment = (
+    id: number,
+    state: string,
+    deletedAt: string | null = null,
+  ) => ({
+    id,
+    fieldKey: 'general.title',
+    authorId: 10,
+    nickname: 'Reviewer',
+    actedAsAdmin: 0,
+    body: `Comment ${id}`,
+    state,
+    stepPosition: 1,
+    round: 1,
+    valueCopy: JSON.stringify({ value: 'Old title' }),
+    valueTruncated: 0,
+    createdAt: `2026-12-18 10:0${id}:00`,
+    withdrawnAt: state === 'withdrawn' ? '2026-12-18 11:00:00' : null,
+    deletedAt,
+  });
+  // One open, one withdrawn (still listed), one deleted (never listed).
+  const SEEDED = [
+    comment(1, 'open'),
+    comment(2, 'withdrawn'),
+    comment(3, 'open', '2026-12-18 12:00:00'),
+  ];
+
+  const handle = () => {
+    const statements: string[] = [];
+    const client = {
+      query: (query: { sql: string; values?: unknown[] }) => {
+        statements.push(query.sql);
+        if (query.sql.includes('from `assessment_comments`')) {
+          const hidesDeleted = query.sql.includes(
+            '`assessment_comments`.`deleted_at` is null',
+          );
+          const hidesWithdrawn = query.sql.includes(
+            '`assessment_comments`.`state` <> ?',
+          );
+          return Promise.resolve([
+            SEEDED.filter(
+              (c) =>
+                !(hidesDeleted && c.deletedAt !== null) &&
+                !(hidesWithdrawn && c.state === 'withdrawn'),
+            ).map((c) => [
+              c.id,
+              c.fieldKey,
+              c.authorId,
+              c.nickname,
+              c.actedAsAdmin,
+              c.body,
+              c.state,
+              c.stepPosition,
+              c.round,
+              c.valueCopy,
+              c.valueTruncated,
+              c.createdAt,
+              c.withdrawnAt,
+            ]),
+          ]);
+        }
+        if (query.sql.includes('from `reporting_field_changes`')) {
+          return Promise.resolve([[['general.title', '2026-12-17 09:00:00']]]);
+        }
+        return Promise.resolve([[]]);
+      },
+    };
+    return {
+      db: drizzle({ client } as never) as unknown as DrizzleDB,
+      statements,
+    };
+  };
+
+  it('reads the comments on its own handle: withdrawn ones included, deleted ones not, the same rows as the read store', async () => {
+    const tx = handle();
+    const pool = handle();
+    const inTx = await new DrizzleAssessmentWriteStore(tx.db).findComments(7);
+    const onPool = await new DrizzleAssessmentStore(pool.db).findComments(7);
+
+    expect(tx.statements).toHaveLength(1);
+    expect(pool.statements).toHaveLength(1);
+    expect(inTx.map((c) => [c.id, c.state])).toEqual([
+      [1, 'open'],
+      [2, 'withdrawn'],
+    ]);
+    expect(inTx).toEqual(onPool);
+  });
+
+  it('reads the Reporting changes on its own handle, the same rows as the read store', async () => {
+    const tx = handle();
+    const pool = handle();
+    const inTx = await new DrizzleAssessmentWriteStore(
+      tx.db,
+    ).findReportingChanges(70);
+    const onPool = await new DrizzleAssessmentStore(
+      pool.db,
+    ).findReportingChanges(70);
+
+    expect(tx.statements).toHaveLength(1);
+    expect(inTx).toEqual([
+      { fieldKey: 'general.title', detectedAt: new Date('2026-12-17T09:00:00Z') },
+    ]);
+    expect(inTx).toEqual(onPool);
   });
 });

@@ -194,6 +194,46 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
+  // @akili-spec changes/lead-round-two-worklist-counts (LWC-R-9)
+  it('describes the Lead comment counts: row block leadPending and counters.leadComments, every number required and described', () => {
+    const schemas = doc.components?.schemas as Record<string, any>;
+    const row = schemas.WorklistRowModel;
+    expect(row.required).toContain('leadPending');
+    expect(row.properties.leadPending.description).toMatch(/round-1 row/);
+    const pending = schemas.WorklistLeadPendingModel;
+    expect(pending.required.sort()).toEqual([
+      'acceptedChanged',
+      'acceptedUnchanged',
+      'disagreed',
+    ]);
+    for (const key of ['disagreed', 'acceptedUnchanged', 'acceptedChanged']) {
+      expect(pending.properties[key], key).toMatchObject({ type: 'number' });
+      expect(pending.properties[key].description, key).toBeTruthy();
+    }
+    const counters = schemas.WorklistCountersModel;
+    expect(counters.required).toContain('leadComments');
+    expect(counters.properties.leadComments.description).toMatch(/filters/);
+    const block = schemas.WorklistLeadCommentsModel;
+    expect(block.required.sort()).toEqual([
+      'acceptedUnchangedPending',
+      'decided',
+      'disagreedPending',
+      'total',
+    ]);
+    for (const key of [
+      'disagreedPending',
+      'acceptedUnchangedPending',
+      'decided',
+      'total',
+    ]) {
+      expect(block.properties[key], key).toMatchObject({ type: 'number' });
+      expect(block.properties[key].description, key).toBeTruthy();
+    }
+    expect(block.properties.total.description).toMatch(
+      /disagreedPending \+ acceptedUnchangedPending \+ decided/,
+    );
+  });
+
   // @akili-spec changes/worklist-timeline-steps (FR-3)
   it('describes the timeline steps: a required steps array of six-field items', () => {
     const schemas = doc.components?.schemas as Record<string, any>;
@@ -264,6 +304,26 @@ describe('OpenAPI document (e2e)', () => {
     expect(origin.required).toBeFalsy();
     expect(origin.schema.type).toBe('array');
     expect(origin.schema.items.enum).toEqual(['new', 'updated']);
+  });
+
+  it('describes the Lead pending filter and sort on the worklist query (changes/lead-round-two-worklist-counts, LWC-R-9)', () => {
+    const list = (doc.paths['/api/v1/timelines/{timelineId}/worklist'] as any)
+      .get;
+    const param = (name: string) =>
+      list.parameters.find(
+        (p: { in: string; name: string }) =>
+          p.in === 'query' && p.name === name,
+      );
+    const filter = param('leadPending');
+    expect(filter).toBeDefined();
+    expect(filter.required).toBeFalsy();
+    expect(filter.schema.type).toBe('array');
+    expect(filter.schema.items.enum).toEqual([
+      'disagreed',
+      'accepted_unchanged',
+      'none',
+    ]);
+    expect(param('sort').schema.enum).toContain('leadPending');
   });
 
   it('describes the KP facts on the worklist row and the KP types in the options (changes/worklist-kp-type-melia, KPM-R-7)', () => {
@@ -566,7 +626,6 @@ describe('OpenAPI document (e2e)', () => {
           '403': ['ASSESSMENT_READ_ONLY'],
           '404': ['ASSESSMENT_NOT_FOUND'],
           '409': [
-            'ASSESSMENT_CORE_UNCOMMENTED',
             'ASSESSMENT_CORE_UNDECIDED',
             'ASSESSMENT_FIELDS_UNREVIEWED',
             'ASSESSMENT_FINISHED',

@@ -10,7 +10,7 @@ import { viewFixture } from './review.api-fixture';
 import { roundTwoViewFixture } from './review.round2-fixture';
 import { ReviewRound, ReviewRoundSwitch, RoundSummaries } from './review-round-switch';
 import { ReviewStore, canSwitchRound } from './review-store';
-import { toReviewVm } from './review.mapper';
+import { EARLIER_ROUND_BANNER, toReviewVm } from './review.mapper';
 
 describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
   it('is offered to an Admin on a result with an earlier round, and to nobody else', () => {
@@ -296,6 +296,56 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
       api.view.mockImplementation((_t, c) => of({ ...latest(), header: { ...latest().header, resultCode: c }, assessment: null }));
       await store.load('9891', '29');
       expect(store.roundSummaries()).toEqual({ 2: null });
+    });
+
+    describe('the round-1 banner (Mariagiulia, 2026-12-18: "pick a role in Act as" on round 1, where no Act as is drawn)', () => {
+      const adminRead = { writable: false, readOnlyReason: 'admin_read_only', actingRoles: ['ASSESSOR'], actingRole: null } as const;
+      const onRoundOne = async (roundOne: AssessmentView) => {
+        const api = {
+          view: vi.fn<(t: number, c: number, round?: 1 | 2) => Observable<AssessmentView>>((_t, _c, round) =>
+            of(round === 1 ? roundOne : { ...latest(), ...adminRead, actingRoles: ['LEAD_ASSESSOR'] }),
+          ),
+          quickComments: vi.fn<(role: string) => Observable<readonly QuickComment[]>>(() => of([])),
+          programResponses: vi.fn<(t: number, c: number) => Observable<readonly CommentThread[]>>(() => of([])),
+        };
+        TestBed.configureTestingModule({
+          providers: [
+            ReviewStore,
+            { provide: AssessmentApi, useValue: api },
+            { provide: Toasts, useValue: { error: vi.fn(), success: vi.fn(), info: vi.fn() } },
+            { provide: AuthSession, useValue: { user: signal({ id: 1, assignments: [{ role: 'ADMIN' }] }) } },
+          ],
+        });
+        const store = TestBed.inject(ReviewStore);
+        await store.load('9890', '29');
+        await store.selectRound(1);
+        expect(store.readOnly()).toBe(true); // control: the picker is hidden on round 1
+        return store;
+      };
+
+      it('an Admin offered roles is sent to Round 2, never to "Act as"; back on Round 2 the round-1 text is gone', async () => {
+        const store = await onRoundOne(viewFixture(adminRead));
+        expect(store.vm()!.banner).toBe(EARLIER_ROUND_BANNER);
+        await store.selectRound(2);
+        expect(store.viewingEarlier()).toBe(false);
+        expect(store.vm()!.banner).not.toBe(EARLIER_ROUND_BANNER);
+      });
+
+      it('a round 1 the API calls writable still says it is read only', async () => {
+        const store = await onRoundOne(viewFixture({ writable: true, readOnlyReason: null }));
+        expect(store.vm()!.banner).toBe(EARLIER_ROUND_BANNER);
+      });
+
+      it('an Admin with no role keeps "not assigned" (Round 2 would not let it review either)', async () => {
+        const store = await onRoundOne(viewFixture({ ...adminRead, actingRoles: [] }));
+        expect(store.vm()!.banner).toBe('View only for admins: you are not assigned to assess this timeline.');
+      });
+
+      it('a finished round 1 keeps its own banner', async () => {
+        const store = await onRoundOne(viewFixture({ writable: false, readOnlyReason: 'finished' }));
+        expect(store.vm()!.banner).not.toBe(EARLIER_ROUND_BANNER);
+        expect(store.vm()!.banner).toContain('Finished by');
+      });
     });
 
     it('opens round 1 with ?round=1, read only even if the API says writable, and keeps the switch', async () => {

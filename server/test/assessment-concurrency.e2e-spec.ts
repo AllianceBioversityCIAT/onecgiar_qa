@@ -46,6 +46,12 @@ describe('FR-17: concurrent ends over HTTP (e2e)', () => {
       status: 'pending',
       fieldConfigVersion: 1,
     });
+  /** The round-1 sign-off asks for every Assessed field the page draws (changes/round-one-finish-all-fields): all but `except` are approved. */
+  const approve = (...except: string[]) => {
+    for (const fieldKey of ASSESSED.filter((key) => !except.includes(key))) {
+      a.world.validations.push({ assessmentId: 1, fieldKey, validated: true });
+    }
+  };
   const endAttempts = () =>
     a.world.writeLog.filter((entry) => entry === 'endAssessment').length;
 
@@ -54,6 +60,7 @@ describe('FR-17: concurrent ends over HTTP (e2e)', () => {
     seedTimeline(a, []);
     addMembership(a);
     pendingRow();
+    approve();
     a.world.holdLockUntil = 5;
 
     const responses = await Promise.all(
@@ -127,8 +134,9 @@ describe('FR-17: concurrent ends over HTTP (e2e)', () => {
     seedTimeline(a, [CORE]);
     addMembership(a);
     pendingRow();
-    // The core field is grey and commented: the sign-off is allowed, and neither
-    // request ends the result (FR-2, FR-3).
+    approve(CORE);
+    // The core field is grey and commented (every other Assessed field is approved): the
+    // sign-off is allowed, and neither request ends the result (FR-2, FR-3).
     a.world.comments.push({
       id: 4001,
       assessmentId: 1,

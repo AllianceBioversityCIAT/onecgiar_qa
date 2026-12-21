@@ -57,6 +57,8 @@ Your sole responsibility is to coordinate execution of an approved spec by orche
 A task that changes an API contract between `server/` and `client/` is serial with every task consuming that contract.
 
 **Budget running totals** count inserted lines of new files too (`git diff --stat <base>` on the committed task, not the working-tree diff); "plus N new files" is not a total. (KZ-changes--lead-not-implemented-highlight-2)
+
+**A brief's "Not touched" list** may add files beyond `tasks.md` only after checking that no requirement the task covers needs one of them (a copy-file rule such as RBC-N-4 is the usual case); otherwise copy the task's list verbatim. (KZ-changes--round-two-bring-in-choices-1)
 <!-- /akili:project -->
 
 ---
@@ -341,13 +343,13 @@ the hour, one of which had already survived an escalated gate.
 
 ---
 
-<!-- akili:section id=test-harness since=v2.30.0 -->
+<!-- akili:section id=test-harness since=v2.36.0 -->
 ## 🧪 When Orchestrating `/akili-test` (Leader → Tester harness)
 
 The same Leader judgment applies when you orchestrate testing — only the workers change. The operational contract (suite partitioning, Deployment Rule, token discipline, report format) lives in `/akili-test`; your role adds:
 
 1. **Skills and effort per suite are your decision**, exactly as Instruction #3 gives you for Implementers — defaults overridable, deviations recorded in the test report's Summary.
-2. **author ≠ tester:** prefer spawning each Tester on a **different model than the Implementer** that wrote the production code (reduces confirmation bias). A preference, not a hard rule — note it when they collapse.
+2. **author ≠ tester:** the Tester's model MUST differ from every Implementer model (`/akili-test` names the sources and the stop).
 3. **Adjudicate results:** a `PRODUCT_BUG` from a Tester is evidence, not noise — carry it through as a failure with remediation; never let a Tester rewrite a red test to pass.
 4. You write no tests yourself except where the Deployment Rule says to run a trivial suite inline.
 <!-- /akili:section -->

@@ -1,5 +1,5 @@
 import { DEFAULT_DIALOG_CONFIG, Dialog, DialogConfig } from '@angular/cdk/dialog';
-import { Component, Directive, computed, contentChild, inject, input, model, viewChild } from '@angular/core';
+import { Component, Directive, computed, contentChild, inject, input, model, output, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, NavigationStart, Router } from '@angular/router';
 import { BrnDialogService, BrnDialogState } from '@spartan-ng/brain/dialog';
@@ -127,6 +127,12 @@ export class QaDrawer {
   readonly closeLabel = input('Close');
   /** Asked before Esc / overlay click / X close the drawer. */
   readonly closeGuard = input<QaDrawerCloseGuard | null>(null);
+  /**
+   * The sheet was disposed, whatever closed it (Esc, overlay, X, `open` set to false, a close from outside). Emitted
+   * from the sheet's own `closed`, before the CDK restores the app's `aria-hidden`: a handler that opens another
+   * drawer must defer it (a microtask), never open it here.
+   */
+  readonly afterClosed = output<void>();
 
   protected readonly footer = contentChild(QaDrawerFooter);
   protected readonly widthClass = computed(() => ({ '480px': 'w-[480px]', '720px': 'w-[720px]', '880px': 'w-[880px]' })[this.width()]);
@@ -151,6 +157,7 @@ export class QaDrawer {
    */
   protected onClosed(): void {
     if (this.open()) this.open.set(false);
+    this.afterClosed.emit();
   }
 
   protected onStateChanged(state: BrnDialogState): void {

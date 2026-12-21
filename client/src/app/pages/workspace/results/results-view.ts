@@ -5,7 +5,7 @@ import { ActivatedRoute, NavigationEnd, PRIMARY_OUTLET, ParamMap, Router, conver
 import { filter } from 'rxjs';
 import { HlmInput } from '@spartan/input';
 import { AccessControl } from '../../../core/access/access-control';
-import { QA_STATUSES, QaStatus, WorklistOrigin } from '../../../core/api/assessment.models';
+import { QA_STATUSES, QaStatus, WorklistLeadPending, WorklistOrigin } from '../../../core/api/assessment.models';
 import { reviewerLabel } from '../../../core/api/acting-role';
 import { SortState, TableSort } from '../../../core/list/table-sort';
 import { QaButtonImports, QaDialogImports, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaSwitch } from '../../../ui';
@@ -13,8 +13,9 @@ import { ResultsSkeleton } from './results-skeleton';
 import { ResultsFiltersMemory, ResultsListPlace } from './results-filters-memory';
 import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
 import { ResultRowVm, ResultsTable, SortDir, SortKey } from './results-table';
+import { LeadDecisionCard, LeadDecisionCardInput, LeadDecisionFilter } from './lead-decision-card';
 import { RoundTwoLeadSummaryCard, roundTwoLeadSummary } from './round-two-lead-summary';
-import { ORIGIN_TEXT, STATUS_LABELS, earlyOpenText, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
+import { ORIGIN_TEXT, STATUS_LABELS, earlyOpenText, readOnlyText, roundTwoWaitingText, timelineOptions, toRowVm } from './results.mapper';
 
 /** The round-2 statuses the counter line names, in workflow order. */
 const ROUND_TWO_COUNTED: readonly QaStatus[] = ['pending_tpb_review', 'pending_ppu', 'unresolved'];
@@ -25,19 +26,29 @@ const TABLE_SKELETON_BELOW = 10;
 /** Milliseconds the search box waits after the last key before asking the server. */
 const SEARCH_DEBOUNCE_MS = 300;
 
-type FilterKey = 'status' | 'program' | 'type' | 'origin' | 'assessor' | 'kpType' | 'melia';
+type FilterKey = 'status' | 'program' | 'type' | 'origin' | 'leadPending' | 'assessor' | 'kpType' | 'melia';
 
 const FILTER_LABELS: Readonly<Record<FilterKey, string>> = {
   status: 'Status',
   program: 'Science program',
   type: 'Result type',
   origin: 'Origin',
+  leadPending: 'Needs your decision',
   assessor: 'Assessor',
   kpType: 'KP type',
   melia: 'MELIA',
 };
 
 const ORIGINS: readonly WorklistOrigin[] = ['new', 'updated'];
+
+const LEAD_PENDING: readonly WorklistLeadPending[] = ['disagreed', 'accepted_unchanged', 'none'];
+
+/** The "Needs your decision" filter (LWC-R-3): the words of the options; T-6 draws the menu. */
+export const LEAD_PENDING_OPTIONS: readonly { readonly value: WorklistLeadPending; readonly label: string }[] = [
+  { value: 'disagreed', label: 'Program disagreed' },
+  { value: 'accepted_unchanged', label: 'Accepted, value unchanged' },
+  { value: 'none', label: 'Nothing left to decide' },
+];
 
 /** The Origin filter (MG, 14-Dec): its options say what each one means. */
 const ORIGIN_OPTIONS = ORIGINS.map((key) => ({ value: key, label: ORIGIN_TEXT[key].label, note: ORIGIN_TEXT[key].hint }));
@@ -56,6 +67,7 @@ function listParam(value: string | null): readonly string[] {
 
 const isStatus = (v: string): v is QaStatus => (QA_STATUSES as readonly string[]).includes(v);
 const isOrigin = (v: string): v is WorklistOrigin => (ORIGINS as readonly string[]).includes(v);
+const isLeadPending = (v: string): v is WorklistLeadPending => (LEAD_PENDING as readonly string[]).includes(v);
 const positiveInt = (v: string): number | null => (/^[1-9]\d{0,9}$/.test(v) ? Number(v) : null);
 
 /**
@@ -73,6 +85,7 @@ export function readFilters(params: ParamMap): ResultsFilters {
       .filter((n): n is number => n !== null),
     typeKeys: listParam(params.get('type')).filter((k) => k.length <= 255),
     origins: listParam(params.get('origin')).filter(isOrigin),
+    leadPending: listParam(params.get('leadPending')).filter(isLeadPending),
     assessorIds: listParam(params.get('assessedBy'))
       .map(positiveInt)
       .filter((n): n is number => n !== null),
@@ -83,7 +96,7 @@ export function readFilters(params: ParamMap): ResultsFilters {
 }
 
 /** Columns the list can be sorted by (`?sort=<key>:<asc|desc>`). */
-const SORT_KEYS: readonly SortKey[] = ['code', 'title', 'resultType', 'comments', 'answered', 'status'];
+const SORT_KEYS: readonly SortKey[] = ['code', 'title', 'resultType', 'comments', 'answered', 'status', 'leadPending'];
 
 type ListSort = SortState<SortKey>;
 
@@ -107,7 +120,7 @@ const urlKey = (f: ResultsFilters, sort: ListSort | null): string => `${JSON.str
 
 /** Identity of a list for its remembered place: filters and order, without the timeline (compared apart). */
 function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): string {
-  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.origins, f.assessorIds, f.kpTypeKeys, f.melia, f.q.trim(), sortParam(sort)]);
+  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.origins, f.leadPending, f.assessorIds, f.kpTypeKeys, f.melia, f.q.trim(), sortParam(sort)]);
 }
 
 /**
@@ -118,7 +131,7 @@ function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): 
 @Component({
   selector: 'qa-results-view',
   templateUrl: './results-view.html',
-  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaSwitch, QaDialogImports, ResultsTable, ResultsSkeleton, RoundTwoLeadSummaryCard],
+  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaSwitch, QaDialogImports, ResultsTable, ResultsSkeleton, RoundTwoLeadSummaryCard, LeadDecisionCard],
   providers: [ResultsStore],
 })
 export class ResultsView {
@@ -139,6 +152,7 @@ export class ResultsView {
   protected readonly programs = signal<readonly string[]>([]);
   protected readonly types = signal<readonly string[]>([]);
   protected readonly origins = signal<readonly string[]>([]);
+  protected readonly leadPending = signal<readonly string[]>([]);
   protected readonly assessors = signal<readonly string[]>([]);
   protected readonly kpTypes = signal<readonly string[]>([]);
   protected readonly melia = signal(false);
@@ -278,6 +292,23 @@ export class ResultsView {
    */
   protected readonly roundTwoLead = computed(() => roundTwoLeadSummary(this.store.counters().roundTwoLead));
 
+  /**
+   * LWC-I-3: the viewer sees the Lead's decision card, column and filter. A Lead on this timeline or an Admin, AND the
+   * server sent `counters.leadComments` (older server: absent, nothing shows), AND the Lead has comments in round 2 or
+   * the ring counted round-2 rows. Everyone else gets no card and no column, whatever the server sent (DD-9).
+   */
+  protected readonly showLeadDecisions = computed(() => {
+    if (!(this.store.timeline()?.roles.includes('LEAD_ASSESSOR') || this.isAdmin())) return false;
+    const lead = this.store.counters().leadComments;
+    return !!lead && (lead.total > 0 || this.roundTwoLead() !== null);
+  });
+
+  /**
+   * LWC-R-5: what the Lead's decision card draws, from the server's unfiltered `counters.leadComments` (so a filter never
+   * changes it). `null` = no card: the viewer does not qualify, an older server, or no round 2 in scope.
+   */
+  protected readonly leadCard = computed<LeadDecisionCardInput | null>(() => (this.showLeadDecisions() ? (this.store.counters().leadComments ?? null) : null));
+
   /** Big number at the right of the context card, once the timeline answered. */
   protected readonly totalText = computed(() => (this.store.state() === 'ready' ? this.store.counters().total.toLocaleString('en-US') : null));
 
@@ -342,7 +373,11 @@ export class ResultsView {
   protected readonly statusOptions = computed(() => {
     const fromServer = this.store.options().statuses;
     const list = fromServer.length ? fromServer : QA_STATUSES.filter((key) => key !== 'not_finished').map((key) => ({ key, label: STATUS_LABELS[key] }));
-    return list.map((s) => ({ value: s.key, label: s.label }));
+    // R1-10: programs can no longer ask for a clarification (14 Dec): the option stays only while picked (a link from Overview).
+    const picked = this.statuses();
+    return list
+      .filter((s) => s.key !== 'clarification_requested' || picked.includes(s.key))
+      .map((s) => ({ value: s.key, label: s.label }));
   });
   protected readonly programOptions = computed(() =>
     this.store.options().programs.map((p) => ({ value: String(p.id), label: `${p.code} ${p.name}` })),
@@ -393,6 +428,18 @@ export class ResultsView {
   /** An Origin filter counts only once the server knows it (it is not sent before). */
   private readonly activeOrigins = computed(() => (this.store.originSupported() ? this.origins() : []));
 
+  protected readonly leadPendingOptions = LEAD_PENDING_OPTIONS;
+
+  protected setLeadPending(value: readonly string[]): void {
+    this.leadPending.set(value);
+    this.refetch();
+  }
+
+  /** A link of the decision card: the filter becomes that value only (LWC-R-5). */
+  protected showLeadComments(value: LeadDecisionFilter): void {
+    this.setLeadPending([value]);
+  }
+
   protected setOrigins(value: readonly string[]): void {
     this.origins.set(value);
     this.refetch();
@@ -428,9 +475,11 @@ export class ResultsView {
   });
   /** move-ahead-early (§ 4): results moved to the caller's step before it opens; shown instead of the read-only banner. */
   protected readonly earlyOpen = computed(() => earlyOpenText(this.store.timeline(), this.store.writable(), this.store.rows()));
+  /** round-two-sync-guard (RSG-R-5): a Lead's step is open and Round 2 is empty; shown with or without a read-only banner. */
+  protected readonly roundTwoWaiting = computed(() => roundTwoWaitingText(this.store.timeline()));
   protected readonly isAdmin = computed(() => this.store.timelines().some((t) => t.roles.includes('ADMIN')));
   protected readonly hasFilters = computed(
-    () => !!(this.statuses().length || this.programs().length || this.types().length || this.activeOrigins().length || this.assessors().length || this.kpTypes().length || this.melia() || this.search().trim()),
+    () => !!(this.statuses().length || this.programs().length || this.types().length || this.activeOrigins().length || this.leadPending().length || this.assessors().length || this.kpTypes().length || this.melia() || this.search().trim()),
   );
 
   // ---------- Release as is (FR-10) ----------
@@ -459,12 +508,14 @@ export class ResultsView {
 
   protected sortBy(key: SortKey): void {
     this.sort.toggle(key);
+    this.memory.sortChosen = true;
     this.pushSort();
   }
 
   /** Card-mode "Sort by" picker: explicit field + direction, or back to the default order. */
   protected setSort(sort: { key: SortKey; dir: SortDir } | null): void {
     this.sort.set(sort);
+    this.memory.sortChosen = true;
     this.pushSort();
   }
 
@@ -483,6 +534,7 @@ export class ResultsView {
       program: labelOf(this.programOptions(), this.programs()),
       type: labelOf(this.typeOptions(), this.types()),
       origin: labelOf(this.originOptions, this.activeOrigins()),
+      leadPending: labelOf(this.leadPendingOptions, this.leadPending()),
       assessor: this.store.assessorsRefused() ? [] : labelOf(this.assessorOptions(), this.assessors()),
       kpType: this.store.kpSupported() ? labelOf(this.kpTypeOptions(), this.kpTypes()) : [],
       melia: this.melia() && this.store.kpSupported() ? ['Only MELIA'] : [],
@@ -496,6 +548,7 @@ export class ResultsView {
     if (key === 'status') this.statuses.set([]);
     else if (key === 'program') this.programs.set([]);
     else if (key === 'origin') this.origins.set([]);
+    else if (key === 'leadPending') this.leadPending.set([]);
     else if (key === 'assessor') this.assessors.set([]);
     else if (key === 'kpType') this.kpTypes.set([]);
     else if (key === 'melia') this.melia.set(false);
@@ -510,6 +563,7 @@ export class ResultsView {
     this.programs.set([]);
     this.types.set([]);
     this.origins.set([]);
+    this.leadPending.set([]);
     this.assessors.set([]);
     this.kpTypes.set([]);
     this.melia.set(false);
@@ -527,6 +581,7 @@ export class ResultsView {
     this.programs.set(f.programIds.map(String));
     this.types.set(f.typeKeys);
     this.origins.set(f.origins);
+    this.leadPending.set(f.leadPending);
     this.assessors.set(f.assessorIds.map(String));
     this.kpTypes.set(f.kpTypeKeys);
     this.melia.set(f.melia);
@@ -538,6 +593,7 @@ export class ResultsView {
     const load = this.store.load(f, { sort, rows: place?.rows }).then(() => {
       this.dropUnofferedAssessors();
       this.dropUnofferedKp();
+      if (!place && !sort) this.defaultLeadSort();
     });
     if (!place) return;
     void load.then(() => {
@@ -548,6 +604,17 @@ export class ResultsView {
         listKey(this.current(), this.currentSort()) === place.key;
       if (same) this.pendingScroll.set(place.scrollTop);
     });
+  }
+
+  /**
+   * LWC-R-4: a Lead (or Admin) with round-2 results and no order in the URL or the memory gets the most pending first. It
+   * needs the first answer (the role and the counters come with it), so it is one more request; the viewer's own choice
+   * made meanwhile is left alone. Nobody else's default order changes.
+   */
+  private defaultLeadSort(): void {
+    if (this.store.state() !== 'ready' || this.sort.key() || this.memory.sortChosen || !this.showLeadDecisions()) return;
+    this.sort.set({ key: 'leadPending', dir: 'desc' });
+    this.pushSort();
   }
 
   private refetch(): void {
@@ -572,6 +639,7 @@ export class ResultsView {
       program: f.programIds.length ? f.programIds.join(',') : null,
       type: f.typeKeys.length ? f.typeKeys.join(',') : null,
       origin: f.origins.length ? f.origins.join(',') : null,
+      leadPending: f.leadPending.length ? f.leadPending.join(',') : null,
       assessedBy: f.assessorIds.length ? f.assessorIds.join(',') : null,
       kpType: f.kpTypeKeys.length ? f.kpTypeKeys.join(',') : null,
       melia: f.melia ? 'true' : null,
@@ -589,6 +657,7 @@ export class ResultsView {
     if (f.programIds.length) p.set('program', f.programIds.join(','));
     if (f.typeKeys.length) p.set('type', f.typeKeys.join(','));
     if (f.origins.length) p.set('origin', f.origins.join(','));
+    if (f.leadPending.length) p.set('leadPending', f.leadPending.join(','));
     if (f.assessorIds.length) p.set('assessedBy', f.assessorIds.join(','));
     if (f.kpTypeKeys.length) p.set('kpType', f.kpTypeKeys.join(','));
     if (f.melia) p.set('melia', 'true');
@@ -603,6 +672,7 @@ export class ResultsView {
       programIds: this.programs().map(Number).filter((n) => Number.isInteger(n) && n > 0),
       typeKeys: this.types(),
       origins: this.origins().filter(isOrigin),
+      leadPending: this.leadPending().filter(isLeadPending),
       assessorIds: this.assessors().map(Number).filter((n) => Number.isInteger(n) && n > 0),
       kpTypeKeys: this.kpTypes(),
       melia: this.melia(),

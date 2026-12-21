@@ -259,3 +259,52 @@ describe('QaDrawer under large text', () => {
     expect(close.classList).toContain(`${SHORT}before:inset-0`);
   });
 });
+
+/** @akili-spec changes/round-two-bring-in-choices (RBC-R-8: additive `afterClosed`, DD-10, P-16) */
+@Component({
+  selector: 'qa-drawer-after-closed',
+  imports: [QaDrawerImports],
+  template: `
+    <qa-drawer [(open)]="open" title="Choose" (afterClosed)="closedCount.update((n) => n + 1)">
+      <p id="after-closed-body">Body</p>
+    </qa-drawer>
+  `,
+})
+class AfterClosedPage {
+  readonly open = signal(false);
+  readonly closedCount = signal(0);
+}
+
+describe('QaDrawer afterClosed', () => {
+  let fixture: ComponentFixture<AfterClosedPage>;
+
+  async function settle() {
+    await fixture.whenStable();
+    await new Promise((r) => setTimeout(r, 30));
+    await fixture.whenStable();
+  }
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    fixture = TestBed.createComponent(AfterClosedPage);
+    fixture.autoDetectChanges();
+    fixture.componentInstance.open.set(true);
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+  });
+
+  it('emits once when the drawer is closed from code', async () => {
+    fixture.componentInstance.open.set(false);
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.componentInstance.closedCount()).toBe(1);
+  });
+
+  it('emits once when the drawer is closed with Esc', async () => {
+    document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.componentInstance.open()).toBe(false);
+    expect(fixture.componentInstance.closedCount()).toBe(1);
+  });
+});

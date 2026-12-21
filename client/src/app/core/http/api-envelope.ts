@@ -46,8 +46,11 @@ export interface ApiErrorBody {
   /** Catalog text written for users: safe to show as is. */
   readonly message: string;
   /**
-   * `ApiFieldError[]` on a validation refusal. Only `ASSESSMENT_CORE_UNCOMMENTED` sends a `string[]` of
-   * field keys instead (assessment front contract § 6.5); `ApiError` splits the two.
+   * `ApiFieldError[]` on a validation refusal. The assessment refusals send a `string[]` of field keys instead
+   * (assessment front contract § 6.5): `ASSESSMENT_CORE_UNCOMMENTED`, `ASSESSMENT_CORE_UNDECIDED`,
+   * `ASSESSMENT_CORE_COMMENT_UNDECIDED`, `ASSESSMENT_FIELDS_UNREVIEWED` (the round-1 sign-off and the Admin's Finish
+   * after the close: the Assessed fields neither approved nor commented) and `ASSESSMENT_FIELD_ESCALATED`;
+   * `ApiError` splits the two.
    */
   readonly fields?: readonly ApiFieldError[] | readonly string[];
   /** Seconds to wait, only on 429. */
@@ -73,7 +76,7 @@ export class ApiError extends Error {
   readonly code: string;
   /** Field errors (`{ field, code, message }`). Never holds bare keys: those go to `fieldKeys`. */
   readonly fields: readonly ApiFieldError[];
-  /** Bare field keys, sent only by `ASSESSMENT_CORE_UNCOMMENTED` (the core fields still open). */
+  /** Bare field keys, sent by the assessment refusals listed on `ApiErrorBody.fields` (e.g. `ASSESSMENT_FIELDS_UNREVIEWED`: the Assessed fields still open). */
   readonly fieldKeys: readonly string[];
   readonly retryAfter: number | null;
   readonly requestId: string | null;

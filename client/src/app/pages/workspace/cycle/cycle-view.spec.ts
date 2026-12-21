@@ -7,6 +7,7 @@ import { CycleLoads } from './cycle-loads';
 import { CycleStore, TimelineSaveOutcome } from './cycle-store';
 import { CycleView } from './cycle-view';
 import { EarlyMove } from './early-move';
+import { RoundTwoChoice } from './round-two-choice';
 import { EarlyMoveDrawer } from './early-move-drawer';
 import { StepTwoMove } from './step-two-move';
 
@@ -25,6 +26,7 @@ class FakeStore {
   readonly missingCatalogs = signal([]);
   readonly catalogs = signal({ programs: [], types: [] });
   readonly newCycleYear = signal(2026);
+  readonly listed = signal(0);
   readonly starting = signal(false);
   readonly startError = signal('');
   readonly loadError = signal('');
@@ -42,6 +44,7 @@ class FakeLoads {
   readonly starting = signal(false);
   readonly running = signal(false);
   readonly earlyTimelines = signal<ReadonlySet<number>>(new Set());
+  readonly roundTwoLoaded = signal<ReadonlyMap<number, number>>(new Map());
   resume = vi.fn();
 }
 
@@ -96,7 +99,7 @@ describe('CycleView PRMS phase', () => {
     store = new FakeStore();
     toast = { error: vi.fn() };
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }, { provide: StepTwoMove, useClass: FakeEarly }] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }, { provide: StepTwoMove, useClass: FakeEarly }, RoundTwoChoice] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: toast }] });
   });
@@ -250,7 +253,7 @@ describe('CycleView PRMS IPSR phase', () => {
     store = new FakeStore();
     toast = { error: vi.fn() };
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }, { provide: StepTwoMove, useClass: FakeEarly }] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }, { provide: StepTwoMove, useClass: FakeEarly }, RoundTwoChoice] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: toast }] });
   });
@@ -402,7 +405,7 @@ describe('CycleView: the two early moves', () => {
     stepTwo.timeline.set(T58 as never);
     stepTwo.move.mockResolvedValue(true);
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: stepTwo }] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: stepTwo }, RoundTwoChoice] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: { error: vi.fn() } }] });
     store.cycle.set(cycle(null));
@@ -446,5 +449,60 @@ describe('CycleView: the two early moves', () => {
     await settle();
     expect(stepTwo.read).toHaveBeenCalledWith(58);
     expect(early.read).not.toHaveBeenCalled();
+  });
+});
+
+// @akili-spec changes/round-two-sync-guard (RSG-R-1, DD-6)
+describe('CycleView: roundTwoEmpty', () => {
+  let early: FakeEarly;
+  let loads: FakeLoads;
+  let store: FakeStore;
+  let view: { roundTwoEmpty(t: unknown): boolean };
+  const T = { id: 't58', apiId: 58, name: 'December batch', roundTwoHasResults: false };
+
+  beforeEach(async () => {
+    early = new FakeEarly();
+    loads = new FakeLoads();
+    store = new FakeStore();
+    TestBed.overrideComponent(CycleView, {
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useValue: loads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: new FakeEarly() }, RoundTwoChoice] },
+    });
+    TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: { error: vi.fn() } }] });
+    const fixture = TestBed.createComponent(CycleView);
+    await fixture.whenStable();
+    view = fixture.componentInstance as unknown as typeof view;
+  });
+
+  it('is true when the server says Round 2 is empty and nothing moved or runs', () => {
+    expect(view.roundTwoEmpty(T)).toBe(true);
+  });
+
+  it('is false while the field is absent or true (unknown is never empty)', () => {
+    expect(view.roundTwoEmpty({ ...T, roundTwoHasResults: undefined })).toBe(false);
+    expect(view.roundTwoEmpty({ ...T, roundTwoHasResults: true })).toBe(false);
+  });
+
+  it('is false once the timeline is early-open, keyed by its API id', () => {
+    early.movedTimelines.set(new Set([58]));
+    expect(view.roundTwoEmpty(T)).toBe(false);
+    loads.earlyTimelines.set(new Set([58]));
+    early.movedTimelines.set(new Set());
+    expect(view.roundTwoEmpty(T)).toBe(false);
+  });
+
+  it('is false while a load of that timeline runs, true while another timeline loads', () => {
+    loads.active.set({ timelineId: 't58' } as never);
+    expect(view.roundTwoEmpty(T)).toBe(false);
+    loads.active.set({ timelineId: 't99' } as never);
+    expect(view.roundTwoEmpty(T)).toBe(true);
+  });
+
+  it('is false after a round-2 load into it ended, until the list lands again (the quiet refresh may fail)', () => {
+    loads.roundTwoLoaded.set(new Map([[58, 0]]));
+    expect(view.roundTwoEmpty(T)).toBe(false);
+    expect(view.roundTwoEmpty({ ...T, id: 't59', apiId: 59 })).toBe(true);
+    // The list landed again: its answer is newer than the load, so it is trusted.
+    store.listed.set(1);
+    expect(view.roundTwoEmpty(T)).toBe(true);
   });
 });

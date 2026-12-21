@@ -56,6 +56,8 @@ export interface Timeline {
   /** Id and edit version on the server (absent on mock data). */
   apiId?: number;
   version?: number;
+  /** Round 2 holds a result (`roundTwoHasResults` of the API); absent = unknown. */
+  roundTwoHasResults?: boolean;
   /** People assigned per role (`assignedCount` of the API; absent on mock data). */
   assigned?: Readonly<Record<'ASSESSOR' | 'LEAD_ASSESSOR' | 'TPB' | 'PPU', number>>;
 }

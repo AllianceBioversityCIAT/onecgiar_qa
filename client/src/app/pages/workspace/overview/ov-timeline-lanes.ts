@@ -28,6 +28,8 @@ export interface TimelineLaneVm {
   readonly progress: { readonly done: string; readonly of: string; readonly pct: number } | null;
   /** Shown instead of "Not started" when there is no progress to count ("Lead assessor step open", "Next: Programs correct", "Completed", "Your step closed"). */
   readonly note?: string;
+  /** round-two-sync-guard: the note is a warning (Lead step open, Round 2 empty); it takes the warn tone. */
+  readonly warn?: boolean;
 }
 
 /** Rows shown before "Show all". */
@@ -76,7 +78,7 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
             <button
               type="button"
               (click)="viewStages.emit(l.id)"
-              [attr.aria-label]="l.name + (l.step ? ', step ' + l.step + ' of ' + l.steps.length + ', ' + (l.progress?.pct ?? 0) + '% done' : ', ' + (l.note ?? 'Not started')) + ', ' + l.whenText + ': view stages'"
+              [attr.aria-label]="l.name + (l.step ? ', step ' + l.step + ' of ' + l.steps.length + ', ' + (l.progress?.pct ?? 0) + '% done' + (l.warn ? ', ' + l.note : '') : ', ' + (l.note ?? 'Not started')) + ', ' + l.whenText + ': view stages'"
               class="grid w-full cursor-pointer grid-cols-1 items-center gap-3 border-0 bg-transparent px-5 py-3.5 text-left hover:bg-(--surface-2) focus-visible:shadow-(--focus-ring) focus-visible:outline-none @3xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_12.5rem] @3xl:gap-7"
             >
               <span class="flex min-w-0 flex-col gap-1">
@@ -117,8 +119,16 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
               <span class="flex min-w-0 flex-col gap-0.5 @3xl:text-right">
                 @if (l.progress; as p) {
                   <span class="text-(length:--fs-13) text-(--text-2)"><span class="font-semibold tabular-nums text-(--text)">{{ p.done }} of {{ p.of }}</span> done in this step</span>
+                  <!-- Two steps open (an early move): the counted step is not the Lead one, so the warning shows too (it is in the aria-label). -->
+                  @if (l.warn) {
+                    <span data-testid="lane-warn" class="text-(length:--fs-13) font-medium text-pretty text-(--warning)">{{ l.note }}</span>
+                  }
                 } @else {
-                  <span class="text-(length:--fs-13) text-(--text-2)">{{ l.note ?? 'Not started' }}</span>
+                  @if (l.warn) {
+                    <span data-testid="lane-warn" class="text-(length:--fs-13) font-medium text-pretty text-(--warning)">{{ l.note }}</span>
+                  } @else {
+                    <span class="text-(length:--fs-13) text-(--text-2)">{{ l.note ?? 'Not started' }}</span>
+                  }
                 }
                 <span class="text-(length:--fs-12) leading-[1.4] text-(--text-muted)">@if (l.progress; as p) {<span class="tabular-nums">{{ p.pct }}%</span> · }{{ l.whenText }}</span>
               </span>

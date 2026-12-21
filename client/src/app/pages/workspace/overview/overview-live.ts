@@ -41,6 +41,8 @@ export interface OvTimeline {
   readonly allSteps?: readonly OvStep[];
   /** F-096: a non-admin role whose server did not send `steps`: the dates card knows only their step. */
   readonly onlyYourStep?: boolean;
+  /** round-two-sync-guard: Round 2 holds a result (admin timeline list only; reviewer lanes never copy it, so they never warn). Absent = unknown. */
+  readonly roundTwoHasResults?: boolean;
 }
 
 export interface OvRow {
@@ -167,6 +169,7 @@ const fromTimeline = (t: Timeline): OvTimeline => ({
   allResultTypes: t.allResultTypes,
   resultTypeKeys: t.resultTypeKeys,
   steps: t.steps.map((s) => ({ name: s.name, audience: s.audience, round: s.round, opensAt: s.opensAt, closesAt: s.closesAt, state: s.state, position: s.position })),
+  ...(t.roundTwoHasResults === undefined ? {} : { roundTwoHasResults: t.roundTwoHasResults }),
 });
 
 /**
@@ -277,6 +280,13 @@ export function whenText(t: OvTimeline, today?: string): string {
 }
 
 /**
+ * round-two-sync-guard (RSG-R-4): the Lead step is open (server state) and Round 2 is empty. Only admin lanes carry
+ * `roundTwoHasResults`; `undefined` (older server, reviewer lane) is unknown, never a warning (RSG-N-3).
+ */
+export const laneWarn = (t: OvTimeline): boolean =>
+  t.roundTwoHasResults === false && knownSteps(t).some((s) => s.audience === 'lead_assessors' && s.state === 'in_progress');
+
+/**
  * What the "Progress by timeline" row says when it has no progress to count. Derived from every known step, not only the open
  * one (a timeline whose steps are all closed has no open step and used to read "Not started"). `undefined` = truly not started.
  * When only the reviewer's own step is known, a closed step says "Your step closed", never "Completed" (the timeline may go on).
@@ -285,8 +295,10 @@ export function laneNote(t: OvTimeline): string | undefined {
   if (t.status === 'waiting_for_load') return undefined;
   const steps = knownSteps(t);
   const name = (s: OvStep) => (s.audience ? AUDIENCE_SHORT[s.audience] : s.name);
-  const now = steps.find((s) => s.state === 'in_progress');
-  if (now) return `${name(now)} step open`;
+  // The warning belongs to the Lead step: with two steps open (an early move), name the Lead one, never the first.
+  const warn = laneWarn(t);
+  const now = (warn && steps.find((s) => s.audience === 'lead_assessors' && s.state === 'in_progress')) || steps.find((s) => s.state === 'in_progress');
+  if (now) return `${name(now)} step open${warn ? ' · nothing in Round 2 yet' : ''}`;
   if (!steps.some((s) => s.state === 'closed')) return undefined;
   const next = steps.find((s) => s.state === 'upcoming');
   if (next) return `Next: ${name(next)}`;
