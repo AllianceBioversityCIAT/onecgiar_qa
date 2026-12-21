@@ -48,7 +48,7 @@ None new. Both root causes found here already have a lesson; they are recorded a
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `bugfix/round-two-type-change-updated`; recurrence 34 — the budget was ~180 prod / ~320 test LOC and the final total was ~340 / ~840. The copied backfill pattern (store port, Drizzle store, service, 12+6 specs) was sized as one small file. |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-21) |
 
 ### P2
 
@@ -58,4 +58,4 @@ None new. Both root causes found here already have a lesson; they are recorded a
 | Target | KZ-ingestion--timeline-sync-2 |
 | Edit | Add source `bugfix/round-two-type-change-updated`; recurrence 4 — T-3's Consumers grep was `--include=*.spec.ts`, so it missed `server/test/support/without-title-backfill.ts`, which stubs every start-up backfill for the e2e apps. The Implementer found it. A provider-set consumer grep covers `server/test/**` too. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-21) |
