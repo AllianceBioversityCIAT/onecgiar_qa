@@ -266,6 +266,12 @@ describe('Worklist routes (e2e)', () => {
           not_finished: 0,
         },
         roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+        leadComments: {
+          disagreedPending: 0,
+          acceptedUnchangedPending: 0,
+          decided: 0,
+          total: 0,
+        },
       });
       expect(res.body.data.writable).toBe(true);
       expect(res.body.data.noActiveRole).toBe(false);
@@ -284,6 +290,7 @@ describe('Worklist routes (e2e)', () => {
         kp: null,
         comments: 0,
         answeredBySp: 0,
+        leadPending: { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 },
         assessedBy: [],
         status: 'pending',
         canOpen: true,
@@ -604,6 +611,57 @@ describe('Worklist routes (e2e)', () => {
         expectError(res, 400, 'VALIDATION_FAILED');
         expect(res.body.error.fields).toEqual([
           expect.objectContaining({ field: 'origin' }),
+        ]);
+      });
+    });
+
+    describe('Lead pending filter and sort (changes/lead-round-two-worklist-counts, LWC-R-3, LWC-R-4)', () => {
+      const codesOf = (res: request.Response) =>
+        res.body.data.rows.map((r: { resultCode: number }) => r.resultCode);
+
+      beforeEach(() => {
+        a.world.memberships.push(
+          membership(101),
+          membership(102),
+          membership(103),
+        );
+      });
+
+      it.each([
+        ['leadPending=disagreed'],
+        ['leadPending=accepted_unchanged,none'],
+        ['sort=leadPending&dir=desc'],
+      ])('%s answers 200', async (query) => {
+        const res = await a.send('get', `/timelines/1/worklist?${query}`);
+        expect(res.status).toBe(200);
+      });
+
+      it('sort=leadPending pages with a numeric cursor, ties by code ascending', async () => {
+        const first = await a.send(
+          'get',
+          '/timelines/1/worklist?limit=1&sort=leadPending&dir=desc',
+        );
+        expect(first.status).toBe(200);
+        expect(codesOf(first)).toEqual([101]);
+        const cursor = first.body.meta.page.nextCursor as string;
+        const second = await a.send(
+          'get',
+          `/timelines/1/worklist?limit=1&sort=leadPending&dir=desc&cursor=${encodeURIComponent(cursor)}`,
+        );
+        expect(second.status).toBe(200);
+        expect(codesOf(second)).toEqual([102]);
+      });
+
+      it.each([
+        ['leadPending=other'],
+        ['leadPending='],
+        ['leadPending=disagreed,other'],
+        [`leadPending=${Array.from({ length: 51 }, () => 'none').join(',')}`],
+      ])('%s: 400 VALIDATION_FAILED on leadPending', async (query) => {
+        const res = await a.send('get', `/timelines/1/worklist?${query}`);
+        expectError(res, 400, 'VALIDATION_FAILED');
+        expect(res.body.error.fields).toEqual([
+          expect.objectContaining({ field: 'leadPending' }),
         ]);
       });
     });
@@ -1076,6 +1134,7 @@ describe('Worklist routes (e2e)', () => {
         'cursor',
         'dir',
         'kpType',
+        'leadPending',
         'limit',
         'melia',
         'origin',

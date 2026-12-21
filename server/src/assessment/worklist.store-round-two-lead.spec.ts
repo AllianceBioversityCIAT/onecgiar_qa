@@ -44,9 +44,12 @@ function scope(overrides: Partial<WorklistScope> = {}): WorklistScope {
 describe('DrizzleWorklistStore counters: the Lead round-2 buckets', () => {
   const text = () => store.buildCountQuery(scope()).toSQL().sql;
 
-  it('selects three SUM(CASE ...) aggregates, one per bucket', () => {
+  it('selects three SUM(CASE ...) aggregates, one per bucket, plus the three Lead comment sums', () => {
+    // changes/lead-round-two-worklist-counts: three more SUM(CASE ...) (disagreed pending,
+    // accepted unchanged pending, decided; the service adds the total) ride the same statement; their pins live
+    // in worklist.store-lead-pending.spec.ts.
     const sums = [...text().matchAll(/SUM\(CASE/g)];
-    expect(sums).toHaveLength(3);
+    expect(sums).toHaveLength(3 + 3);
     for (const bucket of ['quality_assessed', 'escalated']) {
       expect(text()).toContain(`'${bucket}'`);
     }
@@ -84,6 +87,10 @@ describe('DrizzleWorklistStore counters: the Lead round-2 buckets', () => {
         leadValidated: '2',
         leadEscalated: '1',
         leadNotYet: '3',
+        // changes/lead-round-two-worklist-counts: the three comment sums are strings too.
+        leadDisagreedPending: '4',
+        leadAcceptedUnchangedPending: '6',
+        leadDecided: '9',
       },
     ] as never);
     const groups = await store.countByStatus(scope());
@@ -95,8 +102,14 @@ describe('DrizzleWorklistStore counters: the Lead round-2 buckets', () => {
         leadValidated: 2,
         leadEscalated: 1,
         leadNotYet: 3,
+        leadDisagreedPending: 4,
+        leadAcceptedUnchangedPending: 6,
+        leadDecided: 9,
       },
     ]);
+    expect(typeof groups[0]!.leadDisagreedPending).toBe('number');
+    expect(typeof groups[0]!.leadAcceptedUnchangedPending).toBe('number');
+    expect(typeof groups[0]!.leadDecided).toBe('number');
     expect(typeof groups[0]!.leadValidated).toBe('number');
     expect(typeof groups[0]!.leadEscalated).toBe('number');
     expect(typeof groups[0]!.leadNotYet).toBe('number');

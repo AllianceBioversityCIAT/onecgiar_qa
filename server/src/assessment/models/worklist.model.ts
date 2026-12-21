@@ -221,6 +221,32 @@ export class WorklistAssessedByModel {
   admin?: true;
 }
 
+export class WorklistLeadPendingModel {
+  @ApiProperty({
+    type: Number,
+    example: 2,
+    description:
+      'Disagreed pending: comments the Lead still has to decide on a field the Lead must decide (core, or every assessed field when the previous round ended `not_finished`) whose program state is `disagreed`, `open` or `clarification_requested`. Lowered by any Lead decision on the comment',
+  })
+  disagreed!: number;
+
+  @ApiProperty({
+    type: Number,
+    example: 1,
+    description:
+      'Accepted unchanged pending: comments on a core assessed field the program accepted (`accepted` or `accepted_with_comment`) whose field did not change for round 2, with no Lead decision and the field not approved by the Lead. Lowered by a Lead decision on the comment, or by approving the field',
+  })
+  acceptedUnchanged!: number;
+
+  @ApiProperty({
+    type: Number,
+    example: 3,
+    description:
+      'Accepted changed: comments on a core assessed field the program accepted whose field changed for round 2, with no Lead decision (nothing to decide: the Lead checks the changes). Not part of the pending sum',
+  })
+  acceptedChanged!: number;
+}
+
 export class WorklistRowModel {
   @ApiProperty({ type: Number, example: 51 })
   membershipId!: number;
@@ -281,6 +307,13 @@ export class WorklistRowModel {
   answeredBySp!: number;
 
   @ApiProperty({
+    type: WorklistLeadPendingModel,
+    description:
+      "The Lead's round-2 comments of this row by kind, sent on every row and to every caller (the front decides who sees it). All zeros on a round-1 row, and whenever the Lead cannot decide now (Lead step closed or not open yet and the result not moved early, Auto-validated, ended membership, Lead review finished). Counted per comment, from the comments of the previous membership's assessment, not withdrawn, not deleted",
+  })
+  leadPending!: WorklistLeadPendingModel;
+
+  @ApiProperty({
     type: [WorklistAssessedByModel],
     description:
       'Every reviewer of a round-1 result who validated a field, commented or signed off, in order of first action (never one who only opened it); a round-2 row lists its finisher. Empty when nobody has written. Never sent to the program view',
@@ -325,6 +358,39 @@ export class WorklistRoundTwoLeadModel {
       'Round-2 memberships not ended and not Auto-validated with no finished Lead row (no row, or still `pending`)',
   })
   notYetAssessed!: number;
+}
+
+export class WorklistLeadCommentsModel {
+  @ApiProperty({
+    type: Number,
+    example: 5,
+    description: 'Disagreed pending comments summed over the round-2 rows',
+  })
+  disagreedPending!: number;
+
+  @ApiProperty({
+    type: Number,
+    example: 4,
+    description:
+      'Accepted unchanged pending comments summed over the round-2 rows',
+  })
+  acceptedUnchangedPending!: number;
+
+  @ApiProperty({
+    type: Number,
+    example: 14,
+    description:
+      'Comments in scope that the Lead decided, approved (accepted unchanged), or whose Lead review finished. Stays counted after the Lead finishes, so it never goes down',
+  })
+  decided!: number;
+
+  @ApiProperty({
+    type: Number,
+    example: 23,
+    description:
+      '`disagreedPending + acceptedUnchangedPending + decided`. An untouched comment on a Lead step that is closed or not open yet (and not moved early) is in neither pending nor decided, so it is not in the total',
+  })
+  total!: number;
 }
 
 export class WorklistCountersModel {
@@ -382,6 +448,13 @@ export class WorklistCountersModel {
       'The Lead round-2 work by result state. Same scope as `total`: filters and the page do not change it. The three numbers may add up to less than the round-2 memberships: one ended (`released_qaed`) or Auto-validated without a Lead finish counts in none. For a TPB-only or PPU-only caller, `validated` and `notYetAssessed` are always 0 (that scope holds only Lead-escalated memberships)',
   })
   roundTwoLead!: WorklistRoundTwoLeadModel;
+
+  @ApiProperty({
+    type: WorklistLeadCommentsModel,
+    description:
+      "The Lead's round-2 comments to decide, summed over the round-2 rows of the caller scope and sent to every caller. Same scope as `total`: filters, search and the page do not change it. All zeros when the scope holds no round-2 row",
+  })
+  leadComments!: WorklistLeadCommentsModel;
 }
 
 export class WorklistPageModel {

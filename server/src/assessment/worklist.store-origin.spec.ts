@@ -31,6 +31,7 @@ const pageCriteria = (origins: readonly Origin[]) =>
       meliaOnly: false,
       origins,
       assessorIds: [],
+      leadPending: [],
       q: null,
     },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },

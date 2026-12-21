@@ -11,6 +11,8 @@ import { HttpContext } from '@angular/common/http';
 import { ApiError } from '../../../core/http/api-envelope';
 import { SILENT_ERRORS } from '../../../core/http/request-context';
 import { Toasts } from '../../../core/http/toasts';
+import { ResultsFiltersMemory } from './results-filters-memory';
+import { NO_FILTERS } from './results-store';
 import { ResultsView } from './results-view';
 
 const row = (code: string, patch: Partial<WorklistRow> = {}): WorklistRow => ({
@@ -1766,6 +1768,313 @@ describe('ResultsView on the worklist API', () => {
       await retry(harness);
       expect(api.last().query.assessedBy).toEqual([1060]);
       expect(chip(harness, 'Assessor')).not.toBeNull();
+    });
+  });
+  describe('lead-round-two-worklist-counts: filter and default sort (LWC-R-3, LWC-R-4, LWC-NFR-3)', () => {
+    const LEAD_COUNTERS = {
+      pending: 3,
+      finished: 0,
+      total: 3,
+      roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 3 },
+      leadComments: { disagreedPending: 2, acceptedUnchangedPending: 1, decided: 0, total: 3 },
+    };
+    const as = (roles: readonly ('ASSESSOR' | 'LEAD_ASSESSOR' | 'ADMIN')[]) => {
+      api.timelinesAnswer = () => of({ ...TIMELINES, timelines: [{ ...TIMELINES.timelines[0], roles: [...roles] }, TIMELINES.timelines[1]] });
+    };
+    const serve = (counters: WorklistPage['counters'] = LEAD_COUNTERS) => {
+      api.pageAnswer = () => of(page([row('9890', { round: 2 })], { counters }));
+    };
+
+    it('a Lead with round-2 results and no order gets leadPending desc (a second request) and the URL says it', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      await open('/results');
+      expect(api.calls).toHaveLength(2);
+      expect('sort' in api.calls[0].query).toBe(false);
+      expect(api.last().query.sort).toBe('leadPending');
+      expect(api.last().query.dir).toBe('desc');
+      expect(router.url).toContain('sort=leadPending:desc');
+    });
+
+    it('an Admin gets the same default', async () => {
+      as(['ADMIN']);
+      serve();
+      await open('/results');
+      expect(api.last().query).toMatchObject({ sort: 'leadPending', dir: 'desc' });
+    });
+
+    it('an Assessor keeps the default order, whatever the server sent', async () => {
+      as(['ASSESSOR']);
+      serve();
+      await open('/results');
+      expect(api.calls).toHaveLength(1);
+      expect('sort' in api.last().query).toBe(false);
+    });
+
+    it('a Lead with an order in the URL keeps it', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      await open('/results?sort=title:asc');
+      expect(api.calls).toHaveLength(1);
+      expect(api.last().query).toMatchObject({ sort: 'title', dir: 'asc' });
+    });
+
+    it('a Lead who chose an order earlier (the memory) keeps it', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const memory = TestBed.inject(ResultsFiltersMemory);
+      memory.last = { ...NO_FILTERS, timelineId: 29 };
+      memory.sort = { key: 'comments', dir: 'desc' };
+      await open('/results');
+      expect(api.calls).toHaveLength(1);
+      expect(api.last().query).toMatchObject({ sort: 'comments', dir: 'desc' });
+    });
+
+    it('an older server (no leadComments): no default order for a Lead', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve({ pending: 3, finished: 0, total: 3, roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 3 } });
+      await open('/results');
+      expect(api.calls).toHaveLength(1);
+      expect('sort' in api.last().query).toBe(false);
+    });
+
+    it('a Lead with no round-2 comment and no round-2 result gets no default order', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve({ pending: 3, finished: 0, total: 3, roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 }, leadComments: { disagreedPending: 0, acceptedUnchangedPending: 0, decided: 0, total: 0 } });
+      await open('/results');
+      expect(api.calls).toHaveLength(1);
+    });
+
+    it('?leadPending= goes to the server as a list and stays in the URL; junk values are dropped', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      await open('/results?leadPending=disagreed,none,bogus&sort=code:asc');
+      expect(api.last().query.leadPending).toEqual(['disagreed', 'none']);
+      expect(router.url).toContain('leadPending=disagreed,none');
+    });
+
+    it('no leadPending filter, no param', async () => {
+      await open('/results');
+      expect('leadPending' in api.last().query).toBe(false);
+    });
+  });
+  describe('lead-round-two-worklist-counts: card, column and filter (LWC-R-5, LWC-R-6, LWC-R-7, LWC-NFR-3)', () => {
+    const COUNTERS = {
+      pending: 4,
+      finished: 0,
+      total: 4,
+      roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 4 },
+      leadComments: { disagreedPending: 5, acceptedUnchangedPending: 4, decided: 14, total: 23 },
+    };
+    const LEAD_ROWS = [
+      row('10332', { round: 2, leadPending: { disagreed: 2, acceptedUnchanged: 1, acceptedChanged: 0 } }),
+      row('10214', { round: 2, leadPending: { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 } }),
+      row('10046', { round: 2, leadPending: { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 3 } }),
+      row('9890', { round: 1, leadPending: { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 } }),
+    ];
+    const as = (roles: readonly string[]) => {
+      api.timelinesAnswer = () => of({ ...TIMELINES, timelines: [{ ...TIMELINES.timelines[0], roles: [...roles] }, TIMELINES.timelines[1]] });
+    };
+    const serve = (counters: WorklistPage['counters'] = COUNTERS, rows: readonly WorklistRow[] = LEAD_ROWS) => {
+      api.pageAnswer = () => of(page(rows, { counters }));
+    };
+    const el = (harness: RouterTestingHarness) => harness.routeNativeElement!;
+    const card = (harness: RouterTestingHarness) => el(harness).querySelector('[data-testid="lead-decision-card"]');
+    const headers = (harness: RouterTestingHarness) => [...el(harness).querySelectorAll('thead th')].map((th) => th.textContent?.trim());
+    const filterButton = (harness: RouterTestingHarness) =>
+      el(harness).querySelector<HTMLButtonElement>('qa-multi-select button[aria-label="Needs your decision"], qa-multi-select button[aria-label^="Needs your decision, "]');
+    const cells = (harness: RouterTestingHarness) =>
+      [...el(harness).querySelectorAll('tbody tr')].map((tr) => tr.querySelector('[data-testid="lead-decision-column"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null);
+
+    it.each([
+      ['a Lead', ['LEAD_ASSESSOR']],
+      ['an Admin', ['ADMIN']],
+    ])('%s sees the card, the column and the filter', async (_who, roles) => {
+      as(roles);
+      serve();
+      const harness = await open('/results');
+      expect(card(harness)).not.toBeNull();
+      expect(headers(harness)).toContain('Needs your decision');
+      expect(filterButton(harness)).not.toBeNull();
+      expect(el(harness).querySelector('[data-testid="lead-pending"]')?.textContent?.trim()).toBe('9');
+      expect(el(harness).querySelector('[data-testid="lead-decided"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('14 of 23 decided');
+    });
+
+    it('the column says what is left on each round-2 row and is empty on a round-1 row', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results');
+      expect(cells(harness)).toEqual(['2 disagreed 1 accepted, unchanged', 'Nothing left', 'Nothing to decide · check the changes', '']);
+    });
+
+    it('every row keeps a cell for every header at desktop: the round-1 row has an empty Lead cell, not a missing one (WCAG 1.3.1)', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results');
+      // No stylesheet in the test: a cell shows at 896px+ unless it is `hidden` and nothing at that width reveals it.
+      const shownAtDesktop = (td: Element) => !/(^|\s)hidden(\s|$)/.test(td.className) || /@min-\[896px\]:(block|flex)/.test(td.className);
+      const rows = [...el(harness).querySelectorAll('tbody tr')];
+      expect(rows).toHaveLength(4);
+      for (const tr of rows) {
+        expect([...tr.children].filter(shownAtDesktop)).toHaveLength(headers(harness).length);
+      }
+      expect(new Set(rows.map((tr) => tr.children.length)).size).toBe(1);
+    });
+
+    it('at 640-895px a row shows as many cells as the header shows columns: the Lead cell is merged into the title cell, not a sixth cell before Status', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results');
+      // No stylesheet in the test: an element shows at a width unless it is `hidden` and nothing up to that width reveals it.
+      const shownAt = (node: Element, width: number) =>
+        !/(^|\s)hidden(\s|$)/.test(node.className) ||
+        [...node.className.matchAll(/@min-\[(\d+)px\]:(?:block|flex|inline)\b/g)].some((m) => Number(m[1]) <= width);
+      const shownHeaders = [...el(harness).querySelectorAll('thead th')].filter((th) => shownAt(th, 700));
+      expect(shownHeaders.map((th) => th.textContent?.trim())).toEqual(['Code', 'Title', 'Comments', 'Status', 'Actions']);
+      const rows = [...el(harness).querySelectorAll('tbody tr')];
+      expect(rows).toHaveLength(4);
+      for (const tr of rows) {
+        expect([...tr.children].filter((td) => shownAt(td, 700))).toHaveLength(shownHeaders.length);
+        // and at desktop the count still matches, round 1 included
+        expect([...tr.children].filter((td) => shownAt(td, 1248))).toHaveLength(headers(harness).length);
+      }
+    });
+
+    it('the chips stay on the row at every width: merged under the title below 896px, in the Lead cell from 896px', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results');
+      const rows = [...el(harness).querySelectorAll('tbody tr')];
+      const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+      const merged = rows.map((tr) => tr.querySelector('[data-testid="lead-decision-merged"]'));
+      expect(merged.map(text)).toEqual(['2 disagreed 1 accepted, unchanged', 'Nothing left', 'Nothing to decide · check the changes', null]);
+      for (const node of merged.filter((n) => n !== null)) {
+        // inside an always-visible cell (the title cell), visible only below 896px
+        expect(node!.closest('td')!.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+        expect(node!.className).toContain('@min-[896px]:hidden');
+      }
+      // the Lead cell carries the same chips from 896px; round 1 has nothing in either place
+      expect(rows.map((tr) => text(tr.querySelector('[data-testid="lead-decision-column"]')))).toEqual(['2 disagreed 1 accepted, unchanged', 'Nothing left', 'Nothing to decide · check the changes', '']);
+      expect(rows[0].querySelector('[data-testid="lead-decision-column"]')!.className).toMatch(/@min-\[896px\]:block/);
+    });
+
+    it.each([
+      ['an Assessor', ['ASSESSOR']],
+      ['a TPB member', ['TPB']],
+      ['a PPU member', ['PPU']],
+    ])('%s gets no card, no column and no filter, whatever the server sent', async (_who, roles) => {
+      as(roles);
+      serve();
+      const harness = await open('/results');
+      expect(card(harness)).toBeNull();
+      expect(headers(harness)).not.toContain('Needs your decision');
+      expect(cells(harness).every((c) => c === null)).toBe(true);
+      expect(filterButton(harness)).toBeNull();
+    });
+
+    it('a Lead on a server without the block (older server) gets nothing and no error', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve({ pending: 4, finished: 0, total: 4, roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 4 } }, LEAD_ROWS.map((r) => ({ ...r, leadPending: undefined })));
+      const harness = await open('/results');
+      expect(card(harness)).toBeNull();
+      expect(headers(harness)).not.toContain('Needs your decision');
+      expect(filterButton(harness)).toBeNull();
+      expect(text(harness)).not.toContain('could not load');
+    });
+
+    it('a Lead with no round 2 in the timeline gets no card, no column and no filter', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve({
+        pending: 4,
+        finished: 0,
+        total: 4,
+        roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+        leadComments: { disagreedPending: 0, acceptedUnchangedPending: 0, decided: 0, total: 0 },
+      });
+      const harness = await open('/results');
+      expect(card(harness)).toBeNull();
+      expect(headers(harness)).not.toContain('Needs your decision');
+      expect(filterButton(harness)).toBeNull();
+    });
+
+    it('"5 the program disagreed" sets the filter to Program disagreed only and asks the server for it', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results?leadPending=none&sort=code:asc');
+      expect(api.last().query.leadPending).toEqual(['none']);
+      el(harness).querySelector<HTMLButtonElement>('[data-testid="lead-link-disagreed"]')!.click();
+      await settle(harness);
+      expect(api.last().query.leadPending).toEqual(['disagreed']);
+      expect(router.url).toContain('leadPending=disagreed');
+      expect(router.url).not.toContain('none');
+      expect(el(harness).querySelector('button[aria-label="Remove Needs your decision filter"]')).not.toBeNull();
+    });
+
+    it('"4 accepted, value unchanged" applies that value only', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results?sort=code:asc');
+      el(harness).querySelector<HTMLButtonElement>('[data-testid="lead-link-accepted-unchanged"]')!.click();
+      await settle(harness);
+      expect(api.last().query.leadPending).toEqual(['accepted_unchanged']);
+    });
+
+    it('with a filter on, the card keeps the unfiltered numbers', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results?leadPending=none&sort=code:asc');
+      expect(el(harness).querySelector('[data-testid="lead-pending"]')?.textContent?.trim()).toBe('9');
+    });
+
+    it('a click on the "Needs your decision" header sorts by leadPending, and again flips it', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results?sort=code:asc');
+      const header = () => [...el(harness).querySelectorAll<HTMLButtonElement>('thead th button')].find((b) => b.textContent?.trim() === 'Needs your decision')!;
+      header().click();
+      await settle(harness);
+      expect(api.last().query.sort).toBe('leadPending');
+      const first = api.last().query.dir;
+      header().click();
+      await settle(harness);
+      expect(api.last().query.sort).toBe('leadPending');
+      expect(api.last().query.dir).not.toBe(first);
+    });
+
+    it('the phone sort picker offers the new order too (the header row is hidden under 640px)', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results?sort=leadPending:desc');
+      el(harness).querySelector<HTMLButtonElement>('qa-select button[aria-label^="Sort by"]')!.click();
+      await settle(harness);
+      const labels = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim());
+      expect(labels).toContain('Needs your decision (most first)');
+      expect(labels).toContain('Needs your decision (fewest first)');
+    });
+
+    it('the Result type sort stays reachable at desktop: the picker is shown at every width and sorts by it (the column is folded into the title)', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results?sort=code:asc');
+      // The Result type header is gone in the Lead's layout, so nothing may hide the picker at any width.
+      expect(headers(harness)).not.toContain('Result type');
+      const bar = el(harness).querySelector('qa-select[label="Sort by"]')!.parentElement!;
+      expect(bar.className).not.toMatch(/\bhidden\b/);
+      el(harness).querySelector<HTMLButtonElement>('qa-select button[aria-label^="Sort by"]')!.click();
+      await settle(harness);
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'Result type (A–Z)');
+      expect(option).toBeDefined();
+      option!.click();
+      await settle(harness);
+      expect(api.last().query).toMatchObject({ sort: 'resultType', dir: 'asc' });
+    });
+
+    it('a non-Lead keeps the picker for cards only (the headers carry every sort from 640px)', async () => {
+      as(['ASSESSOR']);
+      serve();
+      const harness = await open('/results');
+      expect(el(harness).querySelector('qa-select[label="Sort by"]')!.parentElement!.className).toContain('@min-[640px]:hidden');
+      expect(headers(harness)).toContain('Result type');
     });
   });
 });
