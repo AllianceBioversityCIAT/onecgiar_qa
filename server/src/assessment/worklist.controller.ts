@@ -91,6 +91,7 @@ export class WorklistController {
         leadPending: query.leadPending,
         kpTypeKeys: query.kpType,
         melia: query.melia === 'true',
+        unsent: query.unsent === 'true',
         q: query.q,
         sort: query.sort,
         dir: query.dir,

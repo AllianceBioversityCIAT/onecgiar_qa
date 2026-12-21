@@ -187,6 +187,7 @@ describe('SP and QA-stage responses without a move keep their exact key sets (e2
           'isReplicated',
           'kp',
           'leadPending',
+          'leadUnsent',
           'membershipId',
           'program',
           'readOnlyReason',

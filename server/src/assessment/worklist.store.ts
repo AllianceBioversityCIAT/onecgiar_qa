@@ -183,6 +183,8 @@ export interface WorklistFilters {
    * caller fails the build.
    */
   leadPending: readonly LeadPendingFilter[];
+  /** @akili-spec changes/lead-unsent-escalation-warning (LUE-R-3): only rows `leadUnsentSql` matches. Absent = no predicate. */
+  unsentOnly?: boolean;
   /** Trimmed, never empty: result code prefix or title substring. */
   q: string | null;
 }
@@ -260,6 +262,8 @@ export interface WorklistRecord {
   leadDisagreed?: number;
   leadAcceptedUnchanged?: number;
   leadAcceptedChanged?: number;
+  /** @akili-spec changes/lead-unsent-escalation-warning (LUE-R-2): `leadUnsentSql` holds; absent = false. */
+  leadUnsent?: boolean;
   /**
    * @akili-spec changes/round-one-shared-assessment (FR-5, design 7.10): who is
    * "Assessed by". Round 1: the reviewers of the step-1 assessment in order of
@@ -301,6 +305,8 @@ export interface WorklistStatusCount {
   leadValidated?: number;
   leadEscalated?: number;
   leadNotYet?: number;
+  /** @akili-spec changes/lead-unsent-escalation-warning (LUE-R-1): memberships `leadUnsentSql` matches. Absent = 0. */
+  leadUnsent?: number;
   /**
    * @akili-spec changes/lead-round-two-worklist-counts (LWC-R-2, DD-1): the
    * Lead's comment counts summed over the group's round-2 memberships. The
@@ -490,6 +496,23 @@ export function leadStepSql(): SQL {
 export function leadRowStatusSql(): SQL {
   const lr = id('lead_row');
   return sql`(SELECT ${lr}.${id('status')} FROM ${id('result_assessments')} ${lr} WHERE ${lr}.${id('timeline_result_id')} = ${t.id} AND ${lr}.${id('step_position')} = ${leadStepSql()})`;
+}
+
+/**
+ * @akili-spec changes/lead-unsent-escalation-warning (LUE-R-1): true when the
+ * Lead escalated at least one live comment of a round-2 membership and has not
+ * finished (the Lead row is still `pending`), so the TPB does not see it yet
+ * (`leadEscalatedSql` reads the Lead row's END). Open and pending memberships
+ * only. A decision is live as `hasLiveEscalate` reads it: the comment is not
+ * withdrawn and not deleted. Literals only: nothing is bound.
+ */
+export function leadUnsentSql(): SQL {
+  const d = id('lu_d');
+  const la = id('lu_a');
+  const c = id('lu_c');
+  const raw = (text: string) => sql.raw(`'${text}'`);
+  const escalate = sql`EXISTS (SELECT 1 FROM ${id('comment_decisions')} ${d} INNER JOIN ${id('result_assessments')} ${la} ON ${la}.${id('id')} = ${d}.${id('assessment_id')} INNER JOIN ${id('assessment_comments')} ${c} ON ${c}.${id('id')} = ${d}.${id('comment_id')} WHERE ${la}.${id('timeline_result_id')} = ${t.id} AND ${la}.${id('step_position')} = ${leadStepSql()} AND ${la}.${id('status')} = ${raw('pending')} AND ${d}.${id('role_code')} = ${raw('LEAD_ASSESSOR')} AND ${d}.${id('decision')} = ${raw('escalate')} AND ${c}.${id('state')} <> ${raw('withdrawn')} AND ${c}.${id('deleted_at')} IS NULL)`;
+  return sql`(${t.entryRound} = 2 AND ${t.status} = ${raw('pending')} AND ${t.endedAt} IS NULL AND ${escalate})`;
 }
 
 /**
@@ -949,6 +972,7 @@ export class DrizzleWorklistStore implements WorklistStore {
       originWhere(filters.origins),
       this.assessorWhere(filters.assessorIds),
       this.leadPendingWhere(filters.leadPending, criteria),
+      filters.unsentOnly === true ? leadUnsentSql() : undefined,
       q === null
         ? undefined
         : or(
@@ -1022,6 +1046,8 @@ export class DrizzleWorklistStore implements WorklistStore {
         leadAcceptedChanged: sql<
           string | number
         >`${leadAcceptedChangedSql(lead)}`.as('leadAcceptedChanged'),
+        // changes/lead-unsent-escalation-warning (LUE-R-2)
+        leadUnsent: sql<number>`${leadUnsentSql()}`,
         assessmentId: a.id,
         // The finisher: "Assessed by" of a round-2 row (round 1 reads the reviewers statement).
         finisherId: users.id,
@@ -1093,6 +1119,10 @@ export class DrizzleWorklistStore implements WorklistStore {
         leadNotYet: sql<string | number>`${leadBucketSumSql('not_yet')}`.as(
           'leadNotYet',
         ),
+        // changes/lead-unsent-escalation-warning (LUE-R-1)
+        leadUnsent: sql<
+          string | number
+        >`SUM(CASE WHEN ${leadUnsentSql()} THEN 1 ELSE 0 END)`.as('leadUnsent'),
         // changes/lead-round-two-worklist-counts (LWC-R-2, DD-1): the Lead's comment counts, summed per group (aggregates, not group columns).
         leadDisagreedPending: sql<
           string | number
@@ -1234,6 +1264,7 @@ export class DrizzleWorklistStore implements WorklistStore {
       leadDisagreed: Number(row.leadDisagreed),
       leadAcceptedUnchanged: Number(row.leadAcceptedUnchanged),
       leadAcceptedChanged: Number(row.leadAcceptedChanged),
+      leadUnsent: Number(row.leadUnsent) === 1,
       assessedBy:
         row.round <= 1
           ? (reviewers.get(row.assessmentId ?? -1) ?? [])
@@ -1260,6 +1291,7 @@ export class DrizzleWorklistStore implements WorklistStore {
       leadValidated: Number(row.leadValidated),
       leadEscalated: Number(row.leadEscalated),
       leadNotYet: Number(row.leadNotYet),
+      leadUnsent: Number(row.leadUnsent),
       leadDisagreedPending: Number(row.leadDisagreedPending),
       leadAcceptedUnchangedPending: Number(row.leadAcceptedUnchangedPending),
       leadDecided: Number(row.leadDecided),

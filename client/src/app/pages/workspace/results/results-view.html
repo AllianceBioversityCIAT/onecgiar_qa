@@ -114,6 +114,17 @@
         </p>
       }
 
+      <!-- changes/lead-unsent-escalation-warning: its own @if, a read-only banner must not hide it (an Admin reads it after the Lead step closed). -->
+      @if (leadUnsent(); as text) {
+        <div data-testid="lead-unsent" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-(--st-editing-bg) bg-(--st-editing-bg) px-3 py-2 text-(length:--fs-13) font-medium text-(--st-editing-fg)" role="status">
+          <span class="flex min-w-0 flex-1 basis-64 items-start gap-2 text-pretty">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 flex-none"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
+            <span>{{ text }}</span>
+          </span>
+          <button hlmBtn qaBtn tone="secondary" size="sm" type="button" data-testid="lead-unsent-toggle" [attr.aria-pressed]="unsent()" (click)="toggleUnsent()">{{ unsent() ? 'Show all results' : 'Show them' }}</button>
+        </div>
+      }
+
       <!-- Its own @if, not part of the chain above: a read-only banner must not hide it. -->
       @if (roundTwoWaiting(); as text) {
         <p data-testid="round-two-waiting" class="m-0 flex items-start gap-2 rounded-lg border border-(--border) bg-(--surface-2) px-3 py-2 text-(length:--fs-13) text-pretty text-(--text-2)" role="status">
