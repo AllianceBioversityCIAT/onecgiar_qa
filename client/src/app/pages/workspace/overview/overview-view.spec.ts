@@ -225,6 +225,15 @@ describe('OverviewView (real data + Sample blocks)', () => {
       expect(lane(el).querySelector('a')).toBeNull();
     });
 
+    it('with the assessors step open too (early move) it names the Lead step and shows the warning under the progress', async () => {
+      timeline = withLead({ roundTwoHasResults: false, currentStep: 1, steps: [TIMELINE.steps[0], LEAD_OPEN] });
+      const el = await render();
+      expect(lane(el).textContent).toContain('done in this step');
+      expect(lane(el).querySelector('[data-testid="lane-warn"]')?.textContent).toContain(NOTE);
+      expect(lane(el).getAttribute('aria-label')).toContain(NOTE);
+      expect(lane(el).textContent).not.toContain('Assessors step open · nothing in Round 2');
+    });
+
     it('with Round 2 holding results the lane keeps its plain note', async () => {
       timeline = withLead({ roundTwoHasResults: true });
       const el = await render();
