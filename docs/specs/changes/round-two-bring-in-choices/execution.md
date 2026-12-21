@@ -93,3 +93,43 @@ Command: `cd client && npx ng build && npx ng test --watch=false` (Node v26.13.1
 - Projection: T-3 (new drawer + spec) and T-4 (strip + view wiring + spec edits) still to run; the total will likely land well above the estimate.
 - Status: no task in flight; T-3 not started. Waiting for Santi.
 - **Decision (Santi, 2026-12-20, answer to the tripwire question):** "Raise budget, continue". Execute-time spec edit: `design.md` § 10 LOC raised from ~950 to ~1900, mirrored in the `tasks.md` header; review rounds stay at 6. Tests stay exactly as `tasks.md` lists them. Not logged as auto-approved.
+
+### T-3: Build the choice drawer with cards A and B — PASS (attempt 2)
+
+#### Attempt 1 — FAIL (2026-12-20 / 21)
+
+- Implementer: `akili-implementer` (T2), effort `high`, skills `angular-developer`, `impeccable-bridge`, `tailwind-design-system`.
+- runtime events: provider-limit death ×1 (rate limit, tree probe: `round-two-choice-drawer.ts` and `.spec.ts` present, untracked) → rung 3 (resume by message); idle stall ×1 (600 s, stream watchdog) after the resume → rung 4 (fresh worker audited the partial draft and continued). No attempt consumed.
+- Files changed: new `client/src/app/pages/workspace/cycle/round-two-choice-drawer.ts` (227), `round-two-choice-drawer.spec.ts` (513) — +740.
+- The rung-4 worker found the draft complete and green and changed no code beyond reverted falsifier edits. No red run before the code; falsifiers carry the red:
+  1. `open()` gate dropped: 3 red, e.g. `expected "vi.fn()" to not be called at all, but actually been called 1 times` ("reads nothing while closed").
+  2. Fresh marked with the current `session` at settle: 1 red, `expected null not to be null` (slow-read case).
+  3. `[disabled]` instead of `aria-disabled`: 20 red, incl. "an off button stays focusable…" `expected false to be true`.
+- Row counts: RBC-R-3 8 rows, 0 missing; RBC-R-5 8 rows, 0 missing.
+- Implementer verification: build green (two pre-existing warnings); `Test Files 184 passed`, `Tests 3364 passed | 1 skipped (3365)`.
+- Evidence re-run (Leader inline): VERIFIED — same counts.
+- Reviewer (`akili-reviewer`, T3, full, checklist, effort high): **FAIL**, 2 issues (full report relayed verbatim to attempt 2):
+  1. Skeleton labels `'Checking which results can come back'` / `'Checking what the Reporting Tool would load'` inline in the drawer — RBC-N-4 ("All copy in English, kept in the copy files …").
+  2. `isError(c)` returns `c.retry`, so a non-retryable error (card B catalog missing, card A `retry: false`) gets no `role="alert"` — `client/CLAUDE.md` Accessibility (WCAG 2.2 SC 4.1.3), RBC-R-5 row 2 vs `load-drawer.ts:90`.
+  Advisory: RBC-N-3 layout only class-checked (walk at T-5); body removed on `open` false may flash empty during the exit animation (check on the walk); no `aria-live` on non-error results; error line styling and `Try again` tone differ from the load drawer.
+- Leader decision on issue 1: the Reviewer offered (a) widen T-3 to `round-two-choice.copy.ts` or (b) a deviation. `tasks.md` T-3 "Not touched" does **not** list `round-two-choice.copy.ts` — only the Leader's brief did (a narrowing). Lifting that narrowing stays inside the approved task text, so (a) applies: an additive `loading` key per card in `CHOICE_COPY`, no other change to the copy file.
+- spawns: implementer #1 not reported by host, ended died (provider limit, then stall after resume); implementer #2 (rung 4) 22 calls, 138915 tokens, ended complete; reviewer not reported by host, ended complete.
+
+#### Attempt 2 — PASS (2026-12-21)
+
+- Implementer: `akili-implementer` (T2), effort `xhigh` (one-level bump after the FAIL), skills `angular-developer`, `tailwind-design-system`.
+- Files changed: `round-two-choice-drawer.ts` (labels from `CHOICE_COPY.*.loading`; `CardView.error` from `kind === 'read-error'`; reason binds `[attr.role]="c.error ? 'alert' : null"`; `isError` deleted), `round-two-choice-drawer.spec.ts` (retryable and both non-retryable error cases assert `role="alert"`), `round-two-choice.copy.ts` (additive `loading` in `cardA` and `cardB`, texts unchanged), `round-two-choice.copy.spec.ts` (word-for-word `toEqual` case gained the two keys).
+- Falsifier: binding reverted to `c.retry ? 'alert' : null`; `npx ng test --watch=false --include='**/round-two-choice-drawer.spec.ts'` gave `Tests 2 failed | 35 passed (37)` — `row 2: a read error that cannot be retried has no Try again` and `row 2: catalog missing …`, both `AssertionError: expected null to be 'alert'`; reverted.
+- Implementer verification: build exit 0; `Test Files 184 passed`, `Tests 3364 passed | 1 skipped (3365)`.
+- Evidence re-run (Leader inline): VERIFIED — build green with the two pre-existing budget warnings, same test counts.
+- Reviewer (same reviewer context resumed, full, checklist): **PASS** — "Both attempt-1 issues are closed. The rest of T-3 is unchanged from attempt 1 and still matches RBC-R-1..R-5, RBC-N-1, RBC-N-2, RBC-N-4, design § 5, § 7.2, § 7.5, DD-2, DD-6, DD-8 and the ux-ui token, dark-mode and accessibility rules."
+- spawns: implementer 33 calls, 127411 tokens, ended complete; reviewer not reported by host, ended complete.
+
+#### T-3 close
+
+- **Final status:** PASS on attempt 2.
+- **Requirements covered:** RBC-R-1 (no load by itself, names the timeline), RBC-R-2 (hand-off), RBC-R-3 (rendering, B independent of A, "Stale answer"), RBC-R-4 (skeleton, no load before confirm), RBC-R-5 (rendering), RBC-N-1, RBC-N-2 (regions, `aria-disabled` + `aria-describedby`, `role="alert"` on every error), RBC-N-3 (structure), RBC-N-4.
+- **Decisions made:** Leader lifted its own brief narrowing on `round-two-choice.copy.ts` (not in the `tasks.md` T-3 "Not touched" list) to allow one additive edit for the loading labels — within the approved task text, no spec edit.
+- **ADVISORY (not gating), carried to the T-5 walk:** RBC-N-3 layout (393 px, 768 px, desktop, dark) is class-checked only; the drawer body empties on close (`@if (choice.open())`) and may slide out blank; non-error results replacing the skeleton have no `aria-live`; error-line styling and `Try again` tone differ from the load drawer.
+- **Final verification:** `cd client && npx ng build && npx ng test --watch=false` — green, `Tests 3364 passed | 1 skipped (3365)`.
+- **Budget running totals:** tasks 3 / 5 · LOC 1018 + 772 = **1790 / ~1900** · review rounds 5 / 6. T-4 will likely pass 1900 LOC; the tripwire is evaluated at its finalize.

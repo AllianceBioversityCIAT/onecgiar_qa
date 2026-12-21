@@ -139,7 +139,7 @@ T-1 and T-2 can run in parallel (no shared file). T-3, T-4 and T-5 are serial.
 
 ## T-3: Build the choice drawer with cards A and B
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-2
 - **Requirements:**
