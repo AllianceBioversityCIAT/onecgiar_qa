@@ -119,6 +119,10 @@ const LABEL_CLASS: Record<LaneStepState, string> = {
               <span class="flex min-w-0 flex-col gap-0.5 @3xl:text-right">
                 @if (l.progress; as p) {
                   <span class="text-(length:--fs-13) text-(--text-2)"><span class="font-semibold tabular-nums text-(--text)">{{ p.done }} of {{ p.of }}</span> done in this step</span>
+                  <!-- Two steps open (an early move): the counted step is not the Lead one, so the warning shows too (it is in the aria-label). -->
+                  @if (l.warn) {
+                    <span data-testid="lane-warn" class="text-(length:--fs-13) font-medium text-pretty text-(--warning)">{{ l.note }}</span>
+                  }
                 } @else {
                   @if (l.warn) {
                     <span data-testid="lane-warn" class="text-(length:--fs-13) font-medium text-pretty text-(--warning)">{{ l.note }}</span>
