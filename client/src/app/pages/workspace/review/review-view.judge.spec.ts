@@ -133,23 +133,23 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
       expect(approveAll(el)).toBeUndefined();
       const description = card(el, 'Description of Result');
       expect(byName(description, 'Add comment for Description of Result')).toBeUndefined();
-      expect(buttons(description).some((b) => /Approve|Validate/.test(text(b)))).toBe(false);
+      expect(buttons(description).some((b) => /Approve|Validate(?! the current data)/.test(text(b)))).toBe(false);
       const t = thread(el);
       expect(text(t)).toContain('Escalated comments');
       expect(text(t)).toContain('Escalated to TPB by the Lead');
       expect(text(t)).toContain('TPB should check the evidence.');
       expect(text(t)).toContain('lea · Lead assessor');
-      expect(byName(t, 'Agree with the program')).toBeDefined();
-      expect(byName(t, 'Agree with the assessor')).toBeDefined();
+      expect(byName(t, 'Validate the current data')).toBeDefined();
+      expect(byName(t, 'Mandate a change')).toBeDefined();
     });
 
     it('a reason is required; Save sends the TPB decision with it, spinning while on its way (one write)', async () => {
       const slow = new Subject<DecisionResult>();
       api.decide.mockReturnValueOnce(slow);
       const el = await open();
-      byName(thread(el), 'Agree with the assessor')!.click();
+      byName(thread(el), 'Mandate a change')!.click();
       harness.detectChanges();
-      expect(text(thread(el))).toContain('Why side with the assessor?');
+      expect(text(thread(el))).toContain('Why mandate a change?');
       byName(thread(el), 'Save decision')!.click();
       await settle();
       expect(api.decide).not.toHaveBeenCalled();
@@ -196,7 +196,7 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
     it('P2-3916: the TPB\'s editor offers the TPB quick comments; one picked fills the box and goes with the decision', async () => {
       api.quickComments.mockReturnValue(of([{ id: 7, body: 'The evidence supports the assessor.', createdAt: '2026-11-27T09:00:00.000Z', editable: false }]));
       const el = await open();
-      byName(thread(el), 'Agree with the assessor')!.click();
+      byName(thread(el), 'Mandate a change')!.click();
       await settle();
       expect(api.quickComments).toHaveBeenCalledWith('TPB');
       byName(thread(el), 'Quick comment')!.click();
@@ -219,7 +219,7 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
         ]),
       );
       const el = await open();
-      byName(thread(el), 'Agree with the assessor')!.click();
+      byName(thread(el), 'Mandate a change')!.click();
       await settle();
       byName(thread(el), 'Quick comment')!.click();
       await settle();
@@ -247,7 +247,7 @@ describe('ReviewView for the TPB and the PPU (P2-3916, P2-3917)', () => {
 
     it('P2-3916: "Save as quick comment" saves the TPB\'s reason to the TPB list (and only once)', async () => {
       const el = await open();
-      byName(thread(el), 'Agree with the program')!.click();
+      byName(thread(el), 'Validate the current data')!.click();
       await settle();
       expect((byName(thread(el), 'Save as quick comment') as HTMLButtonElement).disabled).toBe(true);
       write(41, '  The program answered every point.  ');
