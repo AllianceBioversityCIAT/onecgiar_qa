@@ -167,3 +167,14 @@
 - spawns: implementer 16 calls, 83599 tokens, ended complete; reviewer ended complete
 - Running totals: 4/5 tasks, 5/6 review rounds.
 - Final verification: VERIFIED + Reviewer PASS.
+
+### T-5: HITL — walk 10336 on qatest — IN PROGRESS (checks 1, 2, 4 pass; check 3 owed)
+
+- Date: 2026-12-21
+- Deploy: the branch went to `dev` through the `-dev` copy (`dev` and `staging` diverged, 474 vs 254 commits): `fix/round-two-type-change-updated-dev` from `origin/dev`, the five commits cherry-picked, one conflict in `server/test/support/without-title-backfill.ts` (the KP override already on `dev`; both overrides kept, fixed in a follow-up commit `276dcb00` before any push). On the copy: server build 0, `pnpm test` 6 failed (baseline) | 6898 passed, tsc 55, `IMPORT OK`; client `ng build` 0, 3429 passed. Merged `--no-ff` into `dev` (`aa1ca0c2`); pipeline `qa-dev-cicd` run 50895334219 green; Jenkins redeployed.
+- Walk (Leader in Chrome, Santi's qatest session, read-only view of a TPB-finished assessment):
+  1. Bundle: before the redeploy qatest served `main-U6QJSJI2.js` (Last-Modified 18:07 UTC, the previous deploy) and 10336 still showed Result level without "Updated". After the redeploy it served `main-AGOY5FLK.js` (seen 20:55:40 UTC) → **pass**.
+  2. `/results/10336?timeline=63&round=2`: Result level shows **Updated**, Before **Outcome** / Now **Output**; the escalated thread (assessor "This should be an output.", value when commented Outcome, program Accepted, escalated to TPB) carries no "Not changed since round 1" (0 matches on the page); Result type shows **Updated**, Before **Policy change** / Now **Other output** → **pass**. Screenshot: `screenshot-1797886568078-1.png` (Leader's local Chrome capture).
+  3. Server log `type_change_backfill_done` counts (`repaired`, `still_marker`, `failed`; P-3 expects `still_marker` = 0) → **owed** (Santi or Cris on the TEST server).
+  4. Evidence section: Approved, no Updated mark (carried green kept) → **pass**.
+- Disqualifier check: the new bundle was confirmed (check 1); 10336 was not re-synced by hand — the "Updated" mark appeared only after the redeploy, so the start-up backfill (not a load) repaired it.
