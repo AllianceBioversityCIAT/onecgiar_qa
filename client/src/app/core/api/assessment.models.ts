@@ -142,7 +142,10 @@ export interface WorklistTimelines {
 }
 
 export type WorklistSort =
-  'code' | 'title' | 'program' | 'resultType' | 'comments' | 'answered' | 'assessedBy' | 'status';
+  'code' | 'title' | 'program' | 'resultType' | 'comments' | 'answered' | 'assessedBy' | 'status' | 'leadPending';
+
+/** The worklist `leadPending` filter (LWC-R-3): what the Lead still has to decide on a round-2 row. `none` = 0 pending. */
+export type WorklistLeadPending = 'disagreed' | 'accepted_unchanged' | 'none';
 
 /** The worklist `origin` filter: first reported (`isReplicated` false) or updated from an earlier report (true). */
 export type WorklistOrigin = 'new' | 'updated';
@@ -155,6 +158,8 @@ export interface WorklistQuery {
   readonly origin?: readonly WorklistOrigin[];
   /** F-095: user ids of the assessors (same criterion as the "Assessed by" column). Counters do not follow it. */
   readonly assessedBy?: readonly number[];
+  /** LWC-R-3: round-2 rows by what the Lead still has to decide (OR inside, AND with the other filters). */
+  readonly leadPending?: readonly WorklistLeadPending[];
   /** Knowledge Product type keys (`kpType`, at most 50). Send only keys `WorklistOptions.kpTypes` offers. Counters do not follow it. */
   readonly kpType?: readonly string[];
   /** MELIA Knowledge Products only. `true` or absent: the server answers 400 to anything else. */
@@ -204,6 +209,11 @@ export interface WorklistRow {
    * `null` on any other result; absent on an older server.
    */
   readonly kp?: WorklistKp | null;
+  /**
+   * LWC-R-6: the Lead's round-2 comments on this row. Zeros on a round-1 row; absent on an older server (no column).
+   * `acceptedChanged` is not pending: it only tells "Nothing left" from "check the changes".
+   */
+  readonly leadPending?: WorklistLeadPendingCounts;
   /** Every comment on the result, in any state. */
   readonly comments: number;
   /**
@@ -220,6 +230,20 @@ export interface WorklistRow {
   readonly canOpen: true;
   /** move-ahead-early (§ 4): `null` on a moved row while the step is `upcoming`, `'step_upcoming'` on an unmoved one. */
   readonly readOnlyReason: WorklistReadOnlyReason | null;
+}
+
+export interface WorklistLeadPendingCounts {
+  readonly disagreed: number;
+  readonly acceptedUnchanged: number;
+  readonly acceptedChanged: number;
+}
+
+/** LWC-R-5: the Lead's round-2 comments of the timeline, same scope as `total`. */
+export interface WorklistLeadComments {
+  readonly disagreedPending: number;
+  readonly acceptedUnchangedPending: number;
+  readonly decided: number;
+  readonly total: number;
 }
 
 export interface WorklistCounters {
@@ -245,6 +269,8 @@ export interface WorklistCounters {
    * round-2 results (ended or Auto-validated without a Lead finish count in none). Absent on an older server.
    */
   readonly roundTwoLead?: WorklistRoundTwoLead;
+  /** LWC-R-5: the Lead's round-2 comments to decide. Absent on an older server (no card, no column). */
+  readonly leadComments?: WorklistLeadComments;
 }
 
 /** QA-03: Lead round-2 buckets. An escalated result stays escalated after the TPB / PPU act. */

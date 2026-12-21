@@ -70,6 +70,7 @@ function criteria(
       kpTypeKeys: [],
       meliaOnly: false,
       origins: [],
+      leadPending: [],
       assessorIds: [],
       q: null,
     },
@@ -213,7 +214,11 @@ describe('DrizzleWorklistStore SQL', () => {
     expect(text).toContain(
       'JSON_LENGTH(`timeline_results`.`changed_fields`) > 0',
     );
-    expect(text).not.toMatch(/`timeline_results`\.`changed_fields`,/);
+    // The bare column never rides the select list. The Lead pending counts read it as the
+    // first argument of JSON_CONTAINS (changes/lead-round-two-worklist-counts), a test, not a value.
+    expect(text).not.toMatch(
+      /(?<!JSON_CONTAINS\()`timeline_results`\.`changed_fields`,/,
+    );
     expect(text).toContain('`users`.`nickname`');
     expect(text).not.toContain('`users`.`email`');
     expect(text).not.toContain('`users`.`first_name`');
@@ -366,6 +371,7 @@ describe('DrizzleWorklistStore SQL', () => {
           kpTypeKeys: [],
           meliaOnly: false,
           origins: [],
+          leadPending: [],
           assessorIds: [],
           q: '50%_x',
         },
@@ -807,6 +813,7 @@ describe('DrizzleWorklistStore KP type and MELIA', () => {
         kpTypeKeys,
         meliaOnly,
         origins: [],
+        leadPending: [],
         assessorIds: [],
         q: null,
       },
