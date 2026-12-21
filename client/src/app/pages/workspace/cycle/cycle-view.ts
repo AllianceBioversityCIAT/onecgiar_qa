@@ -1,4 +1,5 @@
 import { Component, DOCUMENT, ElementRef, Injector, OnInit, afterNextRender, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HlmField, HlmFieldDescription } from '@spartan/field';
 import { HlmInput } from '@spartan/input';
 import { Timeline as ApiTimeline } from '../../../core/api/cycles.models';
@@ -10,6 +11,8 @@ import { CycleStore, TimelineSaveOutcome } from './cycle-store';
 import { CycleLoads } from './cycle-loads';
 import { EarlyMove } from './early-move';
 import { EarlyMoveDrawer } from './early-move-drawer';
+import { RoundTwoChoice } from './round-two-choice';
+import { RoundTwoChoiceDrawer } from './round-two-choice-drawer';
 import { StepTwoMove } from './step-two-move';
 import { Timeline } from './cycle.mock';
 import { MenuAction, formatNumber, isStepInForce, loadTargets, stepRow, stepState, timelineNow, timelineStart, timelineVM } from './cycle.logic';
@@ -44,8 +47,8 @@ const EMPTY_TIMELINE: Timeline = { id: '', name: '', kind: 'Sub-timeline', statu
  */
 @Component({
   selector: 'qa-cycle-view',
-  imports: [QaButtonImports, HlmField, HlmFieldDescription, HlmInput, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer, EarlyMoveDrawer],
-  providers: [CycleStore, CycleLoads, EarlyMove, StepTwoMove],
+  imports: [QaButtonImports, HlmField, HlmFieldDescription, HlmInput, QaTabsImports, QaReveal, QaStateCard, CycleSkeleton, TimelineSteps, TimelineActions, TimelineCard, TimelineDrawer, StepDrawer, ProgressDrawer, LoadDrawer, LoadSummaryDrawer, PeopleDrawer, ExportCommentsDrawer, EarlyMoveDrawer, RoundTwoChoiceDrawer],
+  providers: [CycleStore, CycleLoads, EarlyMove, StepTwoMove, RoundTwoChoice],
   templateUrl: './cycle-view.html',
 })
 export class CycleView implements OnInit {
@@ -64,6 +67,8 @@ export class CycleView implements OnInit {
     const id = this.stepTwo.timeline()?.apiId;
     return id != null ? this.stepTwo.stateOf(id) : null;
   });
+  /** The round-2 choice drawer's service (round-two-bring-in-choices): card B asks the view for the load drawer. */
+  private readonly roundTwoChoice = inject(RoundTwoChoice);
   private readonly toasts = inject(Toasts);
   private readonly injector = inject(Injector);
   /** Minute in Rome: the cards, menus and load offers below run again when it moves (N-3). */
@@ -152,6 +157,8 @@ export class CycleView implements OnInit {
   constructor() {
     // Read after the first render, in the browser only: the server render and hydration both start closed.
     afterNextRender(() => this.openBatches.set(readOpenBatches()));
+    // Card B of the choice drawer: the same load drawer the `···` item opens, for that timeline.
+    this.roundTwoChoice.openLoad.pipe(takeUntilDestroyed()).subscribe((timelineId) => this.openLoad({ timelineId }));
     // Runs before the template drops the button: note whether it holds the focus…
     effect(() => {
       if (this.mainFoldable()) return;
