@@ -57,6 +57,7 @@ describe('CycleLoads', () => {
   let errors: string[];
   let loads: CycleLoads;
   const timelines = signal<readonly Timeline[]>([timeline('t27', 27), timeline('t28', 28)]);
+  const listed = signal(4);
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -78,7 +79,7 @@ describe('CycleLoads', () => {
             get: () => getAnswer(),
           },
         },
-        { provide: CycleStore, useValue: { timelines, load: () => (reloads++, Promise.resolve(true)) } },
+        { provide: CycleStore, useValue: { timelines, listed, load: () => (reloads++, Promise.resolve(true)) } },
         { provide: Toasts, useValue: { error: (m: string) => errors.push(m), success: () => undefined } },
       ],
     });
@@ -125,6 +126,24 @@ describe('CycleLoads', () => {
     listAnswer = () => (polled++, of([]));
     await vi.advanceTimersByTimeAsync(LOAD_POLL_MS * 3);
     expect(polled).toBe(0);
+  });
+
+  it('a round-2 load that ends without failing marks its timeline with the list it outdates; round 1 and failed ones do not', async () => {
+    const run = async (t: Timeline, end: LoadItem) => {
+      const started = loads.start(t);
+      starts.next({ id: 9, status: 'running' });
+      await started;
+      listAnswer = () => of([end]);
+      await vi.advanceTimersByTimeAsync(LOAD_POLL_MS);
+      await flush();
+      starts = new Subject<LoadStarted>();
+    };
+    await run(timelines()[0], item({ status: 'completed', round: 1 }));
+    expect(loads.roundTwoLoaded().size).toBe(0);
+    await run(timelines()[1], item({ status: 'failed', round: 2 }));
+    expect(loads.roundTwoLoaded().size).toBe(0);
+    await run(timelines()[0], item({ status: 'completed', round: 2 }));
+    expect([...loads.roundTwoLoaded()]).toEqual([[27, 4]]);
   });
 
   it('a failed load ends too, with its reason kept for the summary', async () => {

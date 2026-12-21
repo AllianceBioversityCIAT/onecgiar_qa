@@ -68,6 +68,11 @@ export class CycleLoads {
   readonly ended = signal<EndedLoad | null>(null);
   /** API ids of the timelines holding an early move (an `early` load that did not fail): their Lead step is open early. */
   readonly earlyTimelines = signal<ReadonlySet<number>>(new Set());
+  /**
+   * API id → `CycleStore.listed` when a round-2 load into that timeline ended without failing. While the list has not
+   * landed again since, the card's `roundTwoHasResults: false` is older than the load: unknown, never "empty".
+   */
+  readonly roundTwoLoaded = signal<ReadonlyMap<number, number>>(new Map());
 
   private timer: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
@@ -183,6 +188,7 @@ export class CycleLoads {
     // An early move that did not fail opens the Lead step early, as `resume` reads it from GET loads: marked from the
     // polled row (not the summary, which may be unreadable), so the step-3 badge never hangs on a later matrix read.
     if (isEarlyLoad(item) && item.status !== 'failed') this.earlyTimelines.update((s) => new Set(s).add(a.apiId));
+    if (item.round === 2 && item.status !== 'failed') this.roundTwoLoaded.update((m) => new Map(m).set(a.apiId, this.store.listed()));
     this.ended.set({ apiId: a.apiId, early: isEarlyLoad(item) });
     if (detail) this.finished.set({ timelineName: a.name, apiId: a.apiId, detail, way: a.way });
     void this.store.load(true);
