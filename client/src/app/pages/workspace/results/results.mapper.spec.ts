@@ -35,6 +35,13 @@ describe('results.mapper', () => {
     expect(toRowVm(row()).lead).toBe(false);
   });
 
+  it('LWC-R-6: the row carries the Lead block as sent; a missing block (older server) is null, never zeros', () => {
+    const block = { disagreed: 2, acceptedUnchanged: 1, acceptedChanged: 0 };
+    expect(toRowVm(row({ leadPending: block })).leadPending).toEqual(block);
+    expect(toRowVm(row({ leadPending: { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 } })).leadPending).toEqual({ disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 });
+    expect(toRowVm(row()).leadPending).toBeNull();
+  });
+
   it('not_finished: label "Not finished in round 1" and its own red pill (FR-9)', () => {
     expect(STATUS_LABELS.not_finished).toBe('Not finished in round 1');
     expect(toRowVm(row({ status: 'not_finished' }))).toMatchObject({ statusLabel: 'Not finished in round 1', statusClass: STATUS_CLASSES.not_finished });

@@ -6,6 +6,7 @@ import {
   QaStatus,
   WorklistCounters,
   WorklistOptions,
+  WorklistLeadPending,
   WorklistOrigin,
   WorklistQuery,
   WorklistRow,
@@ -30,6 +31,8 @@ export interface ResultsFilters {
   readonly typeKeys: readonly string[];
   /** MG, 14-Dec: New / Updated results. Kept from the URL always; sent only once the server shows it knows it. */
   readonly origins: readonly WorklistOrigin[];
+  /** LWC-R-3: what the Lead still has to decide (`?leadPending=`). */
+  readonly leadPending: readonly WorklistLeadPending[];
   /** F-095: user ids of the assessors to filter by (`?assessedBy=`). */
   readonly assessorIds: readonly number[];
   /** Knowledge Product type keys (`?kpType=`). */
@@ -39,7 +42,7 @@ export interface ResultsFilters {
   readonly q: string;
 }
 
-export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], origins: [], assessorIds: [], kpTypeKeys: [], melia: false, q: '' };
+export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], origins: [], leadPending: [], assessorIds: [], kpTypeKeys: [], melia: false, q: '' };
 
 /** Rows per request ("Load more" asks for the next ones). */
 export const PAGE_LIMIT = 25;
@@ -319,6 +322,7 @@ export class ResultsStore {
       programId: f.programIds,
       resultTypeKey: f.typeKeys,
       ...(this.originSupported() && f.origins.length ? { origin: f.origins } : {}),
+      ...(f.leadPending.length ? { leadPending: f.leadPending } : {}),
       ...(assessors.length ? { assessedBy: assessors } : {}),
       ...(kpTypes.length ? { kpType: kpTypes } : {}),
       ...(melia ? { melia: true as const } : {}),

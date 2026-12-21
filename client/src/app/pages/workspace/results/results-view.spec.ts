@@ -11,6 +11,8 @@ import { HttpContext } from '@angular/common/http';
 import { ApiError } from '../../../core/http/api-envelope';
 import { SILENT_ERRORS } from '../../../core/http/request-context';
 import { Toasts } from '../../../core/http/toasts';
+import { ResultsFiltersMemory } from './results-filters-memory';
+import { NO_FILTERS } from './results-store';
 import { ResultsView } from './results-view';
 
 const row = (code: string, patch: Partial<WorklistRow> = {}): WorklistRow => ({
@@ -1766,6 +1768,94 @@ describe('ResultsView on the worklist API', () => {
       await retry(harness);
       expect(api.last().query.assessedBy).toEqual([1060]);
       expect(chip(harness, 'Assessor')).not.toBeNull();
+    });
+  });
+  describe('lead-round-two-worklist-counts: filter and default sort (LWC-R-3, LWC-R-4, LWC-NFR-3)', () => {
+    const LEAD_COUNTERS = {
+      pending: 3,
+      finished: 0,
+      total: 3,
+      roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 3 },
+      leadComments: { disagreedPending: 2, acceptedUnchangedPending: 1, decided: 0, total: 3 },
+    };
+    const as = (roles: readonly ('ASSESSOR' | 'LEAD_ASSESSOR' | 'ADMIN')[]) => {
+      api.timelinesAnswer = () => of({ ...TIMELINES, timelines: [{ ...TIMELINES.timelines[0], roles: [...roles] }, TIMELINES.timelines[1]] });
+    };
+    const serve = (counters: WorklistPage['counters'] = LEAD_COUNTERS) => {
+      api.pageAnswer = () => of(page([row('9890', { round: 2 })], { counters }));
+    };
+
+    it('a Lead with round-2 results and no order gets leadPending desc (a second request) and the URL says it', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      await open('/results');
+      expect(api.calls).toHaveLength(2);
+      expect('sort' in api.calls[0].query).toBe(false);
+      expect(api.last().query.sort).toBe('leadPending');
+      expect(api.last().query.dir).toBe('desc');
+      expect(router.url).toContain('sort=leadPending:desc');
+    });
+
+    it('an Admin gets the same default', async () => {
+      as(['ADMIN']);
+      serve();
+      await open('/results');
+      expect(api.last().query).toMatchObject({ sort: 'leadPending', dir: 'desc' });
+    });
+
+    it('an Assessor keeps the default order, whatever the server sent', async () => {
+      as(['ASSESSOR']);
+      serve();
+      await open('/results');
+      expect(api.calls).toHaveLength(1);
+      expect('sort' in api.last().query).toBe(false);
+    });
+
+    it('a Lead with an order in the URL keeps it', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      await open('/results?sort=title:asc');
+      expect(api.calls).toHaveLength(1);
+      expect(api.last().query).toMatchObject({ sort: 'title', dir: 'asc' });
+    });
+
+    it('a Lead who chose an order earlier (the memory) keeps it', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const memory = TestBed.inject(ResultsFiltersMemory);
+      memory.last = { ...NO_FILTERS, timelineId: 29 };
+      memory.sort = { key: 'comments', dir: 'desc' };
+      await open('/results');
+      expect(api.calls).toHaveLength(1);
+      expect(api.last().query).toMatchObject({ sort: 'comments', dir: 'desc' });
+    });
+
+    it('an older server (no leadComments): no default order for a Lead', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve({ pending: 3, finished: 0, total: 3, roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 3 } });
+      await open('/results');
+      expect(api.calls).toHaveLength(1);
+      expect('sort' in api.last().query).toBe(false);
+    });
+
+    it('a Lead with no round-2 comment and no round-2 result gets no default order', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve({ pending: 3, finished: 0, total: 3, roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 }, leadComments: { disagreedPending: 0, acceptedUnchangedPending: 0, decided: 0, total: 0 } });
+      await open('/results');
+      expect(api.calls).toHaveLength(1);
+    });
+
+    it('?leadPending= goes to the server as a list and stays in the URL; junk values are dropped', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      await open('/results?leadPending=disagreed,none,bogus&sort=code:asc');
+      expect(api.last().query.leadPending).toEqual(['disagreed', 'none']);
+      expect(router.url).toContain('leadPending=disagreed,none');
+    });
+
+    it('no leadPending filter, no param', async () => {
+      await open('/results');
+      expect('leadPending' in api.last().query).toBe(false);
     });
   });
 });

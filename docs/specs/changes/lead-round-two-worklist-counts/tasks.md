@@ -75,7 +75,7 @@ T-4 needs T-2's contract (types); T-5 is independent (pure components). T-1..T-3
 - **Skills:** nestjs-feature, nestjs-testing
 
 ## T-4: Front contract, store, filter memory, default sort
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-2 (contract), T-3 (param names)
 - **Requirements:** LWC-R-3 (front sends the filter), LWC-R-4 (default `leadPending` desc for Lead/Admin with round 2 and no sort in URL or memory; BUT not for Assessor/TPB/PPU nor a Lead who chose another order), LWC-NFR-3 (missing keys = no card, no column)

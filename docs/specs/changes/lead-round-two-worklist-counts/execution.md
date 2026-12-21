@@ -125,3 +125,25 @@
 - **Decisions made:** filter and keyset repeat the builder expressions (DD-12 fallback; select aliases are unusable in WHERE).
 - **Final verification:** VERIFIED
 - **Running totals vs budget:** tasks 4/7; LOC ≈ 2087 + 383 = **2470** of ~3200 (raised); review rounds T-1 2, T-2 1, T-3 1, T-5 1 — within
+
+### T-4: Front contract, store, filter memory, default sort — PASS
+
+- **Date:** 2026-12-20 · approval: Santi "continua hasta que termines la spec" (routine gates pre-approved from T-4 on; exceptions still stop)
+- **Attempts:** 1
+- **Attempt 1**
+  - files changed: `client/src/app/core/api/assessment.models.ts`, `pages/workspace/results/results-store.ts`, `results-view.ts`, `results.mapper.ts`, `results-table.ts` (type-only, compile-forced: `SortKey` + `'leadPending'`, `ResultRowVm.leadPending`), specs `results-view.spec.ts` (+9 cases), `results.mapper.spec.ts` (+1); `results-filters-memory.ts` untouched (ResultsFilters already travels through it)
+  - Implementer verification: `npx ng build` OK (pre-existing budget warnings); `npx ng test --watch=false` 183 files, 3280 passed / 1 skipped
+  - first red: none — tests written after the code; falsifiers stand in
+  - falsifier 1 (no role check in `showLeadDecisions`): `× an Assessor keeps the default order, whatever the server sent` — `AssertionError: expected [ …(2) ] to have a length of 1 but got 2`; reverted
+  - falsifier 2 (missing block → zeros): `× LWC-R-6: the row carries the Lead block as sent; a missing block (older server) is null, never zeros` — `AssertionError: expected { disagreed: +0, …(2) } to be null`; reverted. The view-level "older server" case passed under both falsifiers (not covered by them)
+  - evidence re-run (Leader inline): build OK; 183 files, 3280 passed / 1 skipped → **VERIFIED**
+  - Reviewer verdict: **PASS** (override (b), full conformance) — "`showLeadDecisions` matches design.md § 8 I-3 term by term … NFR-3 … No default sort is applied without `leadComments`." "Cycles back to default" judged within LWC-R-4 wording (the GIVEN is "no sort in the address or memory").
+  - runtime events: none
+- **spawns:** implementer 25 calls, 144231 tokens, ended complete; reviewer not reported by host, ended complete
+- **Not Done / Assumptions (verbatim, assumptions only):** "`leadPending` is sent whenever the filter is non-empty, with no server-support gate like `origin`. … a shared link with `?leadPending=` against an older server would get a 400." · "`SORT_KEYS` now accepts `?sort=leadPending:…` for any role. The server answers with zeros, which is harmless." · "The default sort costs one extra request. It needs the first answer to know the role and counters." · "A Lead who cycles the sort back to "default" gets the default again on the next return. Memory stores `null` and cannot tell it apart from "never chose"."
+- **ADVISORY (not gating):** explicit "Default order" choice is not remembered across re-entry without a matching place — if Santi reads "chose another order" to include the default, add a `sortChosen` sentinel (open question Q-7 below); no server-support gate on the filter (older-server shared link → 400; front and server ship together); `ResultRowVm.leadPending` repeats `WorklistLeadPendingCounts` inline; no explicit TPB/PPU default-sort case (Assessor covers the branch).
+- **Open question Q-7 (for Santi at T-7):** should a Lead who explicitly picks "Default order" keep it on re-entry, instead of getting "most pending first" again?
+- **Visibility signal for T-6:** `showLeadDecisions` (protected computed in `ResultsView`); filter members `leadPending`, `setLeadPending()`, `leadPendingOptions`, exported `LEAD_PENDING_OPTIONS`.
+- **Requirements covered:** LWC-R-3 (front sends), LWC-R-4 (default sort), LWC-NFR-3
+- **Final verification:** VERIFIED
+- **Running totals vs budget:** tasks 5/7; LOC ≈ 2470 + ~200 = **~2670** of ~3200; review rounds within
