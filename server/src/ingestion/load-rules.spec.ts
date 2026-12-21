@@ -16,6 +16,7 @@ import {
   snapshotKeyOf,
   stepInForce,
   syncWindow,
+  typeChangeFields,
   timelineHasLoad,
   leadCenterOf,
   titleOf,
@@ -732,6 +733,71 @@ describe('changedFields (FR-8)', () => {
     ['both empty', {}, {}, []],
   ])('%s', (_name, previous, current, expected) => {
     expect(changedFields(previous, current)).toEqual(expected);
+  });
+});
+
+describe('typeChangeFields (bugfix/round-two-type-change-updated FR-1)', () => {
+  const pairOf = (
+    count: number,
+  ): [Record<string, unknown>, Record<string, unknown>] => {
+    const previous: Record<string, unknown> = {};
+    const current: Record<string, unknown> = {};
+    for (let i = 0; i < count; i++) {
+      previous[`k${String(i).padStart(3, '0')}`] = 'old';
+      current[`k${String(i).padStart(3, '0')}`] = 'new';
+    }
+    return [previous, current];
+  };
+
+  it('puts the marker first, then the sorted keys that differ', () => {
+    expect(
+      typeChangeFields(
+        {
+          'general.result_level': 3,
+          'general.result_type': 'Policy change',
+          t: 1,
+        },
+        {
+          'general.result_type': 'Other output',
+          'general.result_level': 4,
+          t: 1,
+        },
+      ),
+    ).toEqual([
+      'result_type_key',
+      'general.result_level',
+      'general.result_type',
+    ]);
+  });
+
+  it('counts a key absent before as changed', () => {
+    expect(typeChangeFields({ a: 1 }, { a: 1, b: 2 })).toEqual([
+      'result_type_key',
+      'b',
+    ]);
+  });
+
+  it('never lists a key absent from the current values', () => {
+    expect(
+      typeChangeFields(
+        { 'policy_change.policy_type': 'Law', title: 'A' },
+        { title: 'B' },
+      ),
+    ).toEqual(['result_type_key', 'title']);
+  });
+
+  it('keeps the marker alone when nothing else differs', () => {
+    expect(typeChangeFields({ a: 1 }, { a: 1 })).toEqual(['result_type_key']);
+  });
+
+  it('keeps 96 entries (marker + 95 changed keys)', () => {
+    const [previous, current] = pairOf(95);
+    expect(typeChangeFields(previous, current)).toHaveLength(96);
+  });
+
+  it('returns the marker alone above 96 entries (96 changed keys)', () => {
+    const [previous, current] = pairOf(96);
+    expect(typeChangeFields(previous, current)).toEqual(['result_type_key']);
   });
 });
 
