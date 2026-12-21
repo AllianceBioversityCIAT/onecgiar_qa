@@ -1830,7 +1830,7 @@ describe('ReviewView on the assessment API', () => {
       const answerLabel = (el: Element) => thread(el)!.querySelector('[data-testid="program-answer"]')!;
 
       it('accepted and the field not updated: the item says "Not changed since round 1"', async () => {
-        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept }, [], withField('general.description', (f) => ({ ...f, updated: false })))));
+        api.view.mockReturnValue(of(withThread({ state: 'accepted', response: accept, valueCopy: { value: 'New description' } }, [], withField('general.description', (f) => ({ ...f, updated: false })))));
         const el = await open();
         expect(text(thread(el)!)).toContain('Not changed since round 1');
       });
