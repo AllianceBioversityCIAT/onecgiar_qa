@@ -19,7 +19,7 @@ const EDITOR_TITLES: Readonly<Record<DecisionKind, string>> = {
 };
 
 /**
- * R2-6 / R2-7 (Mariagiulia, 19-dic-2026): what each Lead and TPB choice does, in the ⓘ next to the buttons. Behavior from
+ * R2-6 / R2-7 (Mariagiulia, 2026-12-19): what each Lead and TPB choice does, in the ⓘ next to the buttons. Behavior from
  * docs/qa-context.md § Flow 3 and the server's decide-comment.body.ts. A kind with no text gets no line.
  */
 const CHOICE_TIPS: Readonly<Partial<Record<DecisionKind, string>>> = {

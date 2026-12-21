@@ -70,7 +70,7 @@ export class ReviewAside {
     return s.name + (s.open ? ' · ' + s.open + ' pending' : ' · complete');
   }
 
-  /** R1-4 (Mariagiulia, 19-dic-2026): what the section's dot and count mean, in words (tooltip on hover and focus). */
+  /** R1-4 (Mariagiulia, 2026-12-19): what the section's dot and count mean, in words (tooltip on hover and focus). */
   protected sectionTip(s: SectionNavVm): string {
     if (!s.open) return 'All fields in this section are reviewed.';
     return s.open === 1 ? '1 field in this section still needs your review.' : `${s.open} fields in this section still need your review.`;
