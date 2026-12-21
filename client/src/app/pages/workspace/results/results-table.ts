@@ -6,7 +6,7 @@ import type { SortDir } from '../../../core/list/table-sort';
 import { QaBadge, QaLoadingImports, QaMenuImports, QaSelectImports, QaSelectOption } from '../../../ui';
 
 /** Sorted on the server (worklist `sort`); the API keys of the visible columns. */
-export type SortKey = 'code' | 'title' | 'resultType' | 'comments' | 'answered' | 'status';
+export type SortKey = 'code' | 'title' | 'resultType' | 'comments' | 'answered' | 'status' | 'leadPending';
 export type { SortDir };
 
 export interface ResultRowVm {
@@ -36,6 +36,8 @@ export interface ResultRowVm {
   readonly statusClass: string;
   /** The caller leads this row's result type: a "Lead" chip beside the code (Léa, 16-Dec). */
   readonly lead: boolean;
+  /** LWC-R-6: the Lead's round-2 comments of the row; `null` on an older server (no block). T-6 renders it. */
+  readonly leadPending: { readonly disagreed: number; readonly acceptedUnchanged: number; readonly acceptedChanged: number } | null;
   /** move-ahead-early (§ 4): an unmoved row on a page the caller can write early; `null` = workable or page read only. */
   readonly lockedNote: string | null;
 }

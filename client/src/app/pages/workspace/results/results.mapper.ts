@@ -56,6 +56,8 @@ export function toRowVm(row: WorklistRow, pageWritable = false, assignments: rea
     statusLabel: STATUS_LABELS[row.status] ?? row.status,
     statusClass: STATUS_CLASSES[row.status] ?? STATUS_CLASSES.pending,
     lead: holdsLead(assignments, row.resultType.key),
+    // A missing block (older server) is null, never zeros: zeros would draw "Nothing left" on every row (LWC-NFR-3).
+    leadPending: row.leadPending ? { ...row.leadPending } : null,
     lockedNote: pageWritable && row.readOnlyReason === 'step_upcoming' ? LOCKED_NOTE : null,
   };
 }
