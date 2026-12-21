@@ -238,3 +238,14 @@
 - **T-7 owed after this:** accepted-changed-only on real data (or a named waiver by Santi); 700 px on qatest (optional); HITL merge gate (Santi) and Yeck's OK for `staging`.
 - **HITL merge gate — cleared by Santi with a named waiver (2026-12-21, in this session: "valido sin los casos accepted, déjalo escrito"):** Santi validates T-7 as walked. Waived owed checks, by name: (1) **accepted-changed-only** on real data (checklist 2, third result) — covered by the fake-world parity cases only (design § 2.1 rows 10–11); (2) **700 px** on qatest (checklist 8) — T-6 harness geometry only; (3) **row-27 case** (checklist 6) — not found on the timelines walked. Not waived, already met: parity disagreed (10332, 1 = 1) and accepted-unchanged (10349, 2 = 1 + 1); decisions lower the count (Agree and finish on 10332; Not implemented on 10349); Lead = Admin numbers; filter and sort; counters ignore filters; EXPLAIN (all new subqueries indexed); phone 393 px; Q-7 Default order kept; `docs/qa-context.md` rule.
 - **T-7 remaining:** Yeck's OK for `staging` (merge `--no-ff` of `feat/lead-round-two-worklist-counts`), then the PR to `main` (Santi or Cris).
+- **Merge to `staging` (2026-12-21):** Yeck's OK relayed by Santi's coordinator session and confirmed by Santi in this session ("si"). `git merge --no-ff origin/feat/lead-round-two-worklist-counts` onto `origin/staging` `a093308c` → **`bfd7db15`** `🔀 merge(staging): bring feat/lead-round-two-worklist-counts (…; Yeck OK)`; no conflicts (merge-tree checked first). Staging CI `qa-staging-ci` run 50730868612: **success**. Next (Santi's coordinator session): PR #31 section 7 to `main` (Cris). Archive not run — Santi decides when.
+- **T-7 status:** `[x]` — checklist recorded; HITL merge gate cleared by Santi with the named waiver above; Yeck's OK for `staging` given and merged.
+
+## Summary
+
+- **Tasks:** T-1 … T-8 complete (T-8 added by Santi after the tasks gate, Q-7). Reviewer verdicts: T-1 PASS (attempt 2), T-2 PASS, T-3 PASS, T-4 PASS, T-5 PASS, T-6 PASS (attempt 2, 1 continuation), T-8 PASS; T-7 HITL walk validated by Santi with a named waiver.
+- **Budget:** ~3,200 LOC (raised by Santi at the T-2 tripwire from ~1,600; overrun = test coverage).
+- **Delivered:** server counts in the page and counters statements (no new statement), `leadPending` row block and `counters.leadComments`, filter and sort `leadPending`, Results card, column, filter, phone layout, Lead/Admin default sort with an explicit Default order kept, `docs/qa-context.md` rule.
+- **Waived on real data:** accepted-changed-only, 700 px, row-27 case.
+- **Follow-ups (not this spec):** pre-existing full scan of `assessment_comments` in the chain Comments subqueries; `server/src/assessment/AGENTS.md` counters table gains `leadComments` (archive sync); persona drift (`akili doctor --agents --fix` on the apply-capable branch).
+- **In:** `dev` (b17d1439, 0dab87f8), `staging` (bfd7db15).
