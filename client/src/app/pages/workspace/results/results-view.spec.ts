@@ -1830,6 +1830,38 @@ describe('ResultsView on the worklist API', () => {
       expect(api.last().query).toMatchObject({ sort: 'comments', dir: 'desc' });
     });
 
+    it('a Lead who picked "Default order" keeps it when coming back with no order in the URL', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const harness = await open('/results');
+      expect(api.last().query.sort).toBe('leadPending');
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('qa-select button[aria-label^="Sort by"]')!.click();
+      await settle(harness);
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'Default order')!.click();
+      await settle(harness);
+      expect('sort' in api.last().query).toBe(false);
+      expect(router.url).not.toContain('sort=');
+      const before = api.calls.length;
+      // Return by a bare link: the memory (not the URL) is all that is left of the choice.
+      await harness.navigateByUrl('/results/9890');
+      await settle(harness);
+      // No rows kept (nothing loaded when it was left, or another list): only the memory's order remains.
+      TestBed.inject(ResultsFiltersMemory).place = null;
+      await harness.navigateByUrl('/results');
+      await settle(harness);
+      expect(api.calls.slice(before).some((c) => c.query.sort === 'leadPending')).toBe(false);
+    });
+
+    it('a Lead who never chose an order (memory holds the filters only) still gets the default', async () => {
+      as(['LEAD_ASSESSOR']);
+      serve();
+      const memory = TestBed.inject(ResultsFiltersMemory);
+      memory.last = { ...NO_FILTERS, timelineId: 29 };
+      expect(memory.sortChosen).toBe(false);
+      await open('/results');
+      expect(api.last().query.sort).toBe('leadPending');
+    });
+
     it('an older server (no leadComments): no default order for a Lead', async () => {
       as(['LEAD_ASSESSOR']);
       serve({ pending: 3, finished: 0, total: 3, roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 3 } });
