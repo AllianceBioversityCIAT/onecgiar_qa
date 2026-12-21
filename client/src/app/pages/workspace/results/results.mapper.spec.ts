@@ -1,5 +1,5 @@
 import { QA_STATUSES, WorklistRow, WorklistTimeline } from '../../../core/api/assessment.models';
-import { STATUS_CLASSES, STATUS_LABELS, earlyOpenText, roundTwoWaitingText, readOnlyReasonOf, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
+import { STATUS_CLASSES, STATUS_LABELS, earlyOpenText, leadUnsentText, roundTwoWaitingText, readOnlyReasonOf, readOnlyText, timelineOptions, toRowVm } from './results.mapper';
 
 const row = (patch: Partial<WorklistRow> = {}): WorklistRow => ({
   membershipId: 1,
@@ -416,5 +416,40 @@ describe('roundTwoWaitingText (RSG-R-5)', () => {
     expect(roundTwoWaitingText(lead({ roundTwoHasResults: true }))).toBeNull();
     expect(roundTwoWaitingText(lead({ roundTwoHasResults: undefined }))).toBeNull();
     expect(roundTwoWaitingText(null)).toBeNull();
+  });
+});
+
+describe('leadUnsentText (changes/lead-unsent-escalation-warning)', () => {
+  const step = (status: 'in_progress' | 'closed') => ({ position: 3, audience: 'lead_assessors' as const, name: 'QA open for Lead Assessors', opensAt: '2026-12-21T16:35', closesAt: '2026-12-21T17:40', status });
+  const withLead = (status: 'in_progress' | 'closed', roles: readonly string[]) => timeline({ roles, steps: [step(status)] });
+
+  it('Lead step open: a Lead is told to click Finish before the step closes, with the closing moment', () => {
+    const text = leadUnsentText(withLead('in_progress', ['LEAD_ASSESSOR']), 1, false);
+    expect(text).toContain('1 result has escalated comments that have not reached the Third-Party Broker yet');
+    expect(text).toContain('click Finish before the Lead step closes (21 Dec 2026, 17:40');
+  });
+
+  it('counts in the plural', () => {
+    expect(leadUnsentText(withLead('in_progress', ['LEAD_ASSESSOR']), 3, false)).toContain('3 results have escalated comments');
+  });
+
+  it('Lead step closed: an Admin is told to act as Lead Assessor and click Finish; a Lead to ask a QA Admin', () => {
+    expect(leadUnsentText(withLead('closed', ['ADMIN']), 2, true)).toContain('act as Lead Assessor and click Finish to send them');
+    expect(leadUnsentText(withLead('closed', ['LEAD_ASSESSOR']), 1, false)).toContain('Ask a QA Admin to send it');
+  });
+
+  it('nobody else is told: an Assessor, a TPB or a PPU gets null', () => {
+    for (const role of ['ASSESSOR', 'TPB', 'PPU']) expect(leadUnsentText(withLead('closed', [role]), 2, false)).toBeNull();
+  });
+
+  it('0, absent (older server) or no timeline: null', () => {
+    expect(leadUnsentText(withLead('in_progress', ['LEAD_ASSESSOR']), 0, false)).toBeNull();
+    expect(leadUnsentText(withLead('in_progress', ['LEAD_ASSESSOR']), undefined, true)).toBeNull();
+    expect(leadUnsentText(null, 2, true)).toBeNull();
+  });
+
+  it('the row carries the flag; absent (older server) reads false', () => {
+    expect(toRowVm(row({ leadUnsent: true })).unsent).toBe(true);
+    expect(toRowVm(row()).unsent).toBe(false);
   });
 });

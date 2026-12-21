@@ -41,6 +41,8 @@ export interface ResultRowVm {
   readonly leadPending: { readonly disagreed: number; readonly acceptedUnchanged: number; readonly acceptedChanged: number } | null;
   /** move-ahead-early (§ 4): an unmoved row on a page the caller can write early; `null` = workable or page read only. */
   readonly lockedNote: string | null;
+  /** changes/lead-unsent-escalation-warning: the Lead escalated a comment and has not clicked Finish (the TPB does not see it yet). */
+  readonly unsent: boolean;
 }
 
 interface Column {
@@ -332,6 +334,11 @@ const CELL_LEAD = {
                 <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Resubmitted</span>
               }
               <span class="inline-flex items-center rounded-md px-[10px] py-[3px] text-(length:--fs-12) font-medium whitespace-nowrap @max-[17.5rem]:whitespace-normal" [class]="r.statusClass">{{ r.statusLabel }}</span>
+              @if (r.unsent) {
+                <span data-testid="row-unsent" class="inline-flex items-center gap-1 rounded-md bg-(--st-editing-bg) px-[7px] py-[2px] text-(length:--fs-11) font-medium whitespace-nowrap text-(--st-editing-fg)" title="The Lead escalated a comment but has not clicked Finish: the Third-Party Broker does not see this result yet.">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>Not sent to TPB
+                </span>
+              }
               @if (r.lockedNote) {
                 <!-- Wraps inside its cell (balanced lines) rather than running over the code or the "by SP" column. -->
                 <span class="text-right text-balance text-(length:--fs-11) font-medium text-(--text-4) @max-[17.5rem]:text-left">
