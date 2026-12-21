@@ -111,7 +111,7 @@ T-4 needs T-2's contract (types); T-5 is independent (pure components). T-1..T-3
 - **Skills:** angular-developer, tailwind-design-system, spartan, impeccable-bridge
 
 ## T-6: Wire card, column, filter and phone layout into Results
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-4, T-5
 - **Requirements:** LWC-R-5 (placement beside the ring; Hidden scenario for Assessor/TPB/PPU/Program, no round 2, older server), LWC-R-6 (column + sortable header), LWC-R-7 (phone: card above list, chips in each card, filter reachable, 44 px targets, no horizontal scroll at 390 px), LWC-NFR-5

@@ -147,3 +147,32 @@
 - **Requirements covered:** LWC-R-3 (front sends), LWC-R-4 (default sort), LWC-NFR-3
 - **Final verification:** VERIFIED
 - **Running totals vs budget:** tasks 5/7; LOC ≈ 2470 + ~200 = **~2670** of ~3200; review rounds within
+
+### T-6: Wire card, column, filter and phone layout into Results — PASS
+
+- **Date:** 2026-12-20
+- **Mockup:** the "artifact not found" at T-5 was a read-mode issue (a Design artifact is read by file path); `project/Main.dc.html` and `project/Phone.dc.html` read and given to the Implementer, plus Santi's rendered screenshot. Santi, 2026-12-20: none of the annotation bits ship ("NEW" badges, "Options of the new filter:" row, "New · by comment, core fields only" eyebrow, "· Show" suffix).
+- **Attempt 1**
+  - files changed: `client/src/app/pages/workspace/results/{lead-decision-card.ts, lead-decision-cell.ts, results-table.ts, results-view.html, results-view.spec.ts, results-view.ts}` — +291/-61
+  - Implementer verification: build OK (pre-existing budget warnings); tests 183 files, 3293 passed / 1 skipped; red vs HEAD view files 8 failed / 139 passed; falsifier 1 (no role check) 4 red; falsifier 2 (`min-w-[600px]` at 390) `mainScroll [633,390] … noHScroll false`; rendered 1280/390 light+dark via throwaway harness (deleted), Manrope loaded, contrast amber 4.51/6.23, indigo 8.06/5.62
+  - evidence re-run (Leader inline): build OK; 183 files 3293 passed / 1 skipped; hex grep 0 → VERIFIED (rendered numbers not re-run)
+  - Reviewer verdict: **FAIL** — (1) round-1 rows render no lead `td` when the column is on → body rows have one cell fewer than the header; screen readers announce status under "Needs your decision" (client/CLAUDE.md Accessibility, WCAG 1.3.1; LWC-R-6 "empty on a round-1 row"). Remediation: always render the lead `td` when `leadColumn()`; empty on rows without a round-2 block; spec asserts td count = th count. (2) `COLUMNS_LEAD` drops the sortable Result type header and the card-mode "Sort by" picker is hidden ≥896 px in lead mode → Lead/Admin lose Result type sort at desktop, unlisted/unapproved (KZ-changes--round-one-finish-all-fields-2). Remediation (a) keep the picker visible at every width in lead mode + spec, or (b) Santi's OK.
+  - ADVISORY: card `loading` unbound — acceptable (page skeleton covers ring and card); `SORT_OPTIONS.slice(0, 11)` magic index; `CELL.*.replace(...)` fragile; `max-sm:[&_button]:h-11` reaches into `qa-multi-select`, uneven filter row on phone; popover option rows 34 px (shared `ui/**`, known gap vs LWC-R-7); 640–895 sort via picker only — acceptable (secondary-column pattern); T-5 restyles acceptable; amber contrast 4.51 has no margin.
+  - runtime events: none
+- **Attempt 2:** Leader chose remediation (a) for issue 2 (restores existing reachability, no new scope, no approval needed); Implementer respawned with the Reviewer report verbatim, effort high → xhigh.
+- **Attempt 2** (effort xhigh)
+  - files changed: `results-table.ts`, `results-view.spec.ts` (others carry attempt 1 unchanged). Issue 1: lead `td` always rendered when `leadColumn()`, empty on rows without a round-2 block. Issue 2: "Sort by" picker visible at every width in lead mode (Result type sort reachable), select capped `@min-[640px]:max-w-72`; `SORT_OPTIONS_LEAD` by value (advisory done).
+  - mutations (red, reverted): lead `td` only on round-2 rows → `expected [ <td …(1)><a …(2)></a></td>, …(5) ] to have a length of 7 but got 6`; picker hidden ≥896 in lead mode → `expected 'flex flex-wrap items-center gap-x-3 g…' not to match /\bhidden\b/`
+  - Not Done (verbatim, owed item): "Same column-shift problem at 640 to 895 px, left unchanged. The header there has 5 visible `th`. A round-2 row has 6 visible `td` …"
+  - **continuations: 1** (640–895 px column shift). Leader decision: apply the existing "Answered by SP" secondary-column pattern — lead `td` `hidden` below 896 px; the same `qa-lead-decision-cell` merged into the title `td` (`lead-decision-merged`, `@min-[896px]:hidden`), round bound; round-1 nothing merged. Mutation (lead td visible at 640–895) → `expected … to have a length of 5 but got 6`; reverted. Geometry (throwaway harness, deleted): width 1248 → 7 th / 7,7,7 td; 700 → 5 / 5,5,5; 358 cards, no horizontal scroll from row content (pre-existing "Default order" picker button overflows 4 px with or without the column).
+  - Removed/moved controls (KZ-changes--round-one-finish-all-fields-2), lead layout only: Result type text → title meta line; KP type/MELIA pill → line under it; Round pill → Status cell (Round never sortable); Result type sort → "Sort by" picker at every width; picker also gains "Needs your decision (most first / fewest first)".
+  - evidence re-run (Leader inline): `npx ng build` OK; `npx ng test --watch=false` 183 files, 3298 passed / 1 skipped; hex grep 0 → **VERIFIED**
+  - Reviewer verdict: **PASS** — "Both attempt-1 FAIL items are fixed at every width, and nothing that passed in attempt 1 has regressed." Header/body cell counts match at ≥896 (7/7), 640–895 (5/5), cards (chips in every round-2 card).
+  - runtime events: none
+- **spawns:** implementer (att. 1) 126 calls, 327955 tokens, ended complete; reviewer (att. 1) 19 calls, 83112 tokens, ended fail; implementer (att. 2) 64 calls, 170270 tokens, ended partial; implementer (att. 2 continuation) 33 calls, 126247 tokens, ended complete; reviewer (att. 2) not reported by host, ended complete
+- **ADVISORY (final, not gating):** geometry specs are class-string checks — qatest walk should look at 390, 700 and 1248 px with mixed round-1/round-2 rows; `CELL_LEAD` built with `String.replace` on `CELL` (silent no-op risk); `lead` and `leadEmpty` hold the same class string; pre-existing "Default order" button overflows 4 px at 358 (kaizen/follow-up note); picker repeats header sorts in lead mode at ≥640 — check how it reads to a Lead on the walk. Card `loading` input unbound — accepted (page skeleton covers ring and card). Popover option rows 34 px (shared `ui/**`) — known gap vs LWC-R-7. Amber contrast 4.51 in light — AA with no margin.
+- **Forward pointers → T-7:** walk at 390, 700 and 1248 px with a mixed round-1/round-2 timeline; check the sort picker duplication reads well to a Lead.
+- **Requirements covered:** LWC-R-5, LWC-R-6, LWC-R-7, LWC-NFR-5
+- **Status:** PASS (attempt 2, 1 continuation)
+- **Final verification:** VERIFIED
+- **Running totals vs budget:** tasks 6/7; LOC ≈ 2670 + 399 = **~3070** of ~3200; review rounds T-6 2 (budget 1 for non-SQL tasks — +1, within the raised LOC budget; noted)
