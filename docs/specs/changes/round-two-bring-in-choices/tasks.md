@@ -189,7 +189,7 @@ T-1 and T-2 can run in parallel (no shared file). T-3, T-4 and T-5 are serial.
 
 ## T-4: Open the drawer from the strip and wire it into the Cycle view
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1, T-3
 - **Requirements:**

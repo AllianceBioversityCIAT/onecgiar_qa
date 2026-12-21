@@ -133,3 +133,32 @@ Command: `cd client && npx ng build && npx ng test --watch=false` (Node v26.13.1
 - **ADVISORY (not gating), carried to the T-5 walk:** RBC-N-3 layout (393 px, 768 px, desktop, dark) is class-checked only; the drawer body empties on close (`@if (choice.open())`) and may slide out blank; non-error results replacing the skeleton have no `aria-live`; error-line styling and `Try again` tone differ from the load drawer.
 - **Final verification:** `cd client && npx ng build && npx ng test --watch=false` — green, `Tests 3364 passed | 1 skipped (3365)`.
 - **Budget running totals:** tasks 3 / 5 · LOC 1018 + 772 = **1790 / ~1900** · review rounds 5 / 6. T-4 will likely pass 1900 LOC; the tripwire is evaluated at its finalize.
+
+### T-4: Open the drawer from the strip and wire it into the Cycle view — PASS (attempt 1)
+
+#### Attempt 1 — PASS (2026-12-21)
+
+- Implementer: `akili-implementer` (T2), effort `high`, skills `angular-developer`, `impeccable-bridge`.
+- Files changed: `client/src/app/pages/workspace/cycle/early-ready-strip.ts`, `early-ready-strip.spec.ts`, `cycle-view.ts`, `cycle-view.html`, `cycle-view.spec.ts` (+149/−30).
+- Red run (spec edited first, template unchanged): `Tests 7 failed | 30 passed (37)` — `:250` `expected null not to be null`; `:236` `expected "vi.fn()" to be called with arguments: [ 58, <button …> ]`; `:364` `… to contain 'No resubmitted results to bring back.'`; new cases `expected <button …> to be null`, `expected [ 'Refresh' ] to deeply equal [ 'Bring into round 2', 'Refresh' ]`.
+- Falsifiers (each applied, run, restored, restore confirmed with `cmp`):
+  1. Button inside the sub-branches: `Tests 6 failed`; identity case `expected <button data-slot="button" …> to be <button …> // Object.is equality`.
+  2. `r.available` dropped: `Tests 1 failed | 36 passed`; `catch-up with the matrix not available: no button… expected <button …> to be null`.
+  3. `kind() !== 'catch-up'` wrap dropped: `Tests 2 failed | 35 passed`; `expected [ 'Bring into round 2', …(1) ] to deeply equal [ 'Bring into round 2' ]` plus the identity case. The predicted red at `:154-156` (a step-three case) did not occur — the wrap only changes catch-up output; the Reviewer judged this expected and the step-strip coverage adequate (full label-array checks for step-two and step-three).
+- § 8 spec edits: only the listed lines (`:250`, `:354`/`:358`, `:358-359`, `:362`/`:369`, `:364` via `:271`, `:235-236`, `:350-351`); `:220` and `:402` unchanged; one added `openDrawerFor.not.toHaveBeenCalled()` check. New cases: catch-up READY (button, no `Refresh`), identity across READY → loading → NONE_READY on one fixture, `available: false` (no button), step-three and step-two markup (labels, order, button inside the box), fallback without `RoundTwoChoice` → `openDrawerFor(58, true)`.
+- Removed controls (KZ-changes--round-one-finish-all-fields-2): on the catch-up strip only, the ready-box button and the none-ready / nothing-left `Refresh` now live once under the box (button, then `Refresh` under `!label()`); with `available: false`, `Refresh` stays and no button. The catch-up matrix drawer stays reachable through card A; the `···` menu item is untouched. Step-two and step-three strips unchanged.
+- Implementer verification: build green (two pre-existing warnings); `Test Files 184 passed`, `Tests 3370 passed | 1 skipped (3371)`; `git diff --stat origin/staging...HEAD -- server client/src/app/pages/workspace/review` and its working-tree form both empty.
+- Evidence re-run (Leader inline): VERIFIED — same counts; both diff-cleanliness commands empty.
+- Reviewer (`akili-reviewer`, T3, full, checklist, effort high): **PASS** — "I found no FAIL issues in T-4." The `#action` `ng-template` (instead of inline markup) keeps the button's attributes and position, so step-two and step-three DOM output is unchanged apart from a comment anchor.
+- ADVISORY (not gating): the `aria-disabled` comment now appears twice; `return mover.openDrawerFor(...)` returns a void call; the `actionButton` doc comment says "rendered once", true only for catch-up; the § 7.5 edge (a re-read destroying the opener while the target is open) stays a T-5 keyboard check.
+- spawns: implementer 43 calls, 172609 tokens, ended complete (assumptions only); reviewer not reported by host, ended complete.
+- **Requirements covered:** RBC-R-1 (WHEN), RBC-R-6 (scenario, BUT, AND IT MUST, nothing-left text), RBC-R-8 (suites, `git diff` clean), RBC-N-2 (stable opener).
+- **Final verification:** `cd client && npx ng build && npx ng test --watch=false` — green, `Tests 3370 passed | 1 skipped (3371)`.
+- **Budget running totals:** tasks 4 / 5 · LOC 1790 + 179 = **1969 / ~1900** · review rounds **6 / 6**. **Budget tripwire fired** (LOC over the raised estimate). Run stopped for Santi's decision.
+
+## Budget Tripwire: after T-4 (2026-12-21)
+
+- Raised estimate (Santi, after T-2): ~1900 LOC, 6 review rounds. Actual after T-4: 1969 LOC (+69, about 4 % over); review rounds 6 / 6 (at the limit).
+- Cause: T-4's spec additions (the step-two / step-three markup cases and the fallback case) on top of an estimate already near the T-3 total.
+- Remaining: T-5, the HITL qatest walk — no code, no review rounds expected. It needs the branch deployed to `dev` through the `-dev` copy first.
+- Status: all code tasks committed; no task in flight. Waiting for Santi.
