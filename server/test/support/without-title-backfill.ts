@@ -57,11 +57,8 @@ export function withoutTitleBackfill(
     .useValue(emptyTitleBackfillStore)
     .overrideProvider(LEAD_CENTER_BACKFILL_STORE)
     .useValue(emptyLeadCenterBackfillStore)
-<<<<<<< HEAD
     .overrideProvider(KP_BACKFILL_STORE)
-    .useValue(emptyKpBackfillStore);
-=======
+    .useValue(emptyKpBackfillStore)
     .overrideProvider(TYPE_CHANGE_BACKFILL_STORE)
     .useValue(emptyTypeChangeBackfillStore);
->>>>>>> 7ea260d4 (🔧 fix(assessment) [SPEC:bugfix/round-two-type-change-updated]: repair round-2 rows stored with the type-change marker alone, on start (T-3))
 }
