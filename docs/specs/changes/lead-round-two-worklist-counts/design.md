@@ -168,7 +168,7 @@ Client types mirror the two new blocks and the filter/sort values in `assessment
 
 No DD reverts delivered behavior (Step 2.3 not triggered): all additive; the only modified default is the Lead's sort when no order was chosen (LWC-R-4) — `results-view.spec.ts` default-sort cases for other roles stay pinned.
 
-**Budget (tripwire):** 7 tasks · ~750 LOC production (server ~350, front ~400) + ~850 LOC tests (suites: SQL/parity cases ×29, statement count, step literal, service mapping/counters, controller DTO, card, cell, table column, view default sort/filter) · 2 review rounds per task on the SQL tasks, 1 on the rest.
+**Budget (tripwire):** 7 tasks · ~750 LOC production (server ~350, front ~400) + ~850 LOC tests (suites: SQL/parity cases ×29, statement count, step literal, service mapping/counters, controller DTO, card, cell, table column, view default sort/filter) · 2 review rounds per task on the SQL tasks, 1 on the rest. **Raised to ~3,200 LOC total (production + tests)** by Santi, 2026-12-20, at the T-2 tripwire (~2,090 after T-1, T-2, T-5; overrun is test coverage — 28 parity cases, twin, e2e pins — not scope).
 
 ## 11. Premise Ledger
 
