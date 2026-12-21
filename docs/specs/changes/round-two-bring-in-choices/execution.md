@@ -162,3 +162,4 @@ Command: `cd client && npx ng build && npx ng test --watch=false` (Node v26.13.1
 - Cause: T-4's spec additions (the step-two / step-three markup cases and the fallback case) on top of an estimate already near the T-3 total.
 - Remaining: T-5, the HITL qatest walk — no code, no review rounds expected. It needs the branch deployed to `dev` through the `-dev` copy first.
 - Status: all code tasks committed; no task in flight. Waiting for Santi.
+- **Decision (Santi, 2026-12-21, answer to the tripwire question):** "Accept, deploy to dev". The 1969 LOC / 6 review rounds overrun is accepted as is (no further budget edit); the Leader brings the branch to `dev` through the `-dev` copy for the T-5 walk. Not logged as auto-approved.
