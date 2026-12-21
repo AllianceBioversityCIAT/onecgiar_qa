@@ -305,12 +305,14 @@ describe('choice copy (RBC-R-1, RBC-R-2, RBC-R-4, RBC-N-4)', () => {
       heading: 'Bring back resubmitted results',
       text: 'Takes only results already in this timeline that had a round-1 comment on a core field and were resubmitted in the Reporting Tool, plus results carried to the Lead. You choose the groups. No new result is loaded.',
       button: 'Pick programs and result types',
+      loading: 'Checking which results can come back',
     });
     expect(CHOICE_COPY.cardB).toEqual({
       heading: 'Load from the Reporting Tool',
       text: "Checks the Reporting Tool for this timeline's whole scope and loads everything that qualifies: new results, results resubmitted after a return (whatever their comments were, core or not), and results carried to the Lead.",
       note: 'This also loads resubmitted results that only had comments on non-core fields.',
       button: 'Review and load',
+      loading: 'Checking what the Reporting Tool would load',
     });
   });
 
