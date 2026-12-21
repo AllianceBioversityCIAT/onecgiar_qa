@@ -116,3 +116,37 @@
 - Decisions: tests placed in a new spec file to keep T-2 and T-3 file-disjoint.
 - Running totals vs budget (5 tasks · ~180/~320 LOC · 6 rounds): 3/5 tasks, LOC prod ~96 / test ~242+195 = ~437 (test estimate exceeded; prod within), 3/6 review rounds — within the task and round budget; test LOC over the estimate (tests only, not a tripwire item).
 - Final verification: VERIFIED + Reviewer PASS.
+
+### T-3: Repair legacy rows on start — PASS
+
+- Date: 2026-12-21
+- Run in parallel with T-2 (file-disjoint).
+- Attempts: 1
+- Effort: medium. Skills: nestjs, nestjs-data, nestjs-testing, tdd (as listed).
+- Attempt 1
+  - Files changed: new `server/src/assessment/type-change-backfill.ts` (store port, `DrizzleTypeChangeBackfillStore` with `buildPage`/`buildWrite`, `TypeChangeBackfill` service) and `type-change-backfill.spec.ts` (12 tests); `assessment.module.ts` (store + service providers, add-only); `assessment.module.spec.ts` (2 assertions pinning the providers); `server/src/assessment/AGENTS.md` (one row); `server/test/support/without-title-backfill.ts` (add-only empty store + override, outside the listed scope — a consumer update so e2e apps do not start the backfill without a DB, as the other three backfills are already stubbed; Reviewer agreed).
+  - Mechanics: the page self-joins `timeline_results` as `previous` on `previous_membership_id` (INNER; the FK at `schema/timeline-results.ts:169` and the never-deleted rule at `:114` make it equal to a LEFT join), filters `entry_round = 2`, `previous_membership_id IS NOT NULL`, `JSON_LENGTH(changed_fields) = 1`, `JSON_CONTAINS(changed_fields, '"result_type_key"')`, `id > ?`, order by id, limit 50. The write is `UPDATE … SET changed_fields = ? WHERE id = ? AND <same marker-only predicate>`. Snapshots read with `snapshotKeyOf` + `SnapshotStore.get`. Recompute uses `typeChangeFields` only. Logs: `type_change_backfill_failed {event, id}`; `type_change_backfill_done {event, scanned, repaired, still_marker, failed}`; a page-read error logs `{event, outcome:'failed', error:<class name>}` and never rejects.
+  - Red run (tests before code, greenfield):
+    ```
+    FAIL  src/assessment/type-change-backfill.spec.ts
+    Error: Cannot find module './type-change-backfill.js' imported from D:/PRMS/onecgiar_qa/server/src/assessment/type-change-backfill.spec.ts
+    Test Files  1 failed (1)  Tests  no tests
+    ```
+  - Falsifier 1 (marker-only predicate dropped from the UPDATE): `FAIL … writes only while the row is still marker-only`, `FAIL … counts nothing as repaired when a load rewrote the row before the write` — `AssertionError: expected 1 to be +0` — 2 failed | 10 passed.
+  - Falsifier 2 (null-snapshot guard disabled): both N-4 null tests and the end-log test fail — `TypeError: Cannot read properties of null (reading 'values')` — 3 failed | 9 passed. (A first draft whose guard was not falsifiable, because the compute threw inside the `try`, was restructured so only the reads sit in the `try`.)
+  - Implementer verification (Node 26): lint exit 0 (1 existing warning), build OK, `pnpm test` 6 failed | 6885 passed (baseline), tsc 55 = baseline, `IMPORT OK`.
+  - Evidence re-run (Leader inline, non-author, Node v26.13.1). A first re-run was invalid: another session had switched the shared working tree to `feat/lead-unsent-escalation-warning` after the T-2 commit, and the run showed 57 tsc errors (`typeChangeFields` missing — T-1 is not on that branch). After the tree was back on `fix/round-two-type-change-updated` with the T-3 files intact (the other branch took none of them): `pnpm lint` exit 0 (same warning); `pnpm build` exit 0; `pnpm test --reporter=dot` → `Test Files 2 failed | 213 passed | 3 skipped`, `Tests 6 failed | 6885 passed | 15 skipped | 1 todo` (the baseline six: `ai-contract` ×1, `no-qa-tokens` ×5); `type-change-backfill.spec.ts` 12 passed; `tsc --noEmit` 55 errors = baseline; boot import prints `IMPORT OK` (followed by the env-validation "Missing required environment variables" error, because this shell has no env) → **VERIFIED**.
+  - Reviewer: **PASS** (full). FR-3, design § Backend 3/5, DD-3, N-4, NFR-2, NFR-3 met; no disqualifier (SQL tests read the real `buildPage`/`buildWrite` via `toSQL()`; log tests compare the exact key set). INNER join accepted (FK + never-deleted rows). `without-title-backfill.ts` accepted as a justified consumer update.
+  - runtime events: none
+- ADVISORY (not gating):
+  - RELIABILITY: `type-change-backfill.ts:192` guards only a null snapshot; the loader also treats a non-object `values` as missing (`load-runner.ts:711-716`). `typeChangeFields` runs outside the `try`, so such a snapshot would abort the run (logged `done/failed`, nothing written, later rows skipped until the next start).
+  - RESILIENCE: a throwing `setIfMarkerOnly` (`:203`) ends the run instead of counting one `failed` row — same as the lead-center pattern.
+  - READABILITY (test): the order-by regex (`spec:142`) would also accept `previous`.`id`; `params).toContain(2)` (`spec:135`) is weak.
+  - RISK: the still-marker test reaches marker-only via empty snapshots, not via a 96-entry overflow (covered in T-1's `load-rules.spec`).
+- Not Done / Assumptions (Implementer, verbatim summary): the result object uses `still_marker` in snake_case so it spreads into the log. A row whose previous membership row is missing is never selected (INNER join) and not counted `failed`. No e2e run. No owed item, no blocker → not a continuation.
+- spawns: implementer 30 calls, 111113 tokens, ended complete; reviewer ended complete
+- Requirements covered: FR-3 (Repair; BUT load rewrote; AND failed read), NFR-1, NFR-2, NFR-3
+- Decisions: `without-title-backfill.ts` added to scope as a consumer update.
+- Issues: the shared working tree was switched by another session mid-run; the evidence was retaken on the right branch.
+- Running totals vs budget (5 tasks · ~180/~320 LOC · 6 rounds): 4/5 tasks, LOC prod ~96+~230 = ~326 / test ~437+~340 = ~777, 4/6 review rounds. Production and test LOC both exceed the estimate (the estimate under-sized the copied backfill pattern); task and round counts within budget. Recorded, not a stop: every task stayed in its listed scope.
+- Final verification: VERIFIED + Reviewer PASS.
