@@ -5,6 +5,10 @@ import {
   type LeadCenterBackfillStore,
 } from '../../src/assessment/lead-center-backfill.js';
 import {
+  TYPE_CHANGE_BACKFILL_STORE,
+  type TypeChangeBackfillStore,
+} from '../../src/assessment/type-change-backfill.js';
+import {
   TITLE_BACKFILL_STORE,
   type TitleBackfillStore,
 } from '../../src/assessment/title-backfill.js';
@@ -23,6 +27,12 @@ export const emptyTitleBackfillStore: TitleBackfillStore = {
 export const emptyLeadCenterBackfillStore: LeadCenterBackfillStore = {
   unreadAfter: () => Promise.resolve([]),
   setIfUnread: () => Promise.resolve(false),
+};
+
+/** The same for the type change backfill (bugfix/round-two-type-change-updated T-3). */
+export const emptyTypeChangeBackfillStore: TypeChangeBackfillStore = {
+  markerOnlyAfter: () => Promise.resolve([]),
+  setIfMarkerOnly: () => Promise.resolve(false),
 };
 
 /** A store with no unfilled KP membership: the KP backfill reads one empty page and ends. */
@@ -48,5 +58,7 @@ export function withoutTitleBackfill(
     .overrideProvider(LEAD_CENTER_BACKFILL_STORE)
     .useValue(emptyLeadCenterBackfillStore)
     .overrideProvider(KP_BACKFILL_STORE)
-    .useValue(emptyKpBackfillStore);
+    .useValue(emptyKpBackfillStore)
+    .overrideProvider(TYPE_CHANGE_BACKFILL_STORE)
+    .useValue(emptyTypeChangeBackfillStore);
 }

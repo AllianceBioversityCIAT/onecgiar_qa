@@ -1354,7 +1354,7 @@ describe('re-submitted and new KPs in round 2 (FR-7, S-9)', () => {
     ]);
   });
 
-  it('a re-submitted KP returned as an output: pending, no group, the type key changed, no snapshot read, the round-1 row still a KP', async () => {
+  it('a re-submitted KP returned as an output: pending, no group, the type key changed and the differing keys stored, the round-1 row still a KP', async () => {
     const row = returnedRow(1, 5001, {
       resultTypeKey: 'knowledge_product',
       status: 'pending',
@@ -1379,15 +1379,21 @@ describe('re-submitted and new KPs in round 2 (FR-7, S-9)', () => {
       membership!.resultTypeKey,
       membership!.previousMembershipId,
       membership!.changedFields,
-    ]).toEqual(['pending', null, 'policy_change', 1, ['result_type_key']]);
-    expect(gets).not.toHaveBeenCalled();
+    ]).toEqual([
+      'pending',
+      null,
+      'policy_change',
+      1,
+      ['result_type_key', 'title'],
+    ]);
+    expect(gets).toHaveBeenCalledTimes(1);
     expect(ctx.world.results.find((r) => r.id === 1)!.resultTypeKey).toBe(
       'knowledge_product',
     );
     expect(ctx.feed.callsOf('release')).toHaveLength(0);
   });
 
-  it('a re-submitted output returned as a KP and classified auto_validated is released as a new KP', async () => {
+  it('a re-submitted output returned as a KP and classified auto_validated stores every new key and is released as a new KP', async () => {
     const row = returnedRow(1, 5001, {
       resultTypeKey: 'policy_change',
       snapshotHash: 'a'.repeat(64),
@@ -1408,8 +1414,12 @@ describe('re-submitted and new KPs in round 2 (FR-7, S-9)', () => {
       membership!.status,
       membership!.kpGroup,
       membership!.changedFields,
-    ]).toEqual(['auto_validated', 'auto_checked', ['result_type_key']]);
-    expect(gets).not.toHaveBeenCalled();
+    ]).toEqual([
+      'auto_validated',
+      'auto_checked',
+      ['result_type_key', ...Object.keys(KP_AUTO).sort()],
+    ]);
+    expect(gets).toHaveBeenCalledTimes(1);
     expect(ctx.feed.callsOf('release')).toEqual([
       { phaseYear: 2026, items: [{ resultId: 1001, outcome: 'qaed' }] },
     ]);
@@ -1417,6 +1427,108 @@ describe('re-submitted and new KPs in round 2 (FR-7, S-9)', () => {
       loadedResubmitted: 1,
       kpGroups: { auto_checked: 1 },
     });
+  });
+});
+
+describe('a round-2 type change stores the changed fields (bugfix/round-two-type-change-updated FR-1)', () => {
+  const OLD = {
+    'general.result_level': 3,
+    'general.result_type': 'Policy change',
+    'general.title': 'Same',
+    'policy_change.policy_type': 'Law',
+  };
+  const NEW = {
+    'general.result_level': 4,
+    'general.result_type': 'Other output',
+    'general.title': 'Same',
+  };
+  const policyRow = () =>
+    returnedRow(1, 5001, {
+      resultTypeKey: 'policy_change',
+      snapshotHash: 'a'.repeat(64),
+    });
+
+  it('the 10336 case: policy_change to other_output, level 3 to 4, lists the marker and the differing keys of the new snapshot only', async () => {
+    const row = policyRow();
+    const ctx = build({ members: [row], load: ROUND_2_LOAD });
+    await seedSnapshot(ctx, row, OLD);
+    script(ctx.feed, [item(1, 'other_output', LATER)], {
+      values: { 1001: NEW },
+    });
+
+    const load = await runToEnd(ctx);
+
+    expect(load.status).toBe('completed');
+    const [membership] = roundTwo(ctx.world);
+    expect(membership!.changedFields).toEqual([
+      'result_type_key',
+      'general.result_level',
+      'general.result_type',
+    ]);
+  });
+
+  it('a type change whose earlier snapshot is missing stores the marker alone, logs the code and does not fail the lot', async () => {
+    const row = policyRow();
+    const ctx = build({ members: [row], load: ROUND_2_LOAD });
+    vi.spyOn(ctx.snapshots, 'get').mockResolvedValue(null);
+    script(ctx.feed, [item(1, 'other_output', LATER)], {
+      values: { 1001: NEW },
+    });
+
+    const load = await runToEnd(ctx);
+
+    expect(load.status).toBe('completed');
+    const [membership] = roundTwo(ctx.world);
+    expect(membership!.changedFields).toEqual(['result_type_key']);
+    const line = logged.find((l) =>
+      l.includes('type_change_previous_snapshot_missing'),
+    );
+    expect(line).toBeDefined();
+    expect(line).toContain('"resultCode":5001');
+    expect(line).not.toContain('Policy change');
+    expect(line).not.toContain('Other output');
+  });
+
+  it('a type change whose snapshot read throws still fails the lot (N-3)', async () => {
+    const row = policyRow();
+    const ctx = build({ members: [row], load: ROUND_2_LOAD });
+    vi.spyOn(ctx.snapshots, 'get').mockRejectedValue(new Error('boom'));
+    script(ctx.feed, [item(1, 'other_output', LATER)], {
+      values: { 1001: NEW },
+    });
+
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+    const load = await runToEnd(ctx, 100);
+
+    expect(load.status).toBe('failed');
+    expect(load.failureReason).toBe('STORE_UNAVAILABLE');
+    expect(roundTwo(ctx.world)).toHaveLength(0);
+  });
+
+  it('a type change that passes 96 entries stores the marker alone and logs the overflow with the code only', async () => {
+    const row = policyRow();
+    const ctx = build({ members: [row], load: ROUND_2_LOAD });
+    const wideOld: Record<string, unknown> = {};
+    const wideNew: Record<string, unknown> = {};
+    for (let i = 0; i < 96; i++) {
+      wideOld[`k${i}`] = 'old-value';
+      wideNew[`k${i}`] = 'new-value';
+    }
+    await seedSnapshot(ctx, row, wideOld);
+    script(ctx.feed, [item(1, 'other_output', LATER)], {
+      values: { 1001: wideNew },
+    });
+
+    const load = await runToEnd(ctx);
+
+    expect(load.status).toBe('completed');
+    const [membership] = roundTwo(ctx.world);
+    expect(membership!.changedFields).toEqual(['result_type_key']);
+    const line = logged.find((l) => l.includes('type_change_fields_overflow'));
+    expect(line).toBeDefined();
+    expect(line).toContain('"resultCode":5001');
+    expect(line).not.toContain('new-value');
   });
 });
 

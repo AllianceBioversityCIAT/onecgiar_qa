@@ -37,6 +37,8 @@ import {
 import {
   canonicalJson,
   changedFields,
+  typeChangeDiff,
+  typeChangeFields,
   skipVerdict,
   SNAPSHOT_SK_PREFIX,
   snapshotKeyOf,
@@ -674,9 +676,12 @@ export class LoadRunner implements LoadRunnerPort {
 
   /**
    * Design 7.3 step 5, FR-8: the keys that changed since the earlier membership
-   * of the code. The same hash is `[]` and a changed type is `['result_type_key']`,
-   * neither reading DynamoDB; any other is one GetItem of the earlier snapshot
-   * (at most 10 at once). A missing earlier item is `INTERNAL`: never a silent null.
+   * of the code. The same hash is `[]` without reading DynamoDB; any other is one
+   * GetItem of the earlier snapshot (at most 10 at once). Same type: a missing
+   * earlier item is `INTERNAL`, never a silent null. Type changed: the marker and
+   * the differing keys (`typeChangeFields`); a missing or malformed earlier item
+   * stores the marker alone and is logged with the code, never failing the lot.
+   * @akili-spec bugfix/round-two-type-change-updated
    */
   private async compareWithPrevious(
     loadId: number,
@@ -694,9 +699,9 @@ export class LoadRunner implements LoadRunnerPort {
           const { snapshot, membership } = entry;
           if (previous.snapshotHash === snapshot.hash) {
             membership.changedFields = [];
-          } else if (previous.resultTypeKey !== snapshot.resultTypeKey) {
-            membership.changedFields = ['result_type_key'];
           } else {
+            const typeChanged =
+              previous.resultTypeKey !== snapshot.resultTypeKey;
             const earlier = await this.store(loadId, () =>
               this.snapshots.get(
                 snapshot.resultCode,
@@ -709,10 +714,38 @@ export class LoadRunner implements LoadRunnerPort {
               values === null ||
               Array.isArray(values)
             ) {
+              if (typeChanged) {
+                membership.changedFields = ['result_type_key'];
+                this.log(
+                  'warn',
+                  loadId,
+                  'type_change_previous_snapshot_missing',
+                  {
+                    resultCode: snapshot.resultCode,
+                  },
+                );
+                return;
+              }
               throw new RunFailure(
                 'INTERNAL',
                 new Error('The earlier snapshot is missing'),
               );
+            }
+            if (typeChanged) {
+              const earlierValues = values as Record<string, unknown>;
+              membership.changedFields = typeChangeFields(
+                earlierValues,
+                snapshot.values,
+              );
+              if (
+                membership.changedFields.length === 1 &&
+                typeChangeDiff(earlierValues, snapshot.values).length > 0
+              ) {
+                this.log('warn', loadId, 'type_change_fields_overflow', {
+                  resultCode: snapshot.resultCode,
+                });
+              }
+              return;
             }
             membership.changedFields = changedFields(
               values as Record<string, unknown>,

@@ -276,6 +276,40 @@ export function changedFields(
     .sort();
 }
 
+/** The most entries a stored changed-fields list may hold (marker included). */
+export const MAX_CHANGED_FIELDS = 96;
+
+// @akili-spec bugfix/round-two-type-change-updated
+/**
+ * The keys of the current values that differ from the earlier values or are
+ * absent from them, sorted. A key only the earlier type had is never listed.
+ */
+export function typeChangeDiff(
+  previous: Record<string, unknown>,
+  current: Record<string, unknown>,
+): string[] {
+  const kept = Object.fromEntries(
+    Object.entries(previous).filter(([key]) => key in current),
+  );
+  return changedFields(kept, current);
+}
+
+// @akili-spec bugfix/round-two-type-change-updated
+/**
+ * FR-1: what a round-2 membership stores on a type change: the type marker
+ * first, then the keys of the current values that differ or are new. A list
+ * that would pass `MAX_CHANGED_FIELDS` entries is the marker alone.
+ */
+export function typeChangeFields(
+  previous: Record<string, unknown>,
+  current: Record<string, unknown>,
+): string[] {
+  const keys = typeChangeDiff(previous, current);
+  return keys.length + 1 > MAX_CHANGED_FIELDS
+    ? ['result_type_key']
+    : ['result_type_key', ...keys];
+}
+
 export interface ReturnedNotResubmitted {
   total: number;
   byProgram: Record<string, number>;
