@@ -163,3 +163,15 @@ Command: `cd client && npx ng build && npx ng test --watch=false` (Node v26.13.1
 - Remaining: T-5, the HITL qatest walk — no code, no review rounds expected. It needs the branch deployed to `dev` through the `-dev` copy first.
 - Status: all code tasks committed; no task in flight. Waiting for Santi.
 - **Decision (Santi, 2026-12-21, answer to the tripwire question):** "Accept, deploy to dev". The 1969 LOC / 6 review rounds overrun is accepted as is (no further budget edit); the Leader brings the branch to `dev` through the `-dev` copy for the T-5 walk. Not logged as auto-approved.
+
+## Deploy to dev (for T-5), 2026-12-21
+
+- Work branch pushed: `origin/feat/round-two-bring-in-choices`.
+- `dev` copy: `feat/round-two-bring-in-choices-dev` from `origin/dev` `2e7e2a1d` (memory: dev merge via `-dev` copy). The four code commits were cherry-picked as `431b032b`, `17c279bd`, `167d1c03` and `fdea6714`, with code only. The spec docs are not on `dev` and were left out. No conflicts.
+- Verification on the `-dev` copy (Leader inline):
+  - `ng build`: green, with the two pre-existing budget warnings.
+  - `ng test`: `Test Files 184 passed`, `Tests 3373 passed | 1 skipped (3374)`.
+  - The diff against `origin/dev` touches nothing under `server/` or `review/**`.
+- Merged into `dev`: `e06461f6 🔀 merge(dev): bring feat/round-two-bring-in-choices to qatest`, pushed. The pipeline deploys qatest.
+- Before the walk (KZ-quick--remove-stale-clarification-labels-1): a green GitHub run only triggers Jenkins, so confirm that the served `main-*.js` on qatest changed.
+- T-5 remains `[ ]` until Santi records the walk, or waives it by name. HITL merge gate: no merge to `staging` before that.
