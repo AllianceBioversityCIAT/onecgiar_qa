@@ -665,8 +665,8 @@ const DECISION_LABELS: Readonly<Record<DecisionKind, { readonly offer: string; r
   escalate: { offer: 'Escalate to TPB', taken: 'Escalated to TPB' },
   // QA-02 (a): the words of the front contract § 2 (the export says the same).
   not_implemented: { offer: 'Not implemented', taken: 'Not implemented (to PPU)' },
-  tpb_agree_program: { offer: 'Agree with the program', taken: 'Agreed with the program' },
-  tpb_agree_assessor: { offer: 'Agree with the assessor', taken: 'Agreed with the assessor' },
+  tpb_agree_program: { offer: 'Validate the current data', taken: 'Validated the current data' },
+  tpb_agree_assessor: { offer: 'Mandate a change', taken: 'Mandated a change' },
   ppu_done: { offer: 'Mark as done', taken: 'Done' },
 };
 /** A kind the page knows (a newer server may send another: it is not drawn rather than guessed). */

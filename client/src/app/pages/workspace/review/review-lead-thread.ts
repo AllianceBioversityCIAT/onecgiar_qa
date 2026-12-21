@@ -13,8 +13,8 @@ const EDITOR_TITLES: Readonly<Record<DecisionKind, string>> = {
   agree_program: 'Why do you agree with the program?',
   escalate: 'Why escalate to TPB?',
   not_implemented: 'Why is it not implemented?',
-  tpb_agree_program: 'Why side with the program?',
-  tpb_agree_assessor: 'Why side with the assessor?',
+  tpb_agree_program: 'Why validate the current data?',
+  tpb_agree_assessor: 'Why mandate a change?',
   ppu_done: 'Note (optional)',
 };
 

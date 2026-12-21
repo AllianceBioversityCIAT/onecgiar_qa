@@ -240,7 +240,7 @@ describe('ReviewView, QA-02 (a): "Not implemented" → PPU', () => {
       const el = await open();
       await expand(el);
       const [escalated, context] = items(el);
-      expect(buttons(escalated).map(text)).toEqual(['Agree with the program', 'Agree with the assessor']);
+      expect(buttons(escalated).map(text)).toEqual(['Validate the current data', 'Mandate a change']);
       expect(escalated.querySelector('[data-testid="case-tag"]')).toBeNull();
       expect(text(context.querySelector('[data-testid="case-tag"]'))).toBe('Not implemented For the PPU. Nothing to decide here.');
       expect(text(context)).toContain('Not implemented (to PPU), by the Lead');
