@@ -141,15 +141,20 @@ describe('RoundTwoChoice', () => {
     expect(syncOpens).toEqual([]);
   });
 
-  it('(e) openFor clears a pending way: the reopened choice never fires the old target', async () => {
+  it('(e) openFor while the sheet exits does nothing: the exiting sheet cannot shut a reopened drawer, the picked way still opens', async () => {
     choice.openFor(58, opener);
+    const session = choice.session();
     choice.handOff('sync');
     choice.openFor(58, opener);
-    expect(choice.open()).toBe(true);
+    expect(choice.open()).toBe(false);
+    expect(choice.session()).toBe(session);
     choice.closed();
     await microtask();
-    expect(syncOpens).toEqual([]);
+    expect(syncOpens).toEqual(['t58']);
     expect(early.open()).toBe(false);
+    // Once the sheet is gone, the strip button opens the choice again.
+    choice.openFor(58, opener);
+    expect(choice.open()).toBe(true);
   });
 
   it('(f) a load that started during the exit stops both targets', async () => {
