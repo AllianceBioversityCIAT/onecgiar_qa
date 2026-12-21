@@ -58,6 +58,7 @@ export function toRowVm(row: WorklistRow, pageWritable = false, assignments: rea
     lead: holdsLead(assignments, row.resultType.key),
     // A missing block (older server) is null, never zeros: zeros would draw "Nothing left" on every row (LWC-NFR-3).
     leadPending: row.leadPending ? { ...row.leadPending } : null,
+    unsent: row.leadUnsent === true,
     lockedNote: pageWritable && row.readOnlyReason === 'step_upcoming' ? LOCKED_NOTE : null,
   };
 }
@@ -213,6 +214,30 @@ const ROUND_TWO_WAITING = 'The QA Admin has not brought results into Round 2 yet
  * Assessor-only, a TPB or a PPU read none) whose Lead step is in progress while `roundTwoHasResults` is `false`. An absent
  * field (older server) is unknown, not empty: no line (RSG-N-3). It is independent of the read-only banner.
  */
+/**
+ * changes/lead-unsent-escalation-warning: results where the Lead escalated a comment and has not clicked Finish. Only a
+ * Lead of this timeline or an Admin is told; the words follow the Lead step (still open: Finish before it closes;
+ * closed: only an Admin acting as Lead Assessor can still send them). `null` = nothing to say.
+ */
+export function leadUnsentText(t: WorklistTimeline | null, unsent: number | undefined, isAdmin: boolean): string | null {
+  if (!t || !unsent || unsent <= 0) return null;
+  const isLead = t.roles.includes('LEAD_ASSESSOR');
+  if (!isLead && !isAdmin) return null;
+  const lead = t.steps?.find((s) => s.audience === 'lead_assessors');
+  const leadState = lead?.status ?? t.roleSteps?.find((s) => s.role === 'LEAD_ASSESSOR')?.state;
+  const closesAt = lead?.closesAt ?? t.roleSteps?.find((s) => s.role === 'LEAD_ASSESSOR')?.closesAt;
+  const results = unsent === 1 ? '1 result has' : `${unsent.toLocaleString('en-US')} results have`;
+  const them = unsent === 1 ? 'it' : 'them';
+  if (leadState === 'closed') {
+    return isAdmin
+      ? `${results} escalated comments that never reached the Third-Party Broker: the Lead step closed before Finish was clicked. Open each one, act as Lead Assessor and click Finish to send ${them}.`
+      : `${results} escalated comments that never reached the Third-Party Broker: the Lead step closed before Finish was clicked. Ask a QA Admin to send ${them}.`;
+  }
+  const at = closesAt ? stepMoment(closesAt) : null;
+  const deadline = at ? ` before the Lead step closes (${at})` : ' before the Lead step closes';
+  return `${results} escalated comments that have not reached the Third-Party Broker yet. Open each one and click Finish${deadline}: the TPB sees a result only after that.`;
+}
+
 export function roundTwoWaitingText(t: WorklistTimeline | null): string | null {
   if (t?.roundTwoHasResults !== false) return null;
   return t.roleSteps?.some((s) => s.role === 'LEAD_ASSESSOR' && s.state === 'in_progress') ? ROUND_TWO_WAITING : null;

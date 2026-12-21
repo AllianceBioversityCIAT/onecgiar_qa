@@ -265,7 +265,12 @@ describe('Worklist routes (e2e)', () => {
           removed_not_submitted: 0,
           not_finished: 0,
         },
-        roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+        roundTwoLead: {
+          validated: 0,
+          escalated: 0,
+          notYetAssessed: 0,
+          unsent: 0,
+        },
         leadComments: {
           disagreedPending: 0,
           acceptedUnchangedPending: 0,
@@ -291,6 +296,7 @@ describe('Worklist routes (e2e)', () => {
         comments: 0,
         answeredBySp: 0,
         leadPending: { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 },
+        leadUnsent: false,
         assessedBy: [],
         status: 'pending',
         canOpen: true,
@@ -439,6 +445,8 @@ describe('Worklist routes (e2e)', () => {
         ['melia=1', 'melia'],
         ['melia=', 'melia'],
         ['melia=yes', 'melia'],
+        ['unsent=false', 'unsent'],
+        ['unsent=1', 'unsent'],
       ])(
         '%s: 400 VALIDATION_FAILED on the %s field only',
         async (query, field) => {
@@ -712,7 +720,7 @@ describe('Worklist routes (e2e)', () => {
     const TPB_STEP = 4;
     const PPU_STEP = 5;
     const admin = () => bearer('sub-admin');
-    const zeros = { validated: 0, escalated: 0, notYetAssessed: 0 };
+    const zeros = { validated: 0, escalated: 0, notYetAssessed: 0, unsent: 0 };
 
     beforeEach(() => {
       // Timeline 4: the five steps of a round-2 timeline (assessors, programs, lead, tpb, ppu).
@@ -777,6 +785,7 @@ describe('Worklist routes (e2e)', () => {
         validated: 1,
         escalated: 1,
         notYetAssessed: 2,
+        unsent: 0,
       });
       // The other counters are what they were: the four memberships by their own status.
       expect(c.total).toBe(4);
@@ -804,6 +813,7 @@ describe('Worklist routes (e2e)', () => {
         validated: 1,
         escalated: 2,
         notYetAssessed: 0,
+        unsent: 0,
       });
       expect(c.byStatus.pending_ppu).toBe(1);
       expect(c.byStatus.pending_tpb_review).toBe(1);
@@ -816,6 +826,7 @@ describe('Worklist routes (e2e)', () => {
         validated: 1,
         escalated: 1,
         notYetAssessed: 0,
+        unsent: 0,
       });
       a.world.assessments.push(
         {
@@ -836,6 +847,7 @@ describe('Worklist routes (e2e)', () => {
         validated: 1,
         escalated: 1,
         notYetAssessed: 0,
+        unsent: 0,
       });
       // The current step did move: the QA status is no longer the Lead's.
       expect(after.byStatus.quality_assessed).toBe(2);
@@ -857,6 +869,7 @@ describe('Worklist routes (e2e)', () => {
         validated: 1,
         escalated: 0,
         notYetAssessed: 0,
+        unsent: 0,
       });
     });
 
@@ -877,7 +890,12 @@ describe('Worklist routes (e2e)', () => {
       seed(202, { programId: 2 }, 'escalated');
       seed(203, { programId: 1 }, 'pending');
       const whole = (await counters()).roundTwoLead;
-      expect(whole).toEqual({ validated: 1, escalated: 1, notYetAssessed: 1 });
+      expect(whole).toEqual({
+        validated: 1,
+        escalated: 1,
+        notYetAssessed: 1,
+        unsent: 0,
+      });
       expect((await counters('?programId=2')).roundTwoLead).toEqual(whole);
       expect((await counters('?status=pending')).roundTwoLead).toEqual(whole);
       expect((await counters('?limit=1')).roundTwoLead).toEqual(whole);
@@ -1143,6 +1161,7 @@ describe('Worklist routes (e2e)', () => {
         'resultTypeKey',
         'sort',
         'status',
+        'unsent',
       ]);
     });
 

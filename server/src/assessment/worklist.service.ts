@@ -171,6 +171,8 @@ export interface WorklistQuery {
   origins?: readonly ('new' | 'updated')[];
   /** changes/lead-round-two-worklist-counts (LWC-R-3): OR of the kinds; `none` = a round-2 row with nothing left to decide. */
   leadPending?: readonly LeadPendingFilter[];
+  /** @akili-spec changes/lead-unsent-escalation-warning (LUE-R-3): `true` lists only the rows the Lead escalated and has not sent to the TPB. */
+  unsent?: boolean;
   q?: string;
   sort?: WorklistSortKey;
   dir?: SortDirection;
@@ -206,6 +208,12 @@ export interface WorklistRow {
    * caller (the front decides who sees it); zeros on any other row.
    */
   leadPending: WorklistLeadPending;
+  /**
+   * @akili-spec changes/lead-unsent-escalation-warning (LUE-R-2): the Lead
+   * escalated a comment of this round-2 row and has not clicked Finish, so the
+   * TPB does not see it yet. On every row and for every caller.
+   */
+  leadUnsent: boolean;
   /** P2-3911: non-withdrawn comments the Science Program accepted, accepted with a comment, or disagreed with. */
   answeredBySp: number;
   /**
@@ -276,6 +284,12 @@ export interface WorklistRoundTwoLead {
   escalated: number;
   /** Round-2 memberships still open and pending with no finished Lead row. */
   notYetAssessed: number;
+  /**
+   * @akili-spec changes/lead-unsent-escalation-warning (LUE-R-1): round-2
+   * memberships, open and pending, where the Lead escalated a live comment and
+   * has not finished: the TPB does not see them until the Lead clicks Finish.
+   */
+  unsent: number;
 }
 
 /** Every QA status at 0: the empty `byStatus`. */
@@ -526,7 +540,12 @@ export class WorklistService {
           total: 0,
           autoValidated: 0,
           byStatus: emptyByStatus(),
-          roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+          roundTwoLead: {
+            validated: 0,
+            escalated: 0,
+            notYetAssessed: 0,
+            unsent: 0,
+          },
           leadComments: {
             disagreedPending: 0,
             acceptedUnchangedPending: 0,
@@ -582,6 +601,8 @@ export class WorklistService {
           assessorIds: [...new Set(query.assessorIds ?? [])],
           // @akili-spec changes/lead-round-two-worklist-counts (LWC-R-3)
           leadPending: [...new Set(query.leadPending ?? [])],
+          // @akili-spec changes/lead-unsent-escalation-warning (LUE-R-3)
+          unsentOnly: query.unsent === true,
           q: q ? q : null,
         },
         sort: { key: sort, dir, programOrder, resultTypeOrder },
@@ -671,6 +692,7 @@ export class WorklistService {
             (n, group) => n + (group.leadNotYet ?? 0),
             0,
           ),
+          unsent: groups.reduce((n, group) => n + (group.leadUnsent ?? 0), 0),
         },
         // changes/lead-round-two-worklist-counts (LWC-R-2): `total` has one source, the sum of its three parts (design 7).
         leadComments: leadComments(groups),
@@ -881,6 +903,7 @@ export class WorklistService {
         acceptedUnchanged: record.leadAcceptedUnchanged ?? 0,
         acceptedChanged: record.leadAcceptedChanged ?? 0,
       },
+      leadUnsent: record.leadUnsent === true,
       assessedBy: record.assessedBy.map((r) =>
         reviewerAuthor(r.userId, r.nickname, r.asAdmin),
       ),

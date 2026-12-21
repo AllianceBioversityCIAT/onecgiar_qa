@@ -15,7 +15,7 @@ import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
 import { ResultRowVm, ResultsTable, SortDir, SortKey } from './results-table';
 import { LeadDecisionCard, LeadDecisionCardInput, LeadDecisionFilter } from './lead-decision-card';
 import { RoundTwoLeadSummaryCard, roundTwoLeadSummary } from './round-two-lead-summary';
-import { ORIGIN_TEXT, STATUS_LABELS, earlyOpenText, readOnlyText, roundTwoWaitingText, timelineOptions, toRowVm } from './results.mapper';
+import { ORIGIN_TEXT, STATUS_LABELS, earlyOpenText, leadUnsentText, readOnlyText, roundTwoWaitingText, timelineOptions, toRowVm } from './results.mapper';
 
 /** The round-2 statuses the counter line names, in workflow order. */
 const ROUND_TWO_COUNTED: readonly QaStatus[] = ['pending_tpb_review', 'pending_ppu', 'unresolved'];
@@ -26,7 +26,7 @@ const TABLE_SKELETON_BELOW = 10;
 /** Milliseconds the search box waits after the last key before asking the server. */
 const SEARCH_DEBOUNCE_MS = 300;
 
-type FilterKey = 'status' | 'program' | 'type' | 'origin' | 'leadPending' | 'assessor' | 'kpType' | 'melia';
+type FilterKey = 'status' | 'program' | 'type' | 'origin' | 'leadPending' | 'assessor' | 'kpType' | 'melia' | 'unsent';
 
 const FILTER_LABELS: Readonly<Record<FilterKey, string>> = {
   status: 'Status',
@@ -37,6 +37,7 @@ const FILTER_LABELS: Readonly<Record<FilterKey, string>> = {
   assessor: 'Assessor',
   kpType: 'KP type',
   melia: 'MELIA',
+  unsent: 'Escalated',
 };
 
 const ORIGINS: readonly WorklistOrigin[] = ['new', 'updated'];
@@ -91,6 +92,7 @@ export function readFilters(params: ParamMap): ResultsFilters {
       .filter((n): n is number => n !== null),
     kpTypeKeys: listParam(params.get('kpType')).filter((k) => k.length <= 64),
     melia: params.get('melia') === 'true',
+    unsent: params.get('unsent') === 'true',
     q: (params.get('q') ?? '').slice(0, 200),
   };
 }
@@ -120,7 +122,7 @@ const urlKey = (f: ResultsFilters, sort: ListSort | null): string => `${JSON.str
 
 /** Identity of a list for its remembered place: filters and order, without the timeline (compared apart). */
 function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): string {
-  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.origins, f.leadPending, f.assessorIds, f.kpTypeKeys, f.melia, f.q.trim(), sortParam(sort)]);
+  return JSON.stringify([f.statuses, f.programIds.map(Number), f.typeKeys, f.origins, f.leadPending, f.assessorIds, f.kpTypeKeys, f.melia, f.unsent, f.q.trim(), sortParam(sort)]);
 }
 
 /**
@@ -156,6 +158,8 @@ export class ResultsView {
   protected readonly assessors = signal<readonly string[]>([]);
   protected readonly kpTypes = signal<readonly string[]>([]);
   protected readonly melia = signal(false);
+  /** changes/lead-unsent-escalation-warning: only the results escalated by the Lead and not sent to the TPB. */
+  protected readonly unsent = signal(false);
   protected readonly search = signal('');
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -477,9 +481,17 @@ export class ResultsView {
   protected readonly earlyOpen = computed(() => earlyOpenText(this.store.timeline(), this.store.writable(), this.store.rows()));
   /** round-two-sync-guard (RSG-R-5): a Lead's step is open and Round 2 is empty; shown with or without a read-only banner. */
   protected readonly roundTwoWaiting = computed(() => roundTwoWaitingText(this.store.timeline()));
+  /** changes/lead-unsent-escalation-warning: escalated by the Lead, Finish not clicked; for a Lead of this timeline or an Admin. */
+  protected readonly leadUnsent = computed(() => leadUnsentText(this.store.timeline(), this.store.counters().roundTwoLead?.unsent, this.isAdmin()));
+
+  /** The notice's button: the list shows those results only, or all again. */
+  protected toggleUnsent(): void {
+    this.unsent.update((on) => !on);
+    this.refetch();
+  }
   protected readonly isAdmin = computed(() => this.store.timelines().some((t) => t.roles.includes('ADMIN')));
   protected readonly hasFilters = computed(
-    () => !!(this.statuses().length || this.programs().length || this.types().length || this.activeOrigins().length || this.leadPending().length || this.assessors().length || this.kpTypes().length || this.melia() || this.search().trim()),
+    () => !!(this.statuses().length || this.programs().length || this.types().length || this.activeOrigins().length || this.leadPending().length || this.assessors().length || this.kpTypes().length || this.melia() || this.unsent() || this.search().trim()),
   );
 
   // ---------- Release as is (FR-10) ----------
@@ -538,6 +550,7 @@ export class ResultsView {
       assessor: this.store.assessorsRefused() ? [] : labelOf(this.assessorOptions(), this.assessors()),
       kpType: this.store.kpSupported() ? labelOf(this.kpTypeOptions(), this.kpTypes()) : [],
       melia: this.melia() && this.store.kpSupported() ? ['Only MELIA'] : [],
+      unsent: this.unsent() ? ['Not sent to TPB'] : [],
     };
     return (Object.keys(FILTER_LABELS) as FilterKey[])
       .filter((k) => values[k].length > 0)
@@ -552,6 +565,7 @@ export class ResultsView {
     else if (key === 'assessor') this.assessors.set([]);
     else if (key === 'kpType') this.kpTypes.set([]);
     else if (key === 'melia') this.melia.set(false);
+    else if (key === 'unsent') this.unsent.set(false);
     else this.types.set([]);
     this.refetch();
   }
@@ -567,6 +581,7 @@ export class ResultsView {
     this.assessors.set([]);
     this.kpTypes.set([]);
     this.melia.set(false);
+    this.unsent.set(false);
     this.search.set('');
     this.refetch();
   }
@@ -585,6 +600,7 @@ export class ResultsView {
     this.assessors.set(f.assessorIds.map(String));
     this.kpTypes.set(f.kpTypeKeys);
     this.melia.set(f.melia);
+    this.unsent.set(f.unsent);
     this.search.set(f.q);
     this.sort.set(sort);
     this.pendingScroll.set(null);
@@ -643,6 +659,7 @@ export class ResultsView {
       assessedBy: f.assessorIds.length ? f.assessorIds.join(',') : null,
       kpType: f.kpTypeKeys.length ? f.kpTypeKeys.join(',') : null,
       melia: f.melia ? 'true' : null,
+      unsent: f.unsent ? 'true' : null,
       q: f.q.trim() ? f.q : null,
       sort: sortParam(sort),
     };
@@ -661,6 +678,7 @@ export class ResultsView {
     if (f.assessorIds.length) p.set('assessedBy', f.assessorIds.join(','));
     if (f.kpTypeKeys.length) p.set('kpType', f.kpTypeKeys.join(','));
     if (f.melia) p.set('melia', 'true');
+    if (f.unsent) p.set('unsent', 'true');
     if (f.q.trim()) p.set('q', f.q);
     return convertToParamMap(Object.fromEntries(p));
   }
@@ -676,6 +694,7 @@ export class ResultsView {
       assessorIds: this.assessors().map(Number).filter((n) => Number.isInteger(n) && n > 0),
       kpTypeKeys: this.kpTypes(),
       melia: this.melia(),
+      unsent: this.unsent(),
       q: this.search(),
     };
   }

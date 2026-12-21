@@ -157,6 +157,17 @@ export class ListWorklistQuery {
   @IsIn(LEAD_PENDING_FILTERS, { each: true })
   leadPending?: LeadPendingFilter[];
 
+  // @akili-spec changes/lead-unsent-escalation-warning (LUE-R-3)
+  @ApiPropertyOptional({
+    type: String,
+    enum: ['true'],
+    description:
+      'Only `true` is accepted: lists only the round-2 rows where the Lead escalated a comment and has not clicked Finish (the TPB does not see them yet). Any other value is a 400',
+  })
+  @IsOptional()
+  @IsIn(['true'])
+  unsent?: 'true';
+
   @ApiPropertyOptional({
     type: String,
     maxLength: 200,

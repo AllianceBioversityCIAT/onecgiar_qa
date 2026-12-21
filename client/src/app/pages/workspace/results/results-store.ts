@@ -39,10 +39,12 @@ export interface ResultsFilters {
   readonly kpTypeKeys: readonly string[];
   /** MELIA only (`?melia=true`). */
   readonly melia: boolean;
+  /** changes/lead-unsent-escalation-warning: escalated by the Lead, not sent to the TPB (`?unsent=true`). */
+  readonly unsent: boolean;
   readonly q: string;
 }
 
-export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], origins: [], leadPending: [], assessorIds: [], kpTypeKeys: [], melia: false, q: '' };
+export const NO_FILTERS: ResultsFilters = { timelineId: null, statuses: [], programIds: [], typeKeys: [], origins: [], leadPending: [], assessorIds: [], kpTypeKeys: [], melia: false, unsent: false, q: '' };
 
 /** Rows per request ("Load more" asks for the next ones). */
 export const PAGE_LIMIT = 25;
@@ -326,6 +328,7 @@ export class ResultsStore {
       ...(assessors.length ? { assessedBy: assessors } : {}),
       ...(kpTypes.length ? { kpType: kpTypes } : {}),
       ...(melia ? { melia: true as const } : {}),
+      ...(f.unsent ? { unsent: true as const } : {}),
       // Inner runs of spaces (a pasted title) become one, like the text the server matches against (UX-27).
       q: f.q.trim().replace(/\s+/g, ' ').slice(0, 200),
       ...(this.sort ? { sort: this.sort.key, dir: this.sort.dir } : {}),
