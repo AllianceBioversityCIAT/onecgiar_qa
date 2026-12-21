@@ -21,7 +21,7 @@ T-4 needs T-2's contract (types); T-5 is independent (pure components). T-1..T-3
 ---
 
 ## T-1: SQL builders for the pending kinds, in the page and counters statements
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** LWC-R-1 (all scenarios and BUT/AND IT MUST: per comment; non-actionable, withdrawn, deleted, decided not counted; accepted changed; decision lowers; Q-1 approved; Ended review incl. BUT not decided on closed/upcoming), LWC-R-2 (totals; AND IT MUST total = sum), LWC-NFR-1 (no new statement), LWC-NFR-2
