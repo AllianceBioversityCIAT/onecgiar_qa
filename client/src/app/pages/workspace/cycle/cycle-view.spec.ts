@@ -7,6 +7,7 @@ import { CycleLoads } from './cycle-loads';
 import { CycleStore, TimelineSaveOutcome } from './cycle-store';
 import { CycleView } from './cycle-view';
 import { EarlyMove } from './early-move';
+import { RoundTwoChoice } from './round-two-choice';
 import { EarlyMoveDrawer } from './early-move-drawer';
 import { StepTwoMove } from './step-two-move';
 
@@ -96,7 +97,7 @@ describe('CycleView PRMS phase', () => {
     store = new FakeStore();
     toast = { error: vi.fn() };
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }, { provide: StepTwoMove, useClass: FakeEarly }] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }, { provide: StepTwoMove, useClass: FakeEarly }, RoundTwoChoice] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: toast }] });
   });
@@ -250,7 +251,7 @@ describe('CycleView PRMS IPSR phase', () => {
     store = new FakeStore();
     toast = { error: vi.fn() };
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }, { provide: StepTwoMove, useClass: FakeEarly }] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useClass: FakeEarly }, { provide: StepTwoMove, useClass: FakeEarly }, RoundTwoChoice] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: toast }] });
   });
@@ -402,7 +403,7 @@ describe('CycleView: the two early moves', () => {
     stepTwo.timeline.set(T58 as never);
     stepTwo.move.mockResolvedValue(true);
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: stepTwo }] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useClass: FakeLoads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: stepTwo }, RoundTwoChoice] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: { error: vi.fn() } }] });
     store.cycle.set(cycle(null));
@@ -460,7 +461,7 @@ describe('CycleView: roundTwoEmpty', () => {
     early = new FakeEarly();
     loads = new FakeLoads();
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: new FakeStore() }, { provide: CycleLoads, useValue: loads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: new FakeEarly() }] },
+      set: { providers: [{ provide: CycleStore, useValue: new FakeStore() }, { provide: CycleLoads, useValue: loads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: new FakeEarly() }, RoundTwoChoice] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: { error: vi.fn() } }] });
     const fixture = TestBed.createComponent(CycleView);

@@ -1,16 +1,17 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { QaButtonImports, QaLoadingImports } from '../../../ui';
 import { formatNumber } from './cycle.logic';
 import { CHAIN_NOT_READY, EARLY_COPY, EarlyKind, unavailableText } from './early-copy';
 import { earlyStripLabel, earlyStripWhole, readyCounts } from './early-groups';
 import { EarlyMove } from './early-move';
+import { RoundTwoChoice } from './round-two-choice';
 import { StepTwoMove } from './step-two-move';
 
 /** Catch-up strip while the timeline's Round 2 holds no result (round-two-sync-guard RSG-R-1). */
 const ROUND_TWO_EMPTY = 'Nothing in Round 2 yet. Lead assessors have no results to review.';
-/** Catch-up strip, nothing to move and Round 2 empty: no result needs the review, so no warning (RSG-R-2). */
-const NO_REVIEW_NEEDED = 'No results need a Round 2 review in this timeline.';
+/** Catch-up strip, nothing to move and Round 2 empty: a sync may still bring new results, so no "no review needed" claim (RBC-R-6). */
+const NO_REVIEW_NEEDED = 'No resubmitted results to bring back.';
 
 /**
  * @akili-spec changes/move-ahead-early (front contract § 1, mockup state 1)
@@ -75,20 +76,31 @@ const NO_REVIEW_NEEDED = 'No results need a Round 2 review in this timeline.';
               }
               <!-- aria-disabled, never disabled: an accepted move closes the drawer, which then hands the focus back to
                    this button; a disabled button cannot take it and the focus fell to <body>. -->
-              <button hlmBtn qaBtn tone="tonal" size="sm" type="button" [attr.aria-disabled]="!m.canMove() || null" (click)="open()" class="gap-1.5 aria-disabled:pointer-events-none aria-disabled:opacity-50">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-                {{ copy().action }}
-              </button>
+              @if (kind() !== 'catch-up') {
+                <ng-container [ngTemplateOutlet]="action" />
+              }
             </div>
           } @else if (nothingLeft()) {
             <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">{{ emptyCatchUp() ? NO_REVIEW_NEEDED : 'Nothing left to move' }}</p>
-            <ng-container [ngTemplateOutlet]="refresh" />
+            @if (kind() !== 'catch-up') {
+              <ng-container [ngTemplateOutlet]="refresh" />
+            }
           } @else {
             <ng-container [ngTemplateOutlet]="roundTwoNote" />
             <p class="m-0 text-(length:--fs-12) leading-[1.45] text-pretty text-(--text-3)">
               {{ copy().noneReady }}@if (holding(); as h) { · {{ h }}}
             </p>
-            <ng-container [ngTemplateOutlet]="refresh" />
+            @if (kind() !== 'catch-up') {
+              <ng-container [ngTemplateOutlet]="refresh" />
+            }
+          }
+          <!-- Catch-up only: the button is outside the sub-branches, so a re-read that switches the sub-branch keeps this
+               node and the focus can return to it (RBC-N-2, DD-11). Refresh only when no group is ready. -->
+          @if (kind() === 'catch-up' && r.available) {
+            <ng-container [ngTemplateOutlet]="action" />
+            @if (!label()) {
+              <ng-container [ngTemplateOutlet]="refresh" />
+            }
           }
         </div>
       }
@@ -97,6 +109,14 @@ const NO_REVIEW_NEEDED = 'No results need a Round 2 review in this timeline.';
         @if (emptyCatchUp()) {
           <p role="status" class="qa-tag qa-tag--warn m-0 w-full whitespace-normal leading-[1.45] text-pretty">{{ ROUND_TWO_EMPTY }}</p>
         }
+      </ng-template>
+      <!-- aria-disabled, never disabled: an accepted move closes the drawer, which then hands the focus back to
+           this button; a disabled button cannot take it and the focus fell to <body>. -->
+      <ng-template #action>
+        <button #actionButton hlmBtn qaBtn tone="tonal" size="sm" type="button" [attr.aria-disabled]="!m.canMove() || null" (click)="open()" class="gap-1.5 aria-disabled:pointer-events-none aria-disabled:opacity-50">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+          {{ copy().action }}
+        </button>
       </ng-template>
       <!-- No action to offer: results keep coming back, so the admin can ask again without reloading the page. -->
       <ng-template #refresh>
@@ -123,6 +143,10 @@ export class EarlyReadyStrip {
 
   private readonly early = inject(EarlyMove, { optional: true });
   private readonly stepTwo = inject(StepTwoMove, { optional: true });
+  /** The round-2 choice drawer of the Cycle view; absent outside it, where the catch-up opens the matrix drawer directly. */
+  private readonly choice = inject(RoundTwoChoice, { optional: true });
+  /** The catch-up's button, rendered once outside the readiness sub-branches: it is the choice drawer's return target (RBC-N-2). */
+  private readonly actionButton = viewChild<ElementRef<HTMLButtonElement>>('actionButton');
   protected readonly fmt = formatNumber;
   protected readonly copy = computed(() => EARLY_COPY[this.kind()]);
 
@@ -208,9 +232,10 @@ export class EarlyReadyStrip {
   protected open(): void {
     const mover = this.mover();
     if (!mover?.canMove()) return;
-    // The catch-up opens the step-three mover with the flag; the mover union keeps its one-argument call (P-10).
-    if (this.kind() === 'catch-up') this.early?.openDrawerFor(this.apiId(), true);
-    else mover.openDrawerFor(this.apiId());
+    if (this.kind() !== 'catch-up') return mover.openDrawerFor(this.apiId());
+    // The catch-up opens the choice drawer; without it (a strip outside the Cycle view) the step-three mover with the flag (P-2, P-10).
+    if (this.choice) this.choice.openFor(this.apiId(), this.actionButton()?.nativeElement ?? null);
+    else this.early?.openDrawerFor(this.apiId(), true);
   }
 
   protected retry(): void {
