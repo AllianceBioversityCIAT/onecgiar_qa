@@ -143,7 +143,7 @@ The worklist SHALL sort by pending count (disagreed + accepted unchanged), with 
 #### Scenario: Default order
 - GIVEN the Lead opens Results with no sort in the address or memory
 - THEN rows with most pending come first, ties by code ascending
-- BUT it must NOT change the default order of an Assessor, TPB, PPU, or of a Lead who chose another order
+- BUT it must NOT change the default order of an Assessor, TPB, PPU, or of a Lead who chose another order — "Default order" chosen explicitly counts as a choice and is kept when the Lead comes back to Results (Q-7, Santi, 2026-12-20)
 
 ### LWC-R-5: The card
 

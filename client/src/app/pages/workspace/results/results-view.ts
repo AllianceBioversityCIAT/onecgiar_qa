@@ -508,12 +508,14 @@ export class ResultsView {
 
   protected sortBy(key: SortKey): void {
     this.sort.toggle(key);
+    this.memory.sortChosen = true;
     this.pushSort();
   }
 
   /** Card-mode "Sort by" picker: explicit field + direction, or back to the default order. */
   protected setSort(sort: { key: SortKey; dir: SortDir } | null): void {
     this.sort.set(sort);
+    this.memory.sortChosen = true;
     this.pushSort();
   }
 
@@ -610,7 +612,7 @@ export class ResultsView {
    * made meanwhile is left alone. Nobody else's default order changes.
    */
   private defaultLeadSort(): void {
-    if (this.store.state() !== 'ready' || this.sort.key() || !this.showLeadDecisions()) return;
+    if (this.store.state() !== 'ready' || this.sort.key() || this.memory.sortChosen || !this.showLeadDecisions()) return;
     this.sort.set({ key: 'leadPending', dir: 'desc' });
     this.pushSort();
   }
