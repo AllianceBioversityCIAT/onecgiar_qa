@@ -14,7 +14,7 @@ import { Component, computed, input, numberAttribute } from '@angular/core';
         @if (disagreed() > 0) {
           <span
             data-testid="lead-chip-disagreed"
-            class="inline-flex items-center rounded-full bg-(--st-indigo-bg) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--st-indigo-fg)"
+            class="inline-flex items-center rounded-md bg-(--st-indigo-bg) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--st-indigo-fg)"
           >
             {{ disagreed() }} disagreed
           </span>
@@ -22,7 +22,7 @@ import { Component, computed, input, numberAttribute } from '@angular/core';
         @if (acceptedUnchanged() > 0) {
           <span
             data-testid="lead-chip-accepted-unchanged"
-            class="inline-flex items-center gap-1 rounded-full bg-(--st-editing-bg) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--warning)"
+            class="inline-flex items-center gap-1 rounded-md bg-(--st-editing-bg) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--warning)"
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none">
               <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
@@ -35,15 +35,15 @@ import { Component, computed, input, numberAttribute } from '@angular/core';
         @if (state() === 'done') {
           <span
             data-testid="lead-chip-done"
-            class="inline-flex items-center gap-1 rounded-full bg-(--st-approved-bg) px-2 py-0.5 text-(length:--fs-12) font-medium whitespace-nowrap text-(--st-approved-fg)"
+            class="inline-flex items-center gap-1.5 text-(length:--fs-13) font-semibold whitespace-nowrap text-(--st-approved-fg)"
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="flex-none">
               <path d="M20 6 9 17l-5-5" />
             </svg>
             Nothing left
           </span>
         } @else if (state() === 'check') {
-          <span data-testid="lead-text-check" class="text-(length:--fs-12) text-pretty text-(--text-3)">Nothing to decide · check the changes</span>
+          <span data-testid="lead-text-check" class="text-(length:--fs-13) text-pretty text-(--text-3)">Nothing to decide · check the changes</span>
         }
       </div>
     }

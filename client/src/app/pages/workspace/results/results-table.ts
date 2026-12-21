@@ -1,9 +1,10 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, computed, ElementRef, afterNextRender, inject, input, output, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, booleanAttribute, computed, ElementRef, afterNextRender, inject, input, output, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { QaStatus } from '../../../core/api/assessment.models';
 import type { SortDir } from '../../../core/list/table-sort';
 import { QaBadge, QaLoadingImports, QaMenuImports, QaSelectImports, QaSelectOption } from '../../../ui';
+import { LeadDecisionCell } from './lead-decision-cell';
 
 /** Sorted on the server (worklist `sort`); the API keys of the visible columns. */
 export type SortKey = 'code' | 'title' | 'resultType' | 'comments' | 'answered' | 'status' | 'leadPending';
@@ -84,6 +85,13 @@ const COLUMNS: readonly Column[] = [
   { key: 'status', label: 'Status', sortable: true, right: true, secondary: false },
 ];
 
+/**
+ * LWC-R-6: with the Lead's column the Result type column and the Round column fold into other cells at every width
+ * (type: the meta line, as below 896px; round: the pill in the QA stage cell), so the new column gets their room.
+ */
+const LEAD_COLUMN: Column = { key: 'leadPending', sortable: true, label: 'Needs your decision', right: false, secondary: true };
+const COLUMNS_LEAD: readonly Column[] = COLUMNS.filter((c) => c.key !== 'resultType' && c.key !== 'round').flatMap((c) => (c.key === 'answered' ? [c, LEAD_COLUMN] : [c]));
+
 /** Options of the card-mode "Sort by" picker: value = "key:dir", same state as the header sort. */
 const SORT_OPTIONS: readonly QaSelectOption[] = [
   { value: '', label: 'Default order' },
@@ -100,6 +108,13 @@ const SORT_OPTIONS: readonly QaSelectOption[] = [
   { value: 'status:asc', label: 'Status (workflow order)' },
   { value: 'status:desc', label: 'Status (reverse order)' },
 ];
+
+/** The Lead's picker: every key above (Result type has no column there, so the picker is its only sort) + the new order, before Status. */
+const SORT_OPTIONS_LEAD: readonly QaSelectOption[] = SORT_OPTIONS.flatMap((o) =>
+  o.value === 'status:asc'
+    ? [{ value: 'leadPending:desc', label: 'Needs your decision (most first)' }, { value: 'leadPending:asc', label: 'Needs your decision (fewest first)' }, o]
+    : [o],
+);
 
 /*
  * Layout by the table's own width (container queries on the host):
@@ -118,6 +133,12 @@ const GRID =
   '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_150px_84px_104px_160px_32px] @min-[896px]:gap-y-0 ' +
   '@min-[1000px]:grid-cols-[96px_minmax(180px,1fr)_220px_84px_112px_56px_160px_32px]';
 
+/** The Lead's variant of GRID: no Result type nor Round column; the decision cell is a column from 896px, merged into the title cell below. */
+const GRID_LEAD =
+  'grid-cols-[minmax(3rem,1fr)_auto_40px] gap-x-3 gap-y-1.5 ' +
+  '@min-[640px]:grid-cols-[96px_minmax(0,1fr)_72px_150px_32px] @min-[640px]:gap-y-1 ' +
+  '@min-[896px]:grid-cols-[96px_minmax(0,1fr)_72px_96px_minmax(168px,190px)_160px_32px] @min-[896px]:gap-y-0';
+
 const CELL = {
   code: 'col-start-1 row-start-1 @min-[640px]:row-span-2 @min-[896px]:row-span-1',
   title: 'col-span-3 row-start-2 @min-[640px]:col-span-1 @min-[640px]:col-start-2 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[896px]:row-span-1',
@@ -126,36 +147,54 @@ const CELL = {
   answered: 'hidden justify-end @min-[896px]:col-start-5 @min-[896px]:row-start-1 @min-[896px]:flex',
   round: 'hidden justify-end @min-[1000px]:col-start-6 @min-[1000px]:row-start-1 @min-[1000px]:flex',
   stage: 'col-start-2 row-start-1 justify-self-end @max-[17.5rem]:col-span-3 @max-[17.5rem]:col-start-1 @max-[17.5rem]:row-start-4 @max-[17.5rem]:items-start @max-[17.5rem]:justify-self-start @min-[640px]:col-start-4 @min-[640px]:row-start-1 @min-[640px]:row-span-2 @min-[640px]:self-center @min-[896px]:col-start-6 @min-[896px]:row-span-1 @min-[1000px]:col-start-7',
+  lead: 'hidden',
+  leadEmpty: 'hidden',
   menu: 'col-start-3 row-start-1 justify-self-end @min-[640px]:col-start-5 @min-[640px]:row-span-2 @min-[896px]:col-start-7 @min-[896px]:row-span-1 @min-[1000px]:col-start-8',
+} as const;
+
+const CELL_LEAD = {
+  ...CELL,
+  type: 'hidden',
+  round: 'hidden',
+  comments: CELL.comments.replace('@min-[896px]:col-start-4', '@min-[896px]:col-start-3'),
+  answered: 'hidden justify-end @min-[896px]:col-start-4 @min-[896px]:row-start-1 @min-[896px]:flex',
+  /** Like "Answered by SP": its own cell only where its header shows (896px+); below it the content is merged into the title cell. */
+  lead: 'hidden @min-[896px]:col-start-5 @min-[896px]:row-start-1 @min-[896px]:block',
+  /** A row with nothing to decide (round 1, or an older server): an empty cell in the column at 896px+, nothing below it. */
+  leadEmpty: 'hidden @min-[896px]:col-start-5 @min-[896px]:row-start-1 @min-[896px]:block',
+  stage: CELL.stage.replace(' @min-[1000px]:col-start-7', ''),
+  menu: CELL.menu.replace(' @min-[1000px]:col-start-8', ''),
 } as const;
 
 /** Results table: sticky sortable headers, rows that open the review page, and a ⋯ menu on the rows that have an action. */
 @Component({
   selector: 'qa-results-table',
-  imports: [NgTemplateOutlet, RouterLink, QaBadge, QaLoadingImports, QaMenuImports, QaSelectImports],
+  imports: [NgTemplateOutlet, RouterLink, QaBadge, QaLoadingImports, QaMenuImports, QaSelectImports, LeadDecisionCell],
   // No own overflow: the sticky header row sticks to the scrolling <main> of the shell.
   host: { class: '@container relative block rounded-xl border border-(--border) bg-(--surface)' },
   template: `
     <span #stickSentinel aria-hidden="true" class="pointer-events-none absolute top-0 left-0 h-px w-px"></span>
-    <!-- Card mode only (no header row): sorting through a picker that shares the header sort state. -->
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-[11px] border-b border-(--border) bg-(--surface-3) px-4 py-2 @min-[640px]:hidden">
+    <!-- Card mode (no header row): sorting through a picker that shares the header sort state. The Lead's layout keeps it at every
+         width: Result type is no column there (it is on the title's meta line), so the picker is where that sort lives. -->
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-[11px] border-b border-(--border) bg-(--surface-3) px-4 py-2" [class]="leadColumn() ? '' : '@min-[640px]:hidden'">
       <span class="flex-none text-(length:--fs-13) font-medium text-(--text-3)" aria-hidden="true">Sort by</span>
       <qa-select
         [value]="sortValue()"
         (valueChange)="onSortPick($event)"
-        [options]="sortOptions"
+        [options]="sortOptions()"
         label="Sort by"
         appearance="field"
         class="min-w-0 flex-[1_1_10rem]"
+        [class]="leadColumn() ? '@min-[640px]:max-w-72' : ''"
       />
     </div>
     <table class="block w-full">
       <thead class="sticky top-0 z-20 hidden @min-[640px]:block">
         <tr
           class="grid h-10 items-center px-5 border-b border-(--border) bg-(--surface-3)"
-          [class]="grid + (stuck() ? ' rounded-none shadow-[0_1px_0_var(--border)]' : ' rounded-t-[11px]')"
+          [class]="grid() + (stuck() ? ' rounded-none shadow-[0_1px_0_var(--border)]' : leadColumn() ? '' : ' rounded-t-[11px]')"
         >
-          @for (col of columns; track col.key) {
+          @for (col of columns(); track col.key) {
             @let active = sortKey() === col.key;
             <th
               scope="col"
@@ -197,11 +236,11 @@ const CELL = {
           <tr
             [qaReveal]="i % revealPage"
             class="relative grid items-center border-b border-(--surface-4) bg-(--surface) px-4 py-3 hover:bg-(--surface-2) @min-[640px]:min-h-[72px] @min-[640px]:px-5 @min-[640px]:py-2"
-            [class]="grid + (last && !footer() ? ' rounded-b-[11px]' : '')"
+            [class]="grid() + (last && !footer() ? ' rounded-b-[11px]' : '')"
           >
             <!-- With the New / Updated result pill (MG, 14-Dec): beside the code on cards, under it from 640px (level with the
                  meta line). Outlined and neutral, a property like Core: never the filled status pill nor the round-2 "Updated". -->
-            <td class="flex flex-wrap items-center gap-x-2 gap-y-1 self-stretch @min-[640px]:flex-col @min-[640px]:flex-nowrap @min-[640px]:items-start @min-[640px]:justify-center" [class]="cell.code">
+            <td class="flex flex-wrap items-center gap-x-2 gap-y-1 self-stretch @min-[640px]:flex-col @min-[640px]:flex-nowrap @min-[640px]:items-start @min-[640px]:justify-center" [class]="cell().code">
               <a
                 [routerLink]="['/results', r.code]"
                 [queryParams]="reviewParams().get(r.id)"
@@ -217,14 +256,21 @@ const CELL = {
                 <span data-origin class="inline-flex items-center rounded-md border border-(--border-strong) px-1.5 text-(length:--fs-11) leading-4 font-medium whitespace-nowrap text-(--text-3) @min-[640px]:max-w-full @min-[640px]:whitespace-normal">{{ origin.label }}<span class="sr-only">: {{ origin.hint }}</span></span>
               }
             </td>
-            <td class="flex min-w-0 flex-col justify-center gap-0.5 self-stretch" [class]="cell.title">
+            <td class="flex min-w-0 flex-col justify-center gap-0.5 self-stretch" [class]="cell().title">
               <span [title]="r.title" class="min-w-0 truncate text-(length:--fs-14) text-(--text) @max-[640px]:line-clamp-2 @max-[640px]:whitespace-normal">{{ r.title }}</span>
-              <span [title]="r.meta + ' · ' + r.type" class="min-w-0 truncate text-(length:--fs-12) text-(--text-4) @max-[640px]:whitespace-normal">{{ r.meta }}<span class="@min-[896px]:hidden"> · {{ r.type }}</span></span>
+              <span [title]="r.meta + ' · ' + r.type" class="min-w-0 truncate text-(length:--fs-12) text-(--text-4) @max-[640px]:whitespace-normal">{{ r.meta }}<span [class]="leadColumn() ? '' : '@min-[896px]:hidden'"> · {{ r.type }}</span></span>
               <!-- A Knowledge Product's type and MELIA pill (Sara, 14-Dec) go next to the result type, wherever it shows: here
                    under the meta line below 896px, under "Knowledge product" in the Result type column from 896px (the title
                    column is too narrow there to hold them on the meta line). The type truncates; the pill never shrinks. -->
               @if (r.kpType || r.melia) {
-                <span data-kp-line class="flex min-w-0 items-center gap-1.5 text-(length:--fs-12) text-(--text-4) @min-[896px]:hidden"><ng-container [ngTemplateOutlet]="kpInfo" /></span>
+                <span data-kp-line class="flex min-w-0 items-center gap-1.5 text-(length:--fs-12) text-(--text-4)" [class]="leadColumn() ? '' : '@min-[896px]:hidden'"><ng-container [ngTemplateOutlet]="kpInfo" /></span>
+              }
+              <!-- LWC-R-6: below 896px the Lead's column is merged here, under the meta line (as "Answered by SP" is under the comment
+                   count); its own cell is hidden there, so a row shows as many cells as the header shows columns. -->
+              @if (leadColumn() && r.leadPending && r.round === 2) {
+                <div data-testid="lead-decision-merged" class="pt-0.5 @min-[896px]:hidden">
+                  <qa-lead-decision-cell [disagreed]="r.leadPending.disagreed" [acceptedUnchanged]="r.leadPending.acceptedUnchanged" [acceptedChanged]="r.leadPending.acceptedChanged" [round]="r.round" />
+                </div>
               }
               <ng-template #kpInfo>
                 @if (r.kpType) {
@@ -235,13 +281,13 @@ const CELL = {
                 }
               </ng-template>
             </td>
-            <td class="min-w-0 text-(length:--fs-13) text-(--text-3)" [class]="cell.type">
+            <td class="min-w-0 text-(length:--fs-13) text-(--text-3)" [class]="cell().type">
               <span class="block truncate">{{ r.type }}</span>
               @if (r.kpType || r.melia) {
                 <span data-kp-line class="mt-0.5 flex min-w-0 items-center gap-1.5 text-(length:--fs-12) text-(--text-4)"><ng-container [ngTemplateOutlet]="kpInfo" /></span>
               }
             </td>
-            <td class="flex items-center gap-[5px] font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) whitespace-nowrap" [class]="cell.comments">
+            <td class="flex items-center gap-[5px] font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) whitespace-nowrap" [class]="cell().comments">
               @if (r.comments) {
                 <span><span class="font-semibold text-(--text)">{{ r.comments }}</span><span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:sr-only"> {{ r.comments === 1 ? 'comment' : 'comments' }}</span></span>
                 <!-- Below 896px the "Answered by SP" column is merged here: in words on cards, "N by SP" under the count. -->
@@ -252,24 +298,35 @@ const CELL = {
                 <span class="font-sans text-(length:--fs-12) text-(--text-4) @min-[640px]:hidden">No comments</span>
               }
             </td>
-            <td class="items-center font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) whitespace-nowrap" [class]="cell.answered">
+            <td class="items-center font-(family-name:--qa-mono) tabular-nums text-(length:--fs-13) whitespace-nowrap" [class]="cell().answered">
               @if (r.answeredBySp) {
                 <span><span class="font-semibold text-(--text)">{{ r.answeredBySp }}</span><span class="sr-only"> answered by SP</span></span>
               } @else {
                 <span class="text-(--text-muted)" aria-hidden="true">–</span><span class="sr-only">None answered by SP</span>
               }
             </td>
-            <td class="items-center" [class]="cell.round">
+            <!-- LWC-R-6: the Lead's pending decisions. Every row keeps the cell, so the columns line up with the header for a screen
+                 reader (WCAG 1.3.1): a round-1 row (or an older server) has an empty one. Always bound to the row's round. -->
+            @if (leadColumn()) {
+              @if (r.leadPending && r.round === 2) {
+                <td data-testid="lead-decision-column" class="min-w-0 self-center" [class]="cell().lead">
+                  <qa-lead-decision-cell [disagreed]="r.leadPending.disagreed" [acceptedUnchanged]="r.leadPending.acceptedUnchanged" [acceptedChanged]="r.leadPending.acceptedChanged" [round]="r.round" />
+                </td>
+              } @else {
+                <td data-testid="lead-decision-column" [class]="cell().leadEmpty"></td>
+              }
+            }
+            <td class="items-center" [class]="cell().round">
               @if (r.round) {
                 <span data-round class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round"><span aria-hidden="true">R{{ r.round }}</span><span class="sr-only">Round {{ r.round }}</span></span>
               } @else {
                 <span class="text-(--text-muted)" aria-hidden="true">–</span>
               }
             </td>
-            <td class="flex flex-col items-end gap-0.5" [class]="cell.stage">
+            <td class="flex flex-col items-end gap-0.5" [class]="cell().stage">
               <!-- Below 1000px the Round column is merged here, beside "Resubmitted". -->
               @if (r.round) {
-                <span class="@min-[1000px]:hidden"><span data-round-inline class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round"><span aria-hidden="true">R{{ r.round }}</span><span class="sr-only">Round {{ r.round }}</span></span></span>
+                <span [class]="leadColumn() ? '' : '@min-[1000px]:hidden'"><span data-round-inline class="inline-flex items-center rounded-md bg-(--surface-3) px-[7px] py-[2px] font-(family-name:--qa-mono) text-(length:--fs-12) font-medium whitespace-nowrap text-(--text-3)" [attr.title]="'Round ' + r.round"><span aria-hidden="true">R{{ r.round }}</span><span class="sr-only">Round {{ r.round }}</span></span></span>
               }
               @if (r.updated) {
                 <span class="text-(length:--fs-11) font-medium whitespace-nowrap text-(--text-4)">Resubmitted</span>
@@ -284,7 +341,7 @@ const CELL = {
             </td>
             <!-- The row menu: only a row with an action has one (FR-10: the Admin's "Release as is" on a Not finished row). -->
             @if (canRelease() && r.status === 'not_finished' && r.round !== 2) {
-              <td class="relative z-10 flex" [class]="cell.menu">
+              <td class="relative z-10 flex" [class]="cell().menu">
                 <button
                   type="button"
                   [qaMenuTrigger]="actions"
@@ -303,7 +360,7 @@ const CELL = {
                 </ng-template>
               </td>
             } @else {
-              <td aria-hidden="true" [class]="cell.menu"></td>
+              <td aria-hidden="true" [class]="cell().menu"></td>
             }
           </tr>
         }
@@ -342,10 +399,13 @@ export class ResultsTable {
 
   /** Rows added by "Load more" come in from the top of their own page, not after every row before them. */
   protected readonly revealPage = 25;
-  protected readonly columns = COLUMNS;
-  protected readonly grid = GRID;
-  protected readonly cell = CELL;
-  protected readonly sortOptions = SORT_OPTIONS;
+  /** LWC-R-6: the Lead's "Needs your decision" column (and its sort); the page says when the viewer qualifies. */
+  readonly leadColumn = input(false, { transform: booleanAttribute });
+
+  protected readonly columns = computed(() => (this.leadColumn() ? COLUMNS_LEAD : COLUMNS));
+  protected readonly grid = computed(() => (this.leadColumn() ? GRID_LEAD : GRID));
+  protected readonly cell = computed(() => (this.leadColumn() ? CELL_LEAD : CELL));
+  protected readonly sortOptions = computed(() => (this.leadColumn() ? SORT_OPTIONS_LEAD : SORT_OPTIONS));
   /** The review link of each row (by row id): its timeline and, when the server named it, its own round (F-036). */
   protected readonly reviewParams = computed(() => {
     const timeline = this.timelineId();

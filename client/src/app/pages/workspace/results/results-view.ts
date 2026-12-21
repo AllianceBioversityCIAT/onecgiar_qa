@@ -13,6 +13,7 @@ import { ResultsSkeleton } from './results-skeleton';
 import { ResultsFiltersMemory, ResultsListPlace } from './results-filters-memory';
 import { ResultsFilters, ResultsSort, ResultsStore } from './results-store';
 import { ResultRowVm, ResultsTable, SortDir, SortKey } from './results-table';
+import { LeadDecisionCard, LeadDecisionCardInput, LeadDecisionFilter } from './lead-decision-card';
 import { RoundTwoLeadSummaryCard, roundTwoLeadSummary } from './round-two-lead-summary';
 import { ORIGIN_TEXT, STATUS_LABELS, earlyOpenText, readOnlyText, roundTwoWaitingText, timelineOptions, toRowVm } from './results.mapper';
 
@@ -130,7 +131,7 @@ function listKey(f: Omit<ResultsFilters, 'timelineId'>, sort: ListSort | null): 
 @Component({
   selector: 'qa-results-view',
   templateUrl: './results-view.html',
-  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaSwitch, QaDialogImports, ResultsTable, ResultsSkeleton, RoundTwoLeadSummaryCard],
+  imports: [NgTemplateOutlet, QaButtonImports, HlmInput, RouterLink, QaMultiSelect, QaScopeCardImports, QaSelectImports, QaStateCard, QaSwitch, QaDialogImports, ResultsTable, ResultsSkeleton, RoundTwoLeadSummaryCard, LeadDecisionCard],
   providers: [ResultsStore],
 })
 export class ResultsView {
@@ -302,6 +303,12 @@ export class ResultsView {
     return !!lead && (lead.total > 0 || this.roundTwoLead() !== null);
   });
 
+  /**
+   * LWC-R-5: what the Lead's decision card draws, from the server's unfiltered `counters.leadComments` (so a filter never
+   * changes it). `null` = no card: the viewer does not qualify, an older server, or no round 2 in scope.
+   */
+  protected readonly leadCard = computed<LeadDecisionCardInput | null>(() => (this.showLeadDecisions() ? (this.store.counters().leadComments ?? null) : null));
+
   /** Big number at the right of the context card, once the timeline answered. */
   protected readonly totalText = computed(() => (this.store.state() === 'ready' ? this.store.counters().total.toLocaleString('en-US') : null));
 
@@ -426,6 +433,11 @@ export class ResultsView {
   protected setLeadPending(value: readonly string[]): void {
     this.leadPending.set(value);
     this.refetch();
+  }
+
+  /** A link of the decision card: the filter becomes that value only (LWC-R-5). */
+  protected showLeadComments(value: LeadDecisionFilter): void {
+    this.setLeadPending([value]);
   }
 
   protected setOrigins(value: readonly string[]): void {
