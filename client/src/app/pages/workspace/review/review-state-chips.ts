@@ -2,7 +2,7 @@ import { Component, input } from '@angular/core';
 import { QaTooltipImports } from '../../../ui';
 import { StateChip } from './review-model';
 
-/** R1-4 (Mariagiulia, 19-dic-2026): what the amber marks mean, on hover, keyboard focus and tap (qaTooltip). */
+/** R1-4 (Mariagiulia, 2026-12-19): what the amber marks mean, on hover, keyboard focus and tap (qaTooltip). */
 const TIPS = {
   attention: 'You still need to review this field before you can finish.',
   gap: 'Nobody reviewed this field in round 1. Review it now.',
