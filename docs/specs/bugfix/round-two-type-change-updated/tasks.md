@@ -13,7 +13,7 @@ T-1, T-2, T-3, T-4 → T-5 (HITL)
 
 ## T-1: Store the changed fields on a type change
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** none
 - **Requirements:** FR-1 (Scenario: The 10336 case, its BUT about absent keys, its AND IT MUST about the 96 cap, its AND IT MUST NOT about failing the load; Scenario: Same type unchanged), NFR-2, NFR-3
