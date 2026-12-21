@@ -128,6 +128,24 @@ T-4 needs T-2's contract (types); T-5 is independent (pure components). T-1..T-3
 - **Done when:** specs green; impeccable review with no P1/P2 left at both widths; measurements recorded.
 - **Skills:** angular-developer, tailwind-design-system, spartan, impeccable-bridge
 
+## T-8: Keep an explicit "Default order" choice (Q-7)
+- **Status:** [x]
+- **Size:** S
+- **Depends on:** T-4, T-6
+- **Requirements:** LWC-R-4 BUT clause as amended 2026-12-20 (Q-7, Santi: a Lead who explicitly picks "Default order" keeps it on re-entry)
+- **Design refs:** design § 8 (default sort); T-4 entry in `execution.md` (memory stores `null` for both "chose default" and "never chose")
+- **Scope:** `client/src/app/pages/workspace/results/results-filters-memory.ts` (an explicit "sort chosen" marker), `results-view.ts` (set it when the viewer picks any order, Default included; `defaultLeadSort()` skips when it is set), `results-view.spec.ts`. Not touched: server, `results-table.ts` template, `review/**`, `cycle/**`.
+- **Tests:** a Lead picks "Default order", leaves and comes back with no URL sort → no `leadPending` default; a Lead who never chose still gets it; an Assessor unchanged.
+- **Verification:** `cd client && npx ng build && npx ng test --watch=false`
+- **Falsifier:** ignore the marker in `defaultLeadSort()` → the "picked Default order" case goes red.
+- **Red run:** predicted — the new case red before the marker exists.
+- **Disqualifier:** a case that sets the sort in the URL cannot see the memory path — the return must carry no sort in the URL.
+- **Consumers:** `results-view.spec.ts` default-sort cases (T-4) stay green.
+- **Review:** checklist — state plumbing.
+- **Done when:** build + tests green; falsifier observed red.
+- **Skills:** angular-developer
+- **Origin:** Santi approved 2026-12-20 ("SI DALE") after the sizing (~20–30 LOC + 2 cases); added after the tasks gate by the owner.
+
 ## T-7 (HITL): qatest deploy, parity walk, docs
 - **Status:** [ ]
 - **Size:** S
