@@ -187,17 +187,3 @@ export function leadDecidedSql(ctx: LeadPendingContext): SQL {
     ),
   );
 }
-
-/** Total: decided or pending. An in-scope comment on a row where decisions are not possible and the Lead has not finished is in neither (RA-1). */
-export function leadTotalSql(ctx: LeadPendingContext): SQL {
-  const possible = decisionsPossible(ctx);
-  return countThread(
-    any(
-      all(disagreedInScope(ctx), any(leadDecided, leadFinished(ctx), possible)),
-      all(
-        acceptedUnchangedInScope(ctx),
-        any(leadDecided, fieldApproved(ctx), leadFinished(ctx), possible),
-      ),
-    ),
-  );
-}

@@ -12,7 +12,7 @@
 
 ## 1. Executive summary
 
-The server computes three per-row numbers (disagreed pending, accepted unchanged pending, accepted changed) with **correlated subqueries added as columns of the page statement**, and four totals as **summed columns of the counters statement**. The filter and the sort reuse the same expressions. No migration, no new statement. The front adds one card component beside the ring, one table column (and its phone variant), one `qa-multi-select` filter, and a default sort for the Lead. The review page is not touched.
+The server computes three per-row numbers (disagreed pending, accepted unchanged pending, accepted changed) with **correlated subqueries added as columns of the page statement**, and four totals — three as **summed columns of the counters statement** (disagreed pending, accepted unchanged pending, decided), `total` as their sum in the service. The filter and the sort reuse the same expressions. No migration, no new statement. The front adds one card component beside the ring, one table column (and its phone variant), one `qa-multi-select` filter, and a default sort for the Lead. The review page is not touched.
 
 ## 2. Counting rule (the one place)
 
@@ -125,10 +125,10 @@ No change, no migration. Reads: `assessment_comments` (index `idx_assessment_com
 
 - `lead-pending.sql.ts`: builders taking the membership alias and the Lead-step-state literal, returning the three per-row count expressions, the pending sum, and the in-scope/decided expressions. Literals only, nothing bound (same discipline as `leadEscalatedSql`, `worklist.store.ts:381`). The Lead step row is reached through `leadStepSql()` (audience `lead_assessors`) and `leadRowStatusSql()` (now exported), never through the caller's current-step join.
 - Service: computes `leadStepState = audienceStepState('lead_assessors', timing)` once per request (no statement: timing is already loaded, `worklist.service.ts:733-735`) and passes it in the scope.
-- Page statement (`buildPageQuery`, `worklist.store.ts:882-939`): three new columns. Counters statement (`buildCountQuery`, `:964-994`): four new `SUM(...)` columns per group, added across groups in the service.
+- Page statement (`buildPageQuery`, `worklist.store.ts:882-939`): three new columns. Counters statement (`buildCountQuery`, `:964-994`): three new `SUM(...)` columns per group (disagreed pending, accepted unchanged pending, decided), added across groups in the service; no SQL `total` column (corrected at T-2, 2026-12-20: pending and decided are disjoint, so the sum equals the in-scope total without repeating the subqueries).
 - To avoid repeating the correlated subqueries in SELECT, ORDER BY, keyset and filter (W-6), the page builds them once in a derived table joined on membership id when Drizzle allows it; otherwise repeat and pin an EXPLAIN check on qatest (T-gate).
 - Filter: `filterWhere` adds `OR` of the chosen kinds (`disagreed > 0`, `acceptedUnchanged > 0`, `entry_round = 2 AND pending = 0`). Sort: `sortExpression` case `leadPending` = pending sum; key added to `WORKLIST_SORT_KEYS` and `NUMERIC_SORT_KEYS` (values cast with `Number`, `:1122`; cursor needs integer ≥ 0, `worklist-cursor.ts:67-69`).
-- Service maps numbers (MySQL `SUM` returns strings) and builds `leadComments`, `total = disagreedPending + acceptedUnchangedPending + decided`.
+- The store maps numbers (MySQL `SUM` returns strings, as for `roundTwoLead`); the service builds `leadComments`, `total = disagreedPending + acceptedUnchangedPending + decided`.
 - `programStateSql()` names `assessment_comments` unaliased: the new subqueries must not alias that table; its nested response lookups (up to 3 per comment) are part of the cost DD-12 targets (RA-3).
 - Statement count unchanged; the new spec counts the statements a page issues against a recording fake and pins the number.
 

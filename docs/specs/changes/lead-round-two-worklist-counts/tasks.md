@@ -39,7 +39,7 @@ T-4 needs T-2's contract (types); T-5 is independent (pure components). T-1..T-3
 - **Skills:** nestjs-data, nestjs-testing, nestjs
 
 ## T-2: Service mapping, counters block, contract, parity world, statement count
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** LWC-R-1 (row block per row; round-1 rows zero), LWC-R-2 (Progress scenario with filter on; No round 2 → zeros; AND IT MUST total = sum), LWC-R-8 (parity rows 1-29), LWC-R-9 (Swagger for row block and counters), LWC-NFR-1, LWC-NFR-3

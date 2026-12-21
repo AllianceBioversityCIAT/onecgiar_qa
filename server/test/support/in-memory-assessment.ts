@@ -12,6 +12,7 @@ import type {
 import type { CycleStatus } from '../../src/database/drizzle/schema/cycles.js';
 import type { TimelineKind } from '../../src/database/drizzle/schema/timelines.js';
 import { statusOf } from '../../src/assessment/qa-status.js';
+import { programSideState } from '../../src/assessment/sp-view/sp-state.js';
 import {
   currentStepPosition,
   type CurrentStepPositions,
@@ -791,6 +792,9 @@ export class InMemoryWorklistStore implements WorklistStore {
           leadValidated: 0,
           leadEscalated: 0,
           leadNotYet: 0,
+          leadDisagreedPending: 0,
+          leadAcceptedUnchangedPending: 0,
+          leadDecided: 0,
         };
         groups.set(key, held);
       }
@@ -800,6 +804,16 @@ export class InMemoryWorklistStore implements WorklistStore {
       if (bucket === 'validated') held.leadValidated! += 1;
       else if (bucket === 'escalated') held.leadEscalated! += 1;
       else if (bucket === 'not_yet') held.leadNotYet! += 1;
+      // changes/lead-round-two-worklist-counts (DD-1): the Lead's comment counts, summed per group; the service adds the total.
+      const membership = this.world.memberships.find(
+        (m) => m.id === r.membershipId,
+      );
+      if (membership !== undefined) {
+        const lead = this.leadCounts(membership, scope);
+        held.leadDisagreedPending! += lead.disagreed;
+        held.leadAcceptedUnchangedPending! += lead.acceptedUnchanged;
+        held.leadDecided! += lead.decided;
+      }
     }
     return Promise.resolve([...groups.values()]);
   }
@@ -858,6 +872,116 @@ export class InMemoryWorklistStore implements WorklistStore {
     return !record.ended && record.membershipStatus === 'pending'
       ? 'not_yet'
       : null;
+  }
+
+  /**
+   * changes/lead-round-two-worklist-counts (design 2, 2.1): the counting rule of
+   * `lead-pending.sql.ts` over the world's rows, FAKE ONLY. It proves the service
+   * mapping and the case table; that it equals the SQL is pinned by the store
+   * specs and walked on qatest, never shown here.
+   */
+  private leadCounts(
+    m: FakeMembership,
+    scope: Pick<WorklistScope, 'leadStepState'>,
+  ): {
+    disagreed: number;
+    acceptedUnchanged: number;
+    acceptedChanged: number;
+    decided: number;
+  } {
+    const out = {
+      disagreed: 0,
+      acceptedUnchanged: 0,
+      acceptedChanged: 0,
+      decided: 0,
+    };
+    if ((m.round ?? 1) !== 2) return out;
+    const w = this.world;
+    // The thread: live comments of the previous membership's assessments, no step or timeline filter (DD-2, P-12).
+    const prevIds = w.assessments
+      .filter(
+        (a) =>
+          m.previousMembershipId !== undefined &&
+          m.previousMembershipId !== null &&
+          a.membershipId === m.previousMembershipId,
+      )
+      .map((a) => a.id);
+    const thread = w.comments.filter(
+      (c) =>
+        prevIds.includes(c.assessmentId) &&
+        (c.withdrawnAt ?? null) === null &&
+        (c.deletedAt ?? null) === null,
+    );
+    const leadRow = w.leadAssessment(m);
+    // Field facts: the Lead row's pinned version, else the cycle's latest (P-4).
+    let items: ConfigItem[];
+    if (leadRow === undefined) {
+      items = w.latestVersionItems[m.resultTypeKey] ?? [];
+    } else {
+      const versionId =
+        leadRow.fieldConfigVersionId === undefined
+          ? (leadRow.fieldConfigVersion ?? 1)
+          : leadRow.fieldConfigVersionId;
+      items =
+        versionId === null
+          ? []
+          : (w.versionItems[versionId]?.[m.resultTypeKey] ?? []);
+    }
+    const scopeAll =
+      w.memberships.find((x) => x.id === m.previousMembershipId)?.endReason ===
+      'not_finished';
+    // Decisions possible (DD-6, DD-11): the Lead step open by date, or upcoming and moved early; the membership pending; the Lead row absent or pending.
+    const stepOpen =
+      scope.leadStepState === 'in_progress' ||
+      (scope.leadStepState === 'upcoming' && (m.movedEarlyAt ?? null) !== null);
+    const possible =
+      stepOpen &&
+      (m.status ?? 'pending') === 'pending' &&
+      (leadRow === undefined || leadRow.status === 'pending');
+    const finished = leadRow !== undefined && leadRow.status !== 'pending';
+    for (const c of thread) {
+      const item = items.find(
+        (i) => i.fieldKey === c.fieldKey && i.visibility === 'assessed',
+      );
+      if (item === undefined) continue;
+      const latest = w.spResponses
+        .filter((r) => r.commentId === c.id)
+        .sort((a, b) => b.id - a.id)[0];
+      const state = programSideState(
+        c.state,
+        latest?.kind ?? null,
+        latest !== undefined &&
+          w.clarificationAnswers.some((a) => a.responseId === latest.id),
+      );
+      const decided = w.commentDecisions.some(
+        (d) => d.commentId === c.id && d.roleCode === 'LEAD_ASSESSOR',
+      );
+      const approved =
+        leadRow !== undefined &&
+        w.validations.some(
+          (v) =>
+            v.assessmentId === leadRow.id &&
+            v.fieldKey === c.fieldKey &&
+            v.validated,
+        );
+      const changed = (m.changedFields ?? []).includes(c.fieldKey ?? '');
+      const accepted = ['accepted', 'accepted_with_comment'].includes(state);
+      if (
+        ['disagreed', 'open', 'clarification_requested'].includes(state) &&
+        (item.isCore || scopeAll)
+      ) {
+        if (possible && !decided) out.disagreed += 1;
+        if (decided || finished) out.decided += 1;
+      }
+      if (item.isCore && accepted && !changed) {
+        if (possible && !decided && !approved) out.acceptedUnchanged += 1;
+        if (decided || approved || finished) out.decided += 1;
+      }
+      if (item.isCore && accepted && changed && possible && !decided) {
+        out.acceptedChanged += 1;
+      }
+    }
+    return out;
   }
 
   /** Memberships the scope lists (T-3 predicate), joined and with the auto-validated hiding. */
@@ -945,6 +1069,7 @@ export class InMemoryWorklistStore implements WorklistStore {
         assessment?.finishedBy === undefined || assessment.finishedBy === null
           ? undefined
           : this.world.users.find((u) => u.id === assessment.finishedBy);
+      const lead = this.leadCounts(m, scope);
       out.push({
         membershipId: m.id,
         resultCode: m.resultCode,
@@ -985,6 +1110,10 @@ export class InMemoryWorklistStore implements WorklistStore {
                     c.state,
                   ),
               ).length,
+        // changes/lead-round-two-worklist-counts (DD-1): the Lead's pending kinds of a round-2 row, 0 elsewhere.
+        leadDisagreed: lead.disagreed,
+        leadAcceptedUnchanged: lead.acceptedUnchanged,
+        leadAcceptedChanged: lead.acceptedChanged,
         // Round 1 lists its reviewers (first action first); round 2 its finisher, as before.
         assessedBy:
           facts.round <= 1
