@@ -55,5 +55,5 @@ None. A small client spec; its one rework was caught by review.
 | Target | `.agents/` (personas) |
 | Edit | Run `akili doctor --agents --fix` on `staging`: leader `primary-instructions`, `test-harness`; reviewer `audit-checklist`; tester `context-alignment`, `prove-behavior` reported OUTDATED (akili-specs v2.47.0). |
 | Severity | Low |
-| Status | deferred |
+| Status | applied (2026-12-21) — same persona fix as round-two-bring-in-choices P5 (dedupe) |
 | Apply note | Persona drift needs an `akili doctor --agents` run, not a verbatim edit. |

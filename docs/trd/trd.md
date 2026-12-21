@@ -143,6 +143,8 @@ Legend: rectangles = deployable containers owned by this repo · cylinders = dat
 | QAS-SEC-3 | Security | Any user → malformed input | API | Rejected with field errors | 100 % of DTOs validated; no unvalidated body reaches a service | Validation pipe, whitelist, forbid unknown |
 | QAS-PERF-1 | Performance | Assessor → opens a result review page | API + MySQL + DynamoDB, normal load | Page data returned | p95 ≤ 800 ms for a result with ≤ 150 fields | One snapshot `get` by key, indexed MySQL queries, no N+1 |
 | QAS-PERF-2 | Performance | Admin → opens a batch | Ingestion, Reporting healthy | Results ready to evaluate | ≤ `[M2 target]` for `[batch size]` (PRD OQ-6) | Batched detail fetch, bounded concurrency, hash dedupe |
+| QAS-PERF-3 | Performance | Step 1 closes → 2,000 results end and their releases queue | Release outbox, Reporting healthy | Releases sent paced | ≤ 40 calls of ≤ 50 items, pause `RELEASE_BATCH_PAUSE_MS` (default 3 s), all sent within 5 min; proven by a simulation test against a fake Reporting (round-one-shared-assessment NFR-1) | One pacing gate per API process, batched sends |
+| QAS-TIME-1 | Timeliness | Step 1 closing minute (Rome) passes | Step-close sweeper | Every open round-1 result ended | Within 15 min of the closing time (round-one-shared-assessment NFR-3) | `STEP_CLOSE_SWEEP_INTERVAL_MS` sweep, DB marker + conditional writes |
 | QAS-AVL-1 | Availability | Reporting → down or 5xx mid-ingestion | Ingestion run | Run pauses as `FAILED_RETRYABLE`, no partial result marked ready; resume continues from cursor | 0 results in an inconsistent state; resume needs no manual SQL | Retry with backoff, idempotent writes, run cursor |
 | QAS-AVL-2 | Availability | Users → normal working hours | API | Service up | ≥ 99.5 % monthly while a timeline is live (proposed) | Health checks, graceful shutdown, restart policy |
 | QAS-MOD-1 | Modifiability | Reporting → adds a field to the catalog | Admin config | Admin can show/configure it | No code change or deploy | Catalog-driven config by `field_key`, schemaless snapshots |
@@ -264,6 +266,8 @@ ESCALATED ──TPB──▶ TPB_SIDED_ASSESSOR ──PPU──▶ DONE        (
 
 ### 7.4 Closure
 A result is **Quality Assessed** when it has field reviews for all shown fields and no comment in a non-closed state; then `exit_snapshot_id` is set and Reporting is notified through `POST /api/qa/results/release` by an after-commit outbox (`assessment_releases`) retried with leases; `not_in_qa` counts as released; `not_found` / `other_phase` / `not_submitted` are final.
+
+Round 1 also closes on a timer: once step 1's closing minute passes, the step-close sweeper ends every still-open round-1 result (Returned, Quality Assessed or Not finished) and its releases go out paced by `RELEASE_BATCH_PAUSE_MS` (QAS-PERF-3, QAS-TIME-1).
 
 ### 7.5 AI
 Predictions are generated per snapshot and AI-input field (async after ingestion). AI output is never written to `field_reviews` or `comments`; only a user's explicit copy creates content, recorded in `ai_suggestion_usage`.

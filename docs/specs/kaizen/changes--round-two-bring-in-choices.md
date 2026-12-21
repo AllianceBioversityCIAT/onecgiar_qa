@@ -54,7 +54,7 @@
 | Target | `.agents/leader.md` — project block (append) |
 | Edit | "A brief's "Not touched" list may add files beyond `tasks.md` only after checking that no requirement the task covers needs one of them (a copy-file rule such as RBC-N-4 is the usual case); otherwise copy the task's list verbatim. (KZ-changes--round-two-bring-in-choices-1)" |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-21) |
 
 ### P2
 
@@ -64,7 +64,7 @@
 | Target | methodology |
 | Edit | `/akili-execute` Brief contract (a) narrow-never-widen: a narrowing is checked against the task's requirements, and a "Not touched" addition that removes the only legal home for an owned requirement (for example a copy-file rule) is a widening of risk, not a narrowing (KZ-changes--round-two-bring-in-choices-1). |
 | Severity | Medium |
-| Status | pending |
+| Status | upstreamed (2026-12-21, docs/specs/kaizen/upstream-2026-12-21.md) |
 
 ### P3
 
@@ -74,7 +74,7 @@
 | Target | KZ-auth--user-management--core-3 |
 | Edit | Add source `changes/round-two-bring-in-choices`; recurrence 8 — the `tasks.md` T-1 Tests line named a `'catch-up'` pin on a fixture that opens in step-three mode; the claim was not read against the spec file. |
 | Severity | Medium |
-| Status | pending |
+| Status | applied (2026-12-21) |
 
 ### P4
 
@@ -84,7 +84,7 @@
 | Target | KZ-auth--user-management--core-2 |
 | Edit | Add source `changes/round-two-bring-in-choices`; recurrence 33 — the budget was ~950 LOC and the final total was 1969 (two tripwires). The specs for two 8-row precedence tables, with adjacent-row cases, were not budgeted as their own lines. |
 | Severity | High |
-| Status | pending |
+| Status | applied (2026-12-21) |
 
 ### P5
 
@@ -94,4 +94,4 @@
 | Target | `.agents/reviewer.md`, `.agents/leader.md`, `.agents/tester.md` |
 | Edit | Run `akili doctor --agents --fix` on `staging`. The run found reviewer `audit-checklist`, leader `test-harness` and tester `context-alignment` / `prove-behavior` outdated (matched 2.30.0, CLI v2.47.0). Keep the custom-edited sections. |
 | Severity | Low |
-| Status | pending |
+| Status | applied (2026-12-21) — `akili doctor --agents --fix --allow-branch` on kaizen/apply-2026-12-21: leader test-harness, reviewer audit-checklist, tester context-alignment and prove-behavior fixed; custom-edited leader primary-instructions and implementer reporting kept |
