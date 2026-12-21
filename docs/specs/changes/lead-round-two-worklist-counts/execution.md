@@ -77,3 +77,28 @@
 - **Final verification:** VERIFIED; PASS on attempt 2
 - **Status:** PASS
 - **Running totals vs budget:** tasks 2/7; LOC ≈ 300 (T-5) + 687 (T-1, server incl. tests) ≈ 987 of ~1600 (750 prod + 850 tests); review rounds T-1 2 (budget 2 for SQL tasks), T-5 1 — within budget
+
+### T-2: Service mapping, counters block, contract, parity world, statement count — PASS
+
+- **Date:** 2026-12-20
+- **Attempts:** 1
+- **Attempt 1**
+  - files changed: `server/src/assessment/worklist.service.ts`, `worklist.store.ts` (record types + string→number mapping in `findPage`/`countByStatus`), `models/worklist.model.ts` (`WorklistLeadPendingModel`, `WorklistLeadCommentsModel`), `lead-pending.sql.ts` (`leadTotalSql` removed), `server/test/support/in-memory-assessment.ts` (counting twin `leadCounts`, fake only); tests `worklist.service.spec.ts`, `worklist.store-lead-pending.spec.ts`, `worklist.store-round-two-lead.spec.ts`, `comments-export/comments-export.{rows,service}.spec.ts`, `server/test/{openapi,assessment-worklist,assessment-round-two-scope,regression-without-step-two-move}.e2e-spec.ts` — 14 files, +1100/-42
+  - Implementer verification: lint pass (pre-existing `schema.spec.ts:4052` warning); build pass; boot `IMPORT OK`; unit 6845 passed / 6 failed (pre-existing Windows: `no-qa-tokens` ×5, `ai-contract` ×1) / 1 todo; `tsc -p tsconfig.json` 55 (baseline, none in production files); e2e 68 files 1926/1926
+  - first red (mapping neutralised; production already existed, so not greenfield): 20 failed, row 1 `AssertionError: expected { disagreed: +0, …(2) } to deeply equal { disagreed: 1, …(2) }`
+  - NFR-1: baseline "statements at 30 rows: 4"; new case 4 at 30 and at 1,000 rows, pinned `toBe(4)` (existing `<= 8` bound could not see a constant +1)
+  - falsifier 1 (decided = in scope AND not pending): 5 red — row 18 `- "decided": 0 / + "decided": 2`, `- "total": 0 / + "total": 2`; row 20 `decided 1 → 2`; rows 21, 22, 29; reverted
+  - falsifier 2 (second `countByStatus`): `AssertionError: expected 5 to be 4` (plus KPM-NFR-1 and two `toHaveLength(1)` pins); reverted
+  - copied table check: `29 rows, 0 missing` — row 27 `it.todo`, accepted gap (the fake has no field catalog; the page drops a field absent from the catalog while the SQL counts it)
+  - pins changed (leadTotal decision): `worklist.store-lead-pending.spec.ts` — `leadTotal` out of `COUNT_COLUMNS`, three `leadTotal` assertions removed, `LEAD_FINISHED` still 2× in `leadDecided` (in_progress, closed), new findPage string→number case; `worklist.store-round-two-lead.spec.ts` — `SUM(CASE` 3+4 → 3+3, DECIMAL-string case covers the 3 new sums
+  - evidence re-run (Leader inline): lint pass; build OK; `IMPORT OK`; unit 6845 / 6 failed (same pre-existing); e2e 68 files 1926/1926 → **VERIFIED**
+  - Reviewer verdict: **PASS** — "T-2 does what design § 2 / § 2.1 / § 6 / § 7 and LWC-R-1, R-2, R-8, NFR-1, NFR-3 ask … The 29 headings line up one to one with the table." Fake twin judged term-by-term equal to design § 2. Scope deviations (store mapping, twin in the shared fake world, pin/fixture updates) judged acceptable.
+  - runtime events: none
+- **spawns:** implementer 126 calls, 285931 tokens, ended complete; reviewer 11 calls, 86123 tokens, ended complete
+- **Not Done / Assumptions (verbatim, assumptions only):** "The parity cases prove the service against the fake twin, not the SQL. SQL-to-twin equality is proven only by the T-1 pins and the T-7 qatest walk; the T-7 EXPLAIN gate (including the three-SUM counters statement) is still owed." · "I did not edit server/src/assessment/AGENTS.md (shared-file discipline); its counters table does not yet mention leadComments." · "Fake twin: it reads `withdrawnAt` only, like the SQL. A Lead row pins version id `fieldConfigVersionId ?? fieldConfigVersion ?? 1`, so the test world sets versionItems[1]."
+- **ADVISORY (not gating):** design wording "four SUM columns" / "Service maps numbers" stale (fixed — see decisions); the service's `?? 0` never fires on the Drizzle path (`Number(undefined)` = NaN passes `??`) — pin `null → 0` in the store mapping or drop the dead `??`; the twin's version pick differs in route from the SQL — T-7 should walk a result with a pinned version; counters case uses two round-2 memberships on one round-1 parent (not real-data shaped); `server/src/assessment/AGENTS.md` counters table owed — schedule with R-9 docs (T-7) or archive sync.
+- **Forward pointers:** T-7 — EXPLAIN covers the three-SUM counters statement; walk includes a result with a pinned field-config version. Archive — `server/src/assessment/AGENTS.md` counters table gains `leadComments`.
+- **Requirements covered:** LWC-R-1 (row block), LWC-R-2, LWC-R-8 (fake parity 28/29 + row 27 gap), LWC-R-9 (Swagger for row block and counters), LWC-NFR-1, LWC-NFR-3
+- **Decisions made:** `leadComments.total` computed in the service, SQL `leadTotal` removed (T-1 forward pointer, design § 7). Execute-time spec edit (factual correction, same commit): `design.md` § 1 and § 7 — "four totals as summed columns" / "four new SUM columns" → three SUM columns + total in the service; "Service maps numbers" → the store maps numbers. Meaning of LWC-R-2 unchanged. `tasks.md` T-1 Scope ("four `SUM` columns") left as the historical work order of a closed task. Carry to the next Reviewer brief as a named conformance check.
+- **Final verification:** VERIFIED
+- **Running totals vs budget:** tasks 3/7; LOC ≈ 300 (T-5) + 687 (T-1) + 1100 (T-2) ≈ **2087 inserted vs ~1600 budget (750 prod + 850 tests) — BUDGET TRIPWIRE FIRED** (+~490, +31 %) with 4 tasks left; review rounds T-1 2, T-2 1, T-5 1 (within). Cause: T-2's 28 parity cases + twin + e2e pin updates (~1100 vs the ~850 tests budget for the whole spec). Stopped for Santi's decision.

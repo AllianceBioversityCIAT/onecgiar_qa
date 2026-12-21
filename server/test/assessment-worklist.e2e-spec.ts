@@ -266,6 +266,12 @@ describe('Worklist routes (e2e)', () => {
           not_finished: 0,
         },
         roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+        leadComments: {
+          disagreedPending: 0,
+          acceptedUnchangedPending: 0,
+          decided: 0,
+          total: 0,
+        },
       });
       expect(res.body.data.writable).toBe(true);
       expect(res.body.data.noActiveRole).toBe(false);
@@ -284,6 +290,7 @@ describe('Worklist routes (e2e)', () => {
         kp: null,
         comments: 0,
         answeredBySp: 0,
+        leadPending: { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 },
         assessedBy: [],
         status: 'pending',
         canOpen: true,

@@ -1,7 +1,7 @@
 // @akili-spec changes/lead-round-two-worklist-counts (LWC-R-1, LWC-R-2, LWC-NFR-1, LWC-NFR-2, design 2, 5, 7, DD-1..DD-8, DD-11, DD-12)
 import { drizzle } from 'drizzle-orm/mysql2';
 import { sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import { timelineResults } from '../database/drizzle/schema/timeline-results.js';
 import {
@@ -11,7 +11,7 @@ import {
   type WorklistScope,
 } from './worklist.store.js';
 
-// The page statement gains three per-row columns and the counters statement four
+// The page statement gains three per-row columns and the counters statement three
 // summed columns that count the Lead's pending comments (design 2). No database
 // answers here (the org forbids one): the rule is pinned as SQL text read through
 // `toSQL()`, one `it` per condition of the design's counting rule, each anchored on
@@ -106,7 +106,6 @@ const COUNT_COLUMNS = [
   'leadDisagreedPending',
   'leadAcceptedUnchangedPending',
   'leadDecided',
-  'leadTotal',
 ] as const;
 
 // The step state is an optional rest argument: an explicit `undefined` (no literal in the scope) must stay distinct from "not given" (in_progress).
@@ -284,11 +283,10 @@ describe('lead pending kinds: decisions and approvals (DD-7, P-2, P-6)', () => {
     }
   });
 
-  it('the approval counts a comment as decided and in total, not negated (Q-1)', () => {
-    for (const col of [countColumn('leadDecided'), countColumn('leadTotal')]) {
-      expect(col).toContain(`OR ${FIELD_APPROVED}`);
-      expect(col).not.toContain(`NOT ${FIELD_APPROVED}`);
-    }
+  it('the approval counts a comment as decided, not negated (Q-1)', () => {
+    const col = countColumn('leadDecided');
+    expect(col).toContain(`OR ${FIELD_APPROVED}`);
+    expect(col).not.toContain(`NOT ${FIELD_APPROVED}`);
   });
 });
 
@@ -325,27 +323,20 @@ describe('lead pending kinds: decisions possible (DD-6, DD-11)', () => {
     }
   });
 
-  it('counters: decided has no possible test (a decided comment stays decided); total adds it', () => {
+  it('counters: decided has no possible test (a decided comment stays decided)', () => {
     const decided = countColumn('leadDecided', 'closed');
     expect(decided).not.toContain('1 = 0');
     expect(decided).not.toContain("`timeline_results`.`status` = 'pending'");
     expect(decided).toContain("<> 'pending'");
-    const total = countColumn('leadTotal', 'in_progress');
-    expect(total).toContain("`timeline_results`.`status` = 'pending'");
-    expect(total).toContain('`lp_dec`');
-    expect(countColumn('leadTotal', 'closed')).toContain('1 = 0');
+    expect(decided).toContain('`lp_dec`');
   });
 
-  it('a Lead-finished row counts its in-scope comments as decided and in total, in both kinds; the pending kinds never read it (S-1, Q-6, RA-1)', () => {
+  it('a Lead-finished row counts its in-scope comments as decided (and so in the service total), in both kinds; the pending kinds never read it (S-1, Q-6, RA-1)', () => {
     // Each of the two in-scope kinds (disagreed, accepted unchanged) carries the finished test once.
     for (const state of ['in_progress', 'closed'] as const) {
       expect(
         occurrences(countColumn('leadDecided', state), LEAD_FINISHED),
         `leadDecided, ${state}`,
-      ).toBe(2);
-      expect(
-        occurrences(countColumn('leadTotal', state), LEAD_FINISHED),
-        `leadTotal, ${state}`,
       ).toBe(2);
     }
     // A pending count is "decisions possible": the Lead row absent or pending, never the finished test.
@@ -386,7 +377,7 @@ describe('lead pending kinds: the Lead row is reached by audience (DD-8)', () =>
 });
 
 describe('lead pending counters statement (LWC-R-2, LWC-NFR-1)', () => {
-  it('selects the four summed columns, each as SUM over the per-row expression', () => {
+  it('selects the three summed columns, each as SUM over the per-row expression', () => {
     const text = countText('in_progress');
     for (const alias of COUNT_COLUMNS) {
       expect(text).toMatch(new RegExp(`SUM\\(CASE WHEN [^]*?as \`${alias}\``));
@@ -405,5 +396,54 @@ describe('lead pending counters statement (LWC-R-2, LWC-NFR-1)', () => {
     // the thread subqueries sit inside the one statement, never a second top-level one
     expect(pageText('in_progress').split(';')).toHaveLength(1);
     expect(countText('in_progress').split(';')).toHaveLength(1);
+  });
+});
+
+describe('lead pending mapping (LWC-R-1, LWC-R-2)', () => {
+  it('maps the string counts MySQL returns for the three page columns into numbers', async () => {
+    const mapped = new DrizzleWorklistStore(
+      drizzle.mock() as unknown as DrizzleDB,
+    );
+    vi.spyOn(mapped, 'buildPageQuery').mockReturnValue([
+      {
+        membershipId: 1,
+        resultCode: 1,
+        round: 2,
+        endedAt: null,
+        updated: 0,
+        leadEscalated: 0,
+        tpbEscalated: 0,
+        movedEarly: 0,
+        comments: 0,
+        answeredBySp: 0,
+        assessmentId: null,
+        finisherId: null,
+        leadDisagreed: '2',
+        leadAcceptedUnchanged: '1',
+        leadAcceptedChanged: '3',
+      },
+    ] as unknown as ReturnType<DrizzleWorklistStore['buildPageQuery']>);
+    const [record] = await mapped.findPage({
+      ...scope('in_progress'),
+      filters: {
+        statuses: [],
+        programIds: [],
+        resultTypeKeys: [],
+        kpTypeKeys: [],
+        meliaOnly: false,
+        origins: [],
+        assessorIds: [],
+        q: null,
+      },
+      sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
+      after: null,
+      take: 26,
+    } as unknown as WorklistPageCriteria);
+    expect(record).toMatchObject({
+      leadDisagreed: 2,
+      leadAcceptedUnchanged: 1,
+      leadAcceptedChanged: 3,
+    });
+    expect(typeof record!.leadDisagreed).toBe('number');
   });
 });

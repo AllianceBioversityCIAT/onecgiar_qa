@@ -194,6 +194,46 @@ describe('OpenAPI document (e2e)', () => {
     }
   });
 
+  // @akili-spec changes/lead-round-two-worklist-counts (LWC-R-9)
+  it('describes the Lead comment counts: row block leadPending and counters.leadComments, every number required and described', () => {
+    const schemas = doc.components?.schemas as Record<string, any>;
+    const row = schemas.WorklistRowModel;
+    expect(row.required).toContain('leadPending');
+    expect(row.properties.leadPending.description).toMatch(/round-1 row/);
+    const pending = schemas.WorklistLeadPendingModel;
+    expect(pending.required.sort()).toEqual([
+      'acceptedChanged',
+      'acceptedUnchanged',
+      'disagreed',
+    ]);
+    for (const key of ['disagreed', 'acceptedUnchanged', 'acceptedChanged']) {
+      expect(pending.properties[key], key).toMatchObject({ type: 'number' });
+      expect(pending.properties[key].description, key).toBeTruthy();
+    }
+    const counters = schemas.WorklistCountersModel;
+    expect(counters.required).toContain('leadComments');
+    expect(counters.properties.leadComments.description).toMatch(/filters/);
+    const block = schemas.WorklistLeadCommentsModel;
+    expect(block.required.sort()).toEqual([
+      'acceptedUnchangedPending',
+      'decided',
+      'disagreedPending',
+      'total',
+    ]);
+    for (const key of [
+      'disagreedPending',
+      'acceptedUnchangedPending',
+      'decided',
+      'total',
+    ]) {
+      expect(block.properties[key], key).toMatchObject({ type: 'number' });
+      expect(block.properties[key].description, key).toBeTruthy();
+    }
+    expect(block.properties.total.description).toMatch(
+      /disagreedPending \+ acceptedUnchangedPending \+ decided/,
+    );
+  });
+
   // @akili-spec changes/worklist-timeline-steps (FR-3)
   it('describes the timeline steps: a required steps array of six-field items', () => {
     const schemas = doc.components?.schemas as Record<string, any>;

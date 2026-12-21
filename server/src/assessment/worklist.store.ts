@@ -51,7 +51,6 @@ import {
   leadAcceptedUnchangedPendingSql,
   leadDecidedSql,
   leadDisagreedPendingSql,
-  leadTotalSql,
   type LeadPendingContext,
 } from './lead-pending.sql.js';
 import { programStateSql } from './program-side-state.sql.js';
@@ -235,6 +234,13 @@ export interface WorklistRecord {
   /** P2-3911: non-withdrawn comments in `accepted`, `accepted_with_comment` or `disagreed`. */
   answeredBySp: number;
   /**
+   * @akili-spec changes/lead-round-two-worklist-counts (LWC-R-1, DD-1): the
+   * Lead's comments of a round-2 row by kind (0 on any other row); absent = 0.
+   */
+  leadDisagreed?: number;
+  leadAcceptedUnchanged?: number;
+  leadAcceptedChanged?: number;
+  /**
    * @akili-spec changes/round-one-shared-assessment (FR-5, design 7.10): who is
    * "Assessed by". Round 1: the reviewers of the step-1 assessment in order of
    * first action. Round 2: the finisher of the current assessment, as before.
@@ -275,6 +281,15 @@ export interface WorklistStatusCount {
   leadValidated?: number;
   leadEscalated?: number;
   leadNotYet?: number;
+  /**
+   * @akili-spec changes/lead-round-two-worklist-counts (LWC-R-2, DD-1): the
+   * Lead's comment counts summed over the group's round-2 memberships. The
+   * service adds `total` (disagreed + accepted unchanged + decided, design 7).
+   * Absent = 0.
+   */
+  leadDisagreedPending?: number;
+  leadAcceptedUnchangedPending?: number;
+  leadDecided?: number;
 }
 
 export interface WorklistStore {
@@ -1038,9 +1053,6 @@ export class DrizzleWorklistStore implements WorklistStore {
         leadDecided: sql<string | number>`SUM(${leadDecidedSql(lead)})`.as(
           'leadDecided',
         ),
-        leadTotal: sql<string | number>`SUM(${leadTotalSql(lead)})`.as(
-          'leadTotal',
-        ),
       })
       .from(t)
       .leftJoin(
@@ -1167,6 +1179,9 @@ export class DrizzleWorklistStore implements WorklistStore {
           : Boolean(row.isReplicated),
       comments: Number(row.comments),
       answeredBySp: Number(row.answeredBySp),
+      leadDisagreed: Number(row.leadDisagreed),
+      leadAcceptedUnchanged: Number(row.leadAcceptedUnchanged),
+      leadAcceptedChanged: Number(row.leadAcceptedChanged),
       assessedBy:
         row.round <= 1
           ? (reviewers.get(row.assessmentId ?? -1) ?? [])
@@ -1193,6 +1208,9 @@ export class DrizzleWorklistStore implements WorklistStore {
       leadValidated: Number(row.leadValidated),
       leadEscalated: Number(row.leadEscalated),
       leadNotYet: Number(row.leadNotYet),
+      leadDisagreedPending: Number(row.leadDisagreedPending),
+      leadAcceptedUnchangedPending: Number(row.leadAcceptedUnchangedPending),
+      leadDecided: Number(row.leadDecided),
     }));
   }
 

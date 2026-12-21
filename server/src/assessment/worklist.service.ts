@@ -197,6 +197,12 @@ export interface WorklistRow {
   /** changes/worklist-kp-type-melia (KPM-R-3): the stored KP facts on a KP row, `null` on any other row. */
   kp: WorklistKp | null;
   comments: number;
+  /**
+   * @akili-spec changes/lead-round-two-worklist-counts (LWC-R-1, DD-9): the
+   * Lead's round-2 comments of the row by kind, on every row and for every
+   * caller (the front decides who sees it); zeros on any other row.
+   */
+  leadPending: WorklistLeadPending;
   /** P2-3911: non-withdrawn comments the Science Program accepted, accepted with a comment, or disagreed with. */
   answeredBySp: number;
   /**
@@ -209,6 +215,26 @@ export interface WorklistRow {
   status: QaStatus | null;
   canOpen: boolean;
   readOnlyReason: string | null;
+}
+
+/** The Lead's round-2 comments of one row (changes/lead-round-two-worklist-counts). */
+export interface WorklistLeadPending {
+  /** Comments the program disagreed with that the Lead still has to decide. */
+  disagreed: number;
+  /** Accepted comments on an unchanged core field with no Lead decision. */
+  acceptedUnchanged: number;
+  /** Accepted comments on a changed core field with no Lead decision. */
+  acceptedChanged: number;
+}
+
+/** The Lead's round-2 comments over the caller scope (changes/lead-round-two-worklist-counts). */
+export interface WorklistLeadComments {
+  disagreedPending: number;
+  acceptedUnchangedPending: number;
+  /** Decided by the Lead, approved, or the Lead review finished (S-1, Q-1, Q-6). */
+  decided: number;
+  /** `disagreedPending + acceptedUnchangedPending + decided` (design 7). */
+  total: number;
 }
 
 export interface WorklistCounters {
@@ -231,6 +257,12 @@ export interface WorklistCounters {
    * filters and the page do not change it.
    */
   roundTwoLead: WorklistRoundTwoLead;
+  /**
+   * @akili-spec changes/lead-round-two-worklist-counts (LWC-R-2): the Lead's
+   * comments to decide over the round-2 rows of the scope. Same scope as
+   * `total`; every caller gets it, filters and the page do not change it.
+   */
+  leadComments: WorklistLeadComments;
 }
 
 /** The Lead's round-2 outcomes over the caller scope (changes/lead-round-two-counts). */
@@ -315,6 +347,27 @@ const PPU_FINISHED_STATUSES: readonly QaStatus[] = ['quality_assessed'];
  */
 export function isSignoffAssessed(group: WorklistStatusCount): boolean {
   return group.status === 'assessed' && group.assessmentStatus === 'pending';
+}
+
+/**
+ * changes/lead-round-two-worklist-counts (LWC-R-2, design 7): the Lead's comment
+ * totals over every group. The store already turned MySQL's string `SUM`s into
+ * numbers; an absent field reads 0. `total` is computed here, from its parts.
+ */
+function leadComments(groups: WorklistStatusCount[]): WorklistLeadComments {
+  const add = (pick: (group: WorklistStatusCount) => number | undefined) =>
+    groups.reduce((n, group) => n + (pick(group) ?? 0), 0);
+  const disagreedPending = add((group) => group.leadDisagreedPending);
+  const acceptedUnchangedPending = add(
+    (group) => group.leadAcceptedUnchangedPending,
+  );
+  const decided = add((group) => group.leadDecided);
+  return {
+    disagreedPending,
+    acceptedUnchangedPending,
+    decided,
+    total: disagreedPending + acceptedUnchangedPending + decided,
+  };
 }
 
 @Injectable()
@@ -471,6 +524,12 @@ export class WorklistService {
           autoValidated: 0,
           byStatus: emptyByStatus(),
           roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+          leadComments: {
+            disagreedPending: 0,
+            acceptedUnchangedPending: 0,
+            decided: 0,
+            total: 0,
+          },
         },
         writable: false,
         noActiveRole: true,
@@ -608,6 +667,8 @@ export class WorklistService {
             0,
           ),
         },
+        // changes/lead-round-two-worklist-counts (LWC-R-2): `total` has one source, the sum of its three parts (design 7).
+        leadComments: leadComments(groups),
       },
       writable: access.reviewerRows.some((row) =>
         enabledReviewerRows().some((candidate) => {
@@ -810,6 +871,11 @@ export class WorklistService {
           : null,
       comments: record.comments,
       answeredBySp: record.answeredBySp,
+      leadPending: {
+        disagreed: record.leadDisagreed ?? 0,
+        acceptedUnchanged: record.leadAcceptedUnchanged ?? 0,
+        acceptedChanged: record.leadAcceptedChanged ?? 0,
+      },
       assessedBy: record.assessedBy.map((r) =>
         reviewerAuthor(r.userId, r.nickname, r.asAdmin),
       ),
