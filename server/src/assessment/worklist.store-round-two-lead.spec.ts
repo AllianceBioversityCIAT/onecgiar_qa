@@ -47,9 +47,10 @@ describe('DrizzleWorklistStore counters: the Lead round-2 buckets', () => {
   it('selects three SUM(CASE ...) aggregates, one per bucket, plus the three Lead comment sums', () => {
     // changes/lead-round-two-worklist-counts: three more SUM(CASE ...) (disagreed pending,
     // accepted unchanged pending, decided; the service adds the total) ride the same statement; their pins live
-    // in worklist.store-lead-pending.spec.ts.
+    // in worklist.store-lead-pending.spec.ts. changes/lead-unsent-escalation-warning adds one
+    // (`leadUnsent`), pinned in worklist.store-lead-unsent.spec.ts.
     const sums = [...text().matchAll(/SUM\(CASE/g)];
-    expect(sums).toHaveLength(3 + 3);
+    expect(sums).toHaveLength(3 + 3 + 1);
     for (const bucket of ['quality_assessed', 'escalated']) {
       expect(text()).toContain(`'${bucket}'`);
     }
@@ -91,6 +92,7 @@ describe('DrizzleWorklistStore counters: the Lead round-2 buckets', () => {
         leadDisagreedPending: '4',
         leadAcceptedUnchangedPending: '6',
         leadDecided: '9',
+        leadUnsent: '7',
       },
     ] as never);
     const groups = await store.countByStatus(scope());
@@ -105,6 +107,7 @@ describe('DrizzleWorklistStore counters: the Lead round-2 buckets', () => {
         leadDisagreedPending: 4,
         leadAcceptedUnchangedPending: 6,
         leadDecided: 9,
+        leadUnsent: 7,
       },
     ]);
     expect(typeof groups[0]!.leadDisagreedPending).toBe('number');

@@ -514,7 +514,12 @@ describe('Round 2 scope of the Lead (e2e)', () => {
           removed_not_submitted: 0,
           not_finished: 0,
         },
-        roundTwoLead: { validated: 0, escalated: 1, notYetAssessed: 0 },
+        roundTwoLead: {
+          validated: 0,
+          escalated: 1,
+          notYetAssessed: 0,
+          unsent: 0,
+        },
         leadComments: {
           disagreedPending: 0,
           acceptedUnchangedPending: 0,

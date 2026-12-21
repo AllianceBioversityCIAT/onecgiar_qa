@@ -313,6 +313,14 @@ export class WorklistRowModel {
   })
   leadPending!: WorklistLeadPendingModel;
 
+  // @akili-spec changes/lead-unsent-escalation-warning (LUE-R-2)
+  @ApiProperty({
+    example: false,
+    description:
+      'The Lead escalated at least one live comment of this round-2 row and has not clicked Finish: the row has not reached the Third-Party Broker yet. False on a round-1 row, an ended or Auto-validated membership, and once the Lead finished',
+  })
+  leadUnsent!: boolean;
+
   @ApiProperty({
     type: [WorklistAssessedByModel],
     description:
@@ -358,6 +366,14 @@ export class WorklistRoundTwoLeadModel {
       'Round-2 memberships not ended and not Auto-validated with no finished Lead row (no row, or still `pending`)',
   })
   notYetAssessed!: number;
+
+  // @akili-spec changes/lead-unsent-escalation-warning (LUE-R-1)
+  @ApiProperty({
+    example: 1,
+    description:
+      'Round-2 memberships, open and pending, where the Lead escalated a live comment and has not clicked Finish: the Third-Party Broker does not see them yet. Counted inside `notYetAssessed`',
+  })
+  unsent!: number;
 }
 
 export class WorklistLeadCommentsModel {
