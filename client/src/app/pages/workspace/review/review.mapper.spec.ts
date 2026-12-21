@@ -1443,7 +1443,7 @@ describe('review.mapper (API assessment view → Review view models)', () => {
           respondedAt: '2026-11-18T14:00:00.000Z',
         });
         const notUpdated = (over: Parameters<typeof withThread>[0]) =>
-          withThread(over, [], withField('general.description', (f) => ({ ...f, updated: false })));
+          withThread({ valueCopy: { value: 'New description' }, ...over }, [], withField('general.description', (f) => ({ ...f, updated: false })));
 
         it('accepted (with or without a comment) and the field not updated: "not changed since round 1"', () => {
           expect(description(notUpdated({ state: 'accepted', response: answer('accept') })).leadThread[0].unchanged).toBe(true);

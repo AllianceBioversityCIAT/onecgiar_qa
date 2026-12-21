@@ -708,6 +708,23 @@ const isAccept = (kind: ProgramResponseKind): boolean => RESPONSE_TONES[kind] ==
  */
 const acceptedButSame = (f: Pick<AssessmentField, 'updated'>, t: ThreadItem): boolean =>
   !!t.response && isAccept(t.response.kind) && f.updated === false;
+// @akili-spec bugfix/round-two-type-change-updated
+/** A value in a canonical form: object keys sorted at every depth, `undefined` read as `null` (a key the server leaves out). */
+const canonical = (v: unknown): unknown => {
+  if (v === undefined || v === null) return null;
+  if (Array.isArray(v)) return v.map(canonical);
+  if (typeof v === 'object') {
+    return Object.fromEntries(
+      Object.keys(v)
+        .sort()
+        .map((k) => [k, canonical((v as Record<string, unknown>)[k])]),
+    );
+  }
+  return v;
+};
+// @akili-spec bugfix/round-two-type-change-updated
+/** FR-4: the raw value of a comment's copy equals the field's value now (compared raw, never through the display text). */
+const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 /**
  * QA-02 (c) (MG, 14-dic-2026): the Lead of round 2 sees a warning on a CORE field one of whose round-1 comments the
  * program accepted while the field did not change. `thread` = the field's thread as `toThreadVm` built it.
@@ -788,7 +805,9 @@ function toThreadVm(f: AssessmentField, lead: LeadContext): ThreadItemVm[] {
         ? { who: t.response.respondedBy.name, label: RESPONSE_LABELS[t.response.kind], tone: RESPONSE_TONES[t.response.kind], date: romeDay(t.response.respondedAt), text: t.response.body ?? '' }
         : null,
       // Item 2: the program said it accepted, yet the field is the same as in round 1 (the Lead's call to escalate).
-      unchanged: mode === 'lead' && acceptedButSame(f, t),
+      // FR-4: a changed value (a type change) is not "not changed" whatever `updated` says; a cut copy cannot prove it.
+      // @akili-spec bugfix/round-two-type-change-updated
+      unchanged: mode === 'lead' && acceptedButSame(f, t) && (t.valueTruncated || sameValue(t.valueCopy.value, f.value)),
       clarifications: t.clarifications.map((c) => ({
         question: c.question,
         askedOn: romeDay(c.requestedAt),

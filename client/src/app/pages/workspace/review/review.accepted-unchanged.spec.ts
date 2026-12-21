@@ -24,7 +24,9 @@ const described = (kind: ProgramResponseKind | null, updated: boolean | undefine
         ? { state: 'open', response: undefined }
         : { state: kind === 'disagree' ? 'disagreed' : kind === 'request_clarification' ? 'clarification_requested' : kind === 'accept' ? 'accepted' : 'accepted_with_comment', response: answer(kind) },
     );
-    return change({ ...rest, ...(updated === undefined ? {} : { updated }), thread: [item] });
+    // The comment was made on the value the field still holds, so `updated` is the only thing that varies.
+    const same = { ...item, valueCopy: { value: rest.value } };
+    return change({ ...rest, ...(updated === undefined ? {} : { updated }), thread: [same] });
   });
 
 const fieldOf = (view: AssessmentView, reader: ReviewerMode = 'lead', label = 'Description of Result'): FieldVm =>
@@ -51,7 +53,7 @@ describe('QA-02 (c): the Lead sees a warning on a core field the program accepte
     const view = withField('general.description', (f) => ({
       ...f,
       updated: false,
-      thread: [threadItem(), threadItem({ commentId: 42, state: 'accepted', response: answer('accept'), decidable: true, choices: ['escalate'], decisionRequired: false })],
+      thread: [threadItem(), threadItem({ commentId: 42, state: 'accepted', response: answer('accept'), valueCopy: { value: f.value }, decidable: true, choices: ['escalate'], decisionRequired: false })],
     }));
     expect(fieldOf(view).acceptedUnchanged).toBe(true);
   });
@@ -88,6 +90,48 @@ describe('QA-02 (c): the Lead sees a warning on a core field the program accepte
     expect(others.map((f) => f.acceptedUnchanged)).toEqual([false, false]);
   });
 
+  // bugfix/round-two-type-change-updated FR-4: `updated: false` alone is not enough, the value must equal the value then.
+  describe('FR-4: the note and the alert also need the value to be the same as when commented', () => {
+    /** An accepted comment on a core field the server says is not updated: `then` is the commented copy, `now` the field's value. */
+    const valued = (then: unknown, now: unknown, truncated = false): AssessmentView =>
+      withField('general.description', (f) => ({
+        ...f,
+        value: now,
+        updated: false,
+        thread: [threadItem({ state: 'accepted', response: answer('accept'), valueCopy: { value: then }, valueTruncated: truncated })],
+      }));
+
+    it('value then Outcome (3), value now Output (4), updated false: no note and no alert', () => {
+      const f = fieldOf(valued(3, 4));
+      expect(f.leadThread[0].unchanged).toBe(false);
+      expect(f.acceptedUnchanged).toBe(false);
+    });
+
+    it('equal values, updated false: still says it', () => {
+      const f = fieldOf(valued(3, 3));
+      expect(f.leadThread[0].unchanged).toBe(true);
+      expect(f.acceptedUnchanged).toBe(true);
+    });
+
+    it('equal objects whose keys come in a different order: still says it', () => {
+      const f = fieldOf(valued({ alpha: 1, beta: { y: 2, x: 1 } }, { beta: { x: 1, y: 2 }, alpha: 1 }));
+      expect(f.leadThread[0].unchanged).toBe(true);
+      expect(f.acceptedUnchanged).toBe(true);
+    });
+
+    it('undefined now against null then: still says it', () => {
+      const f = fieldOf(valued(null, undefined));
+      expect(f.leadThread[0].unchanged).toBe(true);
+      expect(f.acceptedUnchanged).toBe(true);
+    });
+
+    it('a copy cut for size cannot prove a change: still says it, whatever the cut text is', () => {
+      const f = fieldOf(valued('A long desc', 'A long description', true));
+      expect(f.leadThread[0].unchanged).toBe(true);
+      expect(f.acceptedUnchanged).toBe(true);
+    });
+  });
+
   describe('on a ToC core field: on its first card only', () => {
     const tocView = (kind: ProgramResponseKind, updated: boolean): AssessmentView => {
       const toc = viewFixture().sections.find((s) => s.key === 'theory_of_change')!;
@@ -98,7 +142,7 @@ describe('QA-02 (c): the Lead sees a warning on a core field the program accepte
             ...toc,
             fields: toc.fields.map((f) =>
               f.key === 'toc.entries'
-                ? { ...f, actionable: true, effectiveValidated: false, carried: false, updated, thread: [threadItem({ commentId: 61, state: 'accepted', response: answer(kind) })] }
+                ? { ...f, actionable: true, effectiveValidated: false, carried: false, updated, thread: [threadItem({ commentId: 61, state: 'accepted', response: answer(kind), valueCopy: { value: f.value } })] }
                 : { ...f, actionable: false, thread: [] },
             ),
           },

@@ -31,6 +31,11 @@ import {
   LeadCenterBackfill,
 } from './lead-center-backfill.js';
 import {
+  DrizzleTypeChangeBackfillStore,
+  TYPE_CHANGE_BACKFILL_STORE,
+  TypeChangeBackfill,
+} from './type-change-backfill.js';
+import {
   DrizzleKpBackfillStore,
   KP_BACKFILL_STORE,
   KpBackfill,
@@ -257,6 +262,12 @@ import {
       useClass: DrizzleLeadCenterBackfillStore,
     },
     LeadCenterBackfill,
+    // The type change backfill (bugfix/round-two-type-change-updated T-3, FR-3): same shape, also not awaited.
+    {
+      provide: TYPE_CHANGE_BACKFILL_STORE,
+      useClass: DrizzleTypeChangeBackfillStore,
+    },
+    TypeChangeBackfill,
     // The KP backfill (worklist-kp-type-melia T-4, KPM-R-2): same shape, also not awaited.
     { provide: KP_BACKFILL_STORE, useClass: DrizzleKpBackfillStore },
     KpBackfill,
