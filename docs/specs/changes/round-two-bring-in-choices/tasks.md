@@ -249,7 +249,7 @@ T-1 and T-2 can run in parallel (no shared file). T-3, T-4 and T-5 are serial.
 
 ## T-5: Walk the change on qatest (HITL)
 
-- **Status:** [ ]
+- **Status:** [~]
 - **Size:** S
 - **Depends on:** T-4, deployed to `dev` through the `-dev` copy (memory: dev merge via `-dev` copy).
 - **Requirements:** every requirement's observable behaviour on real data; RBC-N-2 (real focus return and screen-reader visibility); RBC-N-3 (393 px, 768 px, desktop; light and dark); the counts gate ("card A = strip; card B = load drawer total").

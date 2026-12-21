@@ -175,3 +175,31 @@ Command: `cd client && npx ng build && npx ng test --watch=false` (Node v26.13.1
 - Merged into `dev`: `e06461f6 🔀 merge(dev): bring feat/round-two-bring-in-choices to qatest`, pushed. The pipeline deploys qatest.
 - Before the walk (KZ-quick--remove-stale-clarification-labels-1): a green GitHub run only triggers Jenkins, so confirm that the served `main-*.js` on qatest changed.
 - T-5 remains `[ ]` until Santi records the walk, or waives it by name. HITL merge gate: no merge to `staging` before that.
+
+### T-5: Walk the change on qatest (HITL) — partial (2026-12-21)
+
+Walked by the Leader in Santi's browser (his Admin session already signed in; no credential handled), at Santi's request. Build check first: qatest served `main-RFRHUZNN.js`, and its lazy chunk `chunk-BkEFfcFa.js` contains `Pick programs and result types`, so the new build is live. Two test timelines are in the Lead step, both SP03: "Round-2 sync guard Lead walk" (api 61, Round 2 empty, 1 group ready) and "Round-1 Finish all fields walk" (api 60, nothing left). Nothing was loaded or moved.
+
+| # | Item | Result |
+|---|---|---|
+| 1 | Strip button per state | **Observed:** ready (61), button only; nothing-left (60), button then `Refresh`, text `Nothing left to move` (Round 2 not empty, design § 7.3). **Not observed:** none-ready and `available: false` (no such data) |
+| 2 | Counts | **Observed:** card A `1 result ready in 1 group` = strip `1 group ready` = matrix `1 resubmitted`; card B on 60 `Nothing to load right now…` = load drawer `0 results to load`. Card B on 61: preview answered **503 after ~10 s** on both opens (server/Reporting side; the client endpoint and call are unchanged) |
+| 3 | Disabled reasons | **Observed:** A row 6 `No resubmitted results to bring back.` (60); B row 2 server error with `Try again` and `role="alert"` (61); B nothing-to-load (60). Buttons have `aria-disabled="true"` and `aria-describedby` = the reason id; regions are labelled by their headings |
+| 4 | Hand-offs | **Observed:** `Pick programs and result types` closed the choice drawer and opened the matrix drawer in catch-up mode ("From step 2", 1 ready group). **Not observed:** `Review and load` (card B never enabled: 503 on 61, nothing to load on 60) |
+| 5 | Keyboard focus | **Observed:** after Esc on the matrix drawer (A hand-off), focus was on `Bring into round 2`; after a plain close, focus was on the opener; opened with Enter, closed with Esc on 60, focus back on that timeline's button. **Not observed:** after a confirmed catch-up (would write round-2 memberships; not run without Santi's OK) |
+| 6 | No `aria-hidden` left | **Observed:** `app-root` has no `aria-hidden` and is not `inert` after every close; 0 overlay panes |
+| 7 | Screen reader | **Not observed** (no NVDA/Narrator in this walk) |
+| 8 | Summary titles | **Not observed** (needs a real catch-up or sync) |
+| 9 | Responsive and dark | **Observed:** desktop, light only. **Not observed:** 393 px and 768 px (the browser window did not resize) and dark mode |
+
+Notes from the walk:
+- The card A button moves down when card B's answer lands, because both cards stretch to equal height. A click aimed during the read can miss. Cosmetic; recorded, not a FAIL.
+- Preview call per open confirmed: two opens of 61 made two preview requests, and none while closed.
+
+Status: T-5 stays `[~]`. Owed by Santi, or waived by him by name:
+- items 7, 8 and 9 (393 px, 768 px, dark);
+- the `Review and load` hand-off and the focus after a confirmed catch-up (item 4 part, item 5 part);
+- the none-ready and unavailable strip states (item 1 part);
+- whether the 503 on the timeline 61 preview also happens in the existing load drawer (a server check, outside this spec).
+
+HITL merge gate: no merge to `staging` before then.
