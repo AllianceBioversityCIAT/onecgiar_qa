@@ -192,10 +192,12 @@ export class CycleView implements OnInit {
 
   /**
    * Round 2 is known to be empty (round-two-sync-guard RSG-R-1, DD-6): the server says so, no early move or catch-up is
-   * recorded for this timeline this session, and none of its loads runs. An absent field is unknown, never empty.
+   * recorded for this timeline this session, and none of its loads runs. An absent field is unknown, never empty; so is
+   * a `false` read before a round-2 load into the timeline ended (the quiet refresh after it may have failed).
    */
   protected roundTwoEmpty(t: Timeline): boolean {
-    return t.roundTwoHasResults === false && !this.isEarlyOpen(t) && this.loads.active()?.timelineId !== t.id;
+    if (t.roundTwoHasResults !== false || this.isEarlyOpen(t) || this.loads.active()?.timelineId === t.id) return false;
+    return t.apiId == null || this.loads.roundTwoLoaded().get(t.apiId) !== this.store.listed();
   }
 
   /** The timeline's step 1 → 2 matrix counts results already moved to the programs step. */

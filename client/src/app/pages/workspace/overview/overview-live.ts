@@ -295,8 +295,10 @@ export function laneNote(t: OvTimeline): string | undefined {
   if (t.status === 'waiting_for_load') return undefined;
   const steps = knownSteps(t);
   const name = (s: OvStep) => (s.audience ? AUDIENCE_SHORT[s.audience] : s.name);
-  const now = steps.find((s) => s.state === 'in_progress');
-  if (now) return `${name(now)} step open${laneWarn(t) ? ' · nothing in Round 2 yet' : ''}`;
+  // The warning belongs to the Lead step: with two steps open (an early move), name the Lead one, never the first.
+  const warn = laneWarn(t);
+  const now = (warn && steps.find((s) => s.audience === 'lead_assessors' && s.state === 'in_progress')) || steps.find((s) => s.state === 'in_progress');
+  if (now) return `${name(now)} step open${warn ? ' · nothing in Round 2 yet' : ''}`;
   if (!steps.some((s) => s.state === 'closed')) return undefined;
   const next = steps.find((s) => s.state === 'upcoming');
   if (next) return `Next: ${name(next)}`;

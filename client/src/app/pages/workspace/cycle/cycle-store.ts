@@ -47,6 +47,11 @@ export class CycleStore {
   readonly missingCatalogs = signal<readonly ('types' | 'programs' | 'step proposal')[]>([]);
   /** Only the newest load writes its answer (a retry click or a quiet reload never lets an older one win). */
   private loadSeq = 0;
+  /**
+   * Bumped each time the cycle's whole timeline list lands (the only answer that carries `roundTwoHasResults`): a
+   * mark taken before a bump is older than what the cards show now.
+   */
+  readonly listed = signal(0);
   readonly catalogs = this.catalogState.asReadonly();
 
   /** Every timeline of the active cycle, official first. */
@@ -118,6 +123,7 @@ export class CycleStore {
       if (seq !== this.loadSeq) return true;
       if (!fresh()) return false;
       this.all.set(timelines.map((t) => toViewTimeline(t, { programs, types })));
+      this.listed.update((n) => n + 1);
       this.state.set('ready');
     } catch (error) {
       // A quiet refresh that fails keeps the screen as it was (the next action reports the problem).
@@ -200,8 +206,15 @@ export class CycleStore {
 
   /** A write elsewhere (reopen step 1) answered the whole timeline: replace its card with it, as an edit does. */
   applySaved(saved: ApiTimeline): Timeline {
-    const view = toViewTimeline(saved, this.catalogState());
-    this.all.update((list) => list.map((t) => (t.apiId === saved.id ? view : t)));
+    let view = toViewTimeline(saved, this.catalogState());
+    this.all.update((list) =>
+      list.map((t) => {
+        if (t.apiId !== saved.id) return t;
+        // Only the list answers `roundTwoHasResults` (round-two-sync-guard): a single-timeline answer keeps the card's.
+        if (view.roundTwoHasResults === undefined && t.roundTwoHasResults !== undefined) view = { ...view, roundTwoHasResults: t.roundTwoHasResults };
+        return view;
+      }),
+    );
     return view;
   }
 
@@ -213,8 +226,7 @@ export class CycleStore {
       const saved = await firstValueFrom(
         this.api.updateTimeline(before.apiId, before.name, confirm ? { ...body, confirmInProgress: true } : body),
       );
-      const view = toViewTimeline(saved, this.catalogState());
-      this.all.update((list) => list.map((t) => (t.apiId === saved.id ? view : t)));
+      this.applySaved(saved);
       this.toasts.success(`${saved.name} was saved.`);
       return { ok: true };
     } catch (error) {
