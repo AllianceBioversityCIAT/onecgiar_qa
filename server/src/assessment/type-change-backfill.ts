@@ -117,6 +117,11 @@ export class DrizzleTypeChangeBackfillStore implements TypeChangeBackfillStore {
   }
 }
 
+// @akili-spec bugfix/round-two-type-change-updated
+function isPlainObject(v: unknown): boolean {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
 @Injectable()
 export class TypeChangeBackfill
   implements OnApplicationBootstrap, BeforeApplicationShutdown
@@ -189,7 +194,14 @@ export class TypeChangeBackfill
           continue;
         }
         // N-4: a snapshot that is not there (null, not thrown) is a failed read, not an empty one.
-        if (!current || !previous) {
+        // @akili-spec bugfix/round-two-type-change-updated
+        // Same test as the loader: values that is not a plain object counts as a missing snapshot.
+        if (
+          !current ||
+          !previous ||
+          !isPlainObject(current.values) ||
+          !isPlainObject(previous.values)
+        ) {
           result.failed++;
           this.logger.warn({
             event: 'type_change_backfill_failed',

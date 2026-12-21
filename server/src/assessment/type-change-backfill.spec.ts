@@ -87,6 +87,7 @@ class FakeSnapshots {
   readonly gets: Array<{ resultCode: number; sk: string }> = [];
   readonly throwing = new Set<string>();
   readonly nullFor = new Set<string>();
+  readonly malformedFor = new Map<string, unknown>();
   readonly previousValues = new Map<number, Record<string, unknown>>();
   readonly currentValues = new Map<number, Record<string, unknown>>();
 
@@ -101,6 +102,11 @@ class FakeSnapshots {
       return Promise.reject(new Error('dynamo down: SECRET-VALUE'));
     if (this.nullFor.has(`${resultCode}:${which}`))
       return Promise.resolve(null);
+    if (this.malformedFor.has(`${resultCode}:${which}`))
+      return Promise.resolve({
+        resultCode,
+        values: this.malformedFor.get(`${resultCode}:${which}`),
+      } as unknown as ResultSnapshotRecord);
     const values = (isPrevious ? this.previousValues : this.currentValues).get(
       resultCode,
     ) ?? { 'general.result_type': isPrevious ? 1 : 8 };
@@ -244,6 +250,55 @@ describe('TypeChangeBackfill (FR-3, N-4)', () => {
       expect(warn).toHaveBeenCalledWith({
         event: 'type_change_backfill_failed',
         id: 1,
+      });
+    },
+  );
+
+  // @akili-spec bugfix/round-two-type-change-updated
+  it.each([
+    ['previous', ['x']],
+    ['previous', 'text'],
+    ['previous', null],
+    ['current', ['x']],
+    ['current', 'text'],
+    ['current', null],
+  ])(
+    'a %s snapshot whose values is %j counts the row failed and the run goes on to the next row',
+    async (which, bad) => {
+      const { store, snapshots, backfill } = build(2);
+      snapshots.malformedFor.set(`1001:${which}`, bad);
+      snapshots.previousValues.set(1002, {
+        'general.result_type': 1,
+        'a.b': 'x',
+      });
+      snapshots.currentValues.set(1002, {
+        'general.result_type': 8,
+        'a.b': 'y',
+      });
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const log = vi
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+
+      backfill.onApplicationBootstrap();
+      await backfill.whenDone();
+
+      expect(store.rows[0].changed).toEqual(MARKER);
+      expect(store.writes).toEqual([
+        { id: 2, fields: ['result_type_key', 'a.b', 'general.result_type'] },
+      ]);
+      expect(warn).toHaveBeenCalledWith({
+        event: 'type_change_backfill_failed',
+        id: 1,
+      });
+      expect(log).toHaveBeenCalledWith({
+        event: 'type_change_backfill_done',
+        scanned: 2,
+        repaired: 1,
+        still_marker: 0,
+        failed: 1,
       });
     },
   );
