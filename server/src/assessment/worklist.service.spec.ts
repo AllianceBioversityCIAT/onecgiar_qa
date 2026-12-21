@@ -917,6 +917,8 @@ describe('FR-7: sort, paging, counters', () => {
     ['resultType', 'desc'],
     ['comments', 'desc'],
     ['answered', 'asc'],
+    ['leadPending', 'asc'],
+    ['leadPending', 'desc'],
     ['assessedBy', 'asc'],
     ['assessedBy', 'desc'],
     ['status', 'asc'],
@@ -3109,5 +3111,126 @@ describe('Lead comment counts (changes/lead-round-two-worklist-counts)', () => {
     expect(atThousand).toBe(atThirty);
     // The baseline of the page before these numbers existed: the timeline, the load check, the page, the counters. Not one more.
     expect(atThirty).toBe(4);
+  });
+
+  // LWC-R-3 and LWC-R-4: the filter and the sort by pending.
+  describe('filter and sort by pending (LWC-R-3, LWC-R-4)', () => {
+    /**
+     * 10332: 2 disagreed + 1 accepted unchanged pending; 8634: 3 accepted unchanged;
+     * 10214: 0 pending; code 2 is a ROUND-1 row (membership 500) that also counts 0.
+     */
+    function pendingWorld() {
+      const ctx = leadWorld();
+      const { world, comment } = ctx;
+      world.memberships.splice(
+        world.memberships.findIndex((m) => m.id === 600),
+        1,
+      );
+      const chain = (code: number, previous: number, assessment: number) => {
+        world.memberships.push(
+          membership({
+            id: code,
+            resultCode: code,
+            round: 2,
+            resultTypeKey: TYPE,
+            previousMembershipId: previous,
+            programId: code === 8634 ? 2 : 1,
+          }),
+        );
+        world.assessments.push({
+          id: assessment,
+          membershipId: previous,
+          stepPosition: 1,
+          status: 'quality_assessed',
+        });
+      };
+      for (const [code, prev, assessment] of [
+        [10332, 90332, 5332],
+        [8634, 90634, 5634],
+        [10214, 90214, 5214],
+      ] as const) {
+        world.memberships.push(
+          membership({
+            id: prev,
+            resultCode: code,
+            round: 1,
+            resultTypeKey: TYPE,
+            ended: true,
+            endReason: 'timeline_closed',
+          }),
+        );
+        chain(code, prev, assessment);
+      }
+      const on = (assessmentId: number) => ({ assessmentId });
+      comment('core', 'disagreed', on(5332));
+      comment('core', 'disagreed', on(5332));
+      comment('core2', 'accepted', on(5332));
+      for (let i = 0; i < 3; i += 1) comment('core2', 'accepted', on(5634));
+      const codesOf = (page: WorklistPage) =>
+        page.rows.map((r) => r.resultCode);
+      return { ...ctx, codesOf };
+    }
+
+    it('lists only the rows that carry the chosen kind; none lists the round-2 rows with 0 pending and NEVER a round-1 row', async () => {
+      const { read, codesOf } = pendingWorld();
+      const all = await read(lead(), { sort: 'code' });
+      // The fixture holds a round-1 row (code 2) and it counts 0 pending too.
+      expect(all.rows.find((r) => r.resultCode === 2)!.round).toBe(1);
+
+      expect(
+        codesOf(await read(lead(), { leadPending: ['disagreed'] })),
+      ).toEqual([10332]);
+      expect(
+        codesOf(await read(lead(), { leadPending: ['accepted_unchanged'] })),
+      ).toEqual([8634, 10332]);
+      expect(codesOf(await read(lead(), { leadPending: ['none'] }))).toEqual([
+        10214,
+      ]);
+      expect(
+        codesOf(await read(lead(), { leadPending: ['disagreed', 'none'] })),
+      ).toEqual([10214, 10332]);
+    });
+
+    it('combines with the other filters with AND', async () => {
+      const { read, codesOf } = pendingWorld();
+      const page = await read(lead(), {
+        leadPending: ['accepted_unchanged'],
+        programIds: [2],
+      });
+      expect(codesOf(page)).toEqual([8634]);
+    });
+
+    it('sorts by disagreed + accepted unchanged pending; a tie breaks by code ascending', async () => {
+      const { read, codesOf } = pendingWorld();
+      expect(
+        codesOf(await read(lead(), { sort: 'leadPending', dir: 'desc' })),
+      ).toEqual([8634, 10332, 2, 10214]);
+      expect(
+        codesOf(await read(lead(), { sort: 'leadPending', dir: 'asc' })),
+      ).toEqual([2, 10214, 8634, 10332]);
+    });
+
+    it('the keyset page after a tie continues with the next row, in both directions', async () => {
+      const { read, codesOf } = pendingWorld();
+      for (const [dir, expected] of [
+        ['desc', [8634, 10332, 2, 10214]],
+        ['asc', [2, 10214, 8634, 10332]],
+      ] as const) {
+        const seen: number[] = [];
+        let cursor: string | undefined;
+        for (let guard = 0; guard < 10; guard += 1) {
+          const page = await read(lead(), {
+            sort: 'leadPending',
+            dir,
+            limit: 1,
+            cursor,
+          });
+          seen.push(...codesOf(page));
+          if (page.nextCursor === null) break;
+          cursor = page.nextCursor;
+        }
+        expect(seen).toEqual(expected);
+      }
+    });
   });
 });

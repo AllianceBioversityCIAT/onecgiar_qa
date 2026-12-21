@@ -51,6 +51,7 @@ import {
   leadAcceptedUnchangedPendingSql,
   leadDecidedSql,
   leadDisagreedPendingSql,
+  leadPendingSumSql,
   type LeadPendingContext,
 } from './lead-pending.sql.js';
 import { programStateSql } from './program-side-state.sql.js';
@@ -73,9 +74,21 @@ export const WORKLIST_SORT_KEYS = [
   'answered',
   'assessedBy',
   'status',
+  'leadPending',
 ] as const;
 export type WorklistSortKey = (typeof WORKLIST_SORT_KEYS)[number];
 export type SortDirection = 'asc' | 'desc';
+
+/**
+ * @akili-spec changes/lead-round-two-worklist-counts (LWC-R-3, DD-12): the values
+ * of the `leadPending` filter. `none` = a round-2 row with nothing left to decide.
+ */
+export const LEAD_PENDING_FILTERS = [
+  'disagreed',
+  'accepted_unchanged',
+  'none',
+] as const;
+export type LeadPendingFilter = (typeof LEAD_PENDING_FILTERS)[number];
 
 /** Sorts whose value is a number (a count, a code or a rank in the catalog's label order). */
 export const NUMERIC_SORT_KEYS: readonly WorklistSortKey[] = [
@@ -84,6 +97,7 @@ export const NUMERIC_SORT_KEYS: readonly WorklistSortKey[] = [
   'resultType',
   'comments',
   'answered',
+  'leadPending',
 ];
 
 export interface WorklistStep extends TimelineViewStep {
@@ -163,6 +177,12 @@ export interface WorklistFilters {
    * predicate. Required so a missed caller fails the build.
    */
   assessorIds: readonly number[];
+  /**
+   * @akili-spec changes/lead-round-two-worklist-counts (LWC-R-3): OR of the chosen
+   * kinds, AND with every other filter; empty = no predicate. Required so a missed
+   * caller fails the build.
+   */
+  leadPending: readonly LeadPendingFilter[];
   /** Trimmed, never empty: result code prefix or title substring. */
   q: string | null;
 }
@@ -833,7 +853,10 @@ export class DrizzleWorklistStore implements WorklistStore {
 
   private sortExpression(
     sort: WorklistPageCriteria['sort'],
-    scope: Pick<WorklistScope, 'ppuStepClosed' | 'programsStepStarted'>,
+    scope: Pick<
+      WorklistScope,
+      'ppuStepClosed' | 'programsStepStarted' | 'leadStepState'
+    >,
   ): SQL {
     switch (sort.key) {
       case 'code':
@@ -855,7 +878,35 @@ export class DrizzleWorklistStore implements WorklistStore {
         return sql`CASE WHEN ${t.entryRound} <= 1 THEN COALESCE(${firstReviewerNicknameSql(a.id)}, '') ELSE COALESCE(${users.nickname}, '') END`;
       case 'status':
         return sql`COALESCE(${this.statusCase(scope)}, '')`;
+      case 'leadPending':
+        // changes/lead-round-two-worklist-counts (LWC-R-4, DD-12): disagreed + accepted unchanged pending; a round-1 row reads 0.
+        return leadPendingSumSql(leadPendingContext(scope));
     }
+  }
+
+  /**
+   * @akili-spec changes/lead-round-two-worklist-counts (LWC-R-3, DD-12): the chosen
+   * kinds as one OR. A select alias cannot be read in WHERE, so each kind repeats
+   * the builder expression. `none` also names `entry_round = 2`: a round-1 row
+   * counts 0 too and is not "nothing left to decide".
+   */
+  private leadPendingWhere(
+    kinds: readonly LeadPendingFilter[],
+    scope: Pick<WorklistScope, 'leadStepState'>,
+  ): SQL | undefined {
+    if (kinds.length === 0) return undefined;
+    const lead = leadPendingContext(scope);
+    const parts = [...new Set(kinds)].map((kind) => {
+      switch (kind) {
+        case 'disagreed':
+          return sql`${leadDisagreedPendingSql(lead)} > 0`;
+        case 'accepted_unchanged':
+          return sql`${leadAcceptedUnchangedPendingSql(lead)} > 0`;
+        case 'none':
+          return sql`(${t.entryRound} = 2 AND ${leadPendingSumSql(lead)} = 0)`;
+      }
+    });
+    return or(...parts);
   }
 
   /**
@@ -897,6 +948,7 @@ export class DrizzleWorklistStore implements WorklistStore {
       filters.meliaOnly ? eq(t.kpIsMelia, true) : undefined,
       originWhere(filters.origins),
       this.assessorWhere(filters.assessorIds),
+      this.leadPendingWhere(filters.leadPending, criteria),
       q === null
         ? undefined
         : or(

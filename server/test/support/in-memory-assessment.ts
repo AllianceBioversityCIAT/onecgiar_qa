@@ -742,6 +742,18 @@ export class InMemoryWorklistStore implements WorklistStore {
                 : false;
           if (!keep) return false;
         }
+        // changes/lead-round-two-worklist-counts (LWC-R-3): the TS twin of `leadPendingWhere`; `none` is a ROUND-2 row with nothing pending.
+        if (filters.leadPending.length > 0) {
+          const keep = filters.leadPending.some((kind) =>
+            kind === 'disagreed'
+              ? (r.leadDisagreed ?? 0) > 0
+              : kind === 'accepted_unchanged'
+                ? (r.leadAcceptedUnchanged ?? 0) > 0
+                : r.round === 2 &&
+                  (r.leadDisagreed ?? 0) + (r.leadAcceptedUnchanged ?? 0) === 0,
+          );
+          if (!keep) return false;
+        }
         if (q !== null) {
           const byCode = String(r.resultCode).startsWith(q);
           const byTitle = (r.title ?? '').toLowerCase().includes(q);
@@ -1162,6 +1174,8 @@ export class InMemoryWorklistStore implements WorklistStore {
         return r.assessedBy[0]?.nickname ?? '';
       case 'status':
         return r.status ?? '';
+      case 'leadPending':
+        return (r.leadDisagreed ?? 0) + (r.leadAcceptedUnchanged ?? 0);
     }
   }
 }

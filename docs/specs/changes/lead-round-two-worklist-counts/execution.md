@@ -103,3 +103,25 @@
 - **Final verification:** VERIFIED
 - **Running totals vs budget:** tasks 3/7; LOC ≈ 300 (T-5) + 687 (T-1) + 1100 (T-2) ≈ **2087 inserted vs ~1600 budget (750 prod + 850 tests) — BUDGET TRIPWIRE FIRED** (+~490, +31 %) with 4 tasks left; review rounds T-1 2, T-2 1, T-5 1 (within). Cause: T-2's 28 parity cases + twin + e2e pin updates (~1100 vs the ~850 tests budget for the whole spec). Stopped for Santi's decision.
 - **Tripwire decision:** Santi, 2026-12-20 — "Raise to ~3,200, continue" (budget recorded in `design.md` § 10 Budget). Continue with T-3.
+
+### T-3: Filter and sort by pending — PASS
+
+- **Date:** 2026-12-20
+- **Attempts:** 1
+- **Attempt 1**
+  - files changed: `server/src/assessment/dto/worklist.query.ts`, `worklist.controller.ts` (pass-through + operation description), `worklist.service.ts`, `worklist.store.ts`; tests `worklist.service.spec.ts`, `worklist.store-lead-pending.spec.ts`, `worklist.store-moved-early.spec.ts`, `worklist.store-moved-step-two.spec.ts`, `worklist.store-origin.spec.ts`, `worklist.store.spec.ts`, `server/test/assessment-worklist.e2e-spec.ts`, `server/test/openapi.e2e-spec.ts`, `server/test/support/in-memory-assessment.ts` (TS twin of filter and sort) — 13 files, +383/-2
+  - Implementer verification: lint pass; build OK; `IMPORT OK`; unit 6857 passed / 6 failed (pre-existing Windows); `tsc` 55 (baseline); e2e 68 files 1935/1935
+  - first red: fixture error, not product — `expected [ 8634, 10332, 2, 8634, 10214, …(2) ] to deeply equal [ 8634, 10332, 2, 10214 ]` (previous round-1 memberships sharing codes; ended `timeline_closed`); code under test was greenfield
+  - 400 before the DTO change: removing `@IsIn(LEAD_PENDING_FILTERS, { each: true })` → three e2e cases `AssertionError: expected 200 to be 400`; restored
+  - falsifiers (each red, reverted): (1) store `none` without `entry_round = 2` → pins `none: a ROUND-2 row (entry_round = 2) whose two pending counts add to 0` and `several kinds are one OR group` red; (2) fake `r.round === 2` → `true` → `expected [ 2, 10214 ] to deeply equal [ 10214 ]`; (3) `leadPending` out of `NUMERIC_SORT_KEYS` → `keyset page after a tie` fails with `InvalidListQueryError`
+  - evidence re-run (Leader inline): lint pass; build OK; `IMPORT OK`; unit 6857 / 6 failed (same pre-existing); e2e 68 files 1935/1935 → **VERIFIED**
+  - Reviewer verdict: **PASS** (override (b), full conformance) — "The diff matches LWC-R-3, LWC-R-4, LWC-R-9 and design § 6, § 7 and DD-12. I found no FAIL issues." Named check design § 1/§ 7 as amended 2026-12-20: conforms (three SUM columns, total in the service).
+  - runtime events: none
+- **spawns:** implementer 67 calls, 188775 tokens, ended complete; reviewer not reported by host, ended complete
+- **Not Done / Assumptions (verbatim, assumptions only):** "I touched `worklist.controller.ts` to pass `leadPending` through and extend the operation description. The param itself is declared on the DTO." · "`test/support/in-memory-assessment.ts` got a TS twin of the filter and sort so the service spec can check them. … that the real SQL matches is shown only by the store SQL pins." · "The SQL itself runs only on the qatest walk (T-7), since there is no local DB." · "The Lead default sort (descending) from LWC-R-4 is client work and is not in this task."
+- **ADVISORY (not gating):** e2e sort rows are all 0 pending — proves tie paging, not order (order proven on the fake only; check on MySQL in T-7); store keyset pin covers `asc` only (`> ?`), no `desc` pin; with `sort=leadPending` + all three filter kinds the correlated subqueries run in SELECT, WHERE, ORDER BY and keyset — NFR-4 rests on the T-7 EXPLAIN gate.
+- **Forward pointers → T-7:** EXPLAIN on a page with `sort=leadPending` and the filter on (plus the counters statement); walk checks the sort order on real data.
+- **Requirements covered:** LWC-R-3 (server), LWC-R-4 (server sort), LWC-R-9 (Swagger param and sort value)
+- **Decisions made:** filter and keyset repeat the builder expressions (DD-12 fallback; select aliases are unusable in WHERE).
+- **Final verification:** VERIFIED
+- **Running totals vs budget:** tasks 4/7; LOC ≈ 2087 + 383 = **2470** of ~3200 (raised); review rounds T-1 2, T-2 1, T-3 1, T-5 1 — within

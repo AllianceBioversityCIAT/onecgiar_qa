@@ -306,6 +306,58 @@ describe('OpenAPI document (e2e)', () => {
     expect(origin.schema.items.enum).toEqual(['new', 'updated']);
   });
 
+<<<<<<< HEAD
+=======
+  it('describes the Lead pending filter and sort on the worklist query (changes/lead-round-two-worklist-counts, LWC-R-9)', () => {
+    const list = (doc.paths['/api/v1/timelines/{timelineId}/worklist'] as any)
+      .get;
+    const param = (name: string) =>
+      list.parameters.find(
+        (p: { in: string; name: string }) =>
+          p.in === 'query' && p.name === name,
+      );
+    const filter = param('leadPending');
+    expect(filter).toBeDefined();
+    expect(filter.required).toBeFalsy();
+    expect(filter.schema.type).toBe('array');
+    expect(filter.schema.items.enum).toEqual([
+      'disagreed',
+      'accepted_unchanged',
+      'none',
+    ]);
+    expect(param('sort').schema.enum).toContain('leadPending');
+  });
+
+  it('describes the KP facts on the worklist row and the KP types in the options (changes/worklist-kp-type-melia, KPM-R-7)', () => {
+    const schemas = doc.components?.schemas as Record<string, any>;
+    const row = schemas.WorklistRowModel;
+    expect(row.required).toContain('kp');
+    const kp = row.properties.kp;
+    expect(kp.$ref ?? kp.allOf?.[0]?.$ref).toMatch(/WorklistKpModel$/);
+    expect(kp.nullable).toBe(true);
+    const kpModel = schemas.WorklistKpModel;
+    expect(Object.keys(kpModel.properties).sort()).toEqual([
+      'group',
+      'isMelia',
+      'type',
+      'typeKey',
+    ]);
+    expect(kpModel.properties.isMelia).toMatchObject({
+      type: 'boolean',
+      nullable: true,
+    });
+    const options = schemas.WorklistOptionsModel;
+    expect(options.required).toContain('kpTypes');
+    expect(options.properties.kpTypes.type).toBe('array');
+    expect(options.properties.kpTypes.items.$ref).toMatch(
+      /WorklistKpTypeOptionModel$/,
+    );
+    expect(
+      Object.keys(schemas.WorklistKpTypeOptionModel.properties).sort(),
+    ).toEqual(['key', 'label']);
+  });
+
+>>>>>>> 6eaf6458 (✨ feat(results) [SPEC:changes/lead-round-two-worklist-counts]: filter and sort the worklist by the Lead's pending decisions)
   it('describes the request bodies with their validation bounds', () => {
     const schemas = doc.components?.schemas as Record<string, any>;
     expect(schemas.LoginDto).toMatchObject({

@@ -70,6 +70,7 @@ function criteria(
       kpTypeKeys: [],
       meliaOnly: false,
       origins: [],
+      leadPending: [],
       assessorIds: [],
       q: null,
     },
@@ -370,6 +371,7 @@ describe('DrizzleWorklistStore SQL', () => {
           kpTypeKeys: [],
           meliaOnly: false,
           origins: [],
+          leadPending: [],
           assessorIds: [],
           q: '50%_x',
         },
@@ -810,6 +812,11 @@ describe('DrizzleWorklistStore KP type and MELIA', () => {
         resultTypeKeys: [],
         kpTypeKeys,
         meliaOnly,
+<<<<<<< HEAD
+=======
+        origins: [],
+        leadPending: [],
+>>>>>>> 6eaf6458 (✨ feat(results) [SPEC:changes/lead-round-two-worklist-counts]: filter and sort the worklist by the Lead's pending decisions)
         assessorIds: [],
         origins: [],
         q: null,

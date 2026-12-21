@@ -67,7 +67,7 @@ export class WorklistController {
   @ApiOperation({
     summary: 'One page of the worklist of a timeline',
     description:
-      'Filters combine with AND; list filters take comma-separated values (`origin`: `new` or `updated`, by the origin Reporting reported at load). `kpType` (KP type keys) and `melia=true` (MELIA knowledge products only) list KP rows only. Auto-validated results are listed when `status` is absent and left out by a `status` that does not name them; the counters ignore the filters and count Auto-validated apart (`autoValidated`). Sorted by `sort` and `dir`, then by result code; page with `meta.page.nextCursor`, which is valid only with the same `sort` and `dir`. A timeline that is not offered to the caller, or does not exist, is the same 404.',
+      'Filters combine with AND; list filters take comma-separated values (`origin`: `new` or `updated`, by the origin Reporting reported at load; `leadPending`: `disagreed`, `accepted_unchanged` or `none`, the Lead round-2 comments still to decide, combined with OR, `none` = a round-2 row with nothing left to decide). `kpType` (KP type keys) and `melia=true` (MELIA knowledge products only) list KP rows only. Auto-validated results are listed when `status` is absent and left out by a `status` that does not name them; the counters ignore the filters and count Auto-validated apart (`autoValidated`). Sorted by `sort` and `dir`, then by result code; page with `meta.page.nextCursor`, which is valid only with the same `sort` and `dir`. A timeline that is not offered to the caller, or does not exist, is the same 404.',
   })
   @ApiOkEnvelope(WorklistPageModel, { paged: true })
   @ApiErrorResponses({ ...TIMELINE_ERRORS, 400: ['VALIDATION_FAILED'] })
@@ -87,6 +87,8 @@ export class WorklistController {
         assessorIds: query.assessedBy,
         resultTypeKeys: query.resultTypeKey,
         origins: query.origin,
+        // @akili-spec changes/lead-round-two-worklist-counts (LWC-R-3)
+        leadPending: query.leadPending,
         kpTypeKeys: query.kpType,
         melia: query.melia === 'true',
         q: query.q,
