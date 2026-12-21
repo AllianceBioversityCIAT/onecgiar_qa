@@ -306,6 +306,26 @@ describe('OpenAPI document (e2e)', () => {
     expect(origin.schema.items.enum).toEqual(['new', 'updated']);
   });
 
+  it('describes the Lead pending filter and sort on the worklist query (changes/lead-round-two-worklist-counts, LWC-R-9)', () => {
+    const list = (doc.paths['/api/v1/timelines/{timelineId}/worklist'] as any)
+      .get;
+    const param = (name: string) =>
+      list.parameters.find(
+        (p: { in: string; name: string }) =>
+          p.in === 'query' && p.name === name,
+      );
+    const filter = param('leadPending');
+    expect(filter).toBeDefined();
+    expect(filter.required).toBeFalsy();
+    expect(filter.schema.type).toBe('array');
+    expect(filter.schema.items.enum).toEqual([
+      'disagreed',
+      'accepted_unchanged',
+      'none',
+    ]);
+    expect(param('sort').schema.enum).toContain('leadPending');
+  });
+
   it('describes the KP facts on the worklist row and the KP types in the options (changes/worklist-kp-type-melia, KPM-R-7)', () => {
     const schemas = doc.components?.schemas as Record<string, any>;
     const row = schemas.WorklistRowModel;

@@ -57,7 +57,7 @@ T-4 needs T-2's contract (types); T-5 is independent (pure components). T-1..T-3
 - **Skills:** nestjs-feature, nestjs-testing, nestjs
 
 ## T-3: Filter and sort by pending
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-2
 - **Requirements:** LWC-R-3 (Filter scenario incl. BUT not a round-1 row under "Nothing left"; OR within, AND with others; Unknown value → 400), LWC-R-4 (server sort, tie by code ascending, keyset paging), LWC-R-9 (Swagger for param and sort value)

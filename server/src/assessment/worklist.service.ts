@@ -47,6 +47,7 @@ import {
   type WorklistKpTypeCount,
   type WorklistRecord,
   type WorklistScope,
+  type LeadPendingFilter,
   type WorklistSortKey,
   type WorklistStatusCount,
   type WorklistStore,
@@ -168,6 +169,8 @@ export interface WorklistQuery {
   melia?: boolean;
   /** changes/result-origin-new-updated (DD-3): `new` = `is_replicated` false, `updated` = true; unknown rows match neither. */
   origins?: readonly ('new' | 'updated')[];
+  /** changes/lead-round-two-worklist-counts (LWC-R-3): OR of the kinds; `none` = a round-2 row with nothing left to decide. */
+  leadPending?: readonly LeadPendingFilter[];
   q?: string;
   sort?: WorklistSortKey;
   dir?: SortDirection;
@@ -577,6 +580,8 @@ export class WorklistService {
           origins: [...new Set(query.origins ?? [])],
           // @akili-spec changes/worklist-assessor-filter (WAF-R-1)
           assessorIds: [...new Set(query.assessorIds ?? [])],
+          // @akili-spec changes/lead-round-two-worklist-counts (LWC-R-3)
+          leadPending: [...new Set(query.leadPending ?? [])],
           q: q ? q : null,
         },
         sort: { key: sort, dir, programOrder, resultTypeOrder },

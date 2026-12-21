@@ -53,6 +53,7 @@ function pageText(leadStepState: LeadStepState): string {
       meliaOnly: false,
       origins: [],
       assessorIds: [],
+      leadPending: [],
       q: null,
     },
     sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
@@ -433,6 +434,7 @@ describe('lead pending mapping (LWC-R-1, LWC-R-2)', () => {
         meliaOnly: false,
         origins: [],
         assessorIds: [],
+        leadPending: [],
         q: null,
       },
       sort: { key: 'code', dir: 'asc', programOrder: [], resultTypeOrder: [] },
@@ -445,5 +447,92 @@ describe('lead pending mapping (LWC-R-1, LWC-R-2)', () => {
       leadAcceptedChanged: 3,
     });
     expect(typeof record!.leadDisagreed).toBe('number');
+  });
+});
+
+// LWC-R-3, LWC-R-4, DD-12: the filter and the sort read the same builders as the
+// columns, repeated (a select alias cannot be read in WHERE).
+describe('lead pending filter and sort (LWC-R-3, LWC-R-4, DD-12)', () => {
+  type Kind = 'disagreed' | 'accepted_unchanged' | 'none';
+  const pageWith = (
+    kinds: Kind[],
+    sort: { key: string; dir: 'asc' | 'desc' } = { key: 'code', dir: 'asc' },
+    after: {
+      value: number;
+      resultCode: number;
+      membershipId: number;
+    } | null = null,
+  ) =>
+    store
+      .buildPageQuery({
+        ...scope('in_progress'),
+        filters: {
+          statuses: [],
+          programIds: [],
+          resultTypeKeys: [],
+          kpTypeKeys: [],
+          meliaOnly: false,
+          origins: [],
+          assessorIds: [],
+          leadPending: kinds,
+          q: null,
+        },
+        sort: { ...sort, programOrder: [], resultTypeOrder: [] },
+        after,
+        take: 26,
+      } as unknown as WorklistPageCriteria)
+      .toSQL().sql;
+  const whereOf = (text: string) => text.slice(text.indexOf(' where '));
+  const disagreed = () => pageColumn('leadDisagreed');
+  const unchanged = () => pageColumn('leadAcceptedUnchanged');
+  const SUM = () => `(${disagreed()} + ${unchanged()})`;
+  const NONE = () =>
+    `(\`timeline_results\`.\`entry_round\` = 2 AND ${SUM()} = 0)`;
+
+  it('no kind: no predicate on the pending counts', () => {
+    const where = whereOf(pageWith([]));
+    expect(where).not.toContain(`${disagreed()} > 0`);
+    expect(where).not.toContain(NONE());
+  });
+
+  it('disagreed: that count above 0; accepted_unchanged: that count above 0', () => {
+    expect(whereOf(pageWith(['disagreed']))).toContain(`${disagreed()} > 0`);
+    expect(whereOf(pageWith(['accepted_unchanged']))).toContain(
+      `${unchanged()} > 0`,
+    );
+    expect(whereOf(pageWith(['disagreed']))).not.toContain(
+      `${unchanged()} > 0`,
+    );
+  });
+
+  it('none: a ROUND-2 row (entry_round = 2) whose two pending counts add to 0', () => {
+    expect(whereOf(pageWith(['none']))).toContain(NONE());
+  });
+
+  it('several kinds are one OR group', () => {
+    const where = whereOf(
+      pageWith(['disagreed', 'accepted_unchanged', 'none']),
+    );
+    expect(where).toContain(
+      `(${disagreed()} > 0 or ${unchanged()} > 0 or ${NONE()})`,
+    );
+  });
+
+  it('sort leadPending: orders by the sum of the two pending counts', () => {
+    const text = pageWith([], { key: 'leadPending', dir: 'desc' });
+    expect(text).toContain(`order by ${SUM()} desc`);
+  });
+
+  it('the keyset predicate repeats the sum expression', () => {
+    const text = pageWith(
+      [],
+      { key: 'leadPending', dir: 'asc' },
+      {
+        value: 3,
+        resultCode: 5,
+        membershipId: 9,
+      },
+    );
+    expect(whereOf(text)).toContain(`${SUM()} > ?`);
   });
 });
