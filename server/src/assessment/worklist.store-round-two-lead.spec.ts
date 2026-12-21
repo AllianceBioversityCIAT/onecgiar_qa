@@ -44,9 +44,12 @@ function scope(overrides: Partial<WorklistScope> = {}): WorklistScope {
 describe('DrizzleWorklistStore counters: the Lead round-2 buckets', () => {
   const text = () => store.buildCountQuery(scope()).toSQL().sql;
 
-  it('selects three SUM(CASE ...) aggregates, one per bucket', () => {
+  it('selects three SUM(CASE ...) aggregates, one per bucket, plus the four Lead comment sums', () => {
+    // changes/lead-round-two-worklist-counts: four more SUM(CASE ...) (disagreed pending,
+    // accepted unchanged pending, decided, total) ride the same statement; their pins live
+    // in worklist.store-lead-pending.spec.ts.
     const sums = [...text().matchAll(/SUM\(CASE/g)];
-    expect(sums).toHaveLength(3);
+    expect(sums).toHaveLength(3 + 4);
     for (const bucket of ['quality_assessed', 'escalated']) {
       expect(text()).toContain(`'${bucket}'`);
     }

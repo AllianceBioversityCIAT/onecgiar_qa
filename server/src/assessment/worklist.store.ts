@@ -19,7 +19,10 @@ import {
   type SQLWrapper,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/mysql-core';
-import type { TimelineViewStep } from '../admin-config/timelines/timeline-view.js';
+import type {
+  TimelineStepState,
+  TimelineViewStep,
+} from '../admin-config/timelines/timeline-view.js';
 import { DRIZZLE } from '../database/drizzle/drizzle.constants.js';
 import type { DrizzleDB } from '../database/drizzle/drizzle.module.js';
 import { assessmentComments } from '../database/drizzle/schema/assessment-comments.js';
@@ -43,6 +46,14 @@ import {
 } from '../database/drizzle/schema/timelines.js';
 import { users } from '../database/drizzle/schema/users.js';
 import { statusSqlCase, type QaStatus } from './qa-status.js';
+import {
+  leadAcceptedChangedSql,
+  leadAcceptedUnchangedPendingSql,
+  leadDecidedSql,
+  leadDisagreedPendingSql,
+  leadTotalSql,
+  type LeadPendingContext,
+} from './lead-pending.sql.js';
 import { programStateSql } from './program-side-state.sql.js';
 import { RoleCode } from '../users/permissions.js';
 import type { CurrentStepPositions } from './role-steps.js';
@@ -128,6 +139,13 @@ export interface WorklistScope {
   ppuStepClosed?: boolean;
   /** F-034: the timeline's `programs` step has started (Assessed until then); judged in TS once per request. Absent = no Assessed row matches. */
   programsStepStarted?: boolean;
+  /**
+   * @akili-spec changes/lead-round-two-worklist-counts (DD-11): the timeline's
+   * `lead_assessors` step state for this request, judged in TS once
+   * (`audienceStepState`). Rendered into the Lead pending SQL as text, never bound.
+   * `null` = no Lead step; absent reads like `null`: decisions not possible.
+   */
+  leadStepState?: TimelineStepState | null;
 }
 
 export interface WorklistFilters {
@@ -434,7 +452,7 @@ export function leadStepSql(): SQL {
  * current step (NULL = no row). One row at most (unique per membership and step).
  * Literals only: nothing is bound.
  */
-function leadRowStatusSql(): SQL {
+export function leadRowStatusSql(): SQL {
   const lr = id('lead_row');
   return sql`(SELECT ${lr}.${id('status')} FROM ${id('result_assessments')} ${lr} WHERE ${lr}.${id('timeline_result_id')} = ${t.id} AND ${lr}.${id('step_position')} = ${leadStepSql()})`;
 }
@@ -457,6 +475,22 @@ function leadBucketSumSql(bucket: 'validated' | 'escalated' | 'not_yet'): SQL {
         ? sql`${row} = ${raw('escalated')}`
         : sql`(${row} IS NULL OR ${row} NOT IN (${raw('quality_assessed')}, ${raw('escalated')})) AND ${t.endedAt} IS NULL AND ${t.status} = ${raw('pending')}`;
   return sql`SUM(CASE WHEN ${round2} AND ${matches} THEN 1 ELSE 0 END)`;
+}
+
+/**
+ * @akili-spec changes/lead-round-two-worklist-counts (DD-1, DD-8, DD-11): what the
+ * Lead pending builders (`lead-pending.sql.ts`) read from this store: the step
+ * literal of the request, the Lead step position and the membership's Lead row
+ * status. Passed in, so the builders never import the store.
+ */
+function leadPendingContext(
+  scope: Pick<WorklistScope, 'leadStepState'>,
+): LeadPendingContext {
+  return {
+    stepState: scope.leadStepState,
+    leadStep: leadStepSql(),
+    leadRowStatus: leadRowStatusSql(),
+  };
 }
 
 /** P2-3917: the position of the membership's timeline `tpb` step (unique per timeline), NULL when it has none. */
@@ -883,6 +917,7 @@ export class DrizzleWorklistStore implements WorklistStore {
     const expression = this.sortExpression(criteria.sort, criteria);
     const order =
       criteria.sort.dir === 'asc' ? asc(expression) : desc(expression);
+    const lead = leadPendingContext(criteria);
     return this.db
       .select({
         membershipId: t.id,
@@ -910,6 +945,16 @@ export class DrizzleWorklistStore implements WorklistStore {
         isReplicated: t.isReplicated,
         comments: this.commentCount(),
         answeredBySp: this.answeredCount(),
+        // changes/lead-round-two-worklist-counts (DD-1, DD-12): the Lead's pending comments of a round-2 row, 0 elsewhere.
+        leadDisagreed: sql<
+          string | number
+        >`${leadDisagreedPendingSql(lead)}`.as('leadDisagreed'),
+        leadAcceptedUnchanged: sql<
+          string | number
+        >`${leadAcceptedUnchangedPendingSql(lead)}`.as('leadAcceptedUnchanged'),
+        leadAcceptedChanged: sql<
+          string | number
+        >`${leadAcceptedChangedSql(lead)}`.as('leadAcceptedChanged'),
         assessmentId: a.id,
         // The finisher: "Assessed by" of a round-2 row (round 1 reads the reviewers statement).
         finisherId: users.id,
@@ -963,6 +1008,7 @@ export class DrizzleWorklistStore implements WorklistStore {
 
   /** The counters statement; public so a spec can read its SQL. */
   buildCountQuery(scope: WorklistScope) {
+    const lead = leadPendingContext(scope);
     return this.db
       .select({
         status: sql<QaStatus | null>`${this.statusCase(scope)}`.as(
@@ -979,6 +1025,21 @@ export class DrizzleWorklistStore implements WorklistStore {
         >`${leadBucketSumSql('escalated')}`.as('leadEscalated'),
         leadNotYet: sql<string | number>`${leadBucketSumSql('not_yet')}`.as(
           'leadNotYet',
+        ),
+        // changes/lead-round-two-worklist-counts (LWC-R-2, DD-1): the Lead's comment counts, summed per group (aggregates, not group columns).
+        leadDisagreedPending: sql<
+          string | number
+        >`SUM(${leadDisagreedPendingSql(lead)})`.as('leadDisagreedPending'),
+        leadAcceptedUnchangedPending: sql<
+          string | number
+        >`SUM(${leadAcceptedUnchangedPendingSql(lead)})`.as(
+          'leadAcceptedUnchangedPending',
+        ),
+        leadDecided: sql<string | number>`SUM(${leadDecidedSql(lead)})`.as(
+          'leadDecided',
+        ),
+        leadTotal: sql<string | number>`SUM(${leadTotalSql(lead)})`.as(
+          'leadTotal',
         ),
       })
       .from(t)

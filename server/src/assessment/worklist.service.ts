@@ -733,6 +733,8 @@ export class WorklistService {
       ppuStepClosed: audienceStepState('ppu', timing) === 'closed',
       // F-034: a returned assessment reads Assessed until the program sees its comments.
       programsStepStarted: programsStepStarted(timing),
+      // changes/lead-round-two-worklist-counts (DD-11): the Lead step's state, from the loaded timing (no statement).
+      leadStepState: audienceStepState('lead_assessors', timing),
       // FR-4 as amended by F-010: listed with no status filter; a status filter
       // that does not name it leaves it out like any other status.
       hideAutoValidated:
