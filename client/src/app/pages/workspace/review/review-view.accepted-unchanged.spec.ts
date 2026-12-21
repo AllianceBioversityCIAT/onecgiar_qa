@@ -25,7 +25,7 @@ const accept = { id: 71, kind: 'accept' as const, body: null, respondedBy: { nam
 
 /** Round 2 read as the Lead (the server names the reader), the description's comment accepted, `updated` as given. */
 const leadView = (updated: boolean, reviewerRole: 'LEAD_ASSESSOR' | 'TPB' | null = 'LEAD_ASSESSOR'): AssessmentView => {
-  const view = withField('general.description', (f) => ({ ...f, updated, thread: [threadItem({ state: 'accepted', response: accept })] }));
+  const view = withField('general.description', (f) => ({ ...f, updated, thread: [threadItem({ state: 'accepted', response: accept, valueCopy: { value: f.value } })] }));
   return { ...view, header: { ...view.header, reviewerRole } };
 };
 
@@ -116,7 +116,7 @@ describe('ReviewTocSection: the accepted-but-unchanged warning on a ToC core fie
       actionable: true,
       effectiveValidated: false,
       carried: false,
-      thread: [threadItem({ commentId: 61, state: 'accepted', response: accept })],
+      thread: [threadItem({ commentId: 61, state: 'accepted', response: accept, valueCopy: { value: [{ level: 2, toc_result: 801, target: 10, contribution_to_target: 4 }] } })],
       ...over,
     });
   // The thread block of the card reads the page store; nothing is written here, so a stub with what it reads is enough.
