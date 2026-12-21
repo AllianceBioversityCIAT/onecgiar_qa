@@ -178,3 +178,5 @@
   3. Server log `type_change_backfill_done` counts (`repaired`, `still_marker`, `failed`; P-3 expects `still_marker` = 0) → **owed** (Santi or Cris on the TEST server).
   4. Evidence section: Approved, no Updated mark (carried green kept) → **pass**.
 - Disqualifier check: the new bundle was confirmed (check 1); 10336 was not re-synced by hand — the "Updated" mark appeared only after the redeploy, so the start-up backfill (not a load) repaired it.
+- Check 3 deferred (Santi, 21-dic): only Cris reads the TEST server log and she is on vacation until January. Santi chose to take the branch to `staging` now and ask Cris for the `type_change_backfill_done` counts in January. Basis: the walk shows the backfill ran and repaired 10336 (at least one row repaired); a `failed` or `still_marker` row is left unchanged and retried on the next start, so the open count cannot damage data. Owed: the log line from TEST (January, Cris).
+- T-5 closed with check 3 owed → `[x]` per Santi's decision; the owed item is carried in this entry.

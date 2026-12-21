@@ -102,7 +102,7 @@ T-1, T-2, T-3, T-4 → T-5 (HITL)
 
 ## T-5: HITL — walk 10336 on qatest
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1, T-2, T-3, T-4
 - **Requirements:** FR-2 (Scenario: Updated and Before/Now on the real data), FR-3 (repair on TEST), P-3
