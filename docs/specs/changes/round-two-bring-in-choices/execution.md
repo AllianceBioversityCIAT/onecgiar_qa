@@ -217,3 +217,47 @@ HITL merge gate: no merge to `staging` before then.
 - **Item 6 after the B hand-off.** Observed: `app-root` has no `aria-hidden` and there are 0 overlay panes, after a clean reload using only real clicks and keys. An earlier reading of `aria-hidden="true"` came from the walk's own synthetic JavaScript `Escape` / `click()` events, which stacked drawers. The clean repeat does not reproduce it, so it is not a defect.
 
 Owed now: items 7 and 8, 393 px / 768 px / dark mode (item 9), the none-ready and unavailable strip states (item 1 part), and focus after a confirmed catch-up (item 5 part). T-5 stays `[~]`.
+
+#### T-5 walk, third pass and close (2026-12-21)
+
+Santi set the browser to phone width and asked for the phone, title and screen-reader checks, then for the spec to close. A real catch-up was run on the test timeline at his request.
+
+- **Item 9, 393 px (light).** Observed: the viewport is 393 × 852 and the page `scrollWidth` is 393, so there is no horizontal scroll. The drawer is full width and the cards are stacked in one column, each 344 px wide. All text and both buttons fit. Screenshot taken.
+- **Item 7, screen reader.** Proxy observed via the browser accessibility tree:
+  - a `dialog` named "Bring results into round 2";
+  - two `region`s, each with its heading;
+  - the count lines as text;
+  - buttons "Pick programs and result types" and "Review and load", plus Close and Cancel.
+
+  Combined with the earlier DOM checks (`aria-labelledby`, `aria-disabled` + `aria-describedby`, `role="alert"` on errors). No NVDA or Narrator was run; Santi does not use one. The live screen-reader announcement is waived below.
+- **Item 8, catch-up title.** Observed on "Round-2 sync guard Lead walk" (api 61), with only real data on a test timeline:
+  1. `Pick programs and result types` opened the matrix drawer;
+  2. SP03 was switched on, then `Bring 1 result into round 2`, then `Yes, bring results`;
+  3. the summary drawer opened titled **`Resubmitted results brought into round 2`**, subtitle `Round-2 sync guard Lead walk · QA round 2, step 3`, `1 loaded · 0 skipped`.
+
+  This wrote one round-2 membership on TEST, as Santi asked.
+- **Item 8, sync title.** Not observable: after the catch-up, both cards read nothing left (card A `No resubmitted results to bring back.`, card B `Nothing to load right now…`). The title is pinned by the T-1 tests and falsifiers (`Results loaded from the Reporting Tool` for a non-early load, including a resumed one). Waived below.
+- **Item 5, focus after a confirmed catch-up.** Observed: with the matrix drawer closed and 0 panes, focus was on `Bring into round 2` and `app-root` had no `aria-hidden`.
+- **Item 1, strip after the catch-up.** Observed: `Nothing left to move`, then `Bring into round 2`, then `Refresh`.
+
+**T-5 close (Santi, 2026-12-21: "cuando pruebes ya cerramos la spec").** Waived by Santi by name, with the owed checks listed:
+- the live screen-reader announcement (accessibility-tree proxy only);
+- the sync summary title on qatest (unit-tested);
+- 768 px and dark mode;
+- the none-ready and `available: false` strip states, which have no data on qatest and are unit-tested in T-4.
+
+Every other checklist item was observed. T-5 is closed `[x]` and the HITL merge gate is cleared. Yeck's OK for `staging` was relayed by Santi on 2026-12-21.
+
+## Summary
+
+| Task | Result | Attempts | Notes |
+|---|---|---|---|
+| T-1 way + titles | PASS | 2 | Attempt 1 missed the `'catch-up'` `track` pin |
+| T-2 `afterClosed`, service, copy | PASS | 1 | `tdd` swapped in for `impeccable-bridge` |
+| T-3 choice drawer | PASS | 2 | Provider-limit death and a stall recovered by rungs 3–4. Attempt 1 had loading labels inline and no `role="alert"` on non-retryable errors |
+| T-4 strip + view wiring | PASS | 1 | — |
+| T-5 qatest walk | closed | — | Partial walk plus Santi's named waivers |
+
+- **Totals:** 1969 LOC changed in code commits, 6 review rounds. Budget raised to ~1900 at T-2 and the overrun accepted at T-4, both by Santi.
+- **Final verification:** `Tests 3370 passed | 1 skipped` on the branch, 3373 on the `-dev` copy.
+- **Open question for Santi (outside this spec, server):** a result that is both resubmitted and carried reads `carried` in the sync preview and `resubmitted` in readiness. The totals agree.
