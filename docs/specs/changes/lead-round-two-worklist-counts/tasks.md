@@ -147,7 +147,7 @@ T-4 needs T-2's contract (types); T-5 is independent (pure components). T-1..T-3
 - **Origin:** Santi approved 2026-12-20 ("SI DALE") after the sizing (~20–30 LOC + 2 cases); added after the tasks gate by the owner.
 
 ## T-7 (HITL): qatest deploy, parity walk, docs
-- **Status:** [ ]
+- **Status:** [~]
 - **Size:** S
 - **Depends on:** T-1..T-6
 - **Requirements:** LWC-R-8 (qatest walk scenario), LWC-R-1 (Decision lowers the count — on real data), LWC-R-9 (`docs/qa-context.md`), LWC-NFR-4 (EXPLAIN, no visible regression)
