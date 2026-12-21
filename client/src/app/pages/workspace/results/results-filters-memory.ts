@@ -23,6 +23,11 @@ export class ResultsFiltersMemory {
   last: ResultsFilters | null = null;
   sort: ResultsSort | null = null;
   place: ResultsListPlace | null = null;
+  /**
+   * The viewer picked an order themselves (header, picker, "Default order" included). `sort: null` alone cannot tell
+   * "chose the default order" from "never chose", and only the second may get the Lead's default (LWC-R-4).
+   */
+  sortChosen = false;
   /** The server's rows carry `isReplicated` (MG, 14-Dec): coming back to the list sends a kept Origin filter at once. */
   originSupported = false;
 
@@ -38,6 +43,7 @@ export class ResultsFiltersMemory {
     if (this.owner !== undefined) {
       this.last = null;
       this.sort = null;
+      this.sortChosen = false;
       this.place = null;
       this.originSupported = false;
     }
