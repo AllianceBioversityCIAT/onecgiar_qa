@@ -76,7 +76,7 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `.agents/` (personas) |
 | Edit | Run `akili doctor --agents --fix` on `staging`: leader `primary-instructions`, `test-harness`; reviewer `audit-checklist`; tester `context-alignment`, `prove-behavior` reported OUTDATED (akili-specs v2.47.0). |
 | Severity | Low |
-| Status | deferred |
+| Status | applied (2026-12-21) — same persona fix as round-two-bring-in-choices P5 (dedupe) |
 | Apply note | Persona drift needs an `akili doctor --agents` run, not a verbatim edit. |
 
 ### P5
@@ -98,7 +98,7 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `server/src/assessment/AGENTS.md` |
 | Edit | Round 1: Finish is a per-reviewer sign-off (no end); the step-1 close timer (`step-close.*`, reminder 3 days before) ends open results as Returned / Quality Assessed / Not finished; `assessedBy` lists every reviewer; the Admin can finish after the close or *Release as is*. Round 2: the Lead reviews every field of a carried result but escalates core fields only. Refresh the statement counts. |
 | Severity | Medium |
-| Status | deferred |
+| Status | applied (2026-12-21) — rule bullet in server/src/assessment/AGENTS.md § Rules; the statement-count refresh was not done (needs a recount, not a one-check probe) |
 | Apply note | No verbatim edit (VAGUE): "refresh the statement counts" needs a recount. |
 
 ### P7
@@ -160,7 +160,7 @@ None new. The two main root causes repeat existing lessons and are recorded as `
 | Target | `docs/trd/trd.md` § 3 (QAS) and § 7.4 Closure (TRD content; no ADR superseded) |
 | Edit | § 3: add the NFR-1 statement-count measure under QAS-PERF-2 and a QAS row for NFR-3 (paced release sends). § 7.4: the step-1 close timer ends open round-1 results and releases them paced by `RELEASE_BATCH_PAUSE_MS` (W-10). |
 | Severity | Low |
-| Status | deferred |
+| Status | applied (2026-12-21) — TRD § 3 QAS-PERF-3 (NFR-1 pacing) and QAS-TIME-1 (NFR-3 close within 15 min; the item paired NFR-3 with pacing, the source requirements pair it with timeliness) and a § 7.4 sentence |
 | Apply note | No verbatim edit (VAGUE): QAS rows for NFR-1 / NFR-3 must be composed. |
 
 ### P13
