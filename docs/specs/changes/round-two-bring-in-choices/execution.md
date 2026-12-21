@@ -203,3 +203,17 @@ Status: T-5 stays `[~]`. Owed by Santi, or waived by him by name:
 - whether the 503 on the timeline 61 preview also happens in the existing load drawer (a server check, outside this spec).
 
 HITL merge gate: no merge to `staging` before then.
+
+#### T-5 walk, second pass (2026-12-21, Santi asked why card B failed)
+
+- **The 503 was transient (Reporting).** The preview route answers 503 `SERVICE_UNAVAILABLE` when the Reporting `GET /qa/results` call passes the 10 s timeout. `ReportingResultsFeedClient` timeouts map to `UpstreamUnavailableError` in `loads.service.ts`, and both failed requests took about 10.1 s. A few minutes later the existing load drawer for timeline 61 answered `1 result will be loaded into QA round 2` in about 1.2 s. The choice drawer then showed card B as `1 result: 1 carried` with `Review and load` enabled. No code problem, nothing to fix. The card shows the error with `Try again`, as designed.
+- **Item 2, card B equals the load drawer total.** Observed on 61: 1 = 1.
+  - Card B reads `1 carried` while the catch-up matrix labels the same result `1 resubmitted`. The two server reads classify a result that is both resubmitted and carried differently:
+    - the preview counts it as `carried` (`loads.service.ts` preview, `take.kind`);
+    - readiness counts it per `verdict.kind` (`early-readiness.ts:321-325`).
+  - This predates the spec, is a server behaviour, and is outside its off-limits boundary. Totals agree. Recorded as a question for Santi, not a defect of this change.
+- **Item 4, `Review and load` hand-off.** Observed with real clicks: the choice drawer closed and the load drawer opened with `Round-2 sync guard Lead walk` selected. Nothing was loaded.
+- **Item 5, focus after closing the load drawer (B hand-off).** Observed: with a real Esc, focus is on `Bring into round 2`.
+- **Item 6 after the B hand-off.** Observed: `app-root` has no `aria-hidden` and there are 0 overlay panes, after a clean reload using only real clicks and keys. An earlier reading of `aria-hidden="true"` came from the walk's own synthetic JavaScript `Escape` / `click()` events, which stacked drawers. The clean repeat does not reproduce it, so it is not a defect.
+
+Owed now: items 7 and 8, 393 px / 768 px / dark mode (item 9), the none-ready and unavailable strip states (item 1 part), and focus after a confirmed catch-up (item 5 part). T-5 stays `[~]`.
