@@ -318,7 +318,8 @@ describe('choice copy (RBC-R-1, RBC-R-2, RBC-R-4, RBC-N-4)', () => {
 
   it('is English only (RBC-N-4): no accented letters in any text', () => {
     const all = JSON.stringify(CHOICE_COPY);
-    expect(all).not.toMatch(/[^\x00-\x7F·]/);
+    // Printable ASCII only (JSON.stringify already escapes control characters), plus the middle dot.
+    expect(all).not.toMatch(/[^ -~·]/);
   });
 });
 

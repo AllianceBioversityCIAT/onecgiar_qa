@@ -26,6 +26,7 @@ class FakeStore {
   readonly missingCatalogs = signal([]);
   readonly catalogs = signal({ programs: [], types: [] });
   readonly newCycleYear = signal(2026);
+  readonly listed = signal(0);
   readonly starting = signal(false);
   readonly startError = signal('');
   readonly loadError = signal('');
@@ -43,6 +44,7 @@ class FakeLoads {
   readonly starting = signal(false);
   readonly running = signal(false);
   readonly earlyTimelines = signal<ReadonlySet<number>>(new Set());
+  readonly roundTwoLoaded = signal<ReadonlyMap<number, number>>(new Map());
   resume = vi.fn();
 }
 
@@ -454,14 +456,16 @@ describe('CycleView: the two early moves', () => {
 describe('CycleView: roundTwoEmpty', () => {
   let early: FakeEarly;
   let loads: FakeLoads;
+  let store: FakeStore;
   let view: { roundTwoEmpty(t: unknown): boolean };
   const T = { id: 't58', apiId: 58, name: 'December batch', roundTwoHasResults: false };
 
   beforeEach(async () => {
     early = new FakeEarly();
     loads = new FakeLoads();
+    store = new FakeStore();
     TestBed.overrideComponent(CycleView, {
-      set: { providers: [{ provide: CycleStore, useValue: new FakeStore() }, { provide: CycleLoads, useValue: loads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: new FakeEarly() }, RoundTwoChoice] },
+      set: { providers: [{ provide: CycleStore, useValue: store }, { provide: CycleLoads, useValue: loads }, { provide: EarlyMove, useValue: early }, { provide: StepTwoMove, useValue: new FakeEarly() }, RoundTwoChoice] },
     });
     TestBed.configureTestingModule({ providers: [{ provide: Toasts, useValue: { error: vi.fn() } }] });
     const fixture = TestBed.createComponent(CycleView);
@@ -490,6 +494,15 @@ describe('CycleView: roundTwoEmpty', () => {
     loads.active.set({ timelineId: 't58' } as never);
     expect(view.roundTwoEmpty(T)).toBe(false);
     loads.active.set({ timelineId: 't99' } as never);
+    expect(view.roundTwoEmpty(T)).toBe(true);
+  });
+
+  it('is false after a round-2 load into it ended, until the list lands again (the quiet refresh may fail)', () => {
+    loads.roundTwoLoaded.set(new Map([[58, 0]]));
+    expect(view.roundTwoEmpty(T)).toBe(false);
+    expect(view.roundTwoEmpty({ ...T, id: 't59', apiId: 59 })).toBe(true);
+    // The list landed again: its answer is newer than the load, so it is trusted.
+    store.listed.set(1);
     expect(view.roundTwoEmpty(T)).toBe(true);
   });
 });

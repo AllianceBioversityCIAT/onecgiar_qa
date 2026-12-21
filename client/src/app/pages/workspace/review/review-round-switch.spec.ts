@@ -298,7 +298,7 @@ describe('Round 1 / Round 2 switch (LRL-R-4)', () => {
       expect(store.roundSummaries()).toEqual({ 2: null });
     });
 
-    describe('the round-1 banner (Mariagiulia, 18-dic: "pick a role in Act as" on round 1, where no Act as is drawn)', () => {
+    describe('the round-1 banner (Mariagiulia, 2026-12-18: "pick a role in Act as" on round 1, where no Act as is drawn)', () => {
       const adminRead = { writable: false, readOnlyReason: 'admin_read_only', actingRoles: ['ASSESSOR'], actingRole: null } as const;
       const onRoundOne = async (roundOne: AssessmentView) => {
         const api = {

@@ -33,9 +33,12 @@ export class RoundTwoChoice {
   /** The way picked, only between a card click and the choice sheet's disposal. */
   private next: RoundTwoWay | null = null;
 
-  /** From the catch-up strip, which knows only the server id. A missing timeline opens nothing. */
+  /**
+   * From the catch-up strip, which knows only the server id. A missing timeline opens nothing. While a hand-off is
+   * pending (the sheet still exits) it does nothing either: the exiting sheet's close would shut the reopened drawer.
+   */
   openFor(apiId: number, opener: HTMLElement | null): void {
-    this.next = null;
+    if (this.next) return;
     const t = this.store.timelines().find((x) => x.apiId === apiId);
     if (!t) return;
     this.opener = opener;
