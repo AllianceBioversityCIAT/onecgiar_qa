@@ -91,6 +91,13 @@
     } @else if (openCount() > 0) {
       <span class="mr-[14px] flex items-center gap-2 text-(length:--fs-13) whitespace-nowrap text-(--text-3)"><span class="size-[7px] rounded-full bg-(--st-editing-fg)" aria-hidden="true"></span><span><span class="font-semibold text-(--text-2)">{{ openCount() }}</span><span class="@max-md:hidden">&nbsp;{{ openCount() === 1 ? 'field needs your attention' : 'fields need your attention' }}</span><span class="@md:hidden">&nbsp;left</span></span></span>
     }
+    @if (canFinish() && (escalated() ?? 0) > 0) {
+      <!-- changes/lead-unsent-escalation-warning: an escalation reaches the TPB only with Finish (21-Dec walk: a Lead escalated and stopped there). -->
+      <span data-testid="review-unsent" class="mr-[14px] flex items-center gap-1.5 text-(length:--fs-13) leading-[1.3] font-medium text-pretty text-(--st-editing-fg) @max-md:mr-0 @max-md:basis-full">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="flex-none" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
+        <span>The TPB sees {{ escalated() === 1 ? 'the escalated field' : 'the escalated fields' }} only after you finish</span>
+      </span>
+    }
     @if (canFinish()) {
       <button #finishButton hlmBtn qaBtn tone="primary" type="button" class="flex-none @max-md:flex-1" (click)="finish.emit()">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="flex-none @max-[20rem]:hidden" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" /></svg>
