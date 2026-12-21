@@ -34,7 +34,7 @@ T-1, T-2, T-3, T-4 → T-5 (HITL)
 
 ## T-2: Pin every round-2 reader on a type-changed membership
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** S
 - **Depends on:** T-1
 - **Requirements:** FR-2 (Scenario: Updated and Before/Now; Scenario: No carried green on a changed field, and its BUT for an unchanged field), NFR-1
