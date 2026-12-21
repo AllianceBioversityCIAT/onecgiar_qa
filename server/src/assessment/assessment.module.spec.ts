@@ -43,6 +43,11 @@ import {
   LEAD_CENTER_BACKFILL_STORE,
   LeadCenterBackfill,
 } from './lead-center-backfill.js';
+import {
+  DrizzleTypeChangeBackfillStore,
+  TYPE_CHANGE_BACKFILL_STORE,
+  TypeChangeBackfill,
+} from './type-change-backfill.js';
 
 describe('AssessmentModule wiring (DD-1, P-24)', () => {
   it('resolves every binding without overriding any of them, taking the catalog source and authorization from its imports', async () => {
@@ -153,6 +158,12 @@ describe('AssessmentModule wiring (DD-1, P-24)', () => {
     expect(
       own.get(LEAD_CENTER_BACKFILL_STORE, { strict: true }),
     ).toBeInstanceOf(DrizzleLeadCenterBackfillStore);
+    expect(own.get(TypeChangeBackfill, { strict: true })).toBeInstanceOf(
+      TypeChangeBackfill,
+    );
+    expect(
+      own.get(TYPE_CHANGE_BACKFILL_STORE, { strict: true }),
+    ).toBeInstanceOf(DrizzleTypeChangeBackfillStore);
     await moduleRef.close();
   });
 

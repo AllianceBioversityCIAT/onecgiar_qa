@@ -57,7 +57,7 @@ T-1, T-2, T-3, T-4 → T-5 (HITL)
 
 ## T-3: Repair legacy rows on start
 
-- **Status:** [ ]
+- **Status:** [x]
 - **Size:** M
 - **Depends on:** T-1
 - **Requirements:** FR-3 (Scenario: Repair; the BUT on a row a load rewrote; the AND IT MUST on a failed read), NFR-1, NFR-2, NFR-3
