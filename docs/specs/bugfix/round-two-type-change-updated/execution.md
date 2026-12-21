@@ -80,3 +80,39 @@
 - Issues: the default shell Node is v20; run the server with `PATH="/c/Program Files/nodejs:$PATH"` (Node 26). Six server tests fail on this Windows checkout regardless of the change.
 - Running totals vs budget (5 tasks · ~180/~320 LOC · 6 rounds): 2/5 tasks, LOC prod ~19+77 = ~96 / test ~52+190 = ~242, 2/6 review rounds — within budget.
 - Final verification: VERIFIED + Reviewer PASS.
+
+### T-2: Pin every round-2 reader on a type-changed membership — PASS
+
+- Date: 2026-12-21
+- Run in parallel with T-3 (T-2 adds one new spec file; T-3 owns `type-change-backfill.*`, `assessment.module.ts`, `assessment.module.spec.ts`, `server/test/support/without-title-backfill.ts`, `server/src/assessment/AGENTS.md`; no shared file).
+- Attempts: 1
+- Effort: medium. Skills: nestjs-testing, tdd (as listed).
+- Attempt 1
+  - Files changed: new `server/src/assessment/type-change-readers.spec.ts` (6 tests). No production change.
+  - Fixture: the real `policy_change` catalog with `general.result_level` and `general.title` as assessed core fields; `CHANGED = ['result_type_key', LEVEL]` with `LEVEL = 'general.result_level'` used everywhere (no key mismatch); earlier snapshot `{general.result_level: 3}` labelled Outcome, read through the real `previousValuesOf`; round-1 green marks seeded for both fields.
+  - Cases: (1) `updated: true` and `previous` `{value: 3, labels: {result_levels: {'3': 'Outcome'}}}` (`annotateForRound`); (2) listed round-1 green reads `carried: false, effectiveValidated: false`; (3) unlisted round-1 green reads `carried: true`; `effectiveOf` (private, called on the prototype with a stub store) returns false for the listed key and true for the unlisted one; (4) `leadAcceptedChangedSql` / `leadAcceptedUnchangedPendingSql` rendered with `toSQL()` contain `COALESCE(JSON_CONTAINS(changed_fields, JSON_QUOTE(field_key)), 0) = 1` / `= 0`.
+  - Red run = falsifier (fixture `CHANGED = ['result_type_key']`, the pre-fix value):
+    ```
+    × Updated and Before/Now: general.result_level reads updated and carries previous 3 (Outcome)
+    × No carried green on a changed field: green and uncommented in round 1, and listed, is not carried
+    × a listed round-1 green is not carried; an unlisted one is
+    AssertionError: expected false to be true // Object.is equality
+    AssertionError: expected { key: 'general.result_level', …(16) } to match object { effectiveValidated: false, …(1) }
+    AssertionError: expected true to be false // Object.is equality
+    Tests  3 failed | 3 passed (6)
+    ```
+    The "not listed still carried" test and the two SQL text tests stay green on both lists by construction (an unlisted field is carried either way; the SQL text does not depend on the fixture). "Fail with the marker alone" in Done-when therefore holds for the three reader tests the Falsifier names; the wording gap is recorded here so T-5 does not read it as a coverage gap.
+  - Implementer verification (Node 26): `pnpm lint` exit 0 (one existing warning), `pnpm build` OK, `pnpm test` 6 failed | 6873 passed (the known `ai-contract` + `no-qa-tokens` baseline; T-3's in-progress spec also failed at suite level at that moment), `tsc --noEmit` 55 errors = baseline, none in the new file.
+  - Evidence re-run (Leader inline, non-author, Node v26.13.1): `npx vitest run src/assessment/type-change-readers.spec.ts` → `Tests 6 passed (6)`; falsifier re-executed by the Leader (line 47 → `['result_type_key']`) → `Tests 3 failed | 3 passed (6)` with the three assertion lines above; file restored. The full-suite re-run is taken jointly after T-3 lands (recorded in the T-3 entry) → **VERIFIED** for the task's own tests.
+  - N-6 answer: **no**, a round-1 row with a previous cannot reach the "changed" SQL. `changed()` (`lead-pending.sql.ts:92-93`) is used only inside `countThread` paths (`:132` via `acceptedUnchangedInScope`, consumed at `:152`, `:184`; and `:166`); `countThread` (`:135-138`) wraps every count in `CASE WHEN entry_round = 2 [AND gate] … ELSE 0 END`, so a round-1 membership counts 0 whatever its `changed_fields`. Pinned on the rendered SQL by regex (text, not row behaviour).
+  - Reviewer: **PASS** (checklist). Both disqualifiers clear; case 1 built through the real `previousValuesOf`; no production file in the status; N-6 citation verified; calling private `effectiveOf` with `this = null` accepted (its body, `assessment.service.ts:896-919`, never reads `this`; a future `this` read fails loudly).
+  - runtime events: none
+- ADVISORY (not gating):
+  - RELIABILITY: the N-6 regex (`type-change-readers.spec.ts:191`) needs `AND` after `entry_round = 2`, so it covers only the two gated fragments; `leadDecidedSql` (`lead-pending.sql.ts:179-189`) reaches `changed(false)` with no gate (`= 2 THEN`). A regex accepting `AND|THEN` would pin every path.
+  - RISK: the SQL tests check rendered text, not MySQL behaviour (no local DB); the real check is the T-5 qatest walk.
+- Not Done / Assumptions (Implementer, verbatim summary): `effectiveOf` is private; the test casts the prototype method and calls it with `this = null`. The `no-qa-tokens` output was cut at the first failure, so all five there were not individually confirmed. No owed item, no blocker → not a continuation.
+- spawns: implementer 14 calls, 102298 tokens, ended complete; reviewer ended complete
+- Requirements covered: FR-2 (Updated and Before/Now; No carried green on a changed field + its BUT), NFR-1 (readers untouched)
+- Decisions: tests placed in a new spec file to keep T-2 and T-3 file-disjoint.
+- Running totals vs budget (5 tasks · ~180/~320 LOC · 6 rounds): 3/5 tasks, LOC prod ~96 / test ~242+195 = ~437 (test estimate exceeded; prod within), 3/6 review rounds — within the task and round budget; test LOC over the estimate (tests only, not a tripwire item).
+- Final verification: VERIFIED + Reviewer PASS.
