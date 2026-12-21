@@ -36,6 +36,7 @@ const row = (membershipId: number, resultCode: number): WorklistRow => ({
   comments: 0,
   answeredBySp: 0,
   leadPending: { disagreed: 0, acceptedUnchanged: 0, acceptedChanged: 0 },
+  leadUnsent: false,
   assessedBy: [],
   status: 'pending',
   canOpen: true,
@@ -54,7 +55,7 @@ const page = (
     total: 0,
     autoValidated: 0,
     byStatus: {} as WorklistPage['counters']['byStatus'],
-    roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0 },
+    roundTwoLead: { validated: 0, escalated: 0, notYetAssessed: 0, unsent: 0 },
     leadComments: {
       disagreedPending: 0,
       acceptedUnchangedPending: 0,
